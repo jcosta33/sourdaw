@@ -1,6 +1,8 @@
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { type YeastProcessorSnapshot } from '../events/yeastAppActions';
+import { ARP_PATTERN_PARAM_PREFIX } from '../models/ArpPattern';
 import { yeastStore, type YeastProcessorInfo, type YeastState } from '../stores/yeastStore';
 
 /** Live rack state, or `null` when the store has not hydrated yet. */
@@ -55,4 +57,45 @@ export function isSameSnapshot(left: unknown, right: unknown): boolean {
 /** Empty processor params are the same durable rack state as an omitted map. */
 export function isSameProcessorSnapshot(left: YeastProcessorSnapshot, right: YeastProcessorSnapshot): boolean {
     return jsonValuesEqual({ ...left, params: left.params ?? {} }, { ...right, params: right.params ?? {} });
+}
+
+/** The pattern-bearing state an action writes: a `pattern_*` parameter, a whole arp pattern, or neither. */
+type PatternWrite = 'none' | 'patternParam' | 'arpPattern';
+
+/**
+ * Whether an earlier action of the batch changes rack state that this module's
+ * planned-state projections do not replay: a processor added or removed
+ * (`processorId` undefined means any processor), or a write to the same arp
+ * pattern through the other route (a pattern action before a `pattern_*`
+ * parameter, or the reverse). A describe that meets one cannot name the state
+ * its guard will find, so it records no inverse.
+ */
+export function hasUnprojectedRackWrite(
+    context: HandlerValidationContext | undefined,
+    processorId: string | undefined,
+    own: PatternWrite
+): boolean {
+    if (!context) {
+        return false;
+    }
+    return context.actions
+        .slice(0, context.actionIndex)
+        .some((action) => isUnprojectedRackWrite(action, processorId, own));
+}
+
+function isUnprojectedRackWrite(action: AppAction, processorId: string | undefined, own: PatternWrite): boolean {
+    if (action.type === 'addYeastProcessor' || action.type === 'removeYeastProcessor') {
+        return processorId === undefined || action.payload.processorId === processorId;
+    }
+    if (action.type === 'setYeastArpPattern') {
+        return own === 'patternParam' && action.payload.processorId === processorId;
+    }
+    if (action.type === 'setYeastProcessorParam') {
+        return (
+            own === 'arpPattern' &&
+            action.payload.processorId === processorId &&
+            action.payload.paramId.startsWith(ARP_PATTERN_PARAM_PREFIX)
+        );
+    }
+    return false;
 }

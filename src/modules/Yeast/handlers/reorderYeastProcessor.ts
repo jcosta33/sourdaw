@@ -4,7 +4,13 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { reorderYeastProcessor } from '../useCases/reorderYeastProcessor';
 
-import { findLiveProcessor, moveProcessorId, processorOrder, readYeastRackState } from './rackState';
+import {
+    findLiveProcessor,
+    hasUnprojectedRackWrite,
+    moveProcessorId,
+    processorOrder,
+    readYeastRackState,
+} from './rackState';
 
 function isSameOrder(left: readonly string[], right: readonly string[]): boolean {
     return left.length === right.length && left.every((id, index) => id === right[index]);
@@ -77,9 +83,14 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
             action.payload.toIndex
         );
     },
-    describe: (action) => {
+    canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedOrder'),
+    describe: (action, context) => {
+        if (hasUnprojectedRackWrite(context, undefined, 'none')) {
+            return { label: 'Reorder Yeast processor', inverseAction: null };
+        }
         const state = readYeastRackState();
-        const currentOrder = state ? processorOrder(state) : [];
+        const liveOrder = state ? processorOrder(state) : [];
+        const currentOrder = context ? plannedOrder(liveOrder, context) : liveOrder;
         const fromIndex = currentOrder.indexOf(action.payload.processorId);
         const movedOrder = moveProcessorId(currentOrder, action.payload.processorId, action.payload.toIndex);
         return {

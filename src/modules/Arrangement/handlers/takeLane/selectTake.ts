@@ -54,6 +54,7 @@ export const handleSelectTake = createHandler<'selectTake'>({
     // `canReportConflict` registry honesty spec; undo step-over (#2881)
     // relies on it.
     canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload.expectedSelectedTakeId !== undefined,
     validate: (action, context) => resolveSelection(action, context) !== null,
     execute: (action) => {
         const state = takeLaneStore.value;

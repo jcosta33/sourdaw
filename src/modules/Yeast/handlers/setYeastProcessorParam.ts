@@ -2,10 +2,11 @@ import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { ARP_PATTERN_PARAM_PREFIX } from '../models/ArpPattern';
 import { type YeastProcessorInfo } from '../stores/yeastStore';
 import { GROOVE_AMOUNT_PARAM, setYeastProcessorParam } from '../useCases/setYeastProcessorParam';
 
-import { findLiveProcessor } from './rackState';
+import { findLiveProcessor, hasUnprojectedRackWrite } from './rackState';
 
 type ParamPayload = {
     processorId: string;
@@ -115,9 +116,20 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         }
         return liveParamValue(processor, action.payload.paramId) === action.payload.value;
     },
-    describe: (action) => {
+    canReapplyAfterDivergence: (action) => action.payload.expectedValue !== undefined,
+    describe: (action, context) => {
         const processor = findLiveProcessor(action.payload.processorId);
-        const previousValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
+        if (
+            hasUnprojectedRackWrite(
+                context,
+                action.payload.processorId,
+                action.payload.paramId.startsWith(ARP_PATTERN_PARAM_PREFIX) ? 'patternParam' : 'none'
+            )
+        ) {
+            return { label: 'Set Yeast parameter', inverseAction: null };
+        }
+        const liveValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
+        const previousValue = context ? plannedParamValue(liveValue, context, action.payload) : liveValue;
         return {
             label: 'Set Yeast parameter',
             // Restores the pre-gesture value; no inverse when the parameter was
