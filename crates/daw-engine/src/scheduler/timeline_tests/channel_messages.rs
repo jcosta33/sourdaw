@@ -254,3 +254,31 @@ fn a_stored_sustain_stays_down_while_the_transport_plays() {
 
     assert_eq!(messages(&received), vec![(2, 0, control(64, 127))]);
 }
+
+/// The live path holds the same law: `SendMidiNote` carries any
+/// [`MidiNoteEvent`], and a channel message sent through it must not release
+/// the live key 0 it shares a channel with, or the stop would owe that key
+/// nothing.
+#[test]
+fn a_live_channel_message_is_never_read_as_a_release_of_key_zero() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(GraphCommand::SendMidiNote(7, note_on(0)));
+    harness.send(GraphCommand::SendMidiNote(
+        7,
+        MidiNoteEvent::channel_message(0, control(1, 64)),
+    ));
+
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        keys(&received),
+        vec![(0, 0, true), (BLOCK as u64, 0, false)],
+        "the stop releases live key 0, which the controller never released"
+    );
+}
