@@ -33,6 +33,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         isMidiTransformDevice: actual.isMidiTransformDevice,
+        hostsPadOutputs: actual.hostsPadOutputs,
         createRuntimeGraphTopologyFingerprint: (node: unknown) => JSON.stringify(node),
         deactivateTrackStrip: mocks.deactivateTrackStrip,
         getRuntimeGraphRevision: vi.fn(() => 4),
