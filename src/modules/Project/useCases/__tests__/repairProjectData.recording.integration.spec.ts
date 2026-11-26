@@ -173,7 +173,6 @@ describe('repairProjectData while a MIDI take is recording', () => {
 
     afterEach(() => {
         agentProjectRepairStateStore.set(null);
-        agentProjectInspectionPort.setProvider(null);
         clearHandlerRegistry();
         clearUndoHistory();
         resetActionReplayAuthority();

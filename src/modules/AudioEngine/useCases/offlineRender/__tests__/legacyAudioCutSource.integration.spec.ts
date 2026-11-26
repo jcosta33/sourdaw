@@ -2,6 +2,7 @@ import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -65,6 +66,7 @@ import { projectOfflineAudioClipPlaybacks } from '../projectOfflineAudioClipPlay
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
 });
 
 type Project = { tracks: NonNullable<typeof trackStore.value> };

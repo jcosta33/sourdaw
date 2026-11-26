@@ -2,6 +2,7 @@ import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -20,6 +21,7 @@ import { type TrackSelectionChangedPayload } from '../../../events/TrackSelectio
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
 });
 
 let handlerMaps: typeof import('#/app/getProductionCommandHandlerMaps');

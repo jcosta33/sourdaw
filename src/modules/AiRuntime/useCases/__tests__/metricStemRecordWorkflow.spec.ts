@@ -634,7 +634,6 @@ describe('stem import and starting mix workflow', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         transportStore.set(defaultTransportState);
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         removeCrdtDoc('root');
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
     });

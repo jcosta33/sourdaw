@@ -1,6 +1,7 @@
 import { change, clone, getHeads, load, merge, save, toJS } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -185,6 +186,7 @@ function mergeCompositeConflict(kind: 'map' | 'list'): void {
 
 describe('handleRepairProjectData against a conflicted document', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
         vi.stubGlobal(
             'requestAnimationFrame',
             vi.fn(() => 1)
@@ -209,7 +211,6 @@ describe('handleRepairProjectData against a conflicted document', () => {
     afterEach(() => {
         flushAutomergeStorageWrites();
         removeCrdtDoc('root');
-        agentProjectInspectionPort.setProvider(null);
         agentProjectRepairStateStore.set(null);
         clearHandlerRegistry();
         clearUndoHistory();

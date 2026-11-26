@@ -2,6 +2,7 @@ import * as Automerge from '@automerge/automerge';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -72,6 +73,7 @@ import { insertAutomationLanePoints } from '../../../useCases/automation/insertA
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
 });
 
 type Root = { automation: AutomationStoreState; tracks: TrackStoreState };

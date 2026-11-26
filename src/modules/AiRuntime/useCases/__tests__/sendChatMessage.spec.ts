@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { logger } from '#/infra/logger/appLogger';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
@@ -698,6 +699,7 @@ function createSuccessfulWebLlmEngine(content: string) {
 describe('sendChatMessage retained-provider selection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillCommandRegisteredPorts();
         registerHandlerMap(getArrangementHandlers());
         commandTrackDefaultsPort.setTrackColorProvider(() => '#123456');
         agentRunLifecycle.clear();
@@ -735,7 +737,6 @@ describe('sendChatMessage retained-provider selection', () => {
 
     afterEach(() => {
         clearHandlerRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         agentRunLifecycle.clear();
         agentResourceLimitsStore.set(DEFAULT_AGENT_RESOURCE_LIMITS);
         llmStatusStore.set({ state: 'idle' });

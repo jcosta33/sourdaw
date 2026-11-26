@@ -38,6 +38,7 @@ import {
 } from '#/modules/Command/useCases';
 import * as crdtDocumentUseCases from '#/modules/CrdtDocument/useCases';
 import {
+    agentProjectInspectionPort,
     captureProjectRevision,
     inspectAgentProjectDivergence,
     projectRevisionMatchesLiveIgnoringSaveWrites,
@@ -79,6 +80,11 @@ import { advertisedAnswerSchema, readLocalPromptTool } from './answerWireFixture
 import { type ScriptedTurn } from './highLevelIntentWorkflowFixture';
 import { literalMetricIntakeTurn, readMetricPublication } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
+
+// The divergence classifier answers an ambiguous divergence when its project inspection fails.
+function failProjectInspection(): never {
+    throw new Error('Project inspection is unavailable.');
+}
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -1295,6 +1301,7 @@ describe('drum bus prompt workflow', () => {
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         commandBatchPreflightPort.setProvider(captureCommandBatchPreflightState);
+        agentProjectInspectionPort.setProvider(failProjectInspection);
         commandProjectDivergencePort.setProvider(inspectAgentProjectDivergence);
         commandProjectRevisionPort.setProvider(captureProjectRevision);
         commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(projectRevisionMatchesLiveIgnoringSaveWrites);
@@ -1346,7 +1353,6 @@ describe('drum bus prompt workflow', () => {
         resetActionReplayAuthority();
         agentRunLifecycle.clear();
         clearHandlerRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         clearAiHistory();
         clearPendingActionConfirmations();
         audioEngineUseCases.configureRuntimeGraphProjectRevisionValidator(null);

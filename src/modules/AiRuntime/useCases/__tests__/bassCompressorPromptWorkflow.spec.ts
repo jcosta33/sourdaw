@@ -731,7 +731,6 @@ describe('bass compressor prompt workflow', () => {
         clearPendingActionConfirmations();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         await cloudSession.clear();
         removeCrdtDoc('root');
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');

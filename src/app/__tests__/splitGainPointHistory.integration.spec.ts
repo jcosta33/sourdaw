@@ -333,7 +333,6 @@ describe('audio split gain identity with production repair admission and saved h
         stopProjection();
         stopProjection = () => undefined;
         clearHandlerRegistry();
-        agentProjectInspectionPort.setProvider(null);
         sessionStorage.removeItem(SESSION_KEY);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');

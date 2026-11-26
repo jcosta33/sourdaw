@@ -2,6 +2,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -53,6 +54,7 @@ import { BeatRulerBar } from '../BeatRulerBar';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
 });
 
 type Line = { x: number; y: number; endX: number; endY: number };

@@ -10,7 +10,13 @@ import {
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
-import { fillProductionBriefAdmissionPort, fillUndoReplayPreparationPort } from '../../__tests__/fillRegisteredPorts';
+import {
+    fillCommandDeviceVersionsPort,
+    fillCommandProjectRevisionPort,
+    fillCommandTrackDefaultsPort,
+    fillProductionBriefAdmissionPort,
+    fillUndoReplayPreparationPort,
+} from '../../__tests__/fillRegisteredPorts';
 import { commandBatchIdempotencyStore } from '../../stores/commandBatchIdempotencyStore';
 import { type ActionHistoryMetadata } from '../actionHistoryMetadataPort';
 import { commandBatchExecutionAuthorityPort } from '../commandBatchExecutionAuthorityPort';
@@ -26,6 +32,9 @@ import { executeApprovedVersionedCommandBatchEnvelope as executeVersionedCommand
 beforeEach(() => {
     fillProductionBriefAdmissionPort();
     fillUndoReplayPreparationPort();
+    fillCommandProjectRevisionPort();
+    fillCommandDeviceVersionsPort();
+    fillCommandTrackDefaultsPort();
 });
 
 type SetTrackGainAction = Extract<AppAction, { type: 'setTrackGain' }>;
@@ -231,7 +240,6 @@ describe('prepared storage through command batch commits', () => {
         vi.unstubAllGlobals();
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         localStorage.removeItem(durableStorageKey);
         clearHandlerRegistry();
     });

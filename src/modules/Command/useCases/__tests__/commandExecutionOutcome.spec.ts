@@ -23,7 +23,6 @@ import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandBatchPreviewPort } from '../commandBatchPreviewPort';
 import { commandProjectDivergencePort } from '../commandProjectDivergencePort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
-import { commandTrackDefaultsPort } from '../commandTrackDefaultsPort';
 import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommandBatchEnvelope';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
 import { executeAppActionBatch } from '../executeAppActionBatch';
@@ -252,7 +251,6 @@ describe('command execution outcome vocabulary', () => {
             flushAutomergeStorageWrites();
             configureAutomergeStoragePort(null);
             productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
-            commandTrackDefaultsPort.setTrackColorProvider(null);
             clearHandlerRegistry();
         });
 
@@ -604,7 +602,6 @@ describe('command execution outcome vocabulary', () => {
         afterEach(() => {
             flushAutomergeStorageWrites();
             configureAutomergeStoragePort(null);
-            commandProjectRevisionPort.setProvider(null);
             productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
             clearHandlerRegistry();
         });

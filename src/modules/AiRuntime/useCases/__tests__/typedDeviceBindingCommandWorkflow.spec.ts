@@ -369,7 +369,6 @@ describe('typed created-device binding Command workflow', () => {
         resetActionReplayAuthority();
         clearHandlerRegistry();
         resetAiWorkflowCommandPreflightFixture();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         setNotificationEventBus({ emit: () => Promise.resolve(), on: () => () => undefined });
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });

@@ -314,7 +314,6 @@ describe('high-level intent conformance', () => {
         resetActionReplayAuthority();
         clearHandlerRegistry();
         clearMidiTransformRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         clearAiHistory();
         clearPendingActionConfirmations();
         agentRunLifecycle.clear();

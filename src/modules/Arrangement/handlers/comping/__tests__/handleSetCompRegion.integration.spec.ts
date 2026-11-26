@@ -275,7 +275,6 @@ describe('setCompRegion command integration', () => {
     });
 
     afterEach(() => {
-        commandProjectRevisionPort.setProvider(null);
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();
         clearUndoHistory();

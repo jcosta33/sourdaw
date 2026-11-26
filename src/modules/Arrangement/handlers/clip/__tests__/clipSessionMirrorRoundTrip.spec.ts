@@ -2,6 +2,7 @@ import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
@@ -125,6 +126,7 @@ import legacyAudioSplitUndo5812 from './fixtures/legacyAudioSplitUndo5812.json';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
 });
 
 const UNDO_SESSION_KEY = 'sourdaw-undo-session';
@@ -1146,7 +1148,6 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         });
         stopProjectionBridge();
         stopProjectionBridge = () => undefined;
-        agentProjectInspectionPort.setProvider(null);
         productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
         clearHandlerRegistry();
         takeLaneStore.set({ lanes: [] });
@@ -11293,7 +11294,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             } else if (facet === 'cc') {
                 project.midi.ccByClipId['clip-a']![0]!.value = 42;
             } else if (facet === 'bends') {
-                project.midi.pitchBendByClipId['clip-a']![0]!.value = 0.5;
+                project.midi.pitchBendByClipId['clip-a']![0]!.value = 1;
             } else {
                 project.midi.notesByClipId['unrelated-midi']![0]!.velocity = 42;
             }

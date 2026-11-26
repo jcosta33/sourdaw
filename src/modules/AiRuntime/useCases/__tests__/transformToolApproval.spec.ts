@@ -144,7 +144,6 @@ describe('transform.compile Command approval', () => {
         resetActionReplayAuthority();
         clearHandlerRegistry();
         resetAiWorkflowCommandPreflightFixture();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         vi.restoreAllMocks();

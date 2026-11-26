@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { commandTrackDefaultsPort, parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
@@ -68,6 +69,7 @@ function digestBatch(actions: readonly AppAction[], bindings: readonly Binding[]
 }
 
 beforeEach(() => {
+    fillCommandRegisteredPorts();
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
     commandTrackDefaultsPort.setTrackColorProvider(() => '#123456');

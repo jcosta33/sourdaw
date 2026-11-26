@@ -10,7 +10,13 @@ import {
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
-import { fillProductionBriefAdmissionPort, fillUndoReplayPreparationPort } from '../../__tests__/fillRegisteredPorts';
+import {
+    fillCommandDeviceVersionsPort,
+    fillCommandProjectRevisionPort,
+    fillCommandTrackDefaultsPort,
+    fillProductionBriefAdmissionPort,
+    fillUndoReplayPreparationPort,
+} from '../../__tests__/fillRegisteredPorts';
 import { type CommandBatchIdempotencyRepository } from '../../models/CommandBatchIdempotency';
 import { commandBatchIdempotencyStore } from '../../stores/commandBatchIdempotencyStore';
 import { undoStore as undoHistoryStore } from '../../stores/undoStore';
@@ -52,6 +58,12 @@ const mocks = vi.hoisted(() => ({
     recordActionHistoryMetadata: vi.fn<(entry: ActionHistoryMetadata) => string[]>(() => []),
     setSemanticContext: vi.fn(),
 }));
+
+const REVISION_PROVIDER_UNAVAILABLE = 'revision provider unavailable';
+
+function unavailableRevisionProvider(): string {
+    throw new Error(REVISION_PROVIDER_UNAVAILABLE);
+}
 
 const EXACT_CHECKPOINT_REVISION_RECOVERY_REASON =
     'Pending project checkpoint recovery requires exact post-commit project revision evidence.';
@@ -304,7 +316,7 @@ describe('command batch idempotency', () => {
                 mutationCount += 1;
                 if (removeRevisionProviderAfterPublication) {
                     removeRevisionProviderAfterPublication = false;
-                    commandProjectRevisionPort.setProvider(null);
+                    commandProjectRevisionPort.setProvider(unavailableRevisionProvider);
                 }
             },
         });
@@ -346,6 +358,9 @@ describe('command batch idempotency', () => {
                 },
             }),
         });
+        fillCommandProjectRevisionPort();
+        fillCommandDeviceVersionsPort();
+        fillCommandTrackDefaultsPort();
         commandProjectRevisionPort.setProvider(() => projectRevisionOverride ?? revision(mutationCount));
         commandBatchPreflightPort.setProvider(() => ({
             audioGraphValid: true,
@@ -362,7 +377,6 @@ describe('command batch idempotency', () => {
         vi.unstubAllGlobals();
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         localStorage.removeItem(durableStorageKey);
         clearHandlerRegistry();
     });
@@ -2495,14 +2509,14 @@ describe('command batch idempotency', () => {
         });
     });
 
-    it('refuses execution without a revision provider before project, checkpoint, undo or runtime effects', async () => {
+    it('refuses execution when the revision provider cannot answer before project, checkpoint, undo or runtime effects', async () => {
         const batch = compileBatch({ batchId: 'finalization-revision-provider-unavailable' });
         const proof = await getVersionedCommandBatchCommitProof(batch);
         const onProjectCommitFinalized = vi.fn();
         const onProjectCommitFinalizationUnavailable = vi.fn();
         const documentBefore = structuredClone(projectDocument);
         const historyBefore = undoHistoryStore.value;
-        commandProjectRevisionPort.setProvider(null);
+        commandProjectRevisionPort.setProvider(unavailableRevisionProvider);
 
         try {
             const result = await executeVersionedCommandBatchEnvelope({
@@ -2513,10 +2527,10 @@ describe('command batch idempotency', () => {
             });
 
             expect(result).toMatchObject({
-                status: 'conflicted',
-                reason: 'Command batch execution preparation failed: Command batch postcondition authority requires a configured project revision provider',
+                status: 'rejected',
+                reason: `Command batch validation failed: ${REVISION_PROVIDER_UNAVAILABLE}`,
                 actions: [],
-                receipt: { outcome: 'verification-failed', observedBase: null, resulting: null, affectedIds: [] },
+                receipt: { outcome: 'rejected', observedBase: null, resulting: null, affectedIds: [] },
             });
             expect(mutationCount).toBe(0);
             expect(projectDocument).toEqual(documentBefore);
@@ -2533,7 +2547,7 @@ describe('command batch idempotency', () => {
         }
     });
 
-    it('keeps the durable checkpoint when the revision provider disappears after project publication', async () => {
+    it('keeps the durable checkpoint when the revision provider fails after project publication', async () => {
         const batch = compileBatch({ batchId: 'finalization-provider-lost-after-publication' });
         const proof = await getVersionedCommandBatchCommitProof(batch);
         const onProjectCommitFinalized = vi.fn();
@@ -2561,10 +2575,9 @@ describe('command batch idempotency', () => {
                 { action: { type: 'setTrackGain', payload: { gain: 0.8 } }, groupId: proof.batchId },
             ]);
             expect(getProjectCommandBatchIdempotencyCheckpoint(proof)).toMatchObject({ status: 'complete' });
-            expect(commandProjectRevisionPort.isConfigured()).toBe(false);
             expect(onProjectCommitFinalized).not.toHaveBeenCalled();
             expect(onProjectCommitFinalizationUnavailable).toHaveBeenCalledExactlyOnceWith({
-                reason: 'The project revision provider is unavailable at the storage commit.',
+                reason: REVISION_PROVIDER_UNAVAILABLE,
             });
         } finally {
             commandProjectRevisionPort.setProvider(() => projectRevisionOverride ?? revision(mutationCount));

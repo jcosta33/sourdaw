@@ -28,7 +28,13 @@ import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { fillProductionBriefAdmissionPort, fillUndoReplayPreparationPort } from '../../__tests__/fillRegisteredPorts';
+import {
+    fillCommandDeviceVersionsPort,
+    fillCommandProjectRevisionPort,
+    fillCommandTrackDefaultsPort,
+    fillProductionBriefAdmissionPort,
+    fillUndoReplayPreparationPort,
+} from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry } from '../../stores';
 import { undoStore } from '../../stores/undoStore';
 import {
@@ -234,6 +240,9 @@ describe('processing-only parameter policy', () => {
         fillProductionBriefAdmissionPort();
         fillUndoReplayPreparationPort();
         fillTransportRegisteredPorts();
+        fillCommandProjectRevisionPort();
+        fillCommandDeviceVersionsPort();
+        fillCommandTrackDefaultsPort();
         resetUnwiredProjectCommandBatchLedger();
         registerInMemoryCommandBatchIdempotency();
         // The project stores are CRDT-backed and no document is wired here, so
@@ -284,7 +293,6 @@ describe('processing-only parameter policy', () => {
     afterEach(() => {
         stopAutomationRecording();
         clearHandlerRegistry();
-        commandProjectRevisionPort.setProvider(null);
         undoStore.set({ past: [], future: [] });
         automationStore.set({ lanes: [] });
         trackStore.set({ ...defaultTrackState });

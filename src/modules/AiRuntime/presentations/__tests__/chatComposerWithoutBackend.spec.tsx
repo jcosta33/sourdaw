@@ -146,7 +146,6 @@ describe('chat composer without a model backend', () => {
 
     afterEach(() => {
         stopGenerating();
-        commandProjectRevisionPort.setProvider(null);
         clearPendingActionConfirmations();
         clearAiHistory();
         clearUndoHistory();

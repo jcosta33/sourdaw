@@ -860,7 +860,6 @@ describe('creative interpretation execution', () => {
         resetActionReplayAuthority();
         clearHandlerRegistry();
         clearMidiTransformRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         clearAiHistory();
         clearPendingActionConfirmations();
         agentRunLifecycle.clear();

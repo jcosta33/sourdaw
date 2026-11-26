@@ -9,13 +9,11 @@ import { captureProjectRevision } from './captureProjectRevision';
 import { findAutomergeProjectConflicts } from './findAutomergeProjectConflicts';
 
 export function inspectCurrentAgentProjectRepairState(): AgentProjectRepairState | null {
-    if (!agentProjectInspectionPort.isConfigured()) {
-        return null;
-    }
     const projectDocument = automergeRepository.getDoc<Record<string, unknown>>(DOC_PREFIX_ROOT);
     if (!projectDocument) {
         return null;
     }
+    const inspect = agentProjectInspectionPort.inspector();
     const conflicts = findAutomergeProjectConflicts({ document: projectDocument });
     const rawProjectionLosses = findAutomergeStorageRawProjectionLosses({
         docId: DOC_PREFIX_ROOT,
@@ -23,7 +21,7 @@ export function inspectCurrentAgentProjectRepairState(): AgentProjectRepairState
     });
     const inspection = (() => {
         try {
-            return agentProjectInspectionPort.inspect({ projectDocument, targetIds: [] });
+            return inspect({ projectDocument, targetIds: [] });
         } catch {
             return null;
         }

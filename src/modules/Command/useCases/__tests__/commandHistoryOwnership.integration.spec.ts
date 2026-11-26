@@ -131,7 +131,6 @@ describe('command-owned durable history publication', () => {
             clear: () => undefined,
         });
         clearHandlerRegistry();
-        commandProjectRevisionPort.setProvider(null);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         vi.unstubAllGlobals();

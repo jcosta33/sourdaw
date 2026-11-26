@@ -350,7 +350,6 @@ describe('external plugin capture while saved-state restore is pending (issue 36
     afterEach(async () => {
         await settleNativePreparationWorkers();
         await lockManager.locks.request('sourdaw:project-audio-storage', { mode: 'exclusive' }, async () => undefined);
-        contracts.agentProjectInspectionPort.setProvider(null);
         contracts.clearUndoHistory();
         contracts.resetActionReplayAuthority();
         contracts.clearHandlerRegistry();

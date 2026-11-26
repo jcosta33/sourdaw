@@ -295,7 +295,6 @@ describe('external plugin state survives a failed restore (issue 3693)', () => {
     afterEach(async () => {
         await settleNativePreparationWorkers();
         await lockManager.locks.request('sourdaw:project-audio-storage', { mode: 'exclusive' }, async () => undefined);
-        agentProjectInspectionPort.setProvider(null);
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();

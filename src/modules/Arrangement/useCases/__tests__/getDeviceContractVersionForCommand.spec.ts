@@ -128,8 +128,6 @@ const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {
 describe('getDeviceContractVersionForCommand', () => {
     afterEach(() => {
         trackStore.set(null);
-        commandDeviceVersionsPort.setDeviceTypeResolver(null);
-        commandDeviceVersionsPort.setResolver(null);
     });
 
     it('derives a stable semantic version from the live built-in descriptor', () => {

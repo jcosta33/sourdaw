@@ -1843,7 +1843,6 @@ describe('a bulk request confirmed one batch at a time', () => {
         resetAiWorkflowCommandPreflightFixture();
         resetActionReplayAuthority();
         clearHandlerRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         clearAiHistory();
         clearPendingActionConfirmations();
         agentRunLifecycle.clear();
