@@ -51,6 +51,7 @@ import { getDefaultBendRangeSemitones } from '../noteExpression/getDefaultBendRa
 import { projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
 import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
 
+import { applyPassMidiFx } from './applyPassMidiFx';
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { YIELD_EVERY_N_NOTES } from './constants';
 import { drivesTrackMixer } from './drivesTrackMixer';
@@ -1164,15 +1165,14 @@ export async function scheduleTrackClips({
                 if (frozenSource && !frozenWindow) {
                     throw new Error('Invalid frozen MIDI take window');
                 }
-                const acceptedSourceNotes = applyTrackMidiFx({
-                    midiFx: sourceTrack.midiFx,
+                const acceptedSourceNotes = applyPassMidiFx({
+                    track: sourceTrack,
                     notes: frozenWindow?.notes ?? sourceNotes,
-                    pass: {
-                        projectProbabilitySeed: midi.probabilitySeed,
-                        clipId: frozenSource?.sourceClipId ?? clip.id,
-                        absoluteOccurrenceIndex,
-                    },
+                    projectProbabilitySeed: midi.probabilitySeed,
                     selectProbability: selectMidiEventProbability,
+                    clipId: clip.id,
+                    frozenSource,
+                    absoluteOccurrenceIndex,
                 }).filter((note) =>
                     selectMidiEventProbability({
                         projectProbabilitySeed: midi.probabilitySeed,
