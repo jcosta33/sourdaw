@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { captureCommandBatchPreflightState } from '#/app/captureCommandBatchPreflightState';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -48,6 +49,10 @@ import { sendChatMessage as sendChatMessageUseCase } from '../sendChatMessage';
 import { AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON } from './aiWorkflowCommandPreflightFixture';
 import { landProjectEdit } from './landProjectEdit';
 import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 

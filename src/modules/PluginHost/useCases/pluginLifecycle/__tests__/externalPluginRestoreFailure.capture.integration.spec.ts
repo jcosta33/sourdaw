@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     installNativePreparationWorker,
@@ -37,6 +38,10 @@ import { activateExternalPlugin } from '../activateExternalPlugin';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
 import { hasUnresolvedExternalPluginRestoreFailure } from '../hasUnresolvedExternalPluginRestoreFailure';
 import { unloadPlugin } from '../unloadPlugin';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // The native plugin bridge is the controlled boundary: real activation, real
 // capture, real command dispatch, and the real save/export persistence stack

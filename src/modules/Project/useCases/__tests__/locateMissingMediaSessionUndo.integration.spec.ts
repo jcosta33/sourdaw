@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
@@ -51,6 +52,10 @@ import { defaultProjectStoreState, projectStore } from '../../stores/projectStor
 import { locateMissingMedia } from '../locateMissingMedia';
 import { runProjectLoadTransaction } from '../projectPersistence/helpers/runProjectLoadTransaction';
 import { setProjectIdentityTransitionDependencies } from '../projectPersistence/projectIdentityTransitionDependencies';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const SESSION_KEY = 'sourdaw-undo-session';
 const io = vi.hoisted(() => ({ buffers: new Map<string, AudioBuffer>(), decode: vi.fn() }));
@@ -279,7 +284,6 @@ describe('Locate session Undo through production registration and durable reload
         flushAutomergeStorageWrites();
         clearUndoHistory();
         clearHandlerRegistry();
-        sessionUndoWitnessStampPort.setProvider(null);
         setActionHistoryMetadataPort({
             record: () => [],
             markReverted: () => ({ status: 'unavailable' }),

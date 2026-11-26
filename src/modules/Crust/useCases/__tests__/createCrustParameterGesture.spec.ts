@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
 import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
@@ -53,6 +55,11 @@ import {
 import { crustStore, getCrustState } from '../../stores/crustStore';
 import { createCrustParameterGesture } from '../createCrustParameterGesture';
 import { setCrustParamWithAudio } from '../crustParamBridge/setCrustParamWithAudio';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillTransportRegisteredPorts();
+});
 
 const audio = vi.hoisted(() => ({ updateDeviceParam: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({

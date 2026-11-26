@@ -30,6 +30,7 @@ import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/
 import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { AppActionCommittedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
 import { macroStore } from '../../stores/macroStore';
@@ -47,6 +48,10 @@ import { revertAction } from '../revertAction';
 import { stampSessionUndoWitness } from '../stampSessionUndoWitness';
 import { undo } from '../undo';
 import { rebuildTreeFromPast } from '../undoTree/rebuildTreeFromPast';
+
+beforeAll(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('../macro/recording/recordAction', async (importOriginal) => {
@@ -296,7 +301,6 @@ describe('exact row captures through real Command history and persistence (#5695
     });
     afterAll(async () => {
         unsubscribe();
-        sessionUndoWitnessStampPort.setProvider(null);
         setActionHistoryMetadataPort({
             record: () => [],
             markReverted: () => ({ status: 'unavailable' }),

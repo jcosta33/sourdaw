@@ -10,6 +10,7 @@ import {
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
+import { fillProductionBriefAdmissionPort, fillUndoReplayPreparationPort } from '../../__tests__/fillRegisteredPorts';
 import { commandBatchIdempotencyStore } from '../../stores/commandBatchIdempotencyStore';
 import { type ActionHistoryMetadata } from '../actionHistoryMetadataPort';
 import { commandBatchExecutionAuthorityPort } from '../commandBatchExecutionAuthorityPort';
@@ -21,6 +22,11 @@ import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommand
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
 
 import { executeApprovedVersionedCommandBatchEnvelope as executeVersionedCommandBatchEnvelope } from './commandApprovalTestFixture';
+
+beforeEach(() => {
+    fillProductionBriefAdmissionPort();
+    fillUndoReplayPreparationPort();
+});
 
 type SetTrackGainAction = Extract<AppAction, { type: 'setTrackGain' }>;
 

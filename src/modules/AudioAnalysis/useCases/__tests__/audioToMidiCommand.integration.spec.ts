@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 import { clone } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -59,6 +60,10 @@ import { handleAudioToMidi } from '../../handlers/analysis/handleAudioToMidi';
 import { audioToMidi } from '../audioToMidi';
 import * as onsetDetection from '../detectOnsets';
 import { insertPolyphonicMidiNotes } from '../insertPolyphonicMidiNotes';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 registerProjectSlotProjections();

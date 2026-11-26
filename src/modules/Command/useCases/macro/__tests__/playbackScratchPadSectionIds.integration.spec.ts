@@ -33,7 +33,12 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { fillCommandRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { playMacro } from '../playback';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // A capture mints the pad section ids its later edits name. A replayed capture
 // mints fresh ones, so playback must map each recorded pad id onto the id the

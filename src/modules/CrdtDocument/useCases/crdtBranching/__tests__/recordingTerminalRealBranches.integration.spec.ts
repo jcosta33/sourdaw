@@ -2,6 +2,8 @@ import { toJS } from '@automerge/automerge';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
@@ -56,6 +58,14 @@ import { resetCrdtProjectAuthority } from '../../resetCrdtProjectAuthority';
 import { whenBranchStateSettled } from '../../whenBranchStateSettled';
 import { forkProjectBranch } from '../forkProjectBranch';
 import { switchBranch } from '../switchBranch';
+
+beforeEach(() => {
+    fillTransportRegisteredPorts();
+});
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 

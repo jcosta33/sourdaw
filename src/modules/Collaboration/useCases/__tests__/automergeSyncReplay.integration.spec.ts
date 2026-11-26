@@ -1,6 +1,7 @@
 import { type Doc, change, load, save } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -28,6 +29,10 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { AutomergeSync } from '../automergeSync';
 
 import { createPeerSyncMessages } from './peerSyncHandshake';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /** Entries as a peer may send them — including shapes the sanitizer rejects. */
 type IncomingHistoryEntry = {

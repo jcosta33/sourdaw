@@ -1,6 +1,7 @@
 import { getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -78,6 +79,10 @@ import { defaultTimelineEditingState, timelineEditingStore } from '../../../stor
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { setTimeOperationDependencies } from '../../../useCases/timeOperations/timeOperationDependencies';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type NotificationEvents = { 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload };
 

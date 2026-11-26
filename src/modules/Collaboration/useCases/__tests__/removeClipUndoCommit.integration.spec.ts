@@ -1,6 +1,7 @@
 import { change, clone, load, save, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
@@ -50,6 +51,10 @@ import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 import { AutomergeSync } from '../automergeSync';
 
 import { createPeerSyncMessages } from './peerSyncHandshake';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 

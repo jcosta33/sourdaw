@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
@@ -121,6 +122,10 @@ import { handleTrimClipStart } from '../handleTrimClipStart';
 import { isRestoreClipSessionPayload, isRestoreClipSplitSessionPayload } from '../validateClipEditSessionEntries';
 
 import legacyAudioSplitUndo5812 from './fixtures/legacyAudioSplitUndo5812.json';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const UNDO_SESSION_KEY = 'sourdaw-undo-session';
 

@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -61,6 +62,10 @@ import {
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 
 import { projectOfflineAudioClipPlaybacks } from '../projectOfflineAudioClipPlaybacks';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type Project = { tracks: NonNullable<typeof trackStore.value> };
 let stopProjectionBridge: () => void;

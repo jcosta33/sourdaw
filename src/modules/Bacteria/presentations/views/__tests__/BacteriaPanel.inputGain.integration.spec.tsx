@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -40,6 +41,10 @@ import { DEFAULT_PATCH } from '../../../models/BacteriaPatch';
 import { bacteriaStore, setBacteriaSnapshotValues } from '../../../stores/bacteriaStore';
 import { applyBacteriaMorphWithAudio } from '../../../useCases/bacteriaParamBridge/applyBacteriaMorph';
 import { BacteriaPanel } from '../BacteriaPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const DEVICE_ID = 'bacteria-input';
 const OTHER_DEVICE_ID = 'other-bacteria-input';

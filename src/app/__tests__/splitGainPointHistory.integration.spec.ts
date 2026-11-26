@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -69,6 +70,10 @@ import {
 
 import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
 import { registerProjectSlotProjections } from '../registerProjectSlotProjections';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const SESSION_KEY = 'sourdaw-undo-session';
 const PROJECT_ID = 'split-gain-history-project';

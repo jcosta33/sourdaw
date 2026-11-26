@@ -33,6 +33,7 @@ import {
 import { midiStore } from '#/modules/MIDI/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { type UndoEntry } from '../../models/UndoEntry';
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
@@ -53,6 +54,10 @@ import { undo } from '../undo';
 import { rebuildTreeFromPast } from '../undoTree/rebuildTreeFromPast';
 
 import legacyFixtures from './fixtures/legacyMidiTrimReplay.json';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
@@ -239,7 +244,6 @@ describe('authentic pre-capture trim history replay (#5696)', () => {
 
     afterAll(async () => {
         unsubscribe();
-        sessionUndoWitnessStampPort.setProvider(null);
         setActionHistoryMetadataPort({
             record: () => [],
             markReverted: () => ({ status: 'unavailable' }),

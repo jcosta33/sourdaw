@@ -670,7 +670,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/vibeMixingControlLoop.spec.ts",
-                    "digest": "e011b789c7fc60dca527cf948d76605914d14e4b3a554c3a8dfa323c2f324b7d"
+                    "digest": "bc27c8d65eb2dcdd7bf0770bedb91dcc9701cd286316a240397ed0dad0752620"
                 }
             ]
         },
@@ -682,7 +682,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/wholeProjectVibeMixPlan.spec.ts",
-                    "digest": "61efcab73487d1a1e436df533547ab12dc57645a997aca9ec0890b17e8afb3de"
+                    "digest": "84213bfb26d0a7c7ad610e8a9846a80b38e4c9f68b9406a10d55a1181eff9131"
                 }
             ]
         },
@@ -802,7 +802,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts",
-                    "digest": "37b79de08451f2e5c3896841cff827b182df96ac6be08e0488b4101a65270a36"
+                    "digest": "f83716e05dd5f5a35215a78ca5493b01ddc4458c3ef1814c112ac6f2428f5851"
                 }
             ]
         },

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     installNativePreparationWorker,
@@ -11,6 +12,10 @@ import {
     type TransactionalIndexedDbInstallation,
 } from '#/infra/testing/installTransactionalIndexedDb';
 import { getWorkspaceHandlers } from '#/modules/WorkspaceShell/useCases';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const mocks = vi.hoisted(() => ({
     downloadBlob: vi.fn<(data: Blob | BlobPart, filename: string, mimeType?: string) => void>(),

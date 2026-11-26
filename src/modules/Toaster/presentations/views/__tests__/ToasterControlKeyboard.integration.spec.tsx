@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -23,6 +24,10 @@ import { registerToasterDevice, resetToasterDeviceLifecycleState, toasterStore }
 import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersistence';
 import { stopSequencer } from '../../../useCases/stopSequencer';
 import { ToasterPanel } from '../ToasterPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const engine = vi.hoisted(() => ({
     getTrackStrip: vi.fn(),

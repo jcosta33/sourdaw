@@ -9,12 +9,17 @@ import {
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { type ActionHandler, type HandlerCommitValidation } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { AppActionCommittedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
 import { clearUndoHistory } from '../clearUndoHistory';
 import { executeAppAction } from '../executeAppAction';
 import { executeAppActionBatch } from '../executeAppActionBatch';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type Document = { editingTool: { tool: string }; snapValue: { value: number } };
 type Action = { type: 'setEditingTool'; payload: { tool: string } };

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -42,6 +43,10 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const { createMockAudioContext } = await vi.hoisted(async () => {
     const { createMockAudioContext } = await import('#/helpers/__tests__/audioContext.mock');

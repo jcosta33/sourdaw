@@ -1,6 +1,7 @@
 import { clone as cloneAutomergeDoc, load, save } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -43,6 +44,10 @@ import { stageRecordingTake } from '../../../useCases/recording/stageRecordingTa
 import { startRecording } from '../../../useCases/recording/startRecording';
 import { stopRecording } from '../../../useCases/recording/stopRecording';
 import { updateTrack } from '../../../useCases/updateTrack';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const TRACK_ID = 'track-audio';
 

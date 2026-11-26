@@ -31,8 +31,13 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { fillCommandRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { type Macro } from '../../../models/Macro';
 import { playMacro } from '../playback';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // The lane fold (#4962 review): a replayed addAutomationLane whose track
 // already owns a track-level lane for the parameter is dropped by the handler's

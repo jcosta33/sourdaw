@@ -1,6 +1,7 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     holdNextNativePreparation,
     installNativePreparationWorker,
@@ -18,6 +19,10 @@ import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 
 import type { ProjectDirectoryHandle } from '../../../../repositories/project/projectDirectory';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 function filePosition(value: number | null | undefined): number {
     if (value === null || value === undefined || !Number.isSafeInteger(value) || value < 0) {

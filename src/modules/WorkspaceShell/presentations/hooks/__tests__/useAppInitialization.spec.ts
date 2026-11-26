@@ -12,6 +12,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { syncControlRoomMonitoring } from '#/modules/ControlRoom/useCases';
 import { syncKneadToEngine } from '#/modules/Knead/useCases';
+import { initWebMidi } from '#/modules/MIDI/useCases';
 import { finishProjectLoading, loadProject, reportProjectLoadFailure, saveProject } from '#/modules/Project/useCases';
 import { syncTransportMapsToNativeSession } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -685,6 +686,23 @@ describe('useAppInitialization — Project loading boundary', () => {
 
         await waitFor(() => {
             expect(loadProject).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    it('starts live MIDI input only once identity-transition configuration resolves', async () => {
+        identityTransitionReady.hold();
+
+        renderHook(() => useAppInitialization());
+
+        await waitFor(() => {
+            expect(initializeAudioEngine).toHaveBeenCalledOnce();
+        });
+        expect(initWebMidi).not.toHaveBeenCalled();
+
+        identityTransitionReady.release();
+
+        await waitFor(() => {
+            expect(initWebMidi).toHaveBeenCalledTimes(1);
         });
     });
 
