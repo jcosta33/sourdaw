@@ -18,6 +18,7 @@ import { PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
 // is a cycle: importing that barrel here reds `deps:validate` with ~200 no-circular rows.
 import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
+import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
 
 import { hasNoteExpression, normalizeNoteExpression } from '../../engine/noteExpression';
 import { resolveDrumKitBy, resolveDrumKitOutputGain } from '../../models/DrumKitSelection';
@@ -923,7 +924,16 @@ export async function scheduleTrackClips({
                     const passStart = frozenRepeat.startBeat;
                     const passEnd = frozenRepeat.endBeat;
                     iterations.push({
-                        sourceNotes: window.notes
+                        sourceNotes: applyTrackMidiFx({
+                            midiFx: yeastSourceTrack.midiFx,
+                            notes: window.notes,
+                            pass: {
+                                projectProbabilitySeed: midi.probabilitySeed,
+                                clipId: frozenSource.sourceClipId,
+                                absoluteOccurrenceIndex,
+                            },
+                            selectProbability: selectMidiEventProbability,
+                        })
                             .filter((note) =>
                                 selectMidiEventProbability({
                                     projectProbabilitySeed: midi.probabilitySeed,
@@ -952,7 +962,16 @@ export async function scheduleTrackClips({
                     // the trimmed region end, or stored at or past an
                     // anchorless loop's length, must stay silent, and a
                     // generator must never be fed it as pass input.
-                    sourceNotes: sourceNotes.filter(
+                    sourceNotes: applyTrackMidiFx({
+                        midiFx: yeastSourceTrack.midiFx,
+                        notes: sourceNotes,
+                        pass: {
+                            projectProbabilitySeed: midi.probabilitySeed,
+                            clipId: clip.id,
+                            absoluteOccurrenceIndex,
+                        },
+                        selectProbability: selectMidiEventProbability,
+                    }).filter(
                         (note) =>
                             isBeatInEnabledClipLoopWindow({
                                 relativeBeat: note.startBeat - midiOffsetBeats,
@@ -1145,7 +1164,16 @@ export async function scheduleTrackClips({
                 if (frozenSource && !frozenWindow) {
                     throw new Error('Invalid frozen MIDI take window');
                 }
-                const acceptedSourceNotes = (frozenWindow?.notes ?? sourceNotes).filter((note) =>
+                const acceptedSourceNotes = applyTrackMidiFx({
+                    midiFx: sourceTrack.midiFx,
+                    notes: frozenWindow?.notes ?? sourceNotes,
+                    pass: {
+                        projectProbabilitySeed: midi.probabilitySeed,
+                        clipId: frozenSource?.sourceClipId ?? clip.id,
+                        absoluteOccurrenceIndex,
+                    },
+                    selectProbability: selectMidiEventProbability,
+                }).filter((note) =>
                     selectMidiEventProbability({
                         projectProbabilitySeed: midi.probabilitySeed,
                         clipId: frozenSource?.sourceClipId ?? clip.id,

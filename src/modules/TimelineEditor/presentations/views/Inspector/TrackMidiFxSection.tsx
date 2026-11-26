@@ -153,17 +153,30 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                 </>
                             ) : null}
                             {fx.type === 'probability' ? (
-                                <Stack align="center" gap={1}>
-                                    <RotaryKnob
-                                        aria-label={`${fx.name} ${index + 1} seed`}
-                                        size="sm"
-                                        value={fx.parameterValues.seed || 12345}
-                                        min={1}
-                                        max={65535}
-                                        onChange={(value) => handleParamChange(fx.id, 'seed', value)}
-                                    />
-                                    <MixerStripValue size="sm">Seed</MixerStripValue>
-                                </Stack>
+                                <>
+                                    <Stack align="center" gap={1}>
+                                        <RotaryKnob
+                                            aria-label={`${fx.name} ${index + 1} chance`}
+                                            size="sm"
+                                            value={fx.parameterValues.chance ?? 100}
+                                            min={0}
+                                            max={100}
+                                            onChange={(value) => handleParamChange(fx.id, 'chance', value)}
+                                        />
+                                        <MixerStripValue size="sm">Chance</MixerStripValue>
+                                    </Stack>
+                                    <Stack align="center" gap={1}>
+                                        <RotaryKnob
+                                            aria-label={`${fx.name} ${index + 1} seed`}
+                                            size="sm"
+                                            value={fx.parameterValues.seed || 12345}
+                                            min={1}
+                                            max={65535}
+                                            onChange={(value) => handleParamChange(fx.id, 'seed', value)}
+                                        />
+                                        <MixerStripValue size="sm">Seed</MixerStripValue>
+                                    </Stack>
+                                </>
                             ) : null}
                         </Row>
                     </ChoiceCard>
