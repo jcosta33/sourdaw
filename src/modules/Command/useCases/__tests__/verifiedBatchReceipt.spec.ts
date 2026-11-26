@@ -14,6 +14,7 @@ import {
 } from '#/modules/Command/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
+import { fillProductionBriefAdmissionPort, fillUndoReplayPreparationPort } from '../../__tests__/fillRegisteredPorts';
 import { createEmptyTree } from '../../models/UndoTree';
 import { registerInMemoryCommandBatchIdempotency } from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { type ActionHistoryMetadata } from '../actionHistoryMetadataPort';
@@ -328,6 +329,8 @@ describe('verified batch receipt', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        fillProductionBriefAdmissionPort();
+        fillUndoReplayPreparationPort();
         clearHandlerRegistry();
         registerInMemoryCommandBatchIdempotency();
         mutationCount = 0;

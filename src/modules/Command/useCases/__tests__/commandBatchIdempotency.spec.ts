@@ -10,6 +10,7 @@ import {
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
+import { fillProductionBriefAdmissionPort, fillUndoReplayPreparationPort } from '../../__tests__/fillRegisteredPorts';
 import { type CommandBatchIdempotencyRepository } from '../../models/CommandBatchIdempotency';
 import { commandBatchIdempotencyStore } from '../../stores/commandBatchIdempotencyStore';
 import { undoStore as undoHistoryStore } from '../../stores/undoStore';
@@ -176,6 +177,8 @@ describe('command batch idempotency', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        fillProductionBriefAdmissionPort();
+        fillUndoReplayPreparationPort();
         vi.stubGlobal('navigator', {
             ...navigator,
             locks: {

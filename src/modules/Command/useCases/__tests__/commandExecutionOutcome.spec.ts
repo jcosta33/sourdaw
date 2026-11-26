@@ -16,6 +16,7 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { type ActionHandler, type AppAction, type HandlerAfterCommit } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { registerInMemoryCommandBatchIdempotency } from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
@@ -183,6 +184,10 @@ function createHandler<Action extends AppAction>(input: {
         undoable: input.undoable ?? true,
     };
 }
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 describe('command execution outcome vocabulary', () => {
     describe('published terminal statuses', () => {
