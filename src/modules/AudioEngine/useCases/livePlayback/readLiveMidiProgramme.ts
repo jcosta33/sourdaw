@@ -62,8 +62,14 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
     const midi = midiStore.value;
     const probabilitySeed = midi?.probabilitySeed ?? 0;
     const { project } = offlinePpqEndpointProjectorState;
-    const { createProjector, createChordPitchProjector, selectProbability, resolveArticulationId } =
-        offlineMidiEventProjectorState;
+    const {
+        createProjector,
+        createChordPitchProjector,
+        selectProbability,
+        resolveArticulationId,
+        projectClipControllers,
+        projectChannelBend,
+    } = offlineMidiEventProjectorState;
     if (!midi || !project || !createProjector || !selectProbability) {
         return { ...EMPTY_PROGRAMME, probabilitySeed };
     }
@@ -88,6 +94,12 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
             selectProbability,
             projectChordPitch: createChordPitchProjector?.() ?? null,
             resolveArticulationId,
+            hostedChannelMessages: {
+                ccByClipId: midi.ccByClipId,
+                pitchBendByClipId: midi.pitchBendByClipId,
+                projectClipControllers,
+                projectChannelBend,
+            },
             span: input.span,
         }),
         probabilitySeed,

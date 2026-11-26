@@ -32,6 +32,7 @@ import {
 import { type EngineTransportPosition } from '../../../models/EngineTransportPosition';
 import { armNativeLiveMidiWriter } from '../armNativeLiveMidiWriter';
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
+import { isMidiNoteEvent } from '../isMidiNoteEvent';
 import { nativeEnginePlayheadFeed, pollNativeEnginePlayheadOnce } from '../nativeEnginePlayheadFeedState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import {
@@ -199,10 +200,12 @@ function persistentMidiSink(initialPosition = 0) {
                     // clears have applied; the host has already returned applied.
                     continue;
                 }
+                // This model's programmes carry notes alone.
+                const notes = command.notes.filter(isMidiNoteEvent);
                 const held = new Set(eventIdentities(next));
-                expect(eventIdentities(command.notes).filter((identity) => held.has(identity))).toEqual([]);
-                scheduledLate.push(...eventIdentities(command.notes.filter((event) => event.time < position)));
-                next.push(...command.notes);
+                expect(eventIdentities(notes).filter((identity) => held.has(identity))).toEqual([]);
+                scheduledLate.push(...eventIdentities(notes.filter((event) => event.time < position)));
+                next.push(...notes);
             }
         }
         const after = new Set(eventIdentities(next));
@@ -266,7 +269,7 @@ function batches(): AudioGraphCommandBatch[] {
 function scheduledIn(index: number): AudioGraphMidiNoteEvent[] {
     return (batches()[index]?.commands ?? [])
         .filter((command): command is AudioGraphScheduleMidiCommand => command.kind === 'schedule-midi')
-        .flatMap((command) => command.notes);
+        .flatMap((command) => command.notes.filter(isMidiNoteEvent));
 }
 
 function clearsIn(index: number): AudioGraphClearMidiCommand[] {

@@ -9,6 +9,7 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
+import { isMidiNoteEvent } from './isMidiNoteEvent';
 import {
     MIDI_NOTE_STORE_CAPACITY,
     MIDI_TRAIL_SECONDS,
@@ -119,7 +120,7 @@ function groupWithReleases(
         }
         const event = slot.events[index];
         const partner = slot.loopNotePartners?.[index];
-        if (event?.isNoteOn && partner !== undefined && !retained.has(partner)) {
+        if (event && isMidiNoteEvent(event) && event.isNoteOn && partner !== undefined && !retained.has(partner)) {
             additions.add(partner);
         }
     }
@@ -202,6 +203,7 @@ function spanningReleaseIndices(
         const onset = partner === undefined ? undefined : slot.events[partner];
         if (
             event &&
+            isMidiNoteEvent(event) &&
             !event.isNoteOn &&
             onset &&
             Math.round(onset.time * sampleRate) < position &&

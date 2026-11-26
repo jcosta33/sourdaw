@@ -244,6 +244,28 @@ pub struct HostMidiEvent {
     pub channel: i16,
     pub is_note_on: bool,
     pub frame_offset: u32,
+    /// A key, or a channel message. For anything but [`HostMidiMessage::Note`]
+    /// the key fields are zero and unread.
+    pub message: HostMidiMessage,
+}
+
+/// The MIDI 1.0 channel voice messages a [`HostMidiEvent`] carries to a
+/// plugin, each translated into the format's own vocabulary by its backend:
+/// VST3 maps every one but a key through the plugin's `IMidiMapping` onto a
+/// parameter change at the event's sample offset; CLAP takes them as
+/// `CLAP_EVENT_MIDI`. Fixed-size and `Copy`, because the audio thread stages
+/// them without allocating.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HostMidiMessage {
+    /// A note-on or note-off, as the event's key fields say.
+    #[default]
+    Note,
+    /// A control change: controller `0..=127`, value `0..=127`.
+    ControlChange { controller: u8, value: u8 },
+    /// The channel's pitch wheel, 14-bit `0..=16383`, centre 8192.
+    PitchBend { value: u16 },
+    /// Channel pressure (aftertouch), `0..=127`.
+    ChannelPressure { value: u8 },
 }
 
 /// Host timeline handed to a plugin each block.

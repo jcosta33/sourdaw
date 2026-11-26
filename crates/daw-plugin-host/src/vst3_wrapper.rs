@@ -20,9 +20,9 @@ use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
     signal_pending_process_refusal, AudioPlugin, EditorWindowResizer, HostMidiEvent,
-    HostParameterUpdate, HostTransport, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
-    PluginHostRequestNotifier, ProcessMode, ProcessingGate, DEFAULT_EDITOR_CONTENT_SCALE,
-    MAX_MIDI_EVENTS_PER_BLOCK,
+    HostMidiMessage, HostParameterUpdate, HostTransport, HostedPluginRuntime,
+    LatencyChangeNotifier, PluginError, PluginHostRequestNotifier, ProcessMode, ProcessingGate,
+    DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use crate::vst3_bus_layout::{
     activate_main_audio_bus, negotiate_bus_layout, silent_channel_flags, BusGeometry, BusLayout,
@@ -36,6 +36,7 @@ use crate::vst3_host::{
     read_string128, MessageTarget, Vst3HostContext, Vst3HostState, COMPONENT_RESTART_FLAGS,
     MAX_PARAMETER_GESTURES,
 };
+use crate::vst3_midi_mapping::MidiControllerAssignments;
 use crate::vst3_module::{ModuleError, Vst3Module};
 use crate::vst3_scanner::{category_from_vst3_sub_categories, split_sub_categories};
 use std::cell::Cell;
@@ -109,15 +110,76 @@ const STATE_HEADER_BYTES: usize = 14;
 
 /// One parameter's value for the coming block.
 ///
-/// A single point at sample offset zero, deliberately: the seam delivers the
-/// value a parameter has *reached*, not a curve through the block. Sample
-/// accurate automation is the automation lane's job and is not modelled here, so
-/// pretending to a ramp would be inventing data.
-#[derive(Default)]
+/// A host write is a single point at sample offset zero, deliberately: the
+/// seam delivers the value a parameter has *reached*, not a curve through the
+/// block. Sample accurate automation is the automation lane's job and is not
+/// modelled here, so pretending to a ramp would be inventing data. A MIDI
+/// controller the plugin maps onto a parameter is the exception, because it
+/// *was* written at a sample: each one adds a point at its own offset, after
+/// the host's, in the order the block carried them. The points are reserved
+/// at construction ([`HostParameterChanges::new`]), so filling them allocates
+/// nothing.
 struct HostParamValueQueue {
     param_id: Cell<ParamID>,
-    value: Cell<ParamValue>,
-    filled: Cell<bool>,
+    /// `(sample offset, value)`, ascending by offset; `count` are live.
+    points: Box<[Cell<(int32, ParamValue)>]>,
+    count: Cell<usize>,
+}
+
+impl HostParamValueQueue {
+    fn with_points(points: usize) -> Self {
+        Self {
+            param_id: Cell::new(0),
+            points: (0..points.max(1)).map(|_| Cell::new((0, 0.0))).collect(),
+            count: Cell::new(0),
+        }
+    }
+
+    /// The value the parameter reaches by the block's end.
+    fn value(&self) -> ParamValue {
+        self.last_point().map_or(0.0, |(_, value)| value)
+    }
+
+    fn filled(&self) -> bool {
+        self.count.get() > 0
+    }
+
+    fn last_point(&self) -> Option<(int32, ParamValue)> {
+        let count = self.count.get();
+        (count > 0).then(|| self.points[count - 1].get())
+    }
+
+    /// Replace every point with one at offset zero.
+    fn set(&self, value: ParamValue) {
+        self.points[0].set((0, value));
+        self.count.set(1);
+    }
+
+    /// Add a point at `offset`, no earlier than the last. A point on the last
+    /// point's offset replaces it: VST3 reads one value per offset. Answers
+    /// whether the queue had room. **RT-safe.**
+    fn push_point(&self, offset: int32, value: ParamValue) -> bool {
+        let count = self.count.get();
+        if let Some((last_offset, _)) = self.last_point() {
+            if offset <= last_offset {
+                self.points[count - 1].set((last_offset, value));
+                return true;
+            }
+        }
+        let Some(slot) = self.points.get(count) else {
+            return false;
+        };
+        slot.set((offset, value));
+        self.count.set(count + 1);
+        true
+    }
+
+    /// Whether any point carries `value`, at single precision.
+    fn carries(&self, value: ParamValue) -> bool {
+        self.points[..self.count.get()]
+            .iter()
+            .any(|point| point.get().1 as f32 == value as f32)
+    }
 }
 
 impl Class for HostParamValueQueue {
@@ -130,11 +192,7 @@ impl IParamValueQueueTrait for HostParamValueQueue {
     }
 
     unsafe fn getPointCount(&self) -> int32 {
-        if self.filled.get() {
-            1
-        } else {
-            0
-        }
+        self.count.get() as int32
     }
 
     unsafe fn getPoint(
@@ -143,25 +201,33 @@ impl IParamValueQueueTrait for HostParamValueQueue {
         sample_offset: *mut int32,
         value: *mut ParamValue,
     ) -> int32 {
-        if index != 0 || !self.filled.get() || sample_offset.is_null() || value.is_null() {
+        let Some(point) = usize::try_from(index)
+            .ok()
+            .filter(|index| *index < self.count.get())
+            .map(|index| self.points[index].get())
+        else {
+            return kInvalidArgument;
+        };
+        if sample_offset.is_null() || value.is_null() {
             return kInvalidArgument;
         }
         // SAFETY: non-null (checked above); `IParamValueQueue::getPoint` gives
         // the plugin's own writable out-parameter, live for this call.
-        unsafe { *sample_offset = 0 };
+        unsafe { *sample_offset = point.0 };
         // SAFETY: non-null (checked above); the plugin's own out-parameter.
-        unsafe { *value = self.value.get() };
+        unsafe { *value = point.1 };
         kResultOk
     }
 
+    /// A plugin reporting output keeps the value it reached, at offset zero:
+    /// the host reads an output parameter's final value and nothing else.
     unsafe fn addPoint(
         &self,
         _sample_offset: int32,
         value: ParamValue,
         index: *mut int32,
     ) -> int32 {
-        self.value.set(value);
-        self.filled.set(true);
+        self.set(value);
         if !index.is_null() {
             // SAFETY: non-null (checked above); `addPoint`'s `index` is the
             // plugin's own writable out-parameter, live for this call.
@@ -181,10 +247,12 @@ struct HostParameterChanges {
 }
 
 impl HostParameterChanges {
-    fn new() -> Self {
+    /// A list whose queues each hold `points`: one for an output list, room for
+    /// a host write and a whole block of mapped MIDI for the input list.
+    fn new(points: usize) -> Self {
         Self {
             queues: (0..MAX_PARAMETER_QUEUES)
-                .map(|_| ComWrapper::new(HostParamValueQueue::default()))
+                .map(|_| ComWrapper::new(HostParamValueQueue::with_points(points)))
                 .collect(),
             used: Cell::new(0),
         }
@@ -202,9 +270,18 @@ impl HostParameterChanges {
         let Some(position) = self.queue_index_for(param_id) else {
             return;
         };
-        let queue = &self.queues[position];
-        queue.value.set(value);
-        queue.filled.set(true);
+        self.queues[position].set(value);
+    }
+
+    /// Add one point at `offset` to a parameter's queue, after whatever it
+    /// already holds. **RT-safe.** Answers whether it found room: a queue is
+    /// reserved for a whole block of events, so only a block driving more
+    /// than `MAX_PARAMETER_QUEUES` distinct parameters is refused.
+    fn stage_point(&self, param_id: ParamID, offset: int32, value: ParamValue) -> bool {
+        let Some(position) = self.queue_index_for(param_id) else {
+            return false;
+        };
+        self.queues[position].push_point(offset, value)
     }
 
     /// The queue already holding this parameter, or a freshly claimed one.
@@ -222,10 +299,9 @@ impl HostParameterChanges {
         }
         let queue = &self.queues[used];
         queue.param_id.set(param_id);
-        queue.value.set(0.0);
         // A queue claimed by the plugin through `addParameterData` holds no
         // value until it adds a point; one the host stages is filled at once.
-        queue.filled.set(false);
+        queue.count.set(0);
         self.used.set(used + 1);
         Some(used)
     }
@@ -240,8 +316,8 @@ impl HostParameterChanges {
     fn staged(&self) -> impl Iterator<Item = (ParamID, ParamValue)> + '_ {
         self.queues[..self.used.get()]
             .iter()
-            .filter(|queue| queue.filled.get())
-            .map(|queue| (queue.param_id.get(), queue.value.get()))
+            .filter(|queue| queue.filled())
+            .map(|queue| (queue.param_id.get(), queue.value()))
     }
 
     /// Whether the list carries `value` for `param_id`, at single precision.
@@ -249,10 +325,12 @@ impl HostParameterChanges {
     ///
     /// A processor that holds its parameters as `f32` — most do — echoes a
     /// host write rounded to that precision, and the echo is still the host's
-    /// value, not a move of the plugin's own.
+    /// value, not a move of the plugin's own. Every point counts, so a mapped
+    /// controller's value echoed back mid-block is the host's too.
     fn carries(&self, param_id: ParamID, value: ParamValue) -> bool {
-        self.staged()
-            .any(|(staged, staged_value)| staged == param_id && staged_value as f32 == value as f32)
+        self.queues[..self.used.get()]
+            .iter()
+            .any(|queue| queue.param_id.get() == param_id && queue.carries(value))
     }
 }
 
@@ -512,6 +590,7 @@ fn output_event(event: &Event, block_frames: usize) -> OutputEvent {
         channel,
         is_note_on,
         frame_offset,
+        message: HostMidiMessage::Note,
     })
 }
 
@@ -1433,6 +1512,15 @@ pub struct Vst3Wrapper {
     /// Scratch the audio thread drains editor gestures into, so draining costs
     /// no allocation.
     gesture_scratch: Box<[HostParameterUpdate; MAX_PARAMETER_QUEUES]>,
+    /// Which parameter each MIDI controller, the pitch wheel and channel
+    /// pressure drive, as the plugin's `IMidiMapping` answered on the control
+    /// path.
+    midi_controller_assignments: MidiControllerAssignments,
+    /// The block's mapped channel messages, `(parameter, offset, value)`,
+    /// waiting for the parameter list to be staged; `midi_parameter_count`
+    /// are live.
+    midi_parameter_scratch: Box<[(ParamID, int32, ParamValue); MAX_MIDI_EVENTS_PER_BLOCK]>,
+    midi_parameter_count: usize,
 
     /// The audio buses this instance runs with, agreed at activation.
     bus_layout: BusLayout,
@@ -1535,6 +1623,10 @@ impl Vst3Wrapper {
             .controller()
             .map(read_only_parameter_ids)
             .unwrap_or_default();
+        let midi_controller_assignments = instance.controller().map_or_else(
+            MidiControllerAssignments::none,
+            MidiControllerAssignments::read,
+        );
         let mut wrapper = Self {
             editor: None,
             processor: None,
@@ -1551,15 +1643,20 @@ impl Vst3Wrapper {
             processing: Arc::new(ProcessingGate::default()),
             input_scratch: Box::new([[0.0; MAX_BUFFER]; CHANNELS]),
             output_scratch: Box::new([[0.0; MAX_BUFFER]; CHANNELS]),
-            parameter_changes: ComWrapper::new(HostParameterChanges::new()),
+            parameter_changes: ComWrapper::new(HostParameterChanges::new(
+                MAX_MIDI_EVENTS_PER_BLOCK + 1,
+            )),
             event_list: ComWrapper::new(HostEventList::new()),
-            output_parameter_changes: ComWrapper::new(HostParameterChanges::new()),
+            output_parameter_changes: ComWrapper::new(HostParameterChanges::new(1)),
             output_events: ComWrapper::new(HostOutputEventList::new(Arc::clone(&output_notes))),
             output_notes,
             read_only_parameters,
             process_context: Box::new(empty_process_context(sample_rate)),
             has_transport: false,
             gesture_scratch: Box::new([HostParameterUpdate::default(); MAX_PARAMETER_QUEUES]),
+            midi_controller_assignments,
+            midi_parameter_scratch: Box::new([(0, 0, 0.0); MAX_MIDI_EVENTS_PER_BLOCK]),
+            midi_parameter_count: 0,
             bus_layout: BusLayout::default(),
             input_bus_buffers: Vec::new(),
             output_bus_buffers: Vec::new(),
@@ -2003,6 +2100,10 @@ impl Vst3Wrapper {
                 .controller()
                 .map(read_only_parameter_ids)
                 .unwrap_or_default();
+            self.midi_controller_assignments = self.instance.controller().map_or_else(
+                MidiControllerAssignments::none,
+                MidiControllerAssignments::read,
+            );
             self.instance.host.state.request_parameters_rescan();
         }
         Ok(())
@@ -2212,10 +2313,21 @@ impl Vst3Wrapper {
         for update in parameter_updates {
             self.parameter_changes.stage(update.param_id, update.value);
         }
+        // After the host's own writes, each at its sample: a controller the
+        // block carried moves its parameter from the value the host set.
+        for &(param_id, offset, value) in &self.midi_parameter_scratch[..self.midi_parameter_count]
+        {
+            self.parameter_changes.stage_point(param_id, offset, value);
+        }
     }
 
-    fn stage_midi(&self, midi_events: &[HostMidiEvent]) {
+    /// Stage a block's MIDI: keys into the event list, and every channel
+    /// message the plugin maps onto a parameter into the scratch
+    /// [`Self::stage_parameter_updates`] adds after the host's writes. A
+    /// message the plugin maps to nothing is one it declined. **RT-safe.**
+    fn stage_midi(&mut self, midi_events: &[HostMidiEvent]) {
         self.event_list.reset();
+        self.midi_parameter_count = 0;
         if !self.accepts_midi {
             // A plugin with no event input bus must not be handed events. This
             // is the point at which VST3 declines to inherit the "every plugin
@@ -2223,7 +2335,22 @@ impl Vst3Wrapper {
             return;
         }
         for event in midi_events {
-            self.event_list.push(note_event(*event));
+            if event.message == HostMidiMessage::Note {
+                self.event_list.push(note_event(*event));
+                continue;
+            }
+            let Some((param_id, value)) = self.midi_controller_assignments.parameter_change(event)
+            else {
+                continue;
+            };
+            let Some(slot) = self
+                .midi_parameter_scratch
+                .get_mut(self.midi_parameter_count)
+            else {
+                continue;
+            };
+            *slot = (param_id, event.frame_offset as int32, value);
+            self.midi_parameter_count += 1;
         }
     }
 

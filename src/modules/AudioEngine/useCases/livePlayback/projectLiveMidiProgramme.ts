@@ -60,7 +60,11 @@ import {
 import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
-import { type AudioGraphDeviceTarget, type AudioGraphMidiNoteEvent } from '../../models/AudioGraphBackend';
+import {
+    type AudioGraphDeviceTarget,
+    type AudioGraphMidiNoteEvent,
+    type AudioGraphScheduledMidiEvent,
+} from '../../models/AudioGraphBackend';
 import {
     type OfflineChordPitchProjector,
     type OfflineMidiArticulationResolver,
@@ -72,8 +76,10 @@ import { getSourceOccurrenceOffset } from '../offlineRender/getSourceOccurrenceO
 import { resolveTrackClipsWithComping, type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
 import { type ResolutionTempoTimeline } from './liveTempoTimeline';
+import { mergeChannelMessages } from './mergeChannelMessages';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeMidiNoteSink } from './nativeMidiNoteSink';
+import { projectHostedChannelMessages, type HostedChannelMessageSource } from './projectHostedChannelMessages';
 
 /** The lowest velocity a sounding note may carry; `0` is a release on the wire. */
 const MIN_NOTE_ON_VELOCITY = 1;
@@ -81,8 +87,11 @@ const MAX_NOTE_VELOCITY = 127;
 
 export type LiveMidiProgrammeTarget = Readonly<{
     target: AudioGraphDeviceTarget;
-    /** Ascending by time, note-offs before note-ons at equal time. */
-    events: readonly AudioGraphMidiNoteEvent[];
+    /**
+     * Ascending by time; at equal time note-offs, then a hosted instrument's
+     * channel messages, then note-ons.
+     */
+    events: readonly AudioGraphScheduledMidiEvent[];
 }>;
 
 export type LiveMidiProgrammeExclusion = Readonly<{ stripId: string; reason: string }>;
@@ -151,6 +160,8 @@ export type LiveMidiProgrammeInput = Readonly<{
      * answer this producer gave before it carried one at all.
      */
     resolveArticulationId: OfflineMidiArticulationResolver | null;
+    /** The stored controller and bend rows a hosted instrument plays beside its notes (#7297). */
+    hostedChannelMessages: HostedChannelMessageSource;
     span: LiveMidiSpan;
 }>;
 
@@ -469,6 +480,34 @@ function conformPitch(input: {
     return projectChordPitch({ pitch, referenceBeat, targetBeat });
 }
 
+/**
+ * What a target is sent: its notes, and for a hosted instrument the track's
+ * stored controllers and bend merged in. A built-in body (`body` present)
+ * voices keys alone and passes a channel message by, so it is sent none.
+ */
+function scheduledEvents(
+    target: Readonly<{
+        body: ReturnType<typeof nativeBuiltinBody>;
+        events: readonly AudioGraphMidiNoteEvent[];
+        clips: readonly ResolvedClip[];
+    }>,
+    input: LiveMidiProgrammeInput,
+    projectBeatToSeconds: (beat: number) => number
+): readonly AudioGraphScheduledMidiEvent[] {
+    const { body, events, clips } = target;
+    if (body) {
+        return events;
+    }
+    const messages = projectHostedChannelMessages({
+        clips,
+        source: input.hostedChannelMessages,
+        projectBeatToSeconds,
+        sampleRate: input.sampleRate,
+        span: input.span,
+    });
+    return mergeChannelMessages(events, messages);
+}
+
 export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMidiProgramme {
     const { stripTracks, attachedInstanceIds, bakedStripIds, carriedStripIds, sampleRate, span } = input;
     const frameSeconds = 1 / sampleRate;
@@ -507,13 +546,13 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
         }
         nativeVoicedStripIds.add(track.id);
 
-        const notes = resolveTrackClipsWithComping(track.id, track.clips, input.takeLanes, input.tempoTimeline)
+        const clips = resolveTrackClipsWithComping(track.id, track.clips, input.takeLanes, input.tempoTimeline)
             // Muted clips render nothing, exactly as `scheduleMidiNotes` skips
             // them on the Web Audio path.
-            .filter((clip) => clip.type === 'midi' && !clip.muted)
-            .flatMap((clip) =>
-                projectClipNotes({ clip, track, deviceType: sink.device.type, input, projectBeatToSeconds })
-            );
+            .filter((clip) => clip.type === 'midi' && !clip.muted);
+        const notes = clips.flatMap((clip) =>
+            projectClipNotes({ clip, track, deviceType: sink.device.type, input, projectBeatToSeconds })
+        );
 
         // A hosted instrument reports no body here and always takes its
         // releases: the engine holds one key per (channel, note) for it, so the
@@ -528,10 +567,11 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
                       ),
                       span
                   );
-        if (events.length === 0) {
+        const scheduled = scheduledEvents({ body, events, clips }, input, projectBeatToSeconds);
+        if (scheduled.length === 0) {
             continue;
         }
-        targets.push({ target: { trackId: track.id, deviceId: sink.device.id }, events });
+        targets.push({ target: { trackId: track.id, deviceId: sink.device.id }, events: scheduled });
     }
 
     return { targets, exclusions, nativeVoicedStripIds };

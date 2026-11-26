@@ -6792,6 +6792,7 @@ mod compensation_render_alloc_guards {
                 absolute_occurrence_index: 0,
                 frame_offset: 0,
                 articulation_id: None,
+                message: crate::plugin_slot::MidiChannelMessage::Note,
             },
         }
     }

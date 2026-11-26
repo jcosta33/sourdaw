@@ -9,13 +9,15 @@ use crate::meter::PeakHold;
 use crate::midi::diagnostics::active_midi_rt_diagnostics_channel;
 use crate::midi::diagnostics::{ActiveMidiRtDiagnostics, ActiveMidiRtDiagnosticsSnapshot};
 use crate::midi::note_store::{MidiNoteStore, NoteAddressSet, TimedMidiNote};
+use crate::midi::stored_pedals::StoredPedals;
 use crate::midi_fx::{
     Arpeggiator, MidiEventBuffer, MidiFx, MidiFxChain, MidiFxParam, ProbabilityEvaluator,
     VelocityScaler,
 };
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
 use crate::plugin_slot::{
-    CaptureInputBlock, MidiControlEvent, MidiNoteEvent, NativePlugin, TransportState,
+    CaptureInputBlock, MidiChannelMessage, MidiControlEvent, MidiNoteEvent, NativePlugin,
+    TransportState,
 };
 #[cfg(test)]
 use crate::timeline::timeline_rt_diagnostics_channel;
@@ -1817,6 +1819,10 @@ impl FermenterBody {
         offset: u32,
         diagnostics: &mut ActiveMidiRtDiagnostics,
     ) {
+        // Fermenter takes notes alone.
+        if !event.is_note() {
+            return;
+        }
         let channel = member_channel(event.channel);
         let queued = match (event.is_note_on, channel) {
             // An unaddressable channel still sounds: the key went down, and
@@ -2204,6 +2210,11 @@ impl GrandBouleBody {
         offset: u32,
         diagnostics: &mut ActiveMidiRtDiagnostics,
     ) {
+        // A Grand Boule's pedals arrive as controller state writes
+        // ([`Self::control_change`]); no producer stores one for it.
+        if !event.is_note() {
+            return;
+        }
         let channel = member_channel(event.channel);
         let queued = match (event.is_note_on, channel) {
             // An unaddressable channel still sounds: the key went down, and
@@ -3946,6 +3957,10 @@ impl ToasterBody {
     /// channel of its own, so a note-off releases the pad its note names
     /// whichever channel the part was written on.
     fn deliver(&mut self, event: &MidiNoteEvent) {
+        // A pad is struck by a key and nothing else.
+        if !event.is_note() {
+            return;
+        }
         let Some(pad) = toaster_pad_for_note(event.note) else {
             return;
         };
@@ -4268,6 +4283,11 @@ impl LevainBody {
     /// release addresses a key rather than selecting a sound, so it has no
     /// articulated form to take.
     fn deliver(&mut self, event: &MidiNoteEvent) {
+        // Levain's controllers arrive as controller state writes
+        // ([`Self::control_change`]); no producer stores one for it.
+        if !event.is_note() {
+            return;
+        }
         let channel = member_channel(event.channel);
         if event.is_note_on {
             // An unaddressable channel still sounds: the key went down, and the
@@ -4964,6 +4984,9 @@ struct ActiveEffect {
     /// whole record. A partial payment keeps it, because the keys the full
     /// buffer refused are still owed for that same edge.
     owed_by_transport_edge: bool,
+    /// The pedals this device's store has pressed, and the lifts a stop or a
+    /// locate owes them ([`StoredPedals`]).
+    stored_pedals: StoredPedals,
     /// Frames of latency this device declares, as its host last read them.
     ///
     /// The figure the graph's compensation is computed from, kept exactly as
@@ -5617,6 +5640,7 @@ impl ActiveEffect {
             stripped: NoteAddressSet::default(),
             owed_releases: None,
             owed_by_transport_edge: false,
+            stored_pedals: StoredPedals::default(),
             placement,
             home,
             pending_params: DeviceParamQueue::new(),
@@ -5832,6 +5856,9 @@ impl ActiveEffect {
             diagnostics.record_scheduler_event_buffer_overflow(1);
             return;
         }
+        if !event.is_note() {
+            return;
+        }
         if event.is_note_on {
             self.live_sounding.hold(event.channel, event.note);
         } else {
@@ -5881,6 +5908,7 @@ impl ActiveEffect {
             midi_notes,
             pending_midi,
             sounding,
+            stored_pedals,
             placement,
             ..
         } = self;
@@ -5924,7 +5952,12 @@ impl ActiveEffect {
             }
             // Only what reached the buffer is tracked: a note-on the overflow
             // dropped never sounds, so a release owed for it would be a
-            // note-off the instrument never asked for.
+            // note-off the instrument never asked for. A channel message is no
+            // key; a pedal it presses is what a stop owes a lift.
+            if !event.is_note() {
+                stored_pedals.track(&event);
+                continue;
+            }
             if event.is_note_on {
                 sounding.hold(event.channel, event.note);
             } else {
@@ -6147,7 +6180,8 @@ impl ActiveEffect {
         let mut recorded = false;
         store.clear_window(from_frame, to_frame, |entry| {
             let event = &entry.event;
-            if event.is_note_on || !sounding.is_held(event.channel, event.note) {
+            if !event.is_note() || event.is_note_on || !sounding.is_held(event.channel, event.note)
+            {
                 return;
             }
             stripped.hold(event.channel, event.note);
@@ -6244,7 +6278,7 @@ fn scheduled_note_offs_from(store: &MidiNoteStore, from_frame: u64) -> NoteAddre
     let mut covered = NoteAddressSet::default();
     for entry in &entries[first..] {
         let event = &entry.event;
-        if decided.is_held(event.channel, event.note) {
+        if !event.is_note() || decided.is_held(event.channel, event.note) {
             continue;
         }
         decided.hold(event.channel, event.note);
@@ -6277,6 +6311,7 @@ fn release_note(channel: i16, note: u8, frame_offset: u32) -> MidiNoteEvent {
         absolute_occurrence_index: 0,
         // A release addresses a key; nothing about it selects a sound.
         articulation_id: None,
+        message: MidiChannelMessage::Note,
     }
 }
 
@@ -6655,6 +6690,7 @@ impl AudioScheduler {
         // discards `pending_midi` unread with the sounding bits already
         // spent. See [`Self::pay_owed_releases`].
         self.pay_owed_releases();
+        self.pay_owed_pedal_lifts();
         // After the drain rather than inside it: a batch that adds a bus, its
         // devices and every send into it passes through states no mix should
         // ever be aligned against, and re-aiming per command would also make a
@@ -8050,7 +8086,7 @@ impl AudioScheduler {
     /// device is handed the span itself, so its release sits at the span's
     /// own head.
     ///
-    /// No trigger lifts a pedal. A stop takes the player's hands off the keys;
+    /// No trigger lifts the player's pedal. A stop takes the player's hands off the keys;
     /// it does not take their foot off the pedal, and no DAW moves a pedal a
     /// musician is standing on. Nothing in the engine may re-press one either:
     /// an upward damper crossing fires the Grand Boule's pedal-down thump, so a
@@ -8135,15 +8171,51 @@ impl AudioScheduler {
     /// key, into the silence the stop just made. Only a body the kill passes
     /// over takes the soft release its note-offs give it.
     ///
-    /// No trigger lifts the pedal itself, here or anywhere: a stop takes the
+    /// No trigger lifts the player's pedal, here or anywhere: a stop takes the
     /// player's hands off the keys, not their foot off the pedal, and an
     /// upward damper crossing would fire the Grand Boule's pedal-down thump on
     /// the next press. The foot is the renderer's to remember and to replay
     /// onto a body the engine builds again (`liveMidiControlLatch.ts`).
+    ///
+    /// That foot is the player's. A pedal the note store pressed is
+    /// arrangement material, and the edge owes it a lift exactly as it owes a
+    /// stored note its note-off ([`StoredPedals`]); it is paid after the
+    /// note-offs by [`Self::pay_owed_pedal_lifts`].
     fn owe_all_releases(&mut self) {
         for slot in 0..self.effects.len() {
             self.effects[slot].owed_by_transport_edge = true;
             self.effects[slot].owe_releases();
+            self.effects[slot].stored_pedals.owe_lifts();
+        }
+    }
+
+    /// Pay the stored-pedal lifts a stop or a locate owed, at the head of
+    /// this block, for every device the drain left receiving one — the same
+    /// reachability law [`Self::pay_owed_releases`] pays note-offs under, and
+    /// after them, so the notes the edge released are let go before the pedal
+    /// that would sustain them lifts.
+    fn pay_owed_pedal_lifts(&mut self) {
+        for slot in 0..self.effects.len() {
+            let effect = &mut self.effects[slot];
+            if !effect.stored_pedals.owes_lifts() || effect.receives_no_block() {
+                continue;
+            }
+            let ActiveEffect {
+                stored_pedals,
+                pending_midi,
+                ..
+            } = effect;
+            let diagnostics = &mut self.midi_rt_diagnostics;
+            let queued = stored_pedals.pay_owed(|lift| {
+                let pushed = pending_midi.try_push(lift);
+                if !pushed {
+                    diagnostics.record_scheduler_event_buffer_overflow(1);
+                }
+                pushed
+            });
+            if queued {
+                self.pending_midi_work.insert(slot);
+            }
         }
     }
 
@@ -9058,6 +9130,7 @@ impl Drop for AudioScheduler {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use crate::midi_fx::{MIDI_EVENT_BUFFER_CAPACITY, MIDI_FX_CHAIN_CAPACITY};
     use crate::timeline::DeviceKind;
@@ -9446,6 +9519,7 @@ mod tests {
                     absolute_occurrence_index: 0,
                     frame_offset: 0,
                     articulation_id: None,
+                    message: MidiChannelMessage::Note,
                 },
             ))
             .unwrap();
@@ -9845,6 +9919,7 @@ mod tests {
                     absolute_occurrence_index: 0,
                     frame_offset: 0,
                     articulation_id: None,
+                    message: MidiChannelMessage::Note,
                 },
             ))
             .unwrap();
@@ -10537,6 +10612,7 @@ mod tests {
                     absolute_occurrence_index: 0,
                     frame_offset: 0,
                     articulation_id: None,
+                    message: MidiChannelMessage::Note,
                 },
             ))
             .unwrap();
@@ -10604,6 +10680,7 @@ mod tests {
                         absolute_occurrence_index: 0,
                         frame_offset: 0,
                         articulation_id: None,
+                        message: MidiChannelMessage::Note,
                     },
                 ))
                 .unwrap();
@@ -11285,6 +11362,7 @@ mod tests {
                         absolute_occurrence_index: 0,
                         frame_offset: 0,
                         articulation_id: None,
+                        message: MidiChannelMessage::Note,
                     },
                 ))
                 .unwrap();
@@ -11903,6 +11981,7 @@ mod tests {
                 absolute_occurrence_index: 0,
                 frame_offset: 0,
                 articulation_id: None,
+                message: MidiChannelMessage::Note,
             };
             let release = MidiNoteEvent {
                 is_note_on: false,
@@ -12041,6 +12120,7 @@ mod tests {
                 absolute_occurrence_index: 0,
                 frame_offset: 0,
                 articulation_id: None,
+                message: MidiChannelMessage::Note,
             };
             let release = MidiNoteEvent {
                 is_note_on: false,
@@ -13250,6 +13330,8 @@ mod tests {
 /// need the whole block pipeline live here deliberately.
 #[cfg(test)]
 mod timeline_tests {
+    mod channel_messages;
+
     use super::*;
     use crate::offline::OfflineRenderer;
     use crate::timeline::{AutomationEvent, DeviceKind, RampShape, MAX_TIMELINE_TRACKS};
@@ -13891,6 +13973,7 @@ mod timeline_tests {
             absolute_occurrence_index: 0,
             frame_offset: 0,
             articulation_id: None,
+            message: MidiChannelMessage::Note,
         }
     }
 

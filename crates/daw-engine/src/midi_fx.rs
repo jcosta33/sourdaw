@@ -1,5 +1,5 @@
 use crate::midi::diagnostics::ActiveMidiRtDiagnostics;
-use crate::plugin_slot::{MidiNoteEvent, TransportState};
+use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent, TransportState};
 
 pub const MIDI_EVENT_BUFFER_CAPACITY: usize = 128;
 
@@ -15,6 +15,7 @@ const EMPTY_MIDI_EVENT: MidiNoteEvent = MidiNoteEvent {
     absolute_occurrence_index: 0,
     frame_offset: 0,
     articulation_id: None,
+    message: MidiChannelMessage::Note,
 };
 
 const FNV_OFFSET_BASIS: u32 = 2_166_136_261;
@@ -567,6 +568,7 @@ impl Arpeggiator {
                 // A release addresses the key the step sounded on; nothing
                 // about it selects a sound.
                 articulation_id: None,
+                message: MidiChannelMessage::Note,
             });
         }
     }
@@ -611,6 +613,9 @@ impl MidiFx for Arpeggiator {
     ) {
         // 1. Maintain active note list from incoming events
         for event in events.iter() {
+            if !event.is_note() {
+                continue;
+            }
             if event.is_note_on {
                 // Drop the newest active note when the fixed tracking buffer is full.
                 if !self.active_notes.try_insert_sorted(ActiveNote {
@@ -626,9 +631,15 @@ impl MidiFx for Arpeggiator {
             }
         }
 
-        // Clear input events to suppress them from the instrument,
-        // we'll replace them with our own arpeggiated events.
-        events.clear();
+        // Suppress the input keys from the instrument; the arp's own steps
+        // replace them. Channel messages pass through — a pedal or a wheel
+        // under an arpeggio still reaches the instrument — moved to the block
+        // head, where every step this arp emits lands, so the block stays in
+        // non-decreasing time.
+        events.retain_mut(|event| {
+            event.frame_offset = 0;
+            !event.is_note()
+        });
 
         if self.active_notes.is_empty() {
             // The chord was released: silence whatever the arp left sounding
@@ -683,6 +694,7 @@ impl MidiFx for Arpeggiator {
                 // musician played the chord with rather than falling back on
                 // whatever the instrument last stood on.
                 articulation_id: held.articulation_id,
+                message: MidiChannelMessage::Note,
             });
             self.sounding = Some(SoundingNote {
                 note: pitch,
@@ -784,6 +796,7 @@ fn note_on(note: u8) -> MidiNoteEvent {
         absolute_occurrence_index: 0,
         frame_offset: 0,
         articulation_id: None,
+        message: MidiChannelMessage::Note,
     }
 }
 

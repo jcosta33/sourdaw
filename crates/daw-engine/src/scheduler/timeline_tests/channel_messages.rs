@@ -1,0 +1,256 @@
+//! Channel messages — control change, pitch bend, channel pressure — ride the
+//! note store to a hosted instrument on the frame they were written for, are
+//! never keys, and a stop lifts a pedal the store pressed.
+
+use super::*;
+use std::sync::{Arc, Mutex};
+
+/// What one channel event reached the instrument as: its timeline frame, its
+/// channel, and the message.
+type ReceivedMessage = (u64, i16, MidiChannelMessage, u8, bool);
+
+/// A hosted-style instrument logging every event it is handed, messages and
+/// keys alike, at the timeline frame its offset names.
+struct MessageRecordingInstrument {
+    processed: u64,
+    received: Arc<Mutex<Vec<ReceivedMessage>>>,
+}
+
+impl NativePlugin for MessageRecordingInstrument {
+    fn process_audio(&mut self, _left: &mut [f32], _right: &mut [f32], num_samples: usize) {
+        self.processed += num_samples as u64;
+    }
+
+    fn process_with_events(
+        &mut self,
+        _left: &mut [f32],
+        _right: &mut [f32],
+        num_samples: usize,
+        midi_events: &[MidiNoteEvent],
+        _transport: &TransportState,
+    ) {
+        let mut received = self.received.lock().expect("the received message log");
+        for event in midi_events {
+            received.push((
+                self.processed + u64::from(event.frame_offset),
+                event.channel,
+                event.message,
+                event.note,
+                event.is_note_on,
+            ));
+        }
+        drop(received);
+        self.processed += num_samples as u64;
+    }
+
+    fn name(&self) -> &str {
+        "message-recording-instrument"
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+fn track_with_message_recorder(
+    harness: &mut Harness,
+    track_id: usize,
+    effect_id: usize,
+) -> Arc<Mutex<Vec<ReceivedMessage>>> {
+    track_with_constant_clip(harness, track_id, track_id + 100, 1.0, 8_192);
+    let received = Arc::new(Mutex::new(Vec::with_capacity(256)));
+    let instrument = Box::new(MessageRecordingInstrument {
+        processed: 0,
+        received: Arc::clone(&received),
+    });
+    insert_track_generator(harness, track_id, effect_id, instrument, 0);
+    received
+}
+
+fn control(controller: u8, value: u8) -> MidiChannelMessage {
+    MidiChannelMessage::ControlChange { controller, value }
+}
+
+fn timed_message(at_frame: u64, channel: i16, message: MidiChannelMessage) -> TimedMidiNote {
+    TimedMidiNote {
+        at_frame,
+        event: MidiNoteEvent::channel_message(channel, message),
+    }
+}
+
+fn timed_key(at_frame: u64, note: u8, is_note_on: bool) -> TimedMidiNote {
+    let mut timed = TimedMidiNote {
+        at_frame,
+        event: note_on(note),
+    };
+    timed.event.is_note_on = is_note_on;
+    timed
+}
+
+fn schedule(plugin_id: usize, entries: Vec<TimedMidiNote>) -> GraphCommand {
+    GraphCommand::ScheduleMidiNotes {
+        plugin_id,
+        notes: entries.into(),
+    }
+}
+
+fn messages(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<(u64, i16, MidiChannelMessage)> {
+    received
+        .lock()
+        .expect("the received message log")
+        .iter()
+        .filter(|(_, _, message, _, _)| *message != MidiChannelMessage::Note)
+        .map(|(frame, channel, message, _, _)| (*frame, *channel, *message))
+        .collect()
+}
+
+fn keys(received: &Arc<Mutex<Vec<ReceivedMessage>>>) -> Vec<(u64, u8, bool)> {
+    received
+        .lock()
+        .expect("the received message log")
+        .iter()
+        .filter(|(_, _, message, _, _)| *message == MidiChannelMessage::Note)
+        .map(|(frame, _, _, note, is_note_on)| (*frame, *note, *is_note_on))
+        .collect()
+}
+
+/// A stored controller, bend and pressure reach the instrument on their own
+/// timeline frames across a block boundary, interleaved with the keys in the
+/// order the producer stored them: a pedal written on a note-on's frame ahead
+/// of it arrives ahead of it.
+#[test]
+fn stored_channel_messages_reach_the_instrument_on_their_frames_in_stored_order() {
+    const BLOCK: usize = 32;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(
+        7,
+        vec![
+            timed_message(5, 2, control(64, 127)),
+            timed_key(5, 60, true),
+            timed_message(31, 2, control(1, 90)),
+            timed_message(33, 2, MidiChannelMessage::PitchBend { value: 12_000 }),
+            timed_message(63, 2, MidiChannelMessage::ChannelPressure { value: 77 }),
+        ],
+    ));
+
+    harness.render(BLOCK);
+    harness.render(BLOCK);
+
+    let log = received.lock().expect("the received message log").clone();
+    assert_eq!(
+        log.iter()
+            .map(|(frame, _, message, _, _)| (*frame, *message))
+            .collect::<Vec<_>>(),
+        vec![
+            (5, control(64, 127)),
+            (5, MidiChannelMessage::Note),
+            (31, control(1, 90)),
+            (33, MidiChannelMessage::PitchBend { value: 12_000 }),
+            (63, MidiChannelMessage::ChannelPressure { value: 77 }),
+        ]
+    );
+    assert!(log
+        .iter()
+        .all(|(_, channel, ..)| *channel == 2 || *channel == 0));
+}
+
+/// A channel message is no key. Its key fields are zero, so a delivery that
+/// read it as a note-off would release key 0 on its channel from the sounding
+/// set, and the stop would then owe that sounding key nothing.
+#[test]
+fn a_channel_message_is_never_read_as_a_release_of_key_zero() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(
+        7,
+        vec![timed_key(5, 0, true), timed_message(10, 0, control(1, 64))],
+    ));
+
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    assert_eq!(
+        keys(&received),
+        vec![(5, 0, true), (BLOCK as u64, 0, false)],
+        "the stop releases key 0, which the controller never released"
+    );
+}
+
+/// A stop lifts the sustain the store pressed, after the note-offs it pays,
+/// at the head of what renders next — and lifts nothing the store already
+/// lifted or never pressed.
+#[test]
+fn a_stop_lifts_a_sustain_the_store_holds_down_after_releasing_its_notes() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(
+        7,
+        vec![
+            timed_message(2, 0, control(64, 127)),
+            timed_message(3, 1, control(64, 127)),
+            timed_key(5, 60, true),
+            timed_message(8, 1, control(64, 0)),
+            timed_message(9, 0, control(1, 100)),
+        ],
+    ));
+
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetTransport(TransportState::default()));
+    harness.render(BLOCK);
+
+    let log = received.lock().expect("the received message log").clone();
+    let after_stop: Vec<_> = log
+        .iter()
+        .filter(|(frame, ..)| *frame >= BLOCK as u64)
+        .map(|(frame, channel, message, note, is_note_on)| {
+            (*frame, *channel, *message, *note, *is_note_on)
+        })
+        .collect();
+    assert_eq!(
+        after_stop,
+        vec![
+            (BLOCK as u64, 0, MidiChannelMessage::Note, 60, false),
+            (BLOCK as u64, 0, control(64, 0), 0, false),
+        ],
+        "the note-off, then the lift of channel 0's sustain; channel 1 was lifted by the lane"
+    );
+    assert_eq!(
+        messages(&received)
+            .into_iter()
+            .filter(|(_, _, message)| *message == control(1, 100))
+            .count(),
+        1,
+        "a controller that is no pedal keeps the value it last applied"
+    );
+}
+
+/// Without a transport edge nothing lifts a stored pedal: a loop pass and a
+/// plain render leave it where the lane put it.
+#[test]
+fn a_stored_sustain_stays_down_while_the_transport_plays() {
+    const BLOCK: usize = 64;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.send(schedule(7, vec![timed_message(2, 0, control(64, 127))]));
+
+    harness.render(BLOCK);
+    harness.render(BLOCK);
+
+    assert_eq!(messages(&received), vec![(2, 0, control(64, 127))]);
+}

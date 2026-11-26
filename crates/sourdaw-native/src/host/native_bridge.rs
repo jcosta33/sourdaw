@@ -17,11 +17,14 @@ use daw_dsp::crumbs::types::{CrumbsCommand, CrumbsMode, RecordState};
 ///
 /// RT-safety: all scratch buffers are preallocated. No heap allocation occurs
 /// in any `NativePlugin` method.
-use daw_engine::plugin_slot::{CaptureInputBlock, MidiNoteEvent, NativePlugin, TransportState};
+use daw_engine::plugin_slot::{
+    CaptureInputBlock, MidiChannelMessage, MidiNoteEvent, NativePlugin, TransportState,
+};
 use daw_engine::{CaptureFirstInput, CapturePeriodObservation};
 use daw_plugin_host::{
-    signal_pending_process_refusal, HostMidiEvent, HostParameterUpdate, HostTransport,
-    HostedPluginRuntime, HostedRuntime, PluginError, PluginParameter, ProcessingGate,
+    signal_pending_process_refusal, HostMidiEvent, HostMidiMessage, HostParameterUpdate,
+    HostTransport, HostedPluginRuntime, HostedRuntime, PluginError, PluginParameter,
+    ProcessingGate,
 };
 use rtrb::Consumer;
 use std::cell::UnsafeCell;
@@ -129,7 +132,32 @@ const EMPTY_RETAINED_EVENT: MidiNoteEvent = MidiNoteEvent {
     absolute_occurrence_index: 0,
     frame_offset: 0,
     articulation_id: None,
+    message: MidiChannelMessage::Note,
 };
+
+/// The event a hosted plugin is handed for one the engine delivered: its key
+/// or channel message, its channel, and the sample it applies at.
+fn host_midi_event(event: &MidiNoteEvent) -> HostMidiEvent {
+    HostMidiEvent {
+        note: event.note,
+        velocity: event.velocity,
+        channel: event.channel,
+        is_note_on: event.is_note_on,
+        frame_offset: event.frame_offset,
+        message: host_midi_message(event.message),
+    }
+}
+
+fn host_midi_message(message: MidiChannelMessage) -> HostMidiMessage {
+    match message {
+        MidiChannelMessage::Note => HostMidiMessage::Note,
+        MidiChannelMessage::ControlChange { controller, value } => {
+            HostMidiMessage::ControlChange { controller, value }
+        }
+        MidiChannelMessage::PitchBend { value } => HostMidiMessage::PitchBend { value },
+        MidiChannelMessage::ChannelPressure { value } => HostMidiMessage::ChannelPressure { value },
+    }
+}
 
 /// Run one of the non-RT control path's blocking bodies — lock acquisition,
 /// seam wait, or the plugin operation itself — without parking an async worker
@@ -1798,27 +1826,14 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
 
         let mut event_buf = [HostMidiEvent::default(); MAX_MIDI_EVENTS];
         for (index, slot) in event_buf.iter_mut().enumerate().take(retained_count) {
-            let event = &self.retained_events[index];
-            *slot = HostMidiEvent {
-                note: event.note,
-                velocity: event.velocity,
-                channel: event.channel,
-                is_note_on: event.is_note_on,
-                frame_offset: event.frame_offset,
-            };
+            *slot = host_midi_event(&self.retained_events[index]);
         }
         for (slot, event) in event_buf[retained_count..]
             .iter_mut()
             .zip(midi_events)
             .take(fresh_staged_count)
         {
-            *slot = HostMidiEvent {
-                note: event.note,
-                velocity: event.velocity,
-                channel: event.channel,
-                is_note_on: event.is_note_on,
-                frame_offset: event.frame_offset,
-            };
+            *slot = host_midi_event(event);
         }
         let count = retained_count + fresh_staged_count;
 
@@ -4006,6 +4021,42 @@ mod tests {
         }
     }
 
+    /// A channel message the engine delivers reaches the plugin as that same
+    /// message, on its channel and at its sample, never as a key.
+    #[test]
+    fn a_delivered_channel_message_reaches_the_plugin_as_that_message() {
+        for (engine, host) in [
+            (
+                MidiChannelMessage::ControlChange {
+                    controller: 64,
+                    value: 127,
+                },
+                HostMidiMessage::ControlChange {
+                    controller: 64,
+                    value: 127,
+                },
+            ),
+            (
+                MidiChannelMessage::PitchBend { value: 9000 },
+                HostMidiMessage::PitchBend { value: 9000 },
+            ),
+            (
+                MidiChannelMessage::ChannelPressure { value: 41 },
+                HostMidiMessage::ChannelPressure { value: 41 },
+            ),
+        ] {
+            let mut event = MidiNoteEvent::channel_message(5, engine);
+            event.frame_offset = 23;
+
+            let handed = host_midi_event(&event);
+
+            assert_eq!(
+                (handed.channel, handed.frame_offset, handed.message),
+                (5, 23, host)
+            );
+        }
+    }
+
     /// One note as the engine stamps it for a block. Every field the bridge
     /// copies takes a value of its own, so a packing that read one field into
     /// another shows up as a wrong figure rather than as a note that happens
@@ -4029,6 +4080,7 @@ mod tests {
             event_id_hash: 0,
             absolute_occurrence_index: 0,
             articulation_id: None,
+            message: MidiChannelMessage::Note,
         }
     }
 
