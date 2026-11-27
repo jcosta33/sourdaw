@@ -18,6 +18,14 @@ const PROJECTED_CLIP_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set<AppA
     'slipClipContent',
 ]);
 
+/** The actions that move the fields an audio trim or slip capture guards: the head, the end and the source window. */
+const AUDIO_SOURCE_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set<AppAction['type']>([
+    'nudgeClip',
+    'trimClipStart',
+    'trimClipEnd',
+    'slipClipContent',
+]);
+
 /** Actions that rewrite clips without naming them: time ranges, whole projects and replayed history. */
 const CLIP_WIDE_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set<AppAction['type']>([
     'deleteTime',
@@ -45,7 +53,6 @@ const CLIP_WIDE_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set<AppAction
     'quantizeTransients',
     'autoFixMix',
     'autoOrganizeProject',
-    'stemSeparate',
     'repairProjectData',
 ]);
 
@@ -130,14 +137,6 @@ export function readPlannedClip(clipId: string, context?: HandlerValidationConte
     }
     return getPlannedTrackState(context, live.trackId)?.clips.find((candidate) => candidate.id === clipId);
 }
-
-/** The actions that move the fields an audio trim or slip capture guards: the head, the end and the source window. */
-const AUDIO_SOURCE_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set<AppAction['type']>([
-    'nudgeClip',
-    'trimClipStart',
-    'trimClipEnd',
-    'slipClipContent',
-]);
 
 /**
  * Whether an earlier action of the batch moved the clip's audio source fields. An audio trim or slip

@@ -26,6 +26,10 @@ import { replayTempoMapMacroAction } from './tempoMapMacroReplay';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
+// An exact MIDI row capture is undone one entry at a time, so these replays stay out of the macro's Undo group
+// even though their handlers accept batch compensation.
+const UNGROUPED_REPLAY_TYPES: ReadonlySet<AppActionType> = new Set(['slipClipContent', 'trimClipStart']);
+
 /**
  * The lane id a replayed addAutomationLane actually produced. When the track
  * already owns a track-level lane for the parameter, the handler's noop gate
@@ -135,10 +139,6 @@ function findRefusalReason(actions: readonly AppAction[]): string | null {
     }
     return refusal?.reason ?? null;
 }
-
-// An exact MIDI row capture is undone one entry at a time, so these replays stay out of the macro's Undo group
-// even though their handlers accept batch compensation.
-const UNGROUPED_REPLAY_TYPES: ReadonlySet<AppActionType> = new Set(['slipClipContent', 'trimClipStart']);
 
 async function executeMacroAction(
     action: AppAction,
