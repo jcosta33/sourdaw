@@ -1107,6 +1107,28 @@ describe('packaged editor workspace proof', () => {
 });
 
 describe('bound Grand Boule audition record', () => {
+    it('seals an unexpected admitted read error as a failed driver report', async () => {
+        const { options, env } = fixture();
+        const error = new Error('unexpected decoder failure');
+        const record = await runGrandBouleAuditionProof(options, env, {
+            hostSupported: true,
+            async drive(_binary, observations) {
+                observations.input = 'BlackHole 2ch';
+                observations.output = 'BlackHole 2ch';
+                observations.appQuit = true;
+                throw error;
+            },
+        });
+        expect(record).toMatchObject({
+            verdict: 'failed',
+            failureCode: 'driver-failed',
+            scope: 'packaged-grand-boule-output-audition',
+            observations: { unavailable: null, quiet: null, trials: [], appQuit: true },
+            build: { sourceSha: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID, runAttempt: env.GITHUB_RUN_ATTEMPT },
+        });
+        expect(JSON.stringify(record)).not.toContain(error.message);
+    });
+
     it('retains a bounded trial failure on an admitted failed report', async () => {
         const { options, env } = fixture();
         const operationFailure = {
@@ -1130,6 +1152,22 @@ describe('bound Grand Boule audition record', () => {
             observations: { operationFailure, unavailable: null, appQuit: true },
         });
         expect(JSON.stringify(record)).not.toContain('private driver detail');
+    });
+    it('keeps a typed thrown capture rejection as unavailable after teardown', async () => {
+        const { options, env } = fixture();
+        const record = await runGrandBouleAuditionProof(options, env, {
+            hostSupported: true,
+            async drive(_binary, observations) {
+                observations.unavailable = 'capture-window-stale';
+                observations.appQuit = true;
+                throw new Error('capture-window-stale');
+            },
+        });
+        expect(record).toMatchObject({
+            verdict: 'not-run',
+            failureCode: 'driver-failed',
+            observations: { unavailable: 'capture-window-stale', quiet: null, trials: [], appQuit: true },
+        });
     });
     it('retains an unavailable capture with the admitted build and source identity', async () => {
         const { options, env } = fixture();

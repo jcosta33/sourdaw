@@ -466,6 +466,59 @@ describe('packaged audition capture admission', () => {
         vi.resetAllMocks();
     });
 
+    it.each([
+        { kind: 'unexpected', error: new Error('unexpected decoder failure'), unavailable: null },
+        {
+            kind: 'typed',
+            error: new Error('jsHandle.evaluate: Error: capture-window-stale\n    at private renderer'),
+            unavailable: 'capture-window-stale',
+        },
+    ])('classifies an admitted $kind read failure', async ({ error: readError, unavailable }) => {
+        vi.stubEnv('RUNNER_ENVIRONMENT', undefined);
+        execFileSync.mockReturnValue(`${device}\n`);
+        const sample = vi.fn().mockRejectedValue(readError);
+        const close = vi.fn();
+        const capture = { input: device, sample, close };
+        const runner = {
+            evaluate: async <T, Args extends unknown[]>(
+                read: (source: typeof capture, ...args: Args) => T,
+                ...args: Args
+            ) => await read(capture, ...args),
+            dispose: vi.fn(),
+        };
+        const app = {
+            page: {
+                setDefaultTimeout: vi.fn(),
+                getByRole: vi.fn(),
+                evaluateHandle: vi.fn().mockResolvedValue({
+                    evaluate: vi.fn(),
+                    evaluateHandle: vi.fn().mockResolvedValue(runner),
+                    dispose: vi.fn(),
+                }),
+            },
+        };
+        appBoundary.launchEditorSession.mockResolvedValue(app);
+        const observations = freshAuditionObservations();
+        const drive = driveDesktopGrandBouleAudition('packaged-binary', observations);
+
+        await expect(drive).rejects.toHaveProperty('message', unavailable ?? readError.message);
+        expect(await drive.catch((error: unknown) => error === readError)).toBe(unavailable === null);
+        expect(sample).toHaveBeenCalledExactlyOnceWith(0, 32768);
+        expect(close).toHaveBeenCalledExactlyOnceWith();
+        expect(runner.dispose).toHaveBeenCalledExactlyOnceWith();
+        expect(appBoundary.quitEditorSession).toHaveBeenCalledExactlyOnceWith(app);
+        expect(observations).toMatchObject({
+            input: device,
+            output: device,
+            unavailable,
+            quiet: null,
+            operationFailure: null,
+            trials: [],
+            appQuit: true,
+        });
+        expect(JSON.stringify(observations)).not.toContain(readError.message);
+    });
+
     it('retains a first-trial Stop timeout even when capture cleanup also fails', async () => {
         execFileSync.mockReturnValue(`${device}\n`);
         const timeout = new errors.TimeoutError('private Playwright locator detail');

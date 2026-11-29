@@ -197,8 +197,12 @@ async function sampleOutput(observer: Capture, observations: AuditionObservation
             await observer.evaluate((c, window) => c.sample(window.start, window.count), { start, count })
         );
     } catch (error) {
-        observations.unavailable = captureReadFailure(error) ?? 'capture-clock-or-input-unavailable';
-        throw new CaptureReadError(observations.unavailable);
+        const failure = captureReadFailure(error);
+        if (!failure) {
+            throw error;
+        }
+        observations.unavailable = failure;
+        throw new CaptureReadError(failure);
     }
 }
 
