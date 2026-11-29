@@ -33,6 +33,7 @@ import { heldReadingsMatch } from '../desktopEditorWorkspacePlayhead.ts';
 import { scaleStep } from '../desktopEditorWorkspaceScale.ts';
 import * as editorSession from '../desktopFermenterDrive.ts';
 import { FermenterDriveError, FERMENTER_OBSERVATIONS, type FermenterDrive } from '../desktopFermenterEvidence.ts';
+import { CaptureReadError } from '../desktopGrandBouleAuditionEvidence.ts';
 import { readPayloadIdentity } from '../desktopLatencyRecord.ts';
 import {
     captureBuildReceipt,
@@ -60,12 +61,16 @@ describe('bound Crumbs sampler record', () => {
             {
                 hostSupported: true,
                 async drive(_binary, observations) {
-                    observations.unavailable = 'capture-clock-or-input-unavailable';
+                    observations.unavailable = 'capture-continuity-lost';
                     observations.quits.push({ code: 0, signal: null, forced: false });
                 },
             }
         );
-        expect(record).toMatchObject({ verdict: 'not-run', failureCode: 'capture-unavailable' });
+        expect(record).toMatchObject({
+            verdict: 'not-run',
+            failureCode: 'capture-unavailable',
+            observations: { unavailable: 'capture-continuity-lost' },
+        });
     });
     it('fails an observed crash even when capture was unavailable', async () => {
         const { options, env } = fixture();
@@ -1103,6 +1108,37 @@ describe('packaged editor workspace proof', () => {
 });
 
 describe('bound Grand Boule audition record', () => {
+    it.each([
+        { unavailable: null, message: 'unexpected decoder failure' },
+        { unavailable: 'capture-window-stale', message: 'unexpected decoder failure' },
+        { unavailable: 'capture-window-stale', message: 'capture-window-stale' },
+    ])(
+        'keeps an unexpected admitted driver error failed with unavailable=$unavailable and message=$message',
+        async ({ unavailable, message }) => {
+            const { options, env } = fixture();
+            const error = new Error(message, { cause: new Error('private observer detail') });
+            const record = await runGrandBouleAuditionProof(options, env, {
+                hostSupported: true,
+                async drive(_binary, observations) {
+                    observations.input = 'BlackHole 2ch';
+                    observations.output = 'BlackHole 2ch';
+                    observations.appQuit = true;
+                    observations.unavailable = unavailable;
+                    throw error;
+                },
+            });
+            expect(record).toMatchObject({
+                verdict: 'failed',
+                failureCode: 'driver-failed',
+                scope: 'packaged-grand-boule-output-audition',
+                observations: { unavailable, quiet: null, trials: [], appQuit: true },
+                build: { sourceSha: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID, runAttempt: env.GITHUB_RUN_ATTEMPT },
+            });
+            expect(JSON.stringify(record)).not.toContain('unexpected decoder failure');
+            expect(JSON.stringify(record)).not.toContain('private observer detail');
+        }
+    );
+
     it('retains a bounded trial failure on an admitted failed report', async () => {
         const { options, env } = fixture();
         const operationFailure = {
@@ -1127,12 +1163,28 @@ describe('bound Grand Boule audition record', () => {
         });
         expect(JSON.stringify(record)).not.toContain('private driver detail');
     });
+    it('keeps a typed thrown capture rejection as unavailable after teardown', async () => {
+        const { options, env } = fixture();
+        const record = await runGrandBouleAuditionProof(options, env, {
+            hostSupported: true,
+            async drive(_binary, observations) {
+                observations.unavailable = 'capture-window-stale';
+                observations.appQuit = true;
+                throw new CaptureReadError('capture-window-stale');
+            },
+        });
+        expect(record).toMatchObject({
+            verdict: 'not-run',
+            failureCode: 'capture-unavailable',
+            observations: { unavailable: 'capture-window-stale', quiet: null, trials: [], appQuit: true },
+        });
+    });
     it('retains an unavailable capture with the admitted build and source identity', async () => {
         const { options, env } = fixture();
         const record = await runGrandBouleAuditionProof(options, env, {
             hostSupported: true,
             async drive(_binary, o) {
-                o.unavailable = 'permission-or-capture-unavailable';
+                o.unavailable = 'capture-window-stale';
                 o.appQuit = true;
             },
         });
@@ -1140,7 +1192,7 @@ describe('bound Grand Boule audition record', () => {
             verdict: 'not-run',
             failureCode: 'capture-unavailable',
             scope: 'packaged-grand-boule-output-audition',
-            observations: { operationFailure: null },
+            observations: { operationFailure: null, unavailable: 'capture-window-stale' },
             build: { sourceSha: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID, runAttempt: env.GITHUB_RUN_ATTEMPT },
         });
     });

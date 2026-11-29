@@ -60,6 +60,9 @@ export type AuditionObservations = {
     unavailable: string | null;
     appQuit: boolean;
 };
+
+export class CaptureReadError extends Error {}
+
 export function freshAuditionObservations(): AuditionObservations {
     return {
         input: null,

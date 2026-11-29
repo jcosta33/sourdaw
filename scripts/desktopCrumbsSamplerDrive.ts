@@ -12,7 +12,7 @@ import { deviceEditor, devicesNamed } from './desktopEditorFamilyDrive.ts';
 import { renderedPlayheadBeat } from './desktopEditorWorkspaceEvidence.ts';
 import { launchEditorSession, readyWorkspace } from './desktopFermenterDrive.ts';
 import { blackHoleCaptureAllowsHiddenDefault, cardDeviceId } from './desktopGrandBouleAuditionDrive.ts';
-import { captureAdmissionFailure, captureBlackHole } from './desktopGrandBouleCapture.ts';
+import { captureAdmissionFailure, captureBlackHole, captureReadFailure } from './desktopGrandBouleCapture.ts';
 import { STEP_TIMEOUT_MS, step } from './packagedAppSession.ts';
 
 import type { CrumbsSamplerObservations, CrumbsTrial } from './desktopCrumbsSamplerEvidence.ts';
@@ -24,15 +24,6 @@ const DEVICE = 'BlackHole 2ch';
 type Capture = Awaited<ReturnType<typeof captureBlackHole>>;
 
 class CaptureWindowUnavailable extends Error {}
-
-export function isCaptureWindowFailure(error: unknown): boolean {
-    return (
-        error instanceof Error &&
-        /(?:^|: )(?:capture-clock-unavailable|capture-clock-stale|capture-message-invalid|capture-window-invalid)(?:\n|$)/u.test(
-            error.message
-        )
-    );
-}
 
 function wav(seconds: number, tone: (frame: number) => number): Buffer {
     const frames = RATE * seconds;
@@ -62,11 +53,12 @@ async function captureWindow(observer: Capture, observations: CrumbsSamplerObser
             await observer.evaluate((c, args) => c.sample(args.start, args.count), { start, count })
         );
     } catch (error) {
-        if (!isCaptureWindowFailure(error)) {
+        const failure = captureReadFailure(error);
+        if (!failure) {
             throw error;
         }
-        observations.unavailable = 'capture-clock-or-input-unavailable';
-        throw new CaptureWindowUnavailable(observations.unavailable);
+        observations.unavailable = failure;
+        throw new CaptureWindowUnavailable(failure);
     }
 }
 

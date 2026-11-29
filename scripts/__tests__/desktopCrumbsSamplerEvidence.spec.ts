@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { isCaptureWindowFailure } from '../desktopCrumbsSamplerDrive.ts';
 import {
     crumbsSamplerFailure,
     freshCrumbsSamplerObservations,
     type CrumbsTrial,
 } from '../desktopCrumbsSamplerEvidence.ts';
 import { measureCrumbsWindow } from '../desktopCrumbsSamplerSignal.ts';
+import { captureReadFailure } from '../desktopGrandBouleCapture.ts';
 
 function trial(kind: CrumbsTrial['kind']): CrumbsTrial {
     return {
@@ -100,9 +100,21 @@ function complete() {
 
 describe('Crumbs sampler evidence admission', () => {
     it('classifies only known capture-window failures', () => {
-        expect(isCaptureWindowFailure(new Error('jsHandle.evaluate: Error: capture-clock-stale\nstack'))).toBe(true);
-        expect(isCaptureWindowFailure(new Error('capture-window-invalid'))).toBe(true);
-        expect(isCaptureWindowFailure(new Error('unexpected decoder failure'))).toBe(false);
+        expect(captureReadFailure(new Error('jsHandle.evaluate: Error: capture-clock-stale\nstack'))).toBe(
+            'capture-clock-stale'
+        );
+        expect(captureReadFailure(new Error('jsHandle.evaluate: Error: capture-continuity-lost'))).toBe(
+            'capture-continuity-lost'
+        );
+        expect(captureReadFailure(new Error('jsHandle.evaluate: Error: capture-window-stale'))).toBe(
+            'capture-window-stale'
+        );
+        expect(captureReadFailure(new Error('capture-window-invalid'))).toBe('capture-window-invalid');
+        expect(captureReadFailure(new Error('unexpected decoder failure'))).toBeUndefined();
+        expect(captureReadFailure(new Error('unexpected decoder failure: capture-window-stale'))).toBeUndefined();
+        expect(
+            captureReadFailure(new Error('unexpected decoder failure\nError: capture-window-stale'))
+        ).toBeUndefined();
     });
     it('separates 431 Hz sample, 220 Hz sentinel and 619 Hz control', () => {
         const values = Array.from(

@@ -12,6 +12,7 @@ import {
 } from '../desktopGrandBouleAuditionDrive.ts';
 import {
     auditionFailure,
+    CaptureReadError,
     freshAuditionObservations,
     measureSignalWindow,
     validWindow,
@@ -21,6 +22,7 @@ import {
 import {
     captureAdmissionFailure,
     captureBlackHole,
+    captureReadFailure,
     openBlackHoleMedia,
     RECEIVE_WORKLET,
 } from '../desktopGrandBouleCapture.ts';
@@ -171,8 +173,8 @@ function worklet() {
         processor,
         scope,
         messages,
-        tick: (channel = true) => {
-            processor!.process(channel ? [[Array(128).fill(0.1)]] : []);
+        tick: (channel = true, value = 0.125, frames = 128) => {
+            processor!.process(channel ? [[Array(frames).fill(value)]] : [[]]);
             scope.currentFrame += 128;
         },
     };
@@ -201,6 +203,91 @@ describe('actual bounded receive worklet', () => {
         w.tick(kind !== 'empty');
         expect(w.messages).toEqual([{ error: 'capture-continuity-lost' }]);
     });
+    it.each(['skipped', 'channel-less'] as const)(
+        'recovers a fresh read after %s quanta before and during acquisition',
+        (kind) => {
+            const w = worklet();
+            const gap = () => {
+                if (kind === 'skipped') {
+                    w.scope.currentFrame += 128;
+                } else {
+                    w.tick(false);
+                }
+            };
+            w.tick(true, 0.0625);
+            gap();
+            w.tick(true, 0.125);
+            w.processor.port.onmessage({ data: { start: 0, count: 256 } });
+            w.tick(true, 0.25);
+            gap();
+            w.tick(true, 0.5);
+            expect(w.messages).toEqual([]);
+            w.tick(true, 0.75);
+            expect(w.messages).toEqual([
+                { firstFrame: 640, endFrame: 896, sampleRate: 48000, values: expect.anything() },
+            ]);
+            expect(Array.from(w.messages[0]!.values!)).toEqual([...Array(128).fill(0.5), ...Array(128).fill(0.75)]);
+        }
+    );
+    it('rejects exact intervals crossing an observed gap and serves exact future and retained post-gap intervals', () => {
+        const w = worklet();
+        w.tick(true, 0.125);
+        w.processor.port.onmessage({ data: { start: 96, count: 256 } });
+        w.tick();
+        expect(w.messages).toEqual([]);
+        w.tick(false);
+        expect(w.messages).toEqual([{ error: 'capture-continuity-lost' }]);
+
+        w.processor.port.onmessage({ data: { start: 448, count: 128 } });
+        w.tick(true, 0.25);
+        expect(w.messages).toHaveLength(1);
+        w.tick(true, 0.5);
+        expect(w.messages[1]).toMatchObject({ firstFrame: 448, endFrame: 576, sampleRate: 48000 });
+        const samples = [...Array(64).fill(0.25), ...Array(64).fill(0.5)];
+        expect(Array.from(w.messages[1]!.values!)).toEqual(samples);
+
+        w.processor.port.onmessage({ data: { start: 224, count: 224 } });
+        w.tick(true, 0.75);
+        expect(w.messages[2]).toEqual({ error: 'capture-window-stale' });
+        w.processor.port.onmessage({ data: { start: 448, count: 128 } });
+        w.tick(true, 0.875);
+        expect(w.messages[3]).toMatchObject({ firstFrame: 448, endFrame: 576, sampleRate: 48000 });
+        expect(Array.from(w.messages[3]!.values!)).toEqual(samples);
+    });
+    it('keeps an exact future anchor when an earlier skipped quantum cannot intersect it', () => {
+        const w = worklet();
+        w.tick(true, 0.125);
+        w.processor.port.onmessage({ data: { start: 448, count: 128 } });
+        w.scope.currentFrame += 128;
+        w.tick(true, 0.25);
+        w.tick(true, 0.5);
+        expect(w.messages).toEqual([]);
+        w.tick(true, 0.75);
+        expect(w.messages[0]).toMatchObject({ firstFrame: 448, endFrame: 576, sampleRate: 48000 });
+        expect(Array.from(w.messages[0]!.values!)).toEqual([...Array(64).fill(0.5), ...Array(64).fill(0.75)]);
+    });
+    it('discards a partial fresh read when a quantum has the wrong size', () => {
+        const w = worklet();
+        w.processor.port.onmessage({ data: { start: 0, count: 256 } });
+        w.tick(true, 0.125);
+        w.tick(true, 0.25, 127);
+        w.tick(true, 0.5);
+        expect(w.messages).toEqual([]);
+        w.tick(true, 0.75);
+        expect(w.messages[0]).toMatchObject({ firstFrame: 256, endFrame: 512 });
+        expect(Array.from(w.messages[0]!.values!)).toEqual([...Array(128).fill(0.5), ...Array(128).fill(0.75)]);
+    });
+    it('rejects a reversed clock without presenting its samples as a later fresh read', () => {
+        const w = worklet();
+        w.tick();
+        w.tick();
+        w.scope.currentFrame = 128;
+        w.processor.port.onmessage({ data: { start: 0, count: 128 } });
+        w.tick(true, 0.25);
+        w.processor.port.onmessage({ data: { start: 0, count: 128 } });
+        w.tick(true, 0.5);
+        expect(w.messages).toEqual([{ error: 'capture-continuity-lost' }, { error: 'capture-continuity-lost' }]);
+    });
     it('waits for first real input and rejects nonexistent pre-start history', () => {
         const w = worklet();
         w.processor.port.onmessage({ data: { start: 0, count: 32768 } });
@@ -222,6 +309,117 @@ describe('actual bounded receive worklet', () => {
         w.processor.port.onmessage({ data: { start: 128, count: 32768 } });
         w.tick();
         expect(w.messages).toEqual([{ error: 'capture-window-stale' }]);
+    });
+});
+
+describe('packaged receiver read bridge', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
+
+    async function receiver() {
+        const port = {
+            onmessage: null as ((event: { data: unknown }) => void) | null,
+            postMessage: vi.fn(),
+        };
+        const context = {
+            state: 'running',
+            sampleRate: 48000,
+            audioWorklet: { addModule: vi.fn() },
+            createMediaStreamSource: () => ({ connect: vi.fn() }),
+            resume: vi.fn(),
+        };
+        const track = { readyState: 'live' };
+        const media = { context, track, stream: {}, input: 'BlackHole 2ch' };
+        vi.stubGlobal(
+            'AudioWorkletNode',
+            class {
+                port = port;
+            }
+        );
+        const page = {
+            evaluateHandle: async () => ({
+                evaluate: async (read: (value: typeof media, src: string) => unknown, src: string) => read(media, src),
+                evaluateHandle: async (read: (value: typeof media) => unknown) => {
+                    const value = await read(media);
+                    return {
+                        evaluate: async (evaluate: (value: unknown) => unknown) => {
+                            try {
+                                return await evaluate(value);
+                            } catch (error) {
+                                throw new Error(`jsHandle.evaluate: ${String(error)}\n    at renderer`, {
+                                    cause: error,
+                                });
+                            }
+                        },
+                    };
+                },
+                dispose: vi.fn(),
+            }),
+        } as unknown as Pick<Page, 'evaluateHandle'>;
+        const handle = await captureBlackHole(page);
+        return {
+            context,
+            track,
+            port,
+            sample: () => handle.evaluate((value) => value.sample(128, 2)),
+            reply: (data: unknown) => port.onmessage?.({ data }),
+        };
+    }
+
+    it.each([
+        [{ error: 'capture-continuity-lost' }, 'capture-continuity-lost'],
+        [{ error: 'capture-window-stale' }, 'capture-window-stale'],
+        [{ error: 'capture-private-path' }, 'capture-message-invalid'],
+        [{ error: 'capture-window-stale', unexpected: true }, 'capture-message-invalid'],
+        [null, 'capture-message-invalid'],
+        [{ firstFrame: 129, endFrame: 131, sampleRate: 48000, values: new Float32Array(2) }, 'capture-message-invalid'],
+        [{ firstFrame: 128, endFrame: 130, sampleRate: 44100, values: new Float32Array(2) }, 'capture-message-invalid'],
+    ])('retains only a valid known error from worklet reply %j', async (reply, code) => {
+        const bridge = await receiver();
+        const reading = bridge.sample();
+        bridge.reply(reply);
+        expect(await reading.catch(captureReadFailure)).toBe(code);
+    });
+
+    it('forwards exact anchored values and coordinates after a typed worklet rejection', async () => {
+        const bridge = await receiver();
+        const rejected = bridge.sample();
+        bridge.reply({ error: 'capture-continuity-lost' });
+        expect(await rejected.catch(captureReadFailure)).toBe('capture-continuity-lost');
+        const reading = bridge.sample();
+        bridge.reply({ firstFrame: 128, endFrame: 130, sampleRate: 48000, values: new Float32Array([0.125, 0.5]) });
+        await expect(reading).resolves.toEqual({
+            firstFrame: 128,
+            endFrame: 130,
+            sampleRate: 48000,
+            values: [0.125, 0.5],
+        });
+        expect(bridge.port.postMessage.mock.calls).toEqual([[{ start: 128, count: 2 }], [{ start: 128, count: 2 }]]);
+    });
+
+    it('ends reads at the existing deadline and ignores a late reply', async () => {
+        vi.useFakeTimers();
+        const bridge = await receiver();
+        const reading = bridge.sample().catch(captureReadFailure);
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(await reading).toBe('capture-clock-stale');
+        const successor = bridge.sample().catch(captureReadFailure);
+        bridge.reply({ firstFrame: 128, endFrame: 130, sampleRate: 48000, values: new Float32Array(2) });
+        expect(await successor).toBe('capture-clock-stale');
+        expect(bridge.port.postMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['suspended clock', 'stopped track'] as const)('refuses a window from a %s', async (failure) => {
+        const bridge = await receiver();
+        if (failure === 'suspended clock') {
+            bridge.context.state = 'suspended';
+        } else {
+            bridge.track.readyState = 'ended';
+        }
+        expect(await bridge.sample().catch(captureReadFailure)).toBe('capture-clock-unavailable');
+        expect(bridge.port.postMessage).not.toHaveBeenCalled();
     });
 });
 
@@ -267,6 +465,60 @@ describe('packaged audition capture admission', () => {
         vi.unstubAllEnvs();
         vi.unstubAllGlobals();
         vi.resetAllMocks();
+    });
+
+    it.each([
+        { kind: 'unexpected', error: new Error('unexpected decoder failure'), unavailable: null },
+        {
+            kind: 'typed',
+            error: new Error('jsHandle.evaluate: Error: capture-window-stale\n    at private renderer'),
+            unavailable: 'capture-window-stale',
+        },
+    ])('classifies an admitted $kind read failure', async ({ error: readError, unavailable }) => {
+        vi.stubEnv('RUNNER_ENVIRONMENT', undefined);
+        execFileSync.mockReturnValue(`${device}\n`);
+        const sample = vi.fn().mockRejectedValue(readError);
+        const close = vi.fn();
+        const capture = { input: device, sample, close };
+        const runner = {
+            evaluate: async <T, Args extends unknown[]>(
+                read: (source: typeof capture, ...args: Args) => T,
+                ...args: Args
+            ) => await read(capture, ...args),
+            dispose: vi.fn(),
+        };
+        const app = {
+            page: {
+                setDefaultTimeout: vi.fn(),
+                getByRole: vi.fn(),
+                evaluateHandle: vi.fn().mockResolvedValue({
+                    evaluate: vi.fn(),
+                    evaluateHandle: vi.fn().mockResolvedValue(runner),
+                    dispose: vi.fn(),
+                }),
+            },
+        };
+        appBoundary.launchEditorSession.mockResolvedValue(app);
+        const observations = freshAuditionObservations();
+        const drive = driveDesktopGrandBouleAudition('packaged-binary', observations);
+
+        await expect(drive).rejects.toHaveProperty('message', unavailable ?? readError.message);
+        expect(await drive.catch((error: unknown) => error === readError)).toBe(unavailable === null);
+        expect(await drive.catch((error: unknown) => error instanceof CaptureReadError)).toBe(unavailable !== null);
+        expect(sample).toHaveBeenCalledExactlyOnceWith(0, 32768);
+        expect(close).toHaveBeenCalledExactlyOnceWith();
+        expect(runner.dispose).toHaveBeenCalledExactlyOnceWith();
+        expect(appBoundary.quitEditorSession).toHaveBeenCalledExactlyOnceWith(app);
+        expect(observations).toMatchObject({
+            input: device,
+            output: device,
+            unavailable,
+            quiet: null,
+            operationFailure: null,
+            trials: [],
+            appQuit: true,
+        });
+        expect(JSON.stringify(observations)).not.toContain(readError.message);
     });
 
     it('retains a first-trial Stop timeout even when capture cleanup also fails', async () => {

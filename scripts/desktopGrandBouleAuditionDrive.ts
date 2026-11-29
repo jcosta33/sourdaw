@@ -7,12 +7,13 @@ import { deviceEditor, devicesNamed } from './desktopEditorFamilyDrive.ts';
 import { renderedPlayheadBeat } from './desktopEditorWorkspaceEvidence.ts';
 import { launchEditorSession, quitEditorSession, readyWorkspace } from './desktopFermenterDrive.ts';
 import {
+    CaptureReadError,
     measureSignalWindow,
     type AuditionObservations,
     type AuditionOperationFailure,
     type AuditionTrial,
 } from './desktopGrandBouleAuditionEvidence.ts';
-import { captureAdmissionFailure, captureBlackHole } from './desktopGrandBouleCapture.ts';
+import { captureAdmissionFailure, captureBlackHole, captureReadFailure } from './desktopGrandBouleCapture.ts';
 import { STEP_TIMEOUT_MS, step } from './packagedAppSession.ts';
 
 const DEVICE = 'BlackHole 2ch';
@@ -150,8 +151,6 @@ async function fixture(page: Page, observations: AuditionObservations): Promise<
 
 type Capture = Awaited<ReturnType<typeof captureBlackHole>>;
 
-class CaptureReadError extends Error {}
-
 function auditionErrorClass(error: unknown): AuditionOperationFailure['error'] {
     if (error instanceof CaptureReadError) {
         return 'capture-read';
@@ -196,9 +195,13 @@ async function sampleOutput(observer: Capture, observations: AuditionObservation
         return measureSignalWindow(
             await observer.evaluate((c, window) => c.sample(window.start, window.count), { start, count })
         );
-    } catch {
-        observations.unavailable = 'capture-clock-or-input-unavailable';
-        throw new CaptureReadError(observations.unavailable);
+    } catch (error) {
+        const failure = captureReadFailure(error);
+        if (!failure) {
+            throw error;
+        }
+        observations.unavailable = failure;
+        throw new CaptureReadError(failure);
     }
 }
 
