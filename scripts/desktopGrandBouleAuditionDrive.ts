@@ -12,7 +12,7 @@ import {
     type AuditionOperationFailure,
     type AuditionTrial,
 } from './desktopGrandBouleAuditionEvidence.ts';
-import { captureAdmissionFailure, captureBlackHole } from './desktopGrandBouleCapture.ts';
+import { captureAdmissionFailure, captureBlackHole, captureReadFailure } from './desktopGrandBouleCapture.ts';
 import { STEP_TIMEOUT_MS, step } from './packagedAppSession.ts';
 
 const DEVICE = 'BlackHole 2ch';
@@ -196,8 +196,8 @@ async function sampleOutput(observer: Capture, observations: AuditionObservation
         return measureSignalWindow(
             await observer.evaluate((c, window) => c.sample(window.start, window.count), { start, count })
         );
-    } catch {
-        observations.unavailable = 'capture-clock-or-input-unavailable';
+    } catch (error) {
+        observations.unavailable = captureReadFailure(error) ?? 'capture-clock-or-input-unavailable';
         throw new CaptureReadError(observations.unavailable);
     }
 }

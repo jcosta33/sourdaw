@@ -60,12 +60,16 @@ describe('bound Crumbs sampler record', () => {
             {
                 hostSupported: true,
                 async drive(_binary, observations) {
-                    observations.unavailable = 'capture-clock-or-input-unavailable';
+                    observations.unavailable = 'capture-continuity-lost';
                     observations.quits.push({ code: 0, signal: null, forced: false });
                 },
             }
         );
-        expect(record).toMatchObject({ verdict: 'not-run', failureCode: 'capture-unavailable' });
+        expect(record).toMatchObject({
+            verdict: 'not-run',
+            failureCode: 'capture-unavailable',
+            observations: { unavailable: 'capture-continuity-lost' },
+        });
     });
     it('fails an observed crash even when capture was unavailable', async () => {
         const { options, env } = fixture();
@@ -1132,7 +1136,7 @@ describe('bound Grand Boule audition record', () => {
         const record = await runGrandBouleAuditionProof(options, env, {
             hostSupported: true,
             async drive(_binary, o) {
-                o.unavailable = 'permission-or-capture-unavailable';
+                o.unavailable = 'capture-window-stale';
                 o.appQuit = true;
             },
         });
@@ -1140,7 +1144,7 @@ describe('bound Grand Boule audition record', () => {
             verdict: 'not-run',
             failureCode: 'capture-unavailable',
             scope: 'packaged-grand-boule-output-audition',
-            observations: { operationFailure: null },
+            observations: { operationFailure: null, unavailable: 'capture-window-stale' },
             build: { sourceSha: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID, runAttempt: env.GITHUB_RUN_ATTEMPT },
         });
     });

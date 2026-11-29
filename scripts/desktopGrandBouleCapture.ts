@@ -8,53 +8,82 @@ class Receive extends AudioWorkletProcessor {
         this.ring = new Float32Array(262144);
         this.end = null;
         this.first = null;
-        this.broken = false;
+        this.clockReversed = false;
         this.port.onmessage = ({ data }) => {
-            this.pending = { start: data.start === 0 ? null : data.start, count: data.count };
+            this.pending = { fresh: data.start === 0, start: data.start === 0 ? null : data.start, count: data.count };
         };
     }
+    failRead(error) {
+        this.port.postMessage({ error });
+        this.pending = null;
+    }
+    discardSegment(nextFrame) {
+        this.first = null;
+        const pending = this.pending;
+        if (pending) {
+            if (pending.fresh) {
+                pending.start = null;
+            } else if (pending.start < nextFrame) {
+                this.failRead(
+                    this.end !== null && pending.start + pending.count <= this.end
+                        ? 'capture-window-stale'
+                        : 'capture-continuity-lost'
+                );
+            }
+        }
+        this.end = nextFrame;
+    }
     process(inputs) {
-        const channels = inputs[0];
-        if (this.first === null && (!channels || !channels[0] || channels[0].length === 0)) {
-            return true;
-        }
-        if (!channels || !channels[0] || channels[0].length !== 128 ||
-            (this.end !== null && this.end !== currentFrame)) {
-            this.broken = true;
-        }
-        if (this.broken) {
+        if (this.clockReversed || (this.end !== null && currentFrame < this.end)) {
+            this.clockReversed = true;
             if (this.pending) {
-                this.port.postMessage({ error: 'capture-continuity-lost' });
-                this.pending = null;
+                this.failRead('capture-continuity-lost');
             }
             return true;
         }
-        if (this.first === null) {
-            this.first = currentFrame;
+        if (this.end !== null && currentFrame > this.end) {
+            this.discardSegment(currentFrame);
         }
-        if (this.pending && this.pending.start === null) {
-            this.pending.start = currentFrame;
+        const channels = inputs[0];
+        if (!channels || channels.length === 0) {
+            this.discardSegment(currentFrame + 128);
+            return true;
+        }
+        for (const channel of channels) {
+            if (channel.length !== 128) {
+                this.discardSegment(currentFrame + 128);
+                return true;
+            }
         }
         for (let i = 0; i < 128; i++) {
             let value = 0;
             for (const channel of channels) {
                 value += channel[i] / channels.length;
             }
+            if (!Number.isFinite(value)) {
+                this.discardSegment(currentFrame + 128);
+                return true;
+            }
             this.ring[(currentFrame + i) % this.ring.length] = value;
+        }
+        if (this.first === null) {
+            this.first = currentFrame;
         }
         this.end = currentFrame + 128;
         const pending = this.pending;
-        if (pending && this.end >= pending.start + pending.count) {
-            if (pending.start < this.first || pending.start < this.end - this.ring.length) {
-                this.port.postMessage({ error: 'capture-window-stale' });
-            } else {
-                const values = new Float32Array(pending.count);
-                for (let i = 0; i < pending.count; i++) {
-                    values[i] = this.ring[(pending.start + i) % this.ring.length];
-                }
-                this.port.postMessage({ firstFrame: pending.start,
-                    endFrame: pending.start + pending.count, sampleRate, values }, [values.buffer]);
+        if (!pending) {
+            return true;
+        }
+        pending.start ??= currentFrame;
+        if (pending.start < this.first || pending.start < this.end - this.ring.length) {
+            this.failRead('capture-window-stale');
+        } else if (this.end >= pending.start + pending.count) {
+            const values = new Float32Array(pending.count);
+            for (let i = 0; i < pending.count; i++) {
+                values[i] = this.ring[(pending.start + i) % this.ring.length];
             }
+            this.port.postMessage({ firstFrame: pending.start,
+                endFrame: pending.start + pending.count, sampleRate, values }, [values.buffer]);
             this.pending = null;
         }
         return true;
@@ -80,6 +109,14 @@ const MEDIA_ERRORS = [
     'OverconstrainedError',
     'SecurityError',
 ];
+const CAPTURE_READ_FAILURES = [
+    'capture-continuity-lost',
+    'capture-window-stale',
+    'capture-clock-unavailable',
+    'capture-clock-stale',
+    'capture-message-invalid',
+    'capture-window-invalid',
+];
 
 class CaptureAdmissionError extends Error {}
 
@@ -88,6 +125,12 @@ export function captureAdmissionFailure(error: unknown): string {
         return error.message;
     }
     return 'capture-admission-interrupted';
+}
+
+export function captureReadFailure(error: unknown): string | undefined {
+    const firstLine = (error instanceof Error ? error.message : '').split('\n', 1)[0] ?? '';
+    const code = firstLine.replace(/^(?:jsHandle\.evaluate: )?(?:Error: )?/u, '');
+    return CAPTURE_READ_FAILURES.find((failure) => failure === code);
 }
 
 function admissionError(stage: 'input' | 'worklet' | 'graph', error: unknown): CaptureAdmissionError {
@@ -247,14 +290,23 @@ async function connectCapture(media: JSHandle<Awaited<ReturnType<typeof openBlac
         source.connect(sink);
         await context.resume();
         let busy = false;
+        let expired = false;
+        const clockAvailable = () => context.state === 'running' && track.readyState === 'live';
         return {
             input: receiver.input,
             frame: () => Math.ceil((context.currentTime * context.sampleRate) / 128) * 128,
             sample: async (start: number, count: number) => {
-                if (busy || context.state !== 'running' || track.readyState !== 'live') {
+                if (expired) {
+                    throw new Error('capture-clock-stale');
+                }
+                if (busy || !clockAvailable()) {
                     throw new Error('capture-clock-unavailable');
                 }
+                if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(count) || count <= 0) {
+                    throw new Error('capture-window-invalid');
+                }
                 busy = true;
+                let timer: ReturnType<typeof setTimeout> | undefined;
                 try {
                     return await new Promise<{
                         firstFrame: number;
@@ -262,36 +314,51 @@ async function connectCapture(media: JSHandle<Awaited<ReturnType<typeof openBlac
                         sampleRate: number;
                         values: number[];
                     }>((resolve, reject) => {
-                        const timer = setTimeout(() => reject(new Error('capture-clock-stale')), 8000);
+                        timer = setTimeout(() => {
+                            // A late worklet reply has no request identity. End reads on this graph.
+                            expired = true;
+                            reject(new Error('capture-clock-stale'));
+                        }, 8000);
                         sink.port.onmessage = ({ data }: MessageEvent<unknown>) => {
-                            clearTimeout(timer);
-                            if (typeof data !== 'object' || data === null || 'error' in data) {
+                            if (!clockAvailable()) {
+                                reject(new Error('capture-clock-unavailable'));
+                                return;
+                            }
+                            if (typeof data !== 'object' || data === null) {
                                 reject(new Error('capture-message-invalid'));
                                 return;
                             }
+                            if ('error' in data) {
+                                const code =
+                                    Reflect.ownKeys(data).length === 1 &&
+                                    (data.error === 'capture-continuity-lost' || data.error === 'capture-window-stale')
+                                        ? data.error
+                                        : 'capture-message-invalid';
+                                reject(new Error(code));
+                                return;
+                            }
+                            const { firstFrame, endFrame, sampleRate, values } = data as Record<string, unknown>;
                             if (
-                                !('firstFrame' in data) ||
-                                typeof data.firstFrame !== 'number' ||
-                                !('endFrame' in data) ||
-                                typeof data.endFrame !== 'number' ||
-                                !('sampleRate' in data) ||
-                                typeof data.sampleRate !== 'number' ||
-                                !('values' in data) ||
-                                !(data.values instanceof Float32Array)
+                                typeof firstFrame !== 'number' ||
+                                !Number.isSafeInteger(firstFrame) ||
+                                firstFrame < 0 ||
+                                (start !== 0 && firstFrame !== start) ||
+                                endFrame !== firstFrame + count ||
+                                sampleRate !== context.sampleRate ||
+                                !(values instanceof Float32Array) ||
+                                values.length !== count ||
+                                values.some((value) => !Number.isFinite(value))
                             ) {
                                 reject(new Error('capture-message-invalid'));
                                 return;
                             }
-                            resolve({
-                                firstFrame: data.firstFrame,
-                                endFrame: data.endFrame,
-                                sampleRate: data.sampleRate,
-                                values: Array.from(data.values),
-                            });
+                            resolve({ firstFrame, endFrame, sampleRate, values: Array.from(values) });
                         };
                         sink.port.postMessage({ start, count });
                     });
                 } finally {
+                    clearTimeout(timer);
+                    sink.port.onmessage = null;
                     busy = false;
                 }
             },
