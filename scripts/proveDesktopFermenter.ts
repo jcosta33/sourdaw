@@ -43,6 +43,7 @@ import {
 } from './desktopFermenterEvidence.ts';
 import {
     auditionFailure,
+    CaptureReadError,
     freshAuditionObservations,
     type AuditionObservations,
 } from './desktopGrandBouleAuditionEvidence.ts';
@@ -429,17 +430,21 @@ export async function runGrandBouleAuditionProof(
 ): Promise<AuditionRecord> {
     const observations = freshAuditionObservations();
     const record = await runBoundObservation(options, env, ports.hostSupported, async (binary) => {
-        await ports.drive(binary, observations);
+        try {
+            await ports.drive(binary, observations);
+        } catch (error) {
+            if (error instanceof CaptureReadError) {
+                throw new FermenterProofError('capture-unavailable');
+            }
+            throw error;
+        }
         const failure = auditionFailure(observations);
         if (failure) {
             throw new FermenterProofError(failure);
         }
     });
     const result: AuditionRecord = { ...record, scope: 'packaged-grand-boule-output-audition', observations };
-    if (
-        record.failureCode === 'capture-unavailable' ||
-        (record.failureCode === 'driver-failed' && observations.unavailable !== null)
-    ) {
+    if (record.failureCode === 'capture-unavailable') {
         result.verdict = 'not-run';
     }
     return result;

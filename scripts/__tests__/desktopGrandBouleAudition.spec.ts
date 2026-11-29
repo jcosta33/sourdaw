@@ -12,6 +12,7 @@ import {
 } from '../desktopGrandBouleAuditionDrive.ts';
 import {
     auditionFailure,
+    CaptureReadError,
     freshAuditionObservations,
     measureSignalWindow,
     validWindow,
@@ -503,6 +504,7 @@ describe('packaged audition capture admission', () => {
 
         await expect(drive).rejects.toHaveProperty('message', unavailable ?? readError.message);
         expect(await drive.catch((error: unknown) => error === readError)).toBe(unavailable === null);
+        expect(await drive.catch((error: unknown) => error instanceof CaptureReadError)).toBe(unavailable !== null);
         expect(sample).toHaveBeenCalledExactlyOnceWith(0, 32768);
         expect(close).toHaveBeenCalledExactlyOnceWith();
         expect(runner.dispose).toHaveBeenCalledExactlyOnceWith();

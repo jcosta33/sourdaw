@@ -7,6 +7,7 @@ import { deviceEditor, devicesNamed } from './desktopEditorFamilyDrive.ts';
 import { renderedPlayheadBeat } from './desktopEditorWorkspaceEvidence.ts';
 import { launchEditorSession, quitEditorSession, readyWorkspace } from './desktopFermenterDrive.ts';
 import {
+    CaptureReadError,
     measureSignalWindow,
     type AuditionObservations,
     type AuditionOperationFailure,
@@ -149,8 +150,6 @@ async function fixture(page: Page, observations: AuditionObservations): Promise<
 }
 
 type Capture = Awaited<ReturnType<typeof captureBlackHole>>;
-
-class CaptureReadError extends Error {}
 
 function auditionErrorClass(error: unknown): AuditionOperationFailure['error'] {
     if (error instanceof CaptureReadError) {

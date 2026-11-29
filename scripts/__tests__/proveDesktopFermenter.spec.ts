@@ -33,6 +33,7 @@ import { heldReadingsMatch } from '../desktopEditorWorkspacePlayhead.ts';
 import { scaleStep } from '../desktopEditorWorkspaceScale.ts';
 import * as editorSession from '../desktopFermenterDrive.ts';
 import { FermenterDriveError, FERMENTER_OBSERVATIONS, type FermenterDrive } from '../desktopFermenterEvidence.ts';
+import { CaptureReadError } from '../desktopGrandBouleAuditionEvidence.ts';
 import { readPayloadIdentity } from '../desktopLatencyRecord.ts';
 import {
     captureBuildReceipt,
@@ -1107,27 +1108,36 @@ describe('packaged editor workspace proof', () => {
 });
 
 describe('bound Grand Boule audition record', () => {
-    it('seals an unexpected admitted read error as a failed driver report', async () => {
-        const { options, env } = fixture();
-        const error = new Error('unexpected decoder failure');
-        const record = await runGrandBouleAuditionProof(options, env, {
-            hostSupported: true,
-            async drive(_binary, observations) {
-                observations.input = 'BlackHole 2ch';
-                observations.output = 'BlackHole 2ch';
-                observations.appQuit = true;
-                throw error;
-            },
-        });
-        expect(record).toMatchObject({
-            verdict: 'failed',
-            failureCode: 'driver-failed',
-            scope: 'packaged-grand-boule-output-audition',
-            observations: { unavailable: null, quiet: null, trials: [], appQuit: true },
-            build: { sourceSha: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID, runAttempt: env.GITHUB_RUN_ATTEMPT },
-        });
-        expect(JSON.stringify(record)).not.toContain(error.message);
-    });
+    it.each([
+        { unavailable: null, message: 'unexpected decoder failure' },
+        { unavailable: 'capture-window-stale', message: 'unexpected decoder failure' },
+        { unavailable: 'capture-window-stale', message: 'capture-window-stale' },
+    ])(
+        'keeps an unexpected admitted driver error failed with unavailable=$unavailable and message=$message',
+        async ({ unavailable, message }) => {
+            const { options, env } = fixture();
+            const error = new Error(message, { cause: new Error('private observer detail') });
+            const record = await runGrandBouleAuditionProof(options, env, {
+                hostSupported: true,
+                async drive(_binary, observations) {
+                    observations.input = 'BlackHole 2ch';
+                    observations.output = 'BlackHole 2ch';
+                    observations.appQuit = true;
+                    observations.unavailable = unavailable;
+                    throw error;
+                },
+            });
+            expect(record).toMatchObject({
+                verdict: 'failed',
+                failureCode: 'driver-failed',
+                scope: 'packaged-grand-boule-output-audition',
+                observations: { unavailable, quiet: null, trials: [], appQuit: true },
+                build: { sourceSha: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID, runAttempt: env.GITHUB_RUN_ATTEMPT },
+            });
+            expect(JSON.stringify(record)).not.toContain('unexpected decoder failure');
+            expect(JSON.stringify(record)).not.toContain('private observer detail');
+        }
+    );
 
     it('retains a bounded trial failure on an admitted failed report', async () => {
         const { options, env } = fixture();
@@ -1160,12 +1170,12 @@ describe('bound Grand Boule audition record', () => {
             async drive(_binary, observations) {
                 observations.unavailable = 'capture-window-stale';
                 observations.appQuit = true;
-                throw new Error('capture-window-stale');
+                throw new CaptureReadError('capture-window-stale');
             },
         });
         expect(record).toMatchObject({
             verdict: 'not-run',
-            failureCode: 'driver-failed',
+            failureCode: 'capture-unavailable',
             observations: { unavailable: 'capture-window-stale', quiet: null, trials: [], appQuit: true },
         });
     });
