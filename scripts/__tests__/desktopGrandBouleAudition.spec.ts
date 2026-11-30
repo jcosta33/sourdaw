@@ -14,6 +14,8 @@ import {
     auditionFailure,
     CaptureReadError,
     freshAuditionObservations,
+    measureEarlyPreview,
+    measurePreviewCoverage,
     measureSignalWindow,
     validWindow,
     type AuditionObservations,
@@ -53,6 +55,25 @@ function signal(firstFrame = 0, frames = 32768, preview = 0.01, sentinel = 0.02)
         ),
     });
 }
+function auditionPcm(firstFrame: number, frames: number, previewEnd = frames, previewStart = 0) {
+    const sampleRate = 48000;
+    return {
+        firstFrame,
+        endFrame: firstFrame + frames,
+        sampleRate,
+        values: Array.from({ length: frames }, (_, index) => {
+            const time = (firstFrame + index - 36864) / sampleRate;
+            const reference = 0.02 * Math.sin((2 * Math.PI * 220 * index) / sampleRate);
+            if (index < previewStart || index >= previewEnd) {
+                return reference;
+            }
+            return reference + 0.025 * Math.exp(-1.3 * time) * Math.sin(2 * Math.PI * 261.625565 * time);
+        }),
+    };
+}
+function undampedTail(firstFrame: number, frames: number): SignalWindow {
+    return measureSignalWindow(auditionPcm(firstFrame, frames));
+}
 function complete(): AuditionObservations {
     const o = freshAuditionObservations();
     return {
@@ -60,29 +81,153 @@ function complete(): AuditionObservations {
         input: 'BlackHole 2ch',
         output: 'BlackHole 2ch',
         trackId: 'track',
+        referenceTrackId: 'audio-reference',
         deviceId: 'piano',
         appQuit: true,
         quiet: signal(0, 32768, 0, 0),
-        trials: (['held', 'release', 'close'] as const).map((kind) => ({
-            kind,
-            pressFrame: 32768,
-            scheduled: signal(0, 32768, 0),
-            positive: signal(36864),
-            late: signal(69632, 98304, kind === 'held' ? 0.008 : 0.0001),
-            actionFrame: 70144,
-            nativeCarrier: true,
-            advancing: true,
-        })),
+        trials: (['held', 'release', 'close'] as const).map((kind) => {
+            const actionFrame = 70144;
+            const late = auditionPcm(69632, 98304, kind === 'held' ? 98304 : 0);
+            return {
+                kind,
+                pressFrame: 32768,
+                scheduled: signal(0, 32768, 0),
+                positive: undampedTail(36864, 32768),
+                late: measureSignalWindow(late),
+                early: measureEarlyPreview(late, actionFrame),
+                coverage: measurePreviewCoverage(late),
+                actionFrame,
+                nativeCarrier: true,
+                advancing: true,
+            };
+        }),
     };
 }
 describe('Grand Boule packaged output evidence', () => {
     it('discriminates matched held decay, ordinary release and close while sentinel continues', () => {
-        expect(auditionFailure(complete())).toBeNull();
+        const observations = complete();
+        const held = observations.trials[0]!;
+        expect(held.late.preview / held.positive.preview).toBeCloseTo(0.07, 3);
+        expect(auditionFailure(observations)).toBeNull();
     });
-    it.each(['release', 'close'] as const)('rejects a %s that remains held', (kind) => {
+    it.each(['release', 'close'] as const)(
+        'rejects C4 in a %s that stays quiet early and returns in the final tail',
+        (kind) => {
+            const o = complete();
+            const trial = o.trials.find((candidate) => candidate.kind === kind)!;
+            const late = auditionPcm(69632, 98304, 98304, 65536);
+            trial.late = measureSignalWindow(late);
+            expect(trial.early?.preview).toBeLessThan(0.0002);
+            expect(auditionFailure(o)).toBe('preview-did-not-release');
+        }
+    );
+    it.each(['release', 'close'] as const)('rejects audible C4 persisting through a timely %s', (kind) => {
         const o = complete();
-        o.trials.find((t) => t.kind === kind)!.late = signal(69632, 98304, 0.008);
+        const trial = o.trials.find((candidate) => candidate.kind === kind)!;
+        const late = auditionPcm(69632, 98304, 9400);
+        trial.late = measureSignalWindow(late);
+        trial.early = measureEarlyPreview(late, trial.actionFrame);
+        trial.coverage = measurePreviewCoverage(late);
+        expect(trial.early?.preview).toBeGreaterThan(0.005);
+        expect(trial.late.preview).toBeLessThan(0.00001);
+        expect(trial.late.minimumSentinel).toBeGreaterThan(0.01);
         expect(auditionFailure(o)).toBe('preview-did-not-release');
+    });
+    it.each(['release', 'close'] as const)('rejects C4 returning only in the middle of a timely %s', (kind) => {
+        const o = complete();
+        const trial = o.trials.find((candidate) => candidate.kind === kind)!;
+        const late = auditionPcm(69632, 98304, 65536, 11000);
+        trial.late = measureSignalWindow(late);
+        trial.early = measureEarlyPreview(late, trial.actionFrame);
+        trial.coverage = measurePreviewCoverage(late);
+        expect(trial.early?.preview).toBeLessThan(0.0002);
+        expect(trial.late.preview).toBeLessThan(0.00001);
+        expect(trial.late.minimumSentinel).toBeGreaterThan(0.01);
+        expect(auditionFailure(o)).toBe('preview-did-not-release');
+    });
+    it('rejects a missing or aliased reference track identity', () => {
+        const o = complete();
+        o.referenceTrackId = o.trackId;
+        expect(auditionFailure(o)).toBe('audition-incomplete');
+        o.referenceTrackId = null;
+        expect(auditionFailure(o)).toBe('audition-incomplete');
+    });
+    it('rejects a delayed action beyond 200 ms or stopped playhead', () => {
+        const o = complete();
+        const release = o.trials[1]!;
+        release.actionFrame = release.positive.endFrame + 9601;
+        expect(auditionFailure(o)).toBe('clock-or-playback-invalid');
+        release.actionFrame--;
+        release.early = measureEarlyPreview(auditionPcm(69632, 98304, 0), release.actionFrame);
+        expect(auditionFailure(o)).toBeNull();
+        release.advancing = false;
+        expect(auditionFailure(o)).toBe('clock-or-playback-invalid');
+    });
+    it('anchors early PCM using capture frames and refuses unavailable samples', () => {
+        const late = { ...auditionPcm(69632, 98304), sampleRate: 44107 };
+        expect(measureEarlyPreview(late, 70144)).toMatchObject({ firstFrame: 74554, endFrame: 78965, frames: 4411 });
+        expect(measureEarlyPreview({ ...late, values: late.values.slice(0, 9332) }, 70144)).toBeNull();
+        expect(measureEarlyPreview(late, 64000)).toBeNull();
+        expect(measureEarlyPreview(late, 160000)).toBeNull();
+    });
+    it('rejects missing, truncated, unanchored and invalid early evidence', () => {
+        const o = complete();
+        const trial = o.trials[2]!;
+        const early = trial.early!;
+        for (const malformed of [
+            null,
+            { ...early, frames: early.frames - 1 },
+            { ...early, firstFrame: early.firstFrame + 1, endFrame: early.endFrame + 1 },
+            { ...early, preview: NaN },
+            { ...early, preview: -0.01 },
+            { ...early, preview: 2.01 },
+        ]) {
+            trial.early = malformed;
+            expect(auditionFailure(o)).toBe('clock-or-playback-invalid');
+        }
+        Reflect.deleteProperty(trial, 'early');
+        expect(auditionFailure(o)).toBe('clock-or-playback-invalid');
+    });
+    it('measures overlapping 200 ms spans through the exact last frame of the capture', () => {
+        const late = auditionPcm(69632, 98304);
+        const coverage = measurePreviewCoverage(late)!;
+        expect(coverage.sampleRate).toBe(48000);
+        expect(coverage.windows).toHaveLength(20);
+        expect(coverage.windows[0]).toMatchObject({ firstFrame: 69632, endFrame: 79232, frames: 9600 });
+        expect(coverage.windows[1]).toMatchObject({ firstFrame: 74432, endFrame: 84032, frames: 9600 });
+        expect(coverage.windows.at(-1)).toMatchObject({ firstFrame: 158336, endFrame: 167936, frames: 9600 });
+        expect(measurePreviewCoverage({ ...late, values: late.values.slice(0, -1) })).toBeNull();
+    });
+    it('refuses missing, shifted, truncated or invalid C4 coverage', () => {
+        const o = complete();
+        const trial = o.trials[2]!;
+        const coverage = trial.coverage!;
+        const [first, ...rest] = coverage.windows;
+        const patchFirst = (change: Partial<NonNullable<typeof first>>) => ({
+            ...coverage,
+            windows: [{ ...first!, ...change }, ...rest],
+        });
+        for (const malformed of [
+            null,
+            { ...coverage, sampleRate: 44100 },
+            { ...coverage, windows: coverage.windows.slice(0, -1) },
+            patchFirst({ firstFrame: first!.firstFrame + 1 }),
+            patchFirst({ frames: first!.frames - 1 }),
+            patchFirst({ preview: NaN }),
+            patchFirst({ preview: -0.01 }),
+            patchFirst({ preview: 2.01 }),
+        ]) {
+            trial.coverage = malformed;
+            expect(auditionFailure(o)).toBe('clock-or-playback-invalid');
+        }
+        trial.coverage = coverage;
+        expect(auditionFailure(o)).toBeNull();
+    });
+    it('rejects a held control without early C4 even when its final tail is present', () => {
+        const o = complete();
+        const held = o.trials[0]!;
+        held.early = { ...held.early!, preview: 0 };
+        expect(auditionFailure(o)).toBe('held-control-decayed');
     });
     it('rejects sentinel loss and a short drop inside an otherwise positive post-action span', () => {
         const o = complete();
@@ -399,6 +544,16 @@ describe('packaged receiver read bridge', () => {
         expect(bridge.port.postMessage.mock.calls).toEqual([[{ start: 128, count: 2 }], [{ start: 128, count: 2 }]]);
     });
 
+    it('retains known capture read codes from renderer handle requests only', () => {
+        expect(
+            captureReadFailure(new Error('jsHandle.evaluateHandle: Error: capture-window-stale\n    at renderer'))
+        ).toBe('capture-window-stale');
+        expect(captureReadFailure(new Error('jsHandle.evaluateHandle: Error: capture-private-detail'))).toBeUndefined();
+        expect(
+            captureReadFailure(new Error('unexpected: jsHandle.evaluateHandle: Error: capture-window-stale'))
+        ).toBeUndefined();
+    });
+
     it('ends reads at the existing deadline and ignores a late reply', async () => {
         vi.useFakeTimers();
         const bridge = await receiver();
@@ -521,60 +676,78 @@ describe('packaged audition capture admission', () => {
         expect(JSON.stringify(observations)).not.toContain(readError.message);
     });
 
-    it('retains a first-trial Stop timeout even when capture cleanup also fails', async () => {
+    function mockAuditionApp() {
         execFileSync.mockReturnValue(`${device}\n`);
-        const timeout = new errors.TimeoutError('private Playwright locator detail');
-        const cleanup = new Error('private capture cleanup detail');
-        const close = vi.fn().mockRejectedValue(cleanup);
-        const capture = {
-            input: device,
-            close,
-            async sample(firstFrame: number, frames: number) {
-                return {
-                    firstFrame,
-                    endFrame: firstFrame + frames,
-                    sampleRate: 48000,
-                    values: Array<number>(frames).fill(0),
-                };
-            },
-        };
+        const close = vi.fn();
+        const sample = vi.fn(async (firstFrame: number, frames: number) => ({
+            firstFrame,
+            endFrame: firstFrame + frames,
+            sampleRate: 48000,
+            values: Array<number>(frames).fill(0),
+        }));
+        const capture = { input: device, close, sample };
         const runner = {
             evaluate: async <T, Args extends unknown[]>(
                 read: (source: typeof capture, ...args: Args) => T,
                 ...args: Args
             ) => await read(capture, ...args),
+            evaluateHandle: async <Arg>(read: (source: typeof capture, arg: Arg) => unknown, arg: Arg) => ({
+                jsonValue: vi.fn().mockResolvedValue(await read(capture, arg)),
+                dispose: vi.fn(),
+            }),
             dispose: vi.fn(),
         };
-        const stop = vi.fn().mockRejectedValue(timeout);
-        const noteCount = vi.fn().mockResolvedValueOnce('0 notes').mockResolvedValue('1 note');
+        const rows = vi
+            .fn()
+            .mockResolvedValueOnce(['audition-track'])
+            .mockResolvedValue(['audition-track', 'reference']);
+        const setFiles = vi.fn();
+        const stop = vi.fn();
+        const play = vi.fn();
+        const pause = vi.fn();
+        const readout = vi.fn().mockResolvedValue('Bars 1.1.0');
+        const readNative = vi.fn();
+        const mouse = { move: vi.fn(), down: vi.fn(), up: vi.fn() };
+        const keyboard = { press: vi.fn() };
+        const gesture = {
+            pressFrame: () => (mouse.down.mock.calls.length === 1 ? 32768 : null),
+            actionFrame: () => 70144,
+            cleanup: vi.fn(),
+        };
+        const piano = {
+            boundingBox: vi.fn().mockResolvedValue({ x: 0, y: 0, width: 800, height: 480 }),
+            waitFor: vi.fn(),
+            evaluate: vi.fn().mockResolvedValue(true),
+            evaluateHandle: vi.fn().mockResolvedValue({
+                evaluate: async (read: (witness: typeof gesture) => unknown) => await read(gesture),
+                dispose: vi.fn(),
+            }),
+        };
         const locator = {
-            getByRole: (_role: string, query: { name: unknown }) => {
-                if (query.name === 'Stop') {
+            getByRole: (_role: string, query?: { name: unknown }) => {
+                if (query?.name === 'Stop') {
                     return { click: stop };
                 }
-                if (query.name === '1/4') {
-                    return { click: vi.fn(), getAttribute: () => 'true' };
+                if (query?.name === 'Play') {
+                    return { click: play };
+                }
+                if (query?.name === 'Pause') {
+                    return { waitFor: pause };
                 }
                 return locator;
             },
-            getByLabel: () => locator,
-            getByTestId: () => locator,
+            getByLabel: (name: string) => (name === 'Grand Boule interactive piano' ? piano : locator),
+            getByTestId: (name: string) => (name === 'transport-playhead' ? { textContent: readout } : locator),
             getByText: () => locator,
             locator: () => locator,
             filter: () => locator,
             and: () => locator,
             page: () => locator,
             click: vi.fn(),
-            dblclick: vi.fn(),
             waitFor: vi.fn(),
             press: vi.fn(),
-            scrollIntoViewIfNeeded: vi.fn(),
-            evaluate: vi.fn().mockResolvedValue(true),
-            textContent: noteCount,
-            boundingBox: vi
-                .fn()
-                .mockResolvedValueOnce({ x: 0, y: 20, width: 100, height: 40 })
-                .mockResolvedValue({ x: 200, y: 0, width: 900, height: 400 }),
+            nth: () => locator,
+            evaluateAll: rows,
             getAttribute: (name: string) => {
                 if (name === 'data-testid') {
                     return 'device-card-audition';
@@ -582,8 +755,8 @@ describe('packaged audition capture admission', () => {
                 if (name === 'data-track-id') {
                     return 'audition-track';
                 }
-                if (name === 'aria-valuenow') {
-                    return locator.press.mock.calls.at(-1)?.[0] === 'End' ? '256' : '50';
+                if (name === 'title') {
+                    return 'Engine: native running';
                 }
                 return 'false';
             },
@@ -591,8 +764,11 @@ describe('packaged audition capture admission', () => {
         const app = {
             page: {
                 ...locator,
+                mouse,
+                keyboard,
                 setDefaultTimeout: vi.fn(),
-                mouse: { click: vi.fn(), move: vi.fn(), down: vi.fn(), up: vi.fn() },
+                waitForEvent: vi.fn().mockResolvedValue({ setFiles }),
+                evaluate: async (evaluate: () => Promise<unknown>) => await evaluate(),
                 evaluateHandle: vi.fn().mockResolvedValue({
                     evaluate: vi.fn(),
                     evaluateHandle: vi.fn().mockResolvedValue(runner),
@@ -600,12 +776,29 @@ describe('packaged audition capture admission', () => {
                 }),
             },
         };
+        vi.stubGlobal('window', { sourdaw: { invoke: readNative } });
         appBoundary.launchEditorSession.mockResolvedValue(app);
+        return { app, stop, play, pause, readout, readNative, setFiles, close, sample, piano, gesture };
+    }
+
+    it('retains a first-trial Stop timeout even when capture cleanup also fails', async () => {
+        const { app, stop, play, setFiles, close } = mockAuditionApp();
+        const timeout = new errors.TimeoutError('private Playwright locator detail');
+        const cleanup = new Error('private capture cleanup detail');
+        stop.mockRejectedValue(timeout);
+        close.mockRejectedValue(cleanup);
         const observations = freshAuditionObservations();
 
         await expect(driveDesktopGrandBouleAudition('packaged-binary', observations)).rejects.toBe(cleanup);
 
+        expect(setFiles).toHaveBeenCalledExactlyOnceWith({
+            name: 'grand-boule-reference-a3.wav',
+            mimeType: 'audio/wav',
+            buffer: expect.any(Buffer),
+        });
+        expect(observations.referenceTrackId).toBe('reference');
         expect(stop).toHaveBeenCalledExactlyOnceWith();
+        expect(play).not.toHaveBeenCalled();
         expect(close).toHaveBeenCalledExactlyOnceWith();
         expect(appBoundary.quitEditorSession).toHaveBeenCalledExactlyOnceWith(app);
         expect(observations).toMatchObject({
@@ -615,6 +808,124 @@ describe('packaged audition capture admission', () => {
             operationFailure: { operation: 'stop', trial: 'held', error: 'playwright-timeout', signal: null },
         });
         expect(JSON.stringify(observations)).not.toContain('private');
+    });
+
+    it.each([
+        {
+            acknowledge: false,
+            playing: false,
+            laterFrame: 0,
+            operation: 'acknowledge-play',
+            clock: 'transport-stopped',
+        },
+        { acknowledge: true, playing: false, laterFrame: 0, operation: 'advance-playhead', clock: 'transport-stopped' },
+        { acknowledge: true, playing: true, laterFrame: 512, operation: 'advance-playhead', clock: 'advancing' },
+    ])(
+        'retains $operation when the rendered transport is stuck and native clock is $clock',
+        async ({ acknowledge, playing, laterFrame, operation, clock }) => {
+            vi.useFakeTimers();
+            const { stop, play, pause, readout, readNative } = mockAuditionApp();
+            if (!acknowledge) {
+                pause.mockRejectedValue(new errors.TimeoutError('private missing Pause control'));
+            }
+            readNative.mockResolvedValueOnce({ running: true, playing, playheadFrame: 0 });
+            readNative.mockResolvedValueOnce({ running: true, playing, playheadFrame: 0 });
+            readNative.mockResolvedValueOnce({ running: true, playing, playheadFrame: laterFrame });
+            const observations = freshAuditionObservations();
+            const result = driveDesktopGrandBouleAudition('packaged-binary', observations).catch(
+                (error: unknown) => error
+            );
+
+            try {
+                await vi.advanceTimersByTimeAsync(16_000);
+                expect(await result).toMatchObject({
+                    message: acknowledge ? 'rendered audition witness timed out' : 'private missing Pause control',
+                });
+            } finally {
+                vi.useRealTimers();
+            }
+
+            expect(stop).toHaveBeenCalledExactlyOnceWith();
+            expect(play).toHaveBeenCalledExactlyOnceWith();
+            expect(pause).toHaveBeenCalledExactlyOnceWith({ state: 'visible' });
+            expect(stop.mock.invocationCallOrder[0]).toBeLessThan(readout.mock.invocationCallOrder[0]!);
+            expect(readout.mock.invocationCallOrder[0]).toBeLessThan(play.mock.invocationCallOrder[0]!);
+            expect(play.mock.invocationCallOrder[0]).toBeLessThan(pause.mock.invocationCallOrder[0]!);
+            expect(readNative.mock.calls).toEqual(Array(playing ? 3 : 2).fill(['engine_transport_position', []]));
+            expect(observations).toMatchObject({
+                trials: [],
+                operationFailure: { operation, trial: 'held', restartClock: clock },
+                appQuit: true,
+            });
+            expect(JSON.stringify(observations)).not.toContain('private');
+        }
+    );
+
+    it('attributes a second-roll playhead stall to release after completing the held arm', async () => {
+        vi.useFakeTimers();
+        const { app, stop, play, pause, readout, readNative, sample, piano, gesture } = mockAuditionApp();
+        const quiet = await sample(0, 32768);
+        sample
+            .mockClear()
+            .mockResolvedValueOnce(quiet)
+            .mockResolvedValueOnce(quiet)
+            .mockResolvedValueOnce(auditionPcm(0, 32768, 0))
+            .mockImplementationOnce(async (start, count) => auditionPcm(start, count))
+            .mockImplementationOnce(async (start, count) => auditionPcm(start, count));
+        readout
+            .mockResolvedValueOnce('Bars 1.1.0')
+            .mockResolvedValueOnce('Bars 1.1.240')
+            .mockResolvedValueOnce('Bars 1.2.0')
+            .mockResolvedValueOnce('Bars 2.1.0');
+        readNative
+            .mockResolvedValueOnce({ running: true, playing: true, playheadFrame: 0 })
+            .mockResolvedValueOnce({ running: true, playing: true, playheadFrame: 512 });
+        const observations = freshAuditionObservations();
+        const result = driveDesktopGrandBouleAudition('packaged-binary', observations).catch((error: unknown) => error);
+        try {
+            await vi.advanceTimersByTimeAsync(16_000);
+            expect(await result).toMatchObject({ message: 'rendered audition witness timed out' });
+        } finally {
+            vi.useRealTimers();
+        }
+
+        expect(sample.mock.calls).toEqual([
+            [0, 32768],
+            [0, 32768],
+            [0, 32768],
+            [36864, 32768],
+            [69632, 98304],
+            [0, 32768],
+        ]);
+        expect(stop).toHaveBeenCalledTimes(2);
+        expect(play).toHaveBeenCalledTimes(2);
+        expect(pause).toHaveBeenCalledTimes(2);
+        expect(readNative.mock.calls).toEqual(Array(2).fill(['engine_transport_position', []]));
+        expect(piano.evaluateHandle.mock.calls).toEqual([
+            [expect.any(Function), expect.objectContaining({ kind: 'held' })],
+        ]);
+        expect(app.page.mouse.down).toHaveBeenCalledExactlyOnceWith();
+        expect(app.page.mouse.up).toHaveBeenCalledExactlyOnceWith();
+        expect(gesture.cleanup).toHaveBeenCalledExactlyOnceWith();
+        expect(app.page.keyboard.press).not.toHaveBeenCalled();
+        expect(observations.trials).toEqual([
+            expect.objectContaining({
+                kind: 'held',
+                pressFrame: 32768,
+                actionFrame: 70144,
+                nativeCarrier: true,
+                advancing: true,
+                early: expect.objectContaining({ preview: expect.closeTo(0.0084, 4) }),
+            }),
+        ]);
+        expect(observations.operationFailure).toEqual({
+            operation: 'advance-playhead',
+            trial: 'release',
+            error: 'assertion',
+            signal: null,
+            restartClock: 'advancing',
+        });
+        expect(observations.appQuit).toBe(true);
     });
 
     it.each([

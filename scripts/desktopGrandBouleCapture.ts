@@ -129,7 +129,7 @@ export function captureAdmissionFailure(error: unknown): string {
 
 export function captureReadFailure(error: unknown): string | undefined {
     const firstLine = (error instanceof Error ? error.message : '').split('\n', 1)[0] ?? '';
-    const code = firstLine.replace(/^(?:jsHandle\.evaluate: )?(?:Error: )?/u, '');
+    const code = firstLine.replace(/^(?:jsHandle\.evaluate(?:Handle)?: )?(?:Error: )?/u, '');
     return CAPTURE_READ_FAILURES.find((failure) => failure === code);
 }
 
