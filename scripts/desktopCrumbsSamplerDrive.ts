@@ -47,7 +47,10 @@ function wav(seconds: number, tone: (frame: number) => number): Buffer {
     return data;
 }
 
-async function readCapture<T>(observations: CrumbsSamplerObservations, read: () => T | Promise<T>): Promise<T> {
+async function readCapture<Result>(
+    observations: CrumbsSamplerObservations,
+    read: () => Result | Promise<Result>
+): Promise<Result> {
     try {
         return await read();
     } catch (error) {
@@ -220,7 +223,11 @@ async function trial(
         try {
             await page.mouse.up();
         } finally {
-            await receipt.evaluate((state) => state.close()).finally(() => receipt.dispose());
+            try {
+                await receipt.evaluate((state) => state.close());
+            } finally {
+                await receipt.dispose();
+            }
         }
     }
 }
