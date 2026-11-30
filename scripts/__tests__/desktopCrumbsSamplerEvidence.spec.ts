@@ -156,6 +156,14 @@ describe('Crumbs sampler evidence admission', () => {
         observation.reopenStartup!.trackIds = ['other'];
         expect(crumbsSamplerFailure(observation)).toBe('crumbs-observations-incomplete');
     });
+    it.each(['reopenedTrackId', 'reopenedDeviceId'] as const)(
+        'rejects a different %s after binary recovery',
+        (field) => {
+            const observation = complete();
+            observation[field] = 'other';
+            expect(crumbsSamplerFailure(observation)).toBe('crumbs-observations-incomplete');
+        }
+    );
     it('rejects lost sentinel and unreleased sample', () => {
         const lost = complete();
         lost.trials.fresh[1]!.late.minimumSentinel220 = 0;
