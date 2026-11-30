@@ -172,6 +172,14 @@ describe('Crumbs sampler evidence admission', () => {
         stuck.trials.reopened[1]!.late.tone431 = 0.1;
         expect(crumbsSamplerFailure(stuck)).toBe('crumbs-audio-invalid');
     });
+    it('rejects a trusted release one frame after the 200 ms limit', () => {
+        const observation = complete();
+        const release = observation.trials.fresh[1]!;
+        release.actionFrame = release.late.firstFrame + 9600;
+        expect(crumbsSamplerFailure(observation)).toBeNull();
+        release.actionFrame += 1;
+        expect(crumbsSamplerFailure(observation)).toBe('crumbs-audio-invalid');
+    });
     it('rejects bleed and non-integral capture clocks', () => {
         const bleed = complete();
         bleed.trials.fresh[0]!.baseline.tone431 = 0.1;
