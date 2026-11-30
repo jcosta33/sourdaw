@@ -630,23 +630,22 @@ describe('packaged audition capture admission', () => {
     function mockAuditionApp() {
         execFileSync.mockReturnValue(`${device}\n`);
         const close = vi.fn();
-        const capture = {
-            input: device,
-            close,
-            async sample(firstFrame: number, frames: number) {
-                return {
-                    firstFrame,
-                    endFrame: firstFrame + frames,
-                    sampleRate: 48000,
-                    values: Array<number>(frames).fill(0),
-                };
-            },
-        };
+        const sample = vi.fn(async (firstFrame: number, frames: number) => ({
+            firstFrame,
+            endFrame: firstFrame + frames,
+            sampleRate: 48000,
+            values: Array<number>(frames).fill(0),
+        }));
+        const capture = { input: device, close, sample };
         const runner = {
             evaluate: async <T, Args extends unknown[]>(
                 read: (source: typeof capture, ...args: Args) => T,
                 ...args: Args
             ) => await read(capture, ...args),
+            evaluateHandle: async <Arg>(read: (source: typeof capture, arg: Arg) => unknown, arg: Arg) => ({
+                jsonValue: vi.fn().mockResolvedValue(await read(capture, arg)),
+                dispose: vi.fn(),
+            }),
             dispose: vi.fn(),
         };
         const rows = vi
@@ -659,6 +658,22 @@ describe('packaged audition capture admission', () => {
         const pause = vi.fn();
         const readout = vi.fn().mockResolvedValue('Bars 1.1.0');
         const readNative = vi.fn();
+        const mouse = { move: vi.fn(), down: vi.fn(), up: vi.fn() };
+        const keyboard = { press: vi.fn() };
+        const gesture = {
+            pressFrame: () => (mouse.down.mock.calls.length === 1 ? 32768 : null),
+            actionFrame: () => 70144,
+            cleanup: vi.fn(),
+        };
+        const piano = {
+            boundingBox: vi.fn().mockResolvedValue({ x: 0, y: 0, width: 800, height: 480 }),
+            waitFor: vi.fn(),
+            evaluate: vi.fn().mockResolvedValue(true),
+            evaluateHandle: vi.fn().mockResolvedValue({
+                evaluate: async (read: (witness: typeof gesture) => unknown) => await read(gesture),
+                dispose: vi.fn(),
+            }),
+        };
         const locator = {
             getByRole: (_role: string, query?: { name: unknown }) => {
                 if (query?.name === 'Stop') {
@@ -672,7 +687,7 @@ describe('packaged audition capture admission', () => {
                 }
                 return locator;
             },
-            getByLabel: () => locator,
+            getByLabel: (name: string) => (name === 'Grand Boule interactive piano' ? piano : locator),
             getByTestId: (name: string) => (name === 'transport-playhead' ? { textContent: readout } : locator),
             getByText: () => locator,
             locator: () => locator,
@@ -691,12 +706,17 @@ describe('packaged audition capture admission', () => {
                 if (name === 'data-track-id') {
                     return 'audition-track';
                 }
+                if (name === 'title') {
+                    return 'Engine: native running';
+                }
                 return 'false';
             },
         };
         const app = {
             page: {
                 ...locator,
+                mouse,
+                keyboard,
                 setDefaultTimeout: vi.fn(),
                 waitForEvent: vi.fn().mockResolvedValue({ setFiles }),
                 evaluate: async (evaluate: () => Promise<unknown>) => await evaluate(),
@@ -709,7 +729,7 @@ describe('packaged audition capture admission', () => {
         };
         vi.stubGlobal('window', { sourdaw: { invoke: readNative } });
         appBoundary.launchEditorSession.mockResolvedValue(app);
-        return { app, stop, play, pause, readout, readNative, setFiles, close };
+        return { app, stop, play, pause, readout, readNative, setFiles, close, sample, piano, gesture };
     }
 
     it('retains a first-trial Stop timeout even when capture cleanup also fails', async () => {
@@ -791,6 +811,73 @@ describe('packaged audition capture admission', () => {
             expect(JSON.stringify(observations)).not.toContain('private');
         }
     );
+
+    it('attributes a second-roll playhead stall to release after completing the held arm', async () => {
+        vi.useFakeTimers();
+        const { app, stop, play, pause, readout, readNative, sample, piano, gesture } = mockAuditionApp();
+        const quiet = await sample(0, 32768);
+        sample
+            .mockClear()
+            .mockResolvedValueOnce(quiet)
+            .mockResolvedValueOnce(quiet)
+            .mockResolvedValueOnce(auditionPcm(0, 32768, 0))
+            .mockImplementationOnce(async (start, count) => auditionPcm(start, count))
+            .mockImplementationOnce(async (start, count) => auditionPcm(start, count));
+        readout
+            .mockResolvedValueOnce('Bars 1.1.0')
+            .mockResolvedValueOnce('Bars 1.1.240')
+            .mockResolvedValueOnce('Bars 1.2.0')
+            .mockResolvedValueOnce('Bars 2.1.0');
+        readNative
+            .mockResolvedValueOnce({ running: true, playing: true, playheadFrame: 0 })
+            .mockResolvedValueOnce({ running: true, playing: true, playheadFrame: 512 });
+        const observations = freshAuditionObservations();
+        const result = driveDesktopGrandBouleAudition('packaged-binary', observations).catch((error: unknown) => error);
+        try {
+            await vi.advanceTimersByTimeAsync(16_000);
+            expect(await result).toMatchObject({ message: 'rendered audition witness timed out' });
+        } finally {
+            vi.useRealTimers();
+        }
+
+        expect(sample.mock.calls).toEqual([
+            [0, 32768],
+            [0, 32768],
+            [0, 32768],
+            [36864, 32768],
+            [69632, 98304],
+            [0, 32768],
+        ]);
+        expect(stop).toHaveBeenCalledTimes(2);
+        expect(play).toHaveBeenCalledTimes(2);
+        expect(pause).toHaveBeenCalledTimes(2);
+        expect(readNative.mock.calls).toEqual(Array(2).fill(['engine_transport_position', []]));
+        expect(piano.evaluateHandle.mock.calls).toEqual([
+            [expect.any(Function), expect.objectContaining({ kind: 'held' })],
+        ]);
+        expect(app.page.mouse.down).toHaveBeenCalledExactlyOnceWith();
+        expect(app.page.mouse.up).toHaveBeenCalledExactlyOnceWith();
+        expect(gesture.cleanup).toHaveBeenCalledExactlyOnceWith();
+        expect(app.page.keyboard.press).not.toHaveBeenCalled();
+        expect(observations.trials).toEqual([
+            expect.objectContaining({
+                kind: 'held',
+                pressFrame: 32768,
+                actionFrame: 70144,
+                nativeCarrier: true,
+                advancing: true,
+                early: expect.objectContaining({ preview: expect.closeTo(0.0084, 4) }),
+            }),
+        ]);
+        expect(observations.operationFailure).toEqual({
+            operation: 'advance-playhead',
+            trial: 'release',
+            error: 'assertion',
+            signal: null,
+            restartClock: 'advancing',
+        });
+        expect(observations.appQuit).toBe(true);
+    });
 
     it.each([
         ['local host', undefined, device, false],
