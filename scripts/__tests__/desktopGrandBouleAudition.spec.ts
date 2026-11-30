@@ -14,6 +14,7 @@ import {
     auditionFailure,
     CaptureReadError,
     freshAuditionObservations,
+    measureEarlyPreview,
     measureSignalWindow,
     validWindow,
     type AuditionObservations,
@@ -53,20 +54,24 @@ function signal(firstFrame = 0, frames = 32768, preview = 0.01, sentinel = 0.02)
         ),
     });
 }
-function undampedTail(firstFrame: number, frames: number): SignalWindow {
+function auditionPcm(firstFrame: number, frames: number, previewEnd = frames, previewStart = 0) {
     const sampleRate = 48000;
-    return measureSignalWindow({
+    return {
         firstFrame,
         endFrame: firstFrame + frames,
         sampleRate,
         values: Array.from({ length: frames }, (_, index) => {
             const time = (firstFrame + index - 36864) / sampleRate;
-            return (
-                0.02 * Math.sin((2 * Math.PI * 220 * index) / sampleRate) +
-                0.025 * Math.exp(-1.3 * time) * Math.sin(2 * Math.PI * 261.625565 * time)
-            );
+            const reference = 0.02 * Math.sin((2 * Math.PI * 220 * index) / sampleRate);
+            if (index < previewStart || index >= previewEnd) {
+                return reference;
+            }
+            return reference + 0.025 * Math.exp(-1.3 * time) * Math.sin(2 * Math.PI * 261.625565 * time);
         }),
-    });
+    };
+}
+function undampedTail(firstFrame: number, frames: number): SignalWindow {
+    return measureSignalWindow(auditionPcm(firstFrame, frames));
 }
 function complete(): AuditionObservations {
     const o = freshAuditionObservations();
@@ -79,16 +84,21 @@ function complete(): AuditionObservations {
         deviceId: 'piano',
         appQuit: true,
         quiet: signal(0, 32768, 0, 0),
-        trials: (['held', 'release', 'close'] as const).map((kind) => ({
-            kind,
-            pressFrame: 32768,
-            scheduled: signal(0, 32768, 0),
-            positive: undampedTail(36864, 32768),
-            late: kind === 'held' ? undampedTail(69632, 98304) : signal(69632, 98304, 0),
-            actionFrame: 70144,
-            nativeCarrier: true,
-            advancing: true,
-        })),
+        trials: (['held', 'release', 'close'] as const).map((kind) => {
+            const actionFrame = 70144;
+            const late = auditionPcm(69632, 98304, kind === 'held' ? 98304 : 0);
+            return {
+                kind,
+                pressFrame: 32768,
+                scheduled: signal(0, 32768, 0),
+                positive: undampedTail(36864, 32768),
+                late: measureSignalWindow(late),
+                early: measureEarlyPreview(late, actionFrame),
+                actionFrame,
+                nativeCarrier: true,
+                advancing: true,
+            };
+        }),
     };
 }
 describe('Grand Boule packaged output evidence', () => {
@@ -98,9 +108,27 @@ describe('Grand Boule packaged output evidence', () => {
         expect(held.late.preview / held.positive.preview).toBeCloseTo(0.07, 3);
         expect(auditionFailure(observations)).toBeNull();
     });
-    it.each(['release', 'close'] as const)('rejects a %s that remains held', (kind) => {
+    it.each(['release', 'close'] as const)(
+        'rejects C4 in a %s that stays quiet early and returns in the final tail',
+        (kind) => {
+            const o = complete();
+            const trial = o.trials.find((candidate) => candidate.kind === kind)!;
+            const late = auditionPcm(69632, 98304, 98304, 65536);
+            trial.late = measureSignalWindow(late);
+            trial.early = measureEarlyPreview(late, trial.actionFrame);
+            expect(trial.early?.preview).toBeLessThan(0.0002);
+            expect(auditionFailure(o)).toBe('preview-did-not-release');
+        }
+    );
+    it.each(['release', 'close'] as const)('rejects audible C4 persisting through a timely %s', (kind) => {
         const o = complete();
-        o.trials.find((t) => t.kind === kind)!.late = undampedTail(69632, 98304);
+        const trial = o.trials.find((candidate) => candidate.kind === kind)!;
+        const late = auditionPcm(69632, 98304, 65536);
+        trial.late = measureSignalWindow(late);
+        trial.early = measureEarlyPreview(late, trial.actionFrame);
+        expect(trial.early?.preview).toBeCloseTo(0.0084, 4);
+        expect(trial.late.preview).toBeLessThan(0.00001);
+        expect(trial.late.minimumSentinel).toBeGreaterThan(0.01);
         expect(auditionFailure(o)).toBe('preview-did-not-release');
     });
     it('rejects a missing or aliased reference track identity', () => {
@@ -116,9 +144,41 @@ describe('Grand Boule packaged output evidence', () => {
         release.actionFrame = release.positive.endFrame + 9601;
         expect(auditionFailure(o)).toBe('clock-or-playback-invalid');
         release.actionFrame--;
+        release.early = measureEarlyPreview(auditionPcm(69632, 98304, 0), release.actionFrame);
         expect(auditionFailure(o)).toBeNull();
         release.advancing = false;
         expect(auditionFailure(o)).toBe('clock-or-playback-invalid');
+    });
+    it('anchors early PCM using capture frames and refuses unavailable samples', () => {
+        const late = { ...auditionPcm(69632, 98304), sampleRate: 44107 };
+        expect(measureEarlyPreview(late, 70144)).toMatchObject({ firstFrame: 74554, endFrame: 78965, frames: 4411 });
+        expect(measureEarlyPreview({ ...late, values: late.values.slice(0, 9332) }, 70144)).toBeNull();
+        expect(measureEarlyPreview(late, 64000)).toBeNull();
+        expect(measureEarlyPreview(late, 160000)).toBeNull();
+    });
+    it('rejects missing, truncated, unanchored and invalid early evidence', () => {
+        const o = complete();
+        const trial = o.trials[2]!;
+        const early = trial.early!;
+        for (const malformed of [
+            null,
+            { ...early, frames: early.frames - 1 },
+            { ...early, firstFrame: early.firstFrame + 1, endFrame: early.endFrame + 1 },
+            { ...early, preview: NaN },
+            { ...early, preview: -0.01 },
+            { ...early, preview: 2.01 },
+        ]) {
+            trial.early = malformed;
+            expect(auditionFailure(o)).toBe('clock-or-playback-invalid');
+        }
+        Reflect.deleteProperty(trial, 'early');
+        expect(auditionFailure(o)).toBe('clock-or-playback-invalid');
+    });
+    it('rejects a held control without early C4 even when its final tail is present', () => {
+        const o = complete();
+        const held = o.trials[0]!;
+        held.early = { ...held.early!, preview: 0 };
+        expect(auditionFailure(o)).toBe('held-control-decayed');
     });
     it('rejects sentinel loss and a short drop inside an otherwise positive post-action span', () => {
         const o = complete();

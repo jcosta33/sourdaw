@@ -8,6 +8,7 @@ import { renderedPlayheadBeat } from './desktopEditorWorkspaceEvidence.ts';
 import { launchEditorSession, quitEditorSession, readyWorkspace } from './desktopFermenterDrive.ts';
 import {
     CaptureReadError,
+    measureEarlyPreview,
     measureSignalWindow,
     type AuditionObservations,
     type AuditionOperationFailure,
@@ -219,8 +220,14 @@ async function observePianoGesture(piano: Locator, observer: Capture, kind: Audi
             const closeButton = element
                 .closest('[data-device-editor]')
                 ?.querySelector('button[aria-label="Close Grand Boule"]');
-            const down = (event: PointerEvent): void => {
-                if (event.isTrusted && event.isPrimary && event.button === 0 && pressFrame === null) {
+            const down = (event: Event): void => {
+                if (
+                    event instanceof PointerEvent &&
+                    event.isTrusted &&
+                    event.isPrimary &&
+                    event.button === 0 &&
+                    pressFrame === null
+                ) {
                     pointerId = event.pointerId;
                     pressFrame = receiver.frame();
                 }
@@ -295,8 +302,10 @@ async function observeTrialWindows(
             trace.mark('read-positive');
             const positive = measureSignalWindow(await positiveHandle.jsonValue());
             trace.mark('read-late');
-            const late = measureSignalWindow(await lateHandle.jsonValue());
-            return { positive, late, actionFrame };
+            const latePcm = await lateHandle.jsonValue();
+            const late = measureSignalWindow(latePcm);
+            const early = measureEarlyPreview(latePcm, actionFrame);
+            return { positive, late, early, actionFrame };
         } finally {
             await lateHandle.dispose();
         }
@@ -348,7 +357,7 @@ async function heldTrial(
         trace.mark('read-playhead');
         const before = await beat();
 
-        const { positive, late, actionFrame } = await observeTrialWindows(
+        const { positive, late, early, actionFrame } = await observeTrialWindows(
             page,
             editor,
             observer,
@@ -374,6 +383,7 @@ async function heldTrial(
             scheduled: sentinel,
             positive,
             late,
+            early,
             actionFrame,
             nativeCarrier,
             advancing: before !== null && after !== null && after > before,
