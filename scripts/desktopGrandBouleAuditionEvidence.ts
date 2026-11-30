@@ -1,19 +1,11 @@
 const PREVIEW_HZ = 261.625565;
 const RELEASE_RATIO_LIMIT = 0.35;
+const POST_ACTION_FRAMES = 98304;
 
-type RawSignalWindow = {
-    firstFrame: number;
-    endFrame: number;
-    sampleRate: number;
-    values: number[];
-};
-
-type EarlyPreview = {
-    firstFrame: number;
-    endFrame: number;
-    frames: number;
-    preview: number;
-};
+type FrameSpan = { firstFrame: number; endFrame: number };
+type RawSignalWindow = FrameSpan & { sampleRate: number; values: number[] };
+type PreviewWindow = FrameSpan & { frames: number; preview: number };
+type PreviewCoverage = { sampleRate: number; windows: PreviewWindow[] };
 
 export type SignalWindow = {
     firstFrame: number;
@@ -32,7 +24,8 @@ export type AuditionTrial = {
     scheduled: SignalWindow;
     positive: SignalWindow;
     late: SignalWindow;
-    early: EarlyPreview | null;
+    early: PreviewWindow | null;
+    coverage: PreviewCoverage | null;
     actionFrame: number;
     nativeCarrier: boolean;
     advancing: boolean;
@@ -106,19 +99,22 @@ export function validWindow(w: SignalWindow): boolean {
         w.firstFrame >= 0 &&
         Number.isSafeInteger(w.endFrame) &&
         w.endFrame - w.firstFrame === w.frames &&
-        (w.frames === 32768 || w.frames === 98304) &&
-        Number.isFinite(w.sampleRate) &&
-        w.sampleRate >= 32000 &&
-        w.sampleRate <= 192000 &&
+        (w.frames === 32768 || w.frames === POST_ACTION_FRAMES) &&
+        validSampleRate(w.sampleRate) &&
         [w.rms, w.sentinel, w.preview, w.minimumSentinel].every((v) => Number.isFinite(v) && v >= 0 && v <= 2)
     );
 }
+function validSampleRate(sampleRate: number): boolean {
+    return Number.isFinite(sampleRate) && sampleRate >= 32000 && sampleRate <= 192000;
+}
+
 /**
  * PCM covers packaged output on the capture clock, with 8192-frame sentinel checks.
  * The global native carrier does not attribute an individual voice or the product callback edge.
  * Each arm starts 4096 capture frames after pointer-down, then observes the same positive
  * and post-action frame ages. Measure early C4 from 100 to 200 ms after the trusted action,
- * and late C4 in the final 32768 frames of the post-action capture.
+ * and late C4 in the final 32768 frames. Overlapping 200 ms windows cover the
+ * post-action span at matched note ages between those checks.
  */
 export function auditionFailure(observations: AuditionObservations) {
     if (observations.unavailable) {
@@ -154,7 +150,7 @@ export function auditionFailure(observations: AuditionObservations) {
 
 function previewReleaseFailure(trials: AuditionTrial[], floor: number) {
     const [control, ...actions] = trials;
-    if (!control || !earlyWindowValid(control)) {
+    if (!control || !releaseWindowsValid(control)) {
         return 'clock-or-playback-invalid';
     }
     const heldLateRatio = control.late.preview / control.positive.preview;
@@ -164,12 +160,13 @@ function previewReleaseFailure(trials: AuditionTrial[], floor: number) {
     }
     const heldEarlyRatio = control.early.preview / control.positive.preview;
     for (const trial of actions) {
-        if (!earlyWindowValid(trial)) {
+        if (!releaseWindowsValid(trial)) {
             return 'clock-or-playback-invalid';
         }
         if (
             trial.early.preview > trial.positive.preview * heldEarlyRatio * RELEASE_RATIO_LIMIT ||
-            trial.late.preview > trial.positive.preview * heldLateRatio * RELEASE_RATIO_LIMIT
+            trial.late.preview > trial.positive.preview * heldLateRatio * RELEASE_RATIO_LIMIT ||
+            coverageExceedsHeldLimit(control, trial)
         ) {
             return 'preview-did-not-release';
         }
@@ -184,22 +181,58 @@ function earlyFrameRange(actionFrame: number, sampleRate: number) {
     };
 }
 
-function earlyWindowValid(trial: AuditionTrial): trial is AuditionTrial & { early: EarlyPreview } {
-    const { late, early, actionFrame } = trial;
-    if (!early) {
+type TrialWithReleaseWindows = AuditionTrial & { early: PreviewWindow; coverage: PreviewCoverage };
+
+function previewWindowValid(window: PreviewWindow | undefined, span: FrameSpan): boolean {
+    const { firstFrame, endFrame } = span;
+    if (!window) {
         return false;
     }
-    const { firstFrame, endFrame } = earlyFrameRange(actionFrame, late.sampleRate);
     return (
-        early.firstFrame === firstFrame &&
-        early.endFrame === endFrame &&
-        early.frames === endFrame - firstFrame &&
-        firstFrame >= late.firstFrame &&
-        endFrame <= late.endFrame &&
-        Number.isFinite(early.preview) &&
-        early.preview >= 0 &&
-        early.preview <= 2
+        window.firstFrame === firstFrame &&
+        window.endFrame === endFrame &&
+        window.frames === endFrame - firstFrame &&
+        Number.isFinite(window.preview) &&
+        window.preview >= 0 &&
+        window.preview <= 2
     );
+}
+
+function releaseWindowsValid(trial: AuditionTrial): trial is TrialWithReleaseWindows {
+    const { late, early, actionFrame, coverage } = trial;
+    if (!early || !coverage || coverage.sampleRate !== late.sampleRate || !Array.isArray(coverage.windows)) {
+        return false;
+    }
+    const span = earlyFrameRange(actionFrame, late.sampleRate);
+    if (!previewWindowValid(early, span) || span.firstFrame < late.firstFrame || span.endFrame > late.endFrame) {
+        return false;
+    }
+    const spans = coverageSpans(late);
+    return (
+        coverage.windows.length === spans.length &&
+        spans.every((expected, index) => previewWindowValid(coverage.windows[index], expected))
+    );
+}
+
+function coverageExceedsHeldLimit(control: TrialWithReleaseWindows, trial: TrialWithReleaseWindows): boolean {
+    const scale = (trial.positive.preview / control.positive.preview) * RELEASE_RATIO_LIMIT;
+    return trial.coverage.windows.some(
+        (window, index) =>
+            window.firstFrame >= trial.early.firstFrame &&
+            window.preview > control.coverage.windows[index]!.preview * scale
+    );
+}
+
+function coverageSpans({ firstFrame, endFrame, sampleRate }: FrameSpan & { sampleRate: number }): FrameSpan[] {
+    const width = Math.floor(sampleRate * 0.2);
+    const step = Math.floor(sampleRate * 0.1);
+    const finalStart = endFrame - width;
+    const spans: FrameSpan[] = [];
+    for (let start = firstFrame; start < finalStart; start += step) {
+        spans.push({ firstFrame: start, endFrame: start + width });
+    }
+    spans.push({ firstFrame: finalStart, endFrame });
+    return spans;
 }
 
 function distinctAuditionTracks({ trackId, referenceTrackId }: AuditionObservations): boolean {
@@ -236,7 +269,7 @@ function trialClockValid(trial: AuditionTrial, sampleRate: number): boolean {
         actionValid &&
         late.firstFrame === positive.endFrame &&
         positive.frames === 32768 &&
-        late.frames === 98304 &&
+        late.frames === POST_ACTION_FRAMES &&
         trial.nativeCarrier &&
         trial.advancing
     );
@@ -260,8 +293,7 @@ function magnitude(samples: number[], hz: number, sampleRate: number): number {
     return strongest;
 }
 
-export function measureEarlyPreview(raw: RawSignalWindow, actionFrame: number): EarlyPreview | null {
-    const { firstFrame, endFrame } = earlyFrameRange(actionFrame, raw.sampleRate);
+function measurePreviewWindow(raw: RawSignalWindow, { firstFrame, endFrame }: FrameSpan): PreviewWindow | null {
     if (
         !Number.isSafeInteger(firstFrame) ||
         !Number.isSafeInteger(endFrame) ||
@@ -276,6 +308,32 @@ export function measureEarlyPreview(raw: RawSignalWindow, actionFrame: number): 
         return null;
     }
     return { firstFrame, endFrame, frames: values.length, preview: magnitude(values, PREVIEW_HZ, raw.sampleRate) };
+}
+
+export function measureEarlyPreview(raw: RawSignalWindow, actionFrame: number): PreviewWindow | null {
+    return measurePreviewWindow(raw, earlyFrameRange(actionFrame, raw.sampleRate));
+}
+
+export function measurePreviewCoverage(raw: RawSignalWindow): PreviewCoverage | null {
+    if (
+        !validSampleRate(raw.sampleRate) ||
+        !Number.isSafeInteger(raw.firstFrame) ||
+        raw.firstFrame < 0 ||
+        !Number.isSafeInteger(raw.endFrame) ||
+        raw.endFrame - raw.firstFrame !== POST_ACTION_FRAMES ||
+        raw.values.length !== POST_ACTION_FRAMES
+    ) {
+        return null;
+    }
+    const windows: PreviewWindow[] = [];
+    for (const span of coverageSpans(raw)) {
+        const window = measurePreviewWindow(raw, span);
+        if (!window) {
+            return null;
+        }
+        windows.push(window);
+    }
+    return { sampleRate: raw.sampleRate, windows };
 }
 
 export function measureSignalWindow(raw: RawSignalWindow): SignalWindow {

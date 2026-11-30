@@ -15,6 +15,7 @@ import {
     CaptureReadError,
     freshAuditionObservations,
     measureEarlyPreview,
+    measurePreviewCoverage,
     measureSignalWindow,
     validWindow,
     type AuditionObservations,
@@ -94,6 +95,7 @@ function complete(): AuditionObservations {
                 positive: undampedTail(36864, 32768),
                 late: measureSignalWindow(late),
                 early: measureEarlyPreview(late, actionFrame),
+                coverage: measurePreviewCoverage(late),
                 actionFrame,
                 nativeCarrier: true,
                 advancing: true,
@@ -115,7 +117,6 @@ describe('Grand Boule packaged output evidence', () => {
             const trial = o.trials.find((candidate) => candidate.kind === kind)!;
             const late = auditionPcm(69632, 98304, 98304, 65536);
             trial.late = measureSignalWindow(late);
-            trial.early = measureEarlyPreview(late, trial.actionFrame);
             expect(trial.early?.preview).toBeLessThan(0.0002);
             expect(auditionFailure(o)).toBe('preview-did-not-release');
         }
@@ -123,10 +124,23 @@ describe('Grand Boule packaged output evidence', () => {
     it.each(['release', 'close'] as const)('rejects audible C4 persisting through a timely %s', (kind) => {
         const o = complete();
         const trial = o.trials.find((candidate) => candidate.kind === kind)!;
-        const late = auditionPcm(69632, 98304, 65536);
+        const late = auditionPcm(69632, 98304, 9400);
         trial.late = measureSignalWindow(late);
         trial.early = measureEarlyPreview(late, trial.actionFrame);
-        expect(trial.early?.preview).toBeCloseTo(0.0084, 4);
+        trial.coverage = measurePreviewCoverage(late);
+        expect(trial.early?.preview).toBeGreaterThan(0.005);
+        expect(trial.late.preview).toBeLessThan(0.00001);
+        expect(trial.late.minimumSentinel).toBeGreaterThan(0.01);
+        expect(auditionFailure(o)).toBe('preview-did-not-release');
+    });
+    it.each(['release', 'close'] as const)('rejects C4 returning only in the middle of a timely %s', (kind) => {
+        const o = complete();
+        const trial = o.trials.find((candidate) => candidate.kind === kind)!;
+        const late = auditionPcm(69632, 98304, 65536, 11000);
+        trial.late = measureSignalWindow(late);
+        trial.early = measureEarlyPreview(late, trial.actionFrame);
+        trial.coverage = measurePreviewCoverage(late);
+        expect(trial.early?.preview).toBeLessThan(0.0002);
         expect(trial.late.preview).toBeLessThan(0.00001);
         expect(trial.late.minimumSentinel).toBeGreaterThan(0.01);
         expect(auditionFailure(o)).toBe('preview-did-not-release');
@@ -173,6 +187,41 @@ describe('Grand Boule packaged output evidence', () => {
         }
         Reflect.deleteProperty(trial, 'early');
         expect(auditionFailure(o)).toBe('clock-or-playback-invalid');
+    });
+    it('measures overlapping 200 ms spans through the exact last frame of the capture', () => {
+        const late = auditionPcm(69632, 98304);
+        const coverage = measurePreviewCoverage(late)!;
+        expect(coverage.sampleRate).toBe(48000);
+        expect(coverage.windows).toHaveLength(20);
+        expect(coverage.windows[0]).toMatchObject({ firstFrame: 69632, endFrame: 79232, frames: 9600 });
+        expect(coverage.windows[1]).toMatchObject({ firstFrame: 74432, endFrame: 84032, frames: 9600 });
+        expect(coverage.windows.at(-1)).toMatchObject({ firstFrame: 158336, endFrame: 167936, frames: 9600 });
+        expect(measurePreviewCoverage({ ...late, values: late.values.slice(0, -1) })).toBeNull();
+    });
+    it('refuses missing, shifted, truncated or invalid C4 coverage', () => {
+        const o = complete();
+        const trial = o.trials[2]!;
+        const coverage = trial.coverage!;
+        const [first, ...rest] = coverage.windows;
+        const patchFirst = (change: Partial<NonNullable<typeof first>>) => ({
+            ...coverage,
+            windows: [{ ...first!, ...change }, ...rest],
+        });
+        for (const malformed of [
+            null,
+            { ...coverage, sampleRate: 44100 },
+            { ...coverage, windows: coverage.windows.slice(0, -1) },
+            patchFirst({ firstFrame: first!.firstFrame + 1 }),
+            patchFirst({ frames: first!.frames - 1 }),
+            patchFirst({ preview: NaN }),
+            patchFirst({ preview: -0.01 }),
+            patchFirst({ preview: 2.01 }),
+        ]) {
+            trial.coverage = malformed;
+            expect(auditionFailure(o)).toBe('clock-or-playback-invalid');
+        }
+        trial.coverage = coverage;
+        expect(auditionFailure(o)).toBeNull();
     });
     it('rejects a held control without early C4 even when its final tail is present', () => {
         const o = complete();

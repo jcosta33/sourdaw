@@ -9,6 +9,7 @@ import { launchEditorSession, quitEditorSession, readyWorkspace } from './deskto
 import {
     CaptureReadError,
     measureEarlyPreview,
+    measurePreviewCoverage,
     measureSignalWindow,
     type AuditionObservations,
     type AuditionOperationFailure,
@@ -305,7 +306,8 @@ async function observeTrialWindows(
             const latePcm = await lateHandle.jsonValue();
             const late = measureSignalWindow(latePcm);
             const early = measureEarlyPreview(latePcm, actionFrame);
-            return { positive, late, early, actionFrame };
+            const coverage = measurePreviewCoverage(latePcm);
+            return { positive, late, early, coverage, actionFrame };
         } finally {
             await lateHandle.dispose();
         }
@@ -357,7 +359,7 @@ async function heldTrial(
         trace.mark('read-playhead');
         const before = await beat();
 
-        const { positive, late, early, actionFrame } = await observeTrialWindows(
+        const { positive, late, early, coverage, actionFrame } = await observeTrialWindows(
             page,
             editor,
             observer,
@@ -384,6 +386,7 @@ async function heldTrial(
             positive,
             late,
             early,
+            coverage,
             actionFrame,
             nativeCarrier,
             advancing: before !== null && after !== null && after > before,
