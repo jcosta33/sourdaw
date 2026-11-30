@@ -29,6 +29,7 @@ export type AuditionOperationFailure = {
         | 'recheck-editor'
         | 'track-identity'
         | 'play'
+        | 'acknowledge-play'
         | 'advance-playhead'
         | 'read-scheduled-a3'
         | 'check-scheduled-a3'
@@ -37,6 +38,7 @@ export type AuditionOperationFailure = {
         | 'read-press-frame'
         | 'preview-status'
         | 'read-carrier'
+        | 'focus-close'
         | 'read-positive'
         | 'read-playhead'
         | 'release-preview'
@@ -48,11 +50,14 @@ export type AuditionOperationFailure = {
         | 'final-card';
     error: 'playwright-timeout' | 'assertion' | 'capture-read' | 'unexpected';
     signal: { measured: number; threshold: number } | null;
+    restartClock?:
+        'advancing' | 'playing-motion-unobserved' | 'transport-stopped' | 'engine-not-rendering' | 'unavailable';
 };
 export type AuditionObservations = {
     input: string | null;
     output: string | null;
     trackId: string | null;
+    referenceTrackId: string | null;
     deviceId: string | null;
     quiet: SignalWindow | null;
     trials: AuditionTrial[];
@@ -68,6 +73,7 @@ export function freshAuditionObservations(): AuditionObservations {
         input: null,
         output: null,
         trackId: null,
+        referenceTrackId: null,
         deviceId: null,
         quiet: null,
         trials: [],
@@ -102,7 +108,7 @@ export function auditionFailure(observations: AuditionObservations) {
     if (
         observations.input !== 'BlackHole 2ch' ||
         observations.output !== 'BlackHole 2ch' ||
-        !observations.trackId ||
+        !distinctAuditionTracks(observations) ||
         !observations.deviceId ||
         !observations.appQuit
     ) {
@@ -126,7 +132,8 @@ export function auditionFailure(observations: AuditionObservations) {
     }
     const control = observations.trials[0]!;
     const heldRatio = control.late.preview / control.positive.preview;
-    if (control.late.preview < floor || heldRatio < 0.1) {
+    // Undamped C4 retained 6.9–7.6% across this fixed-age window in real captures and DSP replay.
+    if (control.late.preview < floor || heldRatio < 0.05) {
         return 'held-control-decayed';
     }
     for (const t of observations.trials.slice(1)) {
@@ -135,6 +142,10 @@ export function auditionFailure(observations: AuditionObservations) {
         }
     }
     return null;
+}
+
+function distinctAuditionTracks({ trackId, referenceTrackId }: AuditionObservations): boolean {
+    return Boolean(trackId && referenceTrackId && trackId !== referenceTrackId);
 }
 
 function trialSignalValid(trial: AuditionTrial, floor: number): boolean {
