@@ -47,11 +47,9 @@ function wav(seconds: number, tone: (frame: number) => number): Buffer {
     return data;
 }
 
-async function captureWindow(observer: Capture, observations: CrumbsSamplerObservations, start = 0, count = 32768) {
+async function readCapture<T>(observations: CrumbsSamplerObservations, read: () => T | Promise<T>): Promise<T> {
     try {
-        return measureCrumbsWindow(
-            await observer.evaluate((c, args) => c.sample(args.start, args.count), { start, count })
-        );
+        return await read();
     } catch (error) {
         const failure = captureReadFailure(error);
         if (!failure) {
@@ -60,6 +58,12 @@ async function captureWindow(observer: Capture, observations: CrumbsSamplerObser
         observations.unavailable = failure;
         throw new CaptureWindowUnavailable(failure);
     }
+}
+
+async function captureWindow(observer: Capture, observations: CrumbsSamplerObservations, start = 0, count = 32768) {
+    return readCapture(observations, async () =>
+        measureCrumbsWindow(await observer.evaluate((c, args) => c.sample(args.start, args.count), { start, count }))
+    );
 }
 
 async function until(read: () => Promise<boolean>): Promise<void> {
@@ -143,50 +147,69 @@ async function trial(
     assert(await pad.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), point));
     const baseline = await captureWindow(observer, observations);
     const receipt = await pad.evaluateHandle((element, receiver) => {
-        const state: { frame: number | null; down: boolean; up: boolean } = { frame: null, down: false, up: false };
+        const listeners = new AbortController();
+        const listenerOptions = { once: true, capture: true, signal: listeners.signal };
+        let pressFrame: number | null = null;
+        let releaseFrame: number | null = null;
+        let positive: Awaited<ReturnType<typeof receiver.sample>> | null = null;
         element.addEventListener(
             'pointerdown',
             (event) => {
-                state.down = event.isTrusted;
-                state.frame = receiver.frame();
+                if (event.isTrusted) {
+                    pressFrame = receiver.frame();
+                }
             },
-            { once: true, capture: true }
+            listenerOptions
         );
         element.addEventListener(
             'pointerup',
             (event) => {
-                state.up = event.isTrusted;
+                if (event.isTrusted) {
+                    releaseFrame = receiver.frame();
+                }
             },
-            { once: true, capture: true }
+            listenerOptions
         );
-        return state;
+        return {
+            capturePositive: async () => {
+                if (pressFrame === null) {
+                    throw new Error('Crumbs pad did not receive a trusted press');
+                }
+                positive = await receiver.sample(pressFrame + 4096, 32768);
+                const holdFrame = receiver.frame();
+                const playhead = document.querySelector('[data-testid="transport-playhead"]');
+                return { pressFrame, holdFrame, endFrame: positive.endFrame, playhead: playhead?.textContent ?? '' };
+            },
+            read: () => ({ positive, releaseFrame }),
+            close: () => listeners.abort(),
+        };
     }, observer);
-    await page.mouse.move(point.x, point.y);
-    await page.mouse.down();
     try {
-        const pressFrame = await receipt.evaluate((state) => state.frame);
-        assert(pressFrame !== null);
-        const positive = await captureWindow(observer, observations, pressFrame + 4096);
-        const before = renderedPlayheadBeat((await page.getByTestId('transport-playhead').textContent()) ?? '');
+        await page.mouse.move(point.x, point.y);
+        await page.mouse.down();
+        // Keep the positive PCM in the renderer until after the trusted action.
+        const capture = await readCapture(observations, () => receipt.evaluate((state) => state.capturePositive()));
         if (kind === 'release') {
             await page.mouse.up();
         }
-        const actionFrame = await observer.evaluate((c) => c.frame());
-        const late = await captureWindow(observer, observations, positive.firstFrame + positive.frames, 98304);
+        const late = await captureWindow(observer, observations, capture.endFrame, 98304);
         const after = renderedPlayheadBeat((await page.getByTestId('transport-playhead').textContent()) ?? '');
         if (kind === 'held') {
             await page.mouse.up();
         }
-        const events = await receipt.jsonValue();
+        const { positive, releaseFrame } = await receipt.evaluate((state) => state.read());
+        const actionFrame = kind === 'held' ? capture.holdFrame : releaseFrame;
+        assert(positive && actionFrame !== null);
+        const before = renderedPlayheadBeat(capture.playhead);
         return {
             kind,
             baseline,
-            positive,
+            positive: await readCapture(observations, () => measureCrumbsWindow(positive)),
             late,
-            pressFrame,
+            pressFrame: capture.pressFrame,
             actionFrame,
-            trustedDown: events.down,
-            trustedUp: events.up,
+            trustedDown: true,
+            trustedUp: releaseFrame !== null,
             nativeRunning:
                 (await page.locator('span[title^="Engine: "]').getAttribute('title'))?.startsWith(
                     'Engine: native running'
@@ -194,8 +217,11 @@ async function trial(
             advancing: before !== null && after !== null && after > before,
         };
     } finally {
-        await page.mouse.up();
-        await receipt.dispose();
+        try {
+            await page.mouse.up();
+        } finally {
+            await receipt.evaluate((state) => state.close()).finally(() => receipt.dispose());
+        }
     }
 }
 
