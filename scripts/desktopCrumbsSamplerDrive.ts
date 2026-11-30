@@ -357,8 +357,9 @@ async function drivePhase(
             await editor.getByRole('button', { name: 'Close Sampler', exact: true }).press('Enter');
             await importControl(page, track, observer, observations);
         } else {
-            assert(observations.trackId && observations.deviceId);
-            track = trackList.locator(`[data-track-id="${observations.trackId}"]`);
+            const { trackId, deviceId } = observations;
+            assert(trackId && deviceId);
+            track = trackList.locator(`[data-track-id="${trackId}"]`);
             await step('select original Crumbs track', async () => {
                 await track.click({ position: { x: 8, y: 12 } });
                 await track.and(page.locator('[aria-selected="true"]')).waitFor();
@@ -373,7 +374,7 @@ async function drivePhase(
                 if (await back.isVisible()) {
                     await back.click();
                 }
-                const card = inspector.getByTestId(`device-card-${observations.deviceId}`);
+                const card = inspector.getByTestId(`device-card-${deviceId}`);
                 await card.waitFor({ state: 'visible' });
                 observations.reopenedDeviceId = cardDeviceId(await card.getAttribute('data-testid'));
             });
