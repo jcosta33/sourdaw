@@ -20,6 +20,10 @@ export async function readyWorkspace(page: Page, browser: Locator, playback: Loc
     if (startedAt === 'launch-screen') {
         await openNewProjectFromLaunchScreen(page, STEP_TIMEOUT_MS);
     }
+    await readyWorkspaceControls(page, browser, playback);
+}
+
+export async function readyWorkspaceControls(page: Page, browser: Locator, playback: Locator): Promise<void> {
     await dismissAlphaNotice(page, STEP_TIMEOUT_MS);
     if (!(await browser.isVisible())) {
         await page.getByRole('button', { name: 'Toggle browser', exact: true }).click();

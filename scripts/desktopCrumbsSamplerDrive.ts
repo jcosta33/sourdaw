@@ -10,7 +10,7 @@ import { measureCrumbsWindow } from './desktopCrumbsSamplerSignal.ts';
 import { readCrumbsSnapshot } from './desktopCrumbsSamplerSnapshot.ts';
 import { deviceEditor, devicesNamed } from './desktopEditorFamilyDrive.ts';
 import { renderedPlayheadBeat } from './desktopEditorWorkspaceEvidence.ts';
-import { launchEditorSession, readyWorkspace } from './desktopFermenterDrive.ts';
+import { launchEditorSession, readyWorkspace, readyWorkspaceControls } from './desktopFermenterDrive.ts';
 import { blackHoleCaptureAllowsHiddenDefault, cardDeviceId } from './desktopGrandBouleAuditionDrive.ts';
 import { captureAdmissionFailure, captureBlackHole, captureReadFailure } from './desktopGrandBouleCapture.ts';
 import { STEP_TIMEOUT_MS, step } from './packagedAppSession.ts';
@@ -326,6 +326,11 @@ async function drivePhase(
                 () => observeReopenedWorkspace(page, observations),
                 27000
             );
+            await step(
+                'ready reopened Crumbs workspace controls',
+                () => readyWorkspaceControls(page, browser, playback),
+                3 * STEP_TIMEOUT_MS
+            );
         }
         observer = await openCapture(page, observations);
         if (!observer) {
@@ -354,19 +359,24 @@ async function drivePhase(
         } else {
             assert(observations.trackId && observations.deviceId);
             track = trackList.locator(`[data-track-id="${observations.trackId}"]`);
-            await track.click({ position: { x: 8, y: 12 } });
-            await track.and(page.locator('[aria-selected="true"]')).waitFor();
-            if (!(await inspector.isVisible())) {
-                await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
-            }
-            const back = inspector.getByRole('button', { name: 'Back to track', exact: true });
-            if (await back.isVisible()) {
-                await back.click();
-            }
-            observations.reopenedTrackId = await track.getAttribute('data-track-id');
-            observations.reopenedDeviceId = cardDeviceId(
-                await inspector.getByTestId(`device-card-${observations.deviceId}`).getAttribute('data-testid')
-            );
+            await step('select original Crumbs track', async () => {
+                await track.click({ position: { x: 8, y: 12 } });
+                await track.and(page.locator('[aria-selected="true"]')).waitFor();
+                observations.reopenedTrackId = await track.getAttribute('data-track-id');
+            });
+            await step('find original Sampler in the track inspector', async () => {
+                if (!(await inspector.isVisible())) {
+                    await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
+                }
+                await inspector.waitFor({ state: 'visible' });
+                const back = inspector.getByRole('button', { name: 'Back to track', exact: true });
+                if (await back.isVisible()) {
+                    await back.click();
+                }
+                const card = inspector.getByTestId(`device-card-${observations.deviceId}`);
+                await card.waitFor({ state: 'visible' });
+                observations.reopenedDeviceId = cardDeviceId(await card.getAttribute('data-testid'));
+            });
         }
         observations.seekBeats[phase] = await seekBeyondControl(page);
         assert(observations.deviceId);
