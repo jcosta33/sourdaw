@@ -247,6 +247,22 @@ describe('syncCrumbsNativeInstances', () => {
         await vi.waitFor(() => expect(setModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'slice'));
     });
 
+    it('reapplies Quick if the mode changed and returned to Quick during creation', async () => {
+        const { promise: pendingCreate, resolve: finishCreate } = Promise.withResolvers<{ attached: boolean }>();
+        createMock.mockReturnValue(pendingCreate);
+        stop = syncCrumbsNativeInstances();
+
+        projectWithCrumbs();
+        await vi.waitFor(() => expect(createMock).toHaveBeenCalledExactlyOnceWith(DEVICE));
+        setMode(DEVICE, 'slice');
+        setMode(DEVICE, 'quick');
+        finishCreate({ attached: true });
+
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+        expect(setModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'quick');
+        expect(loadSampleMock).not.toHaveBeenCalled();
+    });
+
     it('blocks pad audition until the saved mode and sample are restored', async () => {
         const { promise: pendingMode, resolve: finishMode } = Promise.withResolvers<void>();
         const { promise: pendingLoad, resolve: finishLoad } = Promise.withResolvers<CrumbsLoadResult>();
@@ -354,12 +370,13 @@ describe('syncCrumbsNativeInstances', () => {
         expect(crumbsStore.value?.[DEVICE]?.activeSample?.filePath).toBe(SAVED_PATH);
     });
 
-    it('does not load anything for a device project truth holds no sample for', async () => {
+    it('binds a new empty Quick sampler without writing its native default', async () => {
         stop = syncCrumbsNativeInstances();
 
         projectWithCrumbs();
         await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
 
+        expect(setModeMock).not.toHaveBeenCalled();
         expect(loadSampleMock).not.toHaveBeenCalled();
     });
 

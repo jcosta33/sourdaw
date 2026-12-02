@@ -147,6 +147,21 @@ async function restoreInstancePlayback(deviceId: string, restoreSample: boolean)
     }
 }
 
+function observeNativeDefault(deviceId: string) {
+    const initialState = crumbsStore.value?.[deviceId];
+    let untouchedQuick = initialState?.mode === 'quick' && !initialState.activeSample;
+    // The native engine starts in Quick. A switch away and back still needs a write.
+    const stop = crumbsStore.subscribe((instances) => {
+        if (instances?.[deviceId]?.mode !== 'quick') {
+            untouchedQuick = false;
+        }
+    });
+    return {
+        isUntouched: () => untouchedQuick && !crumbsStore.value?.[deviceId]?.activeSample,
+        stop,
+    };
+}
+
 async function openInstance(deviceId: string): Promise<void> {
     // Recorded before the round trip so a panel opening while it is in flight
     // reads an undecided device rather than a failed one.
@@ -157,12 +172,15 @@ async function openInstance(deviceId: string): Promise<void> {
     ensurePadInstance(deviceId);
     ensureSliceInstance(deviceId);
 
+    const nativeDefault = observeNativeDefault(deviceId);
+
     try {
         const { attached } = await createCrumbsInstance(deviceId);
         if (attached) {
             markCrumbsInstanceAttached(deviceId);
         }
     } catch (error) {
+        nativeDefault.stop();
         if (isDuplicateInstanceRefusal(error)) {
             // The id is bound, so the device has a sampler; which creator made
             // it does not change what a write reaches.
@@ -186,7 +204,15 @@ async function openInstance(deviceId: string): Promise<void> {
         return;
     }
 
-    await syncCrumbsRecordingState(deviceId, 'attach');
+    try {
+        await syncCrumbsRecordingState(deviceId, 'attach');
+    } finally {
+        nativeDefault.stop();
+    }
+    if (nativeDefault.isUntouched()) {
+        markCrumbsInstanceBound(deviceId);
+        return;
+    }
     await restoreInstancePlayback(deviceId, true);
 }
 
