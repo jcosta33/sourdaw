@@ -265,10 +265,14 @@ describe('Grand Boule packaged output evidence', () => {
         expect(auditionFailure(observations)).toBe('preview-did-not-release');
         const witness = close.referencePhase!;
         expect(Math.max(...witness.windows.map((window) => window.residualRms))).toBeGreaterThan(0.01);
-        for (const window of witness.windows) {
-            if (window.endFrame <= late.firstFrame + start || window.firstFrame >= late.firstFrame + start + length) {
-                expect(window.phaseRadians).toBeCloseTo(0, 10);
-            }
+        const burstStart = late.firstFrame + start;
+        const burstEnd = burstStart + length;
+        const before = witness.windows.filter((window) => window.endFrame <= burstStart);
+        const after = witness.windows.filter((window) => window.firstFrame >= burstEnd);
+        expect(before.length).toBeGreaterThan(0);
+        expect(after.length).toBeGreaterThan(0);
+        for (const window of [...before, ...after]) {
+            expect(window.phaseRadians).toBeCloseTo(0, 10);
         }
     });
     it('omits reference phase for malformed or incomplete late PCM', () => {
