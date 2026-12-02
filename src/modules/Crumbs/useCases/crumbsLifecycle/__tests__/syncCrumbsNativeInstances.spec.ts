@@ -18,6 +18,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 
 import { createCrumbsInstance } from '../../../repositories/crumbsBridge/createCrumbsInstance';
+import { crumbsNoteOff } from '../../../repositories/crumbsBridge/crumbsNoteOff';
+import { crumbsNoteOn } from '../../../repositories/crumbsBridge/crumbsNoteOn';
 import { destroyCrumbsInstance } from '../../../repositories/crumbsBridge/destroyCrumbsInstance';
 import { isCrumbsNativeAvailable } from '../../../repositories/crumbsBridge/isCrumbsNativeAvailable';
 import { loadSample } from '../../../repositories/crumbsBridge/loadSample';
@@ -29,10 +31,20 @@ import { padStore } from '../../../stores/padStore';
 import { sliceStore } from '../../../stores/sliceStore';
 import { commitCrumbsDeviceState } from '../../commitCrumbsDeviceState';
 import { initCrumbsDeviceStatePersistence } from '../../initCrumbsDeviceStatePersistence';
+import { triggerPadOn } from '../../triggerPad/triggerPadOn';
 import { syncCrumbsNativeInstances } from '../syncCrumbsNativeInstances';
 
 import type { CrumbsLoadResult } from '../../../models/CrumbsTypes';
 
+vi.mock('../../../repositories/crumbsBridge/crumbsNoteOn', () => ({
+    crumbsNoteOn: vi.fn(),
+}));
+vi.mock('../../../repositories/crumbsBridge/crumbsNoteOff', () => ({
+    crumbsNoteOff: vi.fn(),
+}));
+vi.mock('../../triggerPad/resolveCrumbsPadControls', () => ({
+    resolveCrumbsPadControls: () => null,
+}));
 vi.mock('../../../repositories/crumbsBridge/createCrumbsInstance', () => ({
     createCrumbsInstance: vi.fn(async () => ({ attached: true })),
 }));
@@ -55,6 +67,8 @@ vi.mock('#/infra/logger/appLogger', () => ({
     logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
+const noteOnMock = vi.mocked(crumbsNoteOn);
+const noteOffMock = vi.mocked(crumbsNoteOff);
 const createMock = vi.mocked(createCrumbsInstance);
 const destroyMock = vi.mocked(destroyCrumbsInstance);
 const nativeAvailableMock = vi.mocked(isCrumbsNativeAvailable);
@@ -143,6 +157,10 @@ beforeEach(() => {
     crumbsEngineAttachmentStore.set(new Set<string>());
     crumbsNativeLifecycleStore.set({});
     trackStore.set(null);
+    noteOnMock.mockReset();
+    noteOnMock.mockResolvedValue(42);
+    noteOffMock.mockReset();
+    noteOffMock.mockResolvedValue(undefined);
     createMock.mockReset();
     createMock.mockResolvedValue({ attached: true });
     destroyMock.mockReset();
@@ -229,22 +247,118 @@ describe('syncCrumbsNativeInstances', () => {
         await vi.waitFor(() => expect(setModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'slice'));
     });
 
-    it('still restores the sample if native mode restoration fails', async () => {
-        setModeMock.mockRejectedValue(new Error('mode unavailable'));
+    it('blocks pad audition until the saved mode and sample are restored', async () => {
+        const { promise: pendingMode, resolve: finishMode } = Promise.withResolvers<void>();
+        const { promise: pendingLoad, resolve: finishLoad } = Promise.withResolvers<CrumbsLoadResult>();
+        setModeMock.mockReturnValue(pendingMode);
+        loadSampleMock.mockReturnValue(pendingLoad);
         stop = syncCrumbsNativeInstances();
 
         projectWithCrumbs({ saved: true });
+        await vi.waitFor(() => expect(setModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'drum'));
+        expect(crumbsEngineAttachmentStore.value?.has(DEVICE)).toBe(true);
+        expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('creating');
+        expect(triggerPadOn(DEVICE, 0)).toBeUndefined();
+        expect(noteOnMock).not.toHaveBeenCalled();
+
+        finishMode();
+        await vi.waitFor(() => expect(loadSampleMock).toHaveBeenCalledExactlyOnceWith(DEVICE, SAVED_PATH));
+        expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('creating');
+        expect(triggerPadOn(DEVICE, 0)).toBeUndefined();
+        expect(noteOnMock).not.toHaveBeenCalled();
+
+        finishLoad(loadedSample());
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+        const release = triggerPadOn(DEVICE, 0);
+        expect(release).toBeTypeOf('function');
+        expect(noteOnMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 36, 100);
+        release?.();
+        await vi.waitFor(() => expect(noteOffMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 42));
+    });
+
+    it('waits for mode changes during mode restore and sample decode before binding', async () => {
+        const { promise: pendingMode, resolve: finishMode } = Promise.withResolvers<void>();
+        const { promise: pendingLoad, resolve: finishLoad } = Promise.withResolvers<CrumbsLoadResult>();
+        const { promise: pendingNextMode, resolve: finishNextMode } = Promise.withResolvers<void>();
+        const { promise: pendingFinalMode, resolve: finishFinalMode } = Promise.withResolvers<void>();
+        setModeMock
+            .mockReturnValueOnce(pendingMode)
+            .mockReturnValueOnce(pendingNextMode)
+            .mockReturnValueOnce(pendingFinalMode);
+        loadSampleMock.mockReturnValue(pendingLoad);
+        stop = syncCrumbsNativeInstances();
+
+        projectWithCrumbs({ saved: true });
+        await vi.waitFor(() => expect(setModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'drum'));
+        setMode(DEVICE, 'slice');
+        finishMode();
+        await vi.waitFor(() => expect(setModeMock).toHaveBeenNthCalledWith(2, DEVICE, 'slice'));
+        expect(loadSampleMock).not.toHaveBeenCalled();
+        finishNextMode();
         await vi.waitFor(() => expect(loadSampleMock).toHaveBeenCalledExactlyOnceWith(DEVICE, SAVED_PATH));
 
+        setMode(DEVICE, 'warp');
+        setMode(DEVICE, 'slice');
+        finishLoad(loadedSample());
+        await vi.waitFor(() => expect(setModeMock).toHaveBeenNthCalledWith(3, DEVICE, 'slice'));
+        expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('creating');
+        finishFinalMode();
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+        expect(loadSampleMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('restores a newer mode after a superseded request is refused', async () => {
+        const { promise: pendingOldMode, reject: refuseOldMode } = Promise.withResolvers<void>();
+        setModeMock.mockReturnValueOnce(pendingOldMode);
+        stop = syncCrumbsNativeInstances();
+
+        projectWithCrumbs({ saved: true });
+        await vi.waitFor(() => expect(setModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'drum'));
+        setMode(DEVICE, 'slice');
+        refuseOldMode(new Error('old mode unavailable'));
+
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+        expect(setModeMock).toHaveBeenNthCalledWith(2, DEVICE, 'slice');
+        expect(loadSampleMock).toHaveBeenCalledExactlyOnceWith(DEVICE, SAVED_PATH);
+    });
+
+    it('keeps saved state clean and blocks audition when native mode restoration fails', async () => {
+        setModeMock.mockRejectedValue(new Error('mode unavailable'));
+        stopPersistence = initCrumbsDeviceStatePersistence();
+        stop = syncCrumbsNativeInstances();
+
+        projectWithCrumbs({ saved: true });
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('restore-failed'));
+
+        expect(crumbsEngineAttachmentStore.value?.has(DEVICE)).toBe(true);
         expect(setModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'drum');
-        expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound');
+        expect(loadSampleMock).not.toHaveBeenCalled();
+        expect(triggerPadOn(DEVICE, 0)).toBeUndefined();
+        expect(noteOnMock).not.toHaveBeenCalled();
+        expect(commitMock).not.toHaveBeenCalled();
+        expect(crumbsStore.value?.[DEVICE]?.mode).toBe('drum');
+        expect(crumbsStore.value?.[DEVICE]?.activeSample?.sampleId).toBe(3);
+        expect(crumbsStore.value?.[DEVICE]?.activeSample?.filePath).toBe(SAVED_PATH);
+    });
+
+    it('keeps the configured sampler usable after a missing asset without writing project state', async () => {
+        loadSampleMock.mockRejectedValue(new Error('sample unavailable'));
+        stopPersistence = initCrumbsDeviceStatePersistence();
+        stop = syncCrumbsNativeInstances();
+
+        projectWithCrumbs({ saved: true });
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+
+        expect(loadSampleMock).toHaveBeenCalledExactlyOnceWith(DEVICE, SAVED_PATH);
+        expect(commitMock).not.toHaveBeenCalled();
+        expect(crumbsStore.value?.[DEVICE]?.activeSample?.filePath).toBe(SAVED_PATH);
     });
 
     it('does not load anything for a device project truth holds no sample for', async () => {
         stop = syncCrumbsNativeInstances();
 
         projectWithCrumbs();
-        await settle();
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
 
         expect(loadSampleMock).not.toHaveBeenCalled();
     });
@@ -267,7 +381,7 @@ describe('syncCrumbsNativeInstances', () => {
     it('destroys the instance and retracts the mirror when the device leaves the project', async () => {
         stop = syncCrumbsNativeInstances();
         projectWithCrumbs();
-        await settle();
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
 
         emptyProject();
         await settle();
@@ -340,9 +454,7 @@ describe('syncCrumbsNativeInstances', () => {
         expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('creating');
 
         finishCreate({ attached: true });
-        await settle();
-
-        expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound');
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
     });
 
     it('records a dormant instance as bound, because it still takes the writes', async () => {
@@ -350,19 +462,28 @@ describe('syncCrumbsNativeInstances', () => {
         stop = syncCrumbsNativeInstances();
 
         projectWithCrumbs();
-        await settle();
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
 
         expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound');
     });
 
-    it('records a duplicate refusal as bound, because the instance the device needs exists', async () => {
+    it('reapplies the saved mode before binding a surviving native instance without reloading its sample', async () => {
+        const { promise: pendingMode, resolve: finishMode } = Promise.withResolvers<void>();
         createMock.mockRejectedValue(new Error("Crumbs instance 'd-crumbs' already exists"));
+        setModeMock.mockReturnValue(pendingMode);
+        stopPersistence = initCrumbsDeviceStatePersistence();
         stop = syncCrumbsNativeInstances();
 
-        projectWithCrumbs();
-        await settle();
+        projectWithCrumbs({ saved: true });
+        await vi.waitFor(() => expect(setModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'drum'));
+        expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('creating');
 
-        expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound');
+        finishMode();
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+
+        expect(loadSampleMock).not.toHaveBeenCalled();
+        expect(commitMock).not.toHaveBeenCalled();
+        expect(crumbsStore.value?.[DEVICE]?.activeSample?.sampleId).toBe(3);
     });
 
     it('records a rolled-back create as failed', async () => {
@@ -378,7 +499,7 @@ describe('syncCrumbsNativeInstances', () => {
     it('forgets the lifecycle state with the instance, rather than leaving a stale one', async () => {
         stop = syncCrumbsNativeInstances();
         projectWithCrumbs();
-        await settle();
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
 
         emptyProject();
         await settle();
