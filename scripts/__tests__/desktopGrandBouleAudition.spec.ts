@@ -16,6 +16,7 @@ import {
     freshAuditionObservations,
     measureEarlyPreview,
     measurePreviewCoverage,
+    measureReferencePhase,
     measureSignalWindow,
     validWindow,
     type AuditionObservations,
@@ -197,6 +198,94 @@ describe('Grand Boule packaged output evidence', () => {
         expect(coverage.windows[1]).toMatchObject({ firstFrame: 74432, endFrame: 84032, frames: 9600 });
         expect(coverage.windows.at(-1)).toMatchObject({ firstFrame: 158336, endFrame: 167936, frames: 9600 });
         expect(measurePreviewCoverage({ ...late, values: late.values.slice(0, -1) })).toBeNull();
+    });
+    it.each([44107, 48000])('keeps continuous 220 Hz phase anchored to the late interval at %s Hz', (sampleRate) => {
+        const firstFrame = 69632;
+        const phase = -2.8;
+        const values = Array.from(
+            { length: 98304 },
+            (_, i) => 0.046875 * Math.sin((2 * Math.PI * 220 * i) / sampleRate + phase)
+        );
+        const endFrame = firstFrame + values.length;
+        const witness = measureReferencePhase({ firstFrame, endFrame, sampleRate, values })!;
+        const width = Math.floor(sampleRate * 0.05);
+        expect(witness.sampleRate).toBe(sampleRate);
+        expect(witness.windows).toHaveLength(Math.ceil(values.length / width));
+        for (const [index, window] of witness.windows.entries()) {
+            const start = Math.min(firstFrame + index * width, endFrame - width);
+            expect(window.firstFrame).toBe(start);
+            expect(window.endFrame).toBe(start + width);
+            expect(window.amplitude).toBeCloseTo(0.046875, 10);
+            expect(window.phaseRadians).toBeCloseTo(phase, 10);
+            expect(window.residualRms).toBeLessThan(1e-8);
+        }
+    });
+    it('sees the expected persistent phase step after replaying 128 reference frames', () => {
+        const late = auditionPcm(69632, 98304, 0);
+        const replayStart = 56832;
+        const repeated = 128;
+        const slipped = {
+            ...late,
+            values: late.values.map((value, index) => (index < replayStart ? value : late.values[index - repeated]!)),
+        };
+        const witness = measureReferencePhase(slipped)!;
+        const edge = late.firstFrame + replayStart;
+        const straddling = witness.windows.find((window) => window.firstFrame < edge && edge < window.endFrame)!;
+        expect(straddling).toMatchObject({ firstFrame: 124832, endFrame: 127232 });
+        expect(straddling.residualRms).toBeGreaterThan(0.005);
+        const expectedShift = (-2 * Math.PI * 220 * repeated) / late.sampleRate;
+        for (const window of witness.windows) {
+            if (window === straddling) {
+                continue;
+            }
+            const shift = window.endFrame <= edge ? 0 : expectedShift;
+            expect(Math.cos(window.phaseRadians)).toBeCloseTo(Math.cos(shift), 10);
+            expect(Math.sin(window.phaseRadians)).toBeCloseTo(Math.sin(shift), 10);
+            expect(window.amplitude).toBeCloseTo(0.02, 10);
+        }
+        expect(measurePreviewCoverage(slipped)!.windows.some((window) => window.preview > 0.0003)).toBe(true);
+    });
+    it('retains a real C4 recurrence without the persistent reference phase shift', () => {
+        const observations = complete();
+        const close = observations.trials[2]!;
+        const start = 56832;
+        const length = 3600;
+        const late = auditionPcm(69632, 98304, 0);
+        for (let i = 0; i < length; i++) {
+            const envelope = Math.sin((Math.PI * i) / length) ** 2;
+            const c4 = 0.03 * envelope * Math.sin((2 * Math.PI * 261.625565 * i) / late.sampleRate);
+            late.values[start + i] = late.values[start + i]! + c4;
+        }
+        close.late = measureSignalWindow(late);
+        close.early = measureEarlyPreview(late, close.actionFrame);
+        close.coverage = measurePreviewCoverage(late);
+        close.referencePhase = measureReferencePhase(late);
+        expect(close.early?.preview).toBeLessThan(0.0002);
+        expect(close.late.preview).toBeLessThan(0.00001);
+        expect(auditionFailure(observations)).toBe('preview-did-not-release');
+        const witness = close.referencePhase!;
+        expect(Math.max(...witness.windows.map((window) => window.residualRms))).toBeGreaterThan(0.01);
+        for (const window of witness.windows) {
+            if (window.endFrame <= late.firstFrame + start || window.firstFrame >= late.firstFrame + start + length) {
+                expect(window.phaseRadians).toBeCloseTo(0, 10);
+            }
+        }
+    });
+    it('omits reference phase for malformed or incomplete late PCM', () => {
+        const late = auditionPcm(69632, 98304, 0);
+        for (const invalid of [
+            { ...late, firstFrame: -1 },
+            { ...late, endFrame: late.endFrame + 1 },
+            { ...late, sampleRate: Infinity },
+            { ...late, values: late.values.slice(0, -1) },
+            { ...late, values: [...late.values, 0] },
+        ]) {
+            expect(measureReferencePhase(invalid)).toBeNull();
+        }
+        late.values[49091] = NaN;
+        expect(measureReferencePhase(late)).toBeNull();
+        delete late.values[49091];
+        expect(measureReferencePhase(late)).toBeNull();
     });
     it('refuses missing, shifted, truncated or invalid C4 coverage', () => {
         const o = complete();
@@ -916,8 +1005,20 @@ describe('packaged audition capture admission', () => {
                 nativeCarrier: true,
                 advancing: true,
                 early: expect.objectContaining({ preview: expect.closeTo(0.0084, 4) }),
+                referencePhase: {
+                    sampleRate: 48000,
+                    windows: expect.arrayContaining([
+                        expect.objectContaining({
+                            firstFrame: 69632,
+                            endFrame: 72032,
+                            amplitude: expect.closeTo(0.02, 3),
+                        }),
+                        expect.objectContaining({ firstFrame: 165536, endFrame: 167936 }),
+                    ]),
+                },
             }),
         ]);
+        expect(JSON.stringify(observations.trials)).not.toContain('"values"');
         expect(observations.operationFailure).toEqual({
             operation: 'advance-playhead',
             trial: 'release',
