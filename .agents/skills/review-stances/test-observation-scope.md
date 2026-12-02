@@ -41,6 +41,10 @@ Report a probe that cannot run with its exact mutation, named check and limitati
    ceiling must remain over 1 dB reducing at warm and late checks. Reverting its canonical setter
    hunk must fail `crates/daw-dsp/benches/wasm/__tests__/deviceRecipes.spec.ts`. Historical review
    draws were unavailable; no model or stance attribution is established.
+   The native Crumbs reopen (#4306) retained the right sample, saved mode and moving waveform cursor, and
+   still audibly played the fixture two octaves down. An output level can pass in both modes. Use a
+   deterministic source whose expected pitch differs under the default and restored modes. Record the
+   original native device, recovered file bytes, held spectrum and released floor.
    (#187, #5013, #4904, #5812)
 
 4. **Fixtures or history bytes the real producer would never write.**
