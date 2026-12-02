@@ -10,6 +10,7 @@ import {
     CaptureReadError,
     measureEarlyPreview,
     measurePreviewCoverage,
+    measureReferencePhase,
     measureSignalWindow,
     type AuditionObservations,
     type AuditionOperationFailure,
@@ -307,7 +308,7 @@ async function observeTrialWindows(
             const late = measureSignalWindow(latePcm);
             const early = measureEarlyPreview(latePcm, actionFrame);
             const coverage = measurePreviewCoverage(latePcm);
-            return { positive, late, early, coverage, actionFrame };
+            return { positive, late, early, coverage, latePcm, actionFrame };
         } finally {
             await lateHandle.dispose();
         }
@@ -323,7 +324,7 @@ async function heldTrial(
     kind: AuditionTrial['kind'],
     sentinel: AuditionTrial['scheduled'],
     trace: AuditionTrace
-): Promise<AuditionTrial> {
+) {
     const editor = deviceEditor(page, 'Grand Boule');
     const beat = async () => renderedPlayheadBeat((await page.getByTestId('transport-playhead').textContent()) ?? '');
     const piano = editor.getByLabel('Grand Boule interactive piano', { exact: true });
@@ -359,7 +360,7 @@ async function heldTrial(
         trace.mark('read-playhead');
         const before = await beat();
 
-        const { positive, late, early, coverage, actionFrame } = await observeTrialWindows(
+        const { positive, late, early, coverage, latePcm, actionFrame } = await observeTrialWindows(
             page,
             editor,
             observer,
@@ -391,7 +392,7 @@ async function heldTrial(
             nativeCarrier,
             advancing: before !== null && after !== null && after > before,
         };
-        return trial;
+        return { trial, latePcm };
     } catch (error) {
         trace.recordFirst(error);
         throw error;
@@ -522,7 +523,8 @@ async function observeTrials(
         const sentinelThreshold = Math.max(0.00001, quiet.rms * 10);
         trace.mark('check-scheduled-a3', { measured: sentinel.sentinel, threshold: sentinelThreshold });
         assert(sentinel.sentinel > sentinelThreshold, 'no positive scheduled A3 sentinel');
-        observations.trials.push(await heldTrial(page, observer, observations, kind, sentinel, trace));
+        const { trial, latePcm } = await heldTrial(page, observer, observations, kind, sentinel, trace);
+        observations.trials.push({ ...trial, referencePhase: measureReferencePhase(latePcm) });
         trace.mark('track-identity');
         assert.equal(await selected.getAttribute('data-track-id'), observations.trackId);
     }
