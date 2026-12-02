@@ -282,10 +282,15 @@ describe('Grand Boule packaged output evidence', () => {
         ]) {
             expect(measureReferencePhase(invalid)).toBeNull();
         }
-        late.values[49091] = NaN;
-        expect(measureReferencePhase(late)).toBeNull();
-        delete late.values[49091];
-        expect(measureReferencePhase(late)).toBeNull();
+        const gap = 49091;
+        const nonFinite = [...late.values];
+        nonFinite[gap] = NaN;
+        expect(measureReferencePhase({ ...late, values: nonFinite })).toBeNull();
+
+        const sparse = late.values.slice(0, gap).concat(Array<number>(1), late.values.slice(gap + 1));
+        expect(sparse).toHaveLength(late.values.length);
+        expect(gap in sparse).toBe(false);
+        expect(measureReferencePhase({ ...late, values: sparse })).toBeNull();
     });
     it('refuses missing, shifted, truncated or invalid C4 coverage', () => {
         const o = complete();
