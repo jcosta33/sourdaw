@@ -24,7 +24,7 @@
  * the id a fresh instance assigns is its own counter's, not the saved one. So
  * the restore reads `CrumbsLoadResult` for its decode warnings and writes
  * nothing: `load_sample` already selects the sample it just decoded inside the
- * instance, which is the whole of what the engine needs, and every field the
+ * instance after the lifecycle configures its playback mode. Every field the
  * panel displays was hydrated from the document by
  * `ensureCrumbsInstanceFromProject` a moment earlier.
  *
@@ -44,6 +44,7 @@ import { createCrumbsInstance } from '../../repositories/crumbsBridge/createCrum
 import { destroyCrumbsInstance } from '../../repositories/crumbsBridge/destroyCrumbsInstance';
 import { isCrumbsNativeAvailable } from '../../repositories/crumbsBridge/isCrumbsNativeAvailable';
 import { loadSample } from '../../repositories/crumbsBridge/loadSample';
+import { setCrumbsMode } from '../../repositories/crumbsBridge/setCrumbsMode';
 import { markCrumbsInstanceAttached, markCrumbsInstanceDetached } from '../../stores/crumbsEngineAttachmentStore';
 import {
     forgetCrumbsInstanceLifecycle,
@@ -80,6 +81,18 @@ function crumbsDeviceIds(state: TrackStoreState | null): ReadonlySet<string> {
         }
     }
     return ids;
+}
+
+async function restoreInstanceMode(deviceId: string): Promise<void> {
+    const mode = crumbsStore.value?.[deviceId]?.mode;
+    if (mode === undefined) {
+        return;
+    }
+    try {
+        await setCrumbsMode(deviceId, mode);
+    } catch (error) {
+        logger.warn(`[Crumbs] could not restore mode "${mode}" for ${deviceId}: ${String(error)}`);
+    }
 }
 
 async function openInstance(deviceId: string): Promise<void> {
@@ -122,6 +135,8 @@ async function openInstance(deviceId: string): Promise<void> {
     }
 
     await syncCrumbsRecordingState(deviceId, 'attach');
+
+    await restoreInstanceMode(deviceId);
 
     const filePath = crumbsStore.value?.[deviceId]?.activeSample?.filePath;
     if (!filePath) {

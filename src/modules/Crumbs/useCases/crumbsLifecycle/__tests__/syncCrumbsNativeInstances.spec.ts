@@ -21,9 +21,10 @@ import { createCrumbsInstance } from '../../../repositories/crumbsBridge/createC
 import { destroyCrumbsInstance } from '../../../repositories/crumbsBridge/destroyCrumbsInstance';
 import { isCrumbsNativeAvailable } from '../../../repositories/crumbsBridge/isCrumbsNativeAvailable';
 import { loadSample } from '../../../repositories/crumbsBridge/loadSample';
+import { setCrumbsMode } from '../../../repositories/crumbsBridge/setCrumbsMode';
 import { crumbsEngineAttachmentStore } from '../../../stores/crumbsEngineAttachmentStore';
 import { crumbsNativeLifecycleStore } from '../../../stores/crumbsNativeLifecycleStore';
-import { crumbsStore } from '../../../stores/crumbsStore';
+import { crumbsStore, setMode } from '../../../stores/crumbsStore';
 import { padStore } from '../../../stores/padStore';
 import { sliceStore } from '../../../stores/sliceStore';
 import { commitCrumbsDeviceState } from '../../commitCrumbsDeviceState';
@@ -44,6 +45,9 @@ vi.mock('../../../repositories/crumbsBridge/isCrumbsNativeAvailable', () => ({
 vi.mock('../../../repositories/crumbsBridge/loadSample', () => ({
     loadSample: vi.fn(),
 }));
+vi.mock('../../../repositories/crumbsBridge/setCrumbsMode', () => ({
+    setCrumbsMode: vi.fn(),
+}));
 vi.mock('../../commitCrumbsDeviceState', () => ({
     commitCrumbsDeviceState: vi.fn(),
 }));
@@ -55,6 +59,7 @@ const createMock = vi.mocked(createCrumbsInstance);
 const destroyMock = vi.mocked(destroyCrumbsInstance);
 const nativeAvailableMock = vi.mocked(isCrumbsNativeAvailable);
 const loadSampleMock = vi.mocked(loadSample);
+const setModeMock = vi.mocked(setCrumbsMode);
 const commitMock = vi.mocked(commitCrumbsDeviceState);
 
 const DEVICE = 'd-crumbs';
@@ -100,7 +105,7 @@ const savedChunk = {
 };
 
 /** A project holding one Crumbs device, optionally carrying a saved sample. */
-function projectWithCrumbs(options: { saved?: boolean } = {}): void {
+function projectWithCrumbs(options: { saved?: boolean; modeOnly?: boolean } = {}): void {
     const bare = {
         id: DEVICE,
         name: 'Crumbs',
@@ -108,7 +113,8 @@ function projectWithCrumbs(options: { saved?: boolean } = {}): void {
         bypassed: false,
         parameterValues: {},
     };
-    const device = options.saved === true ? { ...bare, deviceState: savedChunk } : bare;
+    const deviceState = options.modeOnly ? { version: 1, data: { mode: 'drum' } } : savedChunk;
+    const device = options.saved || options.modeOnly ? { ...bare, deviceState } : bare;
     trackStore.set({
         tracks: [{ id: 'track-1', name: 'Sampler', devices: [device] } as unknown as Track],
         selectedTrackId: null,
@@ -145,6 +151,8 @@ beforeEach(() => {
     loadSampleMock.mockResolvedValue(loadedSample());
     nativeAvailableMock.mockReset();
     nativeAvailableMock.mockReturnValue(true);
+    setModeMock.mockReset();
+    setModeMock.mockResolvedValue(undefined);
     commitMock.mockReset();
 });
 
@@ -185,13 +193,51 @@ describe('syncCrumbsNativeInstances', () => {
         expect(crumbsEngineAttachmentStore.value).toEqual(new Set());
     });
 
-    it('restores the saved sample into the fresh instance', async () => {
+    it('restores the saved mode before loading the sample into the fresh instance', async () => {
+        const { promise: pendingMode, resolve: finishMode } = Promise.withResolvers<void>();
+        setModeMock.mockReturnValue(pendingMode);
         stop = syncCrumbsNativeInstances();
 
         projectWithCrumbs({ saved: true });
-        await settle();
+        await vi.waitFor(() => expect(setModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'drum'));
+        expect(loadSampleMock).not.toHaveBeenCalled();
 
-        expect(loadSampleMock).toHaveBeenCalledExactlyOnceWith(DEVICE, SAVED_PATH);
+        finishMode();
+        await vi.waitFor(() => expect(loadSampleMock).toHaveBeenCalledExactlyOnceWith(DEVICE, SAVED_PATH));
+    });
+
+    it('restores a dormant sampler mode without a saved sample', async () => {
+        createMock.mockResolvedValue({ attached: false });
+        stop = syncCrumbsNativeInstances();
+
+        projectWithCrumbs({ modeOnly: true });
+        await vi.waitFor(() => expect(setModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'drum'));
+
+        expect(loadSampleMock).not.toHaveBeenCalled();
+    });
+
+    it('uses the current mode when it changes during native creation', async () => {
+        const { promise: pendingCreate, resolve: finishCreate } = Promise.withResolvers<{ attached: boolean }>();
+        createMock.mockReturnValue(pendingCreate);
+        stop = syncCrumbsNativeInstances();
+
+        projectWithCrumbs({ saved: true });
+        await vi.waitFor(() => expect(createMock).toHaveBeenCalledExactlyOnceWith(DEVICE));
+        setMode(DEVICE, 'slice');
+        finishCreate({ attached: true });
+
+        await vi.waitFor(() => expect(setModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'slice'));
+    });
+
+    it('still restores the sample if native mode restoration fails', async () => {
+        setModeMock.mockRejectedValue(new Error('mode unavailable'));
+        stop = syncCrumbsNativeInstances();
+
+        projectWithCrumbs({ saved: true });
+        await vi.waitFor(() => expect(loadSampleMock).toHaveBeenCalledExactlyOnceWith(DEVICE, SAVED_PATH));
+
+        expect(setModeMock).toHaveBeenCalledExactlyOnceWith(DEVICE, 'drum');
+        expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound');
     });
 
     it('does not load anything for a device project truth holds no sample for', async () => {
@@ -212,9 +258,7 @@ describe('syncCrumbsNativeInstances', () => {
         stop = syncCrumbsNativeInstances();
 
         projectWithCrumbs({ saved: true });
-        await settle();
-
-        expect(loadSampleMock).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => expect(loadSampleMock).toHaveBeenCalledExactlyOnceWith(DEVICE, SAVED_PATH));
         expect(commitMock).not.toHaveBeenCalled();
         expect(crumbsStore.value?.[DEVICE]?.activeSample?.sampleId).toBe(3);
         expect(crumbsStore.value?.[DEVICE]?.activeSample?.filePath).toBe(SAVED_PATH);
