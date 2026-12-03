@@ -1,4 +1,5 @@
 const REFERENCE_HZ = 220;
+const REFERENCE_PHASE_STEP_LIMIT = 0.25;
 const PREVIEW_HZ = 261.625565;
 const RELEASE_RATIO_LIMIT = 0.35;
 const POST_ACTION_FRAMES = 98304;
@@ -154,6 +155,9 @@ export function auditionFailure(observations: AuditionObservations) {
         if (!trialSignalValid(t, floor)) {
             return 'positive-or-sentinel-lost';
         }
+        if (!referenceContinuityValid(t, floor)) {
+            return 'reference-continuity-invalid';
+        }
     }
     return previewReleaseFailure(observations.trials, floor);
 }
@@ -258,6 +262,46 @@ function trialSignalValid(trial: AuditionTrial, floor: number): boolean {
     );
 }
 
+function referenceContinuityValid({ late, scheduled, referencePhase }: AuditionTrial, floor: number): boolean {
+    if (!referencePhase || referencePhase.sampleRate !== late.sampleRate || !Array.isArray(referencePhase.windows)) {
+        return false;
+    }
+    const spans = referencePhaseSpans(late);
+    if (referencePhase.windows.length !== spans.length) {
+        return false;
+    }
+    const minimumAmplitude = Math.max(floor, scheduled.sentinel * 0.5);
+    let previousPhase: number | null = null;
+    for (const [index, span] of spans.entries()) {
+        const window = referencePhase.windows[index];
+        if (
+            !window ||
+            window.firstFrame !== span.firstFrame ||
+            window.endFrame !== span.endFrame ||
+            !Number.isFinite(window.amplitude) ||
+            window.amplitude < minimumAmplitude ||
+            window.amplitude > 2 ||
+            !Number.isFinite(window.phaseRadians) ||
+            Math.abs(window.phaseRadians) > Math.PI ||
+            !Number.isFinite(window.residualRms) ||
+            window.residualRms < 0 ||
+            window.residualRms > 2
+        ) {
+            return false;
+        }
+        if (previousPhase !== null) {
+            const step = window.phaseRadians - previousPhase;
+            const wrappedStep = Math.atan2(Math.sin(step), Math.cos(step));
+            // Release grading needs a coherent reference even when the capture clock hid a FIFO loss.
+            if (Math.abs(wrappedStep) > REFERENCE_PHASE_STEP_LIMIT) {
+                return false;
+            }
+        }
+        previousPhase = window.phaseRadians;
+    }
+    return true;
+}
+
 function trialClockValid(trial: AuditionTrial, sampleRate: number): boolean {
     const { positive, late, scheduled, pressFrame, actionFrame } = trial;
     const windowsValid = [positive, late, scheduled].every(
@@ -350,7 +394,20 @@ export function measurePreviewCoverage(raw: RawSignalWindow): PreviewCoverage | 
     return { sampleRate: raw.sampleRate, windows };
 }
 
-function fitReferencePhase(raw: RawSignalWindow, offset: number, width: number): ReferencePhaseWindow | null {
+function referencePhaseSpans({ firstFrame, endFrame, sampleRate }: FrameSpan & { sampleRate: number }): FrameSpan[] {
+    const width = Math.floor(sampleRate * 0.05);
+    const lastStart = endFrame - width;
+    const windows: FrameSpan[] = [];
+    for (let start = firstFrame; start < lastStart; start += width) {
+        windows.push({ firstFrame: start, endFrame: start + width });
+    }
+    windows.push({ firstFrame: lastStart, endFrame });
+    return windows;
+}
+
+function fitReferencePhase(raw: RawSignalWindow, span: FrameSpan): ReferencePhaseWindow | null {
+    const offset = span.firstFrame - raw.firstFrame;
+    const width = span.endFrame - span.firstFrame;
     const radiansPerFrame = (2 * Math.PI * REFERENCE_HZ) / raw.sampleRate;
     let sineSquared = 0;
     let cosineSquared = 0;
@@ -385,8 +442,7 @@ function fitReferencePhase(raw: RawSignalWindow, offset: number, width: number):
     const cosine = (signalCosine * sineSquared - signalSine * sineCosine) / determinant;
     const residualSquared = (signalSquared - sine * signalSine - cosine * signalCosine) / totalWeight;
     return {
-        firstFrame: raw.firstFrame + offset,
-        endFrame: raw.firstFrame + offset + width,
+        ...span,
         amplitude: Math.hypot(sine, cosine),
         phaseRadians: Math.atan2(cosine, sine),
         residualRms: Math.sqrt(Math.max(0, residualSquared)),
@@ -398,11 +454,9 @@ export function measureReferencePhase(raw: RawSignalWindow): ReferencePhase | nu
     if (!hasExactLateFrames(raw)) {
         return null;
     }
-    const width = Math.floor(raw.sampleRate * 0.05);
-    const lastOffset = POST_ACTION_FRAMES - width;
     const windows: ReferencePhaseWindow[] = [];
-    for (let start = 0; start < POST_ACTION_FRAMES; start += width) {
-        const window = fitReferencePhase(raw, Math.min(start, lastOffset), width);
+    for (const span of referencePhaseSpans(raw)) {
+        const window = fitReferencePhase(raw, span);
         if (!window) {
             return null;
         }

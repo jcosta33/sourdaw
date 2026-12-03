@@ -97,6 +97,7 @@ function complete(): AuditionObservations {
                 late: measureSignalWindow(late),
                 early: measureEarlyPreview(late, actionFrame),
                 coverage: measurePreviewCoverage(late),
+                referencePhase: measureReferencePhase(late),
                 actionFrame,
                 nativeCarrier: true,
                 advancing: true,
@@ -118,6 +119,7 @@ describe('Grand Boule packaged output evidence', () => {
             const trial = o.trials.find((candidate) => candidate.kind === kind)!;
             const late = auditionPcm(69632, 98304, 98304, 65536);
             trial.late = measureSignalWindow(late);
+            trial.referencePhase = measureReferencePhase(late);
             expect(trial.early?.preview).toBeLessThan(0.0002);
             expect(auditionFailure(o)).toBe('preview-did-not-release');
         }
@@ -129,6 +131,7 @@ describe('Grand Boule packaged output evidence', () => {
         trial.late = measureSignalWindow(late);
         trial.early = measureEarlyPreview(late, trial.actionFrame);
         trial.coverage = measurePreviewCoverage(late);
+        trial.referencePhase = measureReferencePhase(late);
         expect(trial.early?.preview).toBeGreaterThan(0.005);
         expect(trial.late.preview).toBeLessThan(0.00001);
         expect(trial.late.minimumSentinel).toBeGreaterThan(0.01);
@@ -141,6 +144,7 @@ describe('Grand Boule packaged output evidence', () => {
         trial.late = measureSignalWindow(late);
         trial.early = measureEarlyPreview(late, trial.actionFrame);
         trial.coverage = measurePreviewCoverage(late);
+        trial.referencePhase = measureReferencePhase(late);
         expect(trial.early?.preview).toBeLessThan(0.0002);
         expect(trial.late.preview).toBeLessThan(0.00001);
         expect(trial.late.minimumSentinel).toBeGreaterThan(0.01);
@@ -244,6 +248,61 @@ describe('Grand Boule packaged output evidence', () => {
             expect(window.amplitude).toBeCloseTo(0.02, 10);
         }
         expect(measurePreviewCoverage(slipped)!.windows.some((window) => window.preview > 0.0003)).toBe(true);
+    });
+    it.each(['held', 'release', 'close'] as const)(
+        'rejects an exact late %s interval with a 128-frame reference slip',
+        (kind) => {
+            const observations = complete();
+            const trial = observations.trials.find((candidate) => candidate.kind === kind)!;
+            const late = auditionPcm(69632, 98304, kind === 'held' ? 98304 : 0);
+            const continuousReference = auditionPcm(69632, 98304, 0).values;
+            for (let i = 56832; i < late.values.length; i++) {
+                late.values[i] = late.values[i]! - continuousReference[i]! + continuousReference[i - 128]!;
+            }
+            trial.late = measureSignalWindow(late);
+            trial.early = measureEarlyPreview(late, trial.actionFrame);
+            trial.coverage = measurePreviewCoverage(late);
+            trial.referencePhase = measureReferencePhase(late);
+            expect(trial.late.minimumSentinel).toBeGreaterThan(0.01);
+            expect(auditionFailure(observations)).toBe('reference-continuity-invalid');
+        }
+    );
+    it('refuses incomplete, shifted, malformed and weak reference phase evidence', () => {
+        const observations = complete();
+        const close = observations.trials[2]!;
+        const measured = close.referencePhase!;
+        const [first, ...rest] = measured.windows;
+        const patchFirst = (change: Partial<NonNullable<typeof first>>) => ({
+            ...measured,
+            windows: [{ ...first!, ...change }, ...rest],
+        });
+        for (const invalid of [
+            null,
+            { ...measured, sampleRate: 44100 },
+            { ...measured, windows: measured.windows.slice(0, -1) },
+            { ...measured, windows: measured.windows.toReversed() },
+            patchFirst({ endFrame: first!.endFrame - 1 }),
+            patchFirst({ phaseRadians: NaN }),
+            patchFirst({ phaseRadians: 3.2 }),
+            patchFirst({ amplitude: Infinity }),
+            patchFirst({ amplitude: 0.0099 }),
+            patchFirst({ residualRms: -1 }),
+        ]) {
+            close.referencePhase = invalid;
+            expect(auditionFailure(observations)).toBe('reference-continuity-invalid');
+        }
+        Reflect.deleteProperty(close, 'referencePhase');
+        expect(auditionFailure(observations)).toBe('reference-continuity-invalid');
+    });
+    it('accepts a small reference phase step across the wrapped angle boundary', () => {
+        const observations = complete();
+        const phase = observations.trials[2]!.referencePhase!;
+        for (const window of phase.windows) {
+            window.phaseRadians = -Math.PI + 0.02;
+        }
+        phase.windows[0]!.phaseRadians = Math.PI - 0.02;
+
+        expect(auditionFailure(observations)).toBeNull();
     });
     it('retains a real C4 recurrence without the persistent reference phase shift', () => {
         const observations = complete();
@@ -721,6 +780,81 @@ describe('packaged audition capture admission', () => {
     });
 
     it.each([
+        { route: 'general', contextArguments: [] },
+        { route: 'audition', contextArguments: [{ latencyHint: 0.04 }] },
+    ] as const)(
+        'constructs the $route receiver with its own latency through the page evaluation',
+        async ({ route, contextArguments }) => {
+            vi.stubEnv('RUNNER_ENVIRONMENT', undefined);
+            execFileSync.mockReturnValue(`${device}\n`);
+            const stop = vi.fn();
+            const contextOpened = vi.fn();
+            const contextClosed = vi.fn();
+            const addModule = vi.fn().mockRejectedValue(new Error('controlled worklet initialization failure'));
+            const track = { label: device, stop, getSettings: () => ({ deviceId: 'virtual-id' }) };
+            const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [track], getAudioTracks: () => [track] });
+            vi.stubGlobal('navigator', {
+                mediaDevices: {
+                    enumerateDevices: vi
+                        .fn()
+                        .mockResolvedValue([{ kind: 'audioinput', deviceId: 'virtual-id', label: device }]),
+                    getUserMedia,
+                },
+            });
+            vi.stubGlobal(
+                'AudioContext',
+                class {
+                    audioWorklet = { addModule };
+                    close = contextClosed;
+                    constructor(...options: [AudioContextOptions?]) {
+                        contextOpened(...options);
+                    }
+                }
+            );
+            const page = {
+                setDefaultTimeout: vi.fn(),
+                getByRole: vi.fn(),
+                evaluateHandle: vi.fn(
+                    async (evaluate: typeof openBlackHoleMedia, options: Parameters<typeof openBlackHoleMedia>[0]) => {
+                        const opened = await evaluate(options);
+                        return {
+                            evaluate: (read: (media: typeof opened, source?: string) => unknown, source?: string) =>
+                                read(opened, source),
+                            dispose: vi.fn(),
+                        };
+                    }
+                ),
+            };
+            const app = { page };
+            appBoundary.launchEditorSession.mockResolvedValue(app);
+            const observations = freshAuditionObservations();
+            const drivers = {
+                general: async () =>
+                    captureBlackHole(page as unknown as Pick<Page, 'evaluateHandle'>).catch(captureAdmissionFailure),
+                audition: async () => {
+                    await driveDesktopGrandBouleAudition('packaged-binary', observations);
+                    return observations.unavailable;
+                },
+            };
+
+            expect(await drivers[route]()).toBe('capture-worklet-failed');
+            expect(contextOpened).toHaveBeenCalledExactlyOnceWith(...contextArguments);
+            expect(getUserMedia).toHaveBeenCalledExactlyOnceWith({
+                audio: {
+                    deviceId: { exact: 'virtual-id' },
+                    echoCancellation: { exact: false },
+                    noiseSuppression: { exact: false },
+                    autoGainControl: { exact: false },
+                },
+                video: false,
+            });
+            expect(addModule).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('blob:'));
+            expect(stop).toHaveBeenCalledExactlyOnceWith();
+            expect(contextClosed).toHaveBeenCalledExactlyOnceWith();
+        }
+    );
+
+    it.each([
         { kind: 'unexpected', error: new Error('unexpected decoder failure'), unavailable: null },
         {
             kind: 'typed',
@@ -1105,6 +1239,7 @@ describe('packaged audition capture admission', () => {
             expect(page.evaluateHandle).toHaveBeenCalledExactlyOnceWith(openBlackHoleMedia, {
                 device,
                 allowHiddenDefault: allowed,
+                grandBouleAudition: true,
             });
             expect(appBoundary.quitEditorSession).toHaveBeenCalledExactlyOnceWith(app);
             expect(observations.appQuit).toBe(true);
