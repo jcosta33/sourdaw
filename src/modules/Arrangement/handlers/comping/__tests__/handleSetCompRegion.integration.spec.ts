@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -242,6 +243,8 @@ async function applyBToTwoThroughFour(): Promise<void> {
 describe('setCompRegion command integration', () => {
     beforeEach(() => {
         Container.clear();
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('set comp region integration');
         removeCrdtDoc('root');

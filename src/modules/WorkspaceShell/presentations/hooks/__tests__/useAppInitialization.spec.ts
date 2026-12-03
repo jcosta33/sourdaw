@@ -417,19 +417,28 @@ describe('useAppInitialization — knead engine subscription teardown', () => {
         expect(unsubscribe).toHaveBeenCalledTimes(1);
     });
 
-    it('unsubscribes Auto input monitoring that lands after the hook has already unmounted', async () => {
-        const unsubscribe = vi.fn();
-        vi.mocked(syncAutoInputMonitoring).mockReturnValue(unsubscribe);
+    it('subscribes Auto input monitoring only after bootstrap opens the identity-transition gate', async () => {
+        // The Auto owner subscribes through the committed-project access port,
+        // which bootstrap fills in the same task that opens this gate; an
+        // earlier subscription reads the port before it is filled.
+        identityTransitionReady.hold();
 
-        const { unmount } = renderHook(() => useAppInitialization());
-        unmount();
+        renderHook(() => useAppInitialization());
 
         await waitFor(() => {
-            expect(syncAutoInputMonitoring).toHaveBeenCalledTimes(1);
+            expect(syncControlRoomMonitoring).toHaveBeenCalledOnce();
         });
+        expect(syncAutoInputMonitoring).not.toHaveBeenCalled();
+
+        identityTransitionReady.release();
+
         await waitFor(() => {
-            expect(unsubscribe).toHaveBeenCalledTimes(1);
+            expect(loadProject).toHaveBeenCalledOnce();
         });
+        expect(syncAutoInputMonitoring).toHaveBeenCalledOnce();
+        expect(vi.mocked(syncAutoInputMonitoring).mock.invocationCallOrder[0]).toBeLessThan(
+            vi.mocked(loadProject).mock.invocationCallOrder[0] ?? 0
+        );
     });
 });
 
