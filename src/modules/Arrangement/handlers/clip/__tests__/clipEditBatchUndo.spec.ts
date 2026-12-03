@@ -108,6 +108,23 @@ function seedLoopedMidiClip(): void {
     flushAutomergeStorageWrites();
 }
 
+/** A looped MIDI clip (0 to 12, loop of four beats) holding notes on the triplet grid, at beats 1/3 and 2/3. */
+function seedTripletLoopedMidiClip(): void {
+    seedMidiClip({ endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS });
+    midiStore.set({
+        probabilitySeed: 1,
+        notesByClipId: {
+            [CLIP_ID]: [
+                { id: 'note-third', pitch: 60, startBeat: 1 / 3, duration: 1 / 3, velocity: 80 },
+                { id: 'note-two-thirds', pitch: 64, startBeat: 2 / 3, duration: 1 / 3, velocity: 90 },
+            ],
+        },
+        ccByClipId: {},
+        pitchBendByClipId: {},
+    });
+    flushAutomergeStorageWrites();
+}
+
 function seedAudioClip(): void {
     const clip = ClipDummy.create({ id: CLIP_ID, name: 'Intro', trackId: 'track-1', startBeat: 0, endBeat: 8 });
     const track = TrackDummy.create({ id: 'track-1', name: 'Vox', clips: [clip] });
@@ -291,6 +308,35 @@ const LIVE_CAPTURE_REFUSED_ROWS: LiveCaptureRow[] = [
         seed: seedAudioClipWithLane,
         batch: [nudgeBy(1), splitAt(5)],
     },
+    {
+        name: 'a looped start trim past one loop length on a triplet offset shifts the stored rows before a split',
+        seed: seedTripletLoopedMidiClip,
+        batch: [trimStartTo(LOOP_LENGTH_BEATS + 2 / 3), splitAt(8)],
+    },
+];
+
+/**
+ * A split followed by an edit of the fragment that keeps the clip's id that moves its stored rows or clip-scoped lanes. The grouped
+ * undo of an atomic batch replays the edit's inverse before the split's restore, and the replay prefix carries
+ * neither, so the restore could not vouch for the fragment: the atomic batch is refused at admission. A plain
+ * batch undoes each member as its own entry, against the store, and round-trips exactly.
+ */
+const SPLIT_THEN_LIVE_CAPTURE_MOVE_ROWS: LiveCaptureRow[] = [
+    {
+        name: 'a nudge of the left fragment of a split MIDI clip that owns a clip-scoped lane',
+        seed: seedMidiClipWithLane,
+        batch: [splitAt(4), nudgeBy(1)],
+    },
+    {
+        name: 'a looped start trim past one loop length of the left fragment of a split',
+        seed: seedLoopedMidiClip,
+        batch: [splitAt(8), trimStartTo(5)],
+    },
+    {
+        name: 'a looped slip whose wrap raises the phase of the left fragment of a split',
+        seed: seedLoopedMidiClip,
+        batch: [splitAt(8), midiSlipTo(-1)],
+    },
 ];
 
 /** Edits that leave the stored rows and clip-scoped lanes where the split's capture finds them. */
@@ -340,6 +386,21 @@ const LIVE_CAPTURE_EXACT_ROWS: LiveCaptureRow[] = [
         name: 'a fade of an audio clip with a clip-scoped lane before a split',
         seed: seedAudioClipWithLane,
         batch: [{ type: 'setClipFade', payload: { clipId: CLIP_ID, fadeInBeats: 1, fadeOutBeats: 1 } }, splitAt(4)],
+    },
+    {
+        name: 'a nudge of the left fragment of a split MIDI clip with no clip-scoped lane',
+        seed: seedMidiClip,
+        batch: [splitAt(4), nudgeBy(1)],
+    },
+    {
+        name: 'a looped start trim within one loop length on a triplet offset before a split',
+        seed: seedTripletLoopedMidiClip,
+        batch: [trimStartTo(2 / 3), splitAt(8)],
+    },
+    {
+        name: 'a looped slip within one loop length on a triplet offset before a split',
+        seed: seedTripletLoopedMidiClip,
+        batch: [midiSlipTo(2 / 3), splitAt(8)],
     },
 ];
 
@@ -474,6 +535,27 @@ describe('clip edits batched with actions the plan does not project', () => {
         it.each(BATCH_MODES)('commits the $mode batch and undoes and redoes it exactly', async (mode) => {
             seed();
             const { observed, expected } = await runBatchRoundTrip(batch, { atomic: mode.atomic });
+            expect(observed).toEqual(expected);
+        });
+    });
+
+    describe.each(SPLIT_THEN_LIVE_CAPTURE_MOVE_ROWS)('$name', ({ seed, batch }) => {
+        it('refuses the atomic batch with nothing written and no undo entry', async () => {
+            seed();
+            const before = captureProject();
+
+            const result = await executeAppActionBatch(batch, ATOMIC_OPTIONS);
+
+            expect({
+                status: result.status,
+                project: captureProject(),
+                entries: undoStore.value?.past.length ?? 0,
+            }).toEqual({ status: 'rejected', project: before, entries: 0 });
+        });
+
+        it('commits the plain batch and undoes and redoes it exactly', async () => {
+            seed();
+            const { observed, expected } = await runBatchRoundTrip(batch);
             expect(observed).toEqual(expected);
         });
     });

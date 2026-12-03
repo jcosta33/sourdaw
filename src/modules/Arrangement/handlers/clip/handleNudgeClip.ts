@@ -2,6 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type Clip } from '../../models/Track';
+import { movesSplitClipLiveState } from '../../useCases/clipEditing/movesSplitClipLiveState';
 import { nudgeClip } from '../../useCases/clipEditing/nudgeClip';
 import { planClipNudge } from '../../useCases/clipEditing/planClipNudge';
 import { type ClipPlacement, readClipPlacement } from '../../useCases/clipEditing/readClipPlacement';
@@ -74,7 +75,8 @@ function describeUnplannedNudge(
 }
 
 export const handleNudgeClip = createHandler<'nudgeClip'>({
-    canReapplyAfterDivergence: (alpha) => hasExpectation(alpha.payload),
+    canReapplyAfterDivergence: (alpha, context) =>
+        hasExpectation(alpha.payload) && !movesSplitClipLiveState(alpha.payload.clipId, context),
     validate: (alpha, context) =>
         isAcceptablePlacement(alpha.payload) &&
         (!hasExpectation(alpha.payload) ||

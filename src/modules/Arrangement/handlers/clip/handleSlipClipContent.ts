@@ -6,6 +6,7 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
 import { audioClipSlipOwner } from '../../useCases/clipEditing/audioClipSlipOwner';
 import { audioClipSlipState, type AudioClipSlipCapture } from '../../useCases/clipEditing/audioClipSlipState';
 import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
+import { movesSplitClipLiveState } from '../../useCases/clipEditing/movesSplitClipLiveState';
 import { prepareAudioClipSlip } from '../../useCases/clipEditing/prepareAudioClipSlip';
 import { slipClipContent } from '../../useCases/clipEditing/slipClipContent';
 import { slippedMidiOffset } from '../../useCases/clipEditing/slippedMidiOffset';
@@ -54,7 +55,8 @@ function canExecute(action: SlipAction): boolean {
 }
 
 export const handleSlipClipContent = createHandler<'slipClipContent'>({
-    canReapplyAfterDivergence: (action) => action.payload.expectedOffset !== undefined,
+    canReapplyAfterDivergence: (action, context) =>
+        action.payload.expectedOffset !== undefined && !movesSplitClipLiveState(action.payload.clipId, context),
     validate: (action, context) =>
         action.payload.expectedOffset === undefined ||
         storedOffset(action.payload.clipId, context) === action.payload.expectedOffset,

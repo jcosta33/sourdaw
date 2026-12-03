@@ -11,6 +11,7 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
 import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { audioClipTrimOwner } from '../../useCases/clipEditing/audioClipTrimOwner';
 import { audioClipTrimTakeSources } from '../../useCases/clipEditing/audioClipTrimTakeSources';
+import { movesSplitClipLiveState } from '../../useCases/clipEditing/movesSplitClipLiveState';
 import { prepareAudioClipStartTrim } from '../../useCases/clipEditing/prepareAudioClipStartTrim';
 import { prepareLegacyAudioClipStartTrim } from '../../useCases/clipEditing/prepareLegacyAudioClipStartTrim';
 import { trimClipStart } from '../../useCases/clipEditing/trimClipStart';
@@ -259,7 +260,8 @@ function holdsExpectedState(payload: TrimClipStartAction['payload'], clip: Clip 
 
 export const handleTrimClipStart = createHandler<'trimClipStart'>({
     canReportConflict: true,
-    canReapplyAfterDivergence: (alpha) => hasExpectation(alpha.payload),
+    canReapplyAfterDivergence: (alpha, context) =>
+        hasExpectation(alpha.payload) && !movesSplitClipLiveState(alpha.payload.clipId, context),
     // An unguarded trim never reads the live clip here; the writer owns its own malformed-state refusal.
     validate: (alpha, context) =>
         !hasExpectation(alpha.payload) ||
