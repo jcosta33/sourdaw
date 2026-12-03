@@ -1,5 +1,6 @@
 import { type ClipFieldEditAction, projectClipFields } from './projectClipFields';
 import { type ShiftedOwnerState } from './ShiftedOwnerState';
+import { startTrimShiftsStoredRows } from './startTrimShiftsStoredRows';
 
 /**
  * Projects an edit of one clip's own fields onto the replay state through the writer's law, so an action
@@ -11,6 +12,10 @@ export function projectClipFieldEdit(action: ClipFieldEditAction, state: Shifted
     const track = owner && state.tracks?.find((candidate) => candidate.id === owner.owningTrackId);
     if (!owner || !track || !state.tracks) {
         return state;
+    }
+    if (action.type === 'trimClipStart' && startTrimShiftsStoredRows(action, owner.clip)) {
+        // Like an audio source write, the rows this trim leaves are not projected, so no later action may plan from them.
+        return { ...state, tracks: null };
     }
     const projected = structuredClone(track);
     projectClipFields(action, projected);

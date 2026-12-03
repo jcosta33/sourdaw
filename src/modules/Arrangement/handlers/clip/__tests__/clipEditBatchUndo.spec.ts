@@ -88,6 +88,25 @@ function seedMidiClip(overrides: Partial<Clip> = {}): void {
     flushAutomergeStorageWrites();
 }
 
+const LOOP_LENGTH_BEATS = 4;
+
+/** A looped MIDI clip (0 to 12, loop of four beats) holding one note at beat 1 and one at beat 3. */
+function seedLoopedMidiClip(): void {
+    seedMidiClip({ endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS });
+    midiStore.set({
+        probabilitySeed: 1,
+        notesByClipId: {
+            [CLIP_ID]: [
+                { id: 'note-one', pitch: 60, startBeat: 1, duration: 1, velocity: 80 },
+                { id: 'note-three', pitch: 64, startBeat: 3, duration: 1, velocity: 90 },
+            ],
+        },
+        ccByClipId: {},
+        pitchBendByClipId: {},
+    });
+    flushAutomergeStorageWrites();
+}
+
 function seedAudioClip(): void {
     const clip = ClipDummy.create({ id: CLIP_ID, name: 'Intro', trackId: 'track-1', startBeat: 0, endBeat: 8 });
     const track = TrackDummy.create({ id: 'track-1', name: 'Vox', clips: [clip] });
@@ -239,6 +258,41 @@ describe('clip edits batched with actions the plan does not project', () => {
             });
         }
     );
+
+    describe('a start trim of a looped MIDI clip before a split of it', () => {
+        const batchOf = (newStartBeat: number): AppAction[] => [
+            { type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat } },
+            { type: 'splitClip', payload: { clipId: CLIP_ID, beat: 8 } },
+        ];
+        // A trim past one loop length wraps the offset and shifts the stored rows, which the plan does not carry.
+        const SHIFTING_TRIM_START = 5;
+        const NON_SHIFTING_TRIM_START = 2;
+
+        it.each([
+            {
+                mode: 'atomic',
+                options: { source: 'prompt', requireCompensation: true, groupId: 'clip-edit-batch' },
+                status: 'rejected',
+            },
+            // Without compensation required, the split's own validation refuses the batch as a conflict.
+            { mode: 'non-atomic', options: { source: 'prompt' }, status: 'conflicted' },
+        ] as const)('refuses the $mode batch when the trim shifts the stored rows', async ({ options, status }) => {
+            seedLoopedMidiClip();
+            const before = captureProject();
+
+            const result = await executeAppActionBatch(batchOf(SHIFTING_TRIM_START), options);
+
+            expect(result.status).toBe(status);
+            expect(captureProject()).toEqual(before);
+            expect(undoStore.value?.past).toHaveLength(0);
+        });
+
+        it('commits and undoes exactly when the trim shifts no rows', async () => {
+            seedLoopedMidiClip();
+            await expectBatchRoundTrip(batchOf(NON_SHIFTING_TRIM_START), { atomic: true });
+            expect(clipA()).toMatchObject({ startBeat: NON_SHIFTING_TRIM_START, endBeat: 8 });
+        });
+    });
 
     describe.each(midiEdits)('$name after a duplicate of the clip', ({ edit }) => {
         it('records an inverse, and undo then redo restore each end state with no warning', async () => {
