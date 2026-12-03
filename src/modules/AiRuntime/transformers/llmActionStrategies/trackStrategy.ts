@@ -49,6 +49,7 @@ export const trackActionNames = [
     'setTrackColor',
     'setTrackOutput',
     'hideTrack',
+    'unfreezeTrack',
     'foldTrack',
     'setTrackHeight',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
@@ -327,6 +328,17 @@ const trackStrategyDefinitions = [
                 return rejection(index, call.name, 'Expected an available trackId and boolean hidden value');
             }
             return { type: 'hideTrack', payload: { trackId: args.trackId, hidden: args.hidden } };
+        },
+    },
+    {
+        name: 'unfreezeTrack',
+        transform: ({ call, context, index }) => {
+            const args = call.arguments;
+            const track = findTrack(context, args.trackId);
+            if (!hasExactKeys(args, ['trackId']) || track?.frozen !== true) {
+                return rejection(index, call.name, 'Expected the trackId of a frozen track');
+            }
+            return { type: 'unfreezeTrack', payload: { trackId: track.id } };
         },
     },
     {

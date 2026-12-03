@@ -28,6 +28,11 @@ import {
     trackDisplayMutationIdempotenceByType,
     trackDisplayMutationIdentityRulesByType,
 } from './executableDescriptors/trackDisplayDescriptors';
+import {
+    trackFreezeDescriptors,
+    trackFreezeMutationIdempotenceByType,
+    trackFreezeMutationIdentityRulesByType,
+} from './executableDescriptors/trackFreezeDescriptors';
 
 export type {
     ExecutableAppActionDerivedMutationIdentityArgument,
@@ -3021,6 +3026,7 @@ export const executableAppActionDescriptors = [
         },
     },
     ...trackDisplayDescriptors,
+    ...trackFreezeDescriptors,
 ] as const satisfies readonly ExecutableAppActionDescriptor[];
 
 type Simplify<Value> = { [Key in keyof Value]: Value[Key] };
@@ -3348,6 +3354,7 @@ export const executableAppActionMutationIdentityRulesByType = {
     removeYeastProcessor: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
     reorderYeastProcessor: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
     ...trackDisplayMutationIdentityRulesByType,
+    ...trackFreezeMutationIdentityRulesByType,
 } as const satisfies Record<ExecutableAppActionType, readonly ExecutableAppActionMutationIdentityRule[]>;
 
 export const executableAppActionMutationIdempotenceByType = {
@@ -3469,6 +3476,7 @@ export const executableAppActionMutationIdempotenceByType = {
     removeYeastProcessor: false,
     reorderYeastProcessor: false,
     ...trackDisplayMutationIdempotenceByType,
+    ...trackFreezeMutationIdempotenceByType,
 } as const satisfies Record<ExecutableAppActionType, boolean>;
 
 export const executableAppActionDescriptorByType: ReadonlyMap<string, (typeof executableAppActionDescriptors)[number]> =

@@ -380,9 +380,7 @@ const validators = {
     renameTrack: (param): param is PayloadOf<'renameTrack'> =>
         isObj(param) && isString(param.trackId) && isString(param.name),
     duplicateTrack: hasTrackId,
-    freezeTrack: hasTrackId,
     unfreezeTrack: hasTrackId,
-    flattenTrack: hasTrackId,
 
     // Clip lifecycle
     addClip: (param): param is PayloadOf<'addClip'> =>

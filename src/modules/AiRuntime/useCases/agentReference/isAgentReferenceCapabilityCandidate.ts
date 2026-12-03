@@ -9,6 +9,7 @@ export type AgentReferenceCapability =
     | 'duplicable-track'
     | 'removable-track'
     | 'hideable-track'
+    | 'frozen-track'
     | 'routable-source'
     | 'bus'
     | 'output'
@@ -58,6 +59,9 @@ export function isAgentReferenceCapabilityCandidate(input: {
 }): boolean {
     const trackKindRule = trackKindRules.get(input.capability);
     const track = input.context.tracks.find((candidate) => candidate.id === input.id);
+    if (input.capability === 'frozen-track') {
+        return track?.frozen === true;
+    }
     if (track && trackKindRule) {
         return trackKindRule(track.kind);
     }

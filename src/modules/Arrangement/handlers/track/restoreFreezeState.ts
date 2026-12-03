@@ -18,6 +18,9 @@ import { updateTrack } from '../../useCases/updateTrack';
  * transaction. Neither a replay nor a failed render creates another undo entry.
  */
 export const handleRestoreFreezeState = createHandler<'restoreFreezeState'>({
+    // Every restore names the state it expects and reports a conflict instead of overwriting a newer edit,
+    // so an atomic batch may compensate with it and a replay may reapply it after divergence.
+    canReapplyAfterDivergence: () => true,
     execute: (action) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
         if (!track || !freezeStateSnapshotMatches(track, action.payload.expected)) {

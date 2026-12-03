@@ -334,6 +334,8 @@ const RETIRED_RUNTIME_ACTION_TYPES = [
     'switchTrackAlternative',
     'renameTrackAlternative',
     'deleteTrackAlternative',
+    'freezeTrack',
+    'flattenTrack',
 ] as const;
 
 describe('RuntimeAction', () => {
@@ -373,14 +375,14 @@ describe('RuntimeAction', () => {
             }
         }
 
-        expect(RUNTIME_ACTION_TYPES).toHaveLength(199);
+        expect(RUNTIME_ACTION_TYPES).toHaveLength(197);
         expect(new Set(RUNTIME_ACTION_TYPES).size).toBe(RUNTIME_ACTION_TYPES.length);
         expect(RUNTIME_ACTION_TYPES).not.toContain('replayGeneratedMidi');
         expect(RUNTIME_ACTION_TYPES).not.toContain('stemSeparate');
         expect(RUNTIME_ACTION_TYPES).toContain('automateSendRanges');
         expect(RUNTIME_ACTION_TYPES).toContain('automateParameterRange');
         expect(RUNTIME_ACTION_TYPES).toContain('renderProjectSections');
-        expect(digest >>> 0).toBe(572_824_019);
+        expect(digest >>> 0).toBe(847_787_872);
     });
 
     it('derives initiating payloads without exposing command-owned replay fields', () => {

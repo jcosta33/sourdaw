@@ -1677,6 +1677,16 @@ const EXPECTED_COMMANDS = [
         'bounded-reversible',
         false
     ),
+    expectedCommand(
+        'unfreezeTrack',
+        'Unfreeze a frozen track so it plays its own clips and devices again instead of its rendered take.',
+        {
+            trackId: { type: 'string', description: 'Existing frozen track ID' },
+        },
+        ['trackId'],
+        'broad-reversible',
+        true
+    ),
 ];
 
 const EXPECTED_GROUNDING = [
@@ -3089,6 +3099,12 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['track height', 'row height', 'resize track'],
         targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
         valueRules: [{ argument: 'height', kind: 'number-if-present', requiredInPrompt: true }],
+    },
+    {
+        actionType: 'unfreezeTrack',
+        intentPhrases: ['unfreeze track', 'unfreeze the track', 'unfreeze'],
+        targetRules: [{ argument: 'trackId', capability: 'frozen-track', allowBatchLocal: false }],
+        valueRules: [],
     },
 ] as const;
 
