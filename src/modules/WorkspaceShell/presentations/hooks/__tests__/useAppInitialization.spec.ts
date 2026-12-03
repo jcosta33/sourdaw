@@ -440,6 +440,32 @@ describe('useAppInitialization — knead engine subscription teardown', () => {
             vi.mocked(loadProject).mock.invocationCallOrder[0] ?? 0
         );
     });
+
+    it('never subscribes Auto input monitoring for a hook unmounted while the gate was held', async () => {
+        // A subscription made after cleanup has run is never released. The
+        // second, mounted hook awaits the same gate after the unmounted one,
+        // so its project load shows the unmounted hook's continuation has run.
+        identityTransitionReady.hold();
+
+        const unmounted = renderHook(() => useAppInitialization());
+        await waitFor(() => {
+            expect(syncControlRoomMonitoring).toHaveBeenCalledOnce();
+        });
+        unmounted.unmount();
+
+        renderHook(() => useAppInitialization());
+        await waitFor(() => {
+            expect(syncControlRoomMonitoring).toHaveBeenCalledTimes(2);
+        });
+
+        identityTransitionReady.release();
+
+        await waitFor(() => {
+            expect(loadProject).toHaveBeenCalled();
+        });
+        expect(loadProject).toHaveBeenCalledOnce();
+        expect(syncAutoInputMonitoring).toHaveBeenCalledOnce();
+    });
 });
 
 describe('useAppInitialization — autosave governed by preferences', () => {
