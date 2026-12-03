@@ -1018,7 +1018,7 @@ jobs:
       # aws-lc-sys with cmake and a C compiler, all on the hosted image;
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
       # only when pkg-config finds it. The desktop package smoke builds this
-      # crate on Ubuntu with libasound2-dev alone.
+      # crate on ubuntu-22.04 with libasound2-dev as its only build package.
       - name: Install ALSA development headers
         shell: bash
         timeout-minutes: 30

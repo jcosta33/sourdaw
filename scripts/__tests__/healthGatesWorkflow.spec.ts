@@ -1632,7 +1632,8 @@ function assertNativeLinuxDependencySeed(seed: UnknownRecord, consumer: UnknownR
     // Every test the host run skips must be required, by exact name, to have
     // passed under the guest kernel; a skip without that requirement is the
     // silent gap this leg exists to close.
-    const skipped = [...String(stepNamed(consumer, 'Test the native crate').run).matchAll(/--skip (\S+)/gu)].map(
+    const skipped = Array.from(
+        String(stepNamed(consumer, 'Test the native crate').run).matchAll(/--skip (\S+)/gu),
         (match) => match[1]
     );
     expect(skipped).toHaveLength(2);
