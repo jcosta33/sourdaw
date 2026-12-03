@@ -69,6 +69,10 @@ function membership(slot: LiveMidiWriterTarget, entryOver: boolean): (range: Pas
     return (range) => (index) => belongsIn(slot.loopPassScopes?.[index] ?? 'every-pass', range, entryOver);
 }
 
+function keepBelonging(indices: ReadonlySet<number>, belongs: BelongsTo): Set<number> {
+    return new Set(Array.from(indices).filter((index) => belongs(index)));
+}
+
 type AheadWindow = Readonly<{
     position: number;
     start: number;
@@ -223,22 +227,18 @@ function spanningReleaseIndices(
     held: ReadonlySet<number>,
     opening: boolean,
     position: number,
-    sampleRate: number,
-    belongs: BelongsTo
+    sampleRate: number
 ): Set<number> {
     const releases = new Set<number>();
     if (opening) {
         for (const index of slot.loopOpeningNoteOffIndices ?? []) {
             const event = slot.events[index];
-            if (event !== undefined && Math.round(event.time * sampleRate) >= position && belongs(index)) {
+            if (event !== undefined && Math.round(event.time * sampleRate) >= position) {
                 releases.add(index);
             }
         }
     }
     for (const index of held) {
-        if (!belongs(index)) {
-            continue;
-        }
         const event = slot.events[index];
         const partner = slot.loopNotePartners?.[index];
         const onset = partner === undefined ? undefined : slot.events[partner];
@@ -311,7 +311,10 @@ export function loopMidiWindowBatch(
         const firstAtPosition = firstGroupAtFrame(groups, position);
         const held = new Set(opening ? [] : slot.heldEventIndices);
         const belongsTo = membership(slot, entryOver);
-        const releases = spanningReleaseIndices(slot, held, opening, position, pass.sampleRate, belongsTo('current'));
+        const releases = keepBelonging(
+            spanningReleaseIndices(slot, held, opening, position, pass.sampleRate),
+            belongsTo('current')
+        );
         const ahead = takeAhead(
             slot,
             groups,

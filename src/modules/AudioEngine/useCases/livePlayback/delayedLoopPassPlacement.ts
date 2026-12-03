@@ -36,7 +36,7 @@ export type LoopPassRegion = Readonly<{ startSeconds: number; endSeconds: number
 export function placeDelayedInLoopPass(
     writtenSeconds: number,
     delaySeconds: number,
-    loop: LoopPassRegion | null
+    loop?: LoopPassRegion | null
 ): LoopPassPlacement {
     const delayed = writtenSeconds + delaySeconds;
     if (!loop || delaySeconds === 0) {

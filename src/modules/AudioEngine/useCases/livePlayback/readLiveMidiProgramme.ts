@@ -80,7 +80,7 @@ export type LiveMidiReadTarget = LiveMidiTarget & Readonly<{ passScopes: readonl
  * lead-in the delay carries into the loop only when the pass enters from before
  * the loop start.
  */
-function admissionSpan(span: LiveMidiSpan, loop: LoopPassRegion | null, delay: number): LiveMidiSpan {
+function admissionSpan(span: LiveMidiSpan, delay: number, loop?: LoopPassRegion | null): LiveMidiSpan {
     if (!loop) {
         return { startSeconds: span.startSeconds - delay, endSeconds: span.endSeconds - delay };
     }
@@ -106,7 +106,7 @@ function noteKey(event: LiveMidiEvent): number {
 function placeTargetEvents(
     events: readonly LiveMidiEvent[],
     delay: number,
-    loop: LoopPassRegion | null
+    loop?: LoopPassRegion | null
 ): Readonly<{ events: LiveMidiEvent[]; passScopes: LoopPassScope[] }> {
     const strikes = new Map<number, Readonly<{ shift: number; scope: LoopPassScope }>>();
     const placed = events.map((event) => {
@@ -144,7 +144,7 @@ function placeTargetEvents(
 function compensateTargets(
     targets: LiveMidiProgramme['targets'],
     compensationDelaySeconds: (stripId: string) => number,
-    loop: LoopPassRegion | null
+    loop?: LoopPassRegion | null
 ): LiveMidiReadTarget[] {
     return targets.map((entry) => ({
         ...entry,
@@ -194,12 +194,11 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
         projectChordPitch: createChordPitchProjector?.() ?? null,
         resolveArticulationId,
         span: input.span,
-        spanForStrip: (stripId) =>
-            admissionSpan(input.span, input.loopRegion ?? null, compensationDelaySeconds(stripId)),
+        spanForStrip: (stripId) => admissionSpan(input.span, compensationDelaySeconds(stripId), input.loopRegion),
     });
     return {
         ...projected,
-        targets: compensateTargets(projected.targets, compensationDelaySeconds, input.loopRegion ?? null),
+        targets: compensateTargets(projected.targets, compensationDelaySeconds, input.loopRegion),
         probabilitySeed,
     };
 }
