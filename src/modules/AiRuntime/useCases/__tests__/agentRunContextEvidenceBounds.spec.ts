@@ -1,6 +1,7 @@
 import { parse } from 'superjson';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import { MAX_COLLECTION_LENGTH } from '../../models/AgentRunPlanBounds';
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
 import { sanitizeAgentRunState } from '../../stores/agentRunStore';
@@ -74,7 +75,7 @@ function projectWith(counts: { tracks: number; lanes: number; sections: number; 
 }
 
 function storedRun() {
-    const raw = window.localStorage.getItem('sourdaw-agent-runs');
+    const raw = readPersistedAgentRunText();
     const run = sanitizeAgentRunState(parse<unknown>(raw ?? '')).runs.find((candidate) => candidate.runId === RUN_ID);
     if (run === undefined) {
         throw new Error('The run did not survive the reload.');
