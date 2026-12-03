@@ -780,6 +780,7 @@ async function dispatchPromptPlan(input: {
                 matchSelectorPredicates: result.matchSelectorPredicates,
                 adoptedRecipes: result.adoptedRecipes,
                 measuredPreview: result.measuredPreview,
+                previewReceipts: measured?.receipts,
                 metricGoalState: measured?.metricGoalState ?? compiledActionExecution.metricGoalState,
                 batchPosition: getBatchPosition(result.batchSchedule),
                 groundingBasis,

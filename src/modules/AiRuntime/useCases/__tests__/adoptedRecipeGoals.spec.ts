@@ -16,7 +16,9 @@ import {
     tearDownVibeRunFixture,
     type RenderInput,
 } from '../../__tests__/vibeRunWorkflowFixture';
-import { appendChatMessage } from '../../stores/chatStore';
+import { readAgentRunState } from '../../stores/agentRunStore';
+import { appendChatMessage, chatStore } from '../../stores/chatStore';
+import { agentRunLifecycle } from '../agentRunLifecycle';
 import { proposeAnswerSuggestion } from '../aiPanelActions/proposeAnswerSuggestion';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
@@ -121,6 +123,16 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...audio,
 }));
 
+const store = vi.hoisted(() => ({ refuseCards: false }));
+vi.mock('../../stores/pendingActionConfirmationStore', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../../stores/pendingActionConfirmationStore')>();
+    return {
+        ...original,
+        proposePendingActionConfirmation: (input: Parameters<typeof original.proposePendingActionConfirmation>[0]) =>
+            store.refuseCards ? null : original.proposePendingActionConfirmation(input),
+    };
+});
+
 const BGV_ID = 'track-bgv';
 const PRESET_RECIPE = 'preset:fx-eq-high-cut:warm';
 
@@ -129,6 +141,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    store.refuseCards = false;
     // The engine keeps live strips for the process, so a bus one case committed on would break the next.
     for (const trackId of ['bus-a', 'bus-b', 'bus-empty', BGV_ID]) {
         removeTrackStrip(trackId);
@@ -163,6 +176,11 @@ function onlyCard() {
         throw new TypeError(`Expected one proposed card, found ${String(cards.length)}`);
     }
     return cards[0];
+}
+
+function verificationReceiptCount(runId: string): number {
+    const receipts = agentRunLifecycle.get(runId)?.plan?.applicationToolReceipts ?? [];
+    return receipts.filter((receipt) => receipt.origin === 'application-verification').length;
 }
 
 function goalState(card: ReturnType<typeof onlyCard>): MetricGoalState {
@@ -301,6 +319,27 @@ describe("an adopted recipe proposal is verified against the recipe's own expect
         const view = getAgentApprovalView({ confirmationId: card.id });
         expect(view?.metricGoals.status).toBe('verified');
         expect(view?.canConfirm).toBe(true);
+    });
+
+    it('puts the preview receipts on the run plan beside the card that cites them', async () => {
+        await suggest('vocal-warm');
+
+        const card = onlyCard();
+        expect(verificationReceiptCount(card.runId)).toBeGreaterThan(0);
+    });
+
+    // Red when the preview's receipts reach the run's plan before the store accepts the card, or when a
+    // refused card is still reported as pending.
+    it('writes no receipts to the run plan and leaves no pending card when the store refuses the card', async () => {
+        store.refuseCards = true;
+
+        await suggest('vocal-warm');
+
+        expect(proposedCards()).toEqual([]);
+        const run = readAgentRunState().runs.at(-1);
+        expect(run).toBeDefined();
+        expect(verificationReceiptCount(run?.runId ?? '')).toBe(0);
+        expect(chatStore.value?.messages.at(-1)?.pendingActionConfirmationStatus).toBe('failed');
     });
 
     it('shows the card with Confirm blocked when the measured preview moves against the recipe', async () => {

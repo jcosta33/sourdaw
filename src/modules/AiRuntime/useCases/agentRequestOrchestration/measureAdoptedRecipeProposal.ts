@@ -6,8 +6,9 @@ import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { type getProjectContext } from '../getProjectContext';
 import { prepareMetricGoalPreview } from '../prepareMetricGoalPreview';
 
+import { admitBatchPreviewEvidence } from './admitBatchPreviewEvidence';
+import { type PreviewReceipts } from './buildPreviewEvidenceRecord';
 import { type readAdoptedRecipeMetricState } from './readAdoptedRecipeMetricState';
-import { recordBatchPreviewEvidence } from './recordBatchPreviewEvidence';
 
 type CompiledExecution = ReturnType<typeof compileAgentActionExecution>;
 
@@ -15,7 +16,13 @@ type AdoptedRecipeMeasurement =
     /** The preview could not run; the card is still shown and the metric admission blocks Confirm as missing. */
     | { status: 'unmeasured' }
     | { status: 'stopped' }
-    | { status: 'measured'; metricGoalState: string; agentApproval: CompiledExecution['agentApproval'] };
+    | {
+          status: 'measured';
+          metricGoalState: string;
+          agentApproval: CompiledExecution['agentApproval'];
+          /** What the preview read; the run's plan keeps it only once the card citing it is stored. */
+          receipts: PreviewReceipts;
+      };
 
 /**
  * An adopted recipe proposal whose recipes promise something (the caller reads that synchronously,
@@ -66,8 +73,13 @@ export async function measureAdoptedRecipeProposal(input: {
         metricGoalState: JSON.stringify(proof.state),
     });
     // Evidence the run's plan cannot keep leaves the card unmeasured, as a preview that could not run does.
-    if (recordBatchPreviewEvidence(liveRun, input.revision, agentApproval.metricGoalState, proof.receipts) !== null) {
+    if (admitBatchPreviewEvidence(liveRun, input.revision, agentApproval.metricGoalState, proof.receipts) !== null) {
         return { status: 'unmeasured' };
     }
-    return { status: 'measured', metricGoalState: JSON.stringify(proof.state), agentApproval };
+    return {
+        status: 'measured',
+        metricGoalState: JSON.stringify(proof.state),
+        agentApproval,
+        receipts: proof.receipts,
+    };
 }
