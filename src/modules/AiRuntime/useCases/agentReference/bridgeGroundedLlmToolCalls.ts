@@ -148,7 +148,6 @@ import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueCli
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLeftAsWritten } from './groundingStrategies/isLeftAsWritten';
 import { isNegatedIntent } from './groundingStrategies/isNegatedIntent';
-import { kindNounFitsVcaGroup } from './groundingStrategies/kindNounFitsVcaGroup';
 import { MASKED_REFERENCE_PATTERN, maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
@@ -164,6 +163,7 @@ import { type ActionPromptScope, type PromptClause } from './groundingStrategies
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
+import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
@@ -2041,14 +2041,13 @@ function readsOnlyReferencedVcaLevel(input: {
         return false;
     }
     const clause = clauses[0]!;
-    const intent = resolveClauseActionIntent(clause.masked, input.catalog, 'setVcaGain');
-    if (intent?.actionType !== 'setVcaGain' || !intent.referenceSlot) {
+    const referenceSlot = readVcaLevelReferenceSlot(
+        resolveClauseActionIntent(clause.masked, input.catalog, 'setVcaGain')
+    );
+    if (!referenceSlot) {
         return false;
     }
-    if (intent.referenceKindNoun !== undefined && !kindNounFitsVcaGroup(intent.referenceKindNoun)) {
-        return false;
-    }
-    const reference = normalizePromptText(clause.text.slice(intent.referenceSlot.start, intent.referenceSlot.end));
+    const reference = normalizePromptText(clause.text.slice(referenceSlot.start, referenceSlot.end));
     const matches = (input.context.vcaGroups ?? []).filter((candidate) =>
         [candidate.id, candidate.name].some((name) => normalizePromptText(name) === reference)
     );
