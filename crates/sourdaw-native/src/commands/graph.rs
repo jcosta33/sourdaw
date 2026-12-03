@@ -696,6 +696,12 @@ pub enum GraphCommandPayload {
     },
     #[serde(rename_all = "camelCase")]
     ScheduleClip { playback: ClipPlaybackPayload },
+    /// Take every clip this registry scheduled off a track strip, so a
+    /// producer can re-place a strip's programme in the same batch — the
+    /// loop region moving under a running play re-cuts every compensated clip
+    /// at its seam.
+    #[serde(rename_all = "camelCase")]
+    ClearClips { track_id: String },
     #[serde(rename_all = "camelCase")]
     SetTransport {
         playing: bool,
@@ -1368,7 +1374,9 @@ struct StripEntry {
     /// The realized insert chain, in chain order — what the strip report
     /// observes. A degraded device never enters it.
     device_ids: Vec<String>,
-    clip_count: usize,
+    /// The engine clip ids scheduled on this strip, so a later batch can take
+    /// them off again; the strip's clip capacity is counted against them.
+    clip_ids: Vec<usize>,
     send_bus_ids: Vec<String>,
     output: StripOutput,
 }
@@ -4171,7 +4179,7 @@ fn map_command(
                     vca_multiplier: vca,
                     contributes_audio: *contributes_audio,
                     device_ids: built_device_ids,
-                    clip_count: 0,
+                    clip_ids: Vec::new(),
                     send_bus_ids: Vec::new(),
                     output: StripOutput::Master,
                 },
@@ -4284,7 +4292,7 @@ fn map_command(
                     vca_multiplier: vca,
                     contributes_audio: *contributes_audio,
                     device_ids: built_device_ids,
-                    clip_count: 0,
+                    clip_ids: Vec::new(),
                     send_bus_ids: Vec::new(),
                     output: StripOutput::Master,
                 },
@@ -5105,6 +5113,8 @@ fn map_command(
             ops,
         ),
 
+        GraphCommandPayload::ClearClips { track_id } => map_clear_clips(track_id, registry, ops),
+
         GraphCommandPayload::SetTransport {
             playing,
             position_seconds,
@@ -5330,7 +5340,7 @@ fn map_schedule_clip(
             track_id: playback.track_id.clone(),
         });
     }
-    if strip.clip_count == MAX_TRACK_CLIPS {
+    if strip.clip_ids.len() == MAX_TRACK_CLIPS {
         return Err(GraphRefusal::ClipCapacity {
             track_id: playback.track_id.clone(),
         });
@@ -5460,7 +5470,32 @@ fn map_schedule_clip(
         .strips
         .get_mut(&playback.track_id)
         .ok_or_else(unknown_strip)?
-        .clip_count += 1;
+        .clip_ids
+        .push(clip_id);
+    Ok(())
+}
+
+fn map_clear_clips(
+    track_id: &str,
+    registry: &mut GraphRegistry,
+    ops: &mut Vec<GraphCommand>,
+) -> Result<(), GraphRefusal> {
+    let strip = registry
+        .strips
+        .get_mut(track_id)
+        .ok_or_else(|| GraphRefusal::UnknownStrip {
+            command: "clear-clips",
+            strip_id: track_id.to_owned(),
+        })?;
+    // A bus holds no clips (`schedule-clip` refuses one), so clearing it
+    // removes nothing.
+    let native_track_id = strip.native_id;
+    ops.extend(
+        strip
+            .clip_ids
+            .drain(..)
+            .map(|clip_id| GraphCommand::RemoveClip(native_track_id, clip_id)),
+    );
     Ok(())
 }
 
@@ -8030,6 +8065,84 @@ mod tests {
         for (wire, expected) in cases {
             assert_eq!(mapped_pass_scope(wire), expected, "passScope {wire:?}");
         }
+    }
+
+    fn clip_on(track_id: &str) -> Value {
+        json!({ "kind": "schedule-clip", "playback": {
+            "trackId": track_id, "source": { "sourceId": "source-a" },
+            "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 1,
+            "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 } } })
+    }
+
+    fn added_clip_ids(ops: &[GraphCommand]) -> Vec<usize> {
+        ops.iter()
+            .filter_map(|op| match op {
+                GraphCommand::AddClip(_, clip) => Some(clip.clip_id()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn removed_clip_ids(ops: &[GraphCommand]) -> Vec<(usize, usize)> {
+        ops.iter()
+            .filter_map(|op| match op {
+                GraphCommand::RemoveClip(track, clip) => Some((*track, *clip)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A strip's programme can be re-placed under a running play: the clear
+    /// removes exactly the clips earlier batches scheduled on that strip, and
+    /// no other strip's, and the clips scheduled after it in the same batch
+    /// are the strip's only clips from then on.
+    #[test]
+    fn clear_clips_removes_the_clips_earlier_batches_scheduled_on_its_strip() {
+        let strip = |id: &str| {
+            json!({ "kind": "create-track-strip", "trackId": id, "name": id, "state": strip_state(1.0),
+                    "devices": [], "honorMuted": true, "contributesAudio": true })
+        };
+        let mut registry = GraphRegistry::default();
+        let first = map_unbound_batch(
+            &batch(json!([
+                strip("t1"),
+                strip("t2"),
+                clip_on("t1"),
+                clip_on("t1"),
+                clip_on("t2")
+            ])),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("the first programme must map");
+        let first_ids = added_clip_ids(&first.ops);
+        let t1 = registry.strips["t1"].native_id;
+
+        let resent = map_unbound_batch(
+            &batch(json!([{ "kind": "clear-clips", "trackId": "t1" }, clip_on("t1")])),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a clear and a re-send must map");
+
+        assert_eq!(
+            removed_clip_ids(&resent.ops),
+            vec![(t1, first_ids[0]), (t1, first_ids[1])]
+        );
+        let replacement = added_clip_ids(&resent.ops);
+        assert_eq!(registry.strips["t1"].clip_ids, replacement);
+        assert_eq!(registry.strips["t2"].clip_ids, vec![first_ids[2]]);
+
+        let refusal = map_unbound_batch(
+            &batch(json!([{ "kind": "clear-clips", "trackId": "missing" }])),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect_err("clearing an unknown strip must refuse");
+        assert!(refusal.contains("unknown strip 'missing'"));
     }
 
     #[test]
@@ -11882,7 +11995,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -11979,7 +12092,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -12077,7 +12190,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -12170,7 +12283,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -12862,7 +12975,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -13236,7 +13349,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: Vec::new(),
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -13377,7 +13490,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: Vec::new(),
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -18029,7 +18142,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -18173,7 +18286,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec!["d-glu".to_string()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },

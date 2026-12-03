@@ -38,6 +38,7 @@
 
 import {
     type AudioGraphClipFade,
+    type AudioGraphClipPassScope,
     type AudioGraphClipPlayback,
     type AudioGraphCommand,
     type AudioGraphCorrelation,
@@ -92,6 +93,8 @@ export type NativeGraphWireClipPlayback = Readonly<{
     playbackRate: number;
     gain: number;
     fade: AudioGraphClipFade;
+    /** Absent means every pass, the mirror's default. */
+    passScope?: AudioGraphClipPassScope;
 }>;
 
 /** `MidiNotePayload` in `graph.rs`. */
@@ -138,6 +141,7 @@ export type NativeGraphWireCommand =
     | Readonly<{ kind: 'remove-send'; trackId: string; busId: string }>
     | Readonly<{ kind: 'insert-device'; trackId: string; device: NativeGraphWireDevice; index: number }>
     | Readonly<{ kind: 'remove-device'; trackId: string; deviceId: string }>
+    | Readonly<{ kind: 'clear-clips'; trackId: string }>
     | Readonly<{ kind: 'write-parameter'; target: AudioGraphStripParameterTarget; write: AudioGraphParameterWrite }>
     | Readonly<{
           kind: 'write-device-parameter';
@@ -272,7 +276,7 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
         // laundering into a silently flat file.
         throw new Error('a schedule-clip carrying a gain envelope cannot cross the native wire');
     }
-    return {
+    const wire: NativeGraphWireClipPlayback = {
         trackId: playback.trackId,
         // The one deliberate omission in this file: the buffer stays behind.
         source: { sourceId: playback.source.sourceId },
@@ -283,6 +287,11 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
         gain: playback.gain,
         fade: serializeFade(playback.fade),
     };
+    // Absent is every pass on the Rust side, so only a stated scope travels.
+    if (playback.passScope === undefined) {
+        return wire;
+    }
+    return { ...wire, passScope: playback.passScope };
 }
 
 function serializeMidiNote(note: AudioGraphMidiNoteEvent): NativeGraphWireMidiNote {
@@ -547,6 +556,8 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
         case 'schedule-clip':
             return { kind: 'schedule-clip', playback: serializePlayback(command.playback) };
+        case 'clear-clips':
+            return { kind: 'clear-clips', trackId: command.trackId };
         case 'schedule-midi':
         case 'clear-midi':
             return serializeMidiCommand(command);
