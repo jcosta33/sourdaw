@@ -62,15 +62,13 @@ import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
 import { offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlinePpqEndpointProjectorState } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
-import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { type StripAutomationDeviceEntry } from '../offlineRender/projectStripAutomationWrites';
 
-import { carriedEngineHostedStripIds } from './carriedEngineHostedStripIds';
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
+import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
 import { nativeBuiltinAutomation } from './nativeBuiltinAutomation';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeDeviceParameterLaw } from './nativeDeviceParameterLaw';
-import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { projectLiveAutomationWrites, type LiveAutomationWrites } from './projectLiveAutomationWrites';
 
 /** What a session with no clock to place automation on holds. */
@@ -129,7 +127,6 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
     const builtin = builtinAutomation.law;
     const { law, hosted } = nativeDeviceParameterLaw({ source: offlineDeviceParameterLawState, stripTracks, builtin });
     const trackById = new Map(stripTracks.map((track): [string, Track] => [track.id, track]));
-    const hostedStripIds = carriedEngineHostedStripIds(nativeLiveGraphSession.carriedStripIds, stripTracks);
 
     const projected = projectLiveAutomationWrites({
         stripTracks,
@@ -139,9 +136,7 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
         changes,
         projectBeatToSeconds,
         sampleRate,
-        compensationDelaySeconds: (stripId) =>
-            nativeLiveGraphSession.compensationDelaysByStripId.get(stripId) ??
-            getCompensationDelay(stripId, undefined, hostedStripIds),
+        compensationDelaySeconds: liveAutomationCompensationDelay(stripTracks),
         vcaMultiplierByTrackId,
         slewTickSeconds: automationSlewTickSecondsForGrain(
             transportStore.value?.scheduleGrainMs ?? defaultTransportState.scheduleGrainMs
