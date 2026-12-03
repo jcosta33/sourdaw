@@ -5,6 +5,8 @@
 use super::*;
 use std::sync::{Arc, Mutex};
 
+mod overflow;
+
 /// What one channel event reached the instrument as: its timeline frame, its
 /// channel, and the message.
 type ReceivedMessage = (u64, i16, MidiChannelMessage, u8, bool);

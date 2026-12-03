@@ -5,6 +5,7 @@
 
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::meter::PeakHold;
+use crate::midi::channel_message_shedding::queue_keeping_held_events;
 #[cfg(test)]
 use crate::midi::diagnostics::active_midi_rt_diagnostics_channel;
 use crate::midi::diagnostics::{ActiveMidiRtDiagnostics, ActiveMidiRtDiagnosticsSnapshot};
@@ -5858,9 +5859,9 @@ impl ActiveEffect {
         if self.receives_no_block() {
             return;
         }
-        // Drop the newest event when the fixed block-local buffer is full.
-        if !self.pending_midi.try_push(event) {
-            diagnostics.record_scheduler_event_buffer_overflow(1);
+        // A full block-local buffer sheds channel messages before any key or
+        // pedal lift, and refuses the event only when nothing is sheddable.
+        if !queue_keeping_held_events(&mut self.pending_midi, event, diagnostics) {
             return;
         }
         if !event.is_note() {
@@ -5950,8 +5951,7 @@ impl ActiveEffect {
             if !event.is_note_on {
                 event.probability_cutoff = crate::midi_fx::PROBABILITY_CUTOFF_RANGE;
             }
-            if !pending_midi.try_push(event) {
-                diagnostics.record_scheduler_event_buffer_overflow(1);
+            if !queue_keeping_held_events(pending_midi, event, diagnostics) {
                 continue;
             }
             // Only what reached the buffer is tracked: a note-on the overflow
@@ -6018,8 +6018,11 @@ impl ActiveEffect {
         } = self;
         let mut released = false;
         let mut queue_release = |channel: i16, note: u8| {
-            if !pending_midi.try_push(release_note(channel, note, frame_offset)) {
-                diagnostics.record_scheduler_event_buffer_overflow(1);
+            if !queue_keeping_held_events(
+                pending_midi,
+                release_note(channel, note, frame_offset),
+                diagnostics,
+            ) {
                 return false;
             }
             released = true;
@@ -6132,8 +6135,8 @@ impl ActiveEffect {
                 // released a second time.
                 return true;
             }
-            if !pending_midi.try_push(release_note(channel, note, 0)) {
-                diagnostics.record_scheduler_event_buffer_overflow(1);
+            if !queue_keeping_held_events(pending_midi, release_note(channel, note, 0), diagnostics)
+            {
                 refused = true;
                 return false;
             }
@@ -6248,8 +6251,8 @@ impl ActiveEffect {
             if rewritten.is_held(channel, note) || !sounding.is_held(channel, note) {
                 return true;
             }
-            if !pending_midi.try_push(release_note(channel, note, 0)) {
-                diagnostics.record_scheduler_event_buffer_overflow(1);
+            if !queue_keeping_held_events(pending_midi, release_note(channel, note, 0), diagnostics)
+            {
                 return false;
             }
             sounding.release(channel, note);
@@ -8248,11 +8251,7 @@ impl AudioScheduler {
             let diagnostics = &mut self.midi_rt_diagnostics;
             let queued = stored_pedals.pay_owed(|mut lift| {
                 lift.frame_offset = frame_offset;
-                let pushed = pending_midi.try_push(lift);
-                if !pushed {
-                    diagnostics.record_scheduler_event_buffer_overflow(1);
-                }
-                pushed
+                queue_keeping_held_events(pending_midi, lift, diagnostics)
             });
             if queued {
                 self.pending_midi_work.insert(slot);

@@ -74,6 +74,13 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   note-off found room, so the note stays in the sounding set and the next stop, locate, wrap or
   clear owes it again. Dropping the record along with the event turns one refused message into a
   key nothing can ever lift, which is worse than releasing late.
+- **A full MIDI buffer sheds channel messages, never a release**: every fixed buffer between the
+  store and a plugin (the block-local event buffer at every push site, the arpeggiator, the host
+  bridge's retention queue) applies `midi::channel_message_shedding`. Keys, pedal lifts (64, 66,
+  67 below 64) and channel mode messages (120 to 127) are never shed. Room comes first from a
+  controller, pressure or wheel value a later message on the same key replaces, then from the
+  oldest standing value, bends last. Every shed or refused event is counted. A buffer of held
+  events alone still refuses, and the refused release stays owed as above.
 
 ## Plugin Delay Compensation
 

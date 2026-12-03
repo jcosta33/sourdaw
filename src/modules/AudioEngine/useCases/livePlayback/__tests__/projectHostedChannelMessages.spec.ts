@@ -56,6 +56,8 @@ function device(overrides: Partial<Device> & { id: string; type: string }): Devi
 
 const hostedInstrument = device({ id: 'd1', type: 'external-plugin', externalInstanceId: 'i1' });
 const builtinInstrument = device({ id: 'd1', type: 'levain' });
+/** Attached under its own id, and voiced natively by no built-in body. */
+const crumbsInstrument = device({ id: 'd1', type: 'builtin-crumbs' });
 
 function track(instrument: Device, clips: Track['clips']): Track {
     return {
@@ -128,7 +130,7 @@ const STORED: Pick<MidiStoreState, 'notesByClipId' | 'ccByClipId' | 'pitchBendBy
 function project(strip: Track, span = { startSeconds: 0, endSeconds: 8 }): readonly AudioGraphScheduledMidiEvent[] {
     const programme = projectLiveMidiProgramme({
         stripTracks: [strip],
-        attachedInstanceIds: new Set(['i1']),
+        attachedInstanceIds: new Set(['i1', crumbsInstrument.id]),
         bakedStripIds: new Set(),
         carriedStripIds: new Set([strip.id]),
         notesByClipId: STORED.notesByClipId,
@@ -194,6 +196,13 @@ describe('projectLiveMidiProgramme — a hosted instrument’s stored controller
 
     it('addresses no channel message to a built-in instrument, whose engine body voices keys alone', () => {
         expect(project(track(builtinInstrument, [clip()]))).toEqual([
+            { time: 2.5, note: 60, velocity: 100, channel: 0, isNoteOn: true },
+            { time: 3, note: 60, velocity: 0, channel: 0, isNoteOn: false },
+        ]);
+    });
+
+    it('addresses no channel message to Crumbs, which voices keys alone', () => {
+        expect(project(track(crumbsInstrument, [clip()]))).toEqual([
             { time: 2.5, note: 60, velocity: 100, channel: 0, isNoteOn: true },
             { time: 3, note: 60, velocity: 0, channel: 0, isNoteOn: false },
         ]);

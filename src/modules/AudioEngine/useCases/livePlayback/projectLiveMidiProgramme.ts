@@ -488,14 +488,14 @@ function conformPitch(input: {
 }
 
 /**
- * What a target is sent: its notes, and for a hosted instrument the track's
+ * What a target is sent: its notes, and for a hosted plugin the track's
  * stored controllers and bend merged in, admitted against the same strip
- * span as its notes. A built-in body (`body` present)
- * voices keys alone and passes a channel message by, so it is sent none.
+ * span as its notes. Every built-in — Crumbs too, which has no built-in body
+ * here — voices keys alone, so it is sent none.
  */
 function scheduledEvents(
     target: Readonly<{
-        body: ReturnType<typeof nativeBuiltinBody>;
+        hosted: boolean;
         events: readonly AudioGraphMidiNoteEvent[];
         clips: readonly ResolvedClip[];
         span: LiveMidiSpan;
@@ -503,8 +503,8 @@ function scheduledEvents(
     input: LiveMidiProgrammeInput,
     projectBeatToSeconds: (beat: number) => number
 ): readonly AudioGraphScheduledMidiEvent[] {
-    const { body, events, clips, span } = target;
-    if (body) {
+    const { hosted, events, clips, span } = target;
+    if (!hosted) {
         return events;
     }
     const messages = projectHostedChannelMessages({
@@ -577,7 +577,8 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
                       ),
                       stripSpan
                   );
-        const scheduled = scheduledEvents({ body, events, clips, span: stripSpan }, input, projectBeatToSeconds);
+        const hosted = sink.device.externalInstanceId !== undefined;
+        const scheduled = scheduledEvents({ hosted, events, clips, span: stripSpan }, input, projectBeatToSeconds);
         if (scheduled.length === 0) {
             continue;
         }

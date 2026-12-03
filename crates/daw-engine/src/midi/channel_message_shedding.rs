@@ -1,18 +1,35 @@
-//! Room in a full block for the keys a MIDI FX must emit.
+//! The one overflow rule for every fixed MIDI buffer between the note store
+//! and a plugin.
 //!
 //! Channel messages ride the same fixed [`MidiEventBuffer`] as keys, so a
-//! block dense with controller moves can leave no slot for a note-off a MIDI
-//! FX owes — and a lost note-off is a hung key. Hardware and DAW MIDI thinning
-//! sheds controller data, never a release: a superseded controller value is
+//! block dense with controller moves can leave no slot for a note-off or a
+//! pedal lift — and a lost note-off is a hung key, a lost lift a pedal held
+//! down with nothing left to raise it. Hardware and DAW MIDI thinning sheds
+//! controller data, never a release: a superseded controller value is
 //! redundant, because only the latest one per controller is heard once the
-//! block lands. So room is made by shedding channel messages, oldest first,
-//! superseded ones before any that still carry the latest value.
+//! block lands. So:
+//!
+//! - a key, a pedal lift (sustain, sostenuto or soft below 64) and a channel
+//!   mode message (controllers 120 to 127, all-notes-off among them) are never
+//!   shed — they are *held* events;
+//! - before anything else is dropped, a value a later message on the same
+//!   channel's controller, pressure or wheel replaces is shed (coalescing);
+//! - only then is the oldest standing controller or pressure value shed, and
+//!   last a standing bend.
+//!
+//! A buffer holding nothing but held events still refuses, and its caller
+//! keeps what it owes (a key stays in the sounding set, a lift stays owed).
 //!
 //! Allocation-free: one fixed mark array on the stack and bounded loops over
 //! at most [`MIDI_EVENT_BUFFER_CAPACITY`] events.
 
+use crate::midi::diagnostics::ActiveMidiRtDiagnostics;
 use crate::midi_fx::{MidiEventBuffer, MIDI_EVENT_BUFFER_CAPACITY};
 use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent};
+
+const PEDALS: [u8; 3] = [64, 66, 67];
+const PEDAL_ENGAGED: u8 = 64;
+const FIRST_CHANNEL_MODE_CONTROLLER: u8 = 120;
 
 /// What one channel message sets: a later message with the same key replaces
 /// its value. Keys are never shed, so they have none.
@@ -36,14 +53,89 @@ fn supersede_key(event: &MidiNoteEvent) -> Option<SupersedeKey> {
     }
 }
 
-fn is_superseded(events: &[MidiNoteEvent], index: usize, key: SupersedeKey) -> bool {
-    events[index + 1..]
-        .iter()
-        .any(|later| supersede_key(later) == Some(key))
+/// Whether `event` is never shed: a key, a pedal lift, or a channel mode
+/// message. A lift is what releases every note the pedal holds, and the
+/// engine records it delivered once it is queued, so shedding it afterwards
+/// would leave the pedal down with nothing owing its lift.
+pub fn is_held_event(event: &MidiNoteEvent) -> bool {
+    match event.message {
+        MidiChannelMessage::Note => true,
+        MidiChannelMessage::ControlChange { controller, value } => {
+            controller >= FIRST_CHANNEL_MODE_CONTROLLER
+                || (PEDALS.contains(&controller) && value < PEDAL_ENGAGED)
+        }
+        MidiChannelMessage::ChannelPressure { .. } | MidiChannelMessage::PitchBend { .. } => false,
+    }
 }
 
-/// Mark channel messages for shedding, oldest first, until `wanted` are
-/// marked or none `admits` remain. Returns how many it marked.
+fn sheddable_key(event: &MidiNoteEvent) -> Option<SupersedeKey> {
+    if is_held_event(event) {
+        return None;
+    }
+    supersede_key(event)
+}
+
+const CHANNELS: usize = 16;
+/// Per channel: 128 controllers, then pressure, then the wheel.
+const KEYS_PER_CHANNEL: usize = 130;
+const KEY_WORDS: usize = (CHANNELS * KEYS_PER_CHANNEL).div_ceil(64);
+
+impl SupersedeKey {
+    /// This key's bit in [`SeenKeys`]; `None` off the sixteen MIDI channels,
+    /// where nothing is coalesced.
+    fn bit(self) -> Option<usize> {
+        let (channel, slot) = match self {
+            Self::Controller {
+                channel,
+                controller,
+            } => (channel, usize::from(controller)),
+            Self::Pressure { channel } => (channel, 128),
+            Self::Bend { channel } => (channel, 129),
+        };
+        let channel = usize::try_from(channel)
+            .ok()
+            .filter(|&channel| channel < CHANNELS)?;
+        Some(channel * KEYS_PER_CHANNEL + slot)
+    }
+}
+
+/// The keys a later message has already set, as one fixed bit set.
+struct SeenKeys([u64; KEY_WORDS]);
+
+impl SeenKeys {
+    /// Record `key` seen, answering whether it had been seen already.
+    fn insert(&mut self, key: SupersedeKey) -> bool {
+        let Some(bit) = key.bit() else {
+            return false;
+        };
+        let mask = 1 << (bit % 64);
+        let seen = self.0[bit / 64] & mask != 0;
+        self.0[bit / 64] |= mask;
+        seen
+    }
+}
+
+/// Which queued events a later message on the same key replaces — `incoming`
+/// counting as the latest of all. One pass from the newest end.
+fn superseded_events(
+    events: &[MidiNoteEvent],
+    incoming: Option<&MidiNoteEvent>,
+) -> [bool; MIDI_EVENT_BUFFER_CAPACITY] {
+    let mut seen = SeenKeys([0; KEY_WORDS]);
+    if let Some(key) = incoming.and_then(supersede_key) {
+        seen.insert(key);
+    }
+    let mut superseded = [false; MIDI_EVENT_BUFFER_CAPACITY];
+    for (index, event) in events.iter().enumerate().rev() {
+        if let Some(key) = supersede_key(event) {
+            superseded[index] = seen.insert(key);
+        }
+    }
+    superseded
+}
+
+/// Mark sheddable channel messages, oldest first, until `wanted` are marked
+/// or none `admits` remain. Returns how many it marked.
 fn mark_oldest(
     events: &[MidiNoteEvent],
     marks: &mut [bool; MIDI_EVENT_BUFFER_CAPACITY],
@@ -55,7 +147,7 @@ fn mark_oldest(
         if marked == wanted {
             break;
         }
-        let Some(key) = supersede_key(event) else {
+        let Some(key) = sheddable_key(event) else {
             continue;
         };
         if !marks[index] && admits(index, key) {
@@ -66,17 +158,14 @@ fn mark_oldest(
     marked
 }
 
-/// Free at least `needed` slots by shedding channel messages, and answer how
-/// many it shed. In order, each pass taking the oldest first and stopping as
-/// soon as there is room:
-///
-/// 1. a value a later message on the same controller, pressure or wheel
-///    replaces;
-/// 2. a controller or pressure value still standing;
-/// 3. a bend still standing.
-///
-/// Keys are never shed, so a buffer of keys alone may stay short of room.
-pub(crate) fn shed_channel_messages_for_room(events: &mut MidiEventBuffer, needed: usize) -> usize {
+/// Free up to `needed` slots, `incoming` being the event that will take the
+/// first of them (it counts as the latest value of its own key). Answers how
+/// many it shed.
+fn shed_for(
+    events: &mut MidiEventBuffer,
+    needed: usize,
+    incoming: Option<&MidiNoteEvent>,
+) -> usize {
     let free = events.capacity() - events.len();
     if free >= needed {
         return 0;
@@ -84,9 +173,8 @@ pub(crate) fn shed_channel_messages_for_room(events: &mut MidiEventBuffer, neede
     let wanted = needed - free;
     let mut marks = [false; MIDI_EVENT_BUFFER_CAPACITY];
     let slice = events.as_slice();
-    let mut shed = mark_oldest(slice, &mut marks, wanted, |index, key| {
-        is_superseded(slice, index, key)
-    });
+    let superseded = superseded_events(slice, incoming);
+    let mut shed = mark_oldest(slice, &mut marks, wanted, |index, _| superseded[index]);
     shed += mark_oldest(slice, &mut marks, wanted - shed, |_, key| {
         !matches!(key, SupersedeKey::Bend { .. })
     });
@@ -99,6 +187,60 @@ pub(crate) fn shed_channel_messages_for_room(events: &mut MidiEventBuffer, neede
         keep
     });
     shed
+}
+
+/// Free at least `needed` slots by the rule above, and answer how many
+/// channel messages it shed. Held events are never shed, so a buffer of them
+/// alone may stay short of room.
+pub fn shed_channel_messages_for_room(events: &mut MidiEventBuffer, needed: usize) -> usize {
+    shed_for(events, needed, None)
+}
+
+/// What one [`push_keeping_held_events`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PushOutcome {
+    /// Whether the event reached the buffer.
+    pub pushed: bool,
+    /// How many queued channel messages were shed to make room for it.
+    pub shed: usize,
+}
+
+impl PushOutcome {
+    /// Every event this push lost — shed or refused — which is what the
+    /// caller counts as overflow.
+    pub fn lost(self) -> u64 {
+        self.shed as u64 + u64::from(!self.pushed)
+    }
+}
+
+/// Append `event`, and when the buffer is full make room by the rule above
+/// first. A sheddable channel message is itself shed rather than pushing out
+/// a held event: with nothing sheddable queued, it is refused.
+pub fn push_keeping_held_events(events: &mut MidiEventBuffer, event: MidiNoteEvent) -> PushOutcome {
+    if events.try_push(event) {
+        return PushOutcome {
+            pushed: true,
+            shed: 0,
+        };
+    }
+    let shed = shed_for(events, 1, Some(&event));
+    PushOutcome {
+        pushed: events.try_push(event),
+        shed,
+    }
+}
+
+/// [`push_keeping_held_events`], counting every event the push lost — shed
+/// or refused — as scheduler buffer overflow. Answers whether `event` was
+/// queued.
+pub fn queue_keeping_held_events(
+    events: &mut MidiEventBuffer,
+    event: MidiNoteEvent,
+    diagnostics: &mut ActiveMidiRtDiagnostics,
+) -> bool {
+    let outcome = push_keeping_held_events(events, event);
+    diagnostics.record_scheduler_event_buffer_overflow(outcome.lost());
+    outcome.pushed
 }
 
 #[cfg(test)]
@@ -202,5 +344,162 @@ mod tests {
 
         assert_eq!(shed_channel_messages_for_room(&mut events, 2), 0);
         assert_eq!(events.len(), MIDI_EVENT_BUFFER_CAPACITY);
+    }
+
+    fn key(note: u8, is_note_on: bool) -> MidiNoteEvent {
+        MidiNoteEvent {
+            note,
+            is_note_on,
+            ..MidiNoteEvent::channel_message(0, MidiChannelMessage::Note)
+        }
+    }
+
+    /// The oldest message is the only value its controller has, so it is the
+    /// latest one: superseded moves of another controller go first even
+    /// though they are younger.
+    #[test]
+    fn an_oldest_value_that_still_stands_outlives_younger_superseded_ones() {
+        let mut events = MidiEventBuffer::new();
+        assert!(events.try_push(control(7, 99)));
+        for value in 0..(MIDI_EVENT_BUFFER_CAPACITY - 1) as u8 {
+            assert!(events.try_push(control(1, value)));
+        }
+
+        assert_eq!(shed_channel_messages_for_room(&mut events, 2), 2);
+
+        let kept = messages(&events);
+        assert_eq!(
+            kept[0],
+            MidiChannelMessage::ControlChange {
+                controller: 7,
+                value: 99
+            }
+        );
+        assert_eq!(
+            kept[1],
+            MidiChannelMessage::ControlChange {
+                controller: 1,
+                value: 2
+            }
+        );
+    }
+
+    /// A pedal lift is held like a key: a full block of newer standing values,
+    /// none superseded, gives up its oldest standing value rather than the
+    /// lone lift ahead of them all.
+    #[test]
+    fn a_lone_sustain_lift_is_never_shed() {
+        let mut events = MidiEventBuffer::new();
+        assert!(events.try_push(control(64, 0)));
+        for slot in 0..(MIDI_EVENT_BUFFER_CAPACITY - 1) {
+            let message = MidiChannelMessage::ControlChange {
+                controller: 1 + (slot % 8) as u8,
+                value: 1,
+            };
+            assert!(events.try_push(MidiNoteEvent::channel_message((slot / 8) as i16, message)));
+        }
+
+        shed_channel_messages_for_room(&mut events, 2);
+
+        assert_eq!(
+            messages(&events)[0],
+            MidiChannelMessage::ControlChange {
+                controller: 64,
+                value: 0
+            }
+        );
+    }
+
+    #[test]
+    fn pedal_lifts_and_channel_mode_messages_are_held_and_presses_are_not() {
+        assert!(is_held_event(&key(60, false)));
+        assert!(is_held_event(&control(64, 0)));
+        assert!(is_held_event(&control(66, 63)));
+        assert!(is_held_event(&control(67, 10)));
+        assert!(is_held_event(&control(123, 0)));
+        assert!(!is_held_event(&control(64, 64)));
+        assert!(!is_held_event(&control(1, 0)));
+        assert!(!is_held_event(&bend(0)));
+    }
+
+    #[test]
+    fn a_held_event_pushed_into_a_full_block_of_messages_takes_a_superseded_slot() {
+        let mut events = MidiEventBuffer::new();
+        for value in 0..MIDI_EVENT_BUFFER_CAPACITY as u8 {
+            assert!(events.try_push(control(1 + value % 2, value)));
+        }
+
+        let outcome = push_keeping_held_events(&mut events, key(60, false));
+
+        assert_eq!(
+            outcome,
+            PushOutcome {
+                pushed: true,
+                shed: 1
+            }
+        );
+        assert_eq!(outcome.lost(), 1);
+        assert!(events
+            .iter()
+            .any(|event| event.is_note() && event.note == 60));
+    }
+
+    /// A message pushed into a full block coalesces with the earlier value of
+    /// its own controller before anything else goes.
+    #[test]
+    fn a_message_pushed_into_a_full_block_replaces_the_earlier_value_it_supersedes() {
+        let mut events = MidiEventBuffer::new();
+        assert!(events.try_push(control(7, 1)));
+        for controller in 10..(MIDI_EVENT_BUFFER_CAPACITY as u8 + 9) {
+            assert!(events.try_push(control(controller, 1)));
+        }
+
+        let outcome = push_keeping_held_events(&mut events, control(7, 2));
+
+        assert_eq!(
+            outcome,
+            PushOutcome {
+                pushed: true,
+                shed: 1
+            }
+        );
+        let kept = messages(&events);
+        assert!(!kept.contains(&MidiChannelMessage::ControlChange {
+            controller: 7,
+            value: 1
+        }));
+        assert_eq!(
+            kept[0],
+            MidiChannelMessage::ControlChange {
+                controller: 10,
+                value: 1
+            }
+        );
+        assert_eq!(
+            kept[kept.len() - 1],
+            MidiChannelMessage::ControlChange {
+                controller: 7,
+                value: 2
+            }
+        );
+    }
+
+    #[test]
+    fn a_block_of_held_events_refuses_and_sheds_nothing() {
+        let mut events = MidiEventBuffer::new();
+        for note in 0..MIDI_EVENT_BUFFER_CAPACITY as u8 {
+            assert!(events.try_push(key(note, true)));
+        }
+
+        let outcome = push_keeping_held_events(&mut events, key(0, false));
+
+        assert_eq!(
+            outcome,
+            PushOutcome {
+                pushed: false,
+                shed: 0
+            }
+        );
+        assert_eq!(outcome.lost(), 1);
     }
 }
