@@ -211,6 +211,20 @@ describe('createAutomergeStorage rebasing a pending write in a slot whose mutati
         expect(visibleRows(storage)).toEqual([row('x'), row('a'), row('local'), row('b'), row('c')]);
     });
 
+    it('places a pending insert after the nearest surviving predecessor when a peer deletes its neighbour', () => {
+        const { document, storage } = openPendingWrite((current) => ({
+            ...current,
+            rows: [...current.rows.slice(0, 2), row('local'), ...current.rows.slice(2)],
+        }));
+
+        document.applyPeerChange((rows) => {
+            rows.splice(1, 1);
+        });
+        storage.hydrate?.();
+
+        expect(visibleRows(storage)).toEqual([row('a'), row('local'), row('c')]);
+    });
+
     it('keeps a row gone that a peer deleted while the pending write edited it', () => {
         const { document, storage } = openPendingWrite((current) => ({
             ...current,
@@ -237,6 +251,21 @@ describe('createAutomergeStorage rebasing a pending write in a slot whose mutati
         storage.hydrate?.();
 
         expect(visibleRows(storage)).toEqual([row('a'), row('b'), row('c'), row('b', 'duplicate of b')]);
+    });
+
+    it('takes the peer value of a scalar the pending write left unchanged', () => {
+        const { document, storage } = openPendingWrite((current) => ({
+            ...current,
+            rows: current.rows.map((candidate) => (candidate.id === 'a' ? { ...candidate, state: 'busy' } : candidate)),
+        }));
+
+        document.applyPeerChange((_rows, slot) => {
+            slot.mode = 'peer';
+        });
+        storage.hydrate?.();
+
+        expect(storage.get()?.mode).toBe('peer');
+        expect(visibleRows(storage)[0]).toEqual(row('a', 'a', 'busy'));
     });
 
     it('keeps a scalar both sides changed as the pending write', () => {

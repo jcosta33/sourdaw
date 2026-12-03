@@ -69,6 +69,13 @@ describe('mergePendingRowsByIdentity', () => {
         ]);
     });
 
+    it('places a write-only row after the nearest surviving predecessor when the peer deleted its neighbour', () => {
+        const rowC = { id: 'c', name: 'c' };
+        const local = { id: 'local', name: 'local' };
+
+        expect(merge([rowA, rowB, rowC], [rowA, rowB, local, rowC], [rowA, rowC])).toEqual([rowA, local, rowC]);
+    });
+
     it('keeps only the peer row when the write and a peer both add the same id', () => {
         const pendingNew = { id: 'new', name: 'local' };
         const peerNew = { id: 'new', name: 'peer' };
