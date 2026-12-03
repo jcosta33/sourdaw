@@ -1,7 +1,12 @@
+use crate::midi::channel_message_shedding::shed_channel_messages_for_room;
 use crate::midi::diagnostics::ActiveMidiRtDiagnostics;
 use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent, TransportState};
 
 pub const MIDI_EVENT_BUFFER_CAPACITY: usize = 128;
+
+/// The most events one arpeggiator step emits: the last step's note-off and
+/// this step's note-on.
+const ARP_STEP_EVENTS: usize = 2;
 
 const EMPTY_MIDI_EVENT: MidiNoteEvent = MidiNoteEvent {
     note: 0,
@@ -552,24 +557,37 @@ impl Arpeggiator {
         }
     }
 
-    fn release_sounding(&mut self, events: &mut MidiEventBuffer) {
-        if let Some(sounding) = self.sounding.take() {
-            let _ = events.try_push(MidiNoteEvent {
-                note: sounding.note,
-                velocity: 0,
-                channel: sounding.channel,
-                is_note_on: false,
-                probability_cutoff: PROBABILITY_CUTOFF_RANGE,
-                project_probability_seed: 0,
-                clip_id_hash: 0,
-                event_id_hash: 0,
-                absolute_occurrence_index: 0,
-                frame_offset: 0,
-                // A release addresses the key the step sounded on; nothing
-                // about it selects a sound.
-                articulation_id: None,
-                message: MidiChannelMessage::Note,
-            });
+    /// Release the step still sounding. The record is cleared only once its
+    /// note-off has room: a refused release keeps the key owed, so the next
+    /// block releases it rather than leaving it hung.
+    fn release_sounding(
+        &mut self,
+        events: &mut MidiEventBuffer,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) {
+        let Some(sounding) = self.sounding else {
+            return;
+        };
+        let released = events.try_push(MidiNoteEvent {
+            note: sounding.note,
+            velocity: 0,
+            channel: sounding.channel,
+            is_note_on: false,
+            probability_cutoff: PROBABILITY_CUTOFF_RANGE,
+            project_probability_seed: 0,
+            clip_id_hash: 0,
+            event_id_hash: 0,
+            absolute_occurrence_index: 0,
+            frame_offset: 0,
+            // A release addresses the key the step sounded on; nothing
+            // about it selects a sound.
+            articulation_id: None,
+            message: MidiChannelMessage::Note,
+        });
+        if released {
+            self.sounding = None;
+        } else {
+            diagnostics.record_scheduler_event_buffer_overflow(1);
         }
     }
 }
@@ -640,11 +658,15 @@ impl MidiFx for Arpeggiator {
             event.frame_offset = 0;
             !event.is_note()
         });
+        // A step owes at most a note-off and a note-on; a block full of
+        // controller moves gives up superseded values for them, never a key.
+        let shed = shed_channel_messages_for_room(events, ARP_STEP_EVENTS);
+        diagnostics.record_scheduler_event_buffer_overflow(shed as u64);
 
         if self.active_notes.is_empty() {
             // The chord was released: silence whatever the arp left sounding
             // before dropping back to idle.
-            self.release_sounding(events);
+            self.release_sounding(events, diagnostics);
             self.reset_stepping();
             return;
         }
@@ -652,7 +674,7 @@ impl MidiFx for Arpeggiator {
         if !transport.is_playing {
             // The transport clock is the arp's only clock; while it is stopped
             // no new step can be timed, so hold nothing over.
-            self.release_sounding(events);
+            self.release_sounding(events, diagnostics);
             self.reset_stepping();
             return;
         }
@@ -678,8 +700,8 @@ impl MidiFx for Arpeggiator {
             let pitch = held.note.saturating_add(octave * 12).min(127);
 
             // 4. Replace the previous step's note with this one
-            self.release_sounding(events);
-            let _ = events.try_push(MidiNoteEvent {
+            self.release_sounding(events, diagnostics);
+            let struck = events.try_push(MidiNoteEvent {
                 note: pitch,
                 velocity: held.velocity,
                 channel: held.channel,
@@ -696,6 +718,10 @@ impl MidiFx for Arpeggiator {
                 articulation_id: held.articulation_id,
                 message: MidiChannelMessage::Note,
             });
+            if !struck {
+                diagnostics.record_scheduler_event_buffer_overflow(1);
+                return;
+            }
             self.sounding = Some(SoundingNote {
                 note: pitch,
                 channel: held.channel,
@@ -1338,3 +1364,6 @@ mod probability_distribution {
         );
     }
 }
+
+#[cfg(test)]
+mod arp_overflow_tests;
