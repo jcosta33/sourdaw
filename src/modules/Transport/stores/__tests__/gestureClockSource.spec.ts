@@ -16,9 +16,7 @@ describe('gestureClockSource', () => {
 
     it('throws naming the source, the fill and its registrar while none is registered', () => {
         expect(() => getSource()).toThrow('getGestureClockSource: no gesture clock source is registered');
-        expect(() => getSource()).toThrow(
-            'setGestureClockSource() from configureDeviceControlDependencies() in src/app/bootstrap.ts'
-        );
+        expect(() => getSource()).toThrow('registerLiveMidiInputPorts() in src/app/registerLiveMidiInputPorts.ts');
     });
 
     it('returns the registered clock reads', () => {

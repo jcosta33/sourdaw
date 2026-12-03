@@ -89,15 +89,13 @@ export const useAppInitialization = (): void => {
                 if (transport) {
                     setMasterGainValue(transport.masterGain / 100);
                 }
+                void initWebMidi();
                 registerProSynthInstruments();
 
                 await whenProjectIdentityTransitionDependenciesConfigured();
                 if (disposed) {
                     return;
                 }
-                // Live MIDI reaches ports `bootstrapApplication` fills, and the gate above
-                // resolves only after that entry ran.
-                void initWebMidi();
                 await loadProject({ shouldContinue: () => !disposed });
                 if (disposed) {
                     return;

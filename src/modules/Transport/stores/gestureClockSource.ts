@@ -4,8 +4,8 @@
  * Transport's stores must stay leaf modules, but an event-time capture has to
  * read the live AudioContext clock at the event and prefer the native engine's
  * cursor while that engine is the audible transport. Those reads are injected
- * once at app init (`configureDeviceControlDependencies()` in
- * `src/app/bootstrap.ts`) — the same seam shape `setAutomationRecordingDependencies`
+ * once at app init (`registerLiveMidiInputPorts()` in
+ * `src/app/registerLiveMidiInputPorts.ts`) — the same seam shape `setAutomationRecordingDependencies`
  * uses to break the AudioEngine cycle.
  *
  * Reading it before that registrar has run throws: a capture that fell back to
@@ -28,7 +28,7 @@ export function setGestureClockSource(next: GestureClockSource): void {
 export function getGestureClockSource(): GestureClockSource {
     if (source === null) {
         throw new Error(
-            'getGestureClockSource: no gesture clock source is registered; call setGestureClockSource() from configureDeviceControlDependencies() in src/app/bootstrap.ts'
+            'getGestureClockSource: no gesture clock source is registered; call registerLiveMidiInputPorts() in src/app/registerLiveMidiInputPorts.ts'
         );
     }
     return source;

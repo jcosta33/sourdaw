@@ -689,21 +689,22 @@ describe('useAppInitialization — Project loading boundary', () => {
         });
     });
 
-    it('starts live MIDI input only once identity-transition configuration resolves', async () => {
+    it('starts live MIDI input while identity-transition configuration is still pending', async () => {
         identityTransitionReady.hold();
 
         renderHook(() => useAppInitialization());
 
         await waitFor(() => {
-            expect(initializeAudioEngine).toHaveBeenCalledOnce();
+            expect(initWebMidi).toHaveBeenCalledTimes(1);
         });
-        expect(initWebMidi).not.toHaveBeenCalled();
+        expect(loadProject).not.toHaveBeenCalled();
 
         identityTransitionReady.release();
 
         await waitFor(() => {
-            expect(initWebMidi).toHaveBeenCalledTimes(1);
+            expect(loadProject).toHaveBeenCalledTimes(1);
         });
+        expect(initWebMidi).toHaveBeenCalledTimes(1);
     });
 
     it('toasts when identity-transition configuration fails closed', async () => {
