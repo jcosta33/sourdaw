@@ -40,6 +40,7 @@ import {
     type AudioGraphClipFade,
     type AudioGraphClipPassScope,
     type AudioGraphClipPlayback,
+    type AudioGraphClearClipsCommand,
     type AudioGraphCommand,
     type AudioGraphCorrelation,
     type AudioGraphDevice,
@@ -48,6 +49,7 @@ import {
     type AudioGraphParameterWrite,
     type AudioGraphReleaseGrandBoulePreviewCommand,
     type AudioGraphRouteTarget,
+    type AudioGraphScheduleClipCommand,
     type AudioGraphScheduleMidiCommand,
     type AudioGraphSendMidiControlCommand,
     type AudioGraphSendMidiNoteCommand,
@@ -350,6 +352,36 @@ function serializeMidiCommand(
     throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
 }
 
+type AudioGraphTimelineMaterialCommand =
+    | AudioGraphScheduleClipCommand
+    | AudioGraphClearClipsCommand
+    | AudioGraphScheduleMidiCommand
+    | AudioGraphClearMidiCommand;
+
+const TIMELINE_MATERIAL_COMMAND_KINDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<
+    AudioGraphTimelineMaterialCommand['kind']
+>(['schedule-clip', 'clear-clips', 'schedule-midi', 'clear-midi']);
+
+function isTimelineMaterialCommand(command: AudioGraphCommand): command is AudioGraphTimelineMaterialCommand {
+    return TIMELINE_MATERIAL_COMMAND_KINDS.has(command.kind);
+}
+
+/** The clip and MIDI material a strip plays from the timeline, and the clears that retract it. */
+function serializeTimelineMaterial(command: AudioGraphTimelineMaterialCommand): NativeGraphWireCommand {
+    switch (command.kind) {
+        case 'schedule-clip':
+            return { kind: 'schedule-clip', playback: serializePlayback(command.playback) };
+        case 'clear-clips':
+            return { kind: 'clear-clips', trackId: command.trackId };
+        case 'schedule-midi':
+        case 'clear-midi':
+            return serializeMidiCommand(command);
+    }
+    // Unreachable while the switch covers the narrowed union.
+    const unhandled: never = command;
+    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
+}
+
 type AudioGraphLiveInputCommand =
     | AudioGraphSendMidiNoteCommand
     | AudioGraphSendMidiControlCommand
@@ -512,6 +544,9 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
     if (isLiveInputCommand(command)) {
         return serializeLiveInput(command);
     }
+    if (isTimelineMaterialCommand(command)) {
+        return serializeTimelineMaterial(command);
+    }
     switch (command.kind) {
         case 'create-track-strip':
             return {
@@ -554,13 +589,6 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             };
         case 'remove-device':
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
-        case 'schedule-clip':
-            return { kind: 'schedule-clip', playback: serializePlayback(command.playback) };
-        case 'clear-clips':
-            return { kind: 'clear-clips', trackId: command.trackId };
-        case 'schedule-midi':
-        case 'clear-midi':
-            return serializeMidiCommand(command);
         case 'set-transport':
             return serializeTransport(command);
         case 'set-monitor-shadow':
