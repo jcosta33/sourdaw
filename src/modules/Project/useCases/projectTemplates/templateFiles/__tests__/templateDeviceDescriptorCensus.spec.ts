@@ -13,7 +13,8 @@
  *
  * A device's `parameterValues` keys are held to the same standard: a key the
  * descriptor does not declare never reaches the device, which then renders its
- * default (the EDM and rock Brickwall limiters once wrote `threshold` for
+ * default. A device with no descriptor fails this check rather than skipping it,
+ * so no template device escapes key validation (the EDM and rock Brickwall limiters once wrote `threshold` for
  * `lim-threshold`).
  *
  * Template files are discovered by glob so a newly added file joins the census
@@ -108,6 +109,9 @@ describe('project template device descriptor census', () => {
                 for (const device of track.devices) {
                     const descriptor = getPluginById(device.type);
                     if (descriptor === undefined) {
+                        failures.push(
+                            `${fileName}: ${track.name} / ${device.name} (${device.type}): no descriptor to check parameter keys against`
+                        );
                         continue;
                     }
                     const declared = new Set(descriptor.parameters.map((parameter) => parameter.id));
