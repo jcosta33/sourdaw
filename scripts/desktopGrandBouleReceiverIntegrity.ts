@@ -9,14 +9,14 @@ const TRACE_BUFFER_KIB = 8192;
 
 type Status = AuditionReceiverIntegrity['status'];
 
-type ProtocolResult<T> = { status: 'ok'; value: T } | { status: 'timeout' | 'failed' };
+type ProtocolResult<Value> = { status: 'ok'; value: Value } | { status: 'timeout' | 'failed' };
 
-async function bounded<T>(read: () => Promise<T>): Promise<ProtocolResult<T>> {
+async function bounded<Value>(read: () => Promise<Value>): Promise<ProtocolResult<Value>> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         return await Promise.race([
             Promise.resolve().then(async () => ({ status: 'ok', value: await read() }) as const),
-            new Promise<ProtocolResult<T>>((resolve) => {
+            new Promise<ProtocolResult<Value>>((resolve) => {
                 timer = setTimeout(() => resolve({ status: 'timeout' }), PROTOCOL_DEADLINE_MS);
             }),
         ]);
