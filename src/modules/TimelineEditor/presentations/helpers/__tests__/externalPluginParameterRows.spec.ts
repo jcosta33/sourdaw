@@ -50,6 +50,18 @@ describe('buildExternalPluginParameterRows', () => {
         expect(rows.map((row) => row.step)).toEqual([0.25, 1, 1, 20]);
     });
 
+    it('steps a continuous control with a non-finite range finely and never by NaN', () => {
+        const rows = buildExternalPluginParameterRows([
+            parameter({ id: 1, minValue: Number.NaN, maxValue: 1 }),
+            parameter({ id: 2, minValue: 0, maxValue: Number.NaN }),
+            parameter({ id: 3, minValue: Number.NEGATIVE_INFINITY, maxValue: Number.POSITIVE_INFINITY }),
+            parameter({ id: 4, minValue: 0, maxValue: Number.POSITIVE_INFINITY }),
+        ]);
+
+        expect(rows.map((row) => row.kind)).toEqual(['continuous', 'continuous', 'continuous', 'continuous']);
+        expect(rows.map((row) => row.step)).toEqual([0.001, 0.001, 0.001, 0.001]);
+    });
+
     it('lets a 0..1 list with no step count reach values between its ends', () => {
         const [row] = buildExternalPluginParameterRows([parameter({ id: 1, isList: true })]);
 
