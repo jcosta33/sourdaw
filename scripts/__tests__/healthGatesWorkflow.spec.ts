@@ -3682,6 +3682,7 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    // Timeout: 7 spawns x SPAWN_CEILING_MS.
     it('retries a transient changed-paths API failure and refuses to resolve an empty verdict', () => {
         expect(() => assertDecideFilterRetryContract(validationWorkflow)).not.toThrow();
 
@@ -3750,7 +3751,7 @@ describe('health gates workflow contract', () => {
         expect(() => assertDecideFilterRetryContract(firstAttemptOnlyEnv)).toThrow(
             'the RUST verdict must coalesce the retry attempt before the first attempt'
         );
-    });
+    }, 70_000);
 
     it('uses the locked preinstalled runtime and rejects browser acquisition in every Linux browser job', () => {
         for (const [label, workflow, job] of [
@@ -5882,6 +5883,7 @@ exec "$NODE_BINARY" --input-type=module -e '
         );
     });
 
+    // Timeout: 7 spawns x SPAWN_CEILING_MS.
     it('promotes the validated revision daily, only with a credential and only when it changed', () => {
         expect(() => assertGitDeploymentsDisabled(vercelConfig)).not.toThrow();
         expect(() => assertCrossOriginIsolationHeaders(vercelConfig)).not.toThrow();
@@ -6237,5 +6239,5 @@ exec "$NODE_BINARY" --input-type=module -e '
         expect(() => assertDeployOutsideSummaries(gatingTrain)).toThrow(
             'the daily deploy train must stay outside the heavy summary'
         );
-    });
+    }, 70_000);
 });
