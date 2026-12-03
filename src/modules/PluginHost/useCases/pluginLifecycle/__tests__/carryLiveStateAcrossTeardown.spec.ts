@@ -824,83 +824,152 @@ describe('live plugin state across an app-initiated teardown', () => {
                 expect(preservationReason(INSTANCE_ID)).toBe('restore-pending');
             });
 
-            // The overtaken load never wrote its slot or reached a plugin: the next activation must not
-            // answer active for the instance it left behind.
-            it('loads afresh on the next chunkless activation after a load the rebuild overtook and failed', async () => {
-                const load = Promise.withResolvers<PluginInstance>();
-                mocks.loadPlugin.mockReturnValueOnce(load.promise);
-                mocks.unloadPlugin.mockRejectedValueOnce(new Error('bridge down'));
+            // The next activation of an instance whose activation a rebuild overtook, with the same input.
+            // Newest user state wins: carried live edits over the saved chunk, and a carry the plugin
+            // accepted is the plugin's state, so the chunk never lands over it. Every next activation
+            // answers active and shows an active slot; none leaves a carry behind or the instance
+            // restore-pending. A rejected carry is the only notice, and it fires once.
+            //
+            // overtaken input | overtaken at   | unload  | next activation                | plugin ends on | notices
+            // none            | load fails     | clears  | loads afresh                   | defaults       | 0
+            // none            | load fails     | rejects | loads afresh                   | defaults       | 0
+            // none            | load succeeds  | clears  | loads afresh                   | defaults       | 0
+            // none            | load succeeds  | rejects | publishes the held load        | defaults       | 0
+            // chunk           | load fails     | clears  | loads afresh, restores chunk   | saved          | 0
+            // chunk           | load fails     | rejects | loads afresh, restores chunk   | saved          | 0
+            // chunk           | load succeeds  | clears  | loads afresh, restores chunk   | saved          | 0
+            // chunk           | load succeeds  | rejects | publishes, restores chunk      | saved          | 0
+            // carry (+chunk)  | load fails     | clears  | loads afresh, restores carry   | live           | 0
+            // carry (+chunk)  | load fails     | rejects | loads afresh, restores carry   | live           | 0
+            // carry (+chunk)  | load succeeds  | clears  | loads afresh, restores carry   | live           | 0
+            // carry (+chunk)  | load succeeds  | rejects | publishes, restores carry      | live           | 0
+            // carry (+chunk)  | carry accepted | clears  | loads afresh, restores carry   | live           | 0
+            // carry (+chunk)  | carry accepted | rejects | consumes the carry, no restore | live           | 0
+            // carry           | carry rejected | clears  | loads afresh, restores the     | what the       | 1
+            //                 |                |         | plugin state the rebuild read  | plugin held    |
+            // carry           | carry rejected | rejects | answers the settled activation | what it held   | 1
+            // carry + chunk   | carry rejected | clears  | loads afresh, restores chunk   | saved          | 1
+            // carry + chunk   | carry rejected | rejects | retries the chunk              | saved          | 1
+            type OvertakenInput = 'none' | 'chunk' | 'carry' | 'carry + chunk';
+            type OvertakenAt = 'load fails' | 'load succeeds' | 'carry accepted' | 'carry rejected';
+            type OvertakenCell = Readonly<{
+                input: OvertakenInput;
+                at: OvertakenAt;
+                unload: 'clears' | 'rejects';
+                loads: number;
+                restores: readonly Uint8Array[];
+                notices: number;
+            }>;
 
-                const superseded = activate(undefined);
-                const rebuild = resetExternalPluginRuntimeForGraphRebuild();
-                load.reject(new Error('load failed'));
-                await expect(superseded).resolves.toMatchObject({ reason: expect.stringContaining('superseded') });
-                await expect(rebuild).rejects.toThrow('bridge down');
+            /** One table row: the overtaken activation, then what the next activation loads, restores and reports. */
+            function row(
+                input: OvertakenInput,
+                at: OvertakenAt,
+                unload: 'clears' | 'rejects',
+                loads: number,
+                restores: readonly Uint8Array[],
+                notices: number
+            ): OvertakenCell {
+                return { input, at, unload, loads, restores, notices };
+            }
 
-                await expect(activate(undefined)).resolves.toMatchObject({ status: 'active' });
+            function chunkOf({ input }: OvertakenCell): string | undefined {
+                return input === 'chunk' || input === 'carry + chunk' ? SAVED_CHUNK : undefined;
+            }
 
-                expect(mocks.loadPlugin).toHaveBeenCalledTimes(2);
-                expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]?.status).toBe('active');
-            });
+            const overtakenCells: OvertakenCell[] = [
+                row('none', 'load fails', 'clears', 1, [], 0),
+                row('none', 'load fails', 'rejects', 1, [], 0),
+                row('none', 'load succeeds', 'clears', 1, [], 0),
+                row('none', 'load succeeds', 'rejects', 0, [], 0),
+                row('chunk', 'load fails', 'clears', 1, [SAVED_BYTES], 0),
+                row('chunk', 'load fails', 'rejects', 1, [SAVED_BYTES], 0),
+                row('chunk', 'load succeeds', 'clears', 1, [SAVED_BYTES], 0),
+                row('chunk', 'load succeeds', 'rejects', 0, [SAVED_BYTES], 0),
+                row('carry', 'load fails', 'clears', 1, [LIVE_BYTES], 0),
+                row('carry', 'load fails', 'rejects', 1, [LIVE_BYTES], 0),
+                row('carry', 'load succeeds', 'clears', 1, [LIVE_BYTES], 0),
+                row('carry', 'load succeeds', 'rejects', 0, [LIVE_BYTES], 0),
+                row('carry', 'carry accepted', 'clears', 1, [LIVE_BYTES], 0),
+                row('carry', 'carry accepted', 'rejects', 0, [], 0),
+                row('carry', 'carry rejected', 'clears', 1, [NEWER_LIVE_BYTES], 1),
+                row('carry', 'carry rejected', 'rejects', 0, [], 1),
+                row('carry + chunk', 'load fails', 'clears', 1, [LIVE_BYTES], 0),
+                row('carry + chunk', 'load fails', 'rejects', 1, [LIVE_BYTES], 0),
+                row('carry + chunk', 'load succeeds', 'clears', 1, [LIVE_BYTES], 0),
+                row('carry + chunk', 'load succeeds', 'rejects', 0, [LIVE_BYTES], 0),
+                row('carry + chunk', 'carry accepted', 'clears', 1, [LIVE_BYTES], 0),
+                row('carry + chunk', 'carry accepted', 'rejects', 0, [], 0),
+                row('carry + chunk', 'carry rejected', 'clears', 1, [SAVED_BYTES], 1),
+                row('carry + chunk', 'carry rejected', 'rejects', 0, [SAVED_BYTES], 1),
+            ];
 
-            it('publishes a load the rebuild overtook and that succeeded when the next activation has no chunk', async () => {
-                const load = Promise.withResolvers<PluginInstance>();
-                mocks.loadPlugin.mockReturnValueOnce(load.promise);
-                mocks.unloadPlugin.mockRejectedValueOnce(new Error('bridge down'));
-
-                const superseded = activate(undefined);
-                const rebuild = resetExternalPluginRuntimeForGraphRebuild();
-                load.resolve(pluginInstance());
-                await expect(superseded).resolves.toMatchObject({ reason: expect.stringContaining('superseded') });
-                await expect(rebuild).rejects.toThrow('bridge down');
-                expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]?.status).toBe('loading');
-
-                await expect(activate(undefined)).resolves.toMatchObject({ status: 'active' });
-
-                expect(mocks.loadPlugin).toHaveBeenCalledTimes(1);
-                expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]?.status).toBe('active');
-            });
-
-            // The superseded task outlives the rebuild only for reads: a new activation must not answer with it.
-            it('restores the chunk on the next activation after a carried restore the rebuild overtook', async () => {
-                await activateAndEdit(SAVED_CHUNK);
-                await unloadPluginCarryingLiveState(INSTANCE_ID);
+            /** Hold the step the rebuild overtakes, start the rebuild there, then settle the step as the cell says. */
+            async function overtakeActivation(cell: OvertakenCell): Promise<void> {
+                const chunk = chunkOf(cell);
+                if (cell.input === 'carry' || cell.input === 'carry + chunk') {
+                    await activateAndEdit(chunk);
+                    await unloadPluginCarryingLiveState(INSTANCE_ID);
+                }
+                // What the plugin reports to any read from here on, distinct from the carry and the chunk.
+                mocks.getPluginState.mockResolvedValue(NEWER_LIVE_BYTES);
+                if (cell.unload === 'rejects') {
+                    mocks.unloadPlugin.mockRejectedValueOnce(new Error('bridge down'));
+                }
+                const heldLoad = Promise.withResolvers<PluginInstance>();
                 const heldRestore = Promise.withResolvers<void>();
-                mocks.setPluginState.mockReturnValueOnce(heldRestore.promise);
                 // Release the held restore however the case ends, so it cannot leak into later cases.
                 onTestFinished(() => heldRestore.resolve());
-                mocks.unloadPlugin.mockRejectedValueOnce(new Error('bridge down'));
+                mocks.loadPlugin.mockClear();
+                mocks.setPluginState.mockClear();
+                const holdsLoad = cell.at === 'load fails' || cell.at === 'load succeeds';
+                if (holdsLoad) {
+                    mocks.loadPlugin.mockReturnValueOnce(heldLoad.promise);
+                } else {
+                    mocks.setPluginState.mockReturnValueOnce(heldRestore.promise);
+                }
+                const heldStep = holdsLoad ? mocks.loadPlugin : mocks.setPluginState;
 
-                const superseded = activate(SAVED_CHUNK);
-                await vi.waitFor(() => expect(mocks.setPluginState).toHaveBeenCalledOnce());
+                const overtaken = activate(chunk);
+                // The rebuild overtakes the activation while its held step is in flight.
+                await vi.waitFor(() => expect(heldStep).toHaveBeenCalledOnce());
                 const rebuild = resetExternalPluginRuntimeForGraphRebuild();
-                heldRestore.resolve();
-                await expect(superseded).resolves.toMatchObject({ reason: expect.stringContaining('superseded') });
-                await expect(rebuild).rejects.toThrow('bridge down');
+                if (cell.at === 'load fails') {
+                    heldLoad.reject(new Error('load refused'));
+                } else if (cell.at === 'load succeeds') {
+                    heldLoad.resolve(pluginInstance());
+                } else if (cell.at === 'carry accepted') {
+                    heldRestore.resolve();
+                } else {
+                    heldRestore.reject(new Error('carry rejected'));
+                }
+                await overtaken;
+                const rebuildEnd = await rebuild.then(
+                    () => 'clears',
+                    () => 'rejects'
+                );
+                expect(rebuildEnd).toBe(cell.unload);
+                mocks.loadPlugin.mockClear();
+                mocks.setPluginState.mockClear();
+            }
 
-                await expect(activate(SAVED_CHUNK)).resolves.toEqual({ status: 'active' });
+            it.each(overtakenCells.map((cell) => [cell.input, cell.at, cell.unload, cell] as const))(
+                'settles the next activation by the newest user state (%s, %s, unload %s)',
+                async (_input, _at, _unload, cell) => {
+                    await overtakeActivation(cell);
 
-                expect(mocks.setPluginState).toHaveBeenCalledTimes(2);
-                expect(mocks.setPluginState).toHaveBeenLastCalledWith(INSTANCE_ID, SAVED_BYTES);
-                expect(preservationReason(INSTANCE_ID)).toBeNull();
-            });
+                    await expect(activate(chunkOf(cell))).resolves.toEqual({ status: 'active' });
 
-            it('restores the chunk on the next activation after a load the rebuild overtook', async () => {
-                const load = Promise.withResolvers<PluginInstance>();
-                mocks.loadPlugin.mockReturnValueOnce(load.promise);
-                mocks.unloadPlugin.mockRejectedValueOnce(new Error('bridge down'));
-
-                const superseded = activate(SAVED_CHUNK);
-                const rebuild = resetExternalPluginRuntimeForGraphRebuild();
-                load.resolve(pluginInstance());
-                await expect(superseded).resolves.toMatchObject({ reason: expect.stringContaining('superseded') });
-                await expect(rebuild).rejects.toThrow('bridge down');
-
-                await expect(activate(SAVED_CHUNK)).resolves.toEqual({ status: 'active' });
-
-                expect(mocks.setPluginState.mock.calls).toEqual([[INSTANCE_ID, SAVED_BYTES]]);
-                expect(preservationReason(INSTANCE_ID)).toBeNull();
-            });
+                    expect(mocks.loadPlugin).toHaveBeenCalledTimes(cell.loads);
+                    expect(mocks.setPluginState.mock.calls).toEqual(cell.restores.map((bytes) => [INSTANCE_ID, bytes]));
+                    expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]).toEqual({
+                        status: 'active',
+                    });
+                    expect(carriedExternalPluginStates.has(INSTANCE_ID)).toBe(false);
+                    expect(preservationReason(INSTANCE_ID)).toBeNull();
+                    expect(warnings()).toHaveLength(cell.notices);
+                }
+            );
 
             it('restores the chunk on the next activation after a session retirement whose unload rejects', async () => {
                 const load = Promise.withResolvers<PluginInstance>();
@@ -919,28 +988,6 @@ describe('live plugin state across an app-initiated teardown', () => {
 
                 expect(mocks.setPluginState.mock.calls).toEqual([[INSTANCE_ID, SAVED_BYTES]]);
                 expect(preservationReason(INSTANCE_ID)).toBeNull();
-            });
-
-            // The rejection is the plugin's answer to those bytes whichever teardown overtook the restore.
-            it('drops and reports a rejected carried restore the rebuild overtook exactly once', async () => {
-                await activateAndEdit(SAVED_CHUNK);
-                await unloadPluginCarryingLiveState(INSTANCE_ID);
-                const heldRestore = Promise.withResolvers<void>();
-                mocks.setPluginState.mockReturnValueOnce(heldRestore.promise);
-                // Release the held restore however the case ends, so it cannot leak into later cases.
-                onTestFinished(() => heldRestore.resolve());
-
-                const superseded = activate(SAVED_CHUNK);
-                await vi.waitFor(() => expect(mocks.setPluginState).toHaveBeenCalledOnce());
-                const rebuild = resetExternalPluginRuntimeForGraphRebuild();
-                heldRestore.reject(new Error('carry rejected'));
-                await expect(superseded).resolves.toMatchObject({ reason: expect.stringContaining('superseded') });
-                await rebuild;
-
-                expect(carriedExternalPluginStates.has(INSTANCE_ID)).toBe(false);
-                expect(warnings()).toHaveLength(1);
-                await activate(SAVED_CHUNK);
-                expect(warnings()).toHaveLength(1);
             });
 
             // A rejected load the rebuild overtook is as unreadable as an accepted one: the host may report defaults.
