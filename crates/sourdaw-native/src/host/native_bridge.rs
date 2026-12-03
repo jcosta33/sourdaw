@@ -111,6 +111,11 @@ const PLUGIN_LIFECYCLE_RETIRED: u8 = 2;
 const CONTROL_GATE_DEADLINE: Duration = Duration::from_secs(10);
 /// The gate wait's poll interval, the same cadence as the RT-seam wait.
 const CONTROL_GATE_POLL: Duration = Duration::from_millis(2);
+/// The total time one pass of [`SharedHostedPlugin::fill_parameter_text`] may
+/// start new text reads for. A parameter past it shows its plain number, which
+/// is the same answer a plugin with no text gives. One read already under way
+/// is the plugin's to finish.
+pub const PARAMETER_TEXT_BUDGET: Duration = Duration::from_millis(500);
 /// The start of every refusal from an instance found unresponsive
 /// ([`PluginControlRefusal::Unresponsive`]). A wire contract: TypeScript
 /// classifies the failure by this text
@@ -165,6 +170,22 @@ fn without_stalling_async_worker<ResultValue>(wait: impl FnOnce() -> ResultValue
     }
 
     wait()
+}
+
+/// One caller counted as waiting on a control gate, for as long as it lives.
+struct GateWaiter<'a>(&'a AtomicUsize);
+
+impl<'a> GateWaiter<'a> {
+    fn register(waiters: &'a AtomicUsize) -> Self {
+        waiters.fetch_add(1, Ordering::AcqRel);
+        Self(waiters)
+    }
+}
+
+impl Drop for GateWaiter<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 type PendingParameterUpdate = HostParameterUpdate;
@@ -1101,6 +1122,11 @@ pub struct SharedHostedPlugin<Runtime = HostedRuntime> {
     access_state: AtomicU8,
     lifecycle: PluginRuntimeLifecycle,
     non_rt_control_lock: Mutex<()>,
+    /// Callers currently waiting on `non_rt_control_lock`. The gate is a
+    /// polled try-lock, so a holder that releases and retakes it at once is
+    /// never seen free by a waiter; [`Self::fill_parameter_text`] reads this to
+    /// stand aside for one.
+    control_gate_waiters: AtomicUsize,
     /// How long a control call waits for this instance's control gate before
     /// it treats the instance as unresponsive. [`CONTROL_GATE_DEADLINE`] in
     /// production.
@@ -1202,6 +1228,7 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
             access_state: AtomicU8::new(PLUGIN_ACCESS_IDLE),
             lifecycle: PluginRuntimeLifecycle::new(),
             non_rt_control_lock: Mutex::new(()),
+            control_gate_waiters: AtomicUsize::new(0),
             control_gate_deadline: CONTROL_GATE_DEADLINE,
             activated,
             accepts_midi,
@@ -1663,6 +1690,37 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         .map_err(PluginControlError::into_refusal)
     }
 
+    /// Fill in the plugin's own text for each parameter's current value, one
+    /// short gate visit per parameter.
+    ///
+    /// Text is a plugin callback of unbounded latency, so it is read outside
+    /// the enumeration that produced `parameters`: the gate is released between
+    /// parameters, and a caller waiting on it gets in rather than waiting out
+    /// the whole list. The gate is a polled try-lock, so when someone waits this
+    /// stands aside for two poll intervals before taking it again.
+    ///
+    /// The whole pass is bounded by `budget`. A parameter past it, or one whose
+    /// visit finds the gate busy or refused, keeps `display_text` as it was
+    /// (`None` after an enumeration), which readers show as the plain number.
+    pub fn fill_parameter_text(&self, parameters: &mut [PluginParameter], budget: Duration) {
+        let started = Instant::now();
+        for parameter in parameters.iter_mut() {
+            let Some(remaining) = budget.checked_sub(started.elapsed()) else {
+                return;
+            };
+            if self.control_gate_waiters.load(Ordering::Acquire) > 0 {
+                thread::sleep(CONTROL_GATE_POLL * 2);
+            }
+            let (id, value) = (parameter.id, parameter.value);
+            let text = self.try_with_control(remaining, |plugin| {
+                Ok::<_, std::convert::Infallible>(plugin.parameter_value_text(id, value))
+            });
+            if let Ok(text) = text {
+                parameter.display_text = text;
+            }
+        }
+    }
+
     /// Whether any host-side parameter write is still queued for the audio
     /// thread.
     ///
@@ -1828,6 +1886,7 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
     ) -> Result<ControlGateGuard<'_, Runtime>, PluginControlRefusal> {
         without_stalling_async_worker(|| {
             let deadline = Instant::now() + self.control_gate_deadline;
+            let _waiting = GateWaiter::register(&self.control_gate_waiters);
             loop {
                 if let Some(guard) = self.try_take_gate() {
                     return Ok(guard);
@@ -3789,6 +3848,137 @@ mod tests {
             let _ = answer.send((outcome, started.elapsed()));
         });
         answered.recv_timeout(watchdog).ok()
+    }
+
+    /// A fixture instance of `count` parameters whose every vendor call, text
+    /// included, takes `text_latency`, and the same parameters as one
+    /// enumeration reports them: values, no text.
+    fn instance_with_slow_text(
+        count: u32,
+        text_latency: Duration,
+    ) -> (Arc<SharedHostedPlugin<ClapWrapper>>, Vec<PluginParameter>) {
+        let parameter = |id: u32, display_text: Option<String>| PluginParameter {
+            id,
+            name: format!("Param {id}"),
+            value: 0.5,
+            default_value: 0.0,
+            min_value: 0.0,
+            max_value: 1.0,
+            unit: None,
+            is_automatable: true,
+            display_text,
+            step_count: 0,
+            is_list: false,
+            is_read_only: false,
+        };
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("fixture", Vec::new(), false);
+        wrapper.set_engine_owned_command_fixture_parameters(
+            (0..count)
+                .map(|id| parameter(id, Some(format!("text {id}"))))
+                .collect(),
+        );
+        wrapper.observe_engine_owned_command_fixture_vendor_calls(Box::new(move || {
+            thread::sleep(text_latency);
+        }));
+        (
+            Arc::new(SharedHostedPlugin::new(wrapper)),
+            (0..count).map(|id| parameter(id, None)).collect(),
+        )
+    }
+
+    /// The defect this guards: text was read inside the enumeration, so a writer
+    /// queued on the gate waited for every parameter's text callback in turn.
+    /// Filling text one visit per parameter lets that writer in between two.
+    #[test]
+    fn a_writer_waiting_during_a_text_pass_gets_the_gate_between_two_parameters() {
+        let text_latency = Duration::from_millis(50);
+        let (shared, mut parameters) = instance_with_slow_text(10, text_latency);
+        let filling = Arc::clone(&shared);
+        let fill = thread::spawn(move || {
+            let started = Instant::now();
+            filling.fill_parameter_text(&mut parameters, Duration::from_secs(10));
+            (parameters, started.elapsed())
+        });
+        thread::sleep(text_latency);
+
+        let writing = Arc::clone(&shared);
+        let write = answer_within(Duration::from_secs(5), move || {
+            writing
+                .with_control(Duration::from_secs(2), |_| Ok(()))
+                .map_err(PluginControlError::into_refusal)
+        });
+        let (parameters, pass) = fill.join().expect("the text pass must not panic");
+
+        let Some((written, waited)) = write else {
+            panic!("a writer queued behind a text pass never got the gate");
+        };
+        assert_eq!(written, Ok(()));
+        assert!(
+            waited < text_latency * 4,
+            "the writer waited {waited:?} behind a {pass:?} text pass of ten {text_latency:?} reads"
+        );
+        assert!(
+            parameters
+                .iter()
+                .all(|parameter| parameter.display_text.as_deref()
+                    == Some(format!("text {}", parameter.id)).as_deref()),
+            "every parameter inside the budget carries the plugin's text"
+        );
+    }
+
+    #[test]
+    fn a_text_pass_stops_starting_reads_once_its_budget_is_spent() {
+        let text_latency = Duration::from_millis(50);
+        let (shared, mut parameters) = instance_with_slow_text(20, text_latency);
+
+        let started = Instant::now();
+        shared.fill_parameter_text(&mut parameters, text_latency * 4);
+        let elapsed = started.elapsed();
+
+        assert!(
+            elapsed < text_latency * 8,
+            "twenty reads were not bounded by a budget of four: {elapsed:?}"
+        );
+        assert!(
+            parameters.first().is_some_and(|p| p.display_text.is_some()),
+            "a parameter inside the budget carries text"
+        );
+        assert!(
+            parameters.last().is_some_and(|p| p.display_text.is_none()),
+            "a parameter past the budget carries no text"
+        );
+    }
+
+    #[test]
+    fn a_text_pass_does_not_wait_for_a_busy_gate() {
+        let (shared, mut parameters) = instance_with_slow_text(5, Duration::from_millis(1));
+        let (release, holder) = hold_control_gate_until_released(&shared);
+
+        let filling = Arc::clone(&shared);
+        let fill = answer_within(Duration::from_secs(5), move || {
+            filling.fill_parameter_text(&mut parameters, Duration::from_secs(10));
+            parameters
+        });
+        let _ = release.send(());
+        holder
+            .join()
+            .expect("the holding thread must not panic")
+            .expect("the hold must succeed");
+
+        let Some((parameters, waited)) = fill else {
+            panic!("a text pass behind a held gate never answered");
+        };
+        assert!(
+            waited < Duration::from_secs(1),
+            "the pass waited {waited:?} for a gate it could see was busy"
+        );
+        assert!(
+            parameters
+                .iter()
+                .all(|parameter| parameter.display_text.is_none()),
+            "no parameter gets text from a gate that was busy for the whole pass"
+        );
     }
 
     /// The defect this guards: the gate wait fell back to an unbounded `lock()`,

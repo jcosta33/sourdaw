@@ -4,7 +4,7 @@ use crate::commands::graph::{self, StripReportPayload};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::host::native_bridge::{
     HostedPluginSlot, ParameterWriteError, PluginControlError, PluginControlRefusal,
-    PluginStateError, SharedHostedPlugin,
+    PluginStateError, SharedHostedPlugin, PARAMETER_TEXT_BUDGET,
 };
 use crate::host::plugin_registry_store::{
     plugin_file_fingerprint, plugin_file_path, CompletedScanScope, FileFingerprint,
@@ -220,7 +220,8 @@ pub(crate) enum PluginCommandError {
     NoEngineInstance {
         instance_id: String,
     },
-    /// A renderer value that is not a number a plugin can be asked about.
+    /// A renderer value that is not a number a plugin can be asked about or
+    /// given.
     NonFiniteValue {
         value: f64,
     },
@@ -353,7 +354,7 @@ impl fmt::Display for PluginCommandError {
                 write!(f, "No engine plugin for instance {instance_id}")
             }
             Self::NonFiniteValue { value } => {
-                write!(f, "Cannot ask a plugin for the text of a non-finite value: {value}")
+                write!(f, "A plugin parameter cannot take a non-finite value: {value}")
             }
         }
     }
@@ -2683,7 +2684,16 @@ async fn load_plugin_under_runtime_gate(
             state,
         ));
     }
-    let params = wrapper.get_parameters();
+    let mut params = wrapper.get_parameters();
+    // The wrapper is still this function's alone, so no gate has a waiter to
+    // hold up; the pass is still bounded, as every other text pass is.
+    let text_started = Instant::now();
+    for parameter in &mut params {
+        if text_started.elapsed() >= PARAMETER_TEXT_BUDGET {
+            break;
+        }
+        parameter.display_text = wrapper.parameter_value_text(parameter.id, parameter.value);
+    }
     // Asked on the shell's UI thread because, for VST3, the question is a real
     // `createView` — the only "has an editor" query the format has — and this
     // load ask is the one place a view is created before any window exists. The
@@ -3977,6 +3987,9 @@ fn write_plugin_parameter(
     value: f64,
     state: &AppState,
 ) -> Result<(), PluginCommandError> {
+    if !value.is_finite() {
+        return Err(PluginCommandError::NonFiniteValue { value });
+    }
     if let Some(runtime) = dormant_plugin_runtime(state, &instance_id.0)? {
         return runtime
             .with_control(std::time::Duration::from_secs(2), |plugin| {
@@ -4042,11 +4055,13 @@ fn read_plugin_parameters(
     state: &AppState,
 ) -> Result<Vec<PluginParameter>, PluginCommandError> {
     if let Some(runtime) = dormant_plugin_runtime(state, &instance_id.0)? {
-        return runtime
+        let mut parameters = runtime
             .with_control(std::time::Duration::from_secs(2), |plugin| {
                 Ok(plugin.get_parameters())
             })
-            .map_err(|error| PluginCommandError::Control(error.into_refusal()));
+            .map_err(|error| PluginCommandError::Control(error.into_refusal()))?;
+        runtime.fill_parameter_text(&mut parameters, PARAMETER_TEXT_BUDGET);
+        return Ok(parameters);
     }
 
     let runtime = {
@@ -4078,9 +4093,15 @@ fn read_plugin_parameters(
     // The lock is released first: the poll runs on the control seam, which can
     // wait on the audio thread, and holding the instance map across that would
     // stall every other command for the same reason.
-    let polled_parameters = runtime
+    let mut polled_parameters = runtime
         .poll_parameters(std::time::Duration::from_secs(2))
         .map_err(PluginCommandError::Control)?;
+    // Text is read after the poll released the gate, one short visit per
+    // parameter, so a writer queued behind this read is never held for the
+    // whole list.
+    if let Some(parameters) = polled_parameters.as_mut() {
+        runtime.fill_parameter_text(parameters, PARAMETER_TEXT_BUDGET);
+    }
 
     let mut engine_plugins = state
         .engine_plugins
@@ -4131,11 +4152,7 @@ fn read_plugin_parameter_text(
         return Err(PluginCommandError::NonFiniteValue { value });
     }
     if let Some(runtime) = dormant_plugin_runtime(state, instance_id)? {
-        return runtime
-            .with_control(std::time::Duration::from_secs(2), |plugin| {
-                Ok(plugin.parameter_value_text(param_id, value))
-            })
-            .map_err(|error| PluginCommandError::Control(error.into_refusal()));
+        return try_parameter_text(&runtime, param_id, value);
     }
 
     // Resolve the runtime under the map lock and release it before the call:
@@ -4162,11 +4179,28 @@ fn read_plugin_parameter_text(
         }
     };
 
-    runtime
-        .with_control(std::time::Duration::from_secs(2), |plugin| {
-            Ok(plugin.parameter_value_text(param_id, value))
-        })
-        .map_err(|error| PluginCommandError::Control(error.into_refusal()))
+    try_parameter_text(&runtime, param_id, value)
+}
+
+/// The plugin's text for one value, without waiting for the control gate.
+///
+/// A reader issued per inspector row is not worth a runtime worker parked
+/// behind whatever holds the gate (an editor opening, a state restore), so a
+/// busy gate answers no text and the row keeps its plain number. Every other
+/// refusal is still reported.
+fn try_parameter_text(
+    runtime: &SharedHostedPlugin,
+    param_id: u32,
+    value: f64,
+) -> Result<Option<String>, PluginCommandError> {
+    let text = runtime.try_with_control(std::time::Duration::from_secs(2), |plugin| {
+        Ok(plugin.parameter_value_text(param_id, value))
+    });
+    match text {
+        Ok(text) => Ok(text),
+        Err(PluginControlError::Refused(PluginControlRefusal::GateBusy { .. })) => Ok(None),
+        Err(error) => Err(PluginCommandError::Control(error.into_refusal())),
+    }
 }
 
 /// Read a loaded plugin instance's opaque state chunk.
@@ -4243,9 +4277,10 @@ fn write_plugin_state_chunk(
         }
     };
 
-    let refreshed_parameters = runtime
+    let mut refreshed_parameters = runtime
         .set_state_invalidating_pending_parameters(std::time::Duration::from_secs(2), plugin_state)
         .map_err(PluginCommandError::StateWrite)?;
+    runtime.fill_parameter_text(&mut refreshed_parameters, PARAMETER_TEXT_BUDGET);
 
     let mut engine_plugins = state
         .engine_plugins
@@ -4983,6 +5018,60 @@ mod tests {
         assert!(
             error.contains("no-such-instance"),
             "the refusal names the instance: {error}"
+        );
+    }
+
+    /// A text read is issued per inspector row, so behind a held gate it must
+    /// answer no text at once rather than park a runtime worker for the wait.
+    #[test]
+    fn format_plugin_parameter_value_answers_no_text_while_the_gate_is_held() {
+        let state = Arc::new(AppState::default());
+        insert_engine_owned_fixture(&state, "instance-text-busy", Vec::new());
+        let runtime = engine_fixture_runtime(&state, "instance-text-busy");
+        let _held_gate = runtime
+            .control_visit()
+            .expect("an idle fixture admits a control visit");
+
+        let reading = Arc::clone(&state);
+        let answered = answer_within(move || {
+            crate::block_on_test(format_plugin_parameter_value(
+                PluginInstanceId("instance-text-busy".to_string()),
+                7,
+                0.5,
+                &reading,
+            ))
+        });
+
+        assert_eq!(
+            answered,
+            Some(Ok(None)),
+            "a busy gate answers no text without waiting for it"
+        );
+    }
+
+    #[test]
+    fn set_plugin_parameter_refuses_a_non_finite_value_by_name() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "instance-write-nan", Vec::new());
+
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let error = crate::block_on_test(set_plugin_parameter(
+                PluginInstanceId("instance-write-nan".to_string()),
+                7,
+                value,
+                &state,
+            ))
+            .expect_err("a non-finite value is not a parameter value");
+
+            assert!(
+                error.contains("non-finite value"),
+                "the refusal names a non-finite value: {error}"
+            );
+        }
+        let runtime = engine_fixture_runtime(&state, "instance-write-nan");
+        assert!(
+            !runtime.has_pending_parameter_writes(),
+            "a refused value is never queued for the audio thread"
         );
     }
 

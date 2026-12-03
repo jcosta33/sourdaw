@@ -46,7 +46,9 @@
 //! the command-owned store too, so its resize, show and hide are answered.
 
 use crate::events::{EventSink, EventSinkExt};
-use crate::host::native_bridge::{PluginControlError, PluginControlRefusal, SharedHostedPlugin};
+use crate::host::native_bridge::{
+    PluginControlError, PluginControlRefusal, SharedHostedPlugin, PARAMETER_TEXT_BUDGET,
+};
 use crate::host::plugin_editor_asks::{EditorWindowThread, EDITOR_DRAIN_HOP_DEADLINE};
 use crate::host::ui_thread::{UiThread, UiThreadError};
 use crate::host::{
@@ -396,7 +398,8 @@ fn rescan_parameters(
         .map_err(PluginControlError::into_refusal);
     let reached_plugin = rescanned.as_ref().map(|_| ()).map_err(Clone::clone);
 
-    if let Some(parameters) = rescanned_parameters(instance_id, rescanned) {
+    if let Some(mut parameters) = rescanned_parameters(instance_id, rescanned) {
+        runtime.fill_parameter_text(&mut parameters, PARAMETER_TEXT_BUDGET);
         cache_parameters(engine_plugins, instance_id, parameters);
         events.emit(
             PLUGIN_PARAMETERS_RESCANNED_EVENT,
