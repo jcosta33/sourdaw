@@ -112,6 +112,45 @@ describe('createAutomergeStorage rebasing a pending write in a slot whose mutati
         expect(visibleRows(storage)).toEqual([row('b', 'renamed by peer'), row('c'), row('local')]);
     });
 
+    it('keeps the position of a row the pending write inserted in the middle', () => {
+        const { document, storage } = openPendingWrite((current) => ({
+            ...current,
+            rows: [current.rows[0], row('local'), ...current.rows.slice(1)].filter(
+                (candidate) => candidate !== undefined
+            ),
+        }));
+
+        document.applyPeerChange((rows) => {
+            const peerRow = rows[1];
+            if (peerRow) {
+                peerRow.name = 'renamed by peer';
+            }
+        });
+        storage.hydrate?.();
+
+        const expected = [row('a'), row('local'), row('b', 'renamed by peer'), row('c')];
+        expect(visibleRows(storage)).toEqual(expected);
+        flushAutomergeStorageWrites();
+        expect(document.readRows()).toEqual(expected);
+    });
+
+    it('keeps a row the pending write inserted at the start first', () => {
+        const { document, storage } = openPendingWrite((current) => ({
+            ...current,
+            rows: [row('local'), ...current.rows],
+        }));
+
+        document.applyPeerChange((rows) => {
+            const peerRow = rows[1];
+            if (peerRow) {
+                peerRow.name = 'renamed by peer';
+            }
+        });
+        storage.hydrate?.();
+
+        expect(visibleRows(storage)).toEqual([row('local'), row('a'), row('b', 'renamed by peer'), row('c')]);
+    });
+
     it('takes the peer row when both sides changed the same row, as before', () => {
         const { document, storage } = openPendingWrite((current) => ({
             ...current,
