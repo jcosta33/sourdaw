@@ -1,7 +1,4 @@
-import { readRootListItemWritesSince } from '#/modules/CrdtDocument/useCases';
-
-const FREEZE_FIELDS = ['frozen', 'frozenBufferId', 'freezeState'];
-const TRACK_LIST_PATH = ['tracks', 'tracks'];
+import { readFreezeFieldWrites } from './readFreezeFieldWrites';
 
 /**
  * Whether anything has written this track's `frozen`, `frozenBufferId` or `freezeState` in the
@@ -17,12 +14,7 @@ const TRACK_LIST_PATH = ['tracks', 'tracks'];
  * rollback discarded them) prove nothing, so they count as a write.
  */
 export function freezeFieldsWrittenSince(heads: readonly string[], trackId: string): boolean {
-    const writes = readRootListItemWritesSince({
-        heads,
-        listPath: TRACK_LIST_PATH,
-        itemId: trackId,
-        keys: FREEZE_FIELDS,
-    });
+    const writes = readFreezeFieldWrites(heads, trackId);
     if (writes.status === 'unknown') {
         return true;
     }

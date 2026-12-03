@@ -24,7 +24,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type FreezeStateSnapshot } from '../../events/arrangementTrackSnapshots';
 import { updateTrack } from '../../repositories/track/updateTrack';
 import { getTrackEligibility } from '../../stores/trackEligibility';
-import { trackStore } from '../../stores/trackStore';
+import { trackStore, type Track } from '../../stores/trackStore';
 import { getPluginById } from '../getPluginById';
 
 import { assertFreezeSourceUnchangedUnlessRecording } from './assertFreezeSourceUnchangedUnlessRecording';
@@ -33,9 +33,11 @@ import { detectSilentBake } from './detectSilentBake';
 import { freezeCompensationOmitTypes } from './freezeCompensationOmitTypes';
 import { freezeCompensationPinSeconds } from './freezeCompensationPinSeconds';
 import { freezeFieldsWrittenSince } from './freezeFieldsWrittenSince';
+import { freezeHeadsDiscarded } from './freezeHeadsDiscarded';
 import { captureFreezeStateSnapshot } from './freezeStateSnapshot';
 import { freezeStateSnapshotMatches } from './freezeStateSnapshotMatches';
 import { getFreezeRenderSpan } from './getFreezeRenderSpan';
+import { readDocumentFreezeStatus } from './readDocumentFreezeStatus';
 import { refuseFreezeCommit } from './refuseFreezeCommit';
 import { rememberSettledFreezeState } from './rememberSettledFreezeState';
 import { renderTrackOffline, type RenderScheduleTally } from './renderOffline';
@@ -95,19 +97,40 @@ function isRegisteredFreezeTask(task: FreezeTaskIdentity): boolean {
  * wrote (or, once an inbound change rebased that write away, the settled state it started from), and
  * any other freeze state, local or remote, stops the write. So does any write to the track's freeze
  * fields found in the document since the task's last own write, even one whose value equals the
- * settled state: the document records who wrote, a value cannot. The source-edit refusal and the failure
- * path use `isRegisteredFreezeTask` instead, so a local edit that reset the track still reports why.
+ * settled state: the document records who wrote, a value cannot.
+ *
+ * The one foreign write accepted is a collaborator starting its own freeze of this track: a write that
+ * leaves the track in status 'freezing', whatever its freezeId or renderProgress, is not a departure,
+ * so this task stays current and the last writer wins. It is accepted by adopting that state as the one
+ * this task tracks and moving the heads past it, so a later foreign unfreeze, failure, commit or stale
+ * is still refused. Heads the document no longer holds (a rollback) are never accepted.
+ *
+ * The source-edit refusal and the failure path use `isRegisteredFreezeTask` instead, so a local edit
+ * that reset the track still reports why.
  */
 function isCurrentFreezeTask(task: FreezeTaskIdentity): boolean {
     if (!isRegisteredFreezeTask(task) || !task.pendingFreeze) {
         return false;
     }
     const liveTrack = trackStore.value?.tracks.find((candidate) => candidate.id === task.trackId);
-    return (
-        liveTrack !== undefined &&
-        !freezeFieldsWrittenSince(task.documentHeads, task.trackId) &&
-        showsFreezeTaskState(liveTrack, { pendingFreeze: task.pendingFreeze, previousFreeze: task.previousFreeze })
-    );
+    if (liveTrack === undefined) {
+        return false;
+    }
+    if (freezeFieldsWrittenSince(task.documentHeads, task.trackId)) {
+        return adoptPeerFreeze(task, liveTrack);
+    }
+    return showsFreezeTaskState(liveTrack, { pendingFreeze: task.pendingFreeze, previousFreeze: task.previousFreeze });
+}
+
+function adoptPeerFreeze(task: FreezeTaskIdentity, liveTrack: Track): boolean {
+    const leavesTrackFreezing =
+        liveTrack.freezeState.status === 'freezing' && readDocumentFreezeStatus(task.trackId) === 'freezing';
+    if (!leavesTrackFreezing || freezeHeadsDiscarded(task.documentHeads, task.trackId)) {
+        return false;
+    }
+    task.pendingFreeze = captureFreezeStateSnapshot(liveTrack);
+    task.documentHeads = captureRootDocumentHeads();
+    return true;
 }
 
 /**

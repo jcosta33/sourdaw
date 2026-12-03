@@ -620,6 +620,78 @@ describe('freezeTrack started over a running freeze', () => {
             }
         });
 
+        it('commits the take when a collaborator starts its own freeze of the same track while the render runs', async () => {
+            const first = holdFirstRender();
+            const running = freeze();
+            await first.entered;
+            applyInboundChange((tracks) => {
+                inboundTrack(tracks, 'freeze-track').freezeState = {
+                    status: 'freezing',
+                    freezeId: 'peer-freeze',
+                    renderProgress: 0,
+                };
+            });
+            first.release();
+            await running;
+            for (const track of [rawTrack(), projectedTrack()]) {
+                expect(track.freezeState.status).toBe('frozen');
+                expect(track.frozen).toBe(true);
+            }
+            expect(activeFreezeTasks.has('freeze-track')).toBe(false);
+        });
+
+        it("keeps the collaborator's unfreeze that follows its own freeze of the same track, committing no take", async () => {
+            const first = holdFirstRender();
+            const running = freeze();
+            await first.entered;
+            applyInboundChange((tracks) => {
+                inboundTrack(tracks, 'freeze-track').freezeState = {
+                    status: 'freezing',
+                    freezeId: 'peer-freeze',
+                    renderProgress: 0,
+                };
+            });
+            applyInboundChange((tracks) => {
+                inboundTrack(tracks, 'freeze-track').freezeState = { status: 'unfrozen' };
+            });
+            first.release();
+            await running;
+            for (const track of [rawTrack(), projectedTrack()]) {
+                expect(track.freezeState).toEqual({ status: 'unfrozen' });
+                expect(track.frozen).toBe(false);
+                expect(track.frozenBufferId).toBeUndefined();
+            }
+        });
+
+        it("keeps the collaborator's frozen take that follows its own freeze of the same track, as main does", async () => {
+            const first = holdFirstRender();
+            const running = freeze();
+            await first.entered;
+            applyInboundChange((tracks) => {
+                inboundTrack(tracks, 'freeze-track').freezeState = {
+                    status: 'freezing',
+                    freezeId: 'peer-freeze',
+                    renderProgress: 0,
+                };
+            });
+            applyInboundChange((tracks) => {
+                const track = inboundTrack(tracks, 'freeze-track');
+                track.frozen = true;
+                track.frozenBufferId = 'peer-take';
+                track.freezeState = { status: 'frozen', freezeId: 'peer-freeze', frozenBufferId: 'peer-take' };
+            });
+            first.release();
+            await running;
+            for (const track of [rawTrack(), projectedTrack()]) {
+                expect(track.freezeState).toEqual({
+                    status: 'frozen',
+                    freezeId: 'peer-freeze',
+                    frozenBufferId: 'peer-take',
+                });
+                expect(track.frozenBufferId).toBe('peer-take');
+            }
+        });
+
         it.each([
             {
                 name: 'an unfreeze',
