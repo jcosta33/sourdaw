@@ -8202,7 +8202,16 @@ impl AudioScheduler {
         for slot in 0..self.effects.len() {
             self.effects[slot].owed_by_transport_edge = true;
             self.effects[slot].owe_releases();
-            self.effects[slot].stored_pedals.owe_lifts();
+        }
+        self.owe_stored_pedal_lifts();
+    }
+
+    /// Owe every device a lift of each pedal the store holds down: a stop, a
+    /// locate and a loop wrap all leave behind the frame that pedal's written
+    /// lift was for. The player's own pedals are never owed one.
+    fn owe_stored_pedal_lifts(&mut self) {
+        for effect in &mut self.effects {
+            effect.stored_pedals.owe_lifts();
         }
     }
 
@@ -8212,18 +8221,33 @@ impl AudioScheduler {
     /// after them, so the notes the edge released are let go before the pedal
     /// that would sustain them lifts.
     fn pay_owed_pedal_lifts(&mut self) {
+        self.pay_owed_pedal_lifts_at(0);
+    }
+
+    /// Pay owed stored-pedal lifts where `seam_offset` sits in the callback:
+    /// a master insert's stamps are measured from the callback, a chain
+    /// device's from the span it is handed, exactly as the note-offs before
+    /// them ([`Self::release_sounding_notes`]). A lift the event buffer
+    /// refuses, or one owed to a device nothing hands a block, stays owed for
+    /// the next payment.
+    fn pay_owed_pedal_lifts_at(&mut self, seam_offset: usize) {
         for slot in 0..self.effects.len() {
             let effect = &mut self.effects[slot];
             if !effect.stored_pedals.owes_lifts() || effect.receives_no_block() {
                 continue;
             }
+            let frame_offset = match effect.placement {
+                EffectPlacement::MasterChain => seam_offset as u32,
+                _ => 0,
+            };
             let ActiveEffect {
                 stored_pedals,
                 pending_midi,
                 ..
             } = effect;
             let diagnostics = &mut self.midi_rt_diagnostics;
-            let queued = stored_pedals.pay_owed(|lift| {
+            let queued = stored_pedals.pay_owed(|mut lift| {
+                lift.frame_offset = frame_offset;
                 let pushed = pending_midi.try_push(lift);
                 if !pushed {
                     diagnostics.record_scheduler_event_buffer_overflow(1);
@@ -8570,6 +8594,11 @@ impl AudioScheduler {
                 // DAW takes a player's hands off the keyboard at a loop
                 // boundary, so the live set is left alone.
                 self.release_sounding_notes(seam_offset, ReleaseScope::Stored);
+                // A pedal the store pressed with its lift past the seam would
+                // stay down through a pass where the arrangement has it up, so
+                // the seam lifts it too, after those note-offs.
+                self.owe_stored_pedal_lifts();
+                self.pay_owed_pedal_lifts_at(seam_offset);
             }
             _ => self.playhead_frames = next,
         }

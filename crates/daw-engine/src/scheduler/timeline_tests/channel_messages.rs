@@ -238,8 +238,8 @@ fn a_stop_lifts_a_sustain_the_store_holds_down_after_releasing_its_notes() {
     );
 }
 
-/// Without a transport edge nothing lifts a stored pedal: a loop pass and a
-/// plain render leave it where the lane put it.
+/// Without a transport edge or a loop wrap nothing lifts a stored pedal: a
+/// plain render leaves it where the lane put it.
 #[test]
 fn a_stored_sustain_stays_down_while_the_transport_plays() {
     const BLOCK: usize = 64;
@@ -280,5 +280,58 @@ fn a_live_channel_message_is_never_read_as_a_release_of_key_zero() {
         keys(&received),
         vec![(0, 0, true), (BLOCK as u64, 0, false)],
         "the stop releases live key 0, which the controller never released"
+    );
+}
+
+/// A loop wrap leaves behind the frame a stored pedal's lift was written for,
+/// as it does a stored note's note-off: pressed late in the pass with its lift
+/// at the half-open loop end, the sustain would stay down through the next
+/// pass, where the arrangement has it up. The seam lifts it after the
+/// note-offs it pays, and leaves the pedal the player is standing on alone.
+#[test]
+fn a_loop_wrap_lifts_a_stored_sustain_after_releasing_its_notes_and_spares_the_players() {
+    const LOOP_END: u64 = 1_024;
+    const BLOCK: usize = 256;
+
+    let mut harness = Harness::new(32);
+    let received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+        enabled: true,
+        start_frame: 0,
+        end_frame: LOOP_END,
+    }));
+    harness.playing();
+    harness.send(GraphCommand::SendMidiNote(
+        7,
+        MidiNoteEvent::channel_message(1, control(64, 127)),
+    ));
+    harness.send(schedule(
+        7,
+        vec![
+            timed_key(896, 60, true),
+            timed_message(900, 0, control(64, 127)),
+            timed_message(LOOP_END, 0, control(64, 0)),
+        ],
+    ));
+
+    for _ in 0..(LOOP_END as usize / BLOCK) + 1 {
+        harness.render(BLOCK);
+    }
+
+    let log = received.lock().expect("the received message log").clone();
+    let from_the_seam: Vec<_> = log
+        .iter()
+        .filter(|(frame, ..)| *frame >= LOOP_END)
+        .map(|(frame, channel, message, note, is_note_on)| {
+            (*frame, *channel, *message, *note, *is_note_on)
+        })
+        .collect();
+    assert_eq!(
+        from_the_seam,
+        vec![
+            (LOOP_END, 0, MidiChannelMessage::Note, 60, false),
+            (LOOP_END, 0, control(64, 0), 0, false),
+        ],
+        "the note-off, then the stored sustain's lift; the player's pedal on channel 1 stays down"
     );
 }
