@@ -371,6 +371,84 @@ describe('a brief request whose characters admit more than one reading', () => {
     });
 });
 
+describe('a single selection whose characters oppose', () => {
+    const OPPOSING_PROMPT = 'make the vocals warm and tight';
+    const OPPOSING_SELECTION = mixIntentWith(undefined, ['warm', 'tight']);
+
+    it('is offered as one reading per character, naming the band the two pull both ways', async () => {
+        const { card } = await ask(OPPOSING_SELECTION, OPPOSING_PROMPT);
+
+        expect(readingsOf(card).map(({ name, descriptors }) => ({ name, descriptors }))).toEqual([
+            { name: 'warm', descriptors: ['warm'] },
+            { name: 'tight', descriptors: ['tight'] },
+        ]);
+        expect(card.actions.map((action) => action.type)).toEqual(['setProductionBrief']);
+        expect(agentRunLifecycle.get(card.runId)?.plan?.batchSchedule).toBeUndefined();
+        expect(audio.renderTrackSubgraphOffline).not.toHaveBeenCalled();
+        expect(cardContent(card).split('\n')).toEqual(
+            expect.arrayContaining([
+                "warm raises and tight lowers the vocal's bass band, so no one reading holds both.",
+            ])
+        );
+    });
+
+    it('plans only the chosen character when a reading is chosen', async () => {
+        const { card } = await ask(OPPOSING_SELECTION, OPPOSING_PROMPT);
+
+        await expect(
+            chooseVibeBriefReading({ confirmationId: card.id, readingId: readingIdOf(card, 'tight') })
+        ).resolves.toEqual({ status: 'chosen' });
+
+        expect(scheduledDescriptors(card.runId)).toEqual([['tight'], ['tight'], ['tight']]);
+    });
+
+    it('refuses the run, naming the pair, when no reading fits the run', () => {
+        const runId = createLiveRun({ maxRenderJobs: 1 });
+        const result = executeBriefCompile({
+            call: {
+                id: 'brief-compile',
+                name: 'brief.compile',
+                arguments: { vision: 'A tight, warm vocal', mixIntent: OPPOSING_SELECTION },
+            },
+            callId: 'brief-compile',
+            turn: 2,
+            revision: captureProjectRevision(),
+            prompt: OPPOSING_PROMPT,
+            context: getProjectContext(),
+            sourceRunId: runId,
+            isBriefOffered: true,
+            isBriefRequested: () => true,
+        });
+        expect(result.receipt.status).toBe('success');
+        expect(result.mixAlternatives).toBeUndefined();
+        expect(result.mixIntent?.requestedDescriptors).toEqual(['warm', 'tight']);
+        const brief = result.composedBrief;
+        if (brief === null) {
+            throw new TypeError('Expected a composed brief');
+        }
+        const mixIntent = readBriefMixIntent({
+            catalogId: getBriefMixIntentCatalog().catalogId,
+            requestedDescriptors: ['warm', 'tight'],
+        });
+        if (mixIntent === null) {
+            throw new TypeError('Expected the characters to be a selection from the live catalogue');
+        }
+        const prepared = prepareVibeRunSchedule({
+            prompt: OPPOSING_PROMPT,
+            context: getProjectContext(),
+            reading: compilePerceptualConstraints(OPPOSING_PROMPT, getProjectContext()),
+            brief,
+            mixIntent,
+            runId,
+            priorReceipts: [],
+        });
+        expect(prepared.status).toBe('unscheduled');
+        expect(prepared.status === 'unscheduled' ? prepared.lines.join('\n') : '').toContain(
+            "would be asked to move a metric one way and another: warm raises and tight lowers the vocal's bass band"
+        );
+    });
+});
+
 describe('an unambiguous brief request', () => {
     it.each([
         ['no alternatives key', undefined],
