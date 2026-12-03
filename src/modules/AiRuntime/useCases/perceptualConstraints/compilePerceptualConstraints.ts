@@ -6,9 +6,7 @@ import {
     type UnsupportedPerceptualConstraint,
 } from '../../models/PerceptualConstraint';
 import { type ProjectContext } from '../../models/ProjectContext';
-import { type SemanticCommandListRoleFamily } from '../../models/SemanticCommandList';
 import { unionPerceptualConstraintReadings } from '../../transformers/unionPerceptualConstraintReadings';
-import { resolveRoleFamily } from '../canonicalRoleFamilies';
 import { maskTrackReferences } from '../maskTrackReferences';
 
 import {
@@ -29,13 +27,11 @@ import {
     LOW_END,
     MASK_GLYPH,
     MIX_PRONOUNS,
-    MIX_WORDS,
     NEGATION,
     NO,
     NOT_PERMITTED,
     OBJECT_LIST,
     OBJECT_MEMBER,
-    OBJECT_MEMBER_SEPARATOR,
     OBJECT_MEMBERS,
     OBJECT_PREPOSITION,
     ROLE_WORD,
@@ -59,7 +55,6 @@ import {
     WORD_END,
 } from './constraintDirections';
 import { matchesOf } from './matchesOf';
-import { normalizeObjectName } from './normalizeObjectName';
 import { normalizeObjectText } from './normalizeObjectText';
 import { normalizePhrase } from './normalizePhrase';
 import { readAcrossBrackets } from './readAcrossBrackets';
@@ -68,12 +63,8 @@ import { type HoldClause, type HoldPart, readHoldClauses } from './readHoldClaus
 import { readInnerAsides } from './readInnerAsides';
 import { describeSkippedMembers, UNMEASURED_MEMBER_TAIL } from './readSkippedTerms';
 import { type ConsumedSpan, readUnreadConstraintClauses, type UnreadClause } from './readUnreadConstraintClauses';
+import { type ObjectResolution, resolveConstraintObject } from './resolveConstraintObject';
 import { HYPHEN_OR_SPACE, words } from './words';
-
-type ObjectResolution =
-    | { kind: 'mix' }
-    | { kind: 'tracks'; trackIds: string[]; families: (SemanticCommandListRoleFamily | null)[] }
-    | { kind: 'unresolved' };
 
 type ClauseMatch = { clause: string; object: string | null; start: number; end: number };
 
@@ -94,7 +85,6 @@ const LOW_END_PRESERVATION = new RegExp(
  */
 const QUALITY_OBJECT_WORD = String.raw`(?!${FROM}\b)${WORD_CHARACTER}+`;
 const QUALITY_OBJECT = String.raw`(?<object>${OBJECT_MEMBERS}|(?:${QUALITY_OBJECT_WORD}\s+){0,3}?${QUALITY_OBJECT_WORD})`;
-const MEASURABLE_TRACK_KINDS = new Set(['audio', 'midi', 'bus']);
 const SCOPE_NAMED = new RegExp(String.raw`${MASK_GLYPH}|\b${ROLE_WORD}\b`, 'iu');
 /**
  * The qualities whose preservation a measured hold verifies. Keys are the catalog's descriptor ids and
@@ -119,87 +109,6 @@ const KEEP_OR_STOP_WORD = new RegExp(String.raw`${KEEP_VERBS}|${STOP_VERB}`, 'iu
  * is quoted unsupported and never measured, so its object is never resolved.
  */
 const PREVENTED_QUALITY_OBJECT = String.raw`(?<object>${OBJECT_MEMBERS}|${IN_CLAUSE_CHARACTER}+?)`;
-
-function nameVariants(name: string): string[] {
-    const normalized = normalizeObjectName(name);
-    return [normalized, `${normalized}s`, normalized.replace(/s$/u, '')];
-}
-
-function measurableTracks(context: ProjectContext): ProjectContext['tracks'] {
-    return context.tracks.filter((track) => MEASURABLE_TRACK_KINDS.has(track.kind));
-}
-
-/**
- * The tracks a member names, each by its name as written, brackets and all, so "Bass DI" never names Bass
- * (DI): the member's own words first, then, only where those name none, its words without the brackets
- * of an aside read inside its clause ("don't make (the) vocal louder" names Vocal).
- */
-function findNamedTracks(member: string, context: ProjectContext): ProjectContext['tracks'] {
-    const tracks = measurableTracks(context);
-    const named = (text: string) => tracks.filter((track) => nameVariants(track.name).includes(text));
-    const byName = named(normalizeObjectName(member));
-    return byName.length > 0 ? byName : named(normalizeObjectText(member));
-}
-
-function resolveMember(member: string, context: ProjectContext): ObjectResolution {
-    const normalized = normalizeObjectText(member);
-    if (normalized.length === 0) {
-        return { kind: 'unresolved' };
-    }
-    if (MIX_WORDS.has(normalized)) {
-        return { kind: 'mix' };
-    }
-    const named = findNamedTracks(member, context);
-    if (named.length > 0) {
-        return { kind: 'tracks', trackIds: named.map((track) => track.id), families: named.map(resolveRoleFamily) };
-    }
-    const family = ROLE_WORDS.get(normalized);
-    const tracks = measurableTracks(context);
-    const byRole = family === undefined ? [] : tracks.filter((track) => resolveRoleFamily(track) === family);
-    if (byRole.length > 0) {
-        return {
-            kind: 'tracks',
-            trackIds: byRole.map((track) => track.id),
-            families: byRole.map(() => family ?? null),
-        };
-    }
-    return { kind: 'unresolved' };
-}
-
-/**
- * The whole object text first, so a name holding a separator ("Lead or Rhythm", "Salt and Pepper")
- * is one object; only text that names nothing whole is read as a list.
- */
-function resolveConstraintObject(object: string, context: ProjectContext): ObjectResolution {
-    const whole = resolveMember(object, context);
-    if (whole.kind !== 'unresolved') {
-        return whole;
-    }
-    return resolveMemberList(object, context);
-}
-
-/** A list ("the Bass and the Keys") resolves member by member; any unresolved member leaves the whole unresolved. */
-function resolveMemberList(object: string, context: ProjectContext): ObjectResolution {
-    const members = object.split(OBJECT_MEMBER_SEPARATOR).filter((member) => member.trim().length > 0);
-    const trackIds: string[] = [];
-    const families: (SemanticCommandListRoleFamily | null)[] = [];
-    for (const member of members) {
-        const resolved = resolveMember(member, context);
-        if (resolved.kind !== 'tracks') {
-            return members.length === 1 ? resolved : { kind: 'unresolved' };
-        }
-        for (const [index, trackId] of resolved.trackIds.entries()) {
-            if (!trackIds.includes(trackId)) {
-                trackIds.push(trackId);
-                families.push(resolved.families[index] ?? null);
-            }
-        }
-    }
-    if (trackIds.length === 0) {
-        return { kind: 'unresolved' };
-    }
-    return { kind: 'tracks', trackIds, families };
-}
 
 function readClauses(pattern: RegExp, masked: string, prompt: string): ClauseMatch[] {
     return matchesOf(pattern, masked).map((match) => {
