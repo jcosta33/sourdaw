@@ -1,6 +1,7 @@
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { hasUnprojectedAudioSourceWrite } from './hasUnprojectedAudioSourceWrite';
+import { movesLiveCapturedClipState } from './movesLiveCapturedClipState';
 import { projectClipFieldEdit } from './projectClipFieldEdit';
 import { projectClipRestore } from './projectClipRestore';
 import { projectDuplicate } from './projectDuplicate';
@@ -473,5 +474,9 @@ export function projectClipAction(
         state = { ...state, tracks: null };
     }
     state = { ...state, tracks: tracksWithProjectedClips(state) };
+    if (movesLiveCapturedClipState(action, state)) {
+        // The prefix carries no stored rows or clip lanes, so no later action may plan from the clip this leaves.
+        state = { ...state, tracks: null };
+    }
     return lookup(action, state, trackIds);
 }

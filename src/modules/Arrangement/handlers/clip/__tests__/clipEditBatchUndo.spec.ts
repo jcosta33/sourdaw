@@ -7,6 +7,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -114,12 +115,39 @@ function seedAudioClip(): void {
     flushAutomergeStorageWrites();
 }
 
-type ProjectState = { clips: Clip[]; notes: unknown };
+/** Seeds one clip-scoped automation lane on the clip, with points at beats 2 and 6. */
+function seedClipLane(): void {
+    automationStore.set({
+        lanes: [
+            {
+                id: 'clip-lane',
+                trackId: 'track-1',
+                clipId: CLIP_ID,
+                parameterId: 'gain',
+                parameterName: 'Gain',
+                points: [
+                    { id: 'lane-point-two', beat: 2, value: 0.25, curve: 'linear', tension: 0 },
+                    { id: 'lane-point-six', beat: 6, value: 0.75, curve: 'linear', tension: 0 },
+                ],
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: false,
+                minValue: 0,
+                maxValue: 1,
+            },
+        ],
+    });
+    flushAutomergeStorageWrites();
+}
+
+type ProjectState = { clips: Clip[]; notes: unknown; lanes: unknown };
 
 function captureProject(): ProjectState {
     return structuredClone({
         clips: trackStore.value?.tracks[0]?.clips ?? [],
         notes: midiStore.value?.notesByClipId ?? {},
+        lanes: automationStore.value?.lanes ?? [],
     });
 }
 
@@ -208,6 +236,113 @@ const midiEdits: Array<{ name: string; edit: AppAction }> = [
     },
 ];
 
+const BATCH_MODES = [
+    { mode: 'atomic', atomic: true, options: ATOMIC_OPTIONS, refusedStatus: 'rejected' },
+    // Without compensation required, the split's own validation refuses the batch as a conflict.
+    { mode: 'plain', atomic: false, options: PLAIN_OPTIONS, refusedStatus: 'conflicted' },
+] as const;
+
+function seedMidiClipWithLane(): void {
+    seedMidiClip();
+    seedClipLane();
+}
+
+function seedAudioClipWithLane(): void {
+    seedAudioClip();
+    seedClipLane();
+}
+
+const splitAt = (beat: number): AppAction => ({ type: 'splitClip', payload: { clipId: CLIP_ID, beat } });
+const trimStartTo = (newStartBeat: number): AppAction => ({
+    type: 'trimClipStart',
+    payload: { clipId: CLIP_ID, newStartBeat },
+});
+const midiSlipTo = (offset: number): AppAction => ({
+    type: 'slipClipContent',
+    payload: { clipId: CLIP_ID, clipType: 'midi', offset },
+});
+const nudgeBy = (beats: number): AppAction => ({ type: 'nudgeClip', payload: { clipId: CLIP_ID, beats } });
+
+type LiveCaptureRow = { name: string; seed: () => void; batch: AppAction[] };
+
+/**
+ * A split captures the clip's stored MIDI rows and clip-scoped automation lanes as they stand when the batch is
+ * admitted. An earlier edit that moves either leaves that capture stale, so the batch is refused outright.
+ */
+const LIVE_CAPTURE_REFUSED_ROWS: LiveCaptureRow[] = [
+    {
+        name: 'a looped start trim past one loop length shifts the stored rows before a split',
+        seed: seedLoopedMidiClip,
+        batch: [trimStartTo(5), splitAt(8)],
+    },
+    {
+        name: 'a looped slip whose wrap raises the phase lifts the stored rows before a split',
+        seed: seedLoopedMidiClip,
+        batch: [midiSlipTo(-1), splitAt(8)],
+    },
+    {
+        name: 'a nudge of a MIDI clip shifts its clip-scoped lane before a split',
+        seed: seedMidiClipWithLane,
+        batch: [nudgeBy(1), splitAt(5)],
+    },
+    {
+        // The audio split writes its admitted lane copy, so it would cut the lane where it stood before the nudge.
+        name: 'a nudge of an audio clip shifts its clip-scoped lane before a split',
+        seed: seedAudioClipWithLane,
+        batch: [nudgeBy(1), splitAt(5)],
+    },
+];
+
+/** Edits that leave the stored rows and clip-scoped lanes where the split's capture finds them. */
+const LIVE_CAPTURE_EXACT_ROWS: LiveCaptureRow[] = [
+    {
+        name: 'a looped start trim within one loop length before a split',
+        seed: seedLoopedMidiClip,
+        batch: [trimStartTo(2), splitAt(8)],
+    },
+    {
+        name: 'a looped slip that does not raise the phase before a split',
+        seed: seedLoopedMidiClip,
+        batch: [midiSlipTo(1), splitAt(8)],
+    },
+    {
+        name: 'a start trim of a MIDI clip that does not loop before a split',
+        seed: seedMidiClipWithLane,
+        batch: [trimStartTo(1), splitAt(4)],
+    },
+    {
+        name: 'a backward slip of a MIDI clip that does not loop before a split',
+        seed: seedMidiClipWithLane,
+        batch: [midiSlipTo(-1), splitAt(4)],
+    },
+    {
+        name: 'an end trim of a MIDI clip before a split',
+        seed: seedMidiClipWithLane,
+        batch: [{ type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 6 } }, splitAt(4)],
+    },
+    {
+        name: 'a nudge of a MIDI clip with no clip-scoped lane before a split',
+        seed: seedMidiClip,
+        batch: [nudgeBy(1), splitAt(5)],
+    },
+    {
+        name: 'a rename, color, mute and lock of a MIDI clip with a clip-scoped lane before a split',
+        seed: seedMidiClipWithLane,
+        batch: [
+            { type: 'renameClip', payload: { clipId: CLIP_ID, name: 'Renamed' } },
+            { type: 'setClipColor', payload: { clipId: CLIP_ID, color: '#00ff00' } },
+            { type: 'muteClip', payload: { clipId: CLIP_ID, muted: true } },
+            { type: 'lockClip', payload: { clipId: CLIP_ID, locked: true } },
+            splitAt(4),
+        ],
+    },
+    {
+        name: 'a fade of an audio clip with a clip-scoped lane before a split',
+        seed: seedAudioClipWithLane,
+        batch: [{ type: 'setClipFade', payload: { clipId: CLIP_ID, fadeInBeats: 1, fadeOutBeats: 1 } }, splitAt(4)],
+    },
+];
+
 describe('clip edits batched with actions the plan does not project', () => {
     beforeEach(() => {
         Container.clear();
@@ -221,6 +356,7 @@ describe('clip edits batched with actions the plan does not project', () => {
         registerHandlerMap(getArrangementHandlers());
         registerHandlerMap(getTransportHandlers());
         registerHandlerMap(getMacroHandlers());
+        automationStore.set({ lanes: [] });
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];
         unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {
@@ -245,6 +381,7 @@ describe('clip edits batched with actions the plan does not project', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         midiStore.set({ probabilitySeed: 1, notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
         takeLaneStore.set({ lanes: [] });
+        automationStore.set({ lanes: [] });
         transportStore.set(defaultTransportState);
         tempoMapStore.set({ changes: [] });
         configureAutomergeStoragePort(null);
@@ -315,6 +452,29 @@ describe('clip edits batched with actions the plan does not project', () => {
             const { observed, expected } = await runBatchRoundTrip(batchOf(NON_SHIFTING_TRIM_START), { atomic: true });
             expect(observed).toEqual(expected);
             expect(clipA()).toMatchObject({ startBeat: NON_SHIFTING_TRIM_START, endBeat: 8 });
+        });
+    });
+
+    describe.each(LIVE_CAPTURE_REFUSED_ROWS)('$name', ({ seed, batch }) => {
+        it.each(BATCH_MODES)('refuses the $mode batch with nothing written and no undo entry', async (mode) => {
+            seed();
+            const before = captureProject();
+
+            const result = await executeAppActionBatch(batch, mode.options);
+
+            expect({
+                status: result.status,
+                project: captureProject(),
+                entries: undoStore.value?.past.length ?? 0,
+            }).toEqual({ status: mode.refusedStatus, project: before, entries: 0 });
+        });
+    });
+
+    describe.each(LIVE_CAPTURE_EXACT_ROWS)('$name', ({ seed, batch }) => {
+        it.each(BATCH_MODES)('commits the $mode batch and undoes and redoes it exactly', async (mode) => {
+            seed();
+            const { observed, expected } = await runBatchRoundTrip(batch, { atomic: mode.atomic });
+            expect(observed).toEqual(expected);
         });
     });
 
