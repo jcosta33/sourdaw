@@ -16,7 +16,8 @@ import {
     type AuditionOperationFailure,
     type AuditionTrial,
 } from './desktopGrandBouleAuditionEvidence.ts';
-import { captureAdmissionFailure, captureBlackHole, captureReadFailure } from './desktopGrandBouleCapture.ts';
+import { captureAdmissionFailure, captureGrandBouleBlackHole, captureReadFailure } from './desktopGrandBouleCapture.ts';
+import { observeGrandBouleReceiverIntegrity } from './desktopGrandBouleReceiverIntegrity.ts';
 import { STEP_TIMEOUT_MS, step } from './packagedAppSession.ts';
 
 const DEVICE = 'BlackHole 2ch';
@@ -144,7 +145,7 @@ async function fixture(page: Page, observations: AuditionObservations): Promise<
     return card;
 }
 
-type Capture = Awaited<ReturnType<typeof captureBlackHole>>;
+type Capture = Awaited<ReturnType<typeof captureGrandBouleBlackHole>>;
 
 function auditionErrorClass(error: unknown): AuditionOperationFailure['error'] {
     if (error instanceof CaptureReadError) {
@@ -551,7 +552,7 @@ export async function driveDesktopGrandBouleAudition(
     }
     const trace = createAuditionTrace(observations);
     let app: Awaited<ReturnType<typeof launchEditorSession>> | undefined;
-    let capture: Awaited<ReturnType<typeof captureBlackHole>> | undefined;
+    let capture: Awaited<ReturnType<typeof captureGrandBouleBlackHole>> | undefined;
     try {
         app = await launchEditorSession(binary);
         const { page } = app;
@@ -576,7 +577,7 @@ export async function driveDesktopGrandBouleAudition(
         try {
             capture = await step(
                 'admit BlackHole media capture',
-                () => captureBlackHole(page, allowHiddenDefault),
+                () => captureGrandBouleBlackHole(page, allowHiddenDefault),
                 STEP_TIMEOUT_MS
             );
         } catch (error) {
@@ -591,7 +592,13 @@ export async function driveDesktopGrandBouleAudition(
             () => fixture(page, observations),
             8 * STEP_TIMEOUT_MS
         );
-        await observeTrials(page, observer, observations, trace);
+        await observeGrandBouleReceiverIntegrity(
+            page,
+            () => observeTrials(page, observer, observations, trace),
+            (integrity) => {
+                observations.receiverIntegrity = integrity;
+            }
+        );
         trace.mark('final-card');
         await card.waitFor({ state: 'visible' });
     } catch (error) {
