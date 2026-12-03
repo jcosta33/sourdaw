@@ -3402,7 +3402,7 @@
             "count": 3
         },
         "typescript/no-non-null-assertion": {
-            "count": 29
+            "count": 28
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeSharedVocalFxBusesPlan.ts": {
@@ -9520,9 +9520,6 @@
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
         }
     },
     "src/modules/AudioEngine/useCases/livePlayback/readLiveMidiProgramme.ts": {
@@ -17204,7 +17201,7 @@
     },
     "src/modules/TimelineEditor/presentations/views/Inspector/ExternalPluginParameterList.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/TimelineEditor/presentations/views/Inspector/TrackAutomationSection.tsx": {
