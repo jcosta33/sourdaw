@@ -3374,6 +3374,24 @@ describe('the device an instruction adds or acts with states no track before its
     });
 });
 
+describe('a whole word of a track name before a back-reference states that track', () => {
+    it.each([
+        ['digits', 'Lead2Vox'],
+        ['a capital', 'MainLead'],
+    ])('refuses the Keys gain for "the lead" beside a track whose name %s split into words, as %s', (_split, name) => {
+        const lead = createTrack({ id: 'track-mix-split-lead', name });
+        const result = compileAndBridge(
+            'Mute Keys. Set the lead volume to 75% so it sits better',
+            [trackItem('setTrackGain', mixKeys, { gain: 0.75 })],
+            [],
+            { ...mixContext, tracks: [...mixContext.tracks, lead] }
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+    });
+});
+
 describe('a name fragment picks only tracks whose name has it as a word start', () => {
     it('refuses Launchpad for "turn down the pads by 3 dB"', () => {
         const { context, track } = namedTracksContext(['Warm Pad', 'Dark Pad', 'Launchpad']);
