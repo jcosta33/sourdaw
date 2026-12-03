@@ -3257,13 +3257,13 @@ describe('a word of a track name that is a stop word of the request states no tr
         expect(targetsOf(result)).toEqual([mixVocals.id, mixVocals.id]);
     });
 
-    it('grounds "Mute Vocals. Add 2 compressors to it." beside a track named Synth 2', () => {
-        const synth2 = createTrack({ id: 'track-mix-synth-2', name: 'Synth 2' });
+    it('grounds "Mute Vocals. Add 1 compressor to it." beside a track named Synth 1', () => {
+        const synth1 = createTrack({ id: 'track-mix-synth-1', name: 'Synth 1' });
         const result = compileAndBridge(
-            'Mute Vocals. Add 2 compressors to it.',
+            'Mute Vocals. Add 1 compressor to it.',
             [trackItem('muteTrack', mixVocals, { muted: true }), addDeviceItem(mixVocals, 'builtin-compressor')],
             [],
-            { ...mixContext, tracks: [...mixContext.tracks, synth2] }
+            { ...mixContext, tracks: [...mixContext.tracks, synth1] }
         );
 
         expect(result.rejections).toEqual([]);
