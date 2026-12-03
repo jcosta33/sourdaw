@@ -11,6 +11,11 @@
  * Faust DSP modules (`isFaustModule`, populated by the same registrations app
  * initialization performs).
  *
+ * A device's `parameterValues` keys are held to the same standard: a key the
+ * descriptor does not declare never reaches the device, which then renders its
+ * default (the EDM and rock Brickwall limiters once wrote `threshold` for
+ * `lim-threshold`).
+ *
  * Template files are discovered by glob so a newly added file joins the census
  * without being registered here.
  */
@@ -91,5 +96,30 @@ describe('project template device descriptor census', () => {
             }
         }
         expect(failures.join('\n'), 'template devices that resolve to no descriptor').toBe('');
+    });
+
+    it('stores only parameter ids the device descriptor declares', async () => {
+        const failures: string[] = [];
+        for (const { fileName, create } of templateCreateFunctions()) {
+            finalizedTrackLists.length = 0;
+            await create();
+
+            for (const track of finalizedTrackLists[0] ?? []) {
+                for (const device of track.devices) {
+                    const descriptor = getPluginById(device.type);
+                    if (descriptor === undefined) {
+                        continue;
+                    }
+                    const declared = new Set(descriptor.parameters.map((parameter) => parameter.id));
+                    const undeclared = Object.keys(device.parameterValues).filter((key) => !declared.has(key));
+                    if (undeclared.length > 0) {
+                        failures.push(
+                            `${fileName}: ${track.name} / ${device.name} (${device.type}): ${undeclared.join(', ')}`
+                        );
+                    }
+                }
+            }
+        }
+        expect(failures.join('\n'), 'template parameter keys the descriptor does not declare').toBe('');
     });
 });
