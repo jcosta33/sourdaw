@@ -10762,6 +10762,8 @@ describe('delivery author authentication', () => {
         };
         try {
             commitRange(root, 'one.txt');
+            // A commit otherwise starts detached auto-maintenance, whose lock races the store listing.
+            git(['config', 'maintenance.auto', 'false']);
             for (const name of ['two.txt', 'three.txt', 'four.txt', 'five.txt']) {
                 commitFile(name);
             }
