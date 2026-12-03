@@ -150,7 +150,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/agentReference/__tests__/resolveAgentReference.spec.ts",
-                    "digest": "e41cba2248e2b5cc948ae7bfdb264552df09453d9c0bd19bc1ed04a1c0ff2488"
+                    "digest": "a4dc6441f56270973182c51dcc7dc6c11ef280b53763673df03b8cd8e03829af"
                 }
             ]
         },
@@ -790,7 +790,7 @@
                 },
                 {
                     "path": "evidence/agent-campaign/corpora/held-out.json",
-                    "digest": "985d2f21f0ce5084df3f8e592cb93b384896dcef353ade01b4d1ec8c5d4ddbf7"
+                    "digest": "25f86913228980b0e86fe442001190090bf78b5261cbdad87f57ec144786652d"
                 },
                 {
                     "path": "scripts/agent-campaign/run-evidence-gate.ts",
@@ -838,7 +838,7 @@
             "fixtures": [
                 {
                     "path": "electron/__tests__/commands.spec.ts",
-                    "digest": "32cae718584a16017798250c4a8811a146bf6ae2ec17f3dacf42cf9dddfe6496"
+                    "digest": "17e14e21b91a708b6ce2043b0d62a8587abfb7c2d2bdbd231b1dc478cc3d1c2c"
                 },
                 {
                     "path": "electron/__tests__/webviewSecurity.spec.ts",
