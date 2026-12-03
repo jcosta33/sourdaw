@@ -1430,6 +1430,55 @@
           }
         ]
       },
+      "native-windows-crate": {
+        "name": "Native crate (Windows)",
+        "needs": "decide",
+        "if": "(needs.decide.outputs.rust == 'true')",
+        "runs-on": "windows-latest",
+        "timeout-minutes": 60,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Install the pinned Rust toolchain",
+            "run": "rustup show"
+          },
+          {
+            "name": "Cache cargo build",
+            "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
+          },
+          {
+            "name": "Cache Cargo dependencies",
+            "id": "cargo-deps",
+            "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            "with": {
+              "path": "~/.cargo/registry\n~/.cargo/git\n",
+              "key": "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}"
+            }
+          },
+          {
+            "name": "Lint the native crate",
+            "env": {
+              "CARGO_HTTP_MULTIPLEXING": "false",
+              "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
+            },
+            "run": "cargo clippy --package sourdaw-native --all-targets --features napi-addon"
+          },
+          {
+            "name": "Test the native crate",
+            "env": {
+              "CARGO_HTTP_MULTIPLEXING": "false",
+              "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
+            },
+            "run": "cargo test --package sourdaw-native --features napi-addon"
+          }
+        ]
+      },
       "native-parity": {
         "name": "Native parity (macOS)",
         "needs": "decide",
@@ -1592,6 +1641,7 @@
           "native-macos",
           "native-windows",
           "native-linux",
+          "native-windows-crate",
           "native-parity",
           "dependency-review",
           "pr-secrets"
@@ -1606,7 +1656,7 @@
               "RESULTS": "${{ toJSON(needs) }}",
               "PULL_REQUEST": "${{ github.event.pull_request != null }}"
             },
-            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"unit\", \"unit-coverage\", \"tooling-unit\", \"smoke\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-parity\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .unit.result == selected(.decide.outputs.web) and\n  .[\"unit-coverage\"].result == selected(.decide.outputs.web) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-parity\"].result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.web == \"true\" then \"true\" else \"false\" end) and\n  .smoke.result == (if $pr == \"true\" then selected(.decide.outputs.e2e) elif $pr == \"false\" then \"skipped\" else error(\"missing PR verdict\") end) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
+            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"unit\", \"unit-coverage\", \"tooling-unit\", \"smoke\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-windows-crate\", \"native-parity\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .unit.result == selected(.decide.outputs.web) and\n  .[\"unit-coverage\"].result == selected(.decide.outputs.web) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows-crate\"].result == selected(.decide.outputs.rust) and\n  .[\"native-parity\"].result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.web == \"true\" then \"true\" else \"false\" end) and\n  .smoke.result == (if $pr == \"true\" then selected(.decide.outputs.e2e) elif $pr == \"false\" then \"skipped\" else error(\"missing PR verdict\") end) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
           }
         ]
       }
@@ -3503,6 +3553,43 @@
           {
             "name": "Test the native crate",
             "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
+          }
+        ]
+      },
+      "native-windows-crate": {
+        "name": "Seed Windows native dependencies",
+        "if": "github.ref == 'refs/heads/main'",
+        "runs-on": "windows-latest",
+        "timeout-minutes": 60,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+          },
+          {
+            "name": "Install the pinned Rust toolchain",
+            "run": "rustup show"
+          },
+          {
+            "name": "Cache cargo build",
+            "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
+          },
+          {
+            "name": "Cache Cargo dependencies",
+            "id": "cargo-deps",
+            "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            "with": {
+              "path": "~/.cargo/registry\n~/.cargo/git\n",
+              "key": "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}"
+            }
+          },
+          {
+            "name": "Lint the native crate",
+            "run": "cargo clippy --package sourdaw-native --all-targets --features napi-addon"
+          },
+          {
+            "name": "Test the native crate",
+            "run": "cargo test --package sourdaw-native --features napi-addon"
           }
         ]
       }
