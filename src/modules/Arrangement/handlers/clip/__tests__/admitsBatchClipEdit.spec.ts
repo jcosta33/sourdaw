@@ -49,10 +49,21 @@ function seedClipLane(): void {
 }
 
 /**
- * Whether the edit at `actionIndex` of `actions` is admitted, with `recorded` saying whether it carries its guard.
- * Each split is first prepared as batch admission prepares it, which is what lets the plan project it.
+ * How the batch reaches validation: fresh, or replayed from recorded history by grouped undo or redo, with the edit
+ * carrying its guard or not.
  */
-function admits(actions: AppAction[], actionIndex: number, recorded = false): boolean {
+type Step = { guarded: boolean; replay: boolean };
+
+const FRESH: Step = { guarded: false, replay: false };
+const GUARDED_FRESH: Step = { guarded: true, replay: false };
+const GUARDED_REPLAY: Step = { guarded: true, replay: true };
+const UNGUARDED_REPLAY: Step = { guarded: false, replay: true };
+
+/**
+ * Whether the edit at `actionIndex` of `actions` is admitted as `step` reaches it. Each split is first prepared as
+ * batch admission prepares it, which is what lets the plan project it.
+ */
+function admits(actions: AppAction[], actionIndex: number, step: Step = FRESH): boolean {
     for (const [index, prior] of actions.entries()) {
         if (prior.type === 'splitClip') {
             handleSplitClip.materializeCommandArguments?.(prior, { actions, actionIndex: index });
@@ -62,7 +73,7 @@ function admits(actions: AppAction[], actionIndex: number, recorded = false): bo
     if (action === undefined || !isClipEdit(action)) {
         throw new Error('Expected a clip edit at the index');
     }
-    return admitsBatchClipEdit(action, recorded, { actions, actionIndex });
+    return admitsBatchClipEdit(action, step.guarded, { actions, actionIndex, replaysRecordedHistory: step.replay });
 }
 
 function isClipEdit(action: AppAction): action is ClipEditAction {
@@ -97,7 +108,7 @@ describe('admitsBatchClipEdit', () => {
             seed({ type: 'midi' });
 
             expect(admits([duplicate, rename('c1', 'b')], 1)).toBe(false);
-            expect(admits([duplicate, rename('c1', 'b', 'Test Clip')], 1, true)).toBe(false);
+            expect(admits([duplicate, rename('c1', 'b', 'Test Clip')], 1, GUARDED_REPLAY)).toBe(false);
         });
     });
 
@@ -139,11 +150,18 @@ describe('admitsBatchClipEdit', () => {
             expect(admits([rename('c1', 'a'), nudge], 0)).toBe(true);
         });
 
-        it('refuses a fresh edit before an action the plan does not project, and admits a recorded leg there', () => {
+        it('refuses a fresh edit before an action the plan does not project, and admits a replayed guarded leg there', () => {
             seed({ type: 'midi' });
 
             expect(admits([rename('c1', 'a'), duplicate], 0)).toBe(false);
-            expect(admits([rename('c1', 'a', 'Test Clip'), duplicate], 0, true)).toBe(true);
+            expect(admits([rename('c1', 'a', 'Test Clip'), duplicate], 0, GUARDED_REPLAY)).toBe(true);
+        });
+
+        it('refuses a fresh edit carrying the guard a recorded leg carries, and a replayed leg without one', () => {
+            seed({ type: 'midi' });
+
+            expect(admits([rename('c1', 'a', 'Test Clip'), duplicate], 0, GUARDED_FRESH)).toBe(false);
+            expect(admits([rename('c1', 'a'), duplicate], 0, UNGUARDED_REPLAY)).toBe(false);
         });
 
         it('refuses a fresh edit before an audio start trim of the clip', () => {
@@ -159,6 +177,7 @@ describe('admitsBatchClipEdit', () => {
             seedClipLane();
 
             expect(admits([split(), nudge], 1)).toBe(false);
+            expect(admits([split(), nudge], 1, GUARDED_FRESH)).toBe(false);
         });
 
         it('admits a nudge of a split clip that owns no clip-scoped lane', () => {

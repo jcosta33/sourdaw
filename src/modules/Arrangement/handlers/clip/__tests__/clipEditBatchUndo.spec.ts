@@ -11,6 +11,7 @@ import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeAppAction,
     executeAppActionBatch,
     getMacroHandlers,
     redo,
@@ -634,6 +635,69 @@ const UNRECORDABLE_CHAINS: LiveCaptureRow[] = [
     },
 ];
 
+const MIDI_CLIP_PLACEMENT = { startBeat: 0, endBeat: 8 };
+
+/**
+ * Fresh batches whose edit carries the expectation a recorded inverse or redo carries. The expectation holds, so
+ * only the fresh admission conditions can refuse them: a payload never claims to replay a recorded step.
+ */
+const FRESH_GUARDED_ROWS: LiveCaptureRow[] = [
+    {
+        name: 'a rename guarded by the current name before a removal of the clip',
+        seed: seedMidiClip,
+        batch: [
+            { type: 'renameClip', payload: { clipId: CLIP_ID, name: 'Renamed', expectedName: 'Intro' } },
+            { type: 'removeClip', payload: { clipId: CLIP_ID } },
+        ],
+    },
+    {
+        name: 'a nudge guarded by its start before a split of a clip with a clip-scoped lane',
+        seed: seedMidiClipWithLane,
+        batch: [{ type: 'nudgeClip', payload: { clipId: CLIP_ID, beats: 1, expectedStartBeat: 0 } }, splitAt(5)],
+    },
+    {
+        name: 'a nudge guarded by its placement before a split of a clip with a clip-scoped lane',
+        seed: seedMidiClipWithLane,
+        batch: [
+            { type: 'nudgeClip', payload: { clipId: CLIP_ID, beats: 1, expectedPlacement: MIDI_CLIP_PLACEMENT } },
+            splitAt(5),
+        ],
+    },
+    {
+        name: 'a nudge guarded by its start of the lane-owning fragment of a split',
+        seed: seedMidiClipWithLane,
+        batch: [splitAt(4), { type: 'nudgeClip', payload: { clipId: CLIP_ID, beats: 1, expectedStartBeat: 0 } }],
+    },
+    {
+        name: 'a nudge guarded by its placement of the lane-owning fragment of a split',
+        seed: seedMidiClipWithLane,
+        batch: [
+            splitAt(4),
+            {
+                type: 'nudgeClip',
+                payload: { clipId: CLIP_ID, beats: 1, expectedPlacement: { startBeat: 0, endBeat: 4 } },
+            },
+        ],
+    },
+];
+
+/**
+ * Batches whose grouped undo replays a recorded edit beside an action the fresh conditions would not admit as its
+ * neighbour (the undo of a rename beside the restore of the split after it), so they pass only as recorded steps.
+ */
+const RECORDED_REPLAY_ROWS: LiveCaptureRow[] = [
+    {
+        name: 'a rename then a split of the clip',
+        seed: seedMidiClip,
+        batch: [{ type: 'renameClip', payload: { clipId: CLIP_ID, name: 'Renamed' } }, splitAt(4)],
+    },
+    {
+        name: 'a nudge then a split of the clip',
+        seed: seedMidiClip,
+        batch: [nudgeBy(1), splitAt(5)],
+    },
+];
+
 /** A deterministic generator, so a failing batch reproduces from its seed. */
 function createRandom(seed: number): () => number {
     let state = seed;
@@ -1056,6 +1120,52 @@ describe('clip edits batched with actions the plan does not project', () => {
                     project: captureProject(),
                     entries: undoStore.value?.past.length ?? 0,
                 }).toEqual({ refused: true, project: before, entries: 0 });
+            });
+        });
+
+        describe.each(FRESH_GUARDED_ROWS)('$name', ({ seed, batch }) => {
+            it.each(BATCH_MODES)('refuses the $mode batch with nothing written and no undo entry', async (mode) => {
+                seed();
+                const before = captureProject();
+
+                const result = await executeAppActionBatch(batch, mode.options);
+
+                expect({
+                    refused: result.status === 'rejected' || result.status === 'conflicted',
+                    project: captureProject(),
+                    entries: undoStore.value?.past.length ?? 0,
+                }).toEqual({ refused: true, project: before, entries: 0 });
+            });
+        });
+
+        describe.each(RECORDED_REPLAY_ROWS)('$name', ({ seed, batch }) => {
+            it('replays the atomic batch through its grouped undo and redo exactly', async () => {
+                seed();
+                const { observed, expected } = await runBatchRoundTrip(batch, { atomic: true });
+                expect(observed).toEqual(expected);
+            });
+
+            it('replays the macro playing it through its grouped undo and redo exactly', async () => {
+                seed();
+                const before = captureProject();
+                macroStore.set({
+                    macros: [{ id: 'macro-1', name: 'Clip edits', actions: batch, createdAt: 0 }],
+                    recording: false,
+                    currentRecording: [],
+                });
+
+                await executeAppAction({ type: 'playMacro', payload: { macroId: 'macro-1' } });
+                const played = captureProject();
+                await undo();
+                const afterUndo = captureProject();
+                await redo();
+
+                expect({ notifications, afterUndo, afterRedo: captureProject() }).toEqual({
+                    notifications: [],
+                    afterUndo: before,
+                    afterRedo: played,
+                });
+                expect(played).not.toEqual(before);
             });
         });
 

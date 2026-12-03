@@ -59,14 +59,16 @@ function hasOnlyAdmittedNeighbours(clip: Clip, context: HandlerValidationContext
  * - for a fresh edit, it does not move the clip's stored rows or clip-scoped lanes after a split of the clip, which
  *   the split's restore could not vouch for.
  *
- * A recorded inverse or redo carries the expectation its handler guards (`recorded`). It replays only the batch
- * a fresh edit was admitted in, or a group of entries recorded one action at a time, so its own guard decides it
- * against the state the plan knows, and the neighbour and split conditions, which describe the fresh batch, do not
- * apply to it.
+ * A recorded inverse or redo replayed by grouped undo or redo (`context.replaysRecordedHistory`, which only those
+ * executors set) that carries the expectation its handler guards (`guarded`) replays only the batch a fresh edit
+ * was admitted in, or a group of entries recorded one action at a time, so its own guard decides it against the
+ * state the plan knows, and the neighbour and split conditions, which describe the fresh batch, do not apply to it.
+ * A fresh batch never earns that exemption from its payload: an expectation a fresh command carries is checked by
+ * its guard and the edit still meets every fresh condition.
  */
 export function admitsBatchClipEdit(
     action: ClipEditAction,
-    recorded: boolean,
+    guarded: boolean,
     context?: HandlerValidationContext
 ): boolean {
     if (!context || context.actions.length < 2) {
@@ -76,7 +78,7 @@ export function admitsBatchClipEdit(
     if (!clip || !projectsClip(action, clip)) {
         return false;
     }
-    if (recorded) {
+    if (guarded && context.replaysRecordedHistory) {
         return true;
     }
     return hasOnlyAdmittedNeighbours(clip, context) && !movesSplitClipLiveState(clip.id, context);
