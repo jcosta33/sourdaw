@@ -24,7 +24,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
-import { getPluginById } from '#/modules/Arrangement/useCases';
+import { getFactoryPresets, getPluginById } from '#/modules/Arrangement/useCases';
 import { registerBuiltinFaustDSP, isFaustModule } from '#/modules/PluginHost/useCases';
 import { registerProSynthInstruments } from '#/modules/Synth/useCases';
 
@@ -125,5 +125,27 @@ describe('project template device descriptor census', () => {
             }
         }
         expect(failures.join('\n'), 'template parameter keys the descriptor does not declare').toBe('');
+    });
+
+    it('keeps the Ambient Shimmer Pad device chain equal to the factory FM pad preset', async () => {
+        const preset = getFactoryPresets().find((candidate) => candidate.id === 'factory-faust-fm-pad');
+        if (preset === undefined) {
+            throw new Error('factory preset factory-faust-fm-pad must exist');
+        }
+        const ambient = templateCreateFunctions().find(({ fileName }) => fileName === '../ambient.ts');
+        if (ambient === undefined) {
+            throw new Error('the census must discover the ambient template file');
+        }
+
+        finalizedTrackLists.length = 0;
+        await ambient.create();
+        const shimmer = (finalizedTrackLists[0] ?? []).find((track) => track.name === 'Shimmer Pad');
+        if (shimmer === undefined) {
+            throw new Error('the Ambient template must contain a Shimmer Pad track');
+        }
+
+        expect(shimmer.devices.map(({ type, name, parameterValues }) => ({ type, name, parameterValues }))).toEqual(
+            preset.devices.map(({ type, name, parameterValues }) => ({ type, name, parameterValues }))
+        );
     });
 });

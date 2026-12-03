@@ -48,8 +48,6 @@ vi.mock('../../templateHelpers/setChordProgression', () => ({
 }));
 vi.mock('../../templateHelpers/setMasterChain', () => ({ setMasterChain: builderMocks.setMasterChain }));
 
-import { getFactoryPresets } from '#/modules/Arrangement/useCases';
-
 import { createAmbientTemplate } from '../ambient';
 
 describe('createAmbientTemplate', () => {
@@ -118,28 +116,5 @@ describe('createAmbientTemplate', () => {
             const target = call[0]?.to;
             expect(target).toEqual({ id: 'track-bus' });
         }
-    });
-
-    it('inlines the factory FM Shimmer Pad preset devices exactly', async () => {
-        const preset = getFactoryPresets().find((candidate) => candidate.id === 'factory-faust-fm-pad');
-        expect(preset).toBeDefined();
-        const [instrument, ...effects] = preset?.devices ?? [];
-
-        await createAmbientTemplate();
-        const calls = builderMocks.createInstrumentTrack.mock.calls as Array<
-            Array<{
-                name?: string;
-                deviceType?: string;
-                deviceParams?: Record<string, number>;
-                extraDevices?: Array<{ type: string; name: string; params: Record<string, number> }>;
-            }>
-        >;
-        const shimmer = calls.map((call) => call[0]).find((input) => input?.name === 'Shimmer Pad');
-
-        expect(shimmer?.deviceType).toBe(instrument?.type);
-        expect(shimmer?.deviceParams).toEqual(instrument?.parameterValues);
-        expect(shimmer?.extraDevices).toEqual(
-            effects.map((effect) => ({ type: effect.type, name: effect.name, params: effect.parameterValues }))
-        );
     });
 });
