@@ -1092,7 +1092,7 @@ jobs:
           fi
           guest_root="$RUNNER_TEMP/guest-kernel"
           mkdir -p "$guest_root/debs"
-          (cd "$guest_root/debs" && bash "$GITHUB_WORKSPACE/scripts/aptWithoutMicrosoftFeed.sh" --deadline 8m -- apt-get download "linux-image-$kernel_version" "linux-modules-$kernel_version" "linux-modules-extra-$kernel_version")
+          bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- env --chdir="$guest_root/debs" apt-get download "linux-image-$kernel_version" "linux-modules-$kernel_version" "linux-modules-extra-$kernel_version"
           for package in "$guest_root"/debs/*.deb; do
             dpkg-deb -x "$package" "$guest_root"
           done
