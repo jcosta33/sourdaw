@@ -1,21 +1,22 @@
+import { parse } from 'superjson';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import {
     type AgentRunBatchSchedule,
     type AgentRunBulkSetBatchSchedule,
     type AgentRunGrants,
     type AgentRunPlan,
     type AgentRunScope,
+    type AgentRunState,
 } from '../../models/AgentRun';
 import { MAX_COLLECTION_LENGTH } from '../../models/AgentRunPlanBounds';
 import { APPLICATION_TOOL_RECEIPT_MAX_BYTES } from '../../models/ApplicationOwnedTool';
 import { MAX_METRIC_GOAL_STATE_BYTES } from '../../models/MetricGoalAdmission';
-import { createAgentRunLocalStorage } from '../../stores/agentRunLocalStorage';
 import { sanitizeAgentRunState } from '../../stores/agentRunStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 
 const RUN_ID = 'restore-bound-run';
-const STORAGE_KEY = 'sourdaw-agent-runs';
 const BOUND = MAX_COLLECTION_LENGTH;
 
 const scope: AgentRunScope = {
@@ -65,23 +66,17 @@ function liveRun() {
     return { run, plan: run.plan };
 }
 
-function storedRunSnapshot(): Record<string, string | null> {
-    const storage = window.localStorage;
-    const keys = [STORAGE_KEY];
-    for (let index = 0; index < storage.length; index++) {
-        const key = storage.key(index);
-        if (key?.startsWith(`${STORAGE_KEY}:`)) {
-            keys.push(key);
-        }
-    }
-    const snapshot = Object.fromEntries(keys.map((key) => [key, storage.getItem(key)]));
-    expect(snapshot[`${STORAGE_KEY}:index`]).toBeTruthy();
-    expect(snapshot[`${STORAGE_KEY}:run:${RUN_ID}`]).toBeTruthy();
-    return snapshot;
+function storedText(): string | null {
+    return readPersistedAgentRunText();
 }
 
+/** What the next session reads: the stored text, decoded and sanitized exactly as the store loads it. */
 function reloadedRun() {
-    const state = sanitizeAgentRunState(createAgentRunLocalStorage().get());
+    const raw = storedText();
+    if (raw === null) {
+        throw new Error('Expected persisted agent run state.');
+    }
+    const state: AgentRunState = sanitizeAgentRunState(parse<unknown>(raw));
     const run = state.runs.find((candidate) => candidate.runId === RUN_ID);
     if (run === undefined) {
         throw new Error('The run did not survive the reload.');
@@ -246,7 +241,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
 
     describe.each(collectionRows)('plan $field', ({ field, bound, plan, kept }) => {
         it('refuses one entry past the bound and keeps a run written at it across a reload', () => {
-            const storedBefore = storedRunSnapshot();
+            const storedBefore = storedText();
             const overfull = planRecord(plan(bound + 1));
 
             expect(agentRunLifecycle.admitPlan(overfull)).toEqual({
@@ -258,7 +253,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
             expect(() => agentRunLifecycle.recordPlan(overfull)).toThrow(
                 `the run's plan cannot hold more than ${String(bound)} entries in ${field}`
             );
-            expect(storedRunSnapshot()).toEqual(storedBefore);
+            expect(storedText()).toBe(storedBefore);
 
             const atBound = planRecord(plan(bound));
             expect(agentRunLifecycle.admitPlan(atBound)).toBeNull();
@@ -270,7 +265,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
 
     describe.each(byteRows)('plan $field', ({ field, bound, write, kept }) => {
         it('refuses a value past its byte bound and keeps one written at it across a reload', () => {
-            const storedBefore = storedRunSnapshot();
+            const storedBefore = storedText();
             const oversized = planRecord(write(bound + 2));
 
             expect(agentRunLifecycle.admitPlan(oversized)).toEqual({
@@ -282,7 +277,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
             expect(() => agentRunLifecycle.recordPlan(oversized)).toThrow(
                 `the run's plan cannot keep ${field} larger than ${String(bound)} bytes`
             );
-            expect(storedRunSnapshot()).toEqual(storedBefore);
+            expect(storedText()).toBe(storedBefore);
 
             const atBound = planRecord(write(bound));
             expect(agentRunLifecycle.admitPlan(atBound)).toBeNull();
@@ -318,7 +313,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
         ] as const;
 
         it.each(scopeRows)('refuses run.scope.%s past the bound and keeps it at the bound', (name, build) => {
-            const storedBefore = storedRunSnapshot();
+            const storedBefore = storedText();
             const { plan } = liveRun();
             const overfull = planRecord(plan, { scope: build(BOUND + 1) });
 
@@ -331,14 +326,14 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
             expect(() => agentRunLifecycle.recordPlan(overfull)).toThrow(
                 `the run cannot hold more than ${String(BOUND)} entries in run.scope.${name}`
             );
-            expect(storedRunSnapshot()).toEqual(storedBefore);
+            expect(storedText()).toBe(storedBefore);
 
             agentRunLifecycle.recordPlan(planRecord(plan, { scope: build(BOUND) }));
             expect(reloadedRun().scope[name]).toHaveLength(BOUND);
         });
 
         it('refuses run.grants.allowedOperationPrefixes past the bound and keeps it at the bound', () => {
-            const storedBefore = storedRunSnapshot();
+            const storedBefore = storedText();
             const { plan } = liveRun();
             const overfull = planRecord(plan, {
                 grants: { ...grants, allowedOperationPrefixes: ids('project.', BOUND + 1) },
@@ -353,7 +348,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
             expect(() => agentRunLifecycle.recordPlan(overfull)).toThrow(
                 `the run cannot hold more than ${String(BOUND)} entries in run.grants.allowedOperationPrefixes`
             );
-            expect(storedRunSnapshot()).toEqual(storedBefore);
+            expect(storedText()).toBe(storedBefore);
 
             agentRunLifecycle.recordPlan(
                 planRecord(plan, { grants: { ...grants, allowedOperationPrefixes: ids('project.', BOUND) } })
@@ -364,7 +359,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
         it.each(['limits', 'consumed'] as const)(
             'refuses run.budgets.%s past the bound on its keys and keeps it at the bound',
             (name) => {
-                const storedBefore = storedRunSnapshot();
+                const storedBefore = storedText();
                 const { plan, run } = liveRun();
                 const held = Object.keys(run.budgets[name]).length;
                 const keys = (count: number) =>
@@ -383,7 +378,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
                 expect(() => agentRunLifecycle.recordPlan(record(BOUND + 1))).toThrow(
                     `the run cannot hold more than ${String(BOUND)} entries in run.budgets.${name}`
                 );
-                expect(storedRunSnapshot()).toEqual(storedBefore);
+                expect(storedText()).toBe(storedBefore);
 
                 agentRunLifecycle.recordPlan(record(BOUND));
                 expect(Object.keys(reloadedRun().budgets[name])).toHaveLength(BOUND);
@@ -402,25 +397,25 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
         }
 
         it('refuses a reservation that would hold more attempts than the run reads back', () => {
-            const storedBefore = storedRunSnapshot();
+            const storedBefore = storedText();
 
             expect(agentRunLifecycle.reserveBudgetBatch({ runId: RUN_ID, attempts: attempts(BOUND + 1) })).toEqual({
                 status: 'hard-limit-reached',
                 reason: 'budgetAttempts',
             });
-            expect(storedRunSnapshot()).toEqual(storedBefore);
+            expect(storedText()).toBe(storedBefore);
 
             expect(agentRunLifecycle.reserveBudgetBatch({ runId: RUN_ID, attempts: attempts(BOUND) })).toEqual({
                 status: 'reserved',
             });
             expect(reloadedRun().budgetAttempts).toHaveLength(BOUND);
 
-            const storedFull = storedRunSnapshot();
+            const storedFull = storedText();
             expect(agentRunLifecycle.reserveBudgetBatch({ runId: RUN_ID, attempts: attempts(1, BOUND) })).toEqual({
                 status: 'hard-limit-reached',
                 reason: 'budgetAttempts',
             });
-            expect(storedRunSnapshot()).toEqual(storedFull);
+            expect(storedText()).toBe(storedFull);
         });
     });
 
@@ -446,12 +441,12 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
         }
 
         it('refuses alternatives past the bound and keeps a decision written at it across a reload', () => {
-            const storedBefore = storedRunSnapshot();
+            const storedBefore = storedText();
 
             expect(() => agentRunLifecycle.recordDecision({ runId: RUN_ID, decision: decision(BOUND + 1) })).toThrow(
                 `the run cannot hold more than ${String(BOUND)} entries in run.decision.alternatives`
             );
-            expect(storedRunSnapshot()).toEqual(storedBefore);
+            expect(storedText()).toBe(storedBefore);
 
             agentRunLifecycle.recordDecision({ runId: RUN_ID, decision: decision(BOUND) });
             expect(reloadedRun().decision?.alternatives).toHaveLength(BOUND);
@@ -482,13 +477,13 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
         }
 
         it('refuses a run created with a scope past the bound and persists nothing', () => {
-            const storedBefore = storedRunSnapshot();
+            const storedBefore = storedText();
 
             expect(create(BOUND + 1)).toThrow(
                 `the run cannot hold more than ${String(BOUND)} entries in run.scope.targetIds`
             );
             expect(agentRunLifecycle.get(CREATED_RUN_ID)).toBeNull();
-            expect(storedRunSnapshot()).toEqual(storedBefore);
+            expect(storedText()).toBe(storedBefore);
             expect(agentRunLifecycle.get(RUN_ID)?.runId).toBe(RUN_ID);
         });
 
