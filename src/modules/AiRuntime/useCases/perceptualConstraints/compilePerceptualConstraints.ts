@@ -12,7 +12,6 @@ import { resolveRoleFamily } from '../canonicalRoleFamilies';
 import { maskTrackReferences } from '../maskTrackReferences';
 
 import {
-    AND_JOIN,
     AS,
     CLAUSE_END,
     DIRECTION_LEAD,
@@ -26,6 +25,7 @@ import {
     LEAVE_VERB,
     LEFT_STATE,
     LINKING_VERB,
+    LIST_JOIN,
     LOW_END,
     MASK_GLYPH,
     MIX_PRONOUNS,
@@ -92,7 +92,7 @@ const LOW_END_PRESERVATION = new RegExp(
  * "from", after which a keep names the move it prevents ("keep the mix from getting wider").
  */
 const QUALITY_OBJECT_WORD = String.raw`(?!${FROM}\b)${WORD_CHARACTER}+`;
-const QUALITY_OBJECT = String.raw`(?<object>(?:${QUALITY_OBJECT_WORD}\s+){0,3}?${QUALITY_OBJECT_WORD})`;
+const QUALITY_OBJECT = String.raw`(?<object>${OBJECT_MEMBERS}|(?:${QUALITY_OBJECT_WORD}\s+){0,3}?${QUALITY_OBJECT_WORD})`;
 const MEASURABLE_TRACK_KINDS = new Set(['audio', 'midi', 'bus']);
 const SCOPE_NAMED = new RegExp(String.raw`${MASK_GLYPH}|\b${ROLE_WORD}\b`, 'iu');
 /**
@@ -390,7 +390,7 @@ function buildQualityPattern(): QualityPattern {
         'dgiu'
     );
     const continuation = new RegExp(
-        String.raw`${AND_JOIN}(?<object>${OBJECT_MEMBER})\s+${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}${CLAUSE_END}`,
+        String.raw`${TERM_JOIN}(?<object>${OBJECT_MEMBER})\s+${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}${CLAUSE_END}`,
         'dyiu'
     );
     const descriptorOf = (candidate: string): string | undefined => {
@@ -467,7 +467,7 @@ const KEPT_MOVE = new RegExp(
 );
 /** A later move under the same keep, its object its own or the one before: "and the drums from getting louder", ", from getting brighter". */
 const KEPT_MOVE_CONTINUATION = new RegExp(
-    String.raw`${AND_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
     'dyiu'
 );
 
