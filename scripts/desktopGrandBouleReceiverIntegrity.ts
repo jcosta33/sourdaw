@@ -1,6 +1,6 @@
-import type { CDPSession, Page } from 'playwright';
-
 import { MAX_RECEIVER_TRACE_EVENTS, type AuditionReceiverIntegrity } from './desktopGrandBouleAuditionEvidence.ts';
+
+import type { CDPSession, Page } from 'playwright';
 
 const CATEGORY = 'disabled-by-default-mediastream';
 const MAX_TRACE_DURATION_MS = 120_000;

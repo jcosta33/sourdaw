@@ -31,7 +31,6 @@ import {
     openBlackHoleMedia,
     RECEIVE_WORKLET,
 } from '../desktopGrandBouleCapture.ts';
-
 import { observeGrandBouleReceiverIntegrity } from '../desktopGrandBouleReceiverIntegrity.ts';
 
 const appBoundary = vi.hoisted(() => ({
