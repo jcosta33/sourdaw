@@ -20,12 +20,12 @@ import {
     type CarriedExternalPluginState,
 } from './carriedExternalPluginStates';
 import { clearExternalPluginRestoreFailure } from './clearExternalPluginRestoreFailure';
+import { dropUnpublishedLoad } from './dropUnpublishedLoad';
 import { externalLatencyReporters } from './externalLatencyReporters';
 import {
     externalPluginActivationEpoch,
     externalPluginActivationOutcomes,
     externalPluginActivationTasks,
-    overtakenExternalPluginActivations,
     type ExternalPluginActivationResult,
     type OvertakenExternalPluginActivation,
 } from './externalPluginActivationTasks';
@@ -36,8 +36,13 @@ import { loadPlugin } from './loadPlugin';
 import { markExternalPluginRestoreFailure } from './markExternalPluginRestoreFailure';
 import { pendingKeyedUnloadGenerations, pendingKeyedUnloads } from './pendingKeyedUnloads';
 import { PENDING_UNLOAD_WAIT_TIMEOUT_MS } from './pendingUnloadWaitTimeout';
+import { releaseConsumedCarry } from './releaseConsumedCarry';
+import { rememberOvertakenTask } from './rememberOvertakenTask';
 import { restorePluginState } from './restorePluginState';
 import { pluginLifecycleScheduler } from './serializePluginLifecycle';
+import { settleActivationTask } from './settleActivationTask';
+import { settleOvertakenActivation } from './settleOvertakenActivation';
+import { SUPERSEDED_LOAD, SUPERSEDED_RESTORE } from './supersededActivationOutcomes';
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 import { toExternalPluginParameters } from './toExternalPluginParameters';
 import { watchExternalPluginLatency } from './watchExternalPluginLatency';
@@ -65,132 +70,6 @@ type ActivateExternalPluginInput = {
 
 const NO_ENGINE_MESSAGE = 'Loaded without a running native engine — this plugin processes no audio yet.';
 
-const SUPERSEDED_RESTORE: ExternalPluginActivationResult = {
-    status: 'failed',
-    stage: 'restore',
-    reason: 'External plugin activation was superseded by a runtime teardown',
-};
-
-const SUPERSEDED_LOAD: ExternalPluginActivationResult = {
-    status: 'failed',
-    stage: 'attach',
-    reason: 'External plugin activation was superseded by a runtime teardown',
-};
-
-/**
- * Whether a settled activation records its outcome and drops its task. A superseded answer does not
- * describe the instance: its plugin may hold defaults with no marker, and its registered task is what
- * makes a rebuild's read and a save preserve the stored chunk, so it settles only within its own
- * generation. Any other answer describes the instance a rebuild waited on, so it settles after the
- * epoch moved on too; otherwise a rebuild whose unload rejects would leave the stale task answering
- * every later activation.
- */
-function settlesTask(
-    instanceId: string,
-    activationEpoch: number,
-    outcome: ExternalPluginActivationResult,
-    task: Promise<ExternalPluginActivationResult>
-): boolean {
-    if (externalPluginActivationTasks.get(instanceId) !== task) {
-        return false;
-    }
-    if (outcome === SUPERSEDED_RESTORE || outcome === SUPERSEDED_LOAD) {
-        return activationEpoch === externalPluginActivationEpoch.current;
-    }
-    return true;
-}
-
-/** Settle a task: record its outcome and drop it when it settles (see `settlesTask`). */
-function settleTask(
-    instanceId: string,
-    activationEpoch: number,
-    outcome: ExternalPluginActivationResult,
-    task: Promise<ExternalPluginActivationResult>
-): void {
-    if (settlesTask(instanceId, activationEpoch, outcome, task)) {
-        externalPluginActivationOutcomes.set(instanceId, outcome);
-        externalPluginActivationTasks.delete(instanceId);
-    }
-}
-
-/**
- * Remember what a superseded task that stayed registered left on its instance, so a later activation can
- * take its place (see `takeOvertakenActivation`).
- */
-function rememberOvertakenTask(
-    instanceId: string,
-    outcome: ExternalPluginActivationResult,
-    task: Promise<ExternalPluginActivationResult>,
-    leftOnInstance: OvertakenExternalPluginActivation
-): void {
-    if (
-        externalPluginActivationTasks.get(instanceId) === task &&
-        (outcome === SUPERSEDED_RESTORE || outcome === SUPERSEDED_LOAD)
-    ) {
-        overtakenExternalPluginActivations.set(task, leftOnInstance);
-    }
-}
-
-/**
- * A superseded task is kept for the rebuild that overtook it, and only the generation's clear removes
- * it. A rebuild whose unload rejected never clears and leaves the instance loaded, so the next
- * activation takes the task's place and settles the instance by what the task left on it.
- */
-function takeOvertakenActivation(instanceId: string): OvertakenExternalPluginActivation | undefined {
-    const task = externalPluginActivationTasks.get(instanceId);
-    const overtaken = task === undefined ? undefined : overtakenExternalPluginActivations.get(task);
-    if (overtaken === undefined) {
-        return undefined;
-    }
-    externalPluginActivationTasks.delete(instanceId);
-    externalPluginActivationOutcomes.delete(instanceId);
-    return overtaken;
-}
-
-/**
- * The plugin accepted the carry before the rebuild overtook its activation, so the carry is its state:
- * the carry is consumed and the instance answers as that activation would have.
- */
-function settleAcceptedCarry(
-    instanceId: string,
-    carried: CarriedExternalPluginState,
-    attachment: ExternalPluginActivationResult
-): void {
-    clearExternalPluginRestoreFailure(instanceId);
-    releaseConsumedCarry(instanceId, carried);
-    externalPluginActivationOutcomes.set(instanceId, attachment);
-}
-
-type OvertakenSettlement = Readonly<{
-    /** The instance an overtaken load left unpublished, for this activation to go on with. */
-    heldInstance: PluginInstance | null;
-    /** A published instance the overtaken activation applied no state to. */
-    chunkUnapplied: boolean;
-}>;
-
-/**
- * Newest user state wins over what an overtaken activation left: a failed load loads afresh, a held load
- * goes on as this activation's own (carry, then chunk), an accepted carry stands, and a published
- * instance with no state applied retries the chunk.
- */
-function settleOvertakenActivation(instanceId: string): OvertakenSettlement {
-    const overtaken = takeOvertakenActivation(instanceId);
-    if (overtaken === undefined) {
-        return { heldInstance: null, chunkUnapplied: false };
-    }
-    if (overtaken.left === 'accepted-carry') {
-        settleAcceptedCarry(instanceId, overtaken.carried, overtaken.attachment);
-        return { heldInstance: null, chunkUnapplied: false };
-    }
-    if (overtaken.left === 'published') {
-        return { heldInstance: null, chunkUnapplied: true };
-    }
-    if (overtaken.instance === null) {
-        dropUnpublishedLoad(instanceId);
-    }
-    return { heldInstance: overtaken.instance, chunkUnapplied: false };
-}
-
 function isRestoreFailure(outcome: ExternalPluginActivationResult | undefined): boolean {
     return outcome?.status === 'failed' && outcome.stage === 'restore';
 }
@@ -205,14 +84,6 @@ async function loadOrTakeHeldInstance(
         return heldInstance;
     }
     return loadPlugin(pluginId, instanceId);
-}
-
-/** The load never went live: drop the loaded entry and its sink so a later activation loads afresh. */
-function dropUnpublishedLoad(instanceId: string): void {
-    loadedExternalInstances.delete(instanceId);
-    loadedExternalInstancePluginIds.delete(instanceId);
-    externalLatencyReporters.delete(instanceId);
-    tailRevisionsDuringLoad.delete(instanceId);
 }
 
 /** Publish what a loaded instance reports about itself; answers the pending attachment when no engine took it. */
@@ -334,20 +205,6 @@ async function restoreCarriedState(
     logger.warn(`External plugin ${pluginId} instance ${instanceId} rejected its carried live state: ${rejection}`);
     notifyUser(`Unsaved edits in ${pluginId} could not be restored after the plugin was reloaded.`, 'warning');
     return 'rejected';
-}
-
-/**
- * Drop the carry a settled activation restored. While the activation task is
- * registered, a teardown read carries this entry forward instead of reading
- * the plugin (`readLiveStatesForTeardown`), so the entry outlives the restore
- * until the task settles. A teardown that landed meanwhile owns whatever the
- * store now holds, so only the very entry this activation consumed, on an
- * instance still loaded, is dropped.
- */
-function releaseConsumedCarry(instanceId: string, consumed: CarriedExternalPluginState): void {
-    if (loadedExternalInstances.has(instanceId) && carriedExternalPluginStates.get(instanceId) === consumed) {
-        carriedExternalPluginStates.delete(instanceId);
-    }
 }
 
 type PendingUnloadWait = 'settled' | 'timed-out';
@@ -506,7 +363,7 @@ export function activateExternalPlugin({
                     return { status: 'failed', stage: 'restore', reason };
                 })
                 .then((outcome) => {
-                    settleTask(instanceId, activationEpoch, outcome, restoreTask);
+                    settleActivationTask(instanceId, activationEpoch, outcome, restoreTask);
                     return outcome;
                 });
             externalPluginActivationTasks.set(instanceId, restoreTask);
@@ -644,7 +501,7 @@ export function activateExternalPlugin({
             return { status: 'failed', stage: 'restore', reason: String(error) };
         }
     })().then((outcome) => {
-        settleTask(instanceId, activationEpoch, outcome, activationTask);
+        settleActivationTask(instanceId, activationEpoch, outcome, activationTask);
         rememberOvertakenTask(instanceId, outcome, activationTask, leftOnInstance);
         if (restoredCarry !== undefined) {
             releaseConsumedCarry(instanceId, restoredCarry);
