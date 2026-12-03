@@ -70,9 +70,7 @@ describe('recordingMidiAdmissionPort', () => {
         ['recordingMidiSourceBeatAt', () => port.recordingMidiSourceBeatAt('clip', position)],
     ])('%s throws naming the port, the fill and its registrar while none is registered', (name, read) => {
         expect(read).toThrow(`recordingMidiAdmissionPort.${name}: no admission port is registered`);
-        expect(read).toThrow(
-            'setRecordingMidiAdmissionPort() from wireMidiAndNotificationBuses() in src/app/bootstrap.ts'
-        );
+        expect(read).toThrow('registerLiveMidiInputPorts() in src/app/registerLiveMidiInputPorts.ts');
     });
 
     it('answers through the filled port', () => {

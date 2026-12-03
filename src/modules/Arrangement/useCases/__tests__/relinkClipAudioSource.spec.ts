@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -191,6 +193,8 @@ describe('relinkClipAudioSource', () => {
         removeCrdtDoc('root');
     });
     beforeEach(async () => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         setNotificationEventBus(createEventBus<NotificationEventMap>());
         setArrangementEventBus(createEventBus());
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });

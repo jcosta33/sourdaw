@@ -59,6 +59,7 @@ function importApplicationModules() {
         import('./registerDeviceEnginePorts'),
         import('./registerSupportingServicePorts'),
         import('./registerKernelPorts'),
+        import('./registerLiveMidiInputPorts'),
     ]);
 }
 
@@ -113,16 +114,23 @@ async function renderApplication(): Promise<void> {
             });
         })
         .then(
-            ([{ App }, { registerDeviceEnginePorts }, { registerSupportingServicePorts }, { registerKernelPorts }]) => {
+            ([
+                { App },
+                { registerDeviceEnginePorts },
+                { registerSupportingServicePorts },
+                { registerKernelPorts },
+                { registerLiveMidiInputPorts },
+            ]) => {
                 // Bootstrap resolves independently and may not have run yet, and the
                 // preset browser reads factory presets while App renders, so these
-                // three port groups are filled here, before the first App render,
+                // four port groups are filled here, before the first App render,
                 // whichever import finishes first. Bootstrap fills them again in its
                 // own order; a registrar fills the same ports each time, so the
                 // second call is a no-op.
                 registerDeviceEnginePorts();
                 registerSupportingServicePorts();
                 registerKernelPorts();
+                registerLiveMidiInputPorts();
                 return App;
             }
         )

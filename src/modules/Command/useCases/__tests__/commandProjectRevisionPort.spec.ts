@@ -137,19 +137,24 @@ describe('commandProjectRevisionPort', () => {
             expect(isAuthorized()).toBe(false);
         });
 
-        it('a second authority replaces the first', () => {
+        it('accepts the same authority a second time and refuses a different one', () => {
             const source = () => 'base';
-            const first = vi.fn((_options: { rejectForeignPendingWrites: true }) => () => true);
-            const second = vi.fn((_options: { rejectForeignPendingWrites: true }) => () => false);
-            port.configureMutationAuthority({ revisionProvider: source, captureMutationAuthorization: first });
-            port.configureMutationAuthority({ revisionProvider: source, captureMutationAuthorization: second });
-            port.setProvider(source);
+            const capture = vi.fn((_options: { rejectForeignPendingWrites: true }) => () => true);
+            const descriptor = { revisionProvider: source, captureMutationAuthorization: capture };
+            port.configureMutationAuthority(descriptor);
 
-            const isAuthorized = port.captureMutationAuthorization();
-
-            expect(first).not.toHaveBeenCalled();
-            expect(second).toHaveBeenCalledOnce();
-            expect(isAuthorized()).toBe(false);
+            expect(() =>
+                port.configureMutationAuthority({
+                    revisionProvider: descriptor.revisionProvider,
+                    captureMutationAuthorization: descriptor.captureMutationAuthorization,
+                })
+            ).not.toThrow();
+            expect(() => port.configureMutationAuthority({ ...descriptor, revisionProvider: () => 'other' })).toThrow(
+                'differs'
+            );
+            expect(() =>
+                port.configureMutationAuthority({ ...descriptor, captureMutationAuthorization: () => () => true })
+            ).toThrow('differs');
         });
     });
 });
