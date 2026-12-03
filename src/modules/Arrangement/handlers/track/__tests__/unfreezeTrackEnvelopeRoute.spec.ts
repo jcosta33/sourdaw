@@ -151,7 +151,6 @@ describe('unfreezeTrack through the versioned envelope route', () => {
     it.each([
         ['a track that is not frozen', 'live-track', 'is not frozen'],
         ['the master track, which cannot be frozen', 'master', 'is not frozen'],
-        ['a track that does not exist', 'ghost-track', 'Track "ghost-track" does not exist'],
     ])('refuses %s and writes nothing', async (_name, trackId, reason) => {
         const before = JSON.stringify(trackStore.value);
 
@@ -159,6 +158,18 @@ describe('unfreezeTrack through the versioned envelope route', () => {
 
         expect(result).toMatchObject({ status: 'conflicted' });
         expect(JSON.stringify(result)).toContain(reason);
+        expect(JSON.stringify(trackStore.value)).toBe(before);
+    });
+
+    it('rejects a track that does not exist at preflight and writes nothing', async () => {
+        const before = JSON.stringify(trackStore.value);
+
+        const result = await runUnfreezeThroughEnvelope(['ghost-track'], 'refuse-ghost-track');
+
+        expect(result).toMatchObject({
+            status: 'rejected',
+            reason: 'Could not preflight unfreezeTrack: Track "ghost-track" does not exist',
+        });
         expect(JSON.stringify(trackStore.value)).toBe(before);
     });
 
