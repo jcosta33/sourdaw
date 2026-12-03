@@ -4,7 +4,7 @@ import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
 import { playAudioPreviewTone } from '../playAudioPreviewTone';
 
-import type { AudioPreviewIntent } from '../beginAudioPreviewIntent';
+import type { AudioPreviewIntent } from '../../models/AudioPreviewIntent';
 
 function createIntent(): AudioPreviewIntent {
     return { signal: new AbortController().signal, isCurrent: () => true, release: vi.fn() };

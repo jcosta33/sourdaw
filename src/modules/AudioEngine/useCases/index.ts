@@ -71,7 +71,7 @@ export { prepareCachedAudioBuffersFromIdb } from './prepareCachedAudioBuffersFro
 export { cachePreviewAudioBuffer } from './cachePreviewAudioBuffer';
 export { playCachedAudioBufferPreview } from './playCachedAudioBufferPreview';
 export { playAudioBufferPreview } from './playAudioBufferPreview';
-export { beginAudioPreviewIntent, type AudioPreviewIntent } from './beginAudioPreviewIntent';
+export { beginAudioPreviewIntent } from './beginAudioPreviewIntent';
 export { playAudioPreviewTone } from './playAudioPreviewTone';
 export { playExclusiveAudioBufferPreview } from './playExclusiveAudioBufferPreview';
 export { persistPreparedAudioBuffer } from './persistPreparedAudioBuffer';

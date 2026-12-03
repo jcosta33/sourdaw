@@ -20,7 +20,7 @@ import {
 
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { type AudioPreviewIntent, beginAudioPreviewIntent, playAuditionNote } from '#/modules/AudioEngine/useCases';
+import { beginAudioPreviewIntent, playAuditionNote } from '#/modules/AudioEngine/useCases';
 import { pushUndoEntry } from '#/modules/Command/useCases';
 import { stepRecordStore } from '#/modules/MIDI/stores';
 import {
@@ -353,7 +353,7 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
     const auditionRef = useRef<(() => void) | null>(null);
     /** R-A13: debounce timer for note-hover audition. */
     const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const hoverIntentRef = useRef<AudioPreviewIntent | null>(null);
+    const hoverIntentRef = useRef<NonNullable<Parameters<typeof playAuditionNote>[3]> | null>(null);
     /** R-A13: ID of the note currently under the debounce timer. */
     const hoverNoteIdRef = useRef<string | null>(null);
     /** Auto-stop timer for the audition the hover preview started. */

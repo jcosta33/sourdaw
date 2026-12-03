@@ -2,7 +2,6 @@ import { type RefObject, useState, useRef, useEffect } from 'react';
 
 import { logger } from '#/infra/logger/appLogger';
 import {
-    type AudioPreviewIntent,
     beginAudioPreviewIntent,
     getAudioContext,
     playAudioBufferPreview,
@@ -20,6 +19,7 @@ export type PreviewHandle = {
     stop: () => void;
 };
 
+type AudioPreviewIntent = NonNullable<Parameters<typeof playAudioBufferPreview>[0]['intent']>;
 type PresetReadyOutcome = { status: 'ready' } | { status: 'failed'; error: unknown };
 type PresetTerminal = {
     readyOutcome: Promise<PresetReadyOutcome>;
