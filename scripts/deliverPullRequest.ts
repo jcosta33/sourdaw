@@ -4040,6 +4040,7 @@ export function shellPort(
             const fetchArgs = [
                 'fetch',
                 '--prune',
+                '--no-tags',
                 options.gitToken === undefined ? 'origin' : GITHUB_HTTPS_REMOTE,
                 '+refs/heads/*:refs/remotes/origin/*',
             ];

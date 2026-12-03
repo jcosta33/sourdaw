@@ -10,14 +10,10 @@ import {
 import { resolveRoleFamily } from '../canonicalRoleFamilies';
 
 import { blankRanges } from './blankRanges';
-import {
-    findAgentReferenceNameSpans,
-    type AgentReferenceNameForms,
-    type AgentReferenceTextRange,
-} from './findAgentReferenceNameSpans';
+import { findAgentReferenceNameSpans, type AgentReferenceTextRange } from './findAgentReferenceNameSpans';
 import { DEMONSTRATIVE_TRACK_REFERENCE, findBackReference, SELECTION_PRONOUN } from './findBackReference';
 import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
-import { getBestAgentReferenceNameRanges, type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
+import { type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
 import { findTrackControlRestrictionStarts } from './groundingStrategies/findTrackControlRestrictionStarts';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
@@ -30,6 +26,7 @@ import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { readExplicitProtections } from './readExplicitProtections';
 import { readFamilyStatement, type FamilyStatement } from './readFamilyStatement';
 import { readOnce } from './readOnce';
+import { readStatedNaming, STATED_NAME_FORMS } from './readStatedNaming';
 import { readTrackPosition } from './readTrackPosition';
 import { resolveAgentReference, type ResolveAgentReferenceInput } from './resolveAgentReference';
 import { scopeToInstruction } from './scopeToInstruction';
@@ -155,42 +152,12 @@ const TRACK_DEPENDENT_CAPABILITIES: ReadonlySet<Capability> = new Set<Capability
     'sidechain-capable-device',
 ]);
 
-/** A request states a name in its ordinary forms: "the vocal" states Vocals. */
-const NAME_FORMS: AgentReferenceNameForms = 'with-number-forms';
-
 const ADMITTED: CompiledTargetAuthority = { status: 'admitted' };
 const UNAUTHORIZED: CompiledTargetAuthority = { status: 'refused', reason: 'unauthorized' };
 const PROTECTED: CompiledTargetAuthority = { status: 'refused', reason: 'protected-or-excluded' };
 
-/**
- * The shared resolver's reading of what the text names by literal id or whole name, and the ranges
- * of the text that state each whole name, as the resolver's own best-reading rule keeps them.
- */
-function readNaming(
-    text: string,
-    capability: Capability,
-    context: ProjectContext,
-    dependencyId?: string
-): { ids: string[]; nameRanges: AgentReferenceNamedRange[] } {
-    const named = resolveAgentReference({
-        prompt: text,
-        assertedId: undefined,
-        capability,
-        context,
-        dependencyId,
-        naming: NAME_FORMS,
-    }).candidates.filter((candidate) =>
-        candidate.evidence.some((evidence) => evidence === 'literal-id' || evidence === 'exact-name')
-    );
-    const namedByName = named.filter((candidate) => candidate.evidence.includes('exact-name'));
-    return {
-        ids: named.map((candidate) => candidate.id),
-        nameRanges: getBestAgentReferenceNameRanges(text, namedByName, NAME_FORMS),
-    };
-}
-
 function readStatedIds(text: string, capability: Capability, context: ProjectContext, dependencyId?: string) {
-    return readNaming(text, capability, context, dependencyId).ids;
+    return readStatedNaming(text, capability, context, dependencyId).ids;
 }
 
 /** Objects of the capability the text names by literal id or whole name, or refers to as the selection. */
@@ -287,7 +254,7 @@ function joinsAsListMembers(between: string): boolean {
 /** The text with every range stating the name of an object in the project blanked out. */
 function maskObjectNames(text: string, context: ProjectContext): string {
     const names = getProjectObjectNames(context);
-    const spans = names.flatMap((name) => findAgentReferenceNameSpans(text, name, NAME_FORMS, names));
+    const spans = names.flatMap((name) => findAgentReferenceNameSpans(text, name, STATED_NAME_FORMS, names));
     return blankRanges(text, spans, ' ');
 }
 
@@ -302,7 +269,7 @@ function mentionsSelectionPronoun(text: string, context: ProjectContext): boolea
  * better" or "Vocals to match this track".
  */
 function listsSelectionBesideName(text: string, capability: Capability, context: ProjectContext): boolean {
-    const { nameRanges } = readNaming(text, capability, context);
+    const { nameRanges } = readStatedNaming(text, capability, context);
     return Array.from(maskObjectNames(text, context).matchAll(SELECTION_REFERENCE)).some((reference) => {
         const start = reference.index;
         const end = start + reference[0].length;
@@ -421,7 +388,7 @@ function getRestrictionRanges(request: MaskedRequest, catalog: GroundingCatalog)
 function maskWrittenValues(text: string, values: readonly string[], context: ProjectContext): string {
     const objectNames = getProjectObjectNames(context);
     return values.reduce((masked, value) => {
-        const last = findAgentReferenceNameSpans(masked, value, NAME_FORMS, objectNames).at(-1);
+        const last = findAgentReferenceNameSpans(masked, value, STATED_NAME_FORMS, objectNames).at(-1);
         return last === undefined ? masked : blankRanges(masked, [last], ' ');
     }, text);
 }
@@ -467,7 +434,7 @@ function getProtectedIds(
         // "leave Bass Verse unchanged" protects the clip, not every object on a track named Bass.
         const trackRestriction = blankRanges(
             restriction,
-            readNaming(restriction, capability, context, dependencyId).nameRanges,
+            readStatedNaming(restriction, capability, context, dependencyId).nameRanges,
             ' '
         );
         for (const trackId of readReferencedIds(trackRestriction, 'track', context)) {
@@ -667,7 +634,7 @@ function selectsObject(text: string, objectId: string, capability: Capability, c
 
 /** Whether the text names an object of the capability by its literal id or whole name rather than through a selection. */
 function namesObjectByName(text: string, capability: Capability, context: ProjectContext): boolean {
-    return readNaming(text, capability, context).ids.length > 0;
+    return readStatedNaming(text, capability, context).ids.length > 0;
 }
 
 /**
@@ -750,11 +717,11 @@ function readEvidence(input: RequestReadingInput, picks: NamePicks, texts: Evide
         text,
         statedIds:
             picks.names.length > 0 ? readWithNamedOwners(readStatedIds, text, capability, context, dependencyId) : [],
-        nameRanges: readNaming(text, capability, context, dependencyId).nameRanges,
+        nameRanges: readStatedNaming(text, capability, context, dependencyId).nameRanges,
         reachableIds: readReachableOwnedIds(texts, input),
         fragments: picks.fragments.map((fragment) => ({
             fragment,
-            occurrences: findAgentReferenceNameSpans(text, fragment, NAME_FORMS, objectNames),
+            occurrences: findAgentReferenceNameSpans(text, fragment, STATED_NAME_FORMS, objectNames),
         })),
         statesTrackPicks:
             picks.trackIds.every((trackId) => statesOwnerTrack(texts, trackId, context)) ||
