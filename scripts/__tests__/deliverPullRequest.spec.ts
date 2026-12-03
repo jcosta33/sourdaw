@@ -13383,6 +13383,10 @@ describe('delivery shell boundary', () => {
                 const head = git(local, ['rev-parse', 'HEAD']);
                 git(local, ['push', '--quiet', 'origin', `${head}:refs/heads/main`, `${head}:refs/heads/feature`]);
                 git(local, ['update-ref', 'refs/remotes/origin/stale', head]);
+                // The tagged commit is reachable from a fetched branch, so git's default auto-follow would fetch the tag.
+                git(local, ['tag', '-a', '-m', 'evidence', 'evidence-tag', head]);
+                git(local, ['push', '--quiet', 'origin', 'refs/tags/evidence-tag']);
+                git(local, ['tag', '-d', 'evidence-tag']);
                 if (metadata !== 'absent') {
                     git(local, ['notes', '--ref=ai', 'add', '-m', 'remote-only', head]);
                     git(local, ['push', '--quiet', 'origin', 'refs/notes/ai:refs/notes/ai']);
@@ -13427,6 +13431,7 @@ describe('delivery shell boundary', () => {
                 const fetchArgs = [
                     'fetch',
                     '--prune',
+                    '--no-tags',
                     authenticated ? GITHUB_HTTPS_REMOTE : 'origin',
                     '+refs/heads/*:refs/remotes/origin/*',
                 ];
@@ -13445,6 +13450,7 @@ describe('delivery shell boundary', () => {
                 expect(git(local, ['rev-parse', 'refs/remotes/origin/main'])).toBe(head);
                 expect(git(local, ['rev-parse', 'refs/remotes/origin/feature'])).toBe(head);
                 expect(git(local, ['for-each-ref', '--format=%(refname)', 'refs/remotes/origin/stale'])).toBe('');
+                expect(git(local, ['for-each-ref', 'refs/tags'])).toBe('');
                 expect(snapshot(local)).toBe(localBefore);
                 expect(snapshot(remote)).toBe(remoteBefore);
                 expect(Reflect.has(port, 'syncAuthorshipNotes')).toBe(false);
@@ -13469,6 +13475,7 @@ describe('delivery shell boundary', () => {
         expect(runs).toHaveBeenCalledExactlyOnceWith('git', [
             'fetch',
             '--prune',
+            '--no-tags',
             'origin',
             '+refs/heads/*:refs/remotes/origin/*',
         ]);
