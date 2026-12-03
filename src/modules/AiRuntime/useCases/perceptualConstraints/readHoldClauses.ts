@@ -9,6 +9,7 @@ import {
     CLAUSE_END,
     CLAUSE_HEAD,
     CLAUSE_OPENING_AHEAD,
+    CLAUSE_STOP,
     COMMA_LISTED_JOIN,
     DIRECTION_CLAUSE_STOP,
     DIRECTION_LEAD,
@@ -16,7 +17,6 @@ import {
     DOES_NOT,
     HELD_STATE,
     IN_CLAUSE_CHARACTER,
-    JOINED_CLAUSE_END,
     KEEP,
     KEEP_VERBS,
     LEAVE_VERB,
@@ -126,7 +126,7 @@ const NEXT_MOVE_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)(?:${OBJECT_MEMBER
 /** A later object with its own move, which a direction clause ends before: "don't make it louder or the vocal quieter". */
 const NEXT_DIRECTION_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)${OBJECT_MEMBERS}(?:\s+${TO})?\s+${DIRECTION_LEAD}${DIRECTION})`;
 /** Where a move ends: at a clause end, where the next clause opens, or before another member of its list. */
-const MOVE_CLAUSE_END = String.raw`(?:${JOINED_CLAUSE_END}|${NEXT_MOVE_AHEAD})`;
+const MOVE_CLAUSE_END = String.raw`(?:${CLAUSE_STOP}|${NEXT_MOVE_AHEAD})`;
 const SKIPPED_MEMBERS = new RegExp(UNMEASURED_MEMBERS, 'dyiu');
 /**
  * Where a direction clause ends: at a clause end, where a later object with its own direction joins it,

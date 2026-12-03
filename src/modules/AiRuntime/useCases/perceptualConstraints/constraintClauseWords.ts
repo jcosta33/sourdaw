@@ -437,7 +437,7 @@ const NEGATED_CONTRACTION = String.raw`\p{L}+n${APOSTROPHE}t`;
  * word it may hold, so a test carrying a direction list would multiply that list into every object. A word
  * an ability's negation opens is no object word whatever follows it.
  */
-const NEGATION_WORD = String.raw`(?:${NEGATION}|${FORBIDDING_NEGATION}|${ABILITY_WORD}${STRESSED}|${DOES_NEGATION}|${SUBJECT_NEVER}|${BARE_NEGATION}|${NEGATED_CONTRACTION})`;
+const NEGATION_WORD = String.raw`(?:${words([NEVER, WITHOUT])}|${DO_NOT}|${MODAL_CONTRACTION}|${ABILITY_WORD}|${DOES_NOT}|${BARE_NEGATION}|${NEGATED_CONTRACTION})`;
 /** A character of the same clause short of its boundary words. */
 export const IN_CLAUSE_CHARACTER = String.raw`(?:(?!\b${ANY_BOUNDARY_WORD}\b)${SAME_CLAUSE_CHARACTER})`;
 
@@ -839,6 +839,8 @@ const SUBORDINATED_MOVE = String.raw`\s+${SUBORDINATOR}\s+(?:${GERUND}|${CLAUSE_
  * subject takes a predicate, so it is a clause of its own, as after a comma.
  */
 const CONSEQUENCE_AHEAD = String.raw`\s+${words([OR])}\s+${OBJECT_MEMBERS}\s+${PREDICATE_WORD}${WORD_END}`;
+/** A clause end, or where the next opens with no means or consequence between: an ampersand or a verb of its own. */
+export const CLAUSE_STOP = String.raw`(?:${CLAUSE_END}|(?=${CLAUSE_JOINING_AMPERSAND}|${CLAUSE_OPENING_AHEAD}))`;
 /**
  * A clause end, or where the next clause opens: an ampersand ("keep the mix from getting wider&keep the
  * vocal bright"), a verb of its own, a means or condition, or an "or" consequence.

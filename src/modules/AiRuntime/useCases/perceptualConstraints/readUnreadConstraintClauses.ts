@@ -111,7 +111,7 @@ const GOVERNED_VERB = String.raw`(?:${LINKED_QUALITY}|${CAUSING_VERB}|${CHANGING
  * sure the vocal isn't louder in the chorus"), and "without" may name the subject of the move it rules
  * out ("without the mix getting louder in the chorus").
  */
-const NEGATED_GOVERNOR = String.raw`(?:(?:(?<modal>${MODAL_VERB_NEGATION})|${NEGATION}|${AVOID_VERB})\s+${GOVERNED_VERB}|${WOULD_NOT}\s+${WANT_LEAD}|${REFUSING_NOT}\s+(?:${ANY}\s+)?${DIRECTION}|${ASSURING_NOT_TO}\s+${GOVERNED_VERB}|${ASSURING_LEAD}\s+${OBJECT_MEMBERS}\s+${ASSURED_NEGATION}|${WITHOUT_WORD}\s+${OBJECT_MEMBERS}${STRESSED}\s+${MOVE_LEAD_VERB})`;
+const NEGATED_GOVERNOR = String.raw`(?:(?:(?<modal>${MODAL_VERB_NEGATION})|${NEGATION}|${AVOID_VERB}|${ASSURING_NOT_TO})\s+${GOVERNED_VERB}|${WOULD_NOT}\s+${WANT_LEAD}|${REFUSING_NOT}\s+(?:${ANY}\s+)?${DIRECTION}|${ASSURING_LEAD}\s+${OBJECT_MEMBERS}\s+${ASSURED_NEGATION}|${WITHOUT_WORD}\s+${OBJECT_MEMBERS}${STRESSED}\s+${MOVE_LEAD_VERB})`;
 /**
  * What makes a clause protective of a measured quality: a negation or modal directly before a verb
  * it governs the quality through, or a direction ("mustn't get louder"); a keep-type verb continuing
@@ -124,7 +124,7 @@ const NEGATED_GOVERNOR = String.raw`(?:(?:(?<modal>${MODAL_VERB_NEGATION})|${NEG
  */
 function buildProtectiveClause(heldTerms: string): RegExp {
     return new RegExp(
-        String.raw`\b(?:${NEGATED_GOVERNOR}|${NOT_PERMITTED}(?<holding>${holdingKeep(heldTerms)}|${LEAVE_VERB})|${NOT_PERMITTED}(?<stopping>${STOP_VERB})|${NO}\s+${MEASURED_WORD})${WORD_END}`,
+        String.raw`\b(?:${NEGATED_GOVERNOR}|${NOT_PERMITTED}(?:(?<holding>${holdingKeep(heldTerms)}|${LEAVE_VERB})|(?<stopping>${STOP_VERB}))|${NO}\s+${MEASURED_WORD})${WORD_END}`,
         'iu'
     );
 }
