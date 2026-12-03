@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+    holdNextNativePreparation,
     installNativePreparationWorker,
     settleNativePreparationWorkers,
 } from '#/helpers/__tests__/nativePreparationWorker';
 import { createControlledLockManager, type ControlledLockManager } from '#/infra/testing/createControlledLockManager';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { installMultiDatabaseIndexedDb } from './multiDatabaseIndexedDb';
 
@@ -12,6 +14,9 @@ import type { ProjectData } from '../../../../models/ProjectData';
 
 const CREATED_AT = 1_700_000_000_000;
 const CASE_TIMEOUT_MS = 30_000;
+const STORAGE_LOCK_NAME = 'sourdaw:project-audio-storage';
+/** The window the retired polling wait allowed (vi.waitFor's default timeout). */
+const RETIRED_POLL_WINDOW_MS = 1_000;
 const REFUSAL_PREFIX = '[saveProject] Project or audio changed during snapshot persistence';
 
 type IndexedDbFixture = ReturnType<typeof installMultiDatabaseIndexedDb>;
@@ -126,6 +131,7 @@ async function openProjectWithCachedStereoClip() {
     return {
         audioBufferCache,
         bufferId,
+        clip,
         cacheAudioBuffer,
         persistenceFailures,
         project,
@@ -138,19 +144,133 @@ async function openProjectWithCachedStereoClip() {
 
 type OpenedProject = Awaited<ReturnType<typeof openProjectWithCachedStereoClip>>;
 
+/** Resolves once the save asks for the storage lock; fails by name when the save ends without asking. */
+async function awaitStorageLockRequest(lockRequested: Promise<void>, saving: Promise<boolean>): Promise<void> {
+    const outcome = await Promise.race([
+        lockRequested.then(() => 'requested' as const),
+        saving.then(
+            () => 'settled' as const,
+            () => 'settled' as const
+        ),
+    ]);
+    if (outcome === 'settled') {
+        throw new Error(`the save settled without requesting the ${STORAGE_LOCK_NAME} lock`);
+    }
+}
+
+/** Holds the project audio storage lock, then starts a save that has not yet reached its own lock request. */
+function startSaveBeforeItsLockRequest(opened: OpenedProject): {
+    release: () => void;
+    saving: Promise<boolean>;
+    lockRequested: Promise<void>;
+} {
+    const gate = Promise.withResolvers<void>();
+    void opened.withProjectAudioStorageLock(() => gate.promise);
+    const lockRequested = lockManager.nextRequest(STORAGE_LOCK_NAME);
+    return { release: gate.resolve, saving: opened.project.saveProject(), lockRequested };
+}
+
 /** Holds the project audio storage lock, so a save that starts now stops inside its preflight. */
 async function startSaveHeldInPreflight(
     opened: OpenedProject
 ): Promise<{ release: () => void; saving: Promise<boolean> }> {
-    let release = (): void => undefined;
-    const gate = new Promise<void>((resolve) => {
-        release = resolve;
-    });
-    void opened.withProjectAudioStorageLock(() => gate);
-    const requestedBefore = lockManager.requestedNames.length;
-    const saving = opened.project.saveProject();
-    await vi.waitFor(() => expect(lockManager.requestedNames.length).toBeGreaterThan(requestedBefore));
+    const { release, saving, lockRequested } = startSaveBeforeItsLockRequest(opened);
+    await awaitStorageLockRequest(lockRequested, saving);
     return { release, saving };
+}
+
+type ArrangementStore = typeof import('../../../../stores/arrangementStore').arrangementStore;
+
+type SlowWorkerRequest = {
+    signal: AbortSignal;
+    /** Runs the callback in a later task, so a write is not part of the save's own action. */
+    afterTask: (callback: () => void) => void;
+};
+
+function rejectWhenAborted(signal: AbortSignal): Promise<never> {
+    return new Promise<never>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('Worker request abandoned')), { once: true });
+    });
+}
+
+/**
+ * Scripts the Worker round trip of the first `scriptedAttempts` save preparations and records every attempt: how many
+ * preparations were planned, which Worker requests were made, and which attempts materialized.
+ * Later attempts keep the fixture's own local materialization, so a retry can complete.
+ */
+async function stubSlowMaterializationWorker(
+    behaviour: (request: SlowWorkerRequest & { attempt: number }) => Promise<void>,
+    scriptedAttempts = 1
+) {
+    const arrangementStoreModule = await import('../../../../stores/arrangementStore');
+    const prepare = arrangementStoreModule.prepareArrangementStoreState;
+    const signals: AbortSignal[] = [];
+    const materializedAttempts: number[] = [];
+    let attempts = 0;
+    vi.spyOn(arrangementStoreModule, 'prepareArrangementStoreState').mockImplementation((...args) => {
+        const plan = prepare(...args);
+        if (!plan) {
+            return plan;
+        }
+        attempts += 1;
+        const attempt = attempts;
+        const materialize = (): void => {
+            materializedAttempts.push(attempt);
+            plan.materialize();
+        };
+        if (attempt > scriptedAttempts) {
+            // Observe the retry without copying the plan, which would evaluate its Worker request.
+            const materializeRetry = plan.materialize.bind(plan);
+            vi.spyOn(plan, 'materialize').mockImplementation(() => {
+                materializedAttempts.push(attempt);
+                materializeRetry();
+            });
+            return plan;
+        }
+        return {
+            ...plan,
+            requestMaterialization: (signal: AbortSignal) => {
+                signals.push(signal);
+                return behaviour({
+                    attempt,
+                    signal,
+                    afterTask: (callback) => {
+                        setTimeout(callback, 0);
+                    },
+                });
+            },
+            materialize,
+        };
+    });
+    return { signals, attempts: () => attempts, materializedAttempts: () => materializedAttempts };
+}
+
+/** Counts the live subscriptions a save's preparation holds to watch for edits: CRDT changes and the project store. */
+async function countCrdtChangeSubscriptions() {
+    const [crdtModule, { projectStore }] = await Promise.all([
+        import('#/modules/CrdtDocument/useCases'),
+        import('../../../../stores/projectStore'),
+    ]);
+    let live = 0;
+    function counted<Listener>(subscribe: (listener: Listener) => () => void): (listener: Listener) => () => void {
+        return (listener) => {
+            live += 1;
+            const unsubscribe = subscribe(listener);
+            let released = false;
+            return () => {
+                if (!released) {
+                    released = true;
+                    live -= 1;
+                }
+                unsubscribe();
+            };
+        };
+    }
+    const subscribeToCrdtChanges = counted(crdtModule.subscribeToCrdtChanges);
+    const subscribeToProject = counted(projectStore.subscribe.bind(projectStore));
+    vi.spyOn(crdtModule, 'subscribeToCrdtChanges').mockImplementation(subscribeToCrdtChanges);
+    vi.spyOn(projectStore, 'subscribe').mockImplementation(subscribeToProject);
+    return { active: (): number => live };
 }
 
 const SERIAL_SNAPSHOT_WORK = ['capture', 'build', 'first save settled', 'capture', 'build'];
@@ -206,6 +326,20 @@ function savedTrackNames(indexedDb: IndexedDbFixture, opened: OpenedProject): st
         throw new TypeError('expected a saved project snapshot');
     }
     return (JSON.parse(json) as ProjectData).arrangement.tracks.map((track) => track.name);
+}
+
+function savedWarpEnabled(indexedDb: IndexedDbFixture, opened: OpenedProject): boolean | undefined {
+    const json = indexedDb.get('sourdaw-projects', 'projects', opened.project.getProjectSnapshotKey(CREATED_AT));
+    if (typeof json !== 'string') {
+        throw new TypeError('expected a saved project snapshot');
+    }
+    const snapshot: unknown = JSON.parse(json);
+    if (!isRecord(snapshot) || !Array.isArray(snapshot.warpStates)) {
+        throw new TypeError('expected warp states in the saved project snapshot');
+    }
+    const states: unknown[] = snapshot.warpStates;
+    const state = states.find((value) => isRecord(value) && value.clipId === opened.clip.id);
+    return isRecord(state) && typeof state.enabled === 'boolean' ? state.enabled : undefined;
 }
 
 describe('saveProject snapshot continuation', () => {
@@ -367,9 +501,9 @@ describe('saveProject snapshot continuation', () => {
             const opened = await openProjectWithCachedStereoClip();
             await vi.waitFor(() => expect(indexedDb.pendingAudioWriteSettlements()).toBe(1));
 
-            const requestedBefore = lockManager.requestedNames.length;
+            const lockRequested = lockManager.nextRequest(STORAGE_LOCK_NAME);
             const saving = opened.project.saveProject();
-            await vi.waitFor(() => expect(lockManager.requestedNames.length).toBeGreaterThan(requestedBefore));
+            await awaitStorageLockRequest(lockRequested, saving);
             expect(indexedDb.pendingAudioWriteSettlements()).toBe(1);
             indexedDb.resumeAudioWriteSettlements();
             while (indexedDb.pendingAudioWriteSettlements() > 0) {
@@ -379,6 +513,54 @@ describe('saveProject snapshot continuation', () => {
             expect(await saving).toBe(true);
             expect(opened.persistenceFailures()).toEqual([]);
             expect(indexedDb.get('sourdaw-audio', 'buffers', opened.bufferId)).toBeDefined();
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'requests the project audio storage lock only after its Worker preparation settles, however long that takes',
+        async () => {
+            installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const preparation = holdNextNativePreparation();
+            let preparationReached = false;
+            void preparation.requested.then(() => {
+                preparationReached = true;
+                return preparationReached;
+            });
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+            const save = startSaveBeforeItsLockRequest(opened);
+            try {
+                const firstToHappen = await Promise.race([
+                    preparation.requested.then(() => 'preparation reached' as const),
+                    save.saving.then(
+                        () => 'save settled' as const,
+                        () => 'save settled' as const
+                    ),
+                ]);
+                expect(firstToHappen).toBe('preparation reached');
+                expect(preparationReached).toBe(true);
+                const requestsWhileHeld = lockManager.requestedNames.length;
+                const retiredWindowElapsed = vi.fn();
+                setTimeout(retiredWindowElapsed, RETIRED_POLL_WINDOW_MS + 1);
+                await vi.advanceTimersByTimeAsync(RETIRED_POLL_WINDOW_MS * 2);
+                expect(retiredWindowElapsed).toHaveBeenCalledOnce();
+                expect(lockManager.requestedNames).toHaveLength(requestsWhileHeld);
+                // The save's later yields wait on real timers; fake time only spans the held window.
+                vi.useRealTimers();
+
+                preparation.release();
+                await awaitStorageLockRequest(save.lockRequested, save.saving);
+                expect(lockManager.requestedNames.slice(requestsWhileHeld)).toContain(STORAGE_LOCK_NAME);
+                save.release();
+
+                expect(await save.saving).toBe(true);
+            } finally {
+                save.release();
+                preparation.release();
+                vi.useRealTimers();
+            }
+            expect(opened.persistenceFailures()).toEqual([]);
         },
         CASE_TIMEOUT_MS
     );
@@ -396,6 +578,293 @@ describe('saveProject snapshot continuation', () => {
             expect(await save.saving).toBe(false);
             expect(opened.projectStore.value?.dirty).toBe(true);
             expect(opened.persistenceFailures()).toEqual([`${REFUSAL_PREFIX}: the project revision moved`]);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'abandons a Worker materialization as soon as an edit lands, then saves the latest revision (#7500)',
+        async () => {
+            const indexedDb = installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const workerFinished = Promise.withResolvers<void>();
+            const worker = await stubSlowMaterializationWorker(async ({ signal, afterTask }) => {
+                afterTask(() => {
+                    // Detect publishes its markers while the Worker still materializes the save's rows.
+                    opened.renameTrack(opened.track.id, 'Edited while the Worker materialized');
+                });
+                await Promise.race([workerFinished.promise, rejectWhenAborted(signal)]);
+            });
+
+            const saving = opened.project.saveProject();
+            // The Worker has not answered, so only the edit itself can have told the save to stop waiting for it.
+            await vi.waitFor(() => expect(worker.signals[0]?.aborted).toBe(true));
+            workerFinished.resolve();
+
+            expect(await saving).toBe(true);
+            // One abandoned Worker request, then one retry that materializes and saves the edit.
+            expect(worker.signals).toHaveLength(1);
+            expect(worker.attempts()).toBe(2);
+            expect(worker.materializedAttempts()).toEqual([2]);
+            expect(opened.persistenceFailures()).toEqual([]);
+            expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited while the Worker materialized']);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'fails with a notice once an edit lands during every allowed preparation (#7566)',
+        async () => {
+            installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const worker = await stubSlowMaterializationWorker(async ({ signal, attempt, afterTask }) => {
+                afterTask(() => {
+                    opened.renameTrack(opened.track.id, `Edit during attempt ${attempt}`);
+                });
+                await rejectWhenAborted(signal);
+            }, 100);
+
+            expect(await opened.project.saveProject()).toBe(false);
+
+            expect(worker.materializedAttempts()).toEqual([]);
+            expect(opened.persistenceFailures()).toEqual(['Project kept changing during Save preparation']);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'keeps waiting for the Worker when a watched store is set to the value it already holds',
+        async () => {
+            installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const workerFinished = Promise.withResolvers<void>();
+            const sameValueSet = Promise.withResolvers<void>();
+            const worker = await stubSlowMaterializationWorker(async ({ signal, afterTask }) => {
+                afterTask(() => {
+                    opened.projectStore.set(opened.projectStore.value);
+                    sameValueSet.resolve();
+                });
+                await Promise.race([workerFinished.promise, rejectWhenAborted(signal)]);
+            });
+
+            const saving = opened.project.saveProject();
+            await sameValueSet.promise;
+            expect(worker.signals[0]?.aborted).toBe(false);
+            workerFinished.resolve();
+
+            // The stub cannot supply a real Worker answer, so the first attempt ends at materialization; it must
+            // get that far, with no second attempt, because the same-value set left its inputs current.
+            await saving;
+            expect(worker.signals).toHaveLength(1);
+            expect(worker.attempts()).toBe(1);
+            expect(worker.materializedAttempts()).toEqual([1]);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'never materializes a stale Worker answer and saves the edit that made it stale',
+        async () => {
+            const indexedDb = installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const worker = await stubSlowMaterializationWorker(async ({ afterTask }) => {
+                afterTask(() => {
+                    opened.renameTrack(opened.track.id, 'Edited after admission');
+                });
+                // The Worker answers although the edit already made that answer stale.
+                await new Promise<void>((resolve) => afterTask(resolve));
+            });
+
+            expect(await opened.project.saveProject()).toBe(true);
+
+            // The first answer is never materialized; the retry materializes against the edit.
+            expect(worker.signals).toHaveLength(1);
+            expect(worker.attempts()).toBe(2);
+            expect(worker.materializedAttempts()).toEqual([2]);
+            expect(opened.persistenceFailures()).toEqual([]);
+            expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited after admission']);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it.each([
+        {
+            changed: 'the project',
+            change: (opened: OpenedProject) => {
+                opened.project.renameProject('Renamed during preparation');
+            },
+        },
+        {
+            changed: 'the arrangements',
+            change: (_opened: OpenedProject, arrangementStore: ArrangementStore) => {
+                const current = arrangementStore.value!;
+                arrangementStore.set({
+                    ...current,
+                    arrangements: current.arrangements.map((row) =>
+                        row.id === current.activeArrangementId ? { ...row, name: 'Renamed during preparation' } : row
+                    ),
+                });
+            },
+        },
+    ])(
+        'abandons the Worker request when only $changed changes, then saves the latest value',
+        async ({ change }) => {
+            installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const { arrangementStore } = await import('../../../../stores/arrangementStore');
+            const workerFinished = Promise.withResolvers<void>();
+            const worker = await stubSlowMaterializationWorker(async ({ signal, afterTask }) => {
+                afterTask(() => {
+                    change(opened, arrangementStore);
+                });
+                await Promise.race([workerFinished.promise, rejectWhenAborted(signal)]);
+            });
+
+            const saving = opened.project.saveProject();
+            await vi.waitFor(() => expect(worker.signals[0]?.aborted).toBe(true));
+            workerFinished.resolve();
+
+            expect(await saving).toBe(true);
+            expect(worker.attempts()).toBe(2);
+            expect(worker.materializedAttempts()).toEqual([2]);
+            expect(opened.persistenceFailures()).toEqual([]);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'abandons the Worker request in the next task when only a project key outside the document changes',
+        async () => {
+            installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const workerFinished = Promise.withResolvers<void>();
+            let abortedOneTaskLater: boolean | undefined;
+            const worker = await stubSlowMaterializationWorker(async ({ signal, afterTask }) => {
+                afterTask(() => {
+                    // `dirty` is not stored in the document, so no document change announces this edit.
+                    const current = opened.projectStore.value!;
+                    opened.projectStore.set({ ...current, dirty: !current.dirty });
+                    afterTask(() => {
+                        abortedOneTaskLater = signal.aborted;
+                    });
+                });
+                await Promise.race([workerFinished.promise, rejectWhenAborted(signal)]);
+            });
+
+            const saving = opened.project.saveProject();
+            await vi.waitFor(() => expect(abortedOneTaskLater).toBeDefined());
+            workerFinished.resolve();
+
+            expect(abortedOneTaskLater).toBe(true);
+            expect(await saving).toBe(true);
+            expect(worker.attempts()).toBe(2);
+            expect(worker.materializedAttempts()).toEqual([2]);
+            expect(opened.persistenceFailures()).toEqual([]);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'holds the CRDT and project store subscriptions while the Worker request is open, and releases them after',
+        async () => {
+            installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const subscriptions = await countCrdtChangeSubscriptions();
+            const before = subscriptions.active();
+            let heldDuringRequest = 0;
+            await stubSlowMaterializationWorker(() => {
+                heldDuringRequest = subscriptions.active();
+                return Promise.reject(new Error('Worker failed'));
+            });
+
+            expect(await opened.project.saveProject()).toBe(false);
+
+            expect(heldDuringRequest).toBe(before + 2);
+            expect(subscriptions.active()).toBe(before);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'abandons the Worker request when a warp state is written, then saves the latest state (#7500)',
+        async () => {
+            const indexedDb = installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const { getWarpState, setWarpState } = await import('#/modules/Arrangement/stores');
+            const enabled = !getWarpState(opened.clip.id).enabled;
+            const workerFinished = Promise.withResolvers<void>();
+            const worker = await stubSlowMaterializationWorker(async ({ signal, afterTask }) => {
+                afterTask(() => {
+                    // Elastic Detect commits its markers through the warp state store.
+                    setWarpState(opened.clip.id, { ...getWarpState(opened.clip.id), enabled });
+                });
+                await Promise.race([workerFinished.promise, rejectWhenAborted(signal)]);
+            });
+
+            const saving = opened.project.saveProject();
+            await vi.waitFor(() => expect(worker.signals[0]?.aborted).toBe(true));
+            workerFinished.resolve();
+
+            expect(await saving).toBe(true);
+            expect(worker.attempts()).toBe(2);
+            expect(worker.materializedAttempts()).toEqual([2]);
+            expect(opened.persistenceFailures()).toEqual([]);
+            expect(savedWarpEnabled(indexedDb, opened)).toBe(enabled);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it.each([
+        {
+            outcome: 'an answered request',
+            behaviour: async () => undefined,
+            // Only a real Worker answer lets materialization complete; the subscriptions must still be released.
+            failure: 'Prospective mutation Worker has not completed',
+        },
+        {
+            outcome: 'a failed request',
+            behaviour: () => Promise.reject(new Error('Worker failed')),
+            failure: 'Worker failed',
+        },
+    ])(
+        'leaves no watched store subscribed after $outcome',
+        async ({ behaviour, failure }) => {
+            installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const subscriptions = await countCrdtChangeSubscriptions();
+            const worker = await stubSlowMaterializationWorker(behaviour);
+            const before = subscriptions.active();
+
+            const result = await opened.project.saveProject();
+
+            expect(opened.persistenceFailures()).toEqual([failure]);
+            expect(result).toBe(false);
+            expect(worker.signals).toHaveLength(1);
+            expect(worker.attempts()).toBe(1);
+            expect(subscriptions.active()).toBe(before);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'leaves no watched store subscribed after an edit aborted the request',
+        async () => {
+            installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+            const subscriptions = await countCrdtChangeSubscriptions();
+            const worker = await stubSlowMaterializationWorker(async ({ signal, afterTask }) => {
+                afterTask(() => {
+                    opened.renameTrack(opened.track.id, 'Edited while the Worker materialized');
+                });
+                await rejectWhenAborted(signal);
+            });
+            const before = subscriptions.active();
+
+            expect(await opened.project.saveProject()).toBe(true);
+
+            expect(worker.signals[0]?.aborted).toBe(true);
+            expect(worker.attempts()).toBe(2);
+            expect(subscriptions.active()).toBe(before);
         },
         CASE_TIMEOUT_MS
     );

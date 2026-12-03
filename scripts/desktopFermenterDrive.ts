@@ -20,12 +20,18 @@ export async function readyWorkspace(page: Page, browser: Locator, playback: Loc
     if (startedAt === 'launch-screen') {
         await openNewProjectFromLaunchScreen(page, STEP_TIMEOUT_MS);
     }
-    await dismissAlphaNotice(page, STEP_TIMEOUT_MS);
+    await readyWorkspaceControls(page, browser, playback);
+}
+
+export async function readyWorkspaceControls(page: Page, browser: Locator, playback: Locator): Promise<void> {
+    // A saved project can restore with the Browser closed. Clear overlays before clicking its toggle.
+    const browserToggle = page.getByTestId('toggle-browser');
+    await dismissAlphaNotice(page, STEP_TIMEOUT_MS, browserToggle);
+    await dismissOnboardingTour(page, STEP_TIMEOUT_MS, browserToggle);
     if (!(await browser.isVisible())) {
         await page.getByRole('button', { name: 'Toggle browser', exact: true }).click();
     }
     await browser.waitFor({ state: 'visible' });
-    await dismissOnboardingTour(page, STEP_TIMEOUT_MS);
     await playback.waitFor({ state: 'visible' });
 }
 
