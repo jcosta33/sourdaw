@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { clearHandlerRegistry } from '#/modules/Command/stores';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import { AGENT_RUN_MAX_TEXT_LENGTH, type AgentRunError } from '../../models/AgentRun';
 import { MAX_COLLECTION_LENGTH } from '../../models/AgentRunPlanBounds';
 import { readAgentRunState } from '../../stores/agentRunStore';
@@ -241,12 +242,12 @@ describe('every agent run write is admitted against the bounds restore reads', (
         async (row) => {
             row.prepare();
             const before = structuredClone(readAgentRunState());
-            const storedBefore = window.localStorage.getItem('sourdaw-agent-runs');
+            const storedBefore = readPersistedAgentRunText();
 
             await expect(Promise.resolve().then(row.write)).rejects.toThrow(row.refusal);
 
             expect(readAgentRunState()).toEqual(before);
-            expect(window.localStorage.getItem('sourdaw-agent-runs')).toBe(storedBefore);
+            expect(readPersistedAgentRunText()).toBe(storedBefore);
         }
     );
 });

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import {
     type AgentRunBatchSchedule,
     type AgentRunBulkSetBatchSchedule,
@@ -17,7 +18,6 @@ import { agentRunLifecycle } from '../agentRunLifecycle';
 
 import {
     RUN_ID,
-    STORAGE_KEY,
     budgets,
     createRun,
     decodeReloadedRun,
@@ -29,7 +29,7 @@ import {
 } from './agentRunBoundsFixture';
 
 function storedText(): string | null {
-    return window.localStorage.getItem(STORAGE_KEY);
+    return readPersistedAgentRunText();
 }
 
 function reloadedRun() {

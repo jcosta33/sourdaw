@@ -98,6 +98,12 @@ function createPendingEffectRecoveryReceipt(input: {
     };
 }
 
+function storedAgentRunKeys(): string[] {
+    return Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index) ?? '')
+        .filter((key) => key.startsWith('sourdaw-agent-runs'))
+        .sort();
+}
+
 describe('agent run recovery', () => {
     beforeEach(() => {
         commandRecoveryMocks.executeVersionedCommandBatchEnvelope.mockReset();
@@ -1434,7 +1440,7 @@ describe('agent run recovery', () => {
         }).not.toThrow();
 
         expect(recovered?.recoveredRunIds).toEqual([ordinaryRunId]);
-        const reloaded = sanitizeAgentRunState(parse<unknown>(window.localStorage.getItem('sourdaw-agent-runs')));
+        const reloaded = sanitizeAgentRunState(parse<unknown>(readPersistedAgentRunText() ?? 'null'));
         const reloadedOrdinary = reloaded.runs.find((run) => run.runId === ordinaryRunId);
         expect(reloadedOrdinary?.phase).not.toBe('executing');
         expect(reloadedOrdinary?.errors).toHaveLength(1);
@@ -1445,6 +1451,9 @@ describe('agent run recovery', () => {
     it('rejects unsupported persisted schema versions without overwriting their bytes', async () => {
         const futureState = { schemaVersion: 2, runs: [{ runId: 'future-run', futureReceipt: 'receipt-v2' }] };
         const rawFutureState = stringify(futureState);
+        for (const key of storedAgentRunKeys()) {
+            window.localStorage.removeItem(key);
+        }
         window.localStorage.setItem('sourdaw-agent-runs', rawFutureState);
 
         vi.resetModules();
@@ -1456,6 +1465,7 @@ describe('agent run recovery', () => {
             runs: [],
         });
         expect(window.localStorage.getItem('sourdaw-agent-runs')).toBe(rawFutureState);
+        expect(storedAgentRunKeys()).toEqual(['sourdaw-agent-runs']);
         expect(() =>
             futureAgentRunLifecycle.create({
                 runId: 'older-build-run',
@@ -1466,5 +1476,6 @@ describe('agent run recovery', () => {
         ).toThrow('Agent run state could not be persisted locally');
         expect(futureAgentRunStore.value).toEqual({ schemaVersion: 1, runs: [] });
         expect(window.localStorage.getItem('sourdaw-agent-runs')).toBe(rawFutureState);
+        expect(storedAgentRunKeys()).toEqual(['sourdaw-agent-runs']);
     });
 });

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import {
     AGENT_RUN_MAX_TEXT_LENGTH,
     type AgentRun,
@@ -11,20 +12,10 @@ import { AGENT_RUN_MAX_SERIALIZED_LENGTH, MAX_COLLECTION_LENGTH } from '../../mo
 import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 
-import {
-    RUN_ID,
-    STORAGE_KEY,
-    createRun,
-    decodeReloadedRun,
-    grants,
-    ids,
-    liveRun,
-    planRecord,
-    scope,
-} from './agentRunBoundsFixture';
+import { RUN_ID, createRun, decodeReloadedRun, grants, ids, liveRun, planRecord, scope } from './agentRunBoundsFixture';
 
 function storedText(): string | null {
-    return window.localStorage.getItem(STORAGE_KEY);
+    return readPersistedAgentRunText();
 }
 
 function reloadedRun() {

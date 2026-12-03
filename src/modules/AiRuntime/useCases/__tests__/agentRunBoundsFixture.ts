@@ -5,7 +5,6 @@ import { sanitizeAgentRunState } from '../../stores/agentRunStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 
 export const RUN_ID = 'restore-bound-run';
-export const STORAGE_KEY = 'sourdaw-agent-runs';
 
 export const scope: AgentRunScope = {
     targetIds: ['track-1'],
