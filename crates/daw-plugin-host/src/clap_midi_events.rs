@@ -149,9 +149,12 @@ mod tests {
     fn read(slot: &ClapInputMidiEvent) -> (u16, u32, Option<[u8; 3]>) {
         // SAFETY: `header` points at the slot's own leading header.
         let header = unsafe { *slot.header() };
-        let data = (header.type_ == CLAP_EVENT_MIDI)
+        let data = if header.type_ == CLAP_EVENT_MIDI {
             // SAFETY: a MIDI-typed header heads the slot's `midi` arm.
-            .then(|| unsafe { slot.midi.data });
+            Some(unsafe { slot.midi.data })
+        } else {
+            None
+        };
         (header.type_, header.time, data)
     }
 
