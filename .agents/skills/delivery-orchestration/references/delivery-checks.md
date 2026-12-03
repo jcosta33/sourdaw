@@ -108,9 +108,12 @@ stable between reads. `deliver` remains main-only and refuses any other base; re
 parent through `lane:sync-parent`, republish the child against main, and obtain fresh review before
 delivery. Do not merge any other way.
 
-After a merge `deliver` also adds one incremental commit-graph layer to the primary's shared object
-store (`git commit-graph write --reachable --split`, additive, never deleting objects). A failure of
-that refresh is reported on one line and never fails a completed delivery.
+After a merge, once the delivery lock is released, `deliver` refreshes the commit-graph of the
+primary's shared object store with `git commit-graph write --reachable --split`, bounded to 120 s.
+The default `--split` merges small layers by git's size ratio and removes the commit-graph layer
+files it replaced, which keeps the chain short; it never deletes objects, packs or refs. Git's own
+`commit-graph-chain.lock` serializes concurrent writers, and the loser is reported on one line. A
+failure or timeout of that refresh is reported on one line and never fails a completed delivery.
 
 ## CI admission
 

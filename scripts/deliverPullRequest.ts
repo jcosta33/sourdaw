@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -4282,14 +4282,18 @@ function deliveryReceiptAuthorityRef(number: number): string {
     return `refs/sourdaw/delivery-receipt/pr-${number}`;
 }
 
-function deliveryLockGit(primaryRoot: string, args: string[], input?: string) {
-    return spawnSync('git', args, {
+function deliveryLockGit(primaryRoot: string, args: string[], input?: string, timeoutMs?: number) {
+    const options: SpawnSyncOptionsWithStringEncoding = {
         cwd: primaryRoot,
         env: trustedDeliveryGitEnv(),
         encoding: 'utf8',
         shell: false,
         ...(input === undefined ? {} : { input }),
-    });
+    };
+    if (timeoutMs !== undefined) {
+        options.timeout = timeoutMs;
+    }
+    return spawnSync('git', args, options);
 }
 
 function trustedDeliveryGitEnv(parent: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -4799,13 +4803,24 @@ function clearDeliveryReceiptAuthority(
 export type DeliverySerialization = PullRequestMutationSerialization;
 export { withPullRequestMutationLock as withPullRequestDeliveryLock };
 
+const COMMIT_GRAPH_REFRESH_TIMEOUT_MS = 120_000;
+
 /**
- * Adds one commit-graph layer to the primary's shared object store so later fetch connectivity
- * checks stay fast. Only the additive split write runs: it never deletes objects, unlike repack,
- * gc, or maintenance, which rewrite the store every harness shares.
+ * Refreshes the commit-graph in the primary's shared object store so later fetch connectivity
+ * checks stay fast. It runs after the delivery lock is released. The default `--split` merges small
+ * layers by git's size ratio and removes the commit-graph layer files it replaced, which keeps the
+ * chain short; it never deletes objects, packs or refs, unlike repack, gc, or maintenance, which
+ * rewrite the store every harness shares. Git's own `commit-graph-chain.lock` serializes concurrent
+ * writers; a loser fails here and the caller reports it on one line. The write is bounded by
+ * `timeoutMs`; a timeout surfaces as the thrown error.
  */
-export function refreshCommitGraph(primaryRoot: string): void {
-    const result = deliveryLockGit(primaryRoot, ['commit-graph', 'write', '--reachable', '--split', '--no-progress']);
+export function refreshCommitGraph(primaryRoot: string, timeoutMs = COMMIT_GRAPH_REFRESH_TIMEOUT_MS): void {
+    const result = deliveryLockGit(
+        primaryRoot,
+        ['commit-graph', 'write', '--reachable', '--split', '--no-progress'],
+        undefined,
+        timeoutMs
+    );
     if (result.error !== undefined) {
         throw result.error;
     }
@@ -4913,8 +4928,7 @@ export async function coordinateDelivery(
     dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd())
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
-    let deliveredHead: string | undefined;
-    await dependencies.serializeDelivery(
+    const deliveredHead = await dependencies.serializeDelivery(
         primaryRoot,
         number,
         async ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) => {
@@ -4966,7 +4980,7 @@ export async function coordinateDelivery(
                     },
                     markRemoteMutationKnownAbsent
                 );
-                deliveredHead = mergeSnapshot.headRefOid;
+                return mergeSnapshot.headRefOid;
             } finally {
                 trackerAuth?.session.dispose();
                 authorAuth.session.dispose();
@@ -4974,7 +4988,7 @@ export async function coordinateDelivery(
         }
     );
     // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
-    if (deliveredHead !== undefined && dependencies.cleanupAfterDelivery !== undefined) {
+    if (dependencies.cleanupAfterDelivery !== undefined) {
         try {
             await dependencies.cleanupAfterDelivery(primaryRoot, deliveredHead);
         } catch {
@@ -4984,7 +4998,7 @@ export async function coordinateDelivery(
         }
     }
     // Best-effort like cleanup: a busy commit-graph lock or an I/O error must not fail a completed merge.
-    if (deliveredHead !== undefined && dependencies.refreshCommitGraph !== undefined) {
+    if (dependencies.refreshCommitGraph !== undefined) {
         try {
             dependencies.refreshCommitGraph(primaryRoot);
         } catch (error) {

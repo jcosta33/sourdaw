@@ -5,9 +5,11 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     realpathSync,
     rmSync,
+    statSync,
     symlinkSync,
     writeFileSync,
 } from 'node:fs';
@@ -10721,32 +10723,60 @@ describe('delivery author authentication', () => {
         expect(events.some((event) => event.startsWith('refresh:'))).toBe(false);
     }, 30_000);
 
-    it('the default commit-graph refresh adds one split layer per call', () => {
+    it('reports a commit-graph refresh that exceeds its bound as a refresh failure and still resolves', async () => {
+        const fakeBin = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-slow-git-'));
+        try {
+            const fakeGit = join(fakeBin, 'git');
+            const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+            writeFileSync(
+                fakeGit,
+                `#!/bin/sh\nif [ "$1" = commit-graph ]; then exec sleep 30; fi\nexec "${realGit}" "$@"\n`,
+                { mode: 0o755 }
+            );
+            vi.stubEnv('PATH', `${fakeBin}:${process.env.PATH ?? ''}`);
+            const { events, outcome } = await coordinateWithGraphRefresh({
+                deliveryFails: false,
+                refresh: (primary) => refreshCommitGraph(primary, 200),
+            });
+            expect(outcome.status).toBe('fulfilled');
+            expect(events.at(-1)).toMatch(/^Delivery completed; the commit-graph refresh failed: .*ETIMEDOUT/);
+        } finally {
+            vi.unstubAllEnvs();
+            rmSync(fakeBin, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    it('the default commit-graph refresh keeps the graph valid and complete and never deletes objects or packs', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-graph-real-'));
-        const git = (args: string[]): void => {
-            execFileSync('git', args, { cwd: root, encoding: 'utf8' });
-        };
+        const git = (args: string[]): string => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
         const commitFile = (name: string): void => {
             writeFileSync(join(root, name), `${name}\n`);
             git(['add', name]);
             git(['commit', '--no-gpg-sign', '-m', `feat: ${name}`]);
+        };
+        const objectsDir = join(root, '.git', 'objects');
+        const listStoreFiles = (): string[] => {
+            const entries = readdirSync(objectsDir, { recursive: true, encoding: 'utf8' });
+            const outsideGraphs = entries.filter((entry) => !entry.startsWith(join('info', 'commit-graphs')));
+            return outsideGraphs.filter((entry) => statSync(join(objectsDir, entry)).isFile()).sort();
         };
         try {
             commitRange(root, 'one.txt');
             for (const name of ['two.txt', 'three.txt', 'four.txt', 'five.txt']) {
                 commitFile(name);
             }
-            const chain = join(root, '.git', 'objects', 'info', 'commit-graphs', 'commit-graph-chain');
+            const chain = join(objectsDir, 'info', 'commit-graphs', 'commit-graph-chain');
             expect(existsSync(chain)).toBe(false);
             refreshCommitGraph(root);
-            const firstLayers = readFileSync(chain, 'utf8').trim().split('\n');
-            expect(firstLayers).toHaveLength(1);
+            expect(existsSync(chain)).toBe(true);
 
             commitFile('six.txt');
+            const storeBefore = listStoreFiles();
             refreshCommitGraph(root);
-            const secondLayers = readFileSync(chain, 'utf8').trim().split('\n');
-            expect(secondLayers).toHaveLength(2);
-            expect(secondLayers[0]).toBe(firstLayers[0]);
+
+            expect(listStoreFiles()).toEqual(storeBefore);
+            expect(existsSync(chain)).toBe(true);
+            expect(() => git(['commit-graph', 'verify'])).not.toThrow();
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
