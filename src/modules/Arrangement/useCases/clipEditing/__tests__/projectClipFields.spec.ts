@@ -1,42 +1,25 @@
 import { describe, expect, it } from 'vitest';
 
-import { ClipDummy } from '../../__tests__/ClipDummy';
-import { type Clip, createTrack, type Track } from '../../models/Track';
-import {
-    findProjectedClip,
-    projectClipColor,
-    projectClipEnd,
-    projectClipFade,
-    projectClipLock,
-    projectClipMute,
-    projectClipNudge,
-    projectClipSlip,
-    projectMidiClipStart,
-    slippedMidiOffset,
-    trimmedMidiOffset,
-    trimmedStartBeat,
-} from '../projectClipFieldActions';
+import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { type Clip, createTrack, type Track } from '../../../models/Track';
+import { projectClipFields } from '../projectClipFields';
+import { slippedMidiOffset } from '../slippedMidiOffset';
+import { trimmedMidiOffset } from '../trimmedMidiOffset';
+import { trimmedStartBeat } from '../trimmedStartBeat';
 
 function trackWith(...clips: Clip[]): Track {
     return { ...createTrack({ id: 'track-1', kind: 'audio', name: 'T' }), clips };
 }
 
-describe('projectClipFieldActions', () => {
-    it('finds a clip by id and nothing for an unknown id', () => {
-        const clip = ClipDummy.create({ id: 'c1' });
-
-        expect(findProjectedClip(trackWith(clip), 'c1')).toBe(clip);
-        expect(findProjectedClip(trackWith(clip), 'other')).toBeUndefined();
-    });
-
+describe('projectClipFields', () => {
     it('projects mute, lock and colour onto the named clip only', () => {
         const target = ClipDummy.create({ id: 'c1' });
         const bystander = ClipDummy.create({ id: 'c2' });
         const projected = trackWith(target, bystander);
 
-        projectClipMute({ type: 'muteClip', payload: { clipId: 'c1', muted: true } }, projected);
-        projectClipLock({ type: 'lockClip', payload: { clipId: 'c1', locked: true } }, projected);
-        projectClipColor({ type: 'setClipColor', payload: { clipId: 'c1', color: '#123456' } }, projected);
+        projectClipFields({ type: 'muteClip', payload: { clipId: 'c1', muted: true } }, projected);
+        projectClipFields({ type: 'lockClip', payload: { clipId: 'c1', locked: true } }, projected);
+        projectClipFields({ type: 'setClipColor', payload: { clipId: 'c1', color: '#123456' } }, projected);
 
         expect(target).toMatchObject({ muted: true, locked: true, color: '#123456' });
         expect(bystander).toMatchObject({ muted: false, locked: false, color: '#ff0000' });
@@ -47,10 +30,13 @@ describe('projectClipFieldActions', () => {
         const projected = trackWith(clip);
         const before = structuredClone(projected);
 
-        projectClipMute({ type: 'muteClip', payload: { clipId: 'x', muted: true } }, projected);
-        projectClipLock({ type: 'lockClip', payload: { clipId: 'x', locked: true } }, projected);
-        projectClipColor({ type: 'setClipColor', payload: { clipId: 'x', color: '#123456' } }, projected);
-        projectClipFade({ type: 'setClipFade', payload: { clipId: 'x', fadeInBeats: 1, fadeOutBeats: 1 } }, projected);
+        projectClipFields({ type: 'muteClip', payload: { clipId: 'x', muted: true } }, projected);
+        projectClipFields({ type: 'lockClip', payload: { clipId: 'x', locked: true } }, projected);
+        projectClipFields({ type: 'setClipColor', payload: { clipId: 'x', color: '#123456' } }, projected);
+        projectClipFields(
+            { type: 'setClipFade', payload: { clipId: 'x', fadeInBeats: 1, fadeOutBeats: 1 } },
+            projected
+        );
 
         expect(projected).toEqual(before);
     });
@@ -60,11 +46,14 @@ describe('projectClipFieldActions', () => {
         const midi = ClipDummy.create({ id: 'm', type: 'midi' });
         const projected = trackWith(audio, midi);
 
-        projectClipFade(
+        projectClipFields(
             { type: 'setClipFade', payload: { clipId: 'a', fadeInBeats: -2, fadeOutBeats: 1.5 } },
             projected
         );
-        projectClipFade({ type: 'setClipFade', payload: { clipId: 'm', fadeInBeats: 1, fadeOutBeats: 1 } }, projected);
+        projectClipFields(
+            { type: 'setClipFade', payload: { clipId: 'm', fadeInBeats: 1, fadeOutBeats: 1 } },
+            projected
+        );
 
         expect(audio).toMatchObject({ fadeInBeats: 0, fadeOutBeats: 1.5 });
         expect(midi).toMatchObject({ fadeInBeats: 0, fadeOutBeats: 0 });
@@ -74,12 +63,12 @@ describe('projectClipFieldActions', () => {
         const clip = ClipDummy.create({ id: 'c1', startBeat: 2, endBeat: 6 });
         const projected = trackWith(clip);
 
-        projectClipEnd({ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: Number.NaN } }, projected);
-        projectClipEnd({ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 2 } }, projected);
-        projectClipEnd({ type: 'trimClipEnd', payload: { clipId: 'missing', newEndBeat: 9 } }, projected);
+        projectClipFields({ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: Number.NaN } }, projected);
+        projectClipFields({ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 2 } }, projected);
+        projectClipFields({ type: 'trimClipEnd', payload: { clipId: 'missing', newEndBeat: 9 } }, projected);
         expect(clip.endBeat).toBe(6);
 
-        projectClipEnd({ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 5 } }, projected);
+        projectClipFields({ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 5 } }, projected);
         expect(clip.endBeat).toBe(5);
     });
 
@@ -93,7 +82,7 @@ describe('projectClipFieldActions', () => {
         });
         const projected = trackWith(anchored);
 
-        projectClipNudge({ type: 'nudgeClip', payload: { clipId: 'c1', beats: 1 } }, projected);
+        projectClipFields({ type: 'nudgeClip', payload: { clipId: 'c1', beats: 1 } }, projected);
         expect(anchored).toMatchObject({
             startBeat: 3,
             endBeat: 7,
@@ -101,7 +90,7 @@ describe('projectClipFieldActions', () => {
             audioLoopPassOriginBeat: 4,
         });
 
-        projectClipNudge(
+        projectClipFields(
             { type: 'nudgeClip', payload: { clipId: 'c1', beats: 0, placement: { startBeat: 5, endBeat: 9 } } },
             projected
         );
@@ -114,7 +103,7 @@ describe('projectClipFieldActions', () => {
         const projected = trackWith(ClipDummy.create({ id: 'c1', startBeat: 2, endBeat: 6 }));
         const before = structuredClone(projected);
 
-        projectClipNudge({ type: 'nudgeClip', payload: { clipId: 'missing', beats: 1 } }, projected);
+        projectClipFields({ type: 'nudgeClip', payload: { clipId: 'missing', beats: 1 } }, projected);
 
         expect(projected).toEqual(before);
     });
@@ -123,15 +112,24 @@ describe('projectClipFieldActions', () => {
         const midi = ClipDummy.create({ id: 'm', type: 'midi', midiOffsetBeats: 0 });
         const projected = trackWith(midi);
 
-        projectClipSlip({ type: 'slipClipContent', payload: { clipId: 'm', clipType: 'audio', offset: 1 } }, projected);
-        projectClipSlip(
+        projectClipFields(
+            { type: 'slipClipContent', payload: { clipId: 'm', clipType: 'audio', offset: 1 } },
+            projected
+        );
+        projectClipFields(
             { type: 'slipClipContent', payload: { clipId: 'm', clipType: 'midi', offset: Number.NaN } },
             projected
         );
-        projectClipSlip({ type: 'slipClipContent', payload: { clipId: 'x', clipType: 'midi', offset: 1 } }, projected);
+        projectClipFields(
+            { type: 'slipClipContent', payload: { clipId: 'x', clipType: 'midi', offset: 1 } },
+            projected
+        );
         expect(midi.midiOffsetBeats).toBe(0);
 
-        projectClipSlip({ type: 'slipClipContent', payload: { clipId: 'm', clipType: 'midi', offset: 1 } }, projected);
+        projectClipFields(
+            { type: 'slipClipContent', payload: { clipId: 'm', clipType: 'midi', offset: 1 } },
+            projected
+        );
         expect(midi.midiOffsetBeats).toBe(1);
     });
 
@@ -147,7 +145,10 @@ describe('projectClipFieldActions', () => {
         });
         const projected = trackWith(looped);
 
-        projectClipSlip({ type: 'slipClipContent', payload: { clipId: 'm', clipType: 'midi', offset: 10 } }, projected);
+        projectClipFields(
+            { type: 'slipClipContent', payload: { clipId: 'm', clipType: 'midi', offset: 10 } },
+            projected
+        );
 
         expect(looped.midiOffsetBeats).toBe(2);
     });
@@ -190,13 +191,13 @@ describe('projectClipFieldActions', () => {
         const audio = ClipDummy.create({ id: 'a', type: 'audio', startBeat: 0, endBeat: 8 });
         const projected = trackWith(midi, audio);
 
-        projectMidiClipStart({ type: 'trimClipStart', payload: { clipId: 'a', newStartBeat: 2 } }, projected);
-        projectMidiClipStart({ type: 'trimClipStart', payload: { clipId: 'x', newStartBeat: 2 } }, projected);
-        projectMidiClipStart({ type: 'trimClipStart', payload: { clipId: 'm', newStartBeat: Number.NaN } }, projected);
+        projectClipFields({ type: 'trimClipStart', payload: { clipId: 'a', newStartBeat: 2 } }, projected);
+        projectClipFields({ type: 'trimClipStart', payload: { clipId: 'x', newStartBeat: 2 } }, projected);
+        projectClipFields({ type: 'trimClipStart', payload: { clipId: 'm', newStartBeat: Number.NaN } }, projected);
         expect(projected.clips[1]?.startBeat).toBe(0);
         expect(projected.clips[0]).toMatchObject({ startBeat: 0, midiOffsetBeats: 0 });
 
-        projectMidiClipStart({ type: 'trimClipStart', payload: { clipId: 'm', newStartBeat: 2 } }, projected);
+        projectClipFields({ type: 'trimClipStart', payload: { clipId: 'm', newStartBeat: 2 } }, projected);
         expect(projected.clips[0]).toMatchObject({ startBeat: 2, midiOffsetBeats: 2 });
     });
 
@@ -211,8 +212,8 @@ describe('projectClipFieldActions', () => {
         const projected = trackWith(midi);
         const before = structuredClone(projected);
 
-        projectMidiClipStart({ type: 'trimClipStart', payload: { clipId: 'm', newStartBeat: 2 } }, projected);
-        projectMidiClipStart({ type: 'trimClipStart', payload: { clipId: 'm', newStartBeat: 9 } }, projected);
+        projectClipFields({ type: 'trimClipStart', payload: { clipId: 'm', newStartBeat: 2 } }, projected);
+        projectClipFields({ type: 'trimClipStart', payload: { clipId: 'm', newStartBeat: 9 } }, projected);
 
         expect(projected).toEqual(before);
     });

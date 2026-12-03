@@ -1,6 +1,7 @@
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type Clip } from '../../models/Track';
+import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
@@ -16,6 +17,15 @@ const PROJECTED_CLIP_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set<AppA
     'nudgeClip',
     'trimClipStart',
     'slipClipContent',
+]);
+
+/**
+ * Splits and their replays. Only the clip replay prefix projects them, from the fragments the split's own
+ * plan writes, so a clip they touch is planned through that prefix.
+ */
+const SPLIT_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set<AppAction['type']>([
+    'splitClip',
+    'restoreClipSplitState',
 ]);
 
 /** The actions that move the fields an audio trim or slip capture guards: the head, the end and the source window. */
@@ -104,38 +114,84 @@ function projectsClip(action: AppAction, clip: Clip): boolean {
     return true;
 }
 
-/** Whether every earlier action of the batch that touches the clip is one whose result the plan projects. */
-function plansEarlierActions(clip: Clip, context: HandlerValidationContext): boolean {
-    return context.actions.slice(0, context.actionIndex).every((action) => {
+/**
+ * How the clip as the batch's earlier actions leave it is known: through the planned track, through the
+ * clip replay prefix when a split touched it, or not at all when an earlier action touched it in a way
+ * neither projects.
+ */
+type ClipPlan = 'track' | 'prefix' | 'unknown';
+
+function planEarlierActions(clip: Clip, context: HandlerValidationContext): ClipPlan {
+    let plan: ClipPlan = 'track';
+    let gainEdited = false;
+    for (const action of context.actions.slice(0, context.actionIndex)) {
         if (CLIP_WIDE_ACTION_TYPES.has(action.type) || shiftsUnnamedClips(action)) {
-            return false;
+            return 'unknown';
         }
         const touchesTrack = TRACK_CLIP_ACTION_TYPES.has(action.type) && mentions(action.payload, clip.trackId);
-        if (!touchesTrack && !mentions(action.payload, clip.id)) {
-            return true;
+        if (touchesTrack) {
+            return 'unknown';
         }
-        return !touchesTrack && projectsClip(action, clip);
-    });
+        if (!mentions(action.payload, clip.id)) {
+            continue;
+        }
+        if (SPLIT_ACTION_TYPES.has(action.type)) {
+            plan = 'prefix';
+        } else if (!projectsClip(action, clip)) {
+            return 'unknown';
+        }
+        gainEdited ||= action.type === 'setClipGain';
+    }
+    // The replay prefix carries no clip gain, so a split after a gain edit leaves the plan unknown.
+    return plan === 'prefix' && gainEdited ? 'unknown' : plan;
+}
+
+function readPrefixClip(clipId: string, context: HandlerValidationContext): Clip | undefined {
+    return projectClipReplayPrefix(context.actions.slice(0, context.actionIndex))
+        ?.tracks?.flatMap((track) => track.clips)
+        .find((candidate) => candidate.id === clipId);
+}
+
+function readLiveClip(clipId: string): Clip | undefined {
+    return getTrackStoreState()
+        ?.tracks.flatMap((track) => track.clips)
+        .find((candidate) => candidate.id === clipId);
 }
 
 /**
  * The clip as the batch's earlier actions leave it when a context is given, otherwise as the store
  * holds it now. A second edit of one clip in a batch plans against the first edit's result. When an
- * earlier action touched the clip in a way the plan does not project (a move, a split, an audio trim,
- * a removal), the plan is unknown and the clip reads as absent, so a guarded edit records no
- * compensation and the batch refuses it rather than recording a guard it cannot meet.
+ * earlier action touched the clip in a way the plan does not project (a duplicate, an audio trim, a
+ * clip-wide edit), the plan is unknown and the clip reads as absent, so no guard is checked or recorded
+ * against a state the plan cannot vouch for.
  */
 export function readPlannedClip(clipId: string, context?: HandlerValidationContext): Clip | undefined {
-    const live = getTrackStoreState()
-        ?.tracks.flatMap((track) => track.clips)
-        .find((candidate) => candidate.id === clipId);
+    const live = readLiveClip(clipId);
     if (!live || !context) {
         return live;
     }
-    if (!plansEarlierActions(live, context)) {
+    const plan = planEarlierActions(live, context);
+    if (plan === 'unknown') {
         return undefined;
     }
+    if (plan === 'prefix') {
+        return readPrefixClip(clipId, context);
+    }
     return getPlannedTrackState(context, live.trackId)?.clips.find((candidate) => candidate.id === clipId);
+}
+
+/**
+ * The best capture of the clip when the batch's earlier actions leave it in a state the plan cannot
+ * vouch for, and undefined when the plan knows it or the store holds no such clip: the clip the replay
+ * prefix leaves, else the clip the store holds now. A description falls back to it so the edit still
+ * records an inverse; that inverse may expect only what the edit itself writes, never a value read here.
+ */
+export function readUnplannedClip(clipId: string, context?: HandlerValidationContext): Clip | undefined {
+    const live = readLiveClip(clipId);
+    if (!live || !context || readPlannedClip(clipId, context)) {
+        return undefined;
+    }
+    return readPrefixClip(clipId, context) ?? live;
 }
 
 /**

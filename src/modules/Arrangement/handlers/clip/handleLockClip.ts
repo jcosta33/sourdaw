@@ -3,13 +3,14 @@ import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
 import { lockClip } from '../../useCases/clipEditing/lockClip';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
-import { readPlannedClip } from './readPlannedClip';
+import { readPlannedClip, readUnplannedClip } from './readPlannedClip';
 
 export const handleLockClip = createExpectedValueHandler<'lockClip', boolean>({
     label: (action) => (action.payload.locked ? 'Lock clip' : 'Unlock clip'),
     requested: (action) => action.payload.locked,
     expected: (action) => action.payload.expectedLocked,
     read: (action, context) => readPlannedClip(action.payload.clipId, context)?.locked,
+    readUnplanned: (action, context) => readUnplannedClip(action.payload.clipId, context)?.locked,
     withExpected: (action, locked, expectedLocked) => ({
         type: 'lockClip',
         payload: { clipId: action.payload.clipId, locked, expectedLocked },

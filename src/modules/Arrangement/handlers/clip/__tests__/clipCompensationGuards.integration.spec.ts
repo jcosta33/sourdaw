@@ -620,8 +620,10 @@ describe('clip edit compensation guards', () => {
     });
 
     describe('a fresh nudge refuses a placement it did not record', () => {
-        const placementOnly = (placement: Record<string, number>): AppAction =>
-            ({ type: 'nudgeClip', payload: { clipId: 'clip-1', beats: 0, placement } }) as AppAction;
+        const placementOnly = (placement: { startBeat: number; endBeat: number }): AppAction => ({
+            type: 'nudgeClip',
+            payload: { clipId: 'clip-1', beats: 0, placement },
+        });
         const wholeClip = { startBeat: 0, endBeat: 8 };
 
         it.each([
@@ -759,6 +761,7 @@ describe('clip edit compensation guards', () => {
             expect(undoStore.value?.past).toHaveLength(0);
         });
 
+        // The nudge still records an inverse from the best capture, but one that expects nothing, which no atomic batch admits.
         it('rejects a guarded edit planned after an audio trim of the same clip', async () => {
             registerHandlers();
             seedClip({ startBeat: 0, endBeat: 8 });
@@ -776,7 +779,7 @@ describe('clip edit compensation guards', () => {
 
             expect(result).toMatchObject({
                 status: 'rejected',
-                reason: 'Action is not compensable inside an atomic batch: nudgeClip',
+                reason: 'Action compensation is not guarded inside an atomic batch: nudgeClip',
             });
             expect(currentClip()).toEqual(prior);
         });
@@ -866,9 +869,9 @@ describe('clip edit compensation guards', () => {
             }
         );
 
-        it('rejects a guarded edit planned after an earlier action split the clip', async () => {
+        it('plans a guarded edit after an earlier action split the clip and undoes both as one', async () => {
             registerHandlers();
-            seedClip({ startBeat: 0, endBeat: 8 });
+            seedClip({ type: 'midi', startBeat: 0, endBeat: 8, audioOffsetBeats: 0, midiOffsetBeats: 0 });
             const priorTracks = structuredClone(trackStore.value?.tracks);
 
             const result = await executeAppActionBatch(
@@ -876,13 +879,15 @@ describe('clip edit compensation guards', () => {
                     { type: 'splitClip', payload: { clipId: 'clip-1', beat: 4 } },
                     { type: 'trimClipEnd', payload: { clipId: 'clip-1', newEndBeat: 3 } },
                 ],
-                { source: 'prompt', requireCompensation: true }
+                { source: 'prompt', requireCompensation: true, groupId: 'split-then-trim' }
             );
 
-            expect(result).toMatchObject({
-                status: 'rejected',
-                reason: 'Action is not compensable inside an atomic batch: trimClipEnd',
-            });
+            expect(result.status).toBe('committed');
+            expect(currentClip()).toMatchObject({ startBeat: 0, endBeat: 3 });
+
+            await undo();
+
+            expect(notifications).toEqual([]);
             expect(trackStore.value?.tracks).toEqual(priorTracks);
         });
     });

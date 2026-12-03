@@ -8,11 +8,11 @@ import { audioClipSlipState, type AudioClipSlipCapture } from '../../useCases/cl
 import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { prepareAudioClipSlip } from '../../useCases/clipEditing/prepareAudioClipSlip';
 import { slipClipContent } from '../../useCases/clipEditing/slipClipContent';
+import { slippedMidiOffset } from '../../useCases/clipEditing/slippedMidiOffset';
 import { slipWrapRowLiftBeats } from '../../useCases/clipEditing/slipWrapRowLiftBeats';
-import { slippedMidiOffset } from '../projectClipFieldActions';
 
 import { createMidiRowCoordinateReplay } from './midiRowCoordinateReplay';
-import { audioSourceEditedEarlierInBatch, readPlannedClip } from './readPlannedClip';
+import { audioSourceEditedEarlierInBatch, readPlannedClip, readUnplannedClip } from './readPlannedClip';
 
 const rowReplay = createMidiRowCoordinateReplay('slipClipContent');
 
@@ -100,12 +100,14 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
     describe: (action, context) => {
         const label = 'Slip clip content';
         try {
+            const planned = readPlannedClip(action.payload.clipId, context);
+            const clip = planned ?? readUnplannedClip(action.payload.clipId, context);
             if (action.payload.clipType === 'audio') {
                 // The capture is of the planned clip, which an earlier rename or mute leaves exact but a move does not.
-                if (audioSourceEditedEarlierInBatch(action.payload.clipId, context)) {
+                if (planned && audioSourceEditedEarlierInBatch(action.payload.clipId, context)) {
                     return { label, inverseAction: null };
                 }
-                const capture = captureAudioSlip(action, readPlannedClip(action.payload.clipId, context));
+                const capture = captureAudioSlip(action, clip);
                 if (!capture) {
                     return { label, inverseAction: null };
                 }
@@ -116,7 +118,6 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
                     redoAction: { type: 'restoreAudioClipSlip', payload: { ...capture, direction: 'apply' } },
                 };
             }
-            const clip = readPlannedClip(action.payload.clipId, context);
             if (!clip) {
                 return { label, inverseAction: null };
             }
@@ -134,7 +135,6 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
                 clipId: clip.id,
                 clipType: action.payload.clipType,
                 offset: previousOffset,
-                expectedOffset: slippedMidiOffset(action.payload, clip),
             };
             // The forward slip's raising wrap lifts the stored rows; the
             // undo must un-lift them or the restored clip keeps its rows a
@@ -154,10 +154,12 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
             });
             inversePayload.rowLiftBeats = lift === 0 ? 0 : -lift;
             const inverseAction = { type: 'slipClipContent' as const, payload: inversePayload };
-            const redoAction = {
-                type: 'slipClipContent' as const,
-                payload: { ...structuredClone(action.payload), expectedOffset: previousOffset },
-            };
+            const redoAction = { type: 'slipClipContent' as const, payload: structuredClone(action.payload) };
+            // An unplanned clip is only the best capture, so neither leg then expects an offset.
+            if (planned) {
+                inversePayload.expectedOffset = slippedMidiOffset(action.payload, clip);
+                redoAction.payload.expectedOffset = previousOffset;
+            }
             return { label, ...rowReplay.describe(action, inverseAction, redoAction) };
         } catch {
             return { label, inverseAction: null };

@@ -4,7 +4,7 @@ import { setClipFade } from '../../useCases/clipEditing/setClipFade';
 import { isMidiClip } from '../isMidiClip';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
-import { readPlannedClip } from './readPlannedClip';
+import { readPlannedClip, readUnplannedClip } from './readPlannedClip';
 
 type Fades = { fadeInBeats: number; fadeOutBeats: number };
 
@@ -31,6 +31,10 @@ export const handleSetClipFade = createExpectedValueHandler<'setClipFade', Fades
     sameValue: (a, b) => a.fadeInBeats === b.fadeInBeats && a.fadeOutBeats === b.fadeOutBeats,
     read: (action, context) => {
         const clip = readPlannedClip(action.payload.clipId, context);
+        return clip && { fadeInBeats: clip.fadeInBeats, fadeOutBeats: clip.fadeOutBeats };
+    },
+    readUnplanned: (action, context) => {
+        const clip = readUnplannedClip(action.payload.clipId, context);
         return clip && { fadeInBeats: clip.fadeInBeats, fadeOutBeats: clip.fadeOutBeats };
     },
     withExpected: (action, value, expected) => ({

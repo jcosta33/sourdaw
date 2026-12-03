@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type Clip } from '../../models/Track';
 import { nudgeClip } from '../../useCases/clipEditing/nudgeClip';
@@ -7,7 +7,7 @@ import { planClipNudge } from '../../useCases/clipEditing/planClipNudge';
 import { type ClipPlacement, readClipPlacement } from '../../useCases/clipEditing/readClipPlacement';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
-import { readPlannedClip } from './readPlannedClip';
+import { readPlannedClip, readUnplannedClip } from './readPlannedClip';
 
 type NudgePayload = Extract<AppAction, { type: 'nudgeClip' }>['payload'];
 
@@ -56,6 +56,23 @@ function isAcceptablePlacement(payload: NudgePayload): boolean {
     return payload.expectedPlacement !== undefined && isHoldablePlacement(payload.placement);
 }
 
+/**
+ * The inverse of a nudge whose clip an earlier action of the batch changed in a way the plan does not
+ * project. The capture is only the best one, so the inverse moves the clip back by the delta the writer
+ * applies and expects no placement.
+ */
+function describeUnplannedNudge(
+    alpha: Extract<AppAction, { type: 'nudgeClip' }>,
+    context?: HandlerValidationContext
+): AppAction | null {
+    const clip = readUnplannedClip(alpha.payload.clipId, context);
+    if (!clip) {
+        return null;
+    }
+    const applied = planClipNudge(clip, alpha.payload.beats, alpha.payload.placement).startBeat - clip.startBeat;
+    return { type: 'nudgeClip', payload: { clipId: alpha.payload.clipId, beats: -applied } };
+}
+
 export const handleNudgeClip = createHandler<'nudgeClip'>({
     canReapplyAfterDivergence: (alpha) => hasExpectation(alpha.payload),
     validate: (alpha, context) =>
@@ -85,7 +102,7 @@ export const handleNudgeClip = createHandler<'nudgeClip'>({
         try {
             const clip = readPlannedClip(alpha.payload.clipId, context);
             if (!clip) {
-                return { label, inverseAction: null };
+                return { label, inverseAction: describeUnplannedNudge(alpha, context) };
             }
             // The forward nudge clamps at beat 0 and shifts MIDI notes/automation by
             // the applied delta, so the recorded legs carry the exact placement they

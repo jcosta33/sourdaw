@@ -3,13 +3,14 @@ import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
 import { muteClip } from '../../useCases/clipEditing/muteClip';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
-import { readPlannedClip } from './readPlannedClip';
+import { readPlannedClip, readUnplannedClip } from './readPlannedClip';
 
 export const handleMuteClip = createExpectedValueHandler<'muteClip', boolean>({
     label: (action) => (action.payload.muted ? 'Mute clip' : 'Unmute clip'),
     requested: (action) => action.payload.muted,
     expected: (action) => action.payload.expectedMuted,
     read: (action, context) => readPlannedClip(action.payload.clipId, context)?.muted,
+    readUnplanned: (action, context) => readUnplannedClip(action.payload.clipId, context)?.muted,
     withExpected: (action, muted, expectedMuted) => ({
         type: 'muteClip',
         payload: { clipId: action.payload.clipId, muted, expectedMuted },

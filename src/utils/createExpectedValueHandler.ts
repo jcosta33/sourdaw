@@ -24,6 +24,12 @@ type ExpectedValueHandlerConfig<ActionType extends AppAction['type'], Value, Exp
      * otherwise as the store holds it now. Undefined when the target is absent.
      */
     read: (action: ActionOf<ActionType>, context?: HandlerValidationContext) => Value | undefined;
+    /**
+     * The value the store holds now when the batch's earlier actions changed the target in a way `read`
+     * cannot plan, and undefined otherwise. The inverse then restores it and expects only the value this
+     * action writes, and the redo, which replays after those earlier actions' own redos, expects nothing.
+     */
+    readUnplanned?: (action: ActionOf<ActionType>, context?: HandlerValidationContext) => Value | undefined;
     /** The same action asking for `value`, guarded by `expected`. */
     withExpected: (action: ActionOf<ActionType>, value: Value, expected: Value) => ActionOf<ActionType>;
     write: (action: ActionOf<ActionType>) => HandlerExecutionResult;
@@ -73,11 +79,16 @@ export function createExpectedValueHandler<ActionType extends AppAction['type'],
             return config.write(action);
         },
         describe: (action, context) => {
+            const written = config.requested(action);
             const previous = config.read(action, context);
             if (previous === undefined) {
-                return { label: config.label(action), inverseAction: null, redoAction: action };
+                const unplanned = config.readUnplanned?.(action, context);
+                return {
+                    label: config.label(action),
+                    inverseAction: unplanned === undefined ? null : config.withExpected(action, unplanned, written),
+                    redoAction: action,
+                };
             }
-            const written = config.requested(action);
             return {
                 label: config.label(action),
                 inverseAction: config.withExpected(action, previous, written),

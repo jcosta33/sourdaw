@@ -4,7 +4,7 @@ import { planEndTrim } from '../../useCases/clipEditing/planEndTrim';
 import { trimClipEnd } from '../../useCases/clipEditing/trimClipEnd';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
-import { readPlannedClip } from './readPlannedClip';
+import { readPlannedClip, readUnplannedClip } from './readPlannedClip';
 
 export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
     canReapplyAfterDivergence: (alpha) => alpha.payload.expectedEndBeat !== undefined,
@@ -25,7 +25,18 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
         try {
             const clip = readPlannedClip(alpha.payload.clipId, context);
             if (!clip) {
-                return { label, inverseAction: null };
+                // An unplanned clip is only the best capture, so its inverse restores the end and expects nothing.
+                const unplanned = readUnplannedClip(alpha.payload.clipId, context);
+                if (!unplanned) {
+                    return { label, inverseAction: null };
+                }
+                return {
+                    label,
+                    inverseAction: {
+                        type: 'trimClipEnd',
+                        payload: { clipId: unplanned.id, newEndBeat: unplanned.endBeat },
+                    },
+                };
             }
             const writtenEndBeat = planEndTrim(clip, alpha.payload.newEndBeat)?.endBeat ?? clip.endBeat;
             return {

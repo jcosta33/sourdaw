@@ -4,21 +4,10 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { type Track } from '../stores/trackStore';
 import { clampClipGain } from '../transformers/clampClipGain';
 import { clampTrackHeight } from '../useCases/clampTrackHeight';
+import { projectClipFields } from '../useCases/clipEditing/projectClipFields';
 import { planRippleDelete } from '../useCases/rippleDelete/planRippleDelete';
 import { clampTrackGain } from '../useCases/setTrackGainPan/clampTrackGain';
 import { clampTrackPan } from '../useCases/setTrackGainPan/clampTrackPan';
-
-import {
-    projectClipColor,
-    projectClipEnd,
-    projectClipFade,
-    projectClipLock,
-    projectClipMute,
-    projectClipName,
-    projectClipNudge,
-    projectClipSlip,
-    projectMidiClipStart,
-} from './projectClipFieldActions';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
@@ -258,14 +247,14 @@ export const trackProjectionByActionType: {
     duplicateClipToNextBar: keepTrack,
     duplicateTrack: keepTrack,
     removeClip: projectRemovedClip,
-    renameClip: projectClipName,
+    renameClip: projectClipFields,
     splitClip: keepTrack,
     restoreClipSplitState: keepTrack,
-    trimClipStart: projectMidiClipStart,
-    trimClipEnd: projectClipEnd,
+    trimClipStart: projectClipFields,
+    trimClipEnd: projectClipFields,
     restoreAudioClipStartTrim: keepTrack,
     restoreAudioClipSlip: keepTrack,
-    slipClipContent: projectClipSlip,
+    slipClipContent: projectClipFields,
     drawClip: keepTrack,
     discardDrawnClip: keepTrack,
     restoreDrawnClip: keepTrack,
@@ -361,7 +350,7 @@ export const trackProjectionByActionType: {
     copyClip: keepTrack,
     cutClip: keepTrack,
     pasteClip: keepTrack,
-    setClipFade: projectClipFade,
+    setClipFade: projectClipFields,
     importMidiFile: keepTrack,
     normalizeClip: keepTrack,
     relinkClipAudioSources: keepTrack,
@@ -372,12 +361,12 @@ export const trackProjectionByActionType: {
     setCompRegion: keepTrack,
     removeCompRegion: keepTrack,
     restoreCompRegionInterval: keepTrack,
-    nudgeClip: projectClipNudge,
+    nudgeClip: projectClipFields,
     crossfadeClips: keepTrack,
     restoreCrossfadeClips: keepTrack,
     setClipGain: projectClipGain,
-    setClipColor: projectClipColor,
-    lockClip: projectClipLock,
+    setClipColor: projectClipFields,
+    lockClip: projectClipFields,
     consolidateSelection: keepTrack,
     bounceSelection: keepTrack,
     seekPlayhead: keepTrack,
@@ -457,7 +446,7 @@ export const trackProjectionByActionType: {
     audioToMidi: keepTrack,
     commitPitchEdit: keepTrack,
     restoreClipFileId: keepTrack,
-    muteClip: projectClipMute,
+    muteClip: projectClipFields,
     clearSolos: keepTrack,
     restoreTrackSoloStates: keepTrack,
     setTrackNotes: keepTrack,
