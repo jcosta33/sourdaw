@@ -8,7 +8,7 @@ import { planClipNudge } from '../../useCases/clipEditing/planClipNudge';
 import { type ClipPlacement, readClipPlacement } from '../../useCases/clipEditing/readClipPlacement';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
-import { readPlannedClip, readUnplannedClip } from './readPlannedClip';
+import { editsClipMintedEarlierInBatch, readPlannedClip, readUnplannedClip } from './readPlannedClip';
 
 type NudgePayload = Extract<AppAction, { type: 'nudgeClip' }>['payload'];
 
@@ -78,6 +78,7 @@ export const handleNudgeClip = createHandler<'nudgeClip'>({
     canReapplyAfterDivergence: (alpha, context) =>
         hasExpectation(alpha.payload) && !movesSplitClipLiveState(alpha.payload.clipId, context),
     validate: (alpha, context) =>
+        !editsClipMintedEarlierInBatch(alpha.payload.clipId, context) &&
         isAcceptablePlacement(alpha.payload) &&
         (!hasExpectation(alpha.payload) ||
             holdsExpectedPlacement(alpha.payload, readPlannedClip(alpha.payload.clipId, context))),

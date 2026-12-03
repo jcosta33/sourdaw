@@ -10,6 +10,7 @@ type Rename = { type: 'renameClip'; payload: { clipId: string; name: string; exp
 function createFixture(initial: Record<string, string>) {
     const names = new Map(Object.entries(initial));
     const planned = new Map<string, string>();
+    const unrecordable = new Set<string>();
     const writes: string[] = [];
     const handler = createExpectedValueHandler<'renameClip', string>({
         label: (action) => `Rename to ${action.payload.name}`,
@@ -21,6 +22,7 @@ function createFixture(initial: Record<string, string>) {
             }
             return names.get(action.payload.clipId);
         },
+        unrecordableTarget: (action) => unrecordable.has(action.payload.clipId),
         withExpected: (action, name, expectedName) => ({
             type: 'renameClip',
             payload: { clipId: action.payload.clipId, name, expectedName },
@@ -32,7 +34,7 @@ function createFixture(initial: Record<string, string>) {
             return { status: 'written' };
         },
     });
-    return { handler, names, planned, writes };
+    return { handler, names, planned, unrecordable, writes };
 }
 
 const rename = (name: string, expectedName?: string): Rename => ({
@@ -79,6 +81,14 @@ describe('createExpectedValueHandler', () => {
         expect(handler.validate?.(rename('x'), context)).toBe(true);
         expect(handler.validate?.(rename('x', 'planned'), context)).toBe(true);
         expect(handler.validate?.(rename('x', 'old'), context)).toBe(false);
+    });
+
+    it('refuses an unguarded action whose target no inverse could be recorded for', () => {
+        const { handler, unrecordable } = createFixture({ a: 'old' });
+
+        expect(handler.validate?.(rename('x'), context)).toBe(true);
+        unrecordable.add('a');
+        expect(handler.validate?.(rename('x'), context)).toBe(false);
     });
 
     it('refuses a guard against an absent target', () => {

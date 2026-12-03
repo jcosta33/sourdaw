@@ -4,13 +4,14 @@ import { planEndTrim } from '../../useCases/clipEditing/planEndTrim';
 import { trimClipEnd } from '../../useCases/clipEditing/trimClipEnd';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
-import { readPlannedClip, readUnplannedClip } from './readPlannedClip';
+import { editsClipMintedEarlierInBatch, readPlannedClip, readUnplannedClip } from './readPlannedClip';
 
 export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
     canReapplyAfterDivergence: (alpha) => alpha.payload.expectedEndBeat !== undefined,
     validate: (alpha, context) =>
-        alpha.payload.expectedEndBeat === undefined ||
-        readPlannedClip(alpha.payload.clipId, context)?.endBeat === alpha.payload.expectedEndBeat,
+        !editsClipMintedEarlierInBatch(alpha.payload.clipId, context) &&
+        (alpha.payload.expectedEndBeat === undefined ||
+            readPlannedClip(alpha.payload.clipId, context)?.endBeat === alpha.payload.expectedEndBeat),
     execute: (alpha) => {
         if (
             alpha.payload.expectedEndBeat !== undefined &&

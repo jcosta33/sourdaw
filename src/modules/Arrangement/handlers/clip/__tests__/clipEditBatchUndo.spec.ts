@@ -339,6 +339,31 @@ const SPLIT_THEN_LIVE_CAPTURE_MOVE_ROWS: LiveCaptureRow[] = [
     },
 ];
 
+const RIGHT_CLIP_ID = 'clip-b';
+
+/**
+ * Edits of the right fragment a split earlier in the same batch mints. The fragment is not live when the batch is
+ * admitted, so no plan reads it and the store holds nothing to capture: the batch is refused rather than committed
+ * with an edit that records no inverse.
+ */
+const RIGHT_FRAGMENT_EDITS: Array<{ name: string; edit: AppAction }> = [
+    { name: 'nudgeClip', edit: { type: 'nudgeClip', payload: { clipId: RIGHT_CLIP_ID, beats: 1 } } },
+    { name: 'trimClipStart', edit: { type: 'trimClipStart', payload: { clipId: RIGHT_CLIP_ID, newStartBeat: 5 } } },
+    { name: 'trimClipEnd', edit: { type: 'trimClipEnd', payload: { clipId: RIGHT_CLIP_ID, newEndBeat: 7 } } },
+    {
+        name: 'slipClipContent',
+        edit: { type: 'slipClipContent', payload: { clipId: RIGHT_CLIP_ID, clipType: 'midi', offset: 1 } },
+    },
+    { name: 'renameClip', edit: { type: 'renameClip', payload: { clipId: RIGHT_CLIP_ID, name: 'Renamed' } } },
+    { name: 'setClipColor', edit: { type: 'setClipColor', payload: { clipId: RIGHT_CLIP_ID, color: '#00ff00' } } },
+    { name: 'muteClip', edit: { type: 'muteClip', payload: { clipId: RIGHT_CLIP_ID, muted: true } } },
+    { name: 'lockClip', edit: { type: 'lockClip', payload: { clipId: RIGHT_CLIP_ID, locked: true } } },
+    {
+        name: 'setClipFade',
+        edit: { type: 'setClipFade', payload: { clipId: RIGHT_CLIP_ID, fadeInBeats: 1, fadeOutBeats: 1 } },
+    },
+];
+
 /** Edits that leave the stored rows and clip-scoped lanes where the split's capture finds them. */
 const LIVE_CAPTURE_EXACT_ROWS: LiveCaptureRow[] = [
     {
@@ -557,6 +582,45 @@ describe('clip edits batched with actions the plan does not project', () => {
             seed();
             const { observed, expected } = await runBatchRoundTrip(batch);
             expect(observed).toEqual(expected);
+        });
+    });
+
+    describe.each(RIGHT_FRAGMENT_EDITS)('$name of the right fragment a split in the batch mints', ({ edit }) => {
+        it.each(BATCH_MODES)('refuses the $mode batch with nothing written and no undo entry', async (mode) => {
+            seedMidiClipWithLane();
+            const before = captureProject();
+
+            const result = await executeAppActionBatch(
+                [{ type: 'splitClip', payload: { clipId: CLIP_ID, beat: 4, rightClipId: RIGHT_CLIP_ID } }, edit],
+                mode.options
+            );
+
+            expect({
+                status: result.status,
+                project: captureProject(),
+                entries: undoStore.value?.past.length ?? 0,
+            }).toEqual({ status: mode.refusedStatus, project: before, entries: 0 });
+        });
+    });
+
+    describe('a rename of the copy a duplicate in the batch mints', () => {
+        it.each(BATCH_MODES)('refuses the $mode batch with nothing written and no undo entry', async (mode) => {
+            seedMidiClip();
+            const before = captureProject();
+
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'duplicateClip', payload: { clipId: CLIP_ID, targetClipId: RIGHT_CLIP_ID } },
+                    { type: 'renameClip', payload: { clipId: RIGHT_CLIP_ID, name: 'Renamed' } },
+                ],
+                mode.options
+            );
+
+            expect({
+                status: result.status,
+                project: captureProject(),
+                entries: undoStore.value?.past.length ?? 0,
+            }).toEqual({ status: mode.refusedStatus, project: before, entries: 0 });
         });
     });
 

@@ -13,7 +13,12 @@ import { slippedMidiOffset } from '../../useCases/clipEditing/slippedMidiOffset'
 import { slipWrapRowLiftBeats } from '../../useCases/clipEditing/slipWrapRowLiftBeats';
 
 import { createMidiRowCoordinateReplay } from './midiRowCoordinateReplay';
-import { audioCaptureUnprovenByPlan, readPlannedClip, readUnplannedClip } from './readPlannedClip';
+import {
+    audioCaptureUnprovenByPlan,
+    editsClipMintedEarlierInBatch,
+    readPlannedClip,
+    readUnplannedClip,
+} from './readPlannedClip';
 
 const rowReplay = createMidiRowCoordinateReplay('slipClipContent');
 
@@ -58,8 +63,9 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
     canReapplyAfterDivergence: (action, context) =>
         action.payload.expectedOffset !== undefined && !movesSplitClipLiveState(action.payload.clipId, context),
     validate: (action, context) =>
-        action.payload.expectedOffset === undefined ||
-        storedOffset(action.payload.clipId, context) === action.payload.expectedOffset,
+        !editsClipMintedEarlierInBatch(action.payload.clipId, context) &&
+        (action.payload.expectedOffset === undefined ||
+            storedOffset(action.payload.clipId, context) === action.payload.expectedOffset),
     validateSessionEntry: (entry) => audioClipSlipState.isSessionEntry(entry) && rowReplay.validateSessionEntry(entry),
     execute: (action) => {
         if (!canExecute(action)) {

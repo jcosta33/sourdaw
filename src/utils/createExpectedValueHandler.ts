@@ -30,6 +30,11 @@ type ExpectedValueHandlerConfig<ActionType extends AppAction['type'], Value, Exp
      * action writes, and the redo, which replays after those earlier actions' own redos, expects nothing.
      */
     readUnplanned?: (action: ActionOf<ActionType>, context?: HandlerValidationContext) => Value | undefined;
+    /**
+     * Whether the target is one the batch's earlier actions create, which neither `read` nor `readUnplanned`
+     * can reach when the batch is admitted. No inverse could be recorded, so validation refuses the action.
+     */
+    unrecordableTarget?: (action: ActionOf<ActionType>, context?: HandlerValidationContext) => boolean;
     /** The same action asking for `value`, guarded by `expected`. */
     withExpected: (action: ActionOf<ActionType>, value: Value, expected: Value) => ActionOf<ActionType>;
     write: (action: ActionOf<ActionType>) => HandlerExecutionResult;
@@ -67,7 +72,8 @@ export function createExpectedValueHandler<ActionType extends AppAction['type'],
     return createHandler<ActionType>({
         canReportConflict: config.canReportConflict,
         canReapplyAfterDivergence: (action) => config.expected(action) !== undefined,
-        validate: (action, context) => satisfiesGuard(action, context),
+        validate: (action, context) =>
+            config.unrecordableTarget?.(action, context) !== true && satisfiesGuard(action, context),
         execute: (action) => {
             const refusal = config.refuse?.(action);
             if (refusal) {

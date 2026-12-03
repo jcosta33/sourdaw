@@ -194,6 +194,38 @@ export function readUnplannedClip(clipId: string, context?: HandlerValidationCon
     return readPrefixClip(clipId, context) ?? live;
 }
 
+/** The id under which a forward action mints a new clip, when its payload names one. */
+function mintedClipId(action: AppAction): string | undefined {
+    if (action.type === 'splitClip') {
+        return action.payload.rightClipId;
+    }
+    if (
+        action.type === 'duplicateClip' ||
+        action.type === 'duplicateClipToNextBar' ||
+        action.type === 'duplicateClipAt'
+    ) {
+        return action.payload.targetClipId;
+    }
+    if (action.type === 'addClip' || action.type === 'drawClip') {
+        return action.payload.id;
+    }
+    return undefined;
+}
+
+/**
+ * Whether the clip is one an earlier action of the batch mints (a split's right fragment, a duplicate's copy, an
+ * added or drawn clip), so the store does not hold it when the batch is admitted. No plan reads such a clip and
+ * the store holds nothing to capture, so an edit of it could record no inverse and must be refused rather than
+ * committed without one. The source of a duplicate is held, so an edit of it still plans or captures it; and the
+ * recorded legs that bring a clip back (a restored clip, a replayed split) mint nothing here, so a grouped undo
+ * or redo is never refused by this.
+ */
+export function editsClipMintedEarlierInBatch(clipId: string, context?: HandlerValidationContext): boolean {
+    // The batch is scanned before the store is read, so an unguarded edit that no earlier action mints for reads nothing.
+    const minted = context?.actions.slice(0, context.actionIndex).some((action) => mintedClipId(action) === clipId);
+    return minted === true && !readLiveClip(clipId);
+}
+
 /**
  * Whether an earlier action of the batch moved the clip's audio source fields. An audio trim or slip
  * captures and later requires those fields exactly; a rename, mute, colour or fade leaves them alone, so

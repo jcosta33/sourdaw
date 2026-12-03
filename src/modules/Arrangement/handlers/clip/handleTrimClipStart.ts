@@ -21,7 +21,12 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { createMidiRowCoordinateReplay } from './midiRowCoordinateReplay';
-import { audioCaptureUnprovenByPlan, readPlannedClip, readUnplannedClip } from './readPlannedClip';
+import {
+    audioCaptureUnprovenByPlan,
+    editsClipMintedEarlierInBatch,
+    readPlannedClip,
+    readUnplannedClip,
+} from './readPlannedClip';
 
 const rowReplay = createMidiRowCoordinateReplay('trimClipStart');
 
@@ -264,8 +269,9 @@ export const handleTrimClipStart = createHandler<'trimClipStart'>({
         hasExpectation(alpha.payload) && !movesSplitClipLiveState(alpha.payload.clipId, context),
     // An unguarded trim never reads the live clip here; the writer owns its own malformed-state refusal.
     validate: (alpha, context) =>
-        !hasExpectation(alpha.payload) ||
-        holdsExpectedState(alpha.payload, readPlannedClip(alpha.payload.clipId, context)),
+        !editsClipMintedEarlierInBatch(alpha.payload.clipId, context) &&
+        (!hasExpectation(alpha.payload) ||
+            holdsExpectedState(alpha.payload, readPlannedClip(alpha.payload.clipId, context))),
     validateSessionEntry: (entry) =>
         audioClipStartTrimState.isSessionEntry(entry) && rowReplay.validateSessionEntry(entry),
     execute: (alpha) => {
