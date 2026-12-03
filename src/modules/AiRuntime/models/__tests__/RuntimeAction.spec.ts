@@ -274,6 +274,16 @@ const PREVIOUS_RUNTIME_ACTION_TYPES = [
 
 // Actions no AI runtime path dispatches. Their AppAction handlers stay; only the runtime vocabulary dropped them.
 const RETIRED_RUNTIME_ACTION_TYPES = [
+    'bounceInPlace',
+    'bounceToNewTrack',
+    'bounceSelection',
+    'consolidateSelection',
+    'consolidateAllTracks',
+    'loadTrackTemplate',
+    'generateDrumPattern',
+    'generateMelody',
+    'generateChordProgression',
+    'zoomTracksVertical',
     'removeAllTracks',
     'setTrackInput',
     'autoOrganizeProject',
@@ -365,7 +375,7 @@ describe('RuntimeAction', () => {
             }
         }
 
-        expect(RUNTIME_ACTION_TYPES).toHaveLength(210);
+        expect(RUNTIME_ACTION_TYPES).toHaveLength(200);
         expect(new Set(RUNTIME_ACTION_TYPES).size).toBe(RUNTIME_ACTION_TYPES.length);
         expect(RUNTIME_ACTION_TYPES).not.toContain('replayGeneratedMidi');
         expect(RUNTIME_ACTION_TYPES).not.toContain('stemSeparate');
@@ -373,7 +383,7 @@ describe('RuntimeAction', () => {
         expect(RUNTIME_ACTION_TYPES).toContain('automateParameterRange');
         expect(RUNTIME_ACTION_TYPES).toContain('renderProjectSections');
         expect(RUNTIME_ACTION_TYPES).toContain('editMidiNotes');
-        expect(digest >>> 0).toBe(2_597_075_016);
+        expect(digest >>> 0).toBe(2_338_011_419);
     });
 
     it('derives initiating payloads without exposing command-owned replay fields', () => {

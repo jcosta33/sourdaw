@@ -10,7 +10,7 @@
  * this file is not unit-testable without Playwright.
  */
 
-import { type Page } from 'playwright';
+import { type Locator, type Page } from 'playwright';
 
 import { describeElementAtCentre } from './desktopLatencyDiagnostics.ts';
 import { type AppStartedAt } from './desktopLatencyRecord.ts';
@@ -36,6 +36,10 @@ const ALPHA_NOTICE_DISMISS_NAME = 'Let me cook';
 const ALPHA_NOTICE_GRACE_MS = 3_000;
 /** Faster than the overlay-absence checks above: these two first-run screens are traced to appear within a couple of seconds, not the launch overlay's slower exit transition. */
 const TOUR_POLL_MS = 250;
+
+function effectsTab(page: Page): Locator {
+    return page.locator(BROWSER_PANEL_SELECTOR).getByRole('tab', { name: EFFECTS_TAB_NAME, exact: true });
+}
 
 /**
  * The workspace renders beneath the launch overlay, so the status bar can
@@ -103,6 +107,15 @@ export async function waitForWorkspaceOrLaunchScreen(page: Page, timeoutMs: numb
     throw new Error('neither the workspace status bar nor the launch screen appeared');
 }
 
+/** A fresh package profile must show its launch action before the smoke can proceed. */
+export async function waitForVisibleLaunchScreen(
+    page: { locator(selector: string): Pick<Locator, 'waitFor'> },
+    timeoutMs: number
+): Promise<'launch-screen'> {
+    await page.locator(LAUNCH_NEW_PROJECT_SELECTOR).waitFor({ state: 'visible', timeout: timeoutMs });
+    return 'launch-screen';
+}
+
 /** Clicks "New Project" and waits out the overlay's own exit animation before returning. */
 export async function openNewProjectFromLaunchScreen(page: Page, timeoutMs: number): Promise<void> {
     await page.locator(LAUNCH_NEW_PROJECT_SELECTOR).click({ timeout: timeoutMs });
@@ -121,10 +134,14 @@ export async function openNewProjectFromLaunchScreen(page: Page, timeoutMs: numb
  * that already dismissed the notice (persisted `alphaNoticeStore` state)
  * never shows it again — `ALPHA_NOTICE_GRACE_MS` after this step starts is
  * long enough for the dialog to have mounted if it was going to, so once
- * that passes without it appearing and the Effects tab is already
+ * that passes without it appearing and the workspace control is already
  * reachable, this returns instead of waiting out the rest of `timeoutMs`.
  */
-export async function dismissAlphaNotice(page: Page, timeoutMs: number): Promise<void> {
+export async function dismissAlphaNotice(
+    page: Page,
+    timeoutMs: number,
+    workspaceControl = effectsTab(page)
+): Promise<void> {
     const startedAt = Date.now();
     const deadline = startedAt + timeoutMs;
     while (Date.now() < deadline) {
@@ -134,19 +151,12 @@ export async function dismissAlphaNotice(page: Page, timeoutMs: number): Promise
             await dismissButton.waitFor({ state: 'detached', timeout: timeoutMs });
             return;
         }
-        if (Date.now() - startedAt >= ALPHA_NOTICE_GRACE_MS) {
-            const effectsTabPresent =
-                (await page
-                    .locator(BROWSER_PANEL_SELECTOR)
-                    .getByRole('tab', { name: EFFECTS_TAB_NAME, exact: true })
-                    .count()) > 0;
-            if (effectsTabPresent) {
-                return;
-            }
+        if (Date.now() - startedAt >= ALPHA_NOTICE_GRACE_MS && (await workspaceControl.count()) > 0) {
+            return;
         }
         await sleep(TOUR_POLL_MS);
     }
-    throw new Error(`neither the alpha notice nor the Effects tab appeared within ${timeoutMs} ms`);
+    throw new Error(`neither the alpha notice nor the workspace control appeared within ${timeoutMs} ms`);
 }
 
 /**
@@ -158,11 +168,15 @@ export async function dismissAlphaNotice(page: Page, timeoutMs: number): Promise
  * `[role="dialog"][aria-label="Onboarding tour"]`, not the tab, while the
  * alpha notice — not a mount delay — was still blocking it). The harness
  * measures audio, not onboarding, so this dismisses the tour the moment it
- * appears and otherwise returns as soon as the Effects tab exists — on a
+ * appears and otherwise returns as soon as the workspace control exists — on a
  * profile where the tour never shows, that is the only condition this waits
  * for.
  */
-export async function dismissOnboardingTour(page: Page, timeoutMs: number): Promise<void> {
+export async function dismissOnboardingTour(
+    page: Page,
+    timeoutMs: number,
+    workspaceControl = effectsTab(page)
+): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
         const tour = page.locator(ONBOARDING_TOUR_SELECTOR);
@@ -171,17 +185,12 @@ export async function dismissOnboardingTour(page: Page, timeoutMs: number): Prom
             await tour.waitFor({ state: 'detached', timeout: timeoutMs });
             return;
         }
-        const effectsTabPresent =
-            (await page
-                .locator(BROWSER_PANEL_SELECTOR)
-                .getByRole('tab', { name: EFFECTS_TAB_NAME, exact: true })
-                .count()) > 0;
-        if (effectsTabPresent) {
+        if ((await workspaceControl.count()) > 0) {
             return;
         }
         await sleep(TOUR_POLL_MS);
     }
-    throw new Error(`neither the onboarding tour nor the Effects tab appeared within ${timeoutMs} ms`);
+    throw new Error(`neither the onboarding tour nor the workspace control appeared within ${timeoutMs} ms`);
 }
 
 /**
@@ -195,10 +204,7 @@ export async function dismissOnboardingTour(page: Page, timeoutMs: number): Prom
  * "timed out".
  */
 export async function openEffectsTab(page: Page, timeoutMs: number): Promise<void> {
-    const effectsTab = page.locator(BROWSER_PANEL_SELECTOR).getByRole('tab', {
-        name: EFFECTS_TAB_NAME,
-        exact: true,
-    });
+    const tab = effectsTab(page);
     // Not `[aria-label="Rescan plugins"]`: that button only exists in
     // `PluginBrowser`'s `supportedPlugins.length > 0` branch, and a fresh
     // launch never reaches it. The "External Plugins" eyebrow label sits
@@ -206,7 +212,7 @@ export async function openEffectsTab(page: Page, timeoutMs: number): Promise<voi
     // regardless of scan state.
     const externalPluginsLabel = page.locator(BROWSER_PANEL_SELECTOR).getByText('External Plugins', { exact: true });
 
-    await effectsTab.click({ timeout: timeoutMs });
+    await tab.click({ timeout: timeoutMs });
     try {
         await externalPluginsLabel.waitFor({ state: 'visible', timeout: timeoutMs });
         return;
@@ -215,11 +221,11 @@ export async function openEffectsTab(page: Page, timeoutMs: number): Promise<voi
     }
 
     await dismissOnboardingTour(page, timeoutMs);
-    await effectsTab.click({ timeout: timeoutMs });
+    await tab.click({ timeout: timeoutMs });
     try {
         await externalPluginsLabel.waitFor({ state: 'visible', timeout: timeoutMs });
     } catch {
-        const box = await effectsTab.boundingBox();
+        const box = await tab.boundingBox();
         const atCentre = box === null ? 'no bounding box' : await describeElementAtCentre(page, box);
         throw new Error(
             `"External Plugins" never appeared after two clicks on the Effects tab — at its centre: ${atCentre}`

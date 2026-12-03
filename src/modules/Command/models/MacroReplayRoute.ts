@@ -22,11 +22,16 @@ const levainIdentityRefusal: MacroReplayRoute = {
     reason: 'Levain identity changes are local edits.',
     precedence: 1,
 };
+const toasterMasterGainRefusal: MacroReplayRoute = {
+    kind: 'refuse',
+    reason: 'Toaster Master gain edits target their original kit.',
+    precedence: 2,
+};
 
 const midiNoteEditRefusal: MacroReplayRoute = {
     kind: 'refuse',
     reason: 'Selective MIDI note edits depend on the original note selection.',
-    precedence: 2,
+    precedence: 3,
 };
 
 /** How a saved macro replays each action: dispatched as recorded, through the tempo map, or refused. */
@@ -112,6 +117,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     setLevainIdentity: levainIdentityRefusal,
     setGrandBouleDeviceState: replayRoute,
     setToasterFactoryKit: replayRoute,
+    setToasterMasterGain: toasterMasterGainRefusal,
     setBacteriaFactoryPatch: replayRoute,
     setCrustFactoryPreset: replayRoute,
     setGlutenFactoryPreset: replayRoute,
@@ -330,7 +336,6 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     variationMidi: replayRoute,
     generateBassline: replayRoute,
     replayGeneratedMidi: replayRoute,
-    stemSeparate: replayRoute,
     autoOrganizeProject: replayRoute,
     addChordEvent: replayRoute,
     moveChordEvent: replayRoute,

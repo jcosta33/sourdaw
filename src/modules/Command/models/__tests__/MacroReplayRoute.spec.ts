@@ -12,11 +12,15 @@ describe('macroReplayRouteByActionType', () => {
         ],
         ['setLevainIdentity', { kind: 'refuse', reason: 'Levain identity changes are local edits.', precedence: 1 }],
         [
+            'setToasterMasterGain',
+            { kind: 'refuse', reason: 'Toaster Master gain edits target their original kit.', precedence: 2 },
+        ],
+        [
             'editMidiNotes',
             {
                 kind: 'refuse',
                 reason: 'Selective MIDI note edits depend on the original note selection.',
-                precedence: 2,
+                precedence: 3,
             },
         ],
         ['togglePlayback', { kind: 'replay' }],
@@ -30,6 +34,7 @@ describe('macroReplayRouteByActionType', () => {
             'restoreTempoMapEdit',
             'insertAutomationLanePoints',
             'setLevainIdentity',
+            'setToasterMasterGain',
             'editMidiNotes',
         ]);
         const others = Object.entries(macroReplayRouteByActionType).filter(([type]) => !special.has(type));
