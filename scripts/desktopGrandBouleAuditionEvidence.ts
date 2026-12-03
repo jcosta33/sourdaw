@@ -75,6 +75,15 @@ export type AuditionOperationFailure = {
     restartClock?:
         'advancing' | 'playing-motion-unobserved' | 'transport-stopped' | 'engine-not-rendering' | 'unavailable';
 };
+export const MAX_RECEIVER_TRACE_EVENTS = 200_000;
+export type AuditionReceiverIntegrity = {
+    status: 'complete' | 'unavailable' | 'incomplete' | 'data-loss';
+    onData: number;
+    provideInput: number;
+    fifoFull: number;
+    underruns: number;
+};
+
 export type AuditionObservations = {
     input: string | null;
     output: string | null;
@@ -84,6 +93,7 @@ export type AuditionObservations = {
     quiet: SignalWindow | null;
     trials: AuditionTrial[];
     operationFailure: AuditionOperationFailure | null;
+    receiverIntegrity?: AuditionReceiverIntegrity | null;
     unavailable: string | null;
     appQuit: boolean;
 };
@@ -100,6 +110,7 @@ export function freshAuditionObservations(): AuditionObservations {
         quiet: null,
         trials: [],
         operationFailure: null,
+        receiverIntegrity: null,
         unavailable: null,
         appQuit: false,
     };
@@ -159,7 +170,21 @@ export function auditionFailure(observations: AuditionObservations) {
             return 'reference-continuity-invalid';
         }
     }
+    if (!receiverIntegrityValid(observations.receiverIntegrity)) {
+        return 'receiver-integrity-invalid';
+    }
     return previewReleaseFailure(observations.trials, floor);
+}
+
+function receiverIntegrityValid(integrity: AuditionObservations['receiverIntegrity']): boolean {
+    return (
+        integrity?.status === 'complete' &&
+        [integrity.onData, integrity.provideInput].every(
+            (count) => Number.isSafeInteger(count) && count > 0 && count <= MAX_RECEIVER_TRACE_EVENTS
+        ) &&
+        integrity.fifoFull === 0 &&
+        integrity.underruns === 0
+    );
 }
 
 function previewReleaseFailure(trials: AuditionTrial[], floor: number) {

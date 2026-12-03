@@ -17,6 +17,7 @@ import {
     type AuditionTrial,
 } from './desktopGrandBouleAuditionEvidence.ts';
 import { captureAdmissionFailure, captureGrandBouleBlackHole, captureReadFailure } from './desktopGrandBouleCapture.ts';
+import { observeGrandBouleReceiverIntegrity } from './desktopGrandBouleReceiverIntegrity.ts';
 import { STEP_TIMEOUT_MS, step } from './packagedAppSession.ts';
 
 const DEVICE = 'BlackHole 2ch';
@@ -591,7 +592,13 @@ export async function driveDesktopGrandBouleAudition(
             () => fixture(page, observations),
             8 * STEP_TIMEOUT_MS
         );
-        await observeTrials(page, observer, observations, trace);
+        await observeGrandBouleReceiverIntegrity(
+            page,
+            () => observeTrials(page, observer, observations, trace),
+            (integrity) => {
+                observations.receiverIntegrity = integrity;
+            }
+        );
         trace.mark('final-card');
         await card.waitFor({ state: 'visible' });
     } catch (error) {
