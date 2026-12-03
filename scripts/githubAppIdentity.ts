@@ -279,6 +279,106 @@ export function createAppJwt(
     return `${data}.${signer.sign(privateKey, 'base64url')}`;
 }
 
+/** Waits between attempts; the attempt count is one more than the number of delays. */
+const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [250, 1000];
+
+const RETRYABLE_SOCKET_CODES: ReadonlySet<string> = new Set([
+    'ECONNRESET',
+    'ETIMEDOUT',
+    'EPIPE',
+    'ECONNREFUSED',
+    'ENOTFOUND',
+    'EAI_AGAIN',
+]);
+
+function errorCode(error: unknown): string | undefined {
+    if (typeof error !== 'object' || error === null || !('code' in error)) {
+        return undefined;
+    }
+    return typeof error.code === 'string' ? error.code : undefined;
+}
+
+export function isConnectionLevelFailure(error: unknown): boolean {
+    if (!(error instanceof Error)) {
+        return false;
+    }
+    const codes = [errorCode(error), errorCode(error.cause)];
+    if (codes.some((code) => code !== undefined && (code.startsWith('UND_ERR_') || RETRYABLE_SOCKET_CODES.has(code)))) {
+        return true;
+    }
+    return error instanceof TypeError && error.message === 'fetch failed';
+}
+
+const NEVER_SENT_SOCKET_CODES: ReadonlySet<string> = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+
+/** True only when the failure proves the server never processed the request. */
+function requestNeverReachedServer(error: unknown): boolean {
+    if (!(error instanceof Error)) {
+        return false;
+    }
+    const code = errorCode(error.cause) ?? errorCode(error);
+    if (code !== undefined && NEVER_SENT_SOCKET_CODES.has(code)) {
+        return true;
+    }
+    const detail = error.cause instanceof Error ? error.cause.message : error.message;
+    return code === 'UND_ERR_INFO' && detail.includes('GOAWAY') && detail.includes('code 0');
+}
+
+const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
+
+/** Every attempt failed at the connection level or answered 5xx. */
+export class GitHubRetriesExhaustedError extends Error {
+    override readonly name = 'GitHubRetriesExhaustedError';
+}
+
+/**
+ * A write failed at the connection level after it may have reached GitHub. The caller must re-read
+ * the remote state before deciding whether to repeat it.
+ */
+export class GitHubWriteOutcomeUnknownError extends Error {
+    override readonly name = 'GitHubWriteOutcomeUnknownError';
+}
+
+/**
+ * Retries connection-level failures and 5xx responses of reads. A write is retried only when its
+ * failure proves the request was never processed; any other write failure is reported as unknown.
+ */
+export function withConnectionRetry(
+    request: GitHubJsonClient,
+    delaysMs: readonly number[] = DEFAULT_RETRY_DELAYS_MS
+): GitHubJsonClient {
+    const attempts = delaysMs.length + 1;
+    return async (url, init) => {
+        const idempotent = IDEMPOTENT_METHODS.has(init.method.toUpperCase());
+        const label = `GitHub request ${init.method} ${url}`;
+        let lastCause: unknown;
+        for (let attempt = 1; attempt <= attempts; attempt += 1) {
+            if (attempt > 1) {
+                await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt - 2]));
+            }
+            try {
+                const response = await request(url, init);
+                if (response.status < 500 || !idempotent) {
+                    return response;
+                }
+                lastCause = new Error(`GitHub responded with HTTP ${response.status}`);
+            } catch (error) {
+                if (!isConnectionLevelFailure(error)) {
+                    throw error;
+                }
+                if (!idempotent && !requestNeverReachedServer(error)) {
+                    throw new GitHubWriteOutcomeUnknownError(
+                        `${label} failed at the connection level and may have been applied; re-read the remote state before repeating it`,
+                        { cause: error }
+                    );
+                }
+                lastCause = error;
+            }
+        }
+        throw new GitHubRetriesExhaustedError(`${label} failed after ${attempts} attempts`, { cause: lastCause });
+    };
+}
+
 export async function mintInstallationToken(input: {
     appId: string;
     installationId: string;
@@ -286,8 +386,9 @@ export async function mintInstallationToken(input: {
     permissions: MintPermissions;
     expectedActorNodeId: string;
     request?: GitHubJsonClient;
+    retryDelaysMs?: readonly number[];
 }): Promise<MintedInstallation> {
-    const request = input.request ?? defaultGitHubRequest;
+    const request = withConnectionRetry(input.request ?? defaultGitHubRequest, input.retryDelaysMs);
     const jwt = createAppJwt(input.appId, input.privateKey);
     const minted = await request(
         `https://api.github.com/app/installations/${encodeURIComponent(input.installationId)}/access_tokens`,

@@ -1148,6 +1148,118 @@ describe('installation mint', () => {
             })
         ).rejects.toThrow(/minted bot actor .* is not expected actor/);
     });
+
+    describe('dropped connections', () => {
+        type Step =
+            'ok' | 'goaway' | 'reset' | 'refused' | 'bad-gateway' | 'unauthorized' | 'not-found' | 'plain-error';
+
+        const SOCKET_CAUSES = {
+            goaway: Object.assign(new Error('HTTP/2: "GOAWAY" frame received with code 0'), { code: 'UND_ERR_INFO' }),
+            refused: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+            reset: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
+        };
+
+        function droppedConnection(step: keyof typeof SOCKET_CAUSES): TypeError {
+            return new TypeError('fetch failed', { cause: SOCKET_CAUSES[step] });
+        }
+
+        // The mint issues POST access_tokens, then GET /app, then GET /users/<bot>; step n scripts call n.
+        function scriptedMint(script: Step[]) {
+            const inner = mintClient({
+                login: RENAMED_AUTHOR_LOGIN,
+                permissions: { contents: 'write', pull_requests: 'write' },
+            });
+            let calls = 0;
+            const request: GitHubJsonClient = async (url, init) => {
+                const step = script[calls];
+                calls += 1;
+                if (step === 'goaway' || step === 'reset' || step === 'refused') {
+                    throw droppedConnection(step);
+                }
+                if (step === 'not-found') {
+                    return { status: 404, body: { message: 'Not Found' } };
+                }
+                if (step === 'plain-error') {
+                    throw new Error('unrelated failure');
+                }
+                if (step === 'bad-gateway') {
+                    return { status: 503, body: null };
+                }
+                if (step === 'unauthorized') {
+                    return { status: 401, body: { message: 'Bad credentials' } };
+                }
+                return inner.request(url, init);
+            };
+            return {
+                calls: () => calls,
+                mint: () =>
+                    mintInstallationToken({
+                        appId: '1',
+                        installationId: '1',
+                        privateKey: pem,
+                        permissions: AUTHOR_MINT_PERMISSIONS,
+                        expectedActorNodeId: AUTHOR_BOT_NODE_ID,
+                        request,
+                        retryDelaysMs: [0, 0],
+                    }),
+            };
+        }
+
+        it('retries a GET that met a GOAWAY and mints a single token', async () => {
+            const { calls, mint } = scriptedMint(['ok', 'goaway']);
+            await expect(mint()).resolves.toMatchObject({ token: 'ghs_minted' });
+            expect(calls()).toBe(4);
+        });
+
+        it('names the attempt count and keeps the last cause after three failed GETs', async () => {
+            const { calls, mint } = scriptedMint(['ok', 'goaway', 'goaway', 'goaway']);
+            const failure = await mint().catch((error: unknown) => error);
+            expect(failure).toMatchObject({ name: 'GitHubRetriesExhaustedError' });
+            expect((failure as Error).message).toMatch(/failed after 3 attempts/);
+            expect((failure as Error).cause).toBeInstanceOf(TypeError);
+            expect(calls()).toBe(4);
+        });
+
+        it('retries a GET that answered 503', async () => {
+            const { calls, mint } = scriptedMint(['ok', 'bad-gateway']);
+            await expect(mint()).resolves.toMatchObject({ token: 'ghs_minted' });
+            expect(calls()).toBe(4);
+        });
+
+        it('retries a POST that met a GOAWAY with code 0 because the server never processed it', async () => {
+            const { calls, mint } = scriptedMint(['goaway']);
+            await expect(mint()).resolves.toMatchObject({ token: 'ghs_minted' });
+            expect(calls()).toBe(4);
+        });
+
+        it('retries a POST whose connection was refused because nothing was sent', async () => {
+            const { calls, mint } = scriptedMint(['refused']);
+            await expect(mint()).resolves.toMatchObject({ token: 'ghs_minted' });
+            expect(calls()).toBe(4);
+        });
+
+        it('does not retry a POST whose socket was reset, and reports an unknown outcome', async () => {
+            const { calls, mint } = scriptedMint(['reset']);
+            await expect(mint()).rejects.toMatchObject({ name: 'GitHubWriteOutcomeUnknownError' });
+            expect(calls()).toBe(1);
+        });
+
+        it('does not retry a POST that answered 503', async () => {
+            const { calls, mint } = scriptedMint(['bad-gateway']);
+            await expect(mint()).rejects.toThrow(/failed to mint GitHub App installation token/);
+            expect(calls()).toBe(1);
+        });
+
+        it.each([
+            ['401 on the mint', ['unauthorized'] as Step[], /failed to mint GitHub App installation token/, 1],
+            ['404 on the App identity', ['ok', 'not-found'] as Step[], /failed to verify GitHub App identity/, 2],
+            ['non-connection Error', ['ok', 'plain-error'] as Step[], /unrelated failure/, 2],
+        ])('does not retry a %s', async (_case, script, expected, expectedCalls) => {
+            const { calls, mint } = scriptedMint(script);
+            await expect(mint()).rejects.toThrow(expected);
+            expect(calls()).toBe(expectedCalls);
+        });
+    });
 });
 
 describe('isolated gh sessions', () => {
