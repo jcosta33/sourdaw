@@ -1,6 +1,3 @@
-import { resolveMusicalRange } from '#/modules/Arrangement/useCases';
-import { getBarAtBeat, getBarStartBeat } from '#/modules/Transport/useCases';
-
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type RuntimeAction, type RuntimeActionType } from '../../models/RuntimeAction';
 import { type LlmActionRejection } from '../llmActionBridgeContracts';
@@ -20,10 +17,27 @@ export const timelineEditActionNames = [
 
 export type TimelineEditCallName = (typeof timelineEditActionNames)[number];
 
+type ResolvedBeats = { startBeat: number; endBeat: number };
+
+type StatedRange = NonNullable<ReturnType<typeof readStatedRange>>;
+
+/**
+ * What a timeline edit reads through the musical range law and the meter map. Transformers stay pure
+ * and import no use case (`transformers-must-stay-pure`), so the caller in `useCases/` injects these,
+ * as it injects `acceptsSidechainInput`.
+ */
+export type TimelineEditPorts = {
+    /** The beats a stated range names in the project, or the law's own reason it names none. */
+    resolveRange: (range: StatedRange, context: ProjectContext) => ResolvedBeats | string;
+    /** The beats `bars` whole bars take from `atBeat` through the project meter, or null for no such bars. */
+    measureBarsFrom: (atBeat: number, bars: number) => number | null;
+};
+
 type TimelineEditStrategyInput = {
     call: ToolCallResult;
     context: ProjectContext;
     index: number;
+    timelineEditPorts?: TimelineEditPorts | undefined;
 };
 
 type TimelineEditResult = RuntimeAction | LlmActionRejection;
@@ -31,50 +45,42 @@ type TimelineEditResult = RuntimeAction | LlmActionRejection;
 const METER_DENOMINATORS: readonly number[] = [2, 4, 8, 16];
 const MAX_INSERTED_BARS = 256;
 
-type ResolvedBeats = { startBeat: number; endBeat: number };
-
-/** The beats the call's range names in this project, or the law's own reason it names none. */
-function resolveRange(range: unknown, context: ProjectContext): ResolvedBeats | string {
+/** The beats the call's range names in this project, or the reason it names none. */
+function resolveRange(
+    range: unknown,
+    context: ProjectContext,
+    ports: TimelineEditPorts | undefined
+): ResolvedBeats | string {
     const stated = readStatedRange(range);
     if (stated === null) {
         return 'Expected one range stated once, as a section, bars or beats';
     }
-    const resolution = resolveMusicalRange({
-        range: stated,
-        sections: context.sections ?? [],
-        markers: context.markers ?? [],
-        tracks: context.tracks,
-        barStartBeat: getBarStartBeat,
-        barAtBeat: getBarAtBeat,
-    });
-    if (resolution.kind !== 'resolved') {
-        return resolution.reason;
+    if (ports === undefined) {
+        return 'Timeline edits cannot be resolved without the project meter';
     }
-    return { startBeat: resolution.startBeat, endBeat: resolution.endBeat };
-}
-
-/** The beats `bars` whole bars take from `atBeat`, counted through the project meter. */
-function measureBarsFrom(atBeat: number, bars: number): number | null {
-    const { bar } = getBarAtBeat(atBeat);
-    const endBeat = getBarStartBeat(bar + bars);
-    return endBeat === null ? null : endBeat - atBeat;
+    return ports.resolveRange(stated, context);
 }
 
 function transformRangeEdit(
     type: 'deleteTime' | 'duplicateTimeRange',
-    { call, context, index }: TimelineEditStrategyInput
+    { call, context, index, timelineEditPorts }: TimelineEditStrategyInput
 ): TimelineEditResult {
     if (!hasExactKeys(call.arguments, ['range'])) {
         return rejection(index, call.name, 'Expected exactly one range');
     }
-    const beats = resolveRange(call.arguments.range, context);
+    const beats = resolveRange(call.arguments.range, context, timelineEditPorts);
     if (typeof beats === 'string') {
         return rejection(index, call.name, beats);
     }
     return { type, payload: { startBeat: beats.startBeat, endBeat: beats.endBeat } };
 }
 
-function transformInsertTime({ call, context, index }: TimelineEditStrategyInput): TimelineEditResult {
+function transformInsertTime({
+    call,
+    context,
+    index,
+    timelineEditPorts,
+}: TimelineEditStrategyInput): TimelineEditResult {
     const { durationBars } = call.arguments;
     if (
         !hasExactKeys(call.arguments, ['range', 'durationBars']) ||
@@ -89,18 +95,23 @@ function transformInsertTime({ call, context, index }: TimelineEditStrategyInput
             `Expected one insertion bar and a whole number of bars from 1 through ${String(MAX_INSERTED_BARS)}`
         );
     }
-    const beats = resolveRange(call.arguments.range, context);
+    const beats = resolveRange(call.arguments.range, context, timelineEditPorts);
     if (typeof beats === 'string') {
         return rejection(index, call.name, beats);
     }
-    const durationBeats = measureBarsFrom(beats.startBeat, durationBars);
+    const durationBeats = timelineEditPorts?.measureBarsFrom(beats.startBeat, durationBars) ?? null;
     if (durationBeats === null || durationBeats <= 0) {
         return rejection(index, call.name, 'The inserted bars have no length in the project meter');
     }
     return { type: 'insertTime', payload: { atBeat: beats.startBeat, durationBeats } };
 }
 
-function transformAddTimeSignatureChange({ call, context, index }: TimelineEditStrategyInput): TimelineEditResult {
+function transformAddTimeSignatureChange({
+    call,
+    context,
+    index,
+    timelineEditPorts,
+}: TimelineEditStrategyInput): TimelineEditResult {
     const { numerator, denominator } = call.arguments;
     if (
         !hasExactKeys(call.arguments, ['range', 'numerator', 'denominator']) ||
@@ -117,18 +128,23 @@ function transformAddTimeSignatureChange({ call, context, index }: TimelineEditS
             'Expected a bar, a numerator from 1 through 32 and a denominator of 2, 4, 8 or 16'
         );
     }
-    const beats = resolveRange(call.arguments.range, context);
+    const beats = resolveRange(call.arguments.range, context, timelineEditPorts);
     if (typeof beats === 'string') {
         return rejection(index, call.name, beats);
     }
     return { type: 'addTimeSignatureChange', payload: { beat: beats.startBeat, numerator, denominator } };
 }
 
-function transformRemoveTimeSignatureChange({ call, context, index }: TimelineEditStrategyInput): TimelineEditResult {
+function transformRemoveTimeSignatureChange({
+    call,
+    context,
+    index,
+    timelineEditPorts,
+}: TimelineEditStrategyInput): TimelineEditResult {
     if (!hasExactKeys(call.arguments, ['range'])) {
         return rejection(index, call.name, 'Expected exactly one bar');
     }
-    const beats = resolveRange(call.arguments.range, context);
+    const beats = resolveRange(call.arguments.range, context, timelineEditPorts);
     if (typeof beats === 'string') {
         return rejection(index, call.name, beats);
     }

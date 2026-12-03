@@ -43,14 +43,15 @@ export function isRestoreTimeSignatureChangesPayload(payload: unknown): boolean 
     );
 }
 
-/**
- * A saved meter-change edit is replayable only when its undo and redo are the two directions of one
- * restore, and the redo's replacement is exactly what this edit makes of the list the redo expects.
- * An edit that changed nothing records neither.
- */
+/** What a meter-change action makes of a change list, or null for any other action. */
 function applyEdit(action: AppAction, changes: TimeSignatureChange[]): readonly TimeSignatureChange[] | null {
     if (action.type === 'addTimeSignatureChange') {
-        return addTimeSignatureChangeTo(changes, action.payload.beat, action.payload.numerator, action.payload.denominator);
+        return addTimeSignatureChangeTo(
+            changes,
+            action.payload.beat,
+            action.payload.numerator,
+            action.payload.denominator
+        );
     }
     if (action.type === 'removeTimeSignatureChange') {
         return removeTimeSignatureChangeFrom(changes, action.payload.beat);
@@ -58,13 +59,15 @@ function applyEdit(action: AppAction, changes: TimeSignatureChange[]): readonly 
     return null;
 }
 
+/**
+ * A saved meter-change edit is replayable only when its undo and redo are the two directions of one
+ * restore, and the redo's replacement is exactly what this edit makes of the list the redo expects.
+ * An edit that changed nothing records neither.
+ */
 export function isTimeSignatureChangeSessionEntry(entry: HandlerSessionActionEntry): boolean {
     const { action, inverseAction, redoAction } = entry;
-    if (action.type !== 'addTimeSignatureChange' && action.type !== 'removeTimeSignatureChange') {
-        return false;
-    }
     if (inverseAction === null) {
-        return redoAction === undefined;
+        return redoAction === undefined && applyEdit(action, []) !== null;
     }
     if (inverseAction.type !== 'restoreTimeSignatureChanges' || redoAction?.type !== 'restoreTimeSignatureChanges') {
         return false;

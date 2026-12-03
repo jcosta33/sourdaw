@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+
+import { type ProjectContext, type ProjectContextClip, type ProjectContextTrack } from '../../../models/ProjectContext';
+import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
+
+const song: ProjectContextClip = {
+    id: 'clip-song',
+    name: 'Song',
+    type: 'midi',
+    startBeat: 0,
+    endBeat: 64,
+    gain: 1,
+    locked: false,
+    noteCount: 4,
+};
+
+function track(id: string, name: string, kind: string, clips: ProjectContextClip[]): ProjectContextTrack {
+    return {
+        id,
+        name,
+        kind,
+        muted: false,
+        soloed: false,
+        soloSafe: false,
+        armed: false,
+        gain: 0.8,
+        pan: 0,
+        automationMode: 'read',
+        outputId: 'master',
+        clipCount: clips.length,
+        deviceCount: 0,
+        clips,
+        devices: [],
+        sends: [],
+    };
+}
+
+const context: ProjectContext = {
+    tempo: 120,
+    timeSignature: [4, 4],
+    isPlaying: false,
+    isRecording: false,
+    isLooping: false,
+    loopStart: 0,
+    loopEnd: 0,
+    punchInEnabled: false,
+    punchInBeat: 0,
+    punchOutBeat: 0,
+    metronomeEnabled: false,
+    metronomeVolume: 0,
+    masterGain: 1,
+    tracks: [track('track-lead', 'Lead', 'midi', [song]), track('master', 'Master', 'master', [])],
+    selectedTrackId: null,
+    selectedClipId: null,
+    selectedClipIds: [],
+    activeView: 'arrange',
+    playheadPosition: 0,
+};
+
+function ground(name: string, args: Record<string, unknown>, prompt: string) {
+    return bridgeGroundedLlmToolCalls({
+        calls: [{ name, arguments: args }],
+        prompt,
+        context,
+        markerSignatures: [],
+        sectionSignatures: [],
+    });
+}
+
+// In 4/4 a bar is four beats, so bar N opens on beat 4 * (N - 1).
+describe('timeline edits grounded from their documented prompts', () => {
+    it('grounds "delete bars 5 to 8" to beats 16 through 32', () => {
+        const result = ground('deleteTime', { range: { startBar: 5, endBar: 8 } }, 'delete bars 5 to 8');
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'deleteTime', payload: { startBeat: 16, endBeat: 32 } }]);
+    });
+
+    it('grounds "duplicate bars 5 to 8" to the same beats', () => {
+        const result = ground('duplicateTimeRange', { range: { startBar: 5, endBar: 8 } }, 'duplicate bars 5 to 8');
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'duplicateTimeRange', payload: { startBeat: 16, endBeat: 32 } }]);
+    });
+
+    it('grounds "insert 2 bars at bar 9" to a two-bar gap at beat 32', () => {
+        const result = ground(
+            'insertTime',
+            { range: { startBar: 9, endBar: 9 }, durationBars: 2 },
+            'insert 2 bars at bar 9'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'insertTime', payload: { atBeat: 32, durationBeats: 8 } }]);
+    });
+
+    it('grounds "add a time signature change to 3/4 at bar 9" to beat 32', () => {
+        const result = ground(
+            'addTimeSignatureChange',
+            { range: { startBar: 9, endBar: 9 }, numerator: 3, denominator: 4 },
+            'add a time signature change to 3/4 at bar 9'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            { type: 'addTimeSignatureChange', payload: { beat: 32, numerator: 3, denominator: 4 } },
+        ]);
+    });
+
+    it.each([
+        [
+            'a delete sent as bars 6 to 9 for a request that states bars 5 to 8',
+            'deleteTime',
+            { range: { startBar: 6, endBar: 9 } },
+            'delete bars 5 to 8',
+        ],
+        [
+            'a duplicate sent as bars 6 to 9 for a request that states bars 5 to 8',
+            'duplicateTimeRange',
+            { range: { startBar: 6, endBar: 9 } },
+            'duplicate bars 5 to 8',
+        ],
+        [
+            'an insert at bar 10 for a request that states bar 9',
+            'insertTime',
+            { range: { startBar: 10, endBar: 10 }, durationBars: 2 },
+            'insert 2 bars at bar 9',
+        ],
+        [
+            'a meter change at bar 10 for a request that states bar 9',
+            'addTimeSignatureChange',
+            { range: { startBar: 10, endBar: 10 }, numerator: 3, denominator: 4 },
+            'add a time signature change to 3/4 at bar 9',
+        ],
+        [
+            'a meter change to 5/4 for a request that states 3/4',
+            'addTimeSignatureChange',
+            { range: { startBar: 9, endBar: 9 }, numerator: 5, denominator: 4 },
+            'add a time signature change to 3/4 at bar 9',
+        ],
+    ])('refuses %s', (_name, callName, args, prompt) => {
+        const result = ground(callName, args, prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(1);
+    });
+});

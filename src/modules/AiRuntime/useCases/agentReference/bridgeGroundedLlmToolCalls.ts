@@ -162,6 +162,7 @@ import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
+import { timelineEditPorts } from './groundingStrategies/timelineEditPorts';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
@@ -6879,6 +6880,7 @@ function groundInheritedCall(input: {
         markerSignatures: bridgeInput.markerSignatures,
         projectPunchRegion: createPunchRegionPatch,
         sectionSignatures: bridgeInput.sectionSignatures,
+        timelineEditPorts,
     });
     const [conversionRejection] = converted.rejections;
     if (conversionRejection !== undefined) {
@@ -7725,6 +7727,7 @@ function bridgeUnrefinedLlmToolCalls(
             markerSignatures,
             projectPunchRegion: createPunchRegionPatch,
             sectionSignatures,
+            timelineEditPorts,
         });
     }
     const sharedVocalFxBusesPlan = bridgeSharedVocalFxBusesPlan({
@@ -8512,6 +8515,7 @@ function bridgeUnrefinedLlmToolCalls(
         projectPunchRegion: createPunchRegionPatch,
         sectionSignatures,
         sidechainRouteDeviceAdmissions,
+        timelineEditPorts,
     });
     if (mutedEmptyDeletionScope) {
         const targetIds = new Set(mutedEmptyDeletionScope.targetIds);
