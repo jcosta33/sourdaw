@@ -33,6 +33,8 @@ import {
     type AudioGraphClipPlayback,
 } from '../../models/AudioGraphBackend';
 
+import { floorDivideFrames } from './floorDivideFrames';
+
 export type LoopSeconds = Readonly<{ startSeconds: number; endSeconds: number }>;
 
 export type SplitPlaybackAtLoopSeamInput = Readonly<{
@@ -41,6 +43,8 @@ export type SplitPlaybackAtLoopSeamInput = Readonly<{
     delaySeconds: number;
     /** The active loop on the same clock as the playback, or `null`. */
     loop: LoopSeconds | null;
+    /** The engine's rate: passes are counted in its whole frames. */
+    sampleRate: number;
 }>;
 
 type Part = Readonly<{
@@ -99,32 +103,57 @@ function partPlayback(playback: AudioGraphClipPlayback, part: Part): AudioGraphC
     };
 }
 
+/** The loop in whole frames, the unit the engine cuts its seam on. */
+type LoopFrames = Readonly<{ startFrame: number; endFrame: number; lengthFrames: number; sampleRate: number }>;
+
+function loopFrames(loop: LoopSeconds, sampleRate: number): LoopFrames {
+    const startFrame = Math.round(loop.startSeconds * sampleRate);
+    const endFrame = Math.round(loop.endSeconds * sampleRate);
+    return { startFrame, endFrame, lengthFrames: endFrame - startFrame, sampleRate };
+}
+
 /**
  * The parts of `[from, to)` past the loop end, each moved to the loop start
  * plus its overshoot modulo the loop length, split where that modulo turns.
+ *
+ * The passes it crosses are counted once, as an integer range of pass indices
+ * in frames, and each part's cut and landing come from its own index; only
+ * the outer edges keep the exact seconds they were given, so the parts tile
+ * `[from, to)` and their number is the number of passes crossed.
  */
-function wrappedParts(fromSeconds: number, toSeconds: number, loop: LoopSeconds): Part[] {
-    const loopSeconds = loop.endSeconds - loop.startSeconds;
+function wrappedParts(fromSeconds: number, toSeconds: number, loop: LoopFrames): Part[] {
+    const { startFrame, endFrame, lengthFrames, sampleRate } = loop;
+    const fromFrame = Math.round(fromSeconds * sampleRate);
+    const toFrame = Math.round(toSeconds * sampleRate);
+    if (fromFrame >= toFrame) {
+        return [];
+    }
+    const firstPass = floorDivideFrames(fromFrame - endFrame, lengthFrames);
+    const lastPass = floorDivideFrames(toFrame - 1 - endFrame, lengthFrames);
     const parts: Part[] = [];
-    let cursor = fromSeconds;
-    while (cursor < toSeconds) {
-        const passesOver = Math.floor((cursor - loop.endSeconds) / loopSeconds);
-        const passEnd = loop.endSeconds + (passesOver + 1) * loopSeconds;
-        const partEnd = Math.min(toSeconds, passEnd);
+    for (let pass = firstPass; pass <= lastPass; pass++) {
+        const passStartFrame = endFrame + pass * lengthFrames;
+        const partFromFrame = Math.max(fromFrame, passStartFrame);
+        const partFromSeconds = pass === firstPass ? fromSeconds : passStartFrame / sampleRate;
+        const partToSeconds = pass === lastPass ? toSeconds : (passStartFrame + lengthFrames) / sampleRate;
         parts.push({
-            fromSeconds: cursor,
-            toSeconds: partEnd,
-            atSeconds: loop.startSeconds + (cursor - loop.endSeconds - passesOver * loopSeconds),
+            fromSeconds: partFromSeconds,
+            toSeconds: partToSeconds,
+            atSeconds: (startFrame + partFromFrame - passStartFrame) / sampleRate,
             scope: 'after-wrap',
         });
-        cursor = partEnd;
     }
     return parts;
 }
 
 export function splitPlaybackAtLoopSeam(input: SplitPlaybackAtLoopSeamInput): AudioGraphClipPlayback[] {
-    const { playback, delaySeconds, loop } = input;
-    if (!loop || delaySeconds <= 0 || loop.endSeconds <= loop.startSeconds) {
+    const { playback, delaySeconds, loop, sampleRate } = input;
+    if (!loop || delaySeconds <= 0) {
+        return [playback];
+    }
+    const frames = loopFrames(loop, sampleRate);
+    // A loop of no length has no seam to cross; the engine refuses one too.
+    if (frames.lengthFrames <= 0) {
         return [playback];
     }
     const headSeconds = playback.startTime;
@@ -153,6 +182,6 @@ export function splitPlaybackAtLoopSeam(input: SplitPlaybackAtLoopSeamInput): Au
     if (everyFrom < tailSeconds) {
         parts.push({ fromSeconds: everyFrom, toSeconds: tailSeconds, atSeconds: everyFrom, scope: 'every-pass' });
     }
-    parts.push(...wrappedParts(wrapFrom, wrapTo, loop));
+    parts.push(...wrappedParts(wrapFrom, wrapTo, frames));
     return parts.map((part) => partPlayback(playback, part));
 }

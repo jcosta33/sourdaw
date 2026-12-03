@@ -22,6 +22,7 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
+import { logProgrammeExclusions } from './logProgrammeExclusions';
 import { nativeLiveGraphSession, type NativeClipProgrammeSource } from './nativeLiveGraphSessionState';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
 import { readLiveGraphProgramme } from './readLiveGraphProgramme';
@@ -58,6 +59,10 @@ export async function replaceNativeLiveClipProgramme(loopRegion: LoopSeconds | n
         compensationDelaysByStripId: nativeLiveGraphSession.compensationDelaysByStripId,
         loopRegion,
     });
+    // The re-read drops what session start would drop (it is the same
+    // producer), so the clips it cannot carry are absent from the batch; say so
+    // for the strips this batch replaces, as session start does for all.
+    logProgrammeExclusions(programme.exclusions.filter((exclusion) => source.scheduledStripIds.has(exclusion.stripId)));
     const result = await backend.apply({ schemaVersion: 1, commands: clipReplacementCommands(source, programme) });
     if (result.application !== 'applied') {
         // A refused batch leaves the clips cut for the previous region until

@@ -62,6 +62,7 @@ import { type AudioGraphParameterTarget, type AudioGraphParameterWrite } from '.
 
 import { carryQueuedStamps } from './carryQueuedStamps';
 import { currentStripTracks } from './currentStripTracks';
+import { floorDivideFrames } from './floorDivideFrames';
 import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
 import {
     nativeLiveAutomationWriter,
@@ -163,6 +164,10 @@ function wrapDelayedOverhang(
 ): readonly AudioGraphParameterWrite[] {
     const loopStartFrame = secondsToFrames(span.startSeconds, sampleRate);
     const loopFrames = secondsToFrames(span.endSeconds, sampleRate) - loopStartFrame;
+    // A loop of no length has no seam to carry a write across.
+    if (loopFrames <= 0) {
+        return writes;
+    }
     const heardFromFrame = secondsToFrames(span.startSeconds + delaySeconds, sampleRate);
     const heardUntilFrame = secondsToFrames(span.endSeconds + delaySeconds, sampleRate);
     return writes.flatMap((write) => {
@@ -170,7 +175,7 @@ function wrapDelayedOverhang(
         if (startFrame < heardFromFrame || startFrame >= heardUntilFrame) {
             return [];
         }
-        const laps = Math.floor((startFrame - loopStartFrame) / loopFrames);
+        const laps = floorDivideFrames(startFrame - loopStartFrame, loopFrames);
         return [shiftWrite(write, -laps * (span.endSeconds - span.startSeconds))];
     });
 }

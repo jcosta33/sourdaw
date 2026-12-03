@@ -277,7 +277,7 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
     // Compensation is what carries material across a seam, so the split reads
     // the strip's own delay — the one the placement already holds.
     const splitAtSeam = (playback: AudioGraphClipPlayback, delaySeconds: number): AudioGraphClipPlayback[] =>
-        splitPlaybackAtLoopSeam({ playback, delaySeconds, loop: loopRegion });
+        splitPlaybackAtLoopSeam({ playback, delaySeconds, loop: loopRegion, sampleRate });
 
     for (const track of clipTracks) {
         const compensationDelay = compensationDelaysByStripId.get(track.id) ?? 0;

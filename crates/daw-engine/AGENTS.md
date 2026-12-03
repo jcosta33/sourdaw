@@ -42,7 +42,10 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
 - **A timeline clip sounds on the loop passes it names**: a clip carries a pass scope — every pass
   (the default), the entry pass only, or every pass after a wrap — and the engine renders it only on
   the passes that scope names. The pass is the scheduler's: a loop wrap begins an after-wrap pass on
-  the seam sample, and a play start, a stop and a locate begin a new entry pass. The check is a
+  the seam sample, and a play start, a stop, a locate and a loop region that differs from the one
+  installed (moved, resized, toggled, or moved in frames by a tempo or meter change) begin a new
+  entry pass; a play or region restated unchanged and a clip re-send keep the pass in force. The
+  scheduler tests table every such event, one test each. The check is a
   field compare in the render, so it allocates and locks nothing. The scope exists so a producer can
   place material a delay carries across the seam (`src/modules/AudioEngine` states that law); the
   engine itself never moves a clip. `clear-clips` removes every clip a strip holds in the same batch

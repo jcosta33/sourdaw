@@ -15,6 +15,11 @@ import { gainEnvelopeStore, type Track } from '#/modules/Arrangement/stores';
 const mocks = vi.hoisted(() => ({
     setEngineTransportMaps: vi.fn(),
     readBuffer: vi.fn(),
+    warn: vi.fn(),
+}));
+
+vi.mock('#/infra/logger/appLogger', () => ({
+    logger: { error: vi.fn(), warn: mocks.warn, info: vi.fn(), debug: vi.fn() },
 }));
 
 vi.mock('../../../repositories/engineTransport/setEngineTransportMaps', () => ({
@@ -151,6 +156,7 @@ function installSession(scheduledStripIds: readonly string[]): void {
 
 beforeEach(() => {
     applied.length = 0;
+    mocks.warn.mockClear();
     gainEnvelopeStore.set({ envelopes: {} });
     mocks.readBuffer.mockReturnValue({ duration: 10, length: 480_000, sampleRate: SAMPLE_RATE, numberOfChannels: 2 });
     offlinePpqEndpointProjectorState.project = ({ startPpq, endPpq, sampleRate }) => ({
@@ -232,5 +238,25 @@ describe('re-placing the clip programme when the loop region moves', () => {
         await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
 
         expect(applied).toEqual([]);
+    });
+
+    it('leaves out and names a clip the re-read cannot carry, as session start does', async () => {
+        installSession(['compensated']);
+        // The take left the buffer cache after the play started: the producer
+        // drops the clip rather than send a sample the pool does not hold.
+        mocks.readBuffer.mockReturnValue(undefined);
+        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
+
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+
+        expect(clipBatchShape(applied[0])).toEqual([{ kind: 'clear-clips', trackId: 'compensated' }]);
+        // Only the strip this batch replaces is named; the Web Audio one was
+        // never the native engine's to drop.
+        expect(mocks.warn.mock.calls).toEqual([
+            [
+                '[AudioEngine] live programme excluded compensated-clip on strip compensated: ' +
+                    'clip "clip" has no decoded material to register',
+            ],
+        ]);
     });
 });
