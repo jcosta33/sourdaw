@@ -57,9 +57,10 @@ whose config the script writes, named with `--git-dir`, whose `objects` links to
 own store so fetched objects land where later reads find them and pushes find what they send.
 Automatic gc and maintenance are off there, because they would treat the shared store's objects as
 unreachable. The directory starts with the repository's `origin` tracking refs for negotiation and
-pruning; afterwards only changed tracking refs are written back, each against its seeded value. A
-ref another writer moved meanwhile is set to the fetched value; any other write failure refuses. A
-credential-holding Git child refuses to start unless every `--git-dir` it names is, character for
+pruning; afterwards every `origin` tracking ref the fetch changed (updated, created or pruned) equals
+what its remote advertised, or is absent when pruned, and a value another writer left on it is never
+kept, while a ref the fetch did not change stays as the repository holds it; any other write failure
+refuses. A credential-holding Git child refuses to start unless every `--git-dir` it names is, character for
 character, a directory a running transport created; the shared repository's own Git directory, a
 look-alike temporary directory, and a transport directory after its transport returned all refuse,
 and so does a child whose environment sets `GIT_COMMON_DIR`, which would move its config back to

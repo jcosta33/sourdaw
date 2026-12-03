@@ -31,10 +31,10 @@ type TrackingRefs = ReadonlyMap<string, string>;
  *
  * The directory starts with the repository's `origin` tracking refs, so fetch negotiation has the
  * local history to offer and `--prune` sees what it may prune. After `body` returns, every tracking
- * ref the transport changed is applied to the repository with its seeded value as the expected old
- * value. A ref another writer moved in the meantime is not a conflict (see `applyTrackingRefChanges`):
- * it keeps a value at or beyond the fetched one and is otherwise set to the fetched one. Any other
- * write failure refuses. Nothing else crosses back.
+ * ref the fetch changed (updated, created or pruned) ends at the fetched value, or absent when
+ * pruned, or the call throws; a value another writer left on such a ref is never kept. A ref the
+ * fetch did not change stays as the repository holds it (see `reconcileTrackingRefs`). Any write
+ * failure that is not a move by another writer refuses. Nothing else crosses back.
  */
 export function withIsolatedGitTransport<Result>(
     repository: GitRunner,
@@ -62,7 +62,7 @@ export function withIsolatedGitTransport<Result>(
             run: (args) => repository.run(isolated(args)),
         });
         const fetched = readTrackingRefs(repository.capture([`--git-dir=${gitDir}`, ...trackingRefsArgs()]));
-        applyTrackingRefChanges(repository, seeded, fetched, objectFormat);
+        reconcileTrackingRefs(repository, seeded, fetched, objectFormat);
         return result;
     } finally {
         releaseIsolatedGitDirectory(gitDir);
@@ -131,71 +131,69 @@ function writeIsolatedGitDir(
 }
 
 /**
- * Pruned refs go first: a fetched ref may nest under a pruned one's name (`feature` replaced by `feature/x`).
+ * Ends every tracking ref this fetch changed (fetched differs from seeded, including absent on either
+ * side) at the fetched value, or absent for a pruned ref, or throws; a value another writer left on
+ * such a ref is never kept, even a descendant of the fetched one, because it may never have existed on
+ * the remote. A ref this fetch did not change is not its claim and stays exactly as the primary holds it.
  *
- * A tracking ref is a cache of the remote, so another writer moving one during the fetch is not a
- * conflict. Each write is a compare-and-swap against what this transport last saw. When it fails and
- * the ref has moved, it is replaced by the fetched value, again as a compare-and-swap against the
- * value now there. A value another writer left is never kept, even a descendant of the fetched one,
- * because it may never have existed on the remote. A failure that leaves the ref unchanged (a held
- * lock, a name that collides with another ref, I/O) is not a race and propagates.
+ * Pruned refs go first: a fetched ref may nest under a pruned one's name (`feature` replaced by `feature/x`).
  */
-function applyTrackingRefChanges(
+function reconcileTrackingRefs(
     repository: GitRunner,
     seeded: TrackingRefs,
     fetched: TrackingRefs,
     objectFormat: 'sha1' | 'sha256'
 ): void {
-    const absent = '0'.repeat(objectFormat === 'sha1' ? 40 : 64);
-    for (const [name, oid] of seeded) {
-        if (!fetched.has(name)) {
-            deleteTrackingRef(repository, name, oid);
-        }
-    }
-    for (const [name, oid] of fetched) {
-        const previous = seeded.get(name);
-        if (previous !== oid) {
-            writeTrackingRef(repository, name, oid, previous ?? absent, absent);
-        }
+    const names = Array.from(new Set([...seeded.keys(), ...fetched.keys()])).filter(
+        (name) => seeded.get(name) !== fetched.get(name)
+    );
+    const pruned = names.filter((name) => !fetched.has(name));
+    const kept = names.filter((name) => fetched.has(name));
+    for (const name of [...pruned, ...kept]) {
+        reconcileTrackingRef(repository, name, fetched.get(name), seeded.get(name), objectFormat);
     }
 }
 
 const MAX_MOVED_REF_ATTEMPTS = 5;
 
-/** A ref another writer moved or already deleted is left as that writer left it. */
-function deleteTrackingRef(repository: GitRunner, name: string, expected: string): void {
-    try {
-        repository.run(['update-ref', '--no-deref', '-d', name, expected]);
-    } catch (error) {
-        if (readTrackingRef(repository, name) === expected) {
-            throw error;
+/**
+ * Each write is a compare-and-swap against the value last read. When it fails and the ref has moved,
+ * the swap is retried against the value now there. A failure that leaves the ref unchanged (a held
+ * lock, a name that collides with another ref, I/O) is not a race and propagates, as does a ref that
+ * keeps moving past the attempt bound.
+ */
+function reconcileTrackingRef(
+    repository: GitRunner,
+    name: string,
+    target: string | undefined,
+    initial: string | undefined,
+    objectFormat: 'sha1' | 'sha256'
+): void {
+    let current = initial;
+    for (let attempt = 1; current !== target; attempt += 1) {
+        try {
+            repository.run(updateRefArgs(name, target, current, objectFormat));
+            return;
+        } catch (error) {
+            const moved = readTrackingRef(repository, name);
+            if (moved === current || attempt >= MAX_MOVED_REF_ATTEMPTS) {
+                throw error;
+            }
+            current = moved;
         }
     }
 }
 
-function writeTrackingRef(
-    repository: GitRunner,
+function updateRefArgs(
     name: string,
-    oid: string,
-    initialExpected: string,
-    absent: string
-): void {
-    let expected = initialExpected;
-    for (let attempt = 1; ; attempt += 1) {
-        try {
-            repository.run(['update-ref', '--no-deref', name, oid, expected]);
-            return;
-        } catch (error) {
-            const current = readTrackingRef(repository, name);
-            if (current === undefined && expected === absent) {
-                throw error;
-            }
-            if (current === expected || attempt >= MAX_MOVED_REF_ATTEMPTS) {
-                throw error;
-            }
-            expected = current ?? absent;
-        }
+    target: string | undefined,
+    current: string | undefined,
+    objectFormat: 'sha1' | 'sha256'
+): string[] {
+    if (target === undefined) {
+        return ['update-ref', '--no-deref', '-d', name, current ?? ''];
     }
+    return ['update-ref', '--no-deref', name, target, current ?? '0'.repeat(objectFormat === 'sha1' ? 40 : 64)];
 }
 
 /** The ref's value, or undefined when absent. The exact name is matched: a listing also returns nested refs. */
