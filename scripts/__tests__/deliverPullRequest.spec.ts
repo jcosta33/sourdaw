@@ -27,6 +27,7 @@ import {
     gateRequiredSkipAliases,
     parseCliArgs,
     readGateRequiredCheckNames,
+    refreshCommitGraph,
     RISK_PLAN_POLICY_CUTOVER,
     runDeliverCli,
     shellPort,
@@ -10650,6 +10651,106 @@ describe('delivery author authentication', () => {
         },
         30_000
     );
+
+    async function coordinateWithGraphRefresh(options: {
+        deliveryFails: boolean;
+        refresh: (primary: string) => void;
+    }): Promise<{ root: string; events: string[]; outcome: PromiseSettledResult<void> }> {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-graph-'));
+        const events: string[] = [];
+        try {
+            const { baseSha, headSha } = commitRange(root, undefined);
+            const { dependencies } = classificationDependencies({
+                root,
+                baseSha,
+                headSha,
+                events,
+                authorMints: [],
+            });
+            dependencies.deliver = () => {
+                if (options.deliveryFails) {
+                    throw new Error('delivery refused');
+                }
+            };
+            dependencies.cleanupAfterDelivery = async () => {
+                events.push('cleanup');
+            };
+            dependencies.refreshCommitGraph = (primary) => {
+                events.push(`refresh:${primary}`);
+                options.refresh(primary);
+            };
+            dependencies.reportCleanupFailure = (message) => events.push(message);
+            const [outcome] = await Promise.allSettled([coordinateDelivery(PR_NUMBER, dependencies)]);
+            return { root, events, outcome };
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }
+
+    it('refreshes the commit-graph once, with the primary root, after cleanup', async () => {
+        const { root, events, outcome } = await coordinateWithGraphRefresh({
+            deliveryFails: false,
+            refresh: () => {},
+        });
+        expect(outcome.status).toBe('fulfilled');
+        expect(events.filter((event) => event === 'cleanup' || event.startsWith('refresh:'))).toEqual([
+            'cleanup',
+            `refresh:${root}`,
+        ]);
+    }, 30_000);
+
+    it('keeps a completed merge successful when the commit-graph refresh fails and reports the first error line', async () => {
+        const { events, outcome } = await coordinateWithGraphRefresh({
+            deliveryFails: false,
+            refresh: () => {
+                throw new Error('fatal: unable to create commit-graph-chain.lock\nsecond line');
+            },
+        });
+        expect(outcome.status).toBe('fulfilled');
+        expect(events.at(-1)).toBe(
+            'Delivery completed; the commit-graph refresh failed: fatal: unable to create commit-graph-chain.lock'
+        );
+    }, 30_000);
+
+    it('does not refresh the commit-graph when delivery did not merge', async () => {
+        const { events, outcome } = await coordinateWithGraphRefresh({
+            deliveryFails: true,
+            refresh: () => {},
+        });
+        expect(outcome.status).toBe('rejected');
+        expect(events.some((event) => event.startsWith('refresh:'))).toBe(false);
+    }, 30_000);
+
+    it('the default commit-graph refresh adds one split layer per call', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-graph-real-'));
+        const git = (args: string[]): void => {
+            execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+        };
+        const commitFile = (name: string): void => {
+            writeFileSync(join(root, name), `${name}\n`);
+            git(['add', name]);
+            git(['commit', '--no-gpg-sign', '-m', `feat: ${name}`]);
+        };
+        try {
+            commitRange(root, 'one.txt');
+            for (const name of ['two.txt', 'three.txt', 'four.txt', 'five.txt']) {
+                commitFile(name);
+            }
+            const chain = join(root, '.git', 'objects', 'info', 'commit-graphs', 'commit-graph-chain');
+            expect(existsSync(chain)).toBe(false);
+            refreshCommitGraph(root);
+            const firstLayers = readFileSync(chain, 'utf8').trim().split('\n');
+            expect(firstLayers).toHaveLength(1);
+
+            commitFile('six.txt');
+            refreshCommitGraph(root);
+            const secondLayers = readFileSync(chain, 'utf8').trim().split('\n');
+            expect(secondLayers).toHaveLength(2);
+            expect(secondLayers[0]).toBe(firstLayers[0]);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 30_000);
 });
 
 describe('delivery shell boundary', () => {

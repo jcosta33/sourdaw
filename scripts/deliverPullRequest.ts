@@ -4799,9 +4799,25 @@ function clearDeliveryReceiptAuthority(
 export type DeliverySerialization = PullRequestMutationSerialization;
 export { withPullRequestMutationLock as withPullRequestDeliveryLock };
 
+/**
+ * Adds one commit-graph layer to the primary's shared object store so later fetch connectivity
+ * checks stay fast. Only the additive split write runs: it never deletes objects, unlike repack,
+ * gc, or maintenance, which rewrite the store every harness shares.
+ */
+export function refreshCommitGraph(primaryRoot: string): void {
+    const result = deliveryLockGit(primaryRoot, ['commit-graph', 'write', '--reachable', '--split', '--no-progress']);
+    if (result.error !== undefined) {
+        throw result.error;
+    }
+    if (result.status !== 0) {
+        throw new Error(result.stderr.trim() || `git commit-graph write failed with exit ${result.status ?? 'signal'}`);
+    }
+}
+
 export type DeliveryCoordinatorDependencies = {
     cleanupAfterDelivery?: (primaryRoot: string, head: string) => Promise<void>;
     reportCleanupFailure?: (message: string) => void;
+    refreshCommitGraph?: (primaryRoot: string) => void;
     primaryRoot: () => string;
     serializeDelivery: DeliverySerialization;
     authenticateAuthor: (primaryRoot: string, permissions: MintPermissions) => Promise<DeliveryAuthentication>;
@@ -4830,6 +4846,7 @@ function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinato
             await runCleanup(primaryRoot, head);
         },
         reportCleanupFailure: (message) => console.error(message),
+        refreshCommitGraph,
         serializeDelivery: withPullRequestMutationLock,
         authenticateAuthor: (primaryRoot, permissions) =>
             authenticateRole({ primaryRoot, role: 'author', permissions }),
@@ -4964,6 +4981,15 @@ export async function coordinateDelivery(
             dependencies.reportCleanupFailure?.(
                 'Delivery completed; lane cleanup is pending. Inspect pnpm lane:cleanup --status and worker-error.log.'
             );
+        }
+    }
+    // Best-effort like cleanup: a busy commit-graph lock or an I/O error must not fail a completed merge.
+    if (deliveredHead !== undefined && dependencies.refreshCommitGraph !== undefined) {
+        try {
+            dependencies.refreshCommitGraph(primaryRoot);
+        } catch (error) {
+            const firstLine = (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
+            dependencies.reportCleanupFailure?.(`Delivery completed; the commit-graph refresh failed: ${firstLine}`);
         }
     }
 }

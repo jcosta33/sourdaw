@@ -108,6 +108,10 @@ stable between reads. `deliver` remains main-only and refuses any other base; re
 parent through `lane:sync-parent`, republish the child against main, and obtain fresh review before
 delivery. Do not merge any other way.
 
+After a merge `deliver` also adds one incremental commit-graph layer to the primary's shared object
+store (`git commit-graph write --reachable --split`, additive, never deleting objects). A failure of
+that refresh is reported on one line and never fails a completed delivery.
+
 ## CI admission
 
 Snapshot-backed CI admission is advisory: successful, failed, pending, absent, cancelled, malformed,
