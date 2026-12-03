@@ -17,7 +17,12 @@ import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { projectOfflineAudioClipPlaybacks } from '#/modules/AudioEngine/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
-import { getAutomationHandlers } from '#/modules/Automation/useCases';
+import {
+    getAutomationHandlers,
+    isValidAutomationTimeStateRestorePlan,
+    prepareAutomationTimeOperation,
+    prepareAutomationTimeStateRestore,
+} from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, undoHistoryStore, undoStore } from '#/modules/Command/stores';
 import {
     commitUndoEntry,
@@ -69,11 +74,19 @@ import {
     getMidiGrooveHandlers,
     getGrooveExtractionActionErrorCode,
     getMidiNoteTransformHandlers,
+    isValidMidiTimeStateRestorePlan,
+    prepareMidiGlobalTimeTransaction,
+    prepareMidiTimeStateRestore,
     setNotesForClip,
 } from '#/modules/MIDI/useCases';
 import { getProjectHandlers, productionBriefActionBatchAdmission } from '#/modules/Project/useCases';
 import { readSecondsAtBeat, readTempoAtBeat, tempoMapStore, timeSignatureMapStore } from '#/modules/Transport/stores';
-import { getTransportHandlers } from '#/modules/Transport/useCases';
+import {
+    getTransportHandlers,
+    isValidTimelineMapStateRestorePlan,
+    prepareTimelineMapStateRestore,
+    prepareTimelineMapTimeOperation,
+} from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { projectAudioLoopPassSegments, resolveAudioTakeSource } from '#/utils/audioSourceTime';
 import { isBeatInClipLoopWindow } from '#/utils/clipLoopOrigin';
@@ -103,6 +116,7 @@ import { takeLaneSelection } from '../../../useCases/comping/takeLaneSelection';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { resolveTakeMedia } from '../../../useCases/resolveTakeMedia';
 import { hitTestClipEdge } from '../../../useCases/timelineInteractions/hitTestClipEdge';
+import { setTimeOperationDependencies } from '../../../useCases/timeOperations/timeOperationDependencies';
 import { selectTrack } from '../../../useCases/toggleTrackState/selectTrack';
 import { getPlannedTrackState } from '../../getPlannedTrackState';
 import { handleSetTrackColor } from '../../track/handleSetTrackColor';
@@ -2250,6 +2264,19 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
         beforeEach(() => {
             setArrangementEventBus({ emit: () => Promise.resolve() });
+            setTimeOperationDependencies({
+                savedRestorePlanValidators: {
+                    automation: isValidAutomationTimeStateRestorePlan,
+                    midi: isValidMidiTimeStateRestorePlan,
+                    timelineMap: isValidTimelineMapStateRestorePlan,
+                },
+                prepareAutomationTimeOperation,
+                prepareAutomationTimeStateRestore,
+                prepareMidiGlobalTimeTransaction,
+                prepareMidiTimeStateRestore,
+                prepareTimelineMapTimeOperation,
+                prepareTimelineMapStateRestore,
+            });
             timeSignatureMapStore.set({ changes: [] });
             trackStore.set({
                 tracks: [
@@ -2329,7 +2356,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 await executeAppActionBatch(
                     [
                         { type: 'addTimeSignatureChange', payload: { beat: 16, numerator: 3, denominator: 4 } },
-                        { type: 'addTimeSignatureChange', payload: { beat: 32, numerator: 6, denominator: 8 } },
+                        { type: 'addTimeSignatureChange', payload: { beat: 34, numerator: 6, denominator: 8 } },
                     ],
                     { groupId: 'agent-meter-two', requireCompensation: true }
                 )

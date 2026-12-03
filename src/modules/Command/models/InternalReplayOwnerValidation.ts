@@ -36,7 +36,7 @@ export const internalReplayOwnerValidationByActionType = {
     deleteGrooveTemplate: 'optional',
     restoreGrooveAssignment: 'optional',
     restoreTrackHeights: 'optional',
-    restoreTimeSignatureChanges: 'optional',
+    restoreTimeSignatureChanges: 'required',
 } as const satisfies Readonly<Record<string, InternalReplayOwnerValidation>>;
 
 export type InternalReplayActionType = keyof typeof internalReplayOwnerValidationByActionType;

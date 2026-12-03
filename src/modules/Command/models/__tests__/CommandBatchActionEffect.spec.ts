@@ -37,6 +37,8 @@ const expectedByFlag = {
         'renderProjectSections',
         'addMarker',
         'addSection',
+        'insertTime',
+        'duplicateTimeRange',
     ],
     delete: [
         'removeTrack',
@@ -53,6 +55,7 @@ const expectedByFlag = {
         'thinAutomation',
         'quantizeAutomation',
         'automateParameterRange',
+        'deleteTime',
     ],
     routing: [
         'createBus',

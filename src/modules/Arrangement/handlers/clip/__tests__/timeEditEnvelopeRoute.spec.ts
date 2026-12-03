@@ -5,9 +5,15 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    isValidAutomationTimeStateRestorePlan,
+    prepareAutomationTimeOperation,
+    prepareAutomationTimeStateRestore,
+} from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeAppActionBatch,
     commandBatchPreflightPort,
     commandProjectRevisionPort,
     configureCommandBatchIdempotency,
@@ -26,14 +32,25 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import {
+    isValidMidiTimeStateRestorePlan,
+    prepareMidiGlobalTimeTransaction,
+    prepareMidiTimeStateRestore,
+} from '#/modules/MIDI/useCases';
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
-import { getTransportHandlers } from '#/modules/Transport/useCases';
+import {
+    getTransportHandlers,
+    isValidTimelineMapStateRestorePlan,
+    prepareTimelineMapStateRestore,
+    prepareTimelineMapTimeOperation,
+} from '#/modules/Transport/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { setTimeOperationDependencies } from '../../../useCases/timeOperations/timeOperationDependencies';
 
 const noActionHistoryMetadataPort = {
     record: () => [],
@@ -43,6 +60,11 @@ const noActionHistoryMetadataPort = {
 
 function clipEnd(clipId: string): number | undefined {
     return trackStore.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId)?.endBeat;
+}
+
+function projectEnd(): number {
+    const ends = (trackStore.value?.tracks ?? []).flatMap((track) => track.clips.map((clip) => clip.endBeat));
+    return Math.max(...ends);
 }
 
 async function runThroughEnvelope(actions: AppAction[], key: string) {
@@ -82,26 +104,34 @@ async function runThroughEnvelope(actions: AppAction[], key: string) {
     });
 }
 
-function seedProject(options: { locked?: boolean; frozen?: boolean } = {}): void {
+function seedProject(options: { locked?: boolean; frozen?: boolean; tailClip?: boolean } = {}): void {
+    const clips = [
+        ClipDummy.create({
+            id: 'clip-1',
+            trackId: 'track-1',
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 32,
+            locked: options.locked ?? false,
+            audioBufferId: undefined,
+        }),
+    ];
+    if (options.tailClip) {
+        clips.push(
+            ClipDummy.create({
+                id: 'clip-tail',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 40,
+                endBeat: 56,
+                audioBufferId: undefined,
+            })
+        );
+    }
     trackStore.set({
         tracks: [
             TrackDummy.create({ id: 'master', name: 'Master', kind: 'master' }),
-            TrackDummy.create({
-                id: 'track-1',
-                kind: 'midi',
-                frozen: options.frozen ?? false,
-                clips: [
-                    ClipDummy.create({
-                        id: 'clip-1',
-                        trackId: 'track-1',
-                        type: 'midi',
-                        startBeat: 0,
-                        endBeat: 32,
-                        locked: options.locked ?? false,
-                        audioBufferId: undefined,
-                    }),
-                ],
-            }),
+            TrackDummy.create({ id: 'track-1', kind: 'midi', frozen: options.frozen ?? false, clips }),
         ],
         selectedTrackId: null,
         ghostClips: [],
@@ -131,6 +161,19 @@ describe('global time edits through the versioned envelope route', () => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
         registerHandlerMap(getTransportHandlers());
+        setTimeOperationDependencies({
+            savedRestorePlanValidators: {
+                automation: isValidAutomationTimeStateRestorePlan,
+                midi: isValidMidiTimeStateRestorePlan,
+                timelineMap: isValidTimelineMapStateRestorePlan,
+            },
+            prepareAutomationTimeOperation,
+            prepareAutomationTimeStateRestore,
+            prepareMidiGlobalTimeTransaction,
+            prepareMidiTimeStateRestore,
+            prepareTimelineMapTimeOperation,
+            prepareTimelineMapStateRestore,
+        });
         clearUndoHistory();
         resetActionReplayAuthority();
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
@@ -155,22 +198,21 @@ describe('global time edits through the versioned envelope route', () => {
         const result = await runThroughEnvelope([DELETE], 'delete');
 
         expect(result).toMatchObject({ status: 'committed' });
-        expect(clipEnd('clip-1')).toBe(24);
+        expect(projectEnd()).toBe(24);
     });
 
     it('commits an insert of four beats, moving the end of the clip four beats later', async () => {
         const result = await runThroughEnvelope([INSERT], 'insert');
 
         expect(result).toMatchObject({ status: 'committed' });
-        expect(clipEnd('clip-1')).toBe(36);
+        expect(projectEnd()).toBe(36);
     });
 
     it('commits a duplicate of eight beats, moving the end of the project eight beats later', async () => {
         const result = await runThroughEnvelope([DUPLICATE], 'duplicate');
 
         expect(result).toMatchObject({ status: 'committed' });
-        const ends = (trackStore.value?.tracks ?? []).flatMap((track) => track.clips.map((clip) => clip.endBeat));
-        expect(Math.max(...ends)).toBe(40);
+        expect(projectEnd()).toBe(40);
     });
 
     it.each([
@@ -194,12 +236,26 @@ describe('global time edits through the versioned envelope route', () => {
             'empty or inverted',
         ],
         ['a zero-length insert', { type: 'insertTime', payload: { atBeat: 8, durationBeats: 0 } }, 'longer than zero'],
-        ['an insert before beat 0', { type: 'insertTime', payload: { atBeat: -1, durationBeats: 4 } }, 'before beat 0'],
     ] as const)('refuses %s, writing nothing', async (_name, action, fragment) => {
         const result = await runThroughEnvelope([structuredClone(action)], 'range');
 
         expect(result).toMatchObject({ status: 'conflicted' });
         expect(JSON.stringify(result)).toContain(fragment);
+        expect(clipEnd('clip-1')).toBe(32);
+    });
+
+    it('cannot compile an insert before beat 0, whose scope starts before the project does', async () => {
+        await expect(
+            runThroughEnvelope([{ type: 'insertTime', payload: { atBeat: -1, durationBeats: 4 } }], 'before-zero')
+        ).rejects.toThrow('Command batch scope is malformed');
+        expect(clipEnd('clip-1')).toBe(32);
+    });
+
+    it('refuses an insert before beat 0 in the handler when a batch reaches it without the envelope scope', async () => {
+        const result = await executeAppActionBatch([{ type: 'insertTime', payload: { atBeat: -1, durationBeats: 4 } }]);
+
+        expect(result).toMatchObject({ status: 'conflicted' });
+        expect(JSON.stringify(result)).toContain('before beat 0');
         expect(clipEnd('clip-1')).toBe(32);
     });
 
@@ -232,7 +288,7 @@ describe('global time edits through the versioned envelope route', () => {
     });
 
     it('admits an edit that starts after a locked clip ends', async () => {
-        seedProject({ locked: true });
+        seedProject({ locked: true, tailClip: true });
 
         const result = await runThroughEnvelope(
             [{ type: 'deleteTime', payload: { startBeat: 40, endBeat: 48 } }],
@@ -241,6 +297,7 @@ describe('global time edits through the versioned envelope route', () => {
 
         expect(result).toMatchObject({ status: 'committed' });
         expect(clipEnd('clip-1')).toBe(32);
+        expect(projectEnd()).toBe(48);
     });
 
     describe('meter changes', () => {
@@ -266,11 +323,24 @@ describe('global time edits through the versioned envelope route', () => {
         it('plans two changes of one batch against each other and commits both', async () => {
             const second: AppAction = {
                 type: 'addTimeSignatureChange',
-                payload: { beat: 32, numerator: 6, denominator: 8 },
+                payload: { beat: 34, numerator: 6, denominator: 8 },
             };
 
             expect(await runThroughEnvelope([ADD, second], 'meter-two')).toMatchObject({ status: 'committed' });
-            expect(meterChanges().map((change) => change.beat)).toEqual([16, 32]);
+            expect(meterChanges().map((change) => change.beat)).toEqual([16, 34]);
+        });
+
+        it('refuses a second change that is no bar line under the first change of the same batch', async () => {
+            const offTheNewBars: AppAction = {
+                type: 'addTimeSignatureChange',
+                payload: { beat: 32, numerator: 6, denominator: 8 },
+            };
+
+            const result = await runThroughEnvelope([ADD, offTheNewBars], 'meter-planned-off-bar');
+
+            expect(result).toMatchObject({ status: 'conflicted' });
+            expect(JSON.stringify(result)).toContain('not the start of a bar');
+            expect(meterChanges()).toEqual([]);
         });
 
         it.each([

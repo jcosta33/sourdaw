@@ -55,7 +55,7 @@ export const timelineEditDescriptors = [
         intentPhrases: ['insert time', 'insert bars', 'insert empty bars', 'insert space', 'insert silence'],
         targetRules: [],
         valueRules: [
-            { argument: 'durationBars', kind: 'number-if-present', requiredInPrompt: true, keywords: ['bar', 'bars'] },
+            { argument: 'durationBars', kind: 'number-if-present', requiredInPrompt: true, unit: 'bar-count' },
         ],
         parameters: {
             properties: {

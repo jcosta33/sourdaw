@@ -9,7 +9,18 @@ type ExecutableAppActionGroundingCatalogEntry = {
     intentPhrases: string[];
     levelIntentPhrases?: string[];
     referencedLevelIntentPhrases?: string[];
+    /** The request may state the count the action's required counted value reads inside a phrase: "insert 2 bars". */
+    statedCountIntentGap?: boolean;
 };
+
+function statesRequiredBarCount(valueRules: readonly ExecutableAppActionValueRule[]): boolean {
+    return valueRules.some(
+        (valueRule) =>
+            valueRule.kind === 'number-if-present' &&
+            valueRule.requiredInPrompt === true &&
+            valueRule.unit === 'bar-count'
+    );
+}
 
 function getDecibelLevelForms(valueRules: readonly ExecutableAppActionValueRule[]): DecibelLevelForm[] {
     const forms: DecibelLevelForm[] = [];
@@ -36,6 +47,9 @@ export function getExecutableAppActionGroundingCatalog() {
                 actionType: registration.actionType,
                 intentPhrases: [...registration.intentPhrases],
             };
+            if (statesRequiredBarCount(registration.valueRules)) {
+                entry.statedCountIntentGap = true;
+            }
             const decibelLevelForms = getDecibelLevelForms(registration.valueRules);
             if (decibelLevelForms.length > 0) {
                 entry.decibelLevelForms = decibelLevelForms;
