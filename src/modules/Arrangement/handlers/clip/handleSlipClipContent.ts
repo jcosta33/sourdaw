@@ -12,7 +12,7 @@ import { slippedMidiOffset } from '../../useCases/clipEditing/slippedMidiOffset'
 import { slipWrapRowLiftBeats } from '../../useCases/clipEditing/slipWrapRowLiftBeats';
 
 import { createMidiRowCoordinateReplay } from './midiRowCoordinateReplay';
-import { audioSourceEditedEarlierInBatch, readPlannedClip, readUnplannedClip } from './readPlannedClip';
+import { audioCaptureUnprovenByPlan, readPlannedClip, readUnplannedClip } from './readPlannedClip';
 
 const rowReplay = createMidiRowCoordinateReplay('slipClipContent');
 
@@ -40,7 +40,10 @@ function captureAudioSlip(action: SlipAction, clip: Clip | undefined): AudioClip
 
 function storedOffset(clipId: string, context?: HandlerValidationContext): number | undefined {
     const clip = readPlannedClip(clipId, context);
-    return clip && (clip.midiOffsetBeats ?? 0);
+    if (!clip) {
+        return undefined;
+    }
+    return clip.midiOffsetBeats ?? 0;
 }
 
 function canExecute(action: SlipAction): boolean {
@@ -103,8 +106,7 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
             const planned = readPlannedClip(action.payload.clipId, context);
             const clip = planned ?? readUnplannedClip(action.payload.clipId, context);
             if (action.payload.clipType === 'audio') {
-                // The capture is of the planned clip, which an earlier rename or mute leaves exact but a move does not.
-                if (planned && audioSourceEditedEarlierInBatch(action.payload.clipId, context)) {
+                if (audioCaptureUnprovenByPlan(planned, action.payload.clipId, context)) {
                     return { label, inverseAction: null };
                 }
                 const capture = captureAudioSlip(action, clip);

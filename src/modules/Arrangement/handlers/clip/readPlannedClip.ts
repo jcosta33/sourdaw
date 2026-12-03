@@ -206,3 +206,16 @@ export function audioSourceEditedEarlierInBatch(clipId: string, context?: Handle
             .some((action) => AUDIO_SOURCE_ACTION_TYPES.has(action.type) && mentions(action.payload, clipId)) ?? false
     );
 }
+
+/**
+ * Whether an audio trim or slip must record no inverse: the plan knows the clip, but an earlier action
+ * of the batch moved its source fields. The capture is of the planned clip, which an earlier rename or
+ * mute leaves exact but a move does not.
+ */
+export function audioCaptureUnprovenByPlan(
+    planned: Clip | undefined,
+    clipId: string,
+    context?: HandlerValidationContext
+): boolean {
+    return planned !== undefined && audioSourceEditedEarlierInBatch(clipId, context);
+}

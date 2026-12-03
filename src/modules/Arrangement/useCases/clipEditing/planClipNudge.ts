@@ -1,4 +1,4 @@
-import { shiftLoopOrigin } from '#/utils/clipLoopOrigin';
+import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 
 import { type Clip } from '../../models/Track';
 import { relocateAudioSourceTimeFields } from '../clip/relocateAudioSourceTimeFields';
@@ -23,12 +23,12 @@ export function planClipNudge(clip: Clip, beats: number, placement?: ClipPlaceme
     }
     const startBeat = Math.max(0, clip.startBeat + beats);
     const appliedDelta = startBeat - clip.startBeat;
-    const moved: ClipPlacement = { startBeat, endBeat: startBeat + (clip.endBeat - clip.startBeat) };
-    const loopOriginBeat = shiftLoopOrigin(clip, appliedDelta);
-    if (loopOriginBeat !== undefined) {
-        moved.loopOriginBeat = loopOriginBeat;
-    }
     const audioLoopPassOriginBeat = relocateAudioSourceTimeFields(clip, appliedDelta).audioLoopPassOriginBeat;
+    const moved: ClipPlacement = {
+        startBeat,
+        endBeat: startBeat + (clip.endBeat - clip.startBeat),
+        ...shiftLoopOriginEntry(clip, appliedDelta),
+    };
     if (audioLoopPassOriginBeat !== undefined) {
         moved.audioLoopPassOriginBeat = audioLoopPassOriginBeat;
     }

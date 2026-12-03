@@ -31,11 +31,17 @@ export const handleSetClipFade = createExpectedValueHandler<'setClipFade', Fades
     sameValue: (a, b) => a.fadeInBeats === b.fadeInBeats && a.fadeOutBeats === b.fadeOutBeats,
     read: (action, context) => {
         const clip = readPlannedClip(action.payload.clipId, context);
-        return clip && { fadeInBeats: clip.fadeInBeats, fadeOutBeats: clip.fadeOutBeats };
+        if (!clip) {
+            return undefined;
+        }
+        return { fadeInBeats: clip.fadeInBeats, fadeOutBeats: clip.fadeOutBeats };
     },
     readUnplanned: (action, context) => {
         const clip = readUnplannedClip(action.payload.clipId, context);
-        return clip && { fadeInBeats: clip.fadeInBeats, fadeOutBeats: clip.fadeOutBeats };
+        if (!clip) {
+            return undefined;
+        }
+        return { fadeInBeats: clip.fadeInBeats, fadeOutBeats: clip.fadeOutBeats };
     },
     withExpected: (action, value, expected) => ({
         type: 'setClipFade',

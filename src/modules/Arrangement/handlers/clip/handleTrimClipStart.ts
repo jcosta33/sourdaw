@@ -20,7 +20,7 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { createMidiRowCoordinateReplay } from './midiRowCoordinateReplay';
-import { audioSourceEditedEarlierInBatch, readPlannedClip, readUnplannedClip } from './readPlannedClip';
+import { audioCaptureUnprovenByPlan, readPlannedClip, readUnplannedClip } from './readPlannedClip';
 
 const rowReplay = createMidiRowCoordinateReplay('trimClipStart');
 
@@ -302,8 +302,7 @@ export const handleTrimClipStart = createHandler<'trimClipStart'>({
             if (!clip) {
                 return { label, inverseAction: null };
             }
-            // The capture is of the planned clip, which an earlier rename or mute leaves exact but a move does not.
-            if (planned && clip.type === 'audio' && audioSourceEditedEarlierInBatch(clip.id, context)) {
+            if (clip.type === 'audio' && audioCaptureUnprovenByPlan(planned, clip.id, context)) {
                 return { label, inverseAction: null };
             }
 
