@@ -1,5 +1,5 @@
 import { type ListItemWritesSince } from '../models/ListItemWritesSince';
-import { automergeRepository } from '../repositories/automergeRepository';
+import { readListItemWritesSince } from '../repositories/readListItemWritesSince';
 
 import { DOC_PREFIX_ROOT } from './crdtDocumentTypes';
 
@@ -14,5 +14,5 @@ export function readRootListItemWritesSince(input: {
     itemId: string;
     keys: readonly string[];
 }): ListItemWritesSince {
-    return automergeRepository.getListItemWritesSince(DOC_PREFIX_ROOT, { ...input, heads: [...input.heads] });
+    return readListItemWritesSince(DOC_PREFIX_ROOT, { ...input, heads: [...input.heads] });
 }
