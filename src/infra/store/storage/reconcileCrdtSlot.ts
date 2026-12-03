@@ -86,9 +86,15 @@ function readPresenceNode(presence: unknown, field: string): unknown {
 
 /**
  * Equality for "has this value changed enough to be worth a document
- * operation". Scalars settle on identity alone; only two composite values fall
- * back to serializing, because a local write must not pay a `JSON.stringify`
- * per scalar field it touches.
+ * operation". Scalars settle on identity alone. Two composite values compare
+ * field by field, skipping every shared reference, so a local write pays for
+ * no serialization of the values it compares.
+ *
+ * Record key order is not part of a value. Automerge reads a map's keys back
+ * sorted while stores build records in declaration order, so a row a write
+ * rebuilt without changing it must still read as equal to its base; otherwise
+ * the write claims authorship of an untouched row and re-creates it over a
+ * peer's deletion (#7473).
  */
 function isSameValue(left: unknown, right: unknown): boolean {
     if (Object.is(left, right)) {
@@ -99,7 +105,41 @@ function isSameValue(left: unknown, right: unknown): boolean {
     if (!leftIsComposite || !rightIsComposite) {
         return false;
     }
-    return JSON.stringify(left) === JSON.stringify(right);
+    return isSameJson(left, right);
+}
+
+/**
+ * Whether two values would store the same JSON, whatever their record key
+ * order. As in their serialization, `-0` equals `0` and a record field holding
+ * `undefined` counts as absent.
+ */
+function isSameJson(left: unknown, right: unknown): boolean {
+    if (left === right) {
+        return true;
+    }
+    if (Array.isArray(left) || Array.isArray(right)) {
+        return Array.isArray(left) && Array.isArray(right) && isSameJsonList(left, right);
+    }
+    if (isUnknownRecord(left) && isUnknownRecord(right)) {
+        return isSameJsonRecord(left, right);
+    }
+    return false;
+}
+
+function isSameJsonList(left: readonly unknown[], right: readonly unknown[]): boolean {
+    return left.length === right.length && left.every((item, index) => isSameJson(item, right[index]));
+}
+
+function isSameJsonRecord(left: UnknownRecord, right: UnknownRecord): boolean {
+    const leftFields = definedFields(left);
+    if (leftFields.length !== definedFields(right).length) {
+        return false;
+    }
+    return leftFields.every((field) => isSameJson(left[field], right[field]));
+}
+
+function definedFields(record: UnknownRecord): readonly string[] {
+    return Object.keys(record).filter((field) => record[field] !== undefined);
 }
 
 function identifyById(row: UnknownRecord): string | null {

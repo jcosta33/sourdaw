@@ -1038,3 +1038,88 @@ describe('reconcileCrdtSlot exact fractions in accepted composite writes', () =>
         }
     });
 });
+
+type MixRow = { id: string; name: string; settings: { pan: number; gain: number } };
+type MixSlot = { rows: MixRow[] };
+
+/** A fresh copy of `row` whose own keys, and its nested record's, are in reverse order. */
+function rebuildInReverseKeyOrder(row: MixRow): MixRow {
+    const settings = Object.fromEntries(Object.entries(row.settings).reverse()) as MixRow['settings'];
+    return Object.fromEntries(Object.entries({ ...row, settings }).reverse()) as MixRow;
+}
+
+/** A fresh copy of `row` whose nested record's keys are in reverse order. */
+function rebuildNestedInReverseKeyOrder(row: MixRow): MixRow {
+    const settings = Object.fromEntries(Object.entries(row.settings).reverse()) as MixRow['settings'];
+    return { ...row, settings };
+}
+
+describe('reconcileCrdtSlot authorship ignores record key order', () => {
+    it.each([
+        { rebuilt: 'the row and its nested record', rebuild: rebuildInReverseKeyOrder, captured: true },
+        { rebuilt: 'only its nested record', rebuild: rebuildNestedInReverseKeyOrder, captured: true },
+        { rebuilt: 'the row and its nested record', rebuild: rebuildInReverseKeyOrder, captured: false },
+    ])(
+        'keeps a peer-deleted row the writer rebuilt unchanged ($rebuilt in another key order, snapshot captured: $captured)',
+        ({ rebuild, captured }) => {
+            const seeded = from<{ slot: MixSlot }>({
+                slot: {
+                    rows: [
+                        { id: 'A', name: 'a0', settings: { pan: 0, gain: 1 } },
+                        { id: 'B', name: 'b0', settings: { pan: 0.5, gain: 0.25 } },
+                    ],
+                },
+            });
+            // The writer's base is what it last read of the document.
+            const base = structuredClone(seeded.slot);
+            const peerDeleted = change(seeded, (draft) => {
+                draft.slot.rows.splice(0, 1);
+            });
+            const [baseA, baseB] = base.rows;
+            const rebuiltA = rebuild(baseA!);
+            expect(rebuiltA).toStrictEqual(baseA);
+            expect(JSON.stringify(rebuiltA)).not.toBe(JSON.stringify(baseA));
+            const added: MixRow = { id: 'C', name: 'c0', settings: { pan: 1, gain: 0.5 } };
+
+            const result = change(peerDeleted, (draft) => {
+                reconcileCrdtSlot({
+                    doc: draft,
+                    key: 'slot',
+                    baseValue: base,
+                    value: { rows: [rebuiltA, rebuild(baseB!), added] },
+                    documentPresence: captured ? { slot: base } : undefined,
+                });
+            });
+
+            expect(structuredClone(result.slot.rows)).toStrictEqual([baseB, added]);
+        }
+    );
+
+    it('still re-inserts a peer-deleted row the writer edited, whatever its key order', () => {
+        const seeded = from<{ slot: MixSlot }>({
+            slot: {
+                rows: [
+                    { id: 'A', name: 'a0', settings: { pan: 0, gain: 1 } },
+                    { id: 'B', name: 'b0', settings: { pan: 0.5, gain: 0.25 } },
+                ],
+            },
+        });
+        const base = structuredClone(seeded.slot);
+        const peerDeleted = change(seeded, (draft) => {
+            draft.slot.rows.splice(0, 1);
+        });
+        const editedA = rebuildInReverseKeyOrder({ ...base.rows[0]!, settings: { pan: 0, gain: 0.75 } });
+
+        const result = change(peerDeleted, (draft) => {
+            reconcileCrdtSlot({
+                doc: draft,
+                key: 'slot',
+                baseValue: base,
+                value: { rows: [editedA, base.rows[1]] },
+                documentPresence: { slot: base },
+            });
+        });
+
+        expect(structuredClone(result.slot.rows)).toStrictEqual([editedA, base.rows[1]]);
+    });
+});
