@@ -110,13 +110,18 @@ function freeze(): Promise<void> {
 
 type RootDocument = { tracks: { tracks: Track[] } };
 
-// A collaborator's change reaching this client: merged into the local document as the sync route does,
-// then projected to the stores. It runs no local action, so nothing cancels a running freeze.
-function applyInboundChange(change: (tracks: Track[]) => void): void {
+function rootDocument() {
     const current = getCrdtDoc<RootDocument>('root');
     if (!current) {
         throw new Error('Expected the root document');
     }
+    return current;
+}
+
+// A collaborator's change reaching this client: merged into the local document as the sync route does,
+// then projected to the stores. It runs no local action, so nothing cancels a running freeze.
+function applyInboundChange(change: (tracks: Track[]) => void): void {
+    const current = rootDocument();
     const peer = Automerge.change(Automerge.clone(current), (draft) => {
         change(draft.tracks.tracks);
     });
@@ -564,14 +569,44 @@ describe('freezeTrack started over a running freeze', () => {
         });
 
         it('commits no take after the document is rolled back to before the freeze started', async () => {
-            const beforeFreeze = Automerge.getHeads(getCrdtDoc<RootDocument>('root')!);
+            const beforeFreeze = Automerge.getHeads(rootDocument());
             seedTracks([TrackDummy.create({ id: 'freeze-track' }), TrackDummy.create({ id: 'other-track' })]);
             const first = holdFirstRender();
             const running = freeze();
             await first.entered;
-            const current = getCrdtDoc<RootDocument>('root')!;
-            replaceCrdtDocInLineage({ id: 'root', doc: Automerge.clone(Automerge.view(current, beforeFreeze)) });
+            replaceCrdtDocInLineage({
+                id: 'root',
+                doc: Automerge.clone(Automerge.view(rootDocument(), beforeFreeze)),
+            });
             projectCrdtToStores();
+            first.release();
+            await running;
+            for (const track of [rawTrack(), projectedTrack()]) {
+                expect(track.freezeState.status).not.toBe('frozen');
+                expect(track.frozenBufferId).toBeUndefined();
+            }
+        });
+
+        it('commits no take after a rollback whose document still holds a collaborator freezing the track', async () => {
+            const beforeFreeze = Automerge.getHeads(rootDocument());
+            seedTracks([TrackDummy.create({ id: 'freeze-track' }), TrackDummy.create({ id: 'other-track' })]);
+            const first = holdFirstRender();
+            const running = freeze();
+            await first.entered;
+            // The rolled-back history lacks the heads the task holds, yet its own change leaves the track freezing.
+            const rolledBack = Automerge.change(
+                Automerge.clone(Automerge.view(rootDocument(), beforeFreeze)),
+                (draft) => {
+                    inboundTrack(draft.tracks.tracks, 'freeze-track').freezeState = {
+                        status: 'freezing',
+                        freezeId: 'peer-freeze',
+                        renderProgress: 0,
+                    };
+                }
+            );
+            replaceCrdtDocInLineage({ id: 'root', doc: rolledBack });
+            projectCrdtToStores();
+            expect(projectedTrack().freezeState.status).toBe('freezing');
             first.release();
             await running;
             for (const track of [rawTrack(), projectedTrack()]) {
