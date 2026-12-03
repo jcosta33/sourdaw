@@ -136,8 +136,8 @@ export type TransportAppAction =
           /** Internal compare-and-swap replay action: the whole meter-change list before and after an edit. */
           type: 'restoreTimeSignatureChanges';
           payload: {
-              expected: { id: string; beat: number; numerator: number; denominator: number }[];
-              replacement: { id: string; beat: number; numerator: number; denominator: number }[];
+              expected: readonly { id: string; beat: number; numerator: number; denominator: number }[];
+              replacement: readonly { id: string; beat: number; numerator: number; denominator: number }[];
           };
       };
 

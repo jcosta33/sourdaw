@@ -44,7 +44,7 @@ export function isRestoreTimeSignatureChangesPayload(payload: unknown): boolean 
 }
 
 /** What a meter-change action makes of a change list, or null for any other action. */
-function applyEdit(action: AppAction, changes: TimeSignatureChange[]): readonly TimeSignatureChange[] | null {
+function applyEdit(action: AppAction, changes: readonly TimeSignatureChange[]): readonly TimeSignatureChange[] | null {
     if (action.type === 'addTimeSignatureChange') {
         return addTimeSignatureChangeTo(
             changes,

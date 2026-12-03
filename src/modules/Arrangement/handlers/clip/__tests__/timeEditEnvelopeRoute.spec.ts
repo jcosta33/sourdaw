@@ -215,7 +215,7 @@ describe('global time edits through the versioned envelope route', () => {
         expect(projectEnd()).toBe(40);
     });
 
-    it.each([
+    it.each<[string, AppAction[]]>([
         ['a delete and an insert', [DELETE, INSERT]],
         ['two deletes', [DELETE, { type: 'deleteTime', payload: { startBeat: 20, endBeat: 24 } }]],
         ['a duplicate and a delete', [DUPLICATE, DELETE]],
