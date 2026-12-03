@@ -89,6 +89,15 @@ type PlanStemSidechainOutput<TTrack extends StemSidechainTrack> = {
     keySourceTracks: TTrack[];
 };
 
+/** A device that refuses to render fails the whole stem set, not just its stem. */
+function isDeviceRefusal(error: unknown): boolean {
+    return (
+        isFaustDeviceExportError(error) ||
+        isOfflineGrinderSetupError(error) ||
+        isOfflineDeviceLatencyMismatchError(error)
+    );
+}
+
 function planStemSidechain<TTrack extends StemSidechainTrack>({
     routes,
     stemTrackIds,
@@ -528,13 +537,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
             try {
                 await renderStem(track, index);
             } catch (error) {
-                if (
-                    consumerFailed ||
-                    isStemExportCancelled() ||
-                    isFaustDeviceExportError(error) ||
-                    isOfflineGrinderSetupError(error) ||
-                    isOfflineDeviceLatencyMismatchError(error)
-                ) {
+                if (consumerFailed || isStemExportCancelled() || isDeviceRefusal(error)) {
                     throw error;
                 }
                 const reason = error instanceof Error ? error.message : String(error);

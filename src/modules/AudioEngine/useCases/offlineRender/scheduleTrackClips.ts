@@ -232,6 +232,14 @@ export type ScheduleTrackClipsInput = {
     scheduleFrame?: ScheduleCall;
 };
 
+/** The render's resolved compensation input; none means the live session's figures. */
+function readCompensationInput(
+    captured: ScheduleTrackClipsInput['captured'],
+    latency: LatencyCompensationInput | undefined
+): LatencyCompensationInput | undefined {
+    return captured?.latency ?? latency;
+}
+
 export async function scheduleTrackClips({
     captured,
     latency,
@@ -299,7 +307,7 @@ export async function scheduleTrackClips({
     // The map comp resolution writes each fragment's offset against.
     const tempoTimeline = renderTempoTimeline(projectBeatToSeconds, resolveClipTempo);
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
-    const compensationInput = captured?.latency ?? latency;
+    const compensationInput = readCompensationInput(captured, latency);
     const compensationDelay = getCompensationDelay(track.id, undefined, undefined, compensationInput);
 
     const allAutomationLanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [];
