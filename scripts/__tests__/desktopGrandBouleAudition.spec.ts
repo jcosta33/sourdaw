@@ -1002,6 +1002,7 @@ describe('Grand Boule receiver integrity trace', () => {
         await vi.advanceTimersByTimeAsync(120_000);
         expect(trace.send).toHaveBeenCalledTimes(2);
         expect(trace.send).toHaveBeenLastCalledWith('Tracing.end');
+        expect(trace.detach).toHaveBeenCalledExactlyOnceWith();
         observed.resolve();
         await outcome;
 
@@ -1189,7 +1190,7 @@ describe('packaged audition capture admission', () => {
         const mouse = { move: vi.fn(), down: vi.fn(), up: vi.fn() };
         const keyboard = { press: vi.fn() };
         const gesture = {
-            pressFrame: () => (mouse.down.mock.calls.length === 1 ? 32768 : null),
+            pressFrame: (): number | null => (mouse.down.mock.calls.length === 1 ? 32768 : null),
             actionFrame: () => 70144,
             cleanup: vi.fn(),
         };

@@ -83,22 +83,24 @@ async function collectReceiverIntegrity(
 ): Promise<void> {
     const integrity = emptyIntegrity('unavailable');
     const completion = Promise.withResolvers<unknown>();
-    let watched = 0;
-    let malformedBatch = false;
-    let bufferFull = false;
-    let ending: Promise<Status> | undefined;
-    let attached = true;
+    const progress: {
+        watched: number;
+        malformedBatch: boolean;
+        bufferFull: boolean;
+        expired: boolean;
+        ending?: Promise<Status>;
+    } = { watched: 0, malformedBatch: false, bufferFull: false, expired: false };
     const onData = (payload: unknown) => {
         if (typeof payload !== 'object' || payload === null || !('value' in payload) || !Array.isArray(payload.value)) {
-            malformedBatch = true;
+            progress.malformedBatch = true;
             return;
         }
-        if (bufferFull) {
+        if (progress.bufferFull) {
             return;
         }
-        watched += payload.value.length;
-        if (watched > MAX_RECEIVER_TRACE_EVENTS) {
-            bufferFull = true;
+        progress.watched += payload.value.length;
+        if (progress.watched > MAX_RECEIVER_TRACE_EVENTS) {
+            progress.bufferFull = true;
             return;
         }
         for (const event of payload.value) {
@@ -107,15 +109,14 @@ async function collectReceiverIntegrity(
     };
     const onUsage = (payload: unknown) => {
         if (typeof payload === 'object' && payload !== null && 'percentFull' in payload && payload.percentFull === 1) {
-            bufferFull = true;
+            progress.bufferFull = true;
         }
     };
-    const onComplete = (payload: unknown) => completion.resolve(ending ? payload : undefined);
+    const onComplete = (payload: unknown) => completion.resolve(progress.ending ? payload : undefined);
     session.on('Tracing.dataCollected', onData);
     session.on('Tracing.bufferUsage', onUsage);
     session.once('Tracing.tracingComplete', onComplete);
     const detach = async () => {
-        attached = false;
         session.off('Tracing.dataCollected', onData);
         session.off('Tracing.bufferUsage', onUsage);
         session.off('Tracing.tracingComplete', onComplete);
@@ -125,7 +126,19 @@ async function collectReceiverIntegrity(
         }
     };
 
-    let expired = false;
+    let detaching: Promise<void> | undefined;
+    const detachOnce = () => {
+        detaching ??= detach();
+        return detaching;
+    };
+    const finishExpiredTrace = async () => {
+        try {
+            return await finishTrace(session, completion.promise);
+        } finally {
+            await detachOnce();
+        }
+    };
+
     try {
         const started = await bounded(() =>
             session.send('Tracing.start', {
@@ -140,30 +153,28 @@ async function collectReceiverIntegrity(
             })
         );
         if (started.status !== 'ok') {
-            await detach();
+            await detachOnce();
             await observe();
             return;
         }
         const deadline = setTimeout(() => {
-            expired = true;
-            ending = finishTrace(session, completion.promise).finally(detach);
+            progress.expired = true;
+            progress.ending = finishExpiredTrace();
         }, MAX_TRACE_DURATION_MS);
         try {
             await observe();
         } finally {
             clearTimeout(deadline);
-            ending ??= finishTrace(session, completion.promise);
-            integrity.status = await ending;
-            if (expired || malformedBatch) {
+            progress.ending ??= finishTrace(session, completion.promise);
+            integrity.status = await progress.ending;
+            if (progress.expired || progress.malformedBatch) {
                 integrity.status = 'incomplete';
-            } else if (bufferFull) {
+            } else if (progress.bufferFull) {
                 integrity.status = 'data-loss';
             }
         }
     } finally {
-        if (attached) {
-            await detach();
-        }
+        await detachOnce();
         report(integrity);
     }
 }
