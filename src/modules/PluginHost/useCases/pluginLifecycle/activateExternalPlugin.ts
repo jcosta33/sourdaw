@@ -24,6 +24,7 @@ import {
     externalPluginActivationEpoch,
     externalPluginActivationOutcomes,
     externalPluginActivationTasks,
+    supersededExternalPluginActivationTasks,
     type ExternalPluginActivationResult,
 } from './externalPluginActivationTasks';
 import { externalPluginRestoreFailures } from './externalPluginRestoreFailures';
@@ -97,6 +98,48 @@ function settlesTask(
     return true;
 }
 
+/**
+ * Settle a task: record its outcome and drop it when it settles, otherwise remember a superseded one so
+ * a later activation can replace it (see `replaceSupersededTask`).
+ */
+function settleTask(
+    instanceId: string,
+    activationEpoch: number,
+    outcome: ExternalPluginActivationResult,
+    task: Promise<ExternalPluginActivationResult>
+): void {
+    if (settlesTask(instanceId, activationEpoch, outcome, task)) {
+        externalPluginActivationOutcomes.set(instanceId, outcome);
+        externalPluginActivationTasks.delete(instanceId);
+        return;
+    }
+    if (
+        externalPluginActivationTasks.get(instanceId) === task &&
+        (outcome === SUPERSEDED_RESTORE || outcome === SUPERSEDED_LOAD)
+    ) {
+        supersededExternalPluginActivationTasks.add(task);
+    }
+}
+
+/**
+ * A superseded task is kept for the rebuild that overtook it, and only the generation's clear removes
+ * it. A rebuild whose unload rejected never clears, and the instance stays loaded with a plugin that may
+ * hold defaults, so the next activation takes the task's place: with a chunk it retries the restore,
+ * and without one the instance answers as loaded.
+ */
+function replaceSupersededTask(instanceId: string, stateChunk: string | undefined): void {
+    const task = externalPluginActivationTasks.get(instanceId);
+    if (task === undefined || !supersededExternalPluginActivationTasks.has(task)) {
+        return;
+    }
+    externalPluginActivationTasks.delete(instanceId);
+    if (stateChunk) {
+        externalPluginActivationOutcomes.set(instanceId, SUPERSEDED_RESTORE);
+        return;
+    }
+    externalPluginActivationOutcomes.delete(instanceId);
+}
+
 function activationSlot(instanceId: string): ExternalPluginActivationStatus | undefined {
     return externalPluginActivationStore.value?.byInstanceId[instanceId];
 }
@@ -144,7 +187,7 @@ async function restoreCarriedState(
     instanceId: string,
     pluginId: string,
     carried: CarriedExternalPluginState,
-    isCurrentActivation: () => boolean
+    { isCurrentActivation, holdsInstance }: { isCurrentActivation: () => boolean; holdsInstance: () => boolean }
 ): Promise<'restored' | 'rejected' | 'superseded'> {
     let rejection: string | null = null;
     try {
@@ -152,13 +195,20 @@ async function restoreCarriedState(
     } catch (error) {
         rejection = String(error);
     }
-    if (!isCurrentActivation()) {
-        return 'superseded';
-    }
     if (rejection === null) {
+        if (!isCurrentActivation()) {
+            return 'superseded';
+        }
         clearExternalPluginRestoreFailure(instanceId);
         return 'restored';
     }
+    // A task another activation replaced or a teardown forgot was refused by an instance that is gone,
+    // not by these bytes, so the carry stays for the activation that holds the id now.
+    if (!holdsInstance()) {
+        return 'superseded';
+    }
+    // The plugin rejected these bytes even when a rebuild overtook the restore, so they are dropped and
+    // reported here, once.
     carriedExternalPluginStates.delete(instanceId);
     carriedExternalPluginStateFence.advanceSlot(instanceId);
     logger.warn(`External plugin ${pluginId} instance ${instanceId} rejected its carried live state: ${rejection}`);
@@ -295,6 +345,7 @@ export function activateExternalPlugin({
         return activateAfterPendingUnload({ pluginId, instanceId, stateChunk, onLatencyMs }, pendingUnload);
     }
     const activationEpoch = externalPluginActivationEpoch.current;
+    replaceSupersededTask(instanceId, stateChunk);
     const activeTask = externalPluginActivationTasks.get(instanceId);
     if (activeTask) {
         return activeTask;
@@ -335,10 +386,7 @@ export function activateExternalPlugin({
                     return { status: 'failed', stage: 'restore', reason };
                 })
                 .then((outcome) => {
-                    if (settlesTask(instanceId, activationEpoch, outcome, restoreTask)) {
-                        externalPluginActivationOutcomes.set(instanceId, outcome);
-                        externalPluginActivationTasks.delete(instanceId);
-                    }
+                    settleTask(instanceId, activationEpoch, outcome, restoreTask);
                     return outcome;
                 });
             externalPluginActivationTasks.set(instanceId, restoreTask);
@@ -388,6 +436,7 @@ export function activateExternalPlugin({
         return externalPluginActivationTasks.get(instanceId) === activationTask;
     }
 
+    const activationGuards = { isCurrentActivation, holdsInstance: activationHoldsInstance };
     let restoredCarry: CarriedExternalPluginState | undefined;
     const activationTask = (async (): Promise<ExternalPluginActivationResult> => {
         let attachment: ExternalPluginActivationResult | null = null;
@@ -463,7 +512,7 @@ export function activateExternalPlugin({
         // instance is never carried; a capture writes the live state itself.
         const carried = takeCarriedState(instanceId, pluginId);
         if (carried !== undefined) {
-            const carriedRestore = await restoreCarriedState(instanceId, pluginId, carried, isCurrentActivation);
+            const carriedRestore = await restoreCarriedState(instanceId, pluginId, carried, activationGuards);
             if (carriedRestore === 'superseded') {
                 return SUPERSEDED_RESTORE;
             }
@@ -508,10 +557,7 @@ export function activateExternalPlugin({
             return { status: 'failed', stage: 'restore', reason: String(error) };
         }
     })().then((outcome) => {
-        if (settlesTask(instanceId, activationEpoch, outcome, activationTask)) {
-            externalPluginActivationOutcomes.set(instanceId, outcome);
-            externalPluginActivationTasks.delete(instanceId);
-        }
+        settleTask(instanceId, activationEpoch, outcome, activationTask);
         if (restoredCarry !== undefined) {
             releaseConsumedCarry(instanceId, restoredCarry);
         }

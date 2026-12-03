@@ -824,6 +824,88 @@ describe('live plugin state across an app-initiated teardown', () => {
                 expect(preservationReason(INSTANCE_ID)).toBe('restore-pending');
             });
 
+            // The superseded task outlives the rebuild only for reads: a new activation must not answer with it.
+            it('restores the chunk on the next activation after a carried restore the rebuild overtook', async () => {
+                await activateAndEdit(SAVED_CHUNK);
+                await unloadPluginCarryingLiveState(INSTANCE_ID);
+                const heldRestore = Promise.withResolvers<void>();
+                mocks.setPluginState.mockReturnValueOnce(heldRestore.promise);
+                // Release the held restore however the case ends, so it cannot leak into later cases.
+                onTestFinished(() => heldRestore.resolve());
+                mocks.unloadPlugin.mockRejectedValueOnce(new Error('bridge down'));
+
+                const superseded = activate(SAVED_CHUNK);
+                await vi.waitFor(() => expect(mocks.setPluginState).toHaveBeenCalledOnce());
+                const rebuild = resetExternalPluginRuntimeForGraphRebuild();
+                heldRestore.resolve();
+                await expect(superseded).resolves.toMatchObject({ reason: expect.stringContaining('superseded') });
+                await expect(rebuild).rejects.toThrow('bridge down');
+
+                await expect(activate(SAVED_CHUNK)).resolves.toEqual({ status: 'active' });
+
+                expect(mocks.setPluginState).toHaveBeenCalledTimes(2);
+                expect(mocks.setPluginState).toHaveBeenLastCalledWith(INSTANCE_ID, SAVED_BYTES);
+                expect(preservationReason(INSTANCE_ID)).toBeNull();
+            });
+
+            it('restores the chunk on the next activation after a load the rebuild overtook', async () => {
+                const load = Promise.withResolvers<PluginInstance>();
+                mocks.loadPlugin.mockReturnValueOnce(load.promise);
+                mocks.unloadPlugin.mockRejectedValueOnce(new Error('bridge down'));
+
+                const superseded = activate(SAVED_CHUNK);
+                const rebuild = resetExternalPluginRuntimeForGraphRebuild();
+                load.resolve(pluginInstance());
+                await expect(superseded).resolves.toMatchObject({ reason: expect.stringContaining('superseded') });
+                await expect(rebuild).rejects.toThrow('bridge down');
+
+                await expect(activate(SAVED_CHUNK)).resolves.toEqual({ status: 'active' });
+
+                expect(mocks.setPluginState.mock.calls).toEqual([[INSTANCE_ID, SAVED_BYTES]]);
+                expect(preservationReason(INSTANCE_ID)).toBeNull();
+            });
+
+            it('restores the chunk on the next activation after a session retirement whose unload rejects', async () => {
+                const load = Promise.withResolvers<PluginInstance>();
+                mocks.loadPlugin.mockReturnValueOnce(load.promise);
+                mocks.unloadPlugin.mockRejectedValueOnce(new Error('bridge down'));
+
+                const superseded = activate(SAVED_CHUNK);
+                const retirement = await beginProjectSessionPluginRetirement();
+                const retiring = retirement.retire();
+                load.resolve(pluginInstance());
+                await expect(superseded).resolves.toMatchObject({ reason: expect.stringContaining('superseded') });
+                await expect(retiring).rejects.toThrow('bridge down');
+                retirement.reopen();
+
+                await expect(activate(SAVED_CHUNK)).resolves.toEqual({ status: 'active' });
+
+                expect(mocks.setPluginState.mock.calls).toEqual([[INSTANCE_ID, SAVED_BYTES]]);
+                expect(preservationReason(INSTANCE_ID)).toBeNull();
+            });
+
+            // The rejection is the plugin's answer to those bytes whichever teardown overtook the restore.
+            it('drops and reports a rejected carried restore the rebuild overtook exactly once', async () => {
+                await activateAndEdit(SAVED_CHUNK);
+                await unloadPluginCarryingLiveState(INSTANCE_ID);
+                const heldRestore = Promise.withResolvers<void>();
+                mocks.setPluginState.mockReturnValueOnce(heldRestore.promise);
+                // Release the held restore however the case ends, so it cannot leak into later cases.
+                onTestFinished(() => heldRestore.resolve());
+
+                const superseded = activate(SAVED_CHUNK);
+                await vi.waitFor(() => expect(mocks.setPluginState).toHaveBeenCalledOnce());
+                const rebuild = resetExternalPluginRuntimeForGraphRebuild();
+                heldRestore.reject(new Error('carry rejected'));
+                await expect(superseded).resolves.toMatchObject({ reason: expect.stringContaining('superseded') });
+                await rebuild;
+
+                expect(carriedExternalPluginStates.has(INSTANCE_ID)).toBe(false);
+                expect(warnings()).toHaveLength(1);
+                await activate(SAVED_CHUNK);
+                expect(warnings()).toHaveLength(1);
+            });
+
             // A rejected load the rebuild overtook is as unreadable as an accepted one: the host may report defaults.
             it('restores the saved chunk after a load the rebuild overtook rejects', async () => {
                 const load = Promise.withResolvers<PluginInstance>();

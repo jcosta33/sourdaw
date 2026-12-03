@@ -12,5 +12,11 @@ export type ExternalPluginActivationResult =
     | { status: 'failed'; stage: 'load' | 'attach' | 'restore'; reason: string };
 
 export const externalPluginActivationTasks = new Map<string, Promise<ExternalPluginActivationResult>>();
+/**
+ * Tasks that answered superseded and stayed registered so a rebuild's read keeps preserving the stored
+ * chunk. Only `clearLoadedExternalPlugins` removes them, so a rebuild whose unload rejected leaves one
+ * behind, and the next activation of its instance replaces it instead of answering with it.
+ */
+export const supersededExternalPluginActivationTasks = new WeakSet<Promise<ExternalPluginActivationResult>>();
 export const externalPluginActivationOutcomes = new Map<string, ExternalPluginActivationResult>();
 export const externalPluginActivationEpoch = { current: 0 };
