@@ -100,7 +100,6 @@ const NATIVE_MACOS_STEPS = [
 const NATIVE_LINUX_STEPS = [
     'Checkout',
     'Install ALSA development headers',
-    'Load the ALSA sequencer',
     'Restore pinned Rust toolchain',
     'Install the pinned Rust toolchain',
     'Cache cargo build',

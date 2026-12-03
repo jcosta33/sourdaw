@@ -113,24 +113,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # alsa-sys (through cpal and midir) needs the ALSA headers. Keep the
-      # single bounded install used by validation's native-linux job. The two
-      # virtual-port MIDI tests also need the kernel sequencer, which ships in
-      # linux-modules-extra for the hosted kernel.
+      # single bounded install used by validation's native-linux job.
       - name: Install ALSA development headers
         shell: bash
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev linux-modules-extra-$(uname -r)'
-
-      - name: Load the ALSA sequencer
-        shell: bash
-        timeout-minutes: 5
-        run: |
-          set -euo pipefail
-          sudo modprobe snd-seq
-          test -c /dev/snd/seq
-          sudo chmod a+rw /dev/snd/seq
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'
 
       # The `rust` seed job saves this key; restoring only keeps two jobs from
       # racing to save one toolchain archive.
@@ -161,5 +150,9 @@ jobs:
       - name: Lint the native crate
         run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
 
+      # Both skipped tests open an ALSA sequencer virtual port. The hosted
+      # runner's Azure kernel has no snd-seq module and no installable
+      # modules-extra package for it. The native-macos leg runs both tests.
+      # --exact keeps each skip matching only that one test.
       - name: Test the native crate
-        run: cargo test --package sourdaw-native --features napi-addon
+        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input

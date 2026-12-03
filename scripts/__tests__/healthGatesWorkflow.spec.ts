@@ -1608,7 +1608,7 @@ function assertNativeLinuxDependencySeed(seed: UnknownRecord, consumer: UnknownR
             'cargo clippy --package sourdaw-native --all-targets --features napi-addon'
         );
         expect(stepNamed(job, 'Test the native crate').run).toBe(
-            'cargo test --package sourdaw-native --features napi-addon'
+            'cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input'
         );
     }
     expect(stepNamed(seed, 'Install ALSA development headers').run).toBe(
