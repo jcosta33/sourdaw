@@ -183,10 +183,10 @@ use daw_engine::scheduler::{
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipFade,
-    ClipPlacement, ClipPlayback, DeviceKind, DeviceParam, DeviceParamTarget, RampShape,
-    RouteTarget, TimelineBus, TimelineClip, TimelineRtDiagnosticsSnapshot, TimelineTrack,
-    AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES,
-    MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
+    ClipPassScope, ClipPlacement, ClipPlayback, DeviceKind, DeviceParam, DeviceParamTarget,
+    RampShape, RouteTarget, TimelineBus, TimelineClip, TimelineRtDiagnosticsSnapshot,
+    TimelineTrack, AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES,
+    MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 use daw_engine::GraphBatchError;
 use serde::{Deserialize, Serialize};
@@ -987,6 +987,31 @@ pub struct ClipPlaybackPayload {
     pub playback_rate: f64,
     pub gain: f64,
     pub fade: ClipFadePayload,
+    /// The loop passes this playback sounds on. Absent means every pass,
+    /// which is what an offline render and every playback that does not meet
+    /// a loop seam ask for.
+    #[serde(default)]
+    pub pass_scope: Option<ClipPassScopePayload>,
+}
+
+/// Mirror of the contract's `AudioGraphClipPassScope`; any other value fails
+/// the batch's decode rather than playing on a pass nobody asked for.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClipPassScopePayload {
+    EveryPass,
+    EntryPass,
+    AfterWrap,
+}
+
+impl From<ClipPassScopePayload> for ClipPassScope {
+    fn from(scope: ClipPassScopePayload) -> Self {
+        match scope {
+            ClipPassScopePayload::EveryPass => Self::EveryPass,
+            ClipPassScopePayload::EntryPass => Self::EntryPass,
+            ClipPassScopePayload::AfterWrap => Self::AfterWrap,
+        }
+    }
 }
 
 /// The contract's `buffer` field is the *web* realisation of the source and
@@ -5424,6 +5449,11 @@ fn map_schedule_clip(
                 },
                 playback_rate: effective_rate as f32,
             },
+        )
+        .with_pass_scope(
+            playback
+                .pass_scope
+                .map_or(ClipPassScope::EveryPass, Into::into),
         ),
     ));
     registry
@@ -7952,6 +7982,67 @@ mod tests {
             op,
             GraphCommand::AddClip(_, clip) if clip.playback().playback_rate == 1.5
         )));
+    }
+
+    fn clip_with_pass_scope(scope: Option<&str>) -> Value {
+        let mut playback = json!({
+            "trackId": "t1", "source": { "sourceId": "source-a" },
+            "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 1,
+            "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 } });
+        if let Some(scope) = scope {
+            playback["passScope"] = json!(scope);
+        }
+        json!({ "schemaVersion": 1, "commands": [
+            { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
+              "devices": [], "honorMuted": true, "contributesAudio": true },
+            { "kind": "schedule-clip", "playback": playback }
+        ] })
+    }
+
+    fn mapped_pass_scope(scope: Option<&str>) -> ClipPassScope {
+        let payload = parse_batch(clip_with_pass_scope(scope))
+            .unwrap_or_else(|refusal| panic!("pass scope {scope:?} must decode: {refusal}"));
+        let mapped = map_unbound_batch(
+            &payload,
+            &mut GraphRegistry::default(),
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a scoped clip must map");
+        mapped
+            .ops
+            .iter()
+            .find_map(|op| match op {
+                GraphCommand::AddClip(_, clip) => Some(clip.pass_scope()),
+                _ => None,
+            })
+            .expect("the batch must add its clip")
+    }
+
+    #[test]
+    fn a_clip_pass_scope_maps_each_value_and_defaults_to_every_pass() {
+        let cases = [
+            (None, ClipPassScope::EveryPass),
+            (Some("every-pass"), ClipPassScope::EveryPass),
+            (Some("entry-pass"), ClipPassScope::EntryPass),
+            (Some("after-wrap"), ClipPassScope::AfterWrap),
+        ];
+        for (wire, expected) in cases {
+            assert_eq!(mapped_pass_scope(wire), expected, "passScope {wire:?}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_clip_pass_scope_refuses_the_batch() {
+        for wire in ["entry", "afterWrap", ""] {
+            let refusal = parse_batch(clip_with_pass_scope(Some(wire)))
+                .err()
+                .unwrap_or_else(|| panic!("passScope {wire:?} must refuse"));
+            assert!(
+                refusal.to_string().contains("unknown variant"),
+                "passScope {wire:?}: {refusal}"
+            );
+        }
     }
 
     #[test]

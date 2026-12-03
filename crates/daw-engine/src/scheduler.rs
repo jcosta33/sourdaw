@@ -22,8 +22,8 @@ use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
     AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipPlacement, ClipPlayback,
     CompensationDevices, DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue,
-    DeviceParamTarget, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
-    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
+    DeviceParamTarget, LoopPass, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus,
+    TimelineClip, TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
     MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
@@ -6380,6 +6380,10 @@ pub struct AudioScheduler {
     /// The frame the walk had reached when the seam numbered `loop_wraps`
     /// closed, for [`GraphProgressSnapshot::last_wrap_frame`].
     last_wrap_frame: u64,
+    /// Whether a seam has closed since play start or the last locate, which
+    /// decides the clips a pass-scoped placement lets sound. Kept apart from
+    /// `loop_wraps`, which counts every seam for the life of the engine.
+    loop_pass: LoopPass,
     midi_rt_diagnostics: ActiveMidiRtDiagnostics,
     midi_rt_diagnostics_tx: Input<ActiveMidiRtDiagnosticsSnapshot>,
     timeline_rt_diagnostics_tx: Input<TimelineRtDiagnosticsSnapshot>,
@@ -6487,6 +6491,7 @@ impl AudioScheduler {
             monitor_shadowed: false,
             loop_wraps: 0,
             last_wrap_frame: 0,
+            loop_pass: LoopPass::Entry,
             midi_rt_diagnostics: ActiveMidiRtDiagnostics::new(),
             midi_rt_diagnostics_tx,
             timeline_rt_diagnostics_tx,
@@ -7365,6 +7370,7 @@ impl AudioScheduler {
                     }
                     self.timeline.seek(frame);
                     self.playhead_frames = frame;
+                    self.loop_pass = LoopPass::Entry;
                     None
                 }
                 GraphCommand::AutomateParam { target, write } => {
@@ -8104,6 +8110,8 @@ impl AudioScheduler {
             self.timeline.hold_automation(self.playhead_frames);
             self.owe_all_releases();
         }
+        // Whatever plays next starts a pass of its own: no wrap precedes it.
+        self.loop_pass = LoopPass::Entry;
 
         // A graph transport park can retire its frontend handle without
         // retiring the DSP, even if playback was already stopped. Settle
@@ -8397,6 +8405,7 @@ impl AudioScheduler {
             midi_rt_diagnostics,
             transport,
             sample_rate,
+            loop_pass,
             ..
         } = self;
         let mut devices = TrackDeviceChain {
@@ -8407,10 +8416,11 @@ impl AudioScheduler {
             sample_rate: *sample_rate,
         };
 
-        timeline.render(
+        timeline.render_on_pass(
             block_start,
             frames,
             transport.is_playing,
+            *loop_pass,
             &mut devices,
             &mut left[..frames],
             &mut right[..frames],
@@ -8491,6 +8501,7 @@ impl AudioScheduler {
                 self.playhead_frames = self.loop_region.start_frame;
                 self.loop_wraps = self.loop_wraps.wrapping_add(1);
                 self.last_wrap_frame = next;
+                self.loop_pass = LoopPass::AfterWrap;
                 // The wrap takes the playhead back over the loop, so a
                 // stored note whose note-off lies past the seam never gets
                 // one. Releasing on the seam is where a musician hears the
@@ -16889,6 +16900,155 @@ mod timeline_tests {
         let position = harness.scheduler.transport_position();
         assert_eq!(position.playhead_frame, LOOP_START + 512);
         assert_eq!(position.loop_wraps, 1);
+    }
+
+    mod loop_pass_scope {
+        use super::*;
+        use crate::timeline::ClipPassScope;
+
+        const LOOP_START: u64 = 512;
+        const LOOP_END: u64 = 1_536;
+        const LOOP_FRAMES: usize = (LOOP_END - LOOP_START) as usize;
+        const CLIP_FRAMES: u64 = 64;
+        /// Each scope plays its own level, so a frame names the clip it came
+        /// from: a wrong pass shows as the wrong level, not just as noise.
+        const EVERY_LEVEL: f32 = 1.0;
+        const ENTRY_LEVEL: f32 = 10.0;
+        const AFTER_WRAP_LEVEL: f32 = 100.0;
+        const EVERY_AT: u64 = 600;
+        const ENTRY_AT: u64 = 700;
+        /// The wrapped onset lands on the loop start itself, the frame a
+        /// pass after a wrap begins on and the entry pass also walks.
+        const AFTER_WRAP_AT: u64 = LOOP_START;
+
+        fn level_clip(
+            clip_id: usize,
+            start: u64,
+            level: f32,
+            scope: ClipPassScope,
+        ) -> Box<TimelineClip> {
+            let material: Arc<[f32]> = vec![level; CLIP_FRAMES as usize].into();
+            TimelineClip::new(
+                clip_id,
+                material,
+                [].into(),
+                placement(start, 0, CLIP_FRAMES),
+                ClipPlayback::at_gain(1.0),
+            )
+            .with_pass_scope(scope)
+        }
+
+        fn scoped_loop() -> Harness {
+            let mut harness = Harness::new(32);
+            harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
+            for clip in [
+                level_clip(1, EVERY_AT, EVERY_LEVEL, ClipPassScope::EveryPass),
+                level_clip(2, ENTRY_AT, ENTRY_LEVEL, ClipPassScope::EntryPass),
+                level_clip(3, AFTER_WRAP_AT, AFTER_WRAP_LEVEL, ClipPassScope::AfterWrap),
+            ] {
+                harness.send(GraphCommand::AddClip(1, clip));
+            }
+            harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+                enabled: true,
+                start_frame: LOOP_START,
+                end_frame: LOOP_END,
+            }));
+            harness
+        }
+
+        /// The level each loop frame carries on one pass, from the pass's
+        /// first frame (the loop start) to its last.
+        fn pass_levels(every: bool, entry: bool, after_wrap: bool) -> Vec<f32> {
+            let mut levels = vec![0.0; LOOP_FRAMES];
+            let mut lay = |at: u64, level: f32| {
+                let from = (at - LOOP_START) as usize;
+                levels[from..from + CLIP_FRAMES as usize].fill(level);
+            };
+            if every {
+                lay(EVERY_AT, EVERY_LEVEL);
+            }
+            if entry {
+                lay(ENTRY_AT, ENTRY_LEVEL);
+            }
+            if after_wrap {
+                lay(AFTER_WRAP_AT, AFTER_WRAP_LEVEL);
+            }
+            levels
+        }
+
+        /// Entered from the loop start, the first pass plays the every-pass
+        /// and entry-only clips and leaves the wrapped onset silent; every pass
+        /// after a wrap plays the wrapped onset at the loop start and never the
+        /// entry-only clip. An engine without scopes plays all three on every
+        /// pass; one that counted the entry as a wrap plays the wrapped onset
+        /// on the first pass.
+        #[test]
+        fn each_scope_sounds_on_the_passes_it_names() {
+            let mut harness = scoped_loop();
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+
+            let (entry_pass, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(entry_pass, pass_levels(true, true, false));
+            assert_eq!(harness.scheduler.transport_position().loop_wraps, 1);
+
+            for wrap in 2..=3 {
+                let (later_pass, _) = harness.render(LOOP_FRAMES);
+                assert_eq!(later_pass, pass_levels(true, false, true), "pass {wrap}");
+            }
+        }
+
+        /// A seam inside one callback splits it, and the part after the seam
+        /// is already a later pass: the wrapped onset sounds right at the seam
+        /// and the entry-only clip does not, with no block boundary between.
+        #[test]
+        fn the_pass_changes_on_the_seam_sample_inside_one_callback() {
+            let mut harness = scoped_loop();
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+
+            let (left, _) = harness.render(LOOP_FRAMES * 2);
+            let mut expected = pass_levels(true, true, false);
+            expected.extend(pass_levels(true, false, true));
+            assert_eq!(left, expected);
+        }
+
+        /// A locate starts a new entry pass even after many wraps, and so does
+        /// play start after a stop: the wrapped onset falls silent again and
+        /// the entry-only clip sounds again.
+        #[test]
+        fn a_locate_or_a_restart_begins_a_new_entry_pass() {
+            let mut harness = scoped_loop();
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            harness.render(LOOP_FRAMES);
+            let (wrapped, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(wrapped, pass_levels(true, false, true));
+
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            let (located, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(located, pass_levels(true, true, false), "after a locate");
+            let (wrapped_again, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(wrapped_again, pass_levels(true, false, true));
+
+            // Stopped right on the seam's far side, then started in place.
+            harness.send(GraphCommand::SetTransport(TransportState::default()));
+            harness.playing();
+            let (restarted, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(restarted, pass_levels(true, true, false), "after a restart");
+        }
+
+        /// A session with no active loop never wraps, so every block is its
+        /// entry pass: an entry-only clip plays and a wrapped onset does not.
+        #[test]
+        fn without_a_loop_every_block_is_the_entry_pass() {
+            let mut harness = scoped_loop();
+            harness.send(GraphCommand::SetLoopRegion(LoopRegion::default()));
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            let (left, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(left, pass_levels(true, true, false));
+        }
     }
 
     /// A loop region the engine refuses to honour changes nothing: playback
