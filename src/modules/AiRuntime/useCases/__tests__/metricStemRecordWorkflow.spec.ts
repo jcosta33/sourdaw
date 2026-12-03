@@ -15,13 +15,7 @@ import {
 } from '#/infra/testing/installTransactionalIndexedDb';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import {
-    cacheAudioBuffer,
-    getCachedAudioBuffer,
-    configureDurableAudioBufferOwnership,
-    configureHistoryAudioBufferReferences,
-    configureLiveAudioBufferReferences,
-} from '#/modules/AudioEngine/useCases';
+import { cacheAudioBuffer, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -622,9 +616,6 @@ describe('stem import and starting mix workflow', () => {
             await cancelPendingChatActions({ confirmationId: entry.id });
         }
         await withProjectAudioStorageLock(() => Promise.resolve());
-        configureDurableAudioBufferOwnership(null);
-        configureLiveAudioBufferReferences(null);
-        configureHistoryAudioBufferReferences(null);
         undoReplayPreparationPort.setProvider(null);
         resetAiWorkflowCommandPreflightFixture();
         clearPendingActionConfirmations();

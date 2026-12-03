@@ -50,7 +50,6 @@ describe('discardDecodedAudioFile', () => {
     afterEach(async () => {
         audioBufferCache.clear();
         await lockManager.locks.request('sourdaw:project-audio-storage', { mode: 'exclusive' }, async () => undefined);
-        setDurableAudioBufferOwnershipProvider(null);
         vi.unstubAllGlobals();
     });
 
