@@ -10746,7 +10746,7 @@ describe('delivery author authentication', () => {
         }
     }, 30_000);
 
-    it('the default commit-graph refresh keeps the graph valid and complete and never deletes objects or packs', () => {
+    it('the default commit-graph refresh adds a split layer, keeps the graph valid and never deletes objects or packs', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-graph-real-'));
         const git = (args: string[]): string => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
         const commitFile = (name: string): void => {
@@ -10766,16 +10766,20 @@ describe('delivery author authentication', () => {
                 commitFile(name);
             }
             const chain = join(objectsDir, 'info', 'commit-graphs', 'commit-graph-chain');
+            const chainLayers = (): string[] => readFileSync(chain, 'utf8').trim().split('\n');
             expect(existsSync(chain)).toBe(false);
             refreshCommitGraph(root);
-            expect(existsSync(chain)).toBe(true);
+            const [baseLayer] = chainLayers();
 
             commitFile('six.txt');
             const storeBefore = listStoreFiles();
             refreshCommitGraph(root);
 
             expect(listStoreFiles()).toEqual(storeBefore);
-            expect(existsSync(chain)).toBe(true);
+            // One new commit is below git's size ratio, so the split write adds a layer and keeps the base.
+            const layers = chainLayers();
+            expect(layers).toHaveLength(2);
+            expect(layers[0]).toBe(baseLayer);
             expect(() => git(['commit-graph', 'verify'])).not.toThrow();
         } finally {
             rmSync(root, { recursive: true, force: true });
