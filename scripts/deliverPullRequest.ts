@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { runCleanup } from './cleanupLanes.ts';
+import { refreshCommitGraph, trustedDeliveryGitEnv } from './deliveryGit.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
@@ -4282,25 +4283,14 @@ function deliveryReceiptAuthorityRef(number: number): string {
     return `refs/sourdaw/delivery-receipt/pr-${number}`;
 }
 
-function deliveryLockGit(primaryRoot: string, args: string[], input?: string, timeoutMs?: number) {
-    const options: SpawnSyncOptionsWithStringEncoding = {
+function deliveryLockGit(primaryRoot: string, args: string[], input?: string) {
+    return spawnSync('git', args, {
         cwd: primaryRoot,
         env: trustedDeliveryGitEnv(),
         encoding: 'utf8',
         shell: false,
         ...(input === undefined ? {} : { input }),
-    };
-    if (timeoutMs !== undefined) {
-        options.timeout = timeoutMs;
-    }
-    return spawnSync('git', args, options);
-}
-
-function trustedDeliveryGitEnv(parent: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-    return {
-        ...parent,
-        GIT_NO_REPLACE_OBJECTS: '1',
-    };
+    });
 }
 
 function deliveryObjectId(value: string, invalidMessage: string): string {
@@ -4802,32 +4792,6 @@ function clearDeliveryReceiptAuthority(
 
 export type DeliverySerialization = PullRequestMutationSerialization;
 export { withPullRequestMutationLock as withPullRequestDeliveryLock };
-
-const COMMIT_GRAPH_REFRESH_TIMEOUT_MS = 120_000;
-
-/**
- * Refreshes the commit-graph in the primary's shared object store so later fetch connectivity
- * checks stay fast. It runs after the delivery lock is released. The default `--split` merges small
- * layers by git's size ratio and removes the commit-graph layer files it replaced, which keeps the
- * chain short; it never deletes objects, packs or refs, unlike repack, gc, or maintenance, which
- * rewrite the store every harness shares. Git's own `commit-graph-chain.lock` serializes concurrent
- * writers; a loser fails here and the caller reports it on one line. The write is bounded by
- * `timeoutMs`; a timeout surfaces as the thrown error.
- */
-export function refreshCommitGraph(primaryRoot: string, timeoutMs = COMMIT_GRAPH_REFRESH_TIMEOUT_MS): void {
-    const result = deliveryLockGit(
-        primaryRoot,
-        ['commit-graph', 'write', '--reachable', '--split', '--no-progress'],
-        undefined,
-        timeoutMs
-    );
-    if (result.error !== undefined) {
-        throw result.error;
-    }
-    if (result.status !== 0) {
-        throw new Error(result.stderr.trim() || `git commit-graph write failed with exit ${result.status ?? 'signal'}`);
-    }
-}
 
 export type DeliveryCoordinatorDependencies = {
     cleanupAfterDelivery?: (primaryRoot: string, head: string) => Promise<void>;

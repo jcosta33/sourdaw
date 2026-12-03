@@ -29,7 +29,6 @@ import {
     gateRequiredSkipAliases,
     parseCliArgs,
     readGateRequiredCheckNames,
-    refreshCommitGraph,
     RISK_PLAN_POLICY_CUTOVER,
     runDeliverCli,
     shellPort,
@@ -50,6 +49,7 @@ import {
     type GateProvenanceFacts,
     run,
 } from '../deliverPullRequest';
+import { refreshCommitGraph } from '../deliveryGit.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
