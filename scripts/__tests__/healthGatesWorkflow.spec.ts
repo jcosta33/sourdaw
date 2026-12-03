@@ -1,4 +1,9 @@
-import { spawnSync as spawnUnbounded } from 'node:child_process';
+import {
+    spawnSync as spawnUnbounded,
+    type SpawnSyncOptions,
+    type SpawnSyncOptionsWithStringEncoding,
+    type SpawnSyncReturns,
+} from 'node:child_process';
 import {
     mkdirSync,
     mkdtempSync,
@@ -58,7 +63,17 @@ const SPAWN_CEILING_MS = 10_000;
 function spawnSync(
     command: string,
     args: readonly string[],
-    options: Parameters<typeof spawnUnbounded>[2] = {}
+    options: SpawnSyncOptionsWithStringEncoding
+): SpawnSyncReturns<string>;
+function spawnSync(
+    command: string,
+    args: readonly string[],
+    options?: SpawnSyncOptions
+): ReturnType<typeof spawnUnbounded>;
+function spawnSync(
+    command: string,
+    args: readonly string[],
+    options: SpawnSyncOptions = {}
 ): ReturnType<typeof spawnUnbounded> {
     const result = spawnUnbounded(command, args, { timeout: SPAWN_CEILING_MS, ...options });
     if (result.error) {
