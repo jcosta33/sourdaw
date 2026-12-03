@@ -282,7 +282,13 @@ export function createAppJwt(
 /** Waits between attempts; the attempt count is one more than the number of delays. */
 const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [250, 1000];
 
-const RETRYABLE_SOCKET_CODES: ReadonlySet<string> = new Set([
+const RETRYABLE_CONNECTION_CODES: ReadonlySet<string> = new Set([
+    'UND_ERR_SOCKET',
+    'UND_ERR_CLOSED',
+    'UND_ERR_INFO',
+    'UND_ERR_CONNECT_TIMEOUT',
+    'UND_ERR_HEADERS_TIMEOUT',
+    'UND_ERR_BODY_TIMEOUT',
     'ECONNRESET',
     'ETIMEDOUT',
     'EPIPE',
@@ -303,25 +309,25 @@ export function isConnectionLevelFailure(error: unknown): boolean {
         return false;
     }
     const codes = [errorCode(error), errorCode(error.cause)];
-    if (codes.some((code) => code !== undefined && (code.startsWith('UND_ERR_') || RETRYABLE_SOCKET_CODES.has(code)))) {
+    if (codes.some((code) => code !== undefined && RETRYABLE_CONNECTION_CODES.has(code))) {
         return true;
     }
-    return error instanceof TypeError && error.message === 'fetch failed';
+    // A coded cause outside the set (UND_ERR_INVALID_ARG, a certificate error) is a defect, not a dropped connection.
+    return error instanceof TypeError && error.message === 'fetch failed' && codes.every((code) => code === undefined);
 }
 
 const NEVER_SENT_SOCKET_CODES: ReadonlySet<string> = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
 
-/** True only when the failure proves the server never processed the request. */
+/**
+ * True only when the failure proves the server never processed the request. A GOAWAY does not: undici
+ * fails every stream at or below the frame's last-stream-id with the same error, and those may have run.
+ */
 function requestNeverReachedServer(error: unknown): boolean {
     if (!(error instanceof Error)) {
         return false;
     }
     const code = errorCode(error.cause) ?? errorCode(error);
-    if (code !== undefined && NEVER_SENT_SOCKET_CODES.has(code)) {
-        return true;
-    }
-    const detail = error.cause instanceof Error ? error.cause.message : error.message;
-    return code === 'UND_ERR_INFO' && detail.includes('GOAWAY') && detail.includes('code 0');
+    return code !== undefined && NEVER_SENT_SOCKET_CODES.has(code);
 }
 
 const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
@@ -339,16 +345,22 @@ export class GitHubWriteOutcomeUnknownError extends Error {
     override readonly name = 'GitHubWriteOutcomeUnknownError';
 }
 
+export type RetryableGitHubRequestInit = Parameters<GitHubJsonClient>[1] & {
+    /** The caller vouches that repeating the request is harmless; the wrapper does not forward it. */
+    repeatable?: boolean;
+};
+
 /**
- * Retries connection-level failures and 5xx responses of reads. A write is retried only when its
- * failure proves the request was never processed; any other write failure is reported as unknown.
+ * Retries connection-level failures and 5xx responses of reads. A write marked repeatable retries
+ * connection-level failures like a read but keeps its 5xx response. Any other write is retried only
+ * when its failure proves the request was never processed; its other failures are reported as unknown.
  */
 export function withConnectionRetry(
     request: GitHubJsonClient,
     delaysMs: readonly number[] = DEFAULT_RETRY_DELAYS_MS
-): GitHubJsonClient {
+): (url: string, init: RetryableGitHubRequestInit) => ReturnType<GitHubJsonClient> {
     const attempts = delaysMs.length + 1;
-    return async (url, init) => {
+    return async (url, { repeatable = false, ...init }) => {
         const idempotent = IDEMPOTENT_METHODS.has(init.method.toUpperCase());
         const label = `GitHub request ${init.method} ${url}`;
         let lastCause: unknown;
@@ -366,7 +378,7 @@ export function withConnectionRetry(
                 if (!isConnectionLevelFailure(error)) {
                     throw error;
                 }
-                if (!idempotent && !requestNeverReachedServer(error)) {
+                if (!idempotent && !repeatable && !requestNeverReachedServer(error)) {
                     throw new GitHubWriteOutcomeUnknownError(
                         `${label} failed at the connection level and may have been applied; re-read the remote state before repeating it`,
                         { cause: error }
@@ -401,6 +413,8 @@ export async function mintInstallationToken(input: {
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify({ permissions: input.permissions }),
+            // A repeated mint only creates a second short-lived token that never leaves this process.
+            repeatable: true,
         }
     );
     if (minted.status !== 201 || minted.body === null || typeof minted.body !== 'object') {

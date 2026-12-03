@@ -59,6 +59,7 @@ import {
     resolvePrimaryRoot,
     spawnCapture,
     spawnCaptureBytes,
+    withConnectionRetry,
     authorWorkflowWriteRequired,
     type FileReader,
     type GitHubJsonClient,
@@ -1226,25 +1227,25 @@ describe('installation mint', () => {
             expect(calls()).toBe(4);
         });
 
-        it('retries a POST that met a GOAWAY with code 0 because the server never processed it', async () => {
+        it('retries the mint POST that met a GOAWAY with code 0 and returns the token', async () => {
             const { calls, mint } = scriptedMint(['goaway']);
             await expect(mint()).resolves.toMatchObject({ token: 'ghs_minted' });
             expect(calls()).toBe(4);
         });
 
-        it('retries a POST whose connection was refused because nothing was sent', async () => {
+        it('retries the mint POST whose connection was refused', async () => {
             const { calls, mint } = scriptedMint(['refused']);
             await expect(mint()).resolves.toMatchObject({ token: 'ghs_minted' });
             expect(calls()).toBe(4);
         });
 
-        it('does not retry a POST whose socket was reset, and reports an unknown outcome', async () => {
+        it('retries the mint POST whose socket was reset', async () => {
             const { calls, mint } = scriptedMint(['reset']);
-            await expect(mint()).rejects.toMatchObject({ name: 'GitHubWriteOutcomeUnknownError' });
-            expect(calls()).toBe(1);
+            await expect(mint()).resolves.toMatchObject({ token: 'ghs_minted' });
+            expect(calls()).toBe(4);
         });
 
-        it('does not retry a POST that answered 503', async () => {
+        it('does not retry a mint POST that answered 503', async () => {
             const { calls, mint } = scriptedMint(['bad-gateway']);
             await expect(mint()).rejects.toThrow(/failed to mint GitHub App installation token/);
             expect(calls()).toBe(1);
@@ -1258,6 +1259,82 @@ describe('installation mint', () => {
             const { calls, mint } = scriptedMint(script);
             await expect(mint()).rejects.toThrow(expected);
             expect(calls()).toBe(expectedCalls);
+        });
+    });
+
+    describe('connection retry policy', () => {
+        const failures = {
+            goaway: () =>
+                new TypeError('fetch failed', {
+                    cause: Object.assign(new Error('HTTP/2: "GOAWAY" frame received with code 0'), {
+                        code: 'UND_ERR_INFO',
+                    }),
+                }),
+            reset: () =>
+                new TypeError('fetch failed', {
+                    cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
+                }),
+            refused: () =>
+                new TypeError('fetch failed', {
+                    cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+                }),
+            invalidArg: () =>
+                new TypeError('fetch failed', {
+                    cause: Object.assign(new Error('invalid argument'), { code: 'UND_ERR_INVALID_ARG' }),
+                }),
+        };
+        const url = 'https://api.github.com/repos/o/r/pulls/1/merge';
+
+        function failThenSucceed(failure: (() => Error) | undefined) {
+            const seen: Array<Record<string, unknown>> = [];
+            const request: GitHubJsonClient = async (_url, init) => {
+                seen.push(init);
+                if (failure !== undefined && seen.length === 1) {
+                    throw failure();
+                }
+                return { status: 200, body: { merged: true } };
+            };
+            return { seen, retrying: withConnectionRetry(request, [0, 0]) };
+        }
+
+        it('reports an unknown outcome for an ordinary write that met a GOAWAY with code 0', async () => {
+            const { seen, retrying } = failThenSucceed(failures.goaway);
+            await expect(retrying(url, { method: 'PUT', headers: {} })).rejects.toMatchObject({
+                name: 'GitHubWriteOutcomeUnknownError',
+            });
+            expect(seen).toHaveLength(1);
+        });
+
+        it('reports an unknown outcome for an ordinary write whose socket was reset', async () => {
+            const { seen, retrying } = failThenSucceed(failures.reset);
+            await expect(retrying(url, { method: 'POST', headers: {} })).rejects.toMatchObject({
+                name: 'GitHubWriteOutcomeUnknownError',
+            });
+            expect(seen).toHaveLength(1);
+        });
+
+        it('retries an ordinary write whose connection was refused because nothing was sent', async () => {
+            const { seen, retrying } = failThenSucceed(failures.refused);
+            await expect(retrying(url, { method: 'POST', headers: {} })).resolves.toMatchObject({ status: 200 });
+            expect(seen).toHaveLength(2);
+        });
+
+        it('retries a repeatable write that met a GOAWAY and never forwards the marker', async () => {
+            const { seen, retrying } = failThenSucceed(failures.goaway);
+            await expect(retrying(url, { method: 'POST', headers: {}, repeatable: true })).resolves.toMatchObject({
+                status: 200,
+            });
+            expect(seen).toHaveLength(2);
+            expect(seen.every((init) => !('repeatable' in init))).toBe(true);
+        });
+
+        it('throws a GET failure with an undici code outside the connection set unchanged after one call', async () => {
+            const { seen, retrying } = failThenSucceed(failures.invalidArg);
+            await expect(retrying(url, { method: 'GET', headers: {} })).rejects.toMatchObject({
+                message: 'fetch failed',
+                cause: { code: 'UND_ERR_INVALID_ARG' },
+            });
+            expect(seen).toHaveLength(1);
         });
     });
 });
