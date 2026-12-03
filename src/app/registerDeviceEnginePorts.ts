@@ -4,6 +4,7 @@ import {
     engineAttachmentTracking,
     nativeBodyVocabularyRegistry,
     neuralModelContent,
+    registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, panicCrumbs, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
@@ -146,6 +147,7 @@ function buildProductionPorts(): DeviceEnginePorts {
  * has run; registering the same ports twice is a no-op.
  */
 export function registerDeviceEnginePorts(): void {
+    registerAudioEngine();
     productionPorts ??= buildProductionPorts();
     nativeBodyVocabularyRegistry.configure(productionPorts.nativeBodyVocabularies);
     deviceRuntimeParameterWriters.configure(productionPorts.runtimeParameterWriters);

@@ -151,6 +151,10 @@ describe('registerDeviceEnginePorts after registration', () => {
         modules.app.registerDeviceEnginePorts();
     });
 
+    it('fills the audio engine token with the engine module instance', () => {
+        expect(modules.audioEngine.readAudioEngine()).toBe(modules.audioEngine.audioEngine);
+    });
+
     it("answers Fermenter's native body vocabulary exactly as Fermenter's own mapping does", () => {
         const { audioEngine, fermenter } = modules;
         const vocabulary = audioEngine.nativeBodyVocabularyRegistry.read('spec', 'fermenter');
