@@ -151,7 +151,7 @@ describe('createAutomergeStorage rebasing a pending write in a slot whose mutati
         expect(visibleRows(storage)).toEqual([row('local'), row('a'), row('b', 'renamed by peer'), row('c')]);
     });
 
-    it('takes the peer row when both sides changed the same row, as before', () => {
+    it('takes the peer row, losing the local state edit, when both sides changed the same row', () => {
         const { document, storage } = openPendingWrite((current) => ({
             ...current,
             rows: current.rows.map((candidate) => (candidate.id === 'a' ? { ...candidate, state: 'busy' } : candidate)),
@@ -165,10 +165,24 @@ describe('createAutomergeStorage rebasing a pending write in a slot whose mutati
         });
         storage.hydrate?.();
 
-        expect(visibleRows(storage)).toEqual([row('a', 'renamed by peer'), row('b'), row('c')]);
+        expect(visibleRows(storage)).toEqual([row('a', 'renamed by peer', 'idle'), row('b'), row('c')]);
     });
 
-    it('keeps a scalar both sides changed as the pending write, as before', () => {
+    it('keeps the document list whole when a peer adds a row with a duplicate id', () => {
+        const { document, storage } = openPendingWrite((current) => ({
+            ...current,
+            rows: current.rows.map((candidate) => (candidate.id === 'a' ? { ...candidate, state: 'busy' } : candidate)),
+        }));
+
+        document.applyPeerChange((rows) => {
+            rows.push(row('b', 'duplicate of b'));
+        });
+        storage.hydrate?.();
+
+        expect(visibleRows(storage)).toEqual([row('a'), row('b'), row('c'), row('b', 'duplicate of b')]);
+    });
+
+    it('keeps a scalar both sides changed as the pending write', () => {
         const { document, storage } = openPendingWrite((current) => ({ ...current, mode: 'local' }));
 
         document.applyPeerChange((_rows, slot) => {

@@ -1,4 +1,5 @@
 type Row = Readonly<Record<string, unknown>>;
+type IdentifiedRow = readonly [id: string, row: Row];
 
 type MergePendingRowsInput = {
     baseRows: unknown;
@@ -7,32 +8,36 @@ type MergePendingRowsInput = {
     sameRow: (left: unknown, right: unknown) => boolean;
 };
 
+function isRow(value: unknown): value is Row {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function rowsById(rows: unknown): Map<string, Row> | null {
     if (!Array.isArray(rows)) {
         return null;
     }
     const byId = new Map<string, Row>();
-    for (const row of rows as unknown[]) {
-        if (typeof row !== 'object' || row === null || Array.isArray(row)) {
+    for (const row of rows) {
+        if (!isRow(row)) {
             return null;
         }
-        const id = (row as Row).id;
+        const id = row.id;
         if (typeof id !== 'string' || byId.has(id)) {
             return null;
         }
-        byId.set(id, row as Row);
+        byId.set(id, row);
     }
     return byId;
 }
 
 /** Where a pending-only row goes: right after the nearest row before it in pending order already placed, else first. */
 function indexAfterNearestPlacedPredecessor(
-    placed: readonly Row[],
-    pendingRows: readonly Row[],
+    placed: readonly IdentifiedRow[],
+    pendingRows: readonly IdentifiedRow[],
     index: number
 ): number {
     for (let before = index - 1; before >= 0; before -= 1) {
-        const placedIndex = placed.findIndex((candidate) => candidate.id === pendingRows[before]?.id);
+        const placedIndex = placed.findIndex(([id]) => id === pendingRows[before]?.[0]);
         if (placedIndex >= 0) {
             return placedIndex + 1;
         }
@@ -59,25 +64,25 @@ export function mergePendingRowsByIdentity(input: MergePendingRowsInput): Row[] 
     if (!base || !pending || !authority) {
         return null;
     }
-    const kept: Row[] = [];
+    const kept: IdentifiedRow[] = [];
     for (const [id, authorityRow] of authority) {
         const baseRow = base.get(id);
         if (baseRow === undefined || !input.sameRow(authorityRow, baseRow)) {
-            kept.push(authorityRow);
+            kept.push([id, authorityRow]);
             continue;
         }
         const pendingRow = pending.get(id);
         if (pendingRow !== undefined) {
-            kept.push(pendingRow);
+            kept.push([id, pendingRow]);
         }
     }
-    const pendingRows = [...pending.values()];
-    for (const [index, pendingRow] of pendingRows.entries()) {
-        const id = pendingRow.id as string;
+    const pendingEntries = [...pending];
+    for (const [index, entry] of pendingEntries.entries()) {
+        const [id] = entry;
         if (base.has(id) || authority.has(id)) {
             continue;
         }
-        kept.splice(indexAfterNearestPlacedPredecessor(kept, pendingRows, index), 0, pendingRow);
+        kept.splice(indexAfterNearestPlacedPredecessor(kept, pendingEntries, index), 0, entry);
     }
-    return kept;
+    return kept.map(([, row]) => row);
 }
