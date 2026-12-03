@@ -6,24 +6,26 @@ import {
     productionBriefAdmissionPort,
     undoReplayPreparationPort,
 } from '#/modules/Command/useCases';
+import { captureProjectMutationAuthorization, captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 
 const neutralRevisionProvider = (): string => 'neutral-project-revision';
-const neutralMutationAuthority = {
-    revisionProvider: (): string => 'neutral-authority-revision',
-    captureMutationAuthorization: () => () => true,
-};
 
 /**
  * The revision is the current provider's, so a spec that fills its own provider afterwards keeps the
- * live match and the revision equality check agreeing. The authority names a different provider than
- * the neutral one, so a capture falls back to exact revision equality.
+ * live match and the revision equality check agreeing. The mutation authority is production's, as
+ * `registerKernelPorts` fills it: the port refuses a different second authority, so a spec that later
+ * fills the production authority itself is accepted. Its provider differs from the neutral one, so a
+ * capture under the neutral provider falls back to exact revision equality.
  */
 export const fillCommandProjectRevisionPort = (): void => {
     commandProjectRevisionPort.setProvider(neutralRevisionProvider);
     commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(
         (expectedRevision) => commandProjectRevisionPort.capture() === expectedRevision
     );
-    commandProjectRevisionPort.configureMutationAuthority(neutralMutationAuthority);
+    commandProjectRevisionPort.configureMutationAuthority({
+        revisionProvider: captureProjectRevision,
+        captureMutationAuthorization: captureProjectMutationAuthorization,
+    });
 };
 
 export const fillCommandDeviceVersionsPort = (): void => {
