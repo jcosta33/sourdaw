@@ -1,6 +1,7 @@
 import { parse } from 'superjson';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import {
     type AgentRunBatchSchedule,
     type AgentRunBulkSetBatchSchedule,
@@ -16,7 +17,6 @@ import { sanitizeAgentRunState } from '../../stores/agentRunStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 
 const RUN_ID = 'restore-bound-run';
-const STORAGE_KEY = 'sourdaw-agent-runs';
 const BOUND = MAX_COLLECTION_LENGTH;
 
 const scope: AgentRunScope = {
@@ -67,7 +67,7 @@ function liveRun() {
 }
 
 function storedText(): string | null {
-    return window.localStorage.getItem(STORAGE_KEY);
+    return readPersistedAgentRunText();
 }
 
 /** What the next session reads: the stored text, decoded and sanitized exactly as the store loads it. */
