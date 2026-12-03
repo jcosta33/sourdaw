@@ -840,8 +840,8 @@ jobs:
     # passes while proving nothing.
     #
     # This leg checks the macOS native target, including whisper-rs's
-    # target-scoped `metal` feature. Windows has its own native leg below;
-    # the Linux Rust leg keeps its separate library-crate scope.
+    # target-scoped `metal` feature. Windows and Linux have their own native
+    # legs below; the Linux Rust leg keeps its separate library-crate scope.
     if: (needs.decide.outputs.rust == 'true')
     runs-on: macos-latest
     timeout-minutes: 60
@@ -991,6 +991,82 @@ jobs:
         env:
           CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.cargo-index.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --locked --package daw-plugin-host --lib scanner::tests::scan_directory_accepts_a_canonicalized_windows_root -- --exact
+
+  native-linux:
+    name: Native crate (Linux)
+    needs: decide
+    # The Linux half of the native crate's platform evidence. The `rust` leg
+    # excludes sourdaw-native, so without this leg its `target_os = "linux"`
+    # code (the scan helper's subreaper, process-tree sweep and parent-death
+    # tie among it) merges uncompiled and its Linux-only tests run nowhere,
+    # while the Linux AppImage links it. Debug profile for the reason
+    # `native-macos` records above.
+    if: (needs.decide.outputs.rust == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # Third-party build scripts run in this job; none needs the job token.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # alsa-sys, through cpal and midir, probes ALSA with pkg-config, so the
+      # headers are installed with the bounded transaction the `rust` leg
+      # records. Nothing else needs a package: whisper-rs-sys builds
+      # whisper.cpp with cmake, a C++ compiler and libclang for bindgen,
+      # aws-lc-sys with cmake and a C compiler, all on the hosted image;
+      # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
+      # only when pkg-config finds it. The desktop package smoke builds this
+      # crate on Ubuntu with libasound2-dev alone.
+      - name: Install ALSA development headers
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'
+
+      - name: Restore pinned Rust toolchain
+        id: pinned-toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.rustup/toolchains
+          key: pinned-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+
+      - name: Install the pinned Rust toolchain
+        run: bash scripts/ensurePinnedRustToolchain.sh "${{ steps.pinned-toolchain.outputs.cache-hit }}"
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # The `rust` leg's dependency layer, keyed per job: this graph adds the
+      # crates only sourdaw-native reaches (whisper-rs, napi, reqwest, rusb),
+      # so the `rust` leg's archive would read as an exact hit while missing
+      # them and fail the offline build. The seed workflow's job of the same
+      # ID archives this graph on main.
+      - name: Cache Cargo dependencies
+        id: cargo-deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}
+
+      # No `-D warnings`, as on the other legs: the deny levels in the root
+      # `[workspace.lints]` tables, which this crate opts into, decide what
+      # fails, so that table stays the single source of the policy.
+      - name: Lint the native crate
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
+
+      - name: Test the native crate
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: cargo test --package sourdaw-native --features napi-addon
 
   native-parity:
     name: Native parity (macOS)
@@ -1272,6 +1348,7 @@ jobs:
       - rust
       - native-macos
       - native-windows
+      - native-linux
       - native-parity
       - dependency-review
       - pr-secrets
@@ -1290,7 +1367,7 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "boundaries", "unit", "unit-coverage", "tooling-unit", "smoke", "build", "rust", "native-macos", "native-windows", "native-parity", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "unit", "unit-coverage", "tooling-unit", "smoke", "build", "rust", "native-macos", "native-windows", "native-linux", "native-parity", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
             (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
@@ -1302,6 +1379,7 @@ jobs:
             .rust.result == selected(if .decide.outputs.rust == "true" or .decide.outputs.server == "true" then "true" else "false" end) and
             .["native-macos"].result == selected(.decide.outputs.rust) and
             .["native-windows"].result == selected(.decide.outputs.rust) and
+            .["native-linux"].result == selected(.decide.outputs.rust) and
             .["native-parity"].result == selected(if .decide.outputs.rust == "true" or .decide.outputs.web == "true" then "true" else "false" end) and
             .smoke.result == (if $pr == "true" then selected(.decide.outputs.e2e) elif $pr == "false" then "skipped" else error("missing PR verdict") end) and
             .["dependency-review"].result == selected($pr) and
