@@ -184,6 +184,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         applyNoteExpression: vi.fn(),
         audioEngine: {},
         getCompensationDelay: vi.fn(),
+        getPrintedLatencyShift: vi.fn(() => 0),
         getDefaultBendRangeSemitones: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         ensureCachedAudioBuffersDurable: mocks.ensureCachedAudioBuffersDurable,

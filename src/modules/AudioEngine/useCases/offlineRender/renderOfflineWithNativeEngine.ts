@@ -87,7 +87,6 @@ import {
     type AudioGraphParameterTarget,
     type AudioGraphParameterWrite,
 } from '../../models/AudioGraphBackend';
-import { STEREO_CHANNEL_COUNT } from '../../models/ChannelLaw';
 import { createNativeOfflineGraphBackend } from '../../repositories/nativeGraph/createNativeOfflineGraphBackend';
 import { type PlanarStereo } from '../../repositories/nativeGraph/deinterleaveStereoPcm';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
@@ -116,6 +115,7 @@ import { nativeOfflineDeviceEntries } from './nativeOfflineDeviceEntries';
 import { type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
 import { nativeOfflineInstrumentSink } from './nativeOfflineInstrumentSink';
 import { nativeRefusedDeviceLane } from './nativeRefusedDeviceLane';
+import { printedStereoBuffer } from './printedStereoBuffer';
 import { projectNativeClipFade } from './projectNativeClipFade';
 import { projectNativeOfflineMidiCommands } from './projectNativeOfflineMidiCommands';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
@@ -192,30 +192,6 @@ function writeCommands(
     writes: readonly AudioGraphParameterWrite[]
 ): AudioGraphCommand[] {
     return writes.map((write) => automationWriteCommand(target, write));
-}
-
-/**
- * The native render's output as the export's buffer. The master level is the web path's
- * `masterGain` node, applied here in the one place the native render's output crosses back.
- */
-function printedStereoBuffer(
-    { left, right }: PlanarStereo,
-    {
-        frameCount,
-        sampleRate,
-        masterGainValue,
-    }: Readonly<{ frameCount: number; sampleRate: number; masterGainValue: number }>
-): AudioBuffer {
-    if (masterGainValue !== 1) {
-        for (let frame = 0; frame < left.length; frame++) {
-            left[frame] = left[frame]! * masterGainValue;
-            right[frame] = right[frame]! * masterGainValue;
-        }
-    }
-    const buffer = new AudioBuffer({ length: frameCount, numberOfChannels: STEREO_CHANNEL_COUNT, sampleRate });
-    buffer.copyToChannel(left, 0);
-    buffer.copyToChannel(right, 1);
-    return buffer;
 }
 
 /**
