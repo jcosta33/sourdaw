@@ -152,16 +152,31 @@ export const AND_JOIN = joinedBy(withAmpersand(words([AND])));
 /** The words joining list members: "the vocal and the drums", "louder or brighter". */
 export const LIST_JOINER = words(LISTING_WORDS);
 /**
+ * The joining words that split a clause into segments the net reads apart: "and" and "or". "nor", "plus"
+ * and "as well as" join the members of a list a reader reads whole, and split nothing here, so a clause
+ * holding one that no reader read is recorded unsupported whole.
+ */
+export const SEGMENT_JOINER = words([AND, OR]);
+/** Not right after a joining word that splits no segment: "nor make the bass louder" continues what "nor" joins. */
+export const NOT_AFTER_UNSPLIT_JOINER = String.raw`(?<!\b${words(LISTING_WORDS.filter((word) => word !== AND && word !== OR))}\s+)`;
+/**
  * A comma, "and" or "or" joining a later direction or object to the one before it: "brighter, wider, or
  * louder", "don't make the mix wider, or the vocal brighter".
  */
 export const LIST_JOIN = joinedBy(withAmpersand(LIST_JOINER));
+/**
+ * A comma and a joining word, both stated: ", nor the vocal", ", plus the drums". A later member joined
+ * only by a joining word, or by a comma alone, may be a clause of its own ("louder plus the vocal").
+ */
+export const COMMA_LISTED_JOIN = String.raw`\s*,\s*${withAmpersand(LIST_JOINER)}\s+`;
+/** Right after a joining word other than "and", which opens no request of its own: "nor make the vocal quieter". */
+export const AFTER_NON_AND_JOINER = String.raw`(?<=\b${words(LISTING_WORDS.filter((word) => word !== AND))}\s+)`;
 /** A comma, "and" or "but" joining a later kept term to the one before it: "keep the vocal bright but dynamic". */
 export const TERM_JOIN = joinedBy(withAmpersand(words([AND, OR, NOR, BUT])));
 /** The words that end a clause whatever follows them; "and" and "or" may instead continue a list. */
 export const HARD_BOUNDARY_WORD = words(HARD_BOUNDARY_WORDS);
 /** The words a readable clause ends at: "or" is not one, since it lists inside a clause. */
-const CLAUSE_BOUNDARY_WORD = words([AND, NOR, 'plus', 'as well as', ...HARD_BOUNDARY_WORDS]);
+const CLAUSE_BOUNDARY_WORD = words([AND, ...HARD_BOUNDARY_WORDS]);
 /**
  * Every word that ends a clause or joins the members of a list inside one ("or"), which neither a word
  * of an object member nor a character of a clause short of its boundary holds.
@@ -328,7 +343,8 @@ export const WITHOUT_WORD = words([WITHOUT]);
 /** "would not", which a wish is refused through as "do not" refuses one: "I wouldn't want the drums louder". */
 export const WOULD_NOT = String.raw`(?:${words([`would ${NOT}`])}|${words(['wouldn t'], CONTRACTION)})${STRESSED}`;
 const CAN = 'can';
-const MODAL_WORDS = ['must', 'should', 'may', CAN, 'will'];
+const WILL = 'will';
+const MODAL_WORDS = ['must', 'should', 'may', CAN, WILL];
 const MODAL = words(MODAL_WORDS);
 /**
  * A negation no modal stands before, which opens a clause of its own ("never get wider"). The "never" of
@@ -373,7 +389,16 @@ const FORBIDDING_NOT = String.raw`${FORBIDDING_MODAL}${STRESSED}\s+${words([NOT]
  */
 const ABILITY_WORD = String.raw`(?:${words([`${CAN} ${NOT}`, `${CAN}${NOT}`])}|${words([`${CAN} t`], CONTRACTION)})`;
 const ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+(?:\p{L}+\s+){0,3}?${ANY}\s+${DIRECTION})`;
-/** A modal that forbids, with its negation, which a person subject may lead: "you shouldn't make it louder". */
+/**
+ * The negations a person subject asks through: "you shouldn't make it louder", "you must not". Never "will",
+ * which a person's "you won't make it louder" states as a prediction, not a request.
+ */
+const ASKING_WORDS = FORBIDDING_WORDS.filter((modal) => modal !== WILL);
+const ASKING_NEGATION = String.raw`(?:${words(ASKING_WORDS)}${STRESSED}\s+${words([NOT])}|${words(
+    ASKING_WORDS.map((modal) => `${modal}n t`),
+    CONTRACTION
+)}|${words(ASKING_WORDS)}${STRESSED}\s+${words([NEVER])})${STRESSED}`;
+/** A modal that forbids, with its negation, which a subject states a bound through: "the mix mustn't get wider". */
 export const FORBIDDING_NEGATION = String.raw`(?:${FORBIDDING_NOT}${STRESSED}|${MODAL_CONTRACTION}${STRESSED}|${MODAL_NEVER}${STRESSED})`;
 /**
  * A modal verb's own negation, stressed or not: "shouldn't be", "mustn't get", "can't be", "won't get",
@@ -579,7 +604,7 @@ export const ASSURING_NOT_TO = String.raw`${ASSURING_LEAD}\s+${words([NOT])}\s+$
  * What a request negates a move it asks for through, beside a negation that opens its clause: a person
  * subject's forbidding modal ("you should really not make it louder") and "make sure not to".
  */
-export const REQUESTED_NEGATION = String.raw`(?:${CLAUSE_SUBJECT}\s+${FORBIDDING_NEGATION}|${ASSURING_NOT_TO})`;
+export const REQUESTED_NEGATION = String.raw`(?:${CLAUSE_SUBJECT}\s+${ASKING_NEGATION}|${ASSURING_NOT_TO})`;
 
 const NON_OBJECT_WORD = String.raw`(?:${ANY_BOUNDARY_WORD}|${COMPARATIVE_WORDS}|${PREDICATE_WORD}|${NEGATION_WORD})`;
 /**
@@ -819,6 +844,11 @@ const CONSEQUENCE_AHEAD = String.raw`\s+${words([OR])}\s+${OBJECT_MEMBERS}\s+${P
  * vocal bright"), a verb of its own, a means or condition, or an "or" consequence.
  */
 export const JOINED_CLAUSE_END = String.raw`(?:${CLAUSE_END}|(?=${CLAUSE_JOINING_AMPERSAND}|${CLAUSE_OPENING_AHEAD}|${SUBORDINATED_MOVE}|${CONSEQUENCE_AHEAD}))`;
+/**
+ * Where a direction clause ends: `JOINED_CLAUSE_END` but for a means or condition. "brighter without
+ * asking" describes what the request leaves open, so the clause is no bound ("by 3 dB" ends nothing either).
+ */
+export const DIRECTION_CLAUSE_STOP = String.raw`(?:${CLAUSE_END}|(?=${CLAUSE_JOINING_AMPERSAND}|${CLAUSE_OPENING_AHEAD}|${CONSEQUENCE_AHEAD}))`;
 /**
  * A keep continuing a move rather than holding: "keep widening the mix", "keep on widening", "keep
  * making the drums wider", "keep the vocal getting brighter". It asks for more of the move through a

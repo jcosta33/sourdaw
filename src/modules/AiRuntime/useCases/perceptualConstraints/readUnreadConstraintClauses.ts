@@ -27,13 +27,13 @@ import {
     IMPERATIVE_MAKE,
     LEAVE_VERB,
     LINKING_VERB,
-    LIST_JOINER,
     MASK_GLYPH,
     MIX_PRONOUN,
     MODAL_VERB_NEGATION,
     MOVE_LEAD_VERB,
     NEGATION,
     NO,
+    NOT_AFTER_UNSPLIT_JOINER,
     NOT_PERMITTED,
     OBJECT_MEMBERS,
     OBJECT_PREPOSITION,
@@ -41,6 +41,7 @@ import {
     PREDICATE_WORD,
     REFUSING_NOT,
     SCOPE_WORD,
+    SEGMENT_JOINER,
     SPACED_AMPERSAND,
     STOP_VERB,
     STRESSED,
@@ -153,7 +154,7 @@ const PREVENTED_MOVE = new RegExp(
  * getting wider") sits before it.
  */
 const GOVERNED_END = new RegExp(
-    String.raw`\b(?:${SUBORDINATOR}|${CLAUSE_SUBJECT}|${IMPERATIVE_MAKE})${WORD_END}|${CLAUSE_OPENING_AHEAD}`,
+    String.raw`\b(?:${SUBORDINATOR}|${CLAUSE_SUBJECT}|${NOT_AFTER_UNSPLIT_JOINER}${IMPERATIVE_MAKE})${WORD_END}|${CLAUSE_OPENING_AHEAD}`,
     'iu'
 );
 const COMPARISON = new RegExp(String.raw`\b${COMPARED_DIRECTION}`, 'iu');
@@ -165,7 +166,7 @@ const COMPARISON = new RegExp(String.raw`\b${COMPARED_DIRECTION}`, 'iu');
  * The joiner is tried first, so the comma is never read as a boundary of its own.
  */
 const BOUNDARY = new RegExp(
-    String.raw`(?<joiner>(?:,\s*)?\b${LIST_JOINER}\b|${CLAUSE_JOINING_AMPERSAND}|${SPACED_AMPERSAND})|${CLAUSE_PUNCTUATION}|(?<separator>${CLAUSE_SEPARATOR})|\b${HARD_BOUNDARY_WORD}\b`,
+    String.raw`(?<joiner>(?:,\s*)?\b${SEGMENT_JOINER}\b|${CLAUSE_JOINING_AMPERSAND}|${SPACED_AMPERSAND})|${CLAUSE_PUNCTUATION}|(?<separator>${CLAUSE_SEPARATOR})|\b${HARD_BOUNDARY_WORD}\b`,
     'giu'
 );
 /** The words a joined clause may open with and still continue the protection before it. */

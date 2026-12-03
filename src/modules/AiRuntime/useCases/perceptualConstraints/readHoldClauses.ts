@@ -1,4 +1,5 @@
 import {
+    AFTER_NON_AND_JOINER,
     AND_JOIN,
     ANY,
     ASSURED_NEGATION,
@@ -8,6 +9,8 @@ import {
     CLAUSE_END,
     CLAUSE_HEAD,
     CLAUSE_OPENING_AHEAD,
+    COMMA_LISTED_JOIN,
+    DIRECTION_CLAUSE_STOP,
     DIRECTION_LEAD,
     DIRECTION_LIST,
     DOES_NOT,
@@ -116,10 +119,12 @@ const UNMEASURED_LIST_END = String.raw`(?=${UNMEASURED_MEMBERS})`;
 /**
  * Another member of the list follows the move, joined as every list is: an object with its own move
  * ("or the vocal brighter", "or the vocal to get wider"), its own causing or level verb ("nor make the
- * vocal quieter", "or lower the bass", "and turn the drums down"), its particle alone ("and the drums
- * down") or nothing but itself ("nor the vocal").
+ * vocal quieter", "or lower the bass", "and turn the drums down") or its particle alone ("and the drums
+ * down"). A member that is nothing but itself ("nor the vocal") follows a comma, which ends the move.
  */
-const NEXT_MOVE_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)(?:${OBJECT_MEMBERS}(?:(?:\s+${TO})?\s+${DIRECTION_LEAD}${DIRECTION}|\s+${SPLIT_VERB_PARTICLE_WORD}${WORD_END}|${JOINED_CLAUSE_END})|${CAUSING_VERB}\s|${QUALITY_VERB_WORD}|${SPLIT_VERB_HEAD_WORD}\s))`;
+const NEXT_MOVE_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)(?:${OBJECT_MEMBERS}(?:(?:\s+${TO})?\s+${DIRECTION_LEAD}${DIRECTION}|\s+${SPLIT_VERB_PARTICLE_WORD}${WORD_END})|${CAUSING_VERB}\s|${QUALITY_VERB_WORD}|${SPLIT_VERB_HEAD_WORD}\s))`;
+/** A later object with its own move, which a direction clause ends before: "don't make it louder or the vocal quieter". */
+const NEXT_DIRECTION_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)${OBJECT_MEMBERS}(?:\s+${TO})?\s+${DIRECTION_LEAD}${DIRECTION})`;
 /** Where a move ends: at a clause end, where the next clause opens, or before another member of its list. */
 const MOVE_CLAUSE_END = String.raw`(?:${JOINED_CLAUSE_END}|${NEXT_MOVE_AHEAD})`;
 const SKIPPED_MEMBERS = new RegExp(UNMEASURED_MEMBERS, 'dyiu');
@@ -130,7 +135,7 @@ const SKIPPED_MEMBERS = new RegExp(UNMEASURED_MEMBERS, 'dyiu');
  * wider keep the vocal bright"), before an ampersand opening one ("don't make the mix wider&keep the
  * vocal bright"), and before unmeasured members ending it.
  */
-const DIRECTION_CLAUSE_END = String.raw`(?:${MOVE_CLAUSE_END}|${UNMEASURED_LIST_END})`;
+const DIRECTION_CLAUSE_END = String.raw`(?:${DIRECTION_CLAUSE_STOP}|${NEXT_DIRECTION_AHEAD}|${UNMEASURED_LIST_END})`;
 const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}${DIRECTION_CLAUSE_END}`;
 /**
  * A later object under the same negation, joined as every list is: "don't make the mix louder, and the
@@ -138,7 +143,7 @@ const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}${DIRECTIO
  * vocal quieter", "I don't want the drums to get louder or the vocal to get wider".
  */
 const DIRECTION_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${CAUSING_VERB}\s+)?${OBJECT_LIST}(?:\s+${TO})?\s+${DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${AFTER_NON_AND_JOINER}${CAUSING_VERB}\s+)?${OBJECT_LIST}(?:\s+${TO})?\s+${DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */
@@ -151,7 +156,7 @@ const VERB_CONTINUATION = new RegExp(
  * nor the vocal", "don't make the vocal louder, plus the drums".
  */
 const SHARED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}(?<shared>)${MOVE_CLAUSE_END}`,
+    String.raw`${COMMA_LISTED_JOIN}(?!${ANY}\b)${OBJECT_LIST}(?<shared>)${MOVE_CLAUSE_END}`,
     'dyiu'
 );
 /** A later object whose level verb is gapped, its particle its own: "don't turn the vocal up and the drums down". */
@@ -179,8 +184,8 @@ function holdPattern(source: string, continuations: readonly RegExp[]): HoldPatt
     return { pattern: new RegExp(source, 'dgiu'), continuations };
 }
 
-/** What may follow a move named through a comparative or a causing verb: its own object and move, or its own verb. */
-const DIRECTION_CONTINUATIONS = [DIRECTION_CONTINUATION, VERB_CONTINUATION, SHARED_CONTINUATION];
+/** What may follow a move named through a comparative or a causing verb: an object with its own move, or one that takes this move. */
+const DIRECTION_CONTINUATIONS = [DIRECTION_CONTINUATION, SHARED_CONTINUATION];
 /** What may follow a level verb: another verb, or an object that takes the move before it. */
 const VERB_CONTINUATIONS = [VERB_CONTINUATION, SHARED_CONTINUATION];
 /** What may follow a split level verb: its own verb, an object with only its particle, or an object that takes the move. */
