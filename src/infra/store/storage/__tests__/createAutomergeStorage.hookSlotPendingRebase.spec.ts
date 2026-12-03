@@ -129,9 +129,7 @@ describe('createAutomergeStorage rebasing a pending write in a slot whose mutati
     it('keeps the position of a row the pending write inserted in the middle', () => {
         const { document, storage } = openPendingWrite((current) => ({
             ...current,
-            rows: [current.rows[0], row('local'), ...current.rows.slice(1)].filter(
-                (candidate) => candidate !== undefined
-            ),
+            rows: [...current.rows.slice(0, 1), row('local'), ...current.rows.slice(1)],
         }));
 
         document.applyPeerChange((rows) => {
@@ -180,6 +178,37 @@ describe('createAutomergeStorage rebasing a pending write in a slot whose mutati
         storage.hydrate?.();
 
         expect(visibleRows(storage)).toEqual([row('a', 'renamed by peer', 'idle'), row('b'), row('c')]);
+    });
+
+    it('keeps the peer row, renamed, when the pending write removed it', () => {
+        const { document, storage } = openPendingWrite((current) => ({
+            ...current,
+            rows: current.rows.filter((candidate) => candidate.id !== 'a'),
+        }));
+
+        document.applyPeerChange((rows) => {
+            const peerRow = rows[0];
+            if (peerRow) {
+                peerRow.name = 'renamed by peer';
+            }
+        });
+        storage.hydrate?.();
+
+        expect(visibleRows(storage)).toEqual([row('a', 'renamed by peer'), row('b'), row('c')]);
+    });
+
+    it('places a pending insert after its predecessor when a peer inserts a row at the front', () => {
+        const { document, storage } = openPendingWrite((current) => ({
+            ...current,
+            rows: [...current.rows.slice(0, 1), row('local'), ...current.rows.slice(1)],
+        }));
+
+        document.applyPeerChange((rows) => {
+            rows.splice(0, 0, row('x'));
+        });
+        storage.hydrate?.();
+
+        expect(visibleRows(storage)).toEqual([row('x'), row('a'), row('local'), row('b'), row('c')]);
     });
 
     it('keeps a row gone that a peer deleted while the pending write edited it', () => {

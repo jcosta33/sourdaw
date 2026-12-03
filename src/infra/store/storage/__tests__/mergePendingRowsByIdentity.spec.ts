@@ -48,6 +48,27 @@ describe('mergePendingRowsByIdentity', () => {
         expect(merge(rows, wellFormed, wellFormed)).toBeNull();
     });
 
+    it('keeps the peer row, renamed, when the write removed it', () => {
+        const rowC = { id: 'c', name: 'c' };
+        const renamed = { id: 'a', name: 'renamed by peer' };
+
+        expect(merge([rowA, rowB, rowC], [rowB, rowC], [renamed, rowB, rowC])).toEqual([renamed, rowB, rowC]);
+    });
+
+    it('places a write-only row after its predecessor when the peer inserted a row before it', () => {
+        const rowC = { id: 'c', name: 'c' };
+        const local = { id: 'local', name: 'local' };
+        const peerFront = { id: 'x', name: 'x' };
+
+        expect(merge([rowA, rowB, rowC], [rowA, local, rowB, rowC], [peerFront, rowA, rowB, rowC])).toEqual([
+            peerFront,
+            rowA,
+            local,
+            rowB,
+            rowC,
+        ]);
+    });
+
     it('keeps only the peer row when the write and a peer both add the same id', () => {
         const pendingNew = { id: 'new', name: 'local' };
         const peerNew = { id: 'new', name: 'peer' };
