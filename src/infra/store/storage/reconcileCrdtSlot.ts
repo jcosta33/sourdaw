@@ -110,10 +110,19 @@ function isSameValue(left: unknown, right: unknown): boolean {
 
 /**
  * Whether two values would store the same JSON, whatever their record key
- * order. As in their serialization, `-0` equals `0` and a record field holding
- * `undefined` counts as absent.
+ * order. Each value is read the way `JSON.stringify` writes it: `toJSON` is
+ * applied (a `Date` compares as its ISO string), a non-finite number is
+ * `null`, an array element that cannot be stored (`undefined`, a function, a
+ * symbol, a hole) is `null`, and a record field holding one is absent.
  */
 function isSameJson(left: unknown, right: unknown): boolean {
+    if (left === right) {
+        return true;
+    }
+    return isSameStoredValue(toStoredValue(left), toStoredValue(right));
+}
+
+function isSameStoredValue(left: unknown, right: unknown): boolean {
     if (left === right) {
         return true;
     }
@@ -127,7 +136,15 @@ function isSameJson(left: unknown, right: unknown): boolean {
 }
 
 function isSameJsonList(left: readonly unknown[], right: readonly unknown[]): boolean {
-    return left.length === right.length && left.every((item, index) => isSameJson(item, right[index]));
+    if (left.length !== right.length) {
+        return false;
+    }
+    for (let index = 0; index < left.length; index += 1) {
+        if (!isSameStoredValue(toStoredListItem(left[index]), toStoredListItem(right[index]))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 function isSameJsonRecord(left: UnknownRecord, right: UnknownRecord): boolean {
@@ -139,7 +156,27 @@ function isSameJsonRecord(left: UnknownRecord, right: UnknownRecord): boolean {
 }
 
 function definedFields(record: UnknownRecord): readonly string[] {
-    return Object.keys(record).filter((field) => record[field] !== undefined);
+    return Object.keys(record).filter((field) => toStoredValue(record[field]) !== undefined);
+}
+
+/** `value` as JSON stores it, or `undefined` where JSON stores nothing. */
+function toStoredValue(value: unknown): unknown {
+    const serialized = hasToJson(value) ? value.toJSON() : value;
+    if (typeof serialized === 'number' && !Number.isFinite(serialized)) {
+        return null;
+    }
+    if (serialized === undefined || typeof serialized === 'function' || typeof serialized === 'symbol') {
+        return undefined;
+    }
+    return serialized;
+}
+
+function toStoredListItem(item: unknown): unknown {
+    return toStoredValue(item) ?? null;
+}
+
+function hasToJson(value: unknown): value is { toJSON: () => unknown } {
+    return typeof value === 'object' && value !== null && 'toJSON' in value && typeof value.toJSON === 'function';
 }
 
 function identifyById(row: UnknownRecord): string | null {

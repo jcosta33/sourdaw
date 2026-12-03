@@ -1123,3 +1123,124 @@ describe('reconcileCrdtSlot authorship ignores record key order', () => {
         expect(structuredClone(result.slot.rows)).toStrictEqual([editedA, base.rows[1]]);
     });
 });
+
+type LooseRow = { id: string } & { [field: string]: unknown };
+
+type PeerDeletionCase = {
+    /** The writer's base `A`: the store's own raw value. */
+    baseA: LooseRow;
+    /** What the document stores for that base `A`. */
+    storedA: LooseRow;
+    /** The writer's desired `A`. */
+    desiredA: LooseRow;
+};
+
+/**
+ * Reconciles a write whose base holds rows `A` and `B` after a peer deleted
+ * `A`, and returns the ids left.
+ */
+function reconcileOverPeerDeletion({ baseA, storedA, desiredA }: PeerDeletionCase): string[] {
+    const baseB: LooseRow = { id: 'B', name: 'b0' };
+    const stored = { rows: [storedA, baseB] };
+    const peerDeleted = change(from<{ slot: { rows: LooseRow[] } }>({ slot: structuredClone(stored) }), (draft) => {
+        draft.slot.rows.splice(0, 1);
+    });
+
+    const result = change(peerDeleted, (draft) => {
+        reconcileCrdtSlot({
+            doc: draft,
+            key: 'slot',
+            baseValue: { rows: [baseA, baseB] },
+            value: { rows: [desiredA, { id: 'B', name: 'b0' }] },
+            documentPresence: { slot: stored },
+        });
+    });
+
+    return result.slot.rows.map((row) => row.id);
+}
+
+/** `[ , 1]`: an array whose first index holds nothing at all. */
+function holeThenOne(): number[] {
+    const marks: number[] = [];
+    marks[1] = 1;
+    return marks;
+}
+
+const editedOn = new Date(Date.UTC(2026, 0, 2));
+
+describe('reconcileCrdtSlot authorship compares rows as the document stores them', () => {
+    it.each([
+        {
+            holding: 'a nested NaN',
+            baseA: { id: 'A', level: { peak: Number.NaN } },
+            storedA: { id: 'A', level: { peak: null } },
+        },
+        {
+            holding: 'a nested Infinity',
+            baseA: { id: 'A', level: { peak: Number.POSITIVE_INFINITY } },
+            storedA: { id: 'A', level: { peak: null } },
+        },
+        {
+            holding: 'an undefined array element',
+            baseA: { id: 'A', marks: [1, undefined, 3] },
+            storedA: { id: 'A', marks: [1, null, 3] },
+        },
+        { holding: 'an array hole', baseA: { id: 'A', marks: holeThenOne() }, storedA: { id: 'A', marks: [null, 1] } },
+        {
+            holding: 'a Date',
+            baseA: { id: 'A', edited: editedOn },
+            storedA: { id: 'A', edited: editedOn.toISOString() },
+        },
+    ])(
+        'keeps a peer-deleted row whose raw base holds $holding and the writer rebuilt it unchanged',
+        ({ baseA, storedA }) => {
+            expect(reconcileOverPeerDeletion({ baseA, storedA, desiredA: structuredClone(storedA) })).toStrictEqual([
+                'B',
+            ]);
+        }
+    );
+
+    it.each([
+        {
+            side: 'rebuilt row',
+            baseA: { id: 'A', name: 'a0' },
+            storedA: { id: 'A', name: 'a0' },
+            desiredA: { id: 'A', name: 'a0', note: undefined },
+        },
+        {
+            side: 'base row',
+            baseA: { id: 'A', name: 'a0', note: undefined },
+            storedA: { id: 'A', name: 'a0' },
+            desiredA: { id: 'A', name: 'a0' },
+        },
+    ])('keeps a peer-deleted row whose $side carries an extra undefined field', (peerDeletionCase) => {
+        expect(reconcileOverPeerDeletion(peerDeletionCase)).toStrictEqual(['B']);
+    });
+
+    it.each([
+        { edit: 'a changed scalar', baseA: { id: 'A', name: 'a0' }, desiredA: { id: 'A', name: 'a1' } },
+        { edit: 'an extra defined field', baseA: { id: 'A' }, desiredA: { id: 'A', name: 'a0' } },
+        { edit: 'a removed field', baseA: { id: 'A', name: 'a0' }, desiredA: { id: 'A' } },
+        { edit: 'null where the base had no field', baseA: { id: 'A' }, desiredA: { id: 'A', name: null } },
+        {
+            edit: 'an array replaced by a record',
+            baseA: { id: 'A', marks: [1] },
+            desiredA: { id: 'A', marks: { 0: 1 } },
+        },
+        { edit: 'a longer array', baseA: { id: 'A', marks: [1] }, desiredA: { id: 'A', marks: [1, 2] } },
+        {
+            edit: 'a Date at another time',
+            baseA: { id: 'A', edited: editedOn },
+            storedA: { id: 'A', edited: editedOn.toISOString() },
+            desiredA: { id: 'A', edited: new Date(Date.UTC(2026, 0, 3)) },
+        },
+        {
+            edit: 'a value in an array hole',
+            baseA: { id: 'A', marks: holeThenOne() },
+            storedA: { id: 'A', marks: [null, 1] },
+            desiredA: { id: 'A', marks: [2, 1] },
+        },
+    ])('re-inserts a peer-deleted row the writer edited with $edit', ({ baseA, storedA, desiredA }) => {
+        expect(reconcileOverPeerDeletion({ baseA, storedA: storedA ?? baseA, desiredA })).toStrictEqual(['A', 'B']);
+    });
+});
