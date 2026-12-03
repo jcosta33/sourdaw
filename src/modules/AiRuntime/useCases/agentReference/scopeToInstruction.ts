@@ -8,6 +8,11 @@ export type BackReference = { index: number; plural: boolean };
 export type InstructionReader = {
     /** Whether the text states tracks in any form a selector picks them by: a name, a role, a family or a whole word of a name. */
     namesTracks: (text: string) => boolean;
+    /**
+     * Whether the text before a back-reference states tracks, where a word naming the device the
+     * instruction adds or acts with states none: "add a reverb to it" beside a Reverb Bus.
+     */
+    namesTracksBeforeReference: (text: string) => boolean;
     /** Where the text first refers back to tracks stated before it: "it", "them", "that track". */
     findBackReference: (text: string) => BackReference | undefined;
     /** Whether the masked clause gives an instruction of its own. */
@@ -48,7 +53,7 @@ function getOtherInstructions({ clauses, instruction, reader }: InstructionScope
 function readBackReference({ text, instruction, reader }: InstructionScopeInput): BackReference | undefined {
     const own = text.slice(instruction.start, instruction.end);
     const backReference = reader.findBackReference(own);
-    if (backReference === undefined || reader.namesTracks(own.slice(0, backReference.index))) {
+    if (backReference === undefined || reader.namesTracksBeforeReference(own.slice(0, backReference.index))) {
         return undefined;
     }
     return backReference;

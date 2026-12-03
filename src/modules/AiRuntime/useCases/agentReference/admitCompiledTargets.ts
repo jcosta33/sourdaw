@@ -69,8 +69,9 @@ import { scopeToInstruction } from './scopeToInstruction';
  * form a selector picks by: a name, id or position, a role phrase, a family word, or a whole word
  * of a track name ("mute the pad" names Synth Pad). Text giving no instruction always
  * counts ("Mute Vocals. Keys too.", "Turn down these tracks by 3 dB\nBass\nDrums"). Only an
- * instruction that refers back, naming no track before that reference, keeps earlier instructions
- * naming tracks: every one for "them" ("Mute Vocals. Mute Keys. Pan them left."), the nearest for
+ * instruction that refers back, naming no track before that reference (a word naming the device it
+ * adds or acts with names none: "Mute Vocals. Add a reverb to it." beside a Reverb Bus), keeps earlier
+ * instructions naming tracks: every one for "them" ("Mute Vocals. Mute Keys. Pan them left."), the nearest for
  * "it" or "that track"; a call no clause grounds reads the whole request. A selection reference
  * ("this track", "the selected track", "it" or "its" outside every object name for the selected
  * track) that resolves to the picked objects states those picks only when the text names no object of that kind, by name, id or, for a track, position, or
@@ -454,10 +455,27 @@ function namesTrack(text: string, context: ProjectContext): boolean {
 
 /**
  * Whether the text states tracks in any form a selector picks them by: a whole name, id or position,
- * or a role, family or whole name word outside every object name.
+ * or a role, family or whole name word outside every object name and every given device name.
  */
-function statesTracks(text: string, context: ProjectContext): boolean {
-    return namesTrack(text, context) || namesTrackSelectorForm(maskObjectNames(text, context), context.tracks);
+function statesTracks(text: string, context: ProjectContext, deviceNames: readonly string[] = []): boolean {
+    if (namesTrack(text, context)) {
+        return true;
+    }
+    const masked = maskObjectNames(text, context);
+    const deviceSpans = deviceNames.flatMap((name) => findAgentReferenceNameSpans(masked, name, STATED_NAME_FORMS, []));
+    return namesTrackSelectorForm(blankRanges(masked, deviceSpans, ' '), context.tracks);
+}
+
+/**
+ * The catalog names of the devices a call adds or acts with: each device type the batch writes ("add
+ * a reverb"), and for a call on a device the type of every device in the project ("bypass the reverb").
+ */
+function listActedDeviceNames(input: RequestReadingInput): string[] {
+    const actsOnDevice = TRACK_DEPENDENT_CAPABILITIES.has(input.capability);
+    const projectTypes = new Set(input.context.tracks.flatMap((track) => track.devices.map((device) => device.type)));
+    return (input.context.availableDeviceTypes ?? [])
+        .filter((type) => input.valueTexts.includes(type.id) || (actsOnDevice && projectTypes.has(type.id)))
+        .map((type) => type.name);
 }
 
 /** The whole request with its restrictions and the values the batch writes blanked. */
@@ -481,12 +499,14 @@ function getEvidenceText(input: RequestReadingInput, request: MaskedRequest, unw
     }
     const { context, catalog } = input;
     const instruction = extendInstruction(request, input.instruction, catalog);
+    const deviceNames = listActedDeviceNames(input);
     return scopeToInstruction({
         text: unwritten,
         clauses: request.clauses,
         instruction,
         reader: {
             namesTracks: (text) => statesTracks(text, context),
+            namesTracksBeforeReference: (text) => statesTracks(text, context, deviceNames),
             findBackReference: (text) =>
                 findBackReference(text, maskObjectNames(text, context), (after) => statesTracks(after, context)),
             givesInstruction: (masked) => resolveClauseActionIntent(masked, catalog) !== null,

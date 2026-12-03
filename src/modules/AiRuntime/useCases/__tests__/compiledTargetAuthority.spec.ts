@@ -3300,6 +3300,80 @@ describe('an ordinary word that only starts a track name states no track', () =>
     });
 });
 
+/** The mix, whose Reverb Bus holds the word "reverb", with a catalog offering a reverb, a delay and a synth. */
+const effectContext: ProjectContext = {
+    ...mixContext,
+    availableDeviceTypes: [
+        { id: 'builtin-eq', name: 'EQ' },
+        { id: 'builtin-compressor', name: 'Compressor' },
+        { id: 'builtin-reverb', name: 'Reverb' },
+        { id: 'builtin-delay', name: 'Delay' },
+        { id: 'builtin-synth', name: 'Synth' },
+    ],
+};
+
+describe('the device an instruction adds or acts with states no track before its back-reference', () => {
+    it.each([
+        ['Mute Vocals. Add a reverb to it.', mixVocals, 'builtin-reverb'],
+        ['Mute Keys. Add a synth to it.', mixKeys, 'builtin-synth'],
+    ])('grounds "%s" on the track the first instruction names', (prompt, track, deviceType) => {
+        const result = compileAndBridge(
+            prompt,
+            [trackItem('muteTrack', track, { muted: true }), addDeviceItem(track, deviceType)],
+            [],
+            effectContext
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([track.id, track.id]);
+    });
+
+    it('grounds "Mute Vocals. Bypass the reverb on it." on the Vocals reverb', () => {
+        const reverb = { id: 'device-mix-vocals-reverb', type: 'builtin-reverb', bypassed: false };
+        const reverbVocals = { ...mixVocals, devices: [...mixVocals.devices, reverb] };
+        const result = compileAndBridge(
+            'Mute Vocals. Bypass the reverb on it.',
+            [trackItem('muteTrack', reverbVocals, { muted: true }), bypassItem(reverb, reverbVocals.id)],
+            [],
+            {
+                ...effectContext,
+                tracks: effectContext.tracks.map((track) => (track.id === mixVocals.id ? reverbVocals : track)),
+            }
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(payloadTargets(result)).toEqual([mixVocals.id, reverb.id]);
+    });
+
+    it('never grounds the reverb on Vocals for "Mute Vocals. Add a reverb to it." beside a bus named Reverb', () => {
+        const reverbBus = createTrack({ id: 'track-mix-reverb', name: 'Reverb', kind: 'bus' });
+        const result = compileAndBridge(
+            'Mute Vocals. Add a reverb to it.',
+            [trackItem('muteTrack', mixVocals, { muted: true }), addDeviceItem(mixVocals, 'builtin-reverb')],
+            [],
+            { ...effectContext, tracks: [...effectContext.tracks, reverbBus] }
+        );
+
+        expect(targetsOf(result)).toEqual([mixVocals.id]);
+        expect(result.rejections).toEqual([expect.objectContaining({ index: 1, name: 'addDevice' })]);
+    });
+
+    it.each([
+        'Mute Keys. Set the strings volume to 75% so it sits better',
+        'Mute Keys. Set the kick volume to 75% so it sits better',
+    ])('refuses the Keys gain for "%s", whose role statement before "it" leaves no antecedent', (prompt) => {
+        const result = compileAndBridge(
+            prompt,
+            [trackItem('setTrackGain', mixKeys, { gain: 0.75 })],
+            [],
+            effectContext
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+    });
+});
+
 describe('a name fragment picks only tracks whose name has it as a word start', () => {
     it('refuses Launchpad for "turn down the pads by 3 dB"', () => {
         const { context, track } = namedTracksContext(['Warm Pad', 'Dark Pad', 'Launchpad']);
