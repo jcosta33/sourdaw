@@ -135,10 +135,25 @@ describe('createEngineDiagnostics', () => {
     });
 
     it('reports the closed silent state and an empty census on the fallback graph', () => {
-        const { ports } = createPorts();
+        const { ports } = createPorts({
+            trackNodes: new Map([['t1', trackNodeWith([{ deviceId: 'd1', type: 'gluten' }])]]),
+            readSendCount: () => 2,
+            readSidechainCount: () => 1,
+        });
         const diagnostics = createEngineDiagnostics({
             ...ports,
             lifecycle: { ...ports.lifecycle, isFallback: () => true },
+        });
+
+        expect(diagnostics.getDiagnostics().graph).toMatchObject({
+            trackStrips: 0,
+            busStrips: 0,
+            sends: 0,
+            sidechains: 0,
+            deviceInstances: 0,
+            pendingDeviceInstances: 0,
+            failedDeviceInstances: 0,
+            deviceInstancesByType: {},
         });
 
         expect(diagnostics.getState()).toEqual({

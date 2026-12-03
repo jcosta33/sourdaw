@@ -158,9 +158,12 @@ describe('createTrackStrips', () => {
     });
 
     it('ensures the strip through the assembled engine before muting it', () => {
-        const ensureTrackStripThroughEngine = vi.fn();
+        // The engine builds the strip on demand, so a mute sent before the
+        // ensure would find no strip and be lost.
+        const engine: { strips?: ReturnType<typeof createTrackStrips> } = {};
+        const ensureTrackStripThroughEngine = vi.fn((trackId: string) => engine.strips?.ensureTrackStrip(trackId));
         const { strips, node } = createStrips({ ensureTrackStripThroughEngine });
-        strips.ensureTrackStrip('t1');
+        engine.strips = strips;
 
         strips.setTrackMute('t1', true);
 
