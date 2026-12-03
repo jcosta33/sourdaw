@@ -240,7 +240,6 @@ describe('imported project names at the actual native menu boundary', () => {
             });
             stopDirtyTracking();
             stopHistory();
-            project.projectOriginalMediaPort.configure(null);
             clearHandlerRegistry();
             await settleNativePreparationWorkers();
         });

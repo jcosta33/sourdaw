@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { initDeviceStateReconciliation } from '#/app/initDeviceStateReconciliation';
 import { initLevainDeviceStateProjectAccess } from '#/app/initLevainDeviceStateProjectAccess';
 import { nativeSampleBankKey } from '#/app/nativeSampleBanks';
@@ -43,7 +45,6 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 import { type MicPositionType } from '../../../models/LevainPatch';
 import { levainStore, setLoadedMicPositions } from '../../../stores/levainStore';
 import { type autoLoadLevainSamples as loadSamples } from '../../../useCases/autoLoadSamples';
-import { configureLevainDeviceStateProjectAccess } from '../../../useCases/configureLevainDeviceStateProjectAccess';
 import { getLevainHandlers } from '../../../useCases/getLevainHandlers';
 import { levainBridge } from '../../../useCases/levainParamBridge/levainBridge';
 import { registerLevainDevice } from '../../../useCases/levainParamBridge/registerLevainDevice';
@@ -87,6 +88,8 @@ function projectState() {
 }
 
 beforeEach(async () => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
     configureAutomergeStoragePort(null);
     setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
     const transition = runProjectLoadTransaction();
@@ -167,7 +170,6 @@ afterEach(() => {
     stopProjection();
     configureAudioDeviceRuntimeSink({});
     vi.unstubAllGlobals();
-    configureLevainDeviceStateProjectAccess(null);
     trackStore.set({ ...defaultTrackState, tracks: [] });
     flushAutomergeStorageWrites();
     levainStore.set({});

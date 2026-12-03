@@ -31,6 +31,8 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { initLevainDeviceStateProjectAccess } from '#/app/initLevainDeviceStateProjectAccess';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
@@ -53,7 +55,6 @@ import {
 } from '#/modules/Project/useCases';
 
 import { defaultLevainState, levainStore, setLoadedMicPositions, updateMicPosition } from '../../stores/levainStore';
-import { configureLevainDeviceStateProjectAccess } from '../configureLevainDeviceStateProjectAccess';
 import { getLevainHandlers } from '../getLevainHandlers';
 import { hydrateLevainStateFromProject } from '../hydrateLevainStateFromProject';
 import { levainBridge } from '../levainParamBridge/levainBridge';
@@ -78,6 +79,8 @@ describe('two Levain patches across a named-project reopen', () => {
     let frameCallbacks: FrameRequestCallback[];
 
     beforeEach(async () => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         audioEngine.resetGraph();
         initEngineDeviceCollaborators();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
@@ -117,7 +120,6 @@ describe('two Levain patches across a named-project reopen', () => {
     afterEach(async () => {
         audioEngine.resetGraph();
         audioEngine.setUseCaseDeviceCollaborators(null);
-        configureLevainDeviceStateProjectAccess(null);
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();

@@ -1,6 +1,8 @@
 import { load, save } from '@automerge/automerge';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { batchStoreUpdates } from '#/infra/store/createStore';
 import {
@@ -236,6 +238,8 @@ function editDevice(
 const committedMembershipEvents: boolean[] = [];
 
 beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
     committedMembershipEvents.length = 0;
     configureLevainDeviceStateProjectAccess({
         hasDevice: (ownerId, deviceId) => {
@@ -272,7 +276,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-    configureLevainDeviceStateProjectAccess(null);
     agentProjectRepairStateStore.set(null);
     trackStore.set({ ...defaultTrackState, tracks: [] });
     flushAutomergeStorageWrites();
