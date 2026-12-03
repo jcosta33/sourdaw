@@ -1,16 +1,18 @@
+import { parse } from 'superjson';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import {
     type AgentRunBatchSchedule,
     type AgentRunBulkSetBatchSchedule,
     type AgentRunGrants,
     type AgentRunPlan,
     type AgentRunScope,
+    type AgentRunState,
 } from '../../models/AgentRun';
 import { MAX_COLLECTION_LENGTH } from '../../models/AgentRunPlanBounds';
 import { APPLICATION_TOOL_RECEIPT_MAX_BYTES } from '../../models/ApplicationOwnedTool';
 import { MAX_METRIC_GOAL_STATE_BYTES } from '../../models/MetricGoalAdmission';
-import { createAgentRunLocalStorage } from '../../stores/agentRunLocalStorage';
 import { sanitizeAgentRunState } from '../../stores/agentRunStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 
@@ -80,8 +82,13 @@ function storedRunSnapshot(): Record<string, string | null> {
     return snapshot;
 }
 
+/** What the next session reads: the stored text, decoded and sanitized exactly as the store loads it. */
 function reloadedRun() {
-    const state = sanitizeAgentRunState(createAgentRunLocalStorage().get());
+    const raw = readPersistedAgentRunText();
+    if (raw === null) {
+        throw new Error('Expected persisted agent run state.');
+    }
+    const state: AgentRunState = sanitizeAgentRunState(parse<unknown>(raw));
     const run = state.runs.find((candidate) => candidate.runId === RUN_ID);
     if (run === undefined) {
         throw new Error('The run did not survive the reload.');
