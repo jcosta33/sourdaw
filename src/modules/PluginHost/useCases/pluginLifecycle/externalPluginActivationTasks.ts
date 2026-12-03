@@ -1,3 +1,5 @@
+import { type PluginInstance } from '../../repositories/pluginBridge/types';
+
 /**
  * `attachment: 'pending'` is an activation that succeeded against a host with
  * no engine running yet: the instance is loaded and holds its parameters, but
@@ -18,5 +20,13 @@ export const externalPluginActivationTasks = new Map<string, Promise<ExternalPlu
  * behind, and the next activation of its instance replaces it instead of answering with it.
  */
 export const supersededExternalPluginActivationTasks = new WeakSet<Promise<ExternalPluginActivationResult>>();
+/**
+ * What a superseded load that never published left behind: the instance it loaded, or null when it
+ * failed. A task absent here either published or never loaded.
+ */
+export const overtakenExternalPluginLoads = new WeakMap<
+    Promise<ExternalPluginActivationResult>,
+    PluginInstance | null
+>();
 export const externalPluginActivationOutcomes = new Map<string, ExternalPluginActivationResult>();
 export const externalPluginActivationEpoch = { current: 0 };

@@ -824,6 +824,43 @@ describe('live plugin state across an app-initiated teardown', () => {
                 expect(preservationReason(INSTANCE_ID)).toBe('restore-pending');
             });
 
+            // The overtaken load never wrote its slot or reached a plugin: the next activation must not
+            // answer active for the instance it left behind.
+            it('loads afresh on the next chunkless activation after a load the rebuild overtook and failed', async () => {
+                const load = Promise.withResolvers<PluginInstance>();
+                mocks.loadPlugin.mockReturnValueOnce(load.promise);
+                mocks.unloadPlugin.mockRejectedValueOnce(new Error('bridge down'));
+
+                const superseded = activate(undefined);
+                const rebuild = resetExternalPluginRuntimeForGraphRebuild();
+                load.reject(new Error('load failed'));
+                await expect(superseded).resolves.toMatchObject({ reason: expect.stringContaining('superseded') });
+                await expect(rebuild).rejects.toThrow('bridge down');
+
+                await expect(activate(undefined)).resolves.toMatchObject({ status: 'active' });
+
+                expect(mocks.loadPlugin).toHaveBeenCalledTimes(2);
+                expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]?.status).toBe('active');
+            });
+
+            it('publishes a load the rebuild overtook and that succeeded when the next activation has no chunk', async () => {
+                const load = Promise.withResolvers<PluginInstance>();
+                mocks.loadPlugin.mockReturnValueOnce(load.promise);
+                mocks.unloadPlugin.mockRejectedValueOnce(new Error('bridge down'));
+
+                const superseded = activate(undefined);
+                const rebuild = resetExternalPluginRuntimeForGraphRebuild();
+                load.resolve(pluginInstance());
+                await expect(superseded).resolves.toMatchObject({ reason: expect.stringContaining('superseded') });
+                await expect(rebuild).rejects.toThrow('bridge down');
+                expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]?.status).toBe('loading');
+
+                await expect(activate(undefined)).resolves.toMatchObject({ status: 'active' });
+
+                expect(mocks.loadPlugin).toHaveBeenCalledTimes(1);
+                expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]?.status).toBe('active');
+            });
+
             // The superseded task outlives the rebuild only for reads: a new activation must not answer with it.
             it('restores the chunk on the next activation after a carried restore the rebuild overtook', async () => {
                 await activateAndEdit(SAVED_CHUNK);

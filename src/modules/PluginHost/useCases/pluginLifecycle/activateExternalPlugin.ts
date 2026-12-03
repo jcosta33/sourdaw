@@ -1,6 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { type PluginInstance } from '../../repositories/pluginBridge/types';
 import {
     defaultExternalPluginActivationState,
     externalPluginActivationStore,
@@ -24,6 +25,7 @@ import {
     externalPluginActivationEpoch,
     externalPluginActivationOutcomes,
     externalPluginActivationTasks,
+    overtakenExternalPluginLoads,
     supersededExternalPluginActivationTasks,
     type ExternalPluginActivationResult,
 } from './externalPluginActivationTasks';
@@ -125,19 +127,89 @@ function settleTask(
  * A superseded task is kept for the rebuild that overtook it, and only the generation's clear removes
  * it. A rebuild whose unload rejected never clears, and the instance stays loaded with a plugin that may
  * hold defaults, so the next activation takes the task's place: with a chunk it retries the restore,
- * and without one the instance answers as loaded.
+ * and without one the instance answers as loaded. A load the rebuild overtook published nothing: the
+ * replacement publishes one that succeeded (and answers with it when it has no chunk), and drops the
+ * entry of one that failed so the activation loads afresh.
  */
-function replaceSupersededTask(instanceId: string, stateChunk: string | undefined): void {
+function replaceSupersededTask(
+    pluginId: string,
+    instanceId: string,
+    stateChunk: string | undefined,
+    onLatencyMs: ((latencyMs: number) => void) | undefined
+): ExternalPluginActivationResult | undefined {
     const task = externalPluginActivationTasks.get(instanceId);
     if (task === undefined || !supersededExternalPluginActivationTasks.has(task)) {
-        return;
+        return undefined;
     }
     externalPluginActivationTasks.delete(instanceId);
+    externalPluginActivationOutcomes.delete(instanceId);
+    const overtakenLoad = overtakenExternalPluginLoads.get(task);
+    if (overtakenLoad === null) {
+        dropUnpublishedLoad(instanceId);
+        return undefined;
+    }
+    let published: ExternalPluginActivationResult | undefined;
+    if (overtakenLoad !== undefined) {
+        published = publishLoadedInstance(pluginId, instanceId, overtakenLoad, onLatencyMs);
+    }
     if (stateChunk) {
         externalPluginActivationOutcomes.set(instanceId, SUPERSEDED_RESTORE);
-        return;
+        return undefined;
     }
-    externalPluginActivationOutcomes.delete(instanceId);
+    return published;
+}
+
+/** The load never went live: drop the loaded entry and its sink so a later activation loads afresh. */
+function dropUnpublishedLoad(instanceId: string): void {
+    loadedExternalInstances.delete(instanceId);
+    loadedExternalInstancePluginIds.delete(instanceId);
+    externalLatencyReporters.delete(instanceId);
+    tailRevisionsDuringLoad.delete(instanceId);
+}
+
+/** Publish what a loaded instance reports about itself; answers the pending attachment when no engine took it. */
+function publishLoadedInstance(
+    pluginId: string,
+    instanceId: string,
+    instance: PluginInstance,
+    onLatencyMs: ((latencyMs: number) => void) | undefined
+): ExternalPluginActivationResult {
+    // Before anything else reads it. The metadata is in hand here, so the automation menu is populated
+    // without a second round trip; a plugin that re-declares its parameters later is picked up by
+    // `refreshExternalPluginParameters`.
+    writeExternalPluginParameterSnapshot(instanceId, {
+        engineAttached: instance.engine_plugin_id !== null,
+        parameters: toExternalPluginParameters(instance.parameters),
+    });
+    // What an export reserves after the last note for this instance's decay; later revisions arrive over
+    // `plugin-tail-changed`. A figure held during the load applies only if its native sequence outranks
+    // this answer's.
+    writeExternalPluginTail(instanceId, {
+        tailSamples: instance.tail_samples,
+        sequence: instance.tail_sequence,
+    });
+    const heldTail = tailRevisionsDuringLoad.get(instanceId);
+    if (heldTail !== undefined) {
+        reviseExternalPluginTail(instanceId, heldTail);
+    }
+    tailRevisionsDuringLoad.delete(instanceId);
+    if (instance.engine_plugin_id === null) {
+        // Loaded, but no native engine was running to attach it to, so it renders nothing yet. The first
+        // graph batch starts one and takes this instance over, and `markExternalPluginEngineAttached`
+        // clears the note below when it does — a pending attachment, not a failed one. Reporting it as
+        // failed made every plugin loaded before the first play raise out of the committed action that
+        // loaded it.
+        setActivationStatus(instanceId, 'active', NO_ENGINE_MESSAGE);
+        logger.warn(`External plugin ${pluginId} instance ${instanceId}: ${NO_ENGINE_MESSAGE}`);
+        onLatencyMs?.(instance.latency_ms);
+        return { status: 'active', attachment: 'pending' };
+    }
+    setActivationStatus(instanceId, 'active');
+    // Report the latency read at activation (PH-4). loadPlugin always resolves a PluginInstance with a
+    // numeric latency_ms (0 in the browser stub), so no runtime guard is needed. Later changes arrive
+    // through the plugin-latency-changed subscription instead.
+    onLatencyMs?.(instance.latency_ms);
+    return { status: 'active' };
 }
 
 function activationSlot(instanceId: string): ExternalPluginActivationStatus | undefined {
@@ -345,7 +417,10 @@ export function activateExternalPlugin({
         return activateAfterPendingUnload({ pluginId, instanceId, stateChunk, onLatencyMs }, pendingUnload);
     }
     const activationEpoch = externalPluginActivationEpoch.current;
-    replaceSupersededTask(instanceId, stateChunk);
+    const replacedLoad = replaceSupersededTask(pluginId, instanceId, stateChunk, onLatencyMs);
+    if (replacedLoad) {
+        return Promise.resolve(replacedLoad);
+    }
     const activeTask = externalPluginActivationTasks.get(instanceId);
     if (activeTask) {
         return activeTask;
@@ -439,61 +514,21 @@ export function activateExternalPlugin({
     const activationGuards = { isCurrentActivation, holdsInstance: activationHoldsInstance };
     let restoredCarry: CarriedExternalPluginState | undefined;
     const activationTask = (async (): Promise<ExternalPluginActivationResult> => {
-        let attachment: ExternalPluginActivationResult | null = null;
+        let attachment: ExternalPluginActivationResult;
         try {
             const instance = await loadPlugin(pluginId, instanceId);
             if (!isCurrentActivation()) {
+                // Nothing published yet: remember the instance so a replacing activation can.
+                overtakenExternalPluginLoads.set(activationTask, instance);
                 return SUPERSEDED_LOAD;
             }
-            // Publish what this instance reports about itself before anything
-            // else reads it. The metadata is in hand here, so the automation
-            // menu is populated without a second round trip; a plugin that
-            // re-declares its parameters later is picked up by
-            // `refreshExternalPluginParameters`.
-            writeExternalPluginParameterSnapshot(instanceId, {
-                engineAttached: instance.engine_plugin_id !== null,
-                parameters: toExternalPluginParameters(instance.parameters),
-            });
-            // What an export reserves after the last note for this instance's
-            // decay; later revisions arrive over `plugin-tail-changed`. A figure
-            // held during the load applies only if its native sequence outranks this answer's.
-            writeExternalPluginTail(instanceId, {
-                tailSamples: instance.tail_samples,
-                sequence: instance.tail_sequence,
-            });
-            const heldTail = tailRevisionsDuringLoad.get(instanceId);
-            if (heldTail !== undefined) {
-                reviseExternalPluginTail(instanceId, heldTail);
-            }
-            tailRevisionsDuringLoad.delete(instanceId);
-            if (instance.engine_plugin_id === null) {
-                // Loaded, but no native engine was running to attach it to, so
-                // it renders nothing yet. The first graph batch starts one and
-                // takes this instance over, and `markExternalPluginEngineAttached`
-                // clears the note below when it does — so this is a pending
-                // attachment, not a failed one. Reporting it as failed made
-                // every plugin loaded before the first play raise out of the
-                // committed action that loaded it.
-                setActivationStatus(instanceId, 'active', NO_ENGINE_MESSAGE);
-                logger.warn(`External plugin ${pluginId} instance ${instanceId}: ${NO_ENGINE_MESSAGE}`);
-                attachment = { status: 'active', attachment: 'pending' };
-            } else {
-                setActivationStatus(instanceId, 'active');
-            }
-            // Report the latency read at activation (PH-4). loadPlugin always
-            // resolves a PluginInstance with a numeric latency_ms (0 in the
-            // browser stub), so no runtime guard is needed. Later changes arrive
-            // through the plugin-latency-changed subscription instead.
-            onLatencyMs?.(instance.latency_ms);
+            attachment = publishLoadedInstance(pluginId, instanceId, instance, onLatencyMs);
         } catch (error) {
             const reason = String(error);
             if (isCurrentActivation()) {
                 // Drop the guard so a later rebuild can retry, and the sink
                 // with it since the instance never went live.
-                loadedExternalInstances.delete(instanceId);
-                loadedExternalInstancePluginIds.delete(instanceId);
-                externalLatencyReporters.delete(instanceId);
-                tailRevisionsDuringLoad.delete(instanceId);
+                dropUnpublishedLoad(instanceId);
                 setActivationStatus(instanceId, 'error', reason);
             }
             logger.warn(`Failed to load external plugin ${pluginId} for instance ${instanceId}: ${reason}`);
@@ -501,6 +536,7 @@ export function activateExternalPlugin({
             // like an overtaken success and keeps the task for the rebuild's read. A load whose task a
             // teardown or successor took over reports its own failure.
             if (activationHoldsInstance() && activationEpoch !== externalPluginActivationEpoch.current) {
+                overtakenExternalPluginLoads.set(activationTask, null);
                 return SUPERSEDED_LOAD;
             }
             return { status: 'failed', stage: 'load', reason };
@@ -518,12 +554,12 @@ export function activateExternalPlugin({
             }
             if (carriedRestore === 'restored') {
                 restoredCarry = carried;
-                return attachment ?? { status: 'active' };
+                return attachment;
             }
         }
 
         if (!stateChunk) {
-            return attachment ?? { status: 'active' };
+            return attachment;
         }
         // A rebuild that began before this restore was issued: it could only run after the generation
         // ends, queued behind the fence that is waiting on this activation.
@@ -538,7 +574,7 @@ export function activateExternalPlugin({
             // The saved chunk is in the plugin again, so what it reports over
             // get-state is authoritative state.
             clearExternalPluginRestoreFailure(instanceId);
-            return attachment ?? { status: 'active' };
+            return attachment;
         } catch (error) {
             // A teardown that overtook the load owns the instance now, and a newer activation may hold
             // the same id: this restore's outcome is no longer this instance's state.
