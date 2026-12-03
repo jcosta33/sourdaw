@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { type StemImportTrackSnapshot } from '#/modules/Arrangement/events';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -285,6 +287,8 @@ async function createRecoveryReceiptFixture(input: {
 
 describe('prepared stem import resource cleanup', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         clearHandlerRegistry();
         registerHandlerMap({ importStemSet: getArrangementHandlers().importStemSet });
         clearPendingActionConfirmations();
