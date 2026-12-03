@@ -46,6 +46,7 @@ import { hasPadOutputHost } from '../deviceCapabilities/hasPadOutputHost';
 import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
 import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
+import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 import { getDefaultBendRangeSemitones } from '../noteExpression/getDefaultBendRangeSemitones';
 import { projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
 import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
@@ -153,6 +154,11 @@ type OfflineModulators = OfflineRenderSessionSource['modulators'];
 export type ScheduleTrackClipsInput = {
     /** A render's captured input; `modulators` is the rack a subgraph render captured with it. */
     captured?: ReturnType<typeof captureOfflineSchedulingInput> & { modulators?: OfflineModulators };
+    /**
+     * The resolved compensation input of a render that captured nothing else
+     * (a stem export). A captured input's own `latency` takes precedence.
+     */
+    latency?: LatencyCompensationInput;
     offlineCtx: OfflineAudioContext;
     track: Track;
     midi: NonNullable<MidiStoreState>;
@@ -228,6 +234,7 @@ export type ScheduleTrackClipsInput = {
 
 export async function scheduleTrackClips({
     captured,
+    latency,
     offlineCtx,
     track,
     midi,
@@ -292,9 +299,8 @@ export async function scheduleTrackClips({
     // The map comp resolution writes each fragment's offset against.
     const tempoTimeline = renderTempoTimeline(projectBeatToSeconds, resolveClipTempo);
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
-    const compensationDelay = captured
-        ? getCompensationDelay(track.id, undefined, undefined, captured.latency)
-        : getCompensationDelay(track.id);
+    const compensationInput = captured?.latency ?? latency;
+    const compensationDelay = getCompensationDelay(track.id, undefined, undefined, compensationInput);
 
     const allAutomationLanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [];
     const buffers = captured?.buffers ?? audioBufferCache;
@@ -351,6 +357,7 @@ export async function scheduleTrackClips({
         deviceEntries = await buildDeviceChain(offlineCtx, track.devices, trackInputNode, trackPanNode, {
             trackName: track.name,
             onWarning,
+            deviceLatencyMs: compensationInput?.deviceLatencyMs,
         });
         trackPanNode.connect(destination);
     }
