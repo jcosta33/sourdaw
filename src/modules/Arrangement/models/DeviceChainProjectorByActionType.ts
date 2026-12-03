@@ -115,8 +115,10 @@ export const deviceChainProjectorByActionType: {
     setLevainIdentity: (action, devices) => projectLevainIdentity(devices, action),
     setGrandBouleDeviceState: null,
     setToasterFactoryKit: (action, devices) => projectToasterFactoryKit(devices, action),
+    setToasterMasterGain: null,
     setBacteriaFactoryPatch: (action, devices) =>
         projectFactoryPatch(devices, { ...action.payload, deviceType: DEVICE_TYPE_IDS.bacteria }),
+    setCrustFactoryPreset: null,
     setGlutenFactoryPreset: null,
     setProofPatchSelection: null,
     createBus: null,
@@ -332,7 +334,6 @@ export const deviceChainProjectorByActionType: {
     variationMidi: null,
     generateBassline: null,
     replayGeneratedMidi: null,
-    stemSeparate: null,
     autoOrganizeProject: null,
     addChordEvent: null,
     moveChordEvent: null,

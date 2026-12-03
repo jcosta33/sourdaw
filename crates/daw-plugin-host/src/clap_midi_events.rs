@@ -38,6 +38,14 @@ impl ClapInputMidiEvent {
     pub(crate) fn header(&self) -> *const clap_event_header {
         (self as *const Self).cast()
     }
+
+    /// The sample offset in the block this event lands on.
+    pub(crate) fn time(&self) -> u32 {
+        // SAFETY: both arms are `repr(C)` structs that open with a
+        // `clap_event_header`, so the header is initialised whichever arm
+        // `fill_midi_scratch` wrote.
+        unsafe { (*self.header()).time }
+    }
 }
 
 /// Refill the block's MIDI scratch from the host's events.

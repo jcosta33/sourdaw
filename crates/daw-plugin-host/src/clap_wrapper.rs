@@ -62,10 +62,10 @@ use crate::scanner::{
     category_from_clap_features, clap_library_path, owned_feature_list, ScanError,
 };
 use crate::traits::{
-    signal_pending_process_refusal, AudioPlugin, EditorClosed, EditorVisibility, EditorWindowAsks,
-    EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime,
-    PluginError, PluginHostRequestNotifier, ProcessMode, ProcessingGate, SharedEditorWindow,
-    MAX_MIDI_EVENTS_PER_BLOCK,
+    signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, EditorClosed,
+    EditorVisibility, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
+    HostTransport, HostedPluginRuntime, PluginError, PluginHostRequestNotifier, ProcessMode,
+    ProcessingGate, ServiceChange, SharedEditorWindow, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::entry::clap_plugin_entry;
@@ -93,7 +93,7 @@ use clap_sys::ext::note_ports::{
 };
 use clap_sys::ext::params::{
     clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS, CLAP_PARAM_IS_AUTOMATABLE,
-    CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY,
+    CLAP_PARAM_IS_ENUM, CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
 };
 use clap_sys::ext::render::{clap_plugin_render, CLAP_EXT_RENDER, CLAP_RENDER_OFFLINE};
 use clap_sys::ext::state::{clap_plugin_state, CLAP_EXT_STATE};
@@ -204,6 +204,9 @@ pub struct ClapWrapper {
     /// block would otherwise print once per control visit for the rest of the
     /// session.
     process_refusal_reported: bool,
+    /// The out-of-service reason this wrapper last answered `take_service_change`
+    /// with, so a state it already published is not published again.
+    published_out_of_service: Option<String>,
     /// The plugin's declared audio port layout and the preallocated buffers
     /// that honour it. Replaces a hardcoded stereo pair that ignored the
     /// declaration entirely.
@@ -223,6 +226,13 @@ pub struct ClapWrapper {
     midi_scratch: Vec<ClapInputMidiEvent>,
     /// Preallocated parameter event scratch list. Cleared + refilled each block, never reallocated.
     parameter_scratch: Vec<clap_event_param_value>,
+    /// Host writes from blocks the plugin refused to process, carried to the
+    /// head of the first block it does.
+    held_host_writes: HeldHostWrites,
+    /// The block's input list in time order, as indexes into the two scratch
+    /// lists above (see [`merge_event_order`]). Preallocated at both lists'
+    /// capacities together; cleared and refilled each block, never reallocated.
+    event_order_scratch: Vec<u32>,
     /// Where the plugin's *own* parameter events land — the mirror of
     /// `parameter_scratch`, which carries host writes the other way.
     ///
@@ -553,6 +563,133 @@ impl BlockHostWrites {
         }
         // SAFETY: non-empty, so this function's own contract holds for the parts.
         unsafe { std::slice::from_raw_parts(self.events, self.count) }
+    }
+}
+
+/// Host parameter writes from blocks the plugin refused to process, waiting
+/// for the first block it does.
+///
+/// The engine drains a block's writes from its pending queue before handing
+/// them over, so a refused block is the only place they exist. Held here they
+/// land at the head of the next processed block, each parameter on the last
+/// value it was written, which is what the VST3 half does with its gesture
+/// queue. Notes are not held: one that sounds blocks after it was played is
+/// wrong, not late. Nor are the writes of a block that arrives while the
+/// wrapper is not activated: those are ignored, as they always were.
+///
+/// Touched only through the wrapper's `&mut self` — by the thread that runs
+/// its blocks, or by a state load holding it exclusively — so it needs no
+/// atomics. Allocated once at load and never grown, so it holds at most
+/// `MAX_PARAMETER_EVENTS` distinct parameters: refused blocks that write more
+/// than that between them leave the parameters past it unheld.
+struct HeldHostWrites {
+    writes: Box<[HostParameterUpdate; MAX_PARAMETER_EVENTS]>,
+    count: usize,
+}
+
+impl HeldHostWrites {
+    fn new() -> Self {
+        Self {
+            writes: Box::new([HostParameterUpdate::default(); MAX_PARAMETER_EVENTS]),
+            count: 0,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// Hold one value, replacing the one already held for its parameter.
+    fn hold(&mut self, param_id: u32, value: f64) {
+        let held = &mut self.writes[..self.count];
+        if let Some(write) = held.iter_mut().find(|write| write.param_id == param_id) {
+            write.value = value;
+            return;
+        }
+        if self.count == MAX_PARAMETER_EVENTS {
+            return;
+        }
+        self.writes[self.count] = HostParameterUpdate {
+            param_id,
+            value,
+            sample_offset: 0,
+        };
+        self.count += 1;
+    }
+
+    /// Let go of every held write for a parameter `block_writes` writes at the
+    /// block's head: that newer value would replace it before any sample used
+    /// it. A block write later in the block leaves the held value standing for
+    /// the samples before it.
+    fn discard_superseded(&mut self, block_writes: &[HostParameterUpdate]) {
+        let mut kept = 0;
+        for index in 0..self.count {
+            let write = self.writes[index];
+            if block_writes
+                .iter()
+                .any(|update| update.param_id == write.param_id && update.sample_offset == 0)
+            {
+                continue;
+            }
+            self.writes[kept] = write;
+            kept += 1;
+        }
+        self.count = kept;
+    }
+
+    /// Move up to `room` held writes into `scratch`, at the head of the block,
+    /// oldest held first. The rest stay held for the next processed block.
+    fn drain_into(&mut self, scratch: &mut Vec<clap_event_param_value>, room: usize) {
+        let delivered = self.count.min(room);
+        for write in &self.writes[..delivered] {
+            scratch.push(host_parameter_event(write));
+        }
+        self.writes.copy_within(delivered..self.count, 0);
+        self.count -= delivered;
+    }
+
+    /// Let go of every held write for a parameter `block_writes` writes at any
+    /// offset. Called after `drain_into`, so what remains did not fit in the
+    /// block: the block's own write of its parameter is newer, and delivering
+    /// the held one at the next block's head would revert it.
+    fn discard_overridden_by_block(&mut self, block_writes: &[HostParameterUpdate]) {
+        let mut kept = 0;
+        for index in 0..self.count {
+            let write = self.writes[index];
+            if block_writes
+                .iter()
+                .any(|update| update.param_id == write.param_id)
+            {
+                continue;
+            }
+            self.writes[kept] = write;
+            kept += 1;
+        }
+        self.count = kept;
+    }
+
+    fn clear(&mut self) {
+        self.count = 0;
+    }
+}
+
+/// One host write as the CLAP input event that carries it, at its offset.
+fn host_parameter_event(update: &HostParameterUpdate) -> clap_event_param_value {
+    clap_event_param_value {
+        header: clap_event_header {
+            size: mem::size_of::<clap_event_param_value>() as u32,
+            time: update.sample_offset,
+            space_id: CLAP_CORE_EVENT_SPACE_ID,
+            type_: CLAP_EVENT_PARAM_VALUE,
+            flags: 0,
+        },
+        param_id: update.param_id,
+        cookie: ptr::null_mut(),
+        note_id: -1,
+        port_index: -1,
+        channel: -1,
+        key: -1,
+        value: update.value,
     }
 }
 
@@ -1051,6 +1188,20 @@ fn bounded_parameter_name(value: &[std::os::raw::c_char]) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// Room for one parameter's value text; a longer answer is the plugin's to
+/// truncate, and one that fills it without terminating reads as no text.
+const CLAP_PARAMETER_TEXT_CAPACITY: usize = 256;
+
+/// The step count the seam reports for a CLAP parameter: 0 when continuous,
+/// else the span of its range, at least 1 so a stepped parameter is never
+/// read as continuous.
+fn clap_step_count(info: &clap_param_info) -> u32 {
+    if info.flags & CLAP_PARAM_IS_STEPPED == 0 {
+        return 0;
+    }
+    ((info.max_value - info.min_value).round() as u32).max(1)
+}
+
 impl ClapWrapper {
     /// Load a CLAP plugin from a shared library path.
     ///
@@ -1377,12 +1528,15 @@ impl ClapWrapper {
             process_refused: false,
             processing_start_refused: false,
             process_refusal_reported: false,
+            published_out_of_service: None,
             audio,
             is_instrument,
             accepts_note_events,
             editor_content_scale: crate::traits::DEFAULT_EDITOR_CONTENT_SCALE,
             midi_scratch: Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK),
             parameter_scratch: Vec::with_capacity(MAX_PARAMETER_EVENTS),
+            held_host_writes: HeldHostWrites::new(),
+            event_order_scratch: event_order_scratch(),
             parameter_events: Arc::new(PluginParameterEventQueue::default()),
             #[cfg(feature = "engine-owned-command-fixture")]
             command_fixture: None,
@@ -1428,12 +1582,15 @@ impl ClapWrapper {
             process_refused: false,
             processing_start_refused: false,
             process_refusal_reported: false,
+            published_out_of_service: None,
             audio: AudioBusLayout::portless(),
             is_instrument: false,
             accepts_note_events: true,
             editor_content_scale: crate::traits::DEFAULT_EDITOR_CONTENT_SCALE,
             midi_scratch: Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK),
             parameter_scratch: Vec::with_capacity(MAX_PARAMETER_EVENTS),
+            held_host_writes: HeldHostWrites::new(),
+            event_order_scratch: event_order_scratch(),
             parameter_events: Arc::new(PluginParameterEventQueue::default()),
             command_fixture: Some(EngineOwnedCommandFixture {
                 state,
@@ -1627,6 +1784,23 @@ impl ClapWrapper {
     #[doc(hidden)]
     pub fn latch_engine_owned_command_fixture_process_refusal(&mut self) {
         self.latch_process_refusal();
+    }
+
+    /// Latch a refused start of processing on a fixture, exactly as the audio
+    /// thread does: the wrapper's own flag, and the process-wide service hint.
+    /// A fixture has no plugin to refuse `start_processing`, so this is the only
+    /// way a downstream host can drive the visit that publishes it.
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn latch_engine_owned_command_fixture_processing_start_refusal(&mut self) {
+        // A refusal stands while the host wants processing and the plugin is not
+        // in it, so the gate is left in exactly that state.
+        self.processing.request_start();
+        self.processing.mark_stopped();
+        if !self.processing_start_refused {
+            self.processing_start_refused = true;
+            signal_pending_service_change();
+        }
     }
 
     /// Whether the recorded failure has already been said out loud. Read back to
@@ -2143,6 +2317,15 @@ impl ClapWrapper {
         self.editor_window.clone()
     }
 
+    /// The window a pending `request_resize` is applied in, leaving the size
+    /// recorded. Control path only; no plugin call.
+    pub fn editor_window_with_pending_resize(&self) -> Option<SharedEditorWindow> {
+        if !self.host_state.has_pending_editor_resize() {
+            return None;
+        }
+        self.editor_window.clone()
+    }
+
     /// Take what the plugin asked of its editor window, with the window to
     /// answer it through. Control path only; no plugin call.
     ///
@@ -2615,6 +2798,21 @@ impl ClapWrapper {
     /// RT-safe: reuses preallocated MIDI and parameter scratch vectors. Values beyond
     /// the fixed capacities are ignored by this block; the engine-side pending queue
     /// is sized to this same bound, so accepted parameter updates fit here.
+    ///
+    /// Each update's `sample_offset` becomes its event's `time`, and the plugin
+    /// reads parameter values and notes as one list in non-decreasing time, as
+    /// CLAP requires of `in_events`. Both slices arrive in non-decreasing time
+    /// already; at one time a parameter value is listed ahead of a note, so a
+    /// note sounds with the value written for its own sample.
+    ///
+    /// This block's own writes keep the first `MAX_PARAMETER_EVENTS` slots
+    /// they always had; any past that are ignored. Writes held from blocks the
+    /// plugin refused to process take the room left over, at time 0 ahead of
+    /// the block's own. A held write for a parameter this block writes at
+    /// sample 0 is dropped, because the block's value replaces it before any
+    /// sample uses it; one the block writes only later still leads the list,
+    /// so the samples before that write run on it. A held write that does not
+    /// fit stays held for the next processed block.
     pub fn process_with_midi_and_parameters(
         &mut self,
         inputs: &[&[f32]],
@@ -2625,7 +2823,9 @@ impl ClapWrapper {
     ) {
         if !self.activated
             || self.plugin.is_null()
-            || (midi_events.is_empty() && parameter_updates.is_empty())
+            || (midi_events.is_empty()
+                && parameter_updates.is_empty()
+                && self.held_host_writes.is_empty())
         {
             self.process_audio_internal(
                 inputs,
@@ -2639,24 +2839,22 @@ impl ClapWrapper {
 
         fill_midi_scratch(&mut self.midi_scratch, midi_events);
         self.parameter_scratch.clear();
-        for update in parameter_updates.iter().take(MAX_PARAMETER_EVENTS) {
-            self.parameter_scratch.push(clap_event_param_value {
-                header: clap_event_header {
-                    size: mem::size_of::<clap_event_param_value>() as u32,
-                    time: 0,
-                    space_id: CLAP_CORE_EVENT_SPACE_ID,
-                    type_: CLAP_EVENT_PARAM_VALUE,
-                    flags: 0,
-                },
-                param_id: update.param_id,
-                cookie: ptr::null_mut(),
-                note_id: -1,
-                port_index: -1,
-                channel: -1,
-                key: -1,
-                value: update.value,
-            });
+        let block_writes = &parameter_updates[..parameter_updates.len().min(MAX_PARAMETER_EVENTS)];
+        self.held_host_writes.discard_superseded(block_writes);
+        self.held_host_writes.drain_into(
+            &mut self.parameter_scratch,
+            MAX_PARAMETER_EVENTS - block_writes.len(),
+        );
+        self.held_host_writes
+            .discard_overridden_by_block(block_writes);
+        for update in block_writes {
+            self.parameter_scratch.push(host_parameter_event(update));
         }
+        merge_event_order(
+            &mut self.event_order_scratch,
+            &self.parameter_scratch,
+            &self.midi_scratch,
+        );
 
         // Raw pointer into the scratch vec — safe because process_audio_internal
         // does not touch event scratch (it only uses input_scratch/output_scratch/plugin).
@@ -2664,12 +2862,16 @@ impl ClapWrapper {
         let midi_events_count = self.midi_scratch.len() as u32;
         let parameter_events_ptr: *const clap_event_param_value = self.parameter_scratch.as_ptr();
         let parameter_events_count = self.parameter_scratch.len() as u32;
+        let event_order_ptr: *const u32 = self.event_order_scratch.as_ptr();
 
         struct EventListCtx {
             midi_events: *const ClapInputMidiEvent,
             midi_count: u32,
             parameter_events: *const clap_event_param_value,
             parameter_count: u32,
+            /// `midi_count + parameter_count` entries, each naming an event by
+            /// the unmerged index: parameters first, then notes.
+            order: *const u32,
         }
 
         unsafe extern "C" fn event_list_size(list: *const clap_input_events) -> u32 {
@@ -2693,7 +2895,21 @@ impl ClapWrapper {
             let ctx = unsafe { (*list).ctx } as *const EventListCtx;
             // SAFETY: that list's `ctx` is the stack `EventListCtx` below, which
             // outlives the `process` call.
-            if index < unsafe { (*ctx).parameter_count } {
+            let parameter_count = unsafe { (*ctx).parameter_count };
+            // SAFETY: as above — the live stack `EventListCtx`.
+            let midi_count = unsafe { (*ctx).midi_count };
+            if index >= parameter_count + midi_count {
+                return ptr::null();
+            }
+            // SAFETY: as above — the live stack `EventListCtx`.
+            let order = unsafe { (*ctx).order };
+            // SAFETY: `order` is `event_order_scratch.as_ptr()`, filled with
+            // exactly `parameter_count + midi_count` entries, and `index` is below that.
+            let entry = unsafe { order.add(index as usize) };
+            // SAFETY: `entry` points at an initialised element of
+            // `event_order_scratch`, untouched while `process` runs.
+            let index = unsafe { *entry };
+            if index < parameter_count {
                 // SAFETY: as above — the live stack `EventListCtx`.
                 let parameter_events = unsafe { (*ctx).parameter_events };
                 // SAFETY: `parameter_events` is `parameter_scratch.as_ptr()` with
@@ -2704,10 +2920,8 @@ impl ClapWrapper {
                 return unsafe { &(*event).header as *const clap_event_header };
             }
 
-            // SAFETY: as above — the live stack `EventListCtx`.
-            let midi_index = index - unsafe { (*ctx).parameter_count };
-            // SAFETY: as above — the live stack `EventListCtx`.
-            if midi_index >= unsafe { (*ctx).midi_count } {
+            let midi_index = index - parameter_count;
+            if midi_index >= midi_count {
                 return ptr::null();
             }
             // SAFETY: as above — the live stack `EventListCtx`.
@@ -2725,6 +2939,7 @@ impl ClapWrapper {
             midi_count: midi_events_count,
             parameter_events: parameter_events_ptr,
             parameter_count: parameter_events_count,
+            order: event_order_ptr,
         };
         let input_events = clap_input_events {
             ctx: &mut ctx as *mut EventListCtx as *mut c_void,
@@ -2780,6 +2995,11 @@ impl ClapWrapper {
             };
             if started {
                 self.processing.mark_started();
+                if self.processing_start_refused {
+                    // A refused start has now succeeded: the slot is served
+                    // again, and the control path publishes it.
+                    signal_pending_service_change();
+                }
             }
             return;
         }
@@ -2866,9 +3086,11 @@ impl ClapWrapper {
         if !self.processing.is_processing() {
             // Either the plugin refused to start, or a stop has been requested
             // and performed. Either way it must not be handed a block.
-            if self.processing.wants_processing() {
+            if self.processing.wants_processing() && !self.processing_start_refused {
                 self.processing_start_refused = true;
+                signal_pending_service_change();
             }
+            self.hold_host_writes(host_writes);
             copy_inputs_to_outputs(inputs, outputs, num_samples);
             return;
         }
@@ -3031,6 +3253,20 @@ impl ClapWrapper {
             copy_inputs_to_outputs(inputs, outputs, num_samples);
         } else {
             read_output_scratch(&self.audio, outputs, n_samp);
+        }
+    }
+
+    /// Keep the writes of a block the plugin is not handed for the next one it
+    /// is. `host_writes` carries every write this block admitted, led by the
+    /// held writes that fitted beside them; the held writes that did not fit
+    /// never left the store. In list order a later value for one parameter
+    /// replaces an earlier one.
+    fn hold_host_writes(&mut self, host_writes: BlockHostWrites) {
+        // SAFETY: `host_writes` describes `parameter_scratch` or nothing, and
+        // the loop below writes only `held_host_writes`, never the scratch.
+        let written = unsafe { host_writes.as_slice() };
+        for write in written {
+            self.held_host_writes.hold(write.param_id, write.value);
         }
     }
 
@@ -3308,6 +3544,40 @@ fn empty_transport_event() -> clap_event_transport {
         flags: 0,
     };
     transport
+}
+
+/// Refill `order` with the block's input list in non-decreasing time: a stable
+/// merge of the parameter values and the MIDI events (keys and channel
+/// messages), each already in time order, naming an event by its unmerged
+/// index — parameter `i` as `i`, MIDI event `j` as `parameters.len() + j`. At
+/// one time the parameter value goes first, so a key or a controller acts with
+/// the value written for its own sample. `order` was reserved at both lists'
+/// capacities together, so the pushes never reallocate.
+fn merge_event_order(
+    order: &mut Vec<u32>,
+    parameters: &[clap_event_param_value],
+    midi: &[ClapInputMidiEvent],
+) {
+    order.clear();
+    let (mut parameter, mut event) = (0, 0);
+    while parameter < parameters.len() || event < midi.len() {
+        let parameter_first = event == midi.len()
+            || (parameter < parameters.len()
+                && parameters[parameter].header.time <= midi[event].time());
+        if parameter_first {
+            order.push(parameter as u32);
+            parameter += 1;
+        } else {
+            order.push((parameters.len() + event) as u32);
+            event += 1;
+        }
+    }
+}
+
+/// An empty merge-order scratch reserved for a full block of parameter values
+/// and MIDI events, so `merge_event_order` never grows it on the audio thread.
+fn event_order_scratch() -> Vec<u32> {
+    Vec::with_capacity(MAX_PARAMETER_EVENTS + MAX_MIDI_EVENTS_PER_BLOCK)
 }
 
 /// Refill a preallocated transport event from the host timeline.
@@ -3624,17 +3894,51 @@ impl ClapWrapper {
     fn host_callback_state(&self) -> &HostCallbackState {
         &self.host_state
     }
+
+    /// Hand the plugin a saved state through `clap.state`'s `load`.
+    fn load_state(&mut self, state_data: &[u8]) -> Result<(), PluginError> {
+        #[cfg(feature = "engine-owned-command-fixture")]
+        if let Some(fixture) = self.command_fixture.as_mut() {
+            observe_vendor_call(fixture);
+            fixture.state = state_data.to_vec();
+            return Ok(());
+        }
+
+        if self.state_ext.is_null() || self.plugin.is_null() {
+            return Ok(());
+        }
+
+        // SAFETY: non-null (checked above); `state_ext` is the plugin's own
+        // extension struct from load, valid while the instance `self` owns is alive.
+        let state = unsafe { &*self.state_ext };
+        let load_fn = match state.load {
+            Some(f) => f,
+            None => return Ok(()),
+        };
+
+        let mut cursor = StreamCursor {
+            data: state_data.to_vec(),
+            pos: 0,
+        };
+
+        let istream = clap_istream {
+            ctx: &mut cursor as *mut StreamCursor as *mut c_void,
+            read: Some(istream_read),
+        };
+
+        // SAFETY: the extension's `load`, matched as `Some`, on the live non-null
+        // instance; `istream` and the `cursor` its `ctx` names outlive the call.
+        let loaded = unsafe { load_fn(self.plugin, &istream) };
+        state_load_result(&self.name, loaded)?;
+        Ok(())
+    }
 }
 
 impl AudioPlugin for ClapWrapper {
+    /// Through the event builder even with nothing new to send, so writes held
+    /// from a refused block still reach the plugin.
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], num_samples: usize) {
-        self.process_audio_internal(
-            inputs,
-            outputs,
-            num_samples,
-            &EMPTY_INPUT_EVENTS,
-            BlockHostWrites::NONE,
-        );
+        self.process_with_midi_and_parameters(inputs, outputs, num_samples, &[], &[]);
     }
 
     fn set_parameter(&mut self, param_id: u32, value: f64) {
@@ -3766,10 +4070,51 @@ impl AudioPlugin for ClapWrapper {
                 max_value: info.max_value,
                 unit: None, // CLAP does not expose units in clap_param_info
                 is_automatable: is_automatable && !is_readonly,
+                display_text: self.parameter_value_text(info.id, current_value),
+                step_count: clap_step_count(&info),
+                is_list: info.flags & CLAP_PARAM_IS_ENUM != 0,
+                is_read_only: is_readonly,
             });
         }
 
         result
+    }
+
+    fn parameter_value_text(&self, param_id: u32, value: f64) -> Option<String> {
+        #[cfg(feature = "engine-owned-command-fixture")]
+        if let Some(fixture) = self.command_fixture.as_ref() {
+            observe_vendor_call(fixture);
+            return fixture
+                .parameters
+                .iter()
+                .find(|parameter| parameter.id == param_id)
+                .and_then(|parameter| parameter.display_text.clone());
+        }
+
+        if self.params_ext.is_null() || self.plugin.is_null() {
+            return None;
+        }
+
+        // SAFETY: non-null (checked above); `params_ext` is the plugin's own extension
+        // struct from load, valid while the instance `self` owns is alive.
+        let params = unsafe { &*self.params_ext };
+        let value_to_text = params.value_to_text?;
+        let mut buffer = [0 as std::os::raw::c_char; CLAP_PARAMETER_TEXT_CAPACITY];
+        // SAFETY: the extension's `value_to_text`, matched as `Some`, on the live
+        // instance with a writable buffer of the capacity passed beside it.
+        let answered = unsafe {
+            value_to_text(
+                self.plugin,
+                param_id,
+                value,
+                buffer.as_mut_ptr(),
+                CLAP_PARAMETER_TEXT_CAPACITY as u32,
+            )
+        };
+        if !answered {
+            return None;
+        }
+        bounded_parameter_name(&buffer).filter(|text| !text.is_empty())
     }
 
     /// The plugin's saved state, or its refusal to produce one.
@@ -3813,43 +4158,12 @@ impl AudioPlugin for ClapWrapper {
         Ok(buffer)
     }
 
+    /// A loaded state replaces every parameter value, so a write held from
+    /// before it would put a stale value back over the loaded one — the same
+    /// reason the engine's own pending writes are invalidated by a load.
     fn set_state(&mut self, state_data: &[u8]) -> Result<(), PluginError> {
-        #[cfg(feature = "engine-owned-command-fixture")]
-        if let Some(fixture) = self.command_fixture.as_mut() {
-            observe_vendor_call(fixture);
-            fixture.state = state_data.to_vec();
-            return Ok(());
-        }
-
-        if self.state_ext.is_null() || self.plugin.is_null() {
-            return Ok(());
-        }
-
-        {
-            // SAFETY: non-null (checked above); `state_ext` is the plugin's own
-            // extension struct from load, valid while the instance `self` owns is alive.
-            let state = unsafe { &*self.state_ext };
-            let load_fn = match state.load {
-                Some(f) => f,
-                None => return Ok(()),
-            };
-
-            let mut cursor = StreamCursor {
-                data: state_data.to_vec(),
-                pos: 0,
-            };
-
-            let istream = clap_istream {
-                ctx: &mut cursor as *mut StreamCursor as *mut c_void,
-                read: Some(istream_read),
-            };
-
-            // SAFETY: the extension's `load`, matched as `Some`, on the live non-null
-            // instance; `istream` and the `cursor` its `ctx` names outlive the call.
-            let loaded = unsafe { load_fn(self.plugin, &istream) };
-            state_load_result(&self.name, loaded)?;
-        }
-
+        self.load_state(state_data)?;
+        self.held_host_writes.clear();
         Ok(())
     }
 
@@ -3888,6 +4202,10 @@ impl AudioPlugin for ClapWrapper {
 
     fn editor_window_with_pending_asks(&self) -> Option<SharedEditorWindow> {
         ClapWrapper::editor_window_with_pending_asks(self)
+    }
+
+    fn editor_window_with_pending_resize(&self) -> Option<SharedEditorWindow> {
+        ClapWrapper::editor_window_with_pending_resize(self)
     }
 
     fn take_editor_window_asks(&mut self) -> Option<(EditorWindowAsks, SharedEditorWindow)> {
@@ -4051,6 +4369,26 @@ impl HostedPluginRuntime for ClapWrapper {
     fn has_passed_a_block_unprocessed(&self) -> bool {
         self.processing_start_refused
     }
+
+    fn take_service_change(&mut self) -> Option<ServiceChange> {
+        // The latch never resets, so "out of service now" is the refusal still
+        // standing: the host wants processing and the plugin is not in it. A
+        // requested stop is not a refusal.
+        let refused_now = self.processing_start_refused
+            && self.processing.wants_processing()
+            && !self.processing.is_processing();
+        let current = refused_now.then(|| {
+            // The refused-start path always hands the engine's input back
+            // (`copy_inputs_to_outputs`), instrument or not.
+            format!(
+                "'{}' refused to start processing; its blocks pass through unprocessed",
+                self.name
+            )
+        });
+        let change = ServiceChange::between(&self.published_out_of_service, &current)?;
+        self.published_out_of_service = current;
+        Some(change)
+    }
 }
 
 impl Drop for ClapWrapper {
@@ -4128,7 +4466,9 @@ mod tests {
     use super::*;
     use crate::clap_host::RESIZE_SIGNAL_TEST_LOCK;
     use crate::traits::HostMidiMessage;
-    use clap_sys::events::{clap_event_note, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON};
+    use clap_sys::events::{
+        clap_event_note, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON,
+    };
 
     // ── Note events ─────────────────────────────────────────────────────
 
@@ -4351,6 +4691,7 @@ mod tests {
             .map(|param_id| HostParameterUpdate {
                 param_id: 1_000 + param_id,
                 value: 0.5,
+                sample_offset: 0,
             })
             .collect();
 
@@ -4362,6 +4703,131 @@ mod tests {
             .collect();
         expected.extend(expected_notes(&notes));
         assert_eq!(*read_events(), expected);
+    }
+
+    /// A parameter update's sample offset becomes its header's `time`, and
+    /// parameter values and notes are merged into one list in non-decreasing
+    /// time, as CLAP requires of `in_events`. At one time a parameter value is
+    /// read ahead of a note, so a note sounds with the value written for its
+    /// own sample. Two points for one parameter both reach the plugin, in order.
+    #[test]
+    fn parameter_values_and_notes_reach_the_plugin_merged_in_time_order() {
+        let _guard = event_read_test_guard();
+        let mut wrapper = event_reading_wrapper();
+        let notes = [
+            host_note(60, 100, 0, true, 10),
+            host_note(60, 0, 0, false, 100),
+        ];
+        let updates = [
+            HostParameterUpdate {
+                param_id: 4,
+                value: 0.2,
+                sample_offset: 10,
+            },
+            HostParameterUpdate {
+                param_id: 4,
+                value: 0.8,
+                sample_offset: 200,
+            },
+        ];
+
+        process_events(&mut wrapper, &notes, &updates);
+
+        assert_eq!(
+            *read_events(),
+            vec![
+                (CLAP_EVENT_PARAM_VALUE, 10, 4),
+                (CLAP_EVENT_NOTE_ON, 10, 60),
+                (CLAP_EVENT_NOTE_OFF, 100, 60),
+                (CLAP_EVENT_PARAM_VALUE, 200, 4),
+            ]
+        );
+    }
+
+    /// A channel message joins the same time-ordered merge as a key: it lands
+    /// between parameter values by its own sample, and at one time it is read
+    /// after the parameter value written there.
+    #[test]
+    fn channel_messages_reach_the_plugin_merged_in_time_order_with_parameters() {
+        let _guard = event_read_test_guard();
+        let mut wrapper = event_reading_wrapper();
+        let messages = [
+            HostMidiEvent {
+                message: HostMidiMessage::ControlChange {
+                    controller: 64,
+                    value: 127,
+                },
+                ..host_note(0, 0, 0, false, 10)
+            },
+            HostMidiEvent {
+                message: HostMidiMessage::PitchBend { value: 12_000 },
+                ..host_note(0, 0, 0, false, 120)
+            },
+        ];
+        let updates = [
+            HostParameterUpdate {
+                param_id: 4,
+                value: 0.2,
+                sample_offset: 10,
+            },
+            HostParameterUpdate {
+                param_id: 4,
+                value: 0.8,
+                sample_offset: 200,
+            },
+        ];
+
+        process_events(&mut wrapper, &messages, &updates);
+
+        assert_eq!(
+            *read_events(),
+            vec![
+                (CLAP_EVENT_PARAM_VALUE, 10, 4),
+                (CLAP_EVENT_MIDI, 10, u32::MAX),
+                (CLAP_EVENT_MIDI, 120, u32::MAX),
+                (CLAP_EVENT_PARAM_VALUE, 200, 4),
+            ]
+        );
+    }
+
+    /// Merging a full block of parameter values and notes into one time-ordered
+    /// list fills the order scratch to its bound, and it was reserved when the
+    /// wrapper was built: the block allocates nothing. Measured with the
+    /// crate's per-thread counting allocator over the first `process` call.
+    /// Mutation: build the wrapper with a zero-capacity `event_order_scratch`
+    /// — the merge allocates on the audio thread.
+    #[test]
+    fn a_full_merged_block_performs_no_heap_allocation() {
+        let _guard = event_read_test_guard();
+        let mut wrapper = event_reading_wrapper();
+        let notes = full_block_of_notes();
+        let updates: Vec<HostParameterUpdate> = (0..MAX_PARAMETER_EVENTS as u32)
+            .map(|param_id| HostParameterUpdate {
+                param_id: 1_000 + param_id,
+                value: 0.5,
+                sample_offset: (param_id * 3) % 256,
+            })
+            .collect();
+        // The stub's own log grows with the events it reads; reserving it here
+        // keeps that growth out of the count without a warm-up block, which
+        // would also grow the order scratch and hide an unreserved one.
+        read_events().reserve(MAX_PARAMETER_EVENTS + MAX_MIDI_EVENTS_PER_BLOCK);
+
+        let before = crate::allocation_counter::allocation_count();
+        process_events(&mut wrapper, &notes, &updates);
+        let after = crate::allocation_counter::allocation_count();
+
+        assert_eq!(
+            read_events().len(),
+            MAX_PARAMETER_EVENTS + MAX_MIDI_EVENTS_PER_BLOCK,
+            "the measured block was not the full one"
+        );
+        assert_eq!(
+            after - before,
+            0,
+            "the merged block allocated {} times",
+            after - before
+        );
     }
 
     // ── Latency query + change notification (PH-4) ──────────────────────
@@ -4522,6 +4988,7 @@ mod tests {
             process_refused: false,
             processing_start_refused: false,
             process_refusal_reported: false,
+            published_out_of_service: None,
             audio,
             // Derived from the stub's own descriptor, the way the loader
             // derives it, so a stub declaring `instrument` is hosted exactly as
@@ -4533,6 +5000,8 @@ mod tests {
             editor_content_scale: crate::traits::DEFAULT_EDITOR_CONTENT_SCALE,
             midi_scratch: Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK),
             parameter_scratch: Vec::with_capacity(MAX_PARAMETER_EVENTS),
+            held_host_writes: HeldHostWrites::new(),
+            event_order_scratch: event_order_scratch(),
             parameter_events: Arc::new(PluginParameterEventQueue::default()),
             #[cfg(feature = "engine-owned-command-fixture")]
             command_fixture: None,
@@ -6029,6 +6498,128 @@ mod tests {
             0,
             "no fallback was needed while the audio thread was still pumping"
         );
+    }
+
+    /// Whether the stub below accepts `start_processing`; a test flips it to model
+    /// a plugin that refuses once and then accepts.
+    static STUB_START_ACCEPTS: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    unsafe extern "C" fn stub_start_processing_refusing(_plugin: *const clap_plugin) -> bool {
+        STUB_START_ACCEPTS.load(Ordering::Relaxed)
+    }
+
+    /// A refused start publishes out of service once; the start that later
+    /// succeeds raises the hint and publishes back in service once. A requested
+    /// stop after a refusal is not out of service.
+    #[test]
+    fn a_refused_start_that_later_succeeds_is_published_back_in_service_once() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: `clap_plugin` is raw pointers and `Option` fn pointers, for which
+        // all-zero bytes are null and `None`.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+        assert_eq!(wrapper.take_service_change(), None);
+        crate::traits::take_pending_service_change_signal();
+
+        STUB_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "the start that succeeds after a refusal raises the service hint"
+        );
+        assert_eq!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::BackInService)
+        );
+        assert_eq!(wrapper.take_service_change(), None);
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+    }
+
+    /// A stop requested after a refusal leaves the plugin unprocessed, which is
+    /// not the host taking it out of service.
+    #[test]
+    fn a_requested_stop_after_a_refused_start_is_not_out_of_service() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: as above.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+
+        process_one_block(&mut wrapper);
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+
+        wrapper.processing_gate().request_stop();
+        assert_eq!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::BackInService)
+        );
+    }
+
+    /// A plugin that answers `start_processing` with false is taken out of
+    /// service by the block that finds it so: the audio thread raises the
+    /// service hint on that transition, and the control path then publishes the
+    /// reason once.
+    #[test]
+    fn a_plugin_refusing_to_start_processing_raises_the_service_hint_and_is_published_once() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        // SAFETY: `clap_plugin` is raw pointers and `Option` fn pointers, for which
+        // all-zero bytes are null and `None`.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "the refused start raises the service hint"
+        );
+        process_one_block(&mut wrapper);
+        assert!(
+            !crate::traits::take_pending_service_change_signal(),
+            "a refusal already latched raises nothing again"
+        );
+        let Some(ServiceChange::OutOfService { reason }) = wrapper.take_service_change() else {
+            panic!("a refused start is published as out of service");
+        };
+        assert!(
+            reason.ends_with("refused to start processing; its blocks pass through unprocessed"),
+            "{reason}"
+        );
+        assert_eq!(wrapper.take_service_change(), None);
     }
 
     /// The claim the rest of this section only approximates: both transitions
@@ -7648,6 +8239,132 @@ mod tests {
         );
     }
 
+    unsafe extern "C" fn text_parameter_count(_plugin: *const clap_plugin) -> u32 {
+        2
+    }
+
+    unsafe extern "C" fn text_parameter_info(
+        _plugin: *const clap_plugin,
+        index: u32,
+        info: *mut clap_param_info,
+    ) -> bool {
+        if index > 1 || info.is_null() {
+            return false;
+        }
+        // SAFETY: `clap_param_info` is integers, floats, char arrays and a raw
+        // pointer, for all of which all-zero bytes are valid.
+        let mut parameter: clap_param_info = unsafe { mem::zeroed() };
+        // The stepped parameter's range is -2..2, so its step count (4) is the
+        // span, which neither its maximum nor its minimum alone gives.
+        let (id, name, flags, min_value, max_value) = if index == 0 {
+            (
+                21,
+                b"Shape",
+                CLAP_PARAM_IS_AUTOMATABLE
+                    | CLAP_PARAM_IS_STEPPED
+                    | CLAP_PARAM_IS_ENUM
+                    | CLAP_PARAM_IS_READONLY,
+                -2.0,
+                2.0,
+            )
+        } else {
+            (22, b"Level", CLAP_PARAM_IS_AUTOMATABLE, 0.0, 1.0)
+        };
+        for (slot, byte) in parameter.name.iter_mut().zip(name) {
+            *slot = *byte as std::os::raw::c_char;
+        }
+        parameter.id = id;
+        parameter.flags = flags;
+        parameter.min_value = min_value;
+        parameter.max_value = max_value;
+        // SAFETY: non-null (checked above); the host passes a live, writable out-param.
+        unsafe { *info = parameter };
+        true
+    }
+
+    unsafe extern "C" fn text_parameter_value(
+        _plugin: *const clap_plugin,
+        _id: u32,
+        value: *mut f64,
+    ) -> bool {
+        // SAFETY: the host passes a live, writable out-param.
+        unsafe { *value = 2.0 };
+        true
+    }
+
+    /// Answers text for the stepped parameter; the other refuses, after writing
+    /// text anyway, so only the refusal itself can keep that text from the host.
+    unsafe extern "C" fn text_parameter_value_to_text(
+        _plugin: *const clap_plugin,
+        id: u32,
+        value: f64,
+        out_buffer: *mut std::os::raw::c_char,
+        out_buffer_capacity: u32,
+    ) -> bool {
+        let text = if id == 21 {
+            format!("Saw {value}\0")
+        } else {
+            format!("Refused {value}\0")
+        };
+        assert!(text.len() <= out_buffer_capacity as usize);
+        for (offset, byte) in text.bytes().enumerate() {
+            // SAFETY: `offset` is within the capacity the host passed (asserted above).
+            let slot = unsafe { out_buffer.add(offset) };
+            // SAFETY: `slot` points inside the host's writable buffer, per the bound above.
+            unsafe { *slot = byte as std::os::raw::c_char };
+        }
+        id == 21
+    }
+
+    static TEXT_PARAMETERS: clap_plugin_params = clap_plugin_params {
+        count: Some(text_parameter_count),
+        get_info: Some(text_parameter_info),
+        get_value: Some(text_parameter_value),
+        value_to_text: Some(text_parameter_value_to_text),
+        text_to_value: None,
+        flush: None,
+    };
+
+    #[test]
+    fn the_parameter_list_carries_display_text_step_count_and_flags() {
+        let mut wrapper = stub_wrapper(stub_plugin_ptr());
+        wrapper.params_ext = &raw const TEXT_PARAMETERS;
+
+        let parameters = AudioPlugin::get_parameters(&wrapper);
+
+        let shape = &parameters[0];
+        assert_eq!(shape.display_text.as_deref(), Some("Saw 2"));
+        assert_eq!(shape.step_count, 4);
+        assert!(shape.is_list);
+        assert!(shape.is_read_only);
+        assert!(
+            !shape.is_automatable,
+            "a read-only parameter is never automatable"
+        );
+
+        let level = &parameters[1];
+        assert_eq!(
+            level.display_text, None,
+            "a plugin whose value_to_text returns false has no text"
+        );
+        assert_eq!(level.step_count, 0);
+        assert!(!level.is_list);
+        assert!(!level.is_read_only);
+        assert!(level.is_automatable);
+    }
+
+    #[test]
+    fn the_text_of_a_value_comes_from_the_plugin() {
+        let mut wrapper = stub_wrapper(stub_plugin_ptr());
+        wrapper.params_ext = &raw const TEXT_PARAMETERS;
+
+        assert_eq!(
+            AudioPlugin::parameter_value_text(&wrapper, 21, 3.0).as_deref(),
+            Some("Saw 3")
+        );
+        assert_eq!(AudioPlugin::parameter_value_text(&wrapper, 22, 0.5), None);
+    }
+
     // ── Plugin → host parameter events (#2984) ──────────────────────────
     //
     // Before this, the output list accepted every event and discarded it, so a
@@ -8225,6 +8942,7 @@ mod tests {
                 &[HostParameterUpdate {
                     param_id: 8,
                     value: 0.44,
+                    sample_offset: 0,
                 }],
             );
 
@@ -8254,6 +8972,296 @@ mod tests {
         }
     }
 
+    /// Whether the held-write stub below accepts `start_processing`. Its own
+    /// flag, read under `EMIT_TEST_LOCK`, so the processing tests' stub is not
+    /// shared across locks.
+    static HELD_WRITE_START_ACCEPTS: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    /// Every parameter value the held-write stub was handed on `process`, as
+    /// `(time, param_id, value)`, across every block since the last reset.
+    static RECEIVED_PARAMETER_VALUES: std::sync::Mutex<Vec<(u32, u32, f64)>> =
+        std::sync::Mutex::new(Vec::new());
+
+    /// Recovered from a poisoned lock, so one failing case cannot turn the
+    /// next into a poison panic that hides its own result.
+    fn received_parameter_log() -> std::sync::MutexGuard<'static, Vec<(u32, u32, f64)>> {
+        RECEIVED_PARAMETER_VALUES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn received_parameter_values() -> Vec<(u32, u32, f64)> {
+        std::mem::take(&mut *received_parameter_log())
+    }
+
+    fn held_write_test_guard() -> std::sync::MutexGuard<'static, ()> {
+        EMIT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    unsafe extern "C" fn stub_start_processing_once_accepted(_plugin: *const clap_plugin) -> bool {
+        HELD_WRITE_START_ACCEPTS.load(Ordering::Relaxed)
+    }
+
+    /// Record every parameter value the plugin reads off its input list, then
+    /// behave like [`stub_process_echoing_inputs`].
+    unsafe extern "C" fn stub_process_recording_and_echoing_values(
+        plugin: *const clap_plugin,
+        process: *const clap_process,
+    ) -> i32 {
+        // SAFETY: the host hands a live process struct for the length of this call.
+        let in_events = unsafe { (*process).in_events };
+        // SAFETY: and a live, non-null input event list inside it.
+        let events = unsafe { &*in_events };
+        let (Some(size), Some(get)) = (events.size, events.get) else {
+            return CLAP_PROCESS_ERROR;
+        };
+        // SAFETY: the list's own `size`, on the live list.
+        for index in 0..unsafe { size(events) } {
+            // SAFETY: the list's own `get`, on the live list, with `index < size`.
+            let header = unsafe { get(events, index) };
+            // SAFETY: a non-null header the host's list returned is live for the call.
+            if header.is_null() || unsafe { (*header).type_ } != CLAP_EVENT_PARAM_VALUE {
+                continue;
+            }
+            // SAFETY: a PARAM_VALUE header heads a `clap_event_param_value`.
+            let value = unsafe { &*(header as *const clap_event_param_value) };
+            received_parameter_log().push((value.header.time, value.param_id, value.value));
+        }
+        // SAFETY: this function's own arguments, handed on unchanged.
+        unsafe { stub_process_echoing_inputs(plugin, process) }
+    }
+
+    /// A plugin that refuses `start_processing` until the test lets it start.
+    fn start_refusing_recording_wrapper() -> ClapWrapper {
+        // SAFETY: `clap_plugin` is raw pointers and `Option` fn pointers, for which
+        // all-zero bytes are null and `None`.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_once_accepted);
+        plugin.stop_processing = Some(stub_stop_processing);
+        plugin.process = Some(stub_process_recording_and_echoing_values);
+        HELD_WRITE_START_ACCEPTS.store(false, Ordering::Relaxed);
+        received_parameter_values();
+        stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin)
+    }
+
+    fn write(param_id: u32, sample_offset: u32, value: f64) -> HostParameterUpdate {
+        HostParameterUpdate {
+            param_id,
+            value,
+            sample_offset,
+        }
+    }
+
+    /// The engine drains a block's writes from its pending queue before it
+    /// hands them over, so a block the plugin refuses to process is the only
+    /// place they exist. They land on the first block the plugin processes, at
+    /// its head, each parameter on the last value it was written — as they do
+    /// for VST3.
+    #[test]
+    fn a_write_in_a_block_a_clap_plugin_refused_to_start_lands_on_its_first_processed_block() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(Vec::new());
+        let mut wrapper = start_refusing_recording_wrapper();
+
+        // Three refused blocks: the writes, one carrying nothing new, and a
+        // newer value for one of them.
+        process_one_block_with_updates(&mut wrapper, &[write(5, 2, 0.2), write(6, 4, 0.3)]);
+        process_one_block(&mut wrapper);
+        process_one_block_with_updates(&mut wrapper, &[write(5, 6, 0.7)]);
+        assert_eq!(
+            received_parameter_values(),
+            Vec::new(),
+            "a refused block is never handed to the plugin"
+        );
+
+        HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+        // At one time, the order between two parameters carries no meaning.
+        let mut received = received_parameter_values();
+        received.sort_by_key(|(_, param_id, _)| *param_id);
+        assert_eq!(
+            received,
+            vec![(0, 5, 0.7), (0, 6, 0.3)],
+            "the first processed block carries every held write at its head"
+        );
+
+        process_one_block(&mut wrapper);
+        assert_eq!(
+            received_parameter_values(),
+            Vec::new(),
+            "a held write is delivered once"
+        );
+    }
+
+    /// A held write is the parameter's value from the head of the first
+    /// processed block until that block writes the parameter itself. A block
+    /// write at the head replaces it outright; a later one leaves the held
+    /// value in force for the samples before it.
+    #[test]
+    fn a_held_write_stands_until_the_first_processed_block_writes_its_parameter() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(Vec::new());
+        for (block_offset, expected) in
+            [(0, vec![(0, 5, 0.9)]), (4, vec![(0, 5, 0.2), (4, 5, 0.9)])]
+        {
+            let mut wrapper = start_refusing_recording_wrapper();
+
+            process_one_block_with_updates(&mut wrapper, &[write(5, 0, 0.2)]);
+            HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+            process_one_block_with_updates(&mut wrapper, &[write(5, block_offset, 0.9)]);
+            process_one_block(&mut wrapper);
+
+            assert_eq!(
+                received_parameter_values(),
+                expected,
+                "a block write at sample {block_offset}"
+            );
+        }
+    }
+
+    /// A processed block's own writes keep every slot they had before any
+    /// write was held. Held writes take the room left at the head, and the ones
+    /// that do not fit wait for the next processed block rather than being lost.
+    #[test]
+    fn a_processed_blocks_own_writes_are_never_crowded_out_by_held_ones() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(Vec::new());
+        let mut wrapper = start_refusing_recording_wrapper();
+        let held: Vec<HostParameterUpdate> = (100..110).map(|id| write(id, 0, 0.25)).collect();
+        let block: Vec<HostParameterUpdate> = (0..60).map(|id| write(id, id, 0.75)).collect();
+
+        process_one_block_with_updates(&mut wrapper, &held);
+        HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block_with_updates(&mut wrapper, &block);
+
+        let mut expected: Vec<(u32, u32, f64)> = (100..104).map(|id| (0, id, 0.25)).collect();
+        expected.extend((0..60).map(|id| (id, id, 0.75)));
+        assert_eq!(
+            received_parameter_values(),
+            expected,
+            "all 60 block writes, and the 4 held writes that fit at the head"
+        );
+
+        process_one_block(&mut wrapper);
+        assert_eq!(
+            received_parameter_values(),
+            (104..110).map(|id| (0, id, 0.25)).collect::<Vec<_>>(),
+            "the held writes that did not fit lead the next processed block"
+        );
+    }
+
+    /// A held write that did not fit in the processed block is older than that
+    /// block's own write of its parameter, wherever in the block it falls, so
+    /// it must not reach the next block and revert the parameter.
+    #[test]
+    fn a_deferred_held_write_never_overrides_a_newer_write_of_its_parameter() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(Vec::new());
+        let mut wrapper = start_refusing_recording_wrapper();
+        let held: Vec<HostParameterUpdate> = (100..110).map(|id| write(id, 0, 0.25)).collect();
+        let mut block: Vec<HostParameterUpdate> = (0..59).map(|id| write(id, id, 0.75)).collect();
+        block.push(write(109, 59, 0.75));
+
+        process_one_block_with_updates(&mut wrapper, &held);
+        HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block_with_updates(&mut wrapper, &block);
+        received_parameter_values();
+
+        process_one_block(&mut wrapper);
+        assert_eq!(
+            received_parameter_values(),
+            (104..109).map(|id| (0, id, 0.25)).collect::<Vec<_>>(),
+            "only the deferred writes no block write overrides lead the next block"
+        );
+    }
+
+    /// Refused blocks that write more distinct parameters than one block
+    /// carries still leave every parameter that is held on its newest value.
+    #[test]
+    fn refused_blocks_past_one_blocks_capacity_keep_the_newest_value_of_each_held_parameter() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(Vec::new());
+        let mut wrapper = start_refusing_recording_wrapper();
+        let first: Vec<HostParameterUpdate> = (0..40).map(|id| write(id, 0, 0.1)).collect();
+        let mut second: Vec<HostParameterUpdate> = (0..10).map(|id| write(id, 0, 0.9)).collect();
+        second.extend((100..130).map(|id| write(id, 0, 0.5)));
+        let newest = |id: u32| match id {
+            0..10 => 0.9,
+            100..130 => 0.5,
+            _ => 0.1,
+        };
+
+        process_one_block_with_updates(&mut wrapper, &first);
+        process_one_block_with_updates(&mut wrapper, &second);
+        HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+        process_one_block(&mut wrapper);
+
+        let received = received_parameter_values();
+        assert_eq!(
+            received.len(),
+            MAX_PARAMETER_EVENTS,
+            "a full store is delivered"
+        );
+        for (time, id, value) in &received {
+            assert_eq!((*time, *value), (0, newest(*id)), "parameter {id}");
+        }
+        let mut ids: Vec<u32> = received.iter().map(|(_, id, _)| *id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(
+            ids.len(),
+            received.len(),
+            "each parameter is delivered once"
+        );
+        assert!(
+            (0..10).all(|id| ids.contains(&id)),
+            "every parameter the newest refused block rewrote is held"
+        );
+    }
+
+    /// A held write is still a host write when it is finally delivered: the
+    /// plugin's echo of it is not an edit the user made.
+    #[test]
+    fn the_echo_of_a_held_write_is_not_reported_as_a_plugin_edit() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(vec![PluginParameterEvent::value(9, 0.10)]);
+        let mut wrapper = start_refusing_recording_wrapper();
+
+        process_one_block_with_updates(&mut wrapper, &[write(8, 0, 0.44)]);
+        HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+
+        assert_eq!(received_parameter_values(), vec![(0, 8, 0.44)]);
+        assert_eq!(
+            captured_events(&wrapper),
+            vec![PluginParameterEvent::value(9, 0.10)],
+            "the held parameter's echo is dropped and an unrelated edit still passes"
+        );
+    }
+
+    /// A state load replaces every parameter value, so a write held from
+    /// before it would put a stale value back over the loaded one.
+    #[test]
+    fn a_state_load_discards_the_writes_held_before_it() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(Vec::new());
+        let mut wrapper = start_refusing_recording_wrapper();
+
+        process_one_block_with_updates(&mut wrapper, &[write(5, 0, 0.2)]);
+        AudioPlugin::set_state(&mut wrapper, &[]).expect("a stub with no state extension loads");
+        HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+
+        assert_eq!(received_parameter_values(), Vec::new());
+    }
+
     /// Only a value can be an echo on `process` too. A gesture on an automated
     /// parameter is a user taking hold of it — the start of an automation
     /// override — and swallowing it would leave the boundary unpaired.
@@ -8272,6 +9280,7 @@ mod tests {
                 &[HostParameterUpdate {
                     param_id: 8,
                     value: 0.44,
+                    sample_offset: 0,
                 }],
             );
 
@@ -8304,7 +9313,9 @@ mod tests {
     // "the plugin failed to process, and the output buffers are in an undefined
     // state". A host that discards the answer plays those buffers.
 
-    use crate::traits::{take_pending_process_refusal_signal, PROCESS_REFUSAL_HINT_TEST_LOCK};
+    use crate::traits::{
+        take_pending_process_refusal_signal, ServiceChange, PROCESS_REFUSAL_HINT_TEST_LOCK,
+    };
     use clap_sys::process::{
         CLAP_PROCESS_CONTINUE, CLAP_PROCESS_CONTINUE_IF_NOT_QUIET, CLAP_PROCESS_SLEEP,
         CLAP_PROCESS_TAIL,
@@ -8539,6 +9550,31 @@ mod tests {
             wrapper.process_refused,
             "the portless path reads the status too"
         );
+    }
+
+    /// A refused start is published to the slot once, naming the plugin and what
+    /// happens to its blocks. The wake is covered where the transition is
+    /// raised on the audio path and in `sourdaw-native`'s drain tick.
+    #[test]
+    fn a_refused_start_is_published_as_a_service_change_once() {
+        let _guard = STATUS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut wrapper = stub_wrapper_over(stereo_layout(), status_plugin_ptr());
+
+        assert_eq!(wrapper.take_service_change(), None);
+
+        wrapper.processing_start_refused = true;
+        wrapper.processing_gate().request_start();
+
+        let Some(ServiceChange::OutOfService { reason }) = wrapper.take_service_change() else {
+            panic!("a refused start is published as out of service");
+        };
+        assert!(
+            reason.ends_with("refused to start processing; its blocks pass through unprocessed"),
+            "{reason}"
+        );
+        assert_eq!(wrapper.take_service_change(), None);
     }
 
     /// The audio thread may not print, so it latches the failure and raises the

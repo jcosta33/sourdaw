@@ -155,6 +155,18 @@ impl ParameterGestureQueue {
         self.overwrite(param_id, value_bits);
     }
 
+    /// Replace the value waiting for `param_id`, if one is. Only ever that
+    /// parameter's: between the unclaimed match and the claim, a drain or a
+    /// discard can empty the slot and a `record` reclaim it for another id.
+    ///
+    /// So the id is read again once the slot is held. The `Acquire` claim
+    /// reads the `Release` that published `SLOT_READY` after `record` stored
+    /// the id, so that second read sees the id the slot holds now, and no one
+    /// relabels a slot while it is `SLOT_WRITING`. A foreign slot is published
+    /// back to `SLOT_READY` untouched and the search goes on, so `record` falls
+    /// through to a free slot. A slot reclaimed for this same id needs no
+    /// generation counter: the overwrite then lands after that racing edit, and
+    /// the processor is owed whichever of the two arrived last.
     fn overwrite(&self, param_id: ParamID, value_bits: u64) -> bool {
         for slot in &self.slots {
             if slot.state.load(Ordering::Acquire) != SLOT_READY
@@ -162,6 +174,8 @@ impl ParameterGestureQueue {
             {
                 continue;
             }
+            #[cfg(test)]
+            overwrite_seam::before_claim(self);
             if slot
                 .state
                 .compare_exchange(
@@ -172,6 +186,10 @@ impl ParameterGestureQueue {
                 )
                 .is_err()
             {
+                continue;
+            }
+            if slot.param_id.load(Ordering::Relaxed) != param_id {
+                slot.state.store(SLOT_READY, Ordering::Release);
                 continue;
             }
             slot.value_bits.store(value_bits, Ordering::Relaxed);
@@ -208,6 +226,7 @@ impl ParameterGestureQueue {
             out[count] = HostParameterUpdate {
                 param_id: slot.param_id.load(Ordering::Relaxed),
                 value: f64::from_bits(slot.value_bits.load(Ordering::Relaxed)),
+                sample_offset: 0,
             };
             count += 1;
             slot.state.store(SLOT_EMPTY, Ordering::Release);
@@ -242,6 +261,7 @@ impl ParameterGestureQueue {
             out[count] = HostParameterUpdate {
                 param_id: slot.param_id.load(Ordering::Relaxed),
                 value: f64::from_bits(slot.value_bits.load(Ordering::Acquire)),
+                sample_offset: 0,
             };
             count += 1;
         }
@@ -280,6 +300,47 @@ impl ParameterGestureQueue {
             };
             slot.state.store(next, Ordering::Release);
             return;
+        }
+    }
+
+    /// Drop every value waiting, without delivering it. Lock-free and
+    /// allocation-free.
+    ///
+    /// A slot a concurrent [`record`](Self::record) is still writing is left
+    /// alone: that edit lands after the discard, so it is newer than whatever
+    /// the discard was answering and is owed to the processor.
+    fn discard_waiting(&self) {
+        for slot in &self.slots {
+            let _ = slot.state.compare_exchange(
+                SLOT_READY,
+                SLOT_EMPTY,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            );
+        }
+    }
+}
+
+/// A test-only pause between [`ParameterGestureQueue::overwrite`]'s match and
+/// its claim, where another thread can empty a slot and reclaim it. Armed per
+/// thread and fired once, so a hook that records into the queue does not
+/// re-enter itself.
+#[cfg(test)]
+mod overwrite_seam {
+    use super::ParameterGestureQueue;
+    use std::cell::Cell;
+
+    thread_local! {
+        static BEFORE_CLAIM: Cell<Option<fn(&ParameterGestureQueue)>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn arm(hook: fn(&ParameterGestureQueue)) {
+        BEFORE_CLAIM.with(|armed| armed.set(Some(hook)));
+    }
+
+    pub(super) fn before_claim(queue: &ParameterGestureQueue) {
+        if let Some(hook) = BEFORE_CLAIM.with(Cell::take) {
+            hook(queue);
         }
     }
 }
@@ -500,6 +561,14 @@ impl Vst3HostState {
     /// project dirty and re-publishing a value the host is the one that set.
     pub fn queue_host_parameter_write(&self, param_id: ParamID, value: ParamValue) {
         self.gestures.record(param_id, value);
+    }
+
+    /// Drop every write waiting for the processor, host writes and editor
+    /// gestures alike. **Control path**, once the plugin has accepted a
+    /// restored state: a write made before the load would otherwise reach the
+    /// next block and revert its parameter to the pre-load value.
+    pub fn discard_parameter_edits(&self) {
+        self.gestures.discard_waiting();
     }
 
     /// Record that the plugin opened an edit on one parameter.
@@ -1277,6 +1346,66 @@ mod tests {
     }
 
     #[test]
+    fn a_discard_drops_every_waiting_value_and_keeps_a_later_record() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(7, 0.25);
+        queue.record(3, 0.5);
+        let mut out = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+
+        queue.discard_waiting();
+
+        assert_eq!(queue.drain(&mut out), 0, "a discarded value was delivered");
+
+        queue.record(7, 0.8);
+        assert_eq!(queue.drain(&mut out), 1);
+        assert_eq!((out[0].param_id, out[0].value), (7, 0.8));
+    }
+
+    const EDITED: ParamID = 7;
+    const RECLAIMING: ParamID = 3;
+
+    fn drain_then_reclaim_for_another_parameter(queue: &ParameterGestureQueue) {
+        let mut out = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+        assert_eq!(queue.drain(&mut out), 1);
+        queue.record(RECLAIMING, 0.5);
+    }
+
+    fn discard_then_reclaim_for_another_parameter(queue: &ParameterGestureQueue) {
+        queue.discard_waiting();
+        queue.record(RECLAIMING, 0.5);
+    }
+
+    #[test]
+    fn an_overwrite_leaves_a_slot_a_drain_handed_to_another_parameter() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(EDITED, 0.25);
+
+        overwrite_seam::arm(drain_then_reclaim_for_another_parameter);
+        queue.record(EDITED, 0.75);
+
+        assert_eq!(
+            waiting(&queue),
+            [(RECLAIMING, 0.5), (EDITED, 0.75)],
+            "the reclaimed parameter keeps its value and the edit lands in its own slot"
+        );
+    }
+
+    #[test]
+    fn an_overwrite_leaves_a_slot_a_discard_handed_to_another_parameter() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(EDITED, 0.25);
+
+        overwrite_seam::arm(discard_then_reclaim_for_another_parameter);
+        queue.record(EDITED, 0.75);
+
+        assert_eq!(
+            waiting(&queue),
+            [(RECLAIMING, 0.5), (EDITED, 0.75)],
+            "the reclaimed parameter keeps its value and the edit lands in its own slot"
+        );
+    }
+
+    #[test]
     fn a_non_finite_processor_value_reaches_neither_the_controller_nor_the_observers() {
         let state = Vst3HostState::default();
 
@@ -1395,7 +1524,8 @@ mod tests {
             drained(&state),
             vec![HostParameterUpdate {
                 param_id: 2,
-                value: 0.3
+                value: 0.3,
+                sample_offset: 0,
             }],
             "the processor is owed the value the user landed on"
         );
@@ -1422,7 +1552,8 @@ mod tests {
             drained(&state),
             vec![HostParameterUpdate {
                 param_id: 6,
-                value: 0.42
+                value: 0.42,
+                sample_offset: 0,
             }]
         );
         assert!(observed_events(&state).is_empty());
@@ -1441,7 +1572,8 @@ mod tests {
             drained(&state),
             vec![HostParameterUpdate {
                 param_id: 7,
-                value: 0.25
+                value: 0.25,
+                sample_offset: 0,
             }]
         );
         assert!(
@@ -1487,11 +1619,13 @@ mod tests {
             vec![
                 HostParameterUpdate {
                     param_id: 3,
-                    value: 0.499
+                    value: 0.499,
+                    sample_offset: 0,
                 },
                 HostParameterUpdate {
                     param_id: 4,
-                    value: 1.0
+                    value: 1.0,
+                    sample_offset: 0,
                 },
             ]
         );

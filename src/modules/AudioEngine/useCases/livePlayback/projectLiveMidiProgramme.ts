@@ -163,6 +163,13 @@ export type LiveMidiProgrammeInput = Readonly<{
     /** The stored controller and bend rows a hosted instrument plays beside its notes (#7297). */
     hostedChannelMessages: HostedChannelMessageSource;
     span: LiveMidiSpan;
+    /**
+     * The span one strip's notes are admitted against, in the strip's own
+     * (uncompensated) note time; absent, every strip answers to {@link span}.
+     * A caller that moves a strip's events after projection widens or narrows
+     * the span by that move, so a note is admitted by where it will sound.
+     */
+    spanForStrip?: (stripId: string) => LiveMidiSpan;
 }>;
 
 /** One projected note, before it becomes a note-on and a note-off. */
@@ -482,7 +489,8 @@ function conformPitch(input: {
 
 /**
  * What a target is sent: its notes, and for a hosted instrument the track's
- * stored controllers and bend merged in. A built-in body (`body` present)
+ * stored controllers and bend merged in, admitted against the same strip
+ * span as its notes. A built-in body (`body` present)
  * voices keys alone and passes a channel message by, so it is sent none.
  */
 function scheduledEvents(
@@ -490,11 +498,12 @@ function scheduledEvents(
         body: ReturnType<typeof nativeBuiltinBody>;
         events: readonly AudioGraphMidiNoteEvent[];
         clips: readonly ResolvedClip[];
+        span: LiveMidiSpan;
     }>,
     input: LiveMidiProgrammeInput,
     projectBeatToSeconds: (beat: number) => number
 ): readonly AudioGraphScheduledMidiEvent[] {
-    const { body, events, clips } = target;
+    const { body, events, clips, span } = target;
     if (body) {
         return events;
     }
@@ -503,7 +512,7 @@ function scheduledEvents(
         source: input.hostedChannelMessages,
         projectBeatToSeconds,
         sampleRate: input.sampleRate,
-        span: input.span,
+        span,
     });
     return mergeChannelMessages(events, messages);
 }
@@ -558,16 +567,17 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
         // releases: the engine holds one key per (channel, note) for it, so the
         // overlap trim and the release both apply.
         const body = nativeBuiltinBody(sink.device.type);
+        const stripSpan = input.spanForStrip ? input.spanForStrip(track.id) : span;
         const events =
             body && !body.takesClipNoteReleases
-                ? strikesForSpan(notes, span)
+                ? strikesForSpan(notes, stripSpan)
                 : eventsForSpan(
                       [...groupByKey(notes).values()].flatMap((keyNotes) =>
                           resolveSameKeyOverlaps(keyNotes, frameSeconds)
                       ),
-                      span
+                      stripSpan
                   );
-        const scheduled = scheduledEvents({ body, events, clips }, input, projectBeatToSeconds);
+        const scheduled = scheduledEvents({ body, events, clips, span: stripSpan }, input, projectBeatToSeconds);
         if (scheduled.length === 0) {
             continue;
         }

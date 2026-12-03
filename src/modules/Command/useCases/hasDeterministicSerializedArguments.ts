@@ -102,7 +102,9 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     setLevainIdentity: anyArguments,
     setGrandBouleDeviceState: anyArguments,
     setToasterFactoryKit: anyArguments,
+    setToasterMasterGain: anyArguments,
     setBacteriaFactoryPatch: anyArguments,
+    setCrustFactoryPreset: anyArguments,
     setGlutenFactoryPreset: anyArguments,
     setProofPatchSelection: anyArguments,
     createBus: (value) =>
@@ -319,7 +321,6 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     variationMidi: anyArguments,
     generateBassline: anyArguments,
     replayGeneratedMidi: anyArguments,
-    stemSeparate: anyArguments,
     autoOrganizeProject: anyArguments,
     addChordEvent: anyArguments,
     moveChordEvent: anyArguments,

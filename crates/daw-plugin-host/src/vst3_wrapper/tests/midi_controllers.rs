@@ -188,6 +188,7 @@ fn a_mapped_controller_follows_a_host_write_to_the_same_parameter_in_one_queue()
         &[HostParameterUpdate {
             param_id: MOD_WHEEL_PARAM,
             value: 0.25,
+            sample_offset: 0,
         }],
     );
 

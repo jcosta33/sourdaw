@@ -40,7 +40,7 @@ import {
 import { MIN_CLIP_LOOP_LENGTH_BEATS } from '#/utils/clipLoopProjection';
 import { normalizeDeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 import { resolveMarkerColorName } from '#/utils/markerColorPalette';
-import { MAX_TRACK_HEIGHT, MAX_TRACK_ZOOM_DELTA, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
+import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 
 import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAction';
 import { normalizeSafeProjectName } from '../validators/normalizeSafeProjectName';
@@ -380,13 +380,9 @@ const validators = {
     renameTrack: (param): param is PayloadOf<'renameTrack'> =>
         isObj(param) && isString(param.trackId) && isString(param.name),
     duplicateTrack: hasTrackId,
-    deleteTrackAlternative: (param): param is PayloadOf<'deleteTrackAlternative'> =>
-        isObj(param) && isString(param.trackId) && isString(param.alternativeId),
     freezeTrack: hasTrackId,
     unfreezeTrack: hasTrackId,
     flattenTrack: hasTrackId,
-    bounceInPlace: hasTrackId,
-    bounceToNewTrack: hasTrackId,
 
     // Clip lifecycle
     addClip: (param): param is PayloadOf<'addClip'> =>
@@ -765,12 +761,6 @@ const validators = {
     setSnapValue: 'unchecked',
     zoomToFit: 'unchecked',
     zoomToSelection: 'unchecked',
-    // A delta of zero would write nothing, and a larger one than the height range only saturates.
-    zoomTracksVertical: (param): param is PayloadOf<'zoomTracksVertical'> =>
-        isObj(param) &&
-        hasExactKeys(param, ['delta']) &&
-        isInRange(param.delta, -MAX_TRACK_ZOOM_DELTA, MAX_TRACK_ZOOM_DELTA) &&
-        param.delta !== 0,
     // The writer clamps a height, so an out-of-range one is refused here rather than silently moved.
     setTrackHeight: (param): param is PayloadOf<'setTrackHeight'> =>
         isObj(param) &&
@@ -853,8 +843,6 @@ const validators = {
         hasExactKeys(param, ['trackId', 'folded']) &&
         isNonEmptyString(param.trackId) &&
         typeof param.folded === 'boolean',
-    groupTracks: 'unchecked',
-    ungroupTracks: 'unchecked',
     clearSolos: hasNoPayload,
 
     // Yeast rack — the `expected*` payload fields are internal replay guards,
@@ -1020,8 +1008,6 @@ const validators = {
         isNonEmptyString(param.clipBId) &&
         param.clipAId !== param.clipBId &&
         isOptional(param.durationBeats, isNonNegativeNumber),
-    consolidateSelection: 'unchecked',
-    bounceSelection: 'unchecked',
     // A provider names the clip and the detection settings; the plan is application-materialized.
     stripSilence: (param): param is PayloadOf<'stripSilence'> =>
         isObj(param) &&
@@ -1034,7 +1020,6 @@ const validators = {
     // Bus / folder / send
     createBus: (param): param is PayloadOf<'createBus'> =>
         isObj(param) && hasExactKeys(param, ['name']) && normalizeSafeProjectName(param.name) !== null,
-    createFolder: 'unchecked',
     setSend: (param): param is PayloadOf<'setSend'> =>
         isObj(param) &&
         hasOnlyKeys(param, [
@@ -1188,14 +1173,8 @@ const validators = {
 
     // Preset / template
     savePreset: 'unchecked',
-    loadTrackTemplate: 'unchecked',
     saveTrackTemplate: 'unchecked',
     deleteTrackTemplate: 'unchecked',
-
-    // AI generation
-    generateDrumPattern: 'unchecked',
-    generateMelody: 'unchecked',
-    generateChordProgression: 'unchecked',
 
     // Analysis
     analyzeMix: 'unchecked',
@@ -1205,7 +1184,6 @@ const validators = {
     scanPlugins: 'unchecked',
     detectTempo: 'unchecked',
     detectKey: 'unchecked',
-    consolidateAllTracks: 'unchecked',
 
     // Scratch pad
     toggleScratchPad: 'unchecked',
@@ -1309,9 +1287,6 @@ const validators = {
     labelUndoBranch: 'unchecked',
 
     // Track alternatives
-    createTrackAlternative: 'unchecked',
-    switchTrackAlternative: 'unchecked',
-    renameTrackAlternative: 'unchecked',
 
     // Setlist / session
     nextSetlistItem: 'unchecked',
