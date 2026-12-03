@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -172,14 +173,14 @@ beforeEach(async () => {
     audioEngine.resetGraph();
     configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
     configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
-    configureAudioDeviceRuntimeSink({ emitDeviceRemoved: removed });
+    configureAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceRemoved: removed });
     initEngineDeviceCollaborators();
     await audioEngine.initialize();
 });
 
 afterEach(() => {
     audioEngine.resetGraph();
-    configureAudioDeviceRuntimeSink({});
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     configureRuntimeGraphProjectRevisionValidator(null);
     configureRuntimeGraphTopologyValidator(null);
     audioEngine.setUseCaseDeviceCollaborators(null);

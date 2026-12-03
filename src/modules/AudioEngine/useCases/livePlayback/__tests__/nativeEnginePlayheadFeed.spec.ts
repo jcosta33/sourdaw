@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
@@ -92,13 +93,13 @@ describe('the native engine playhead feed', () => {
         nativeLiveGraphSession.loopRegion = null;
         nativeLiveGraphSession.loopEnabled = false;
         updateNativeTunerTelemetry.mockReset();
-        setAudioDeviceRuntimeSink({ updateNativeTunerTelemetry });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), updateNativeTunerTelemetry });
         sessionCarries({ audible: true, carried: [], chains: {} });
     });
 
     afterEach(() => {
         disarmNativeLiveAutomationWriter();
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         sessionCarries({ audible: false, carried: [], chains: {} });
     });
 

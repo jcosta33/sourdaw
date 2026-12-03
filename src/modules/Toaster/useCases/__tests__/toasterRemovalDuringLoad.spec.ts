@@ -14,6 +14,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createMock } from '#/infra/di/testing/createMock';
 import { type Logger } from '#/infra/logger/types';
 import {
@@ -129,6 +130,7 @@ describe('Toaster removed while its engine is still loading', () => {
 
         bus = createLifecycleBus();
         configureAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             emitDeviceLoaded: (payload) => bus.emit('audioDevice.loaded', payload),
             emitDeviceRemoved: (payload) => bus.emit('audioDevice.removed', payload),
         });
@@ -138,7 +140,7 @@ describe('Toaster removed while its engine is still loading', () => {
     afterEach(() => {
         resetAudioGraph();
         unsubscribe();
-        configureAudioDeviceRuntimeSink({});
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
