@@ -135,10 +135,10 @@ function writeIsolatedGitDir(
  *
  * A tracking ref is a cache of the remote, so another writer moving one during the fetch is not a
  * conflict. Each write is a compare-and-swap against what this transport last saw. When it fails and
- * the ref has moved, the current value decides: a ref another writer already left at the fetched
- * value, or at a descendant of it, stays; any other value is replaced, again as a compare-and-swap
- * against that value. A failure that leaves the ref unchanged (a held lock, a name that collides with
- * another ref, I/O) is not a race and propagates.
+ * the ref has moved, it is replaced by the fetched value, again as a compare-and-swap against the
+ * value now there. A value another writer left is never kept, even a descendant of the fetched one,
+ * because it may never have existed on the remote. A failure that leaves the ref unchanged (a held
+ * lock, a name that collides with another ref, I/O) is not a race and propagates.
  */
 function applyTrackingRefChanges(
     repository: GitRunner,
@@ -193,9 +193,6 @@ function writeTrackingRef(
             if (current === expected || attempt >= MAX_MOVED_REF_ATTEMPTS) {
                 throw error;
             }
-            if (current !== undefined && isAtOrBeyond(repository, current, oid)) {
-                return;
-            }
             expected = current ?? absent;
         }
     }
@@ -211,11 +208,6 @@ function readTrackingRef(repository: GitRunner, name: string): string | undefine
         }
     }
     return undefined;
-}
-
-/** True when `candidate` is `target` or a commit that has `target` in its history. */
-function isAtOrBeyond(repository: GitRunner, candidate: string, target: string): boolean {
-    return repository.capture(['rev-list', '-n', '1', target, '--not', candidate]) === '';
 }
 
 /** The `objects` link is removed on its own first, so the recursive removal never reaches the store. */

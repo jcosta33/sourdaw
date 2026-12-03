@@ -308,9 +308,9 @@ describe('isolated git transport', () => {
     describe('a tracking ref another writer moved during the fetch', () => {
         const MAIN = 'refs/remotes/origin/main';
 
-        /** Pushes one new commit to the remote's main and returns it. */
-        function pushNextMain(f: Fixture): string {
-            const work = join(f.root, 'work');
+        /** Pushes one new commit to the remote's main from a clone named `clone` and returns it. */
+        function pushNextMain(f: Fixture, clone = 'work'): string {
+            const work = join(f.root, clone);
             fixtureGit(f.root, ['clone', '-q', f.remote, work]);
             fixtureGit(work, [
                 '-c',
@@ -343,18 +343,31 @@ describe('isolated git transport', () => {
             );
         }
 
-        it('keeps a value that already descends from the fetched one', () => {
+        it('ends at the fetched value when the other writer left a local-only descendant', () => {
             withFixture((f) => {
                 fixtureGit(f.primary, ['update-ref', MAIN, f.main]);
                 const next = pushNextMain(f);
-                let newer = '';
 
                 fetchMain(f, () => {
-                    newer = childOf(f, next, 'chore: newer');
-                    fixtureGit(f.primary, ['update-ref', MAIN, newer]);
+                    fixtureGit(f.primary, ['update-ref', MAIN, childOf(f, next, 'chore: local only')]);
                 });
 
-                expect(fixtureGit(f.primary, ['rev-parse', MAIN])).toBe(newer);
+                expect(fixtureGit(f.primary, ['rev-parse', MAIN])).toBe(next);
+            });
+        });
+
+        it("ends at this fetch's value when the other writer left a newer commit the remote also has", () => {
+            withFixture((f) => {
+                fixtureGit(f.primary, ['update-ref', MAIN, f.main]);
+                const next = pushNextMain(f);
+
+                fetchMain(f, () => {
+                    const newest = pushNextMain(f, 'other-work');
+                    fixtureGit(f.primary, ['fetch', '-q', f.remote, newest]);
+                    fixtureGit(f.primary, ['update-ref', MAIN, newest]);
+                });
+
+                expect(fixtureGit(f.primary, ['rev-parse', MAIN])).toBe(next);
             });
         });
 
@@ -408,7 +421,7 @@ describe('isolated git transport', () => {
                     fetchMain(f, () => {
                         writeFileSync(join(f.primary, '.git', 'refs', 'remotes', 'origin', 'main.lock'), '');
                     })
-                ).toThrow();
+                ).toThrow('cannot lock ref');
                 expect(fixtureGit(f.primary, ['rev-parse', MAIN])).toBe(f.main);
             });
         });
