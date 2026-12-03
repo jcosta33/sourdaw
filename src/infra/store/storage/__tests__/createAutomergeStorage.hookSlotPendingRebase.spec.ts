@@ -17,6 +17,20 @@ function row(id: string, name = id, state = 'idle'): Row {
     return { id, name, state };
 }
 
+function isRowSlot(value: unknown): value is RowSlot {
+    return (
+        typeof value === 'object' && value !== null && 'rows' in value && Array.isArray(value.rows) && 'mode' in value
+    );
+}
+
+function readSlot(root: RootDocument): RowSlot {
+    const slot = root.slot;
+    if (!isRowSlot(slot)) {
+        throw new Error('Expected the document to hold the row slot');
+    }
+    return slot;
+}
+
 function createDocumentPort(initial: RootDocument) {
     let doc: Doc<RootDocument> = from<RootDocument>(initial);
     const port: TestPort = {
@@ -30,10 +44,10 @@ function createDocumentPort(initial: RootDocument) {
     };
     return {
         port,
-        readRows: (): Row[] => structuredClone((doc.slot as RowSlot).rows),
+        readRows: (): Row[] => structuredClone(readSlot(doc).rows),
         applyPeerChange: (changeFn: (rows: Row[], slot: RowSlot) => void): void => {
             doc = change(doc, (draft) => {
-                const slot = draft.slot as RowSlot;
+                const slot = readSlot(draft);
                 changeFn(slot.rows, slot);
             });
         },
@@ -166,6 +180,20 @@ describe('createAutomergeStorage rebasing a pending write in a slot whose mutati
         storage.hydrate?.();
 
         expect(visibleRows(storage)).toEqual([row('a', 'renamed by peer', 'idle'), row('b'), row('c')]);
+    });
+
+    it('keeps a row gone that a peer deleted while the pending write edited it', () => {
+        const { document, storage } = openPendingWrite((current) => ({
+            ...current,
+            rows: current.rows.map((candidate) => (candidate.id === 'a' ? { ...candidate, state: 'busy' } : candidate)),
+        }));
+
+        document.applyPeerChange((rows) => {
+            rows.splice(0, 1);
+        });
+        storage.hydrate?.();
+
+        expect(visibleRows(storage)).toEqual([row('b'), row('c')]);
     });
 
     it('keeps the document list whole when a peer adds a row with a duplicate id', () => {
