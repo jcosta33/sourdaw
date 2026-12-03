@@ -326,7 +326,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/agentRunRecovery.spec.ts",
-                    "digest": "b39ea1cfacf3f259c2b42f48c6aa9e5e1ab01ff81259367f01199d481dac838b"
+                    "digest": "b3823391491c6bb371c83d2729928da7c29883156aa52ee2fa41f3138d0a3c1e"
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/agentRunWorkLease.spec.ts",
@@ -394,7 +394,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/agentRunRecovery.spec.ts",
-                    "digest": "b39ea1cfacf3f259c2b42f48c6aa9e5e1ab01ff81259367f01199d481dac838b"
+                    "digest": "b3823391491c6bb371c83d2729928da7c29883156aa52ee2fa41f3138d0a3c1e"
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/llmOrchestration/backendResolution/__tests__/getBackendChain.spec.ts",
