@@ -1,7 +1,13 @@
 import { type RefObject, useState, useRef, useEffect } from 'react';
 
 import { logger } from '#/infra/logger/appLogger';
-import { audioEngine, getAudioContext, playAudioBufferPreview } from '#/modules/AudioEngine/useCases';
+import {
+    type AudioPreviewIntent,
+    beginAudioPreviewIntent,
+    getAudioContext,
+    playAudioBufferPreview,
+    playAudioPreviewTone,
+} from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { renderPresetPreview } from '../../useCases/renderPresetPreview';
@@ -26,7 +32,7 @@ type PreviewRequest = {
 };
 type Owner = {
     request: PreviewRequest;
-    intent: ReturnType<typeof audioEngine.beginAudioPreviewIntent>;
+    intent: AudioPreviewIntent;
     stop: () => void;
 };
 
@@ -134,7 +140,7 @@ function admitPreview(state: PreviewState): Owner | null {
         return null;
     }
     state.setPlayingId(null);
-    const owner = createOwner(request, audioEngine.beginAudioPreviewIntent());
+    const owner = createOwner(request, beginAudioPreviewIntent());
     request.owner = owner;
     if (!ownsRequest(state, request) || request.phase !== 'admitting' || !owner.intent.isCurrent()) {
         releaseRequest(request);
@@ -315,7 +321,7 @@ function playPreviewTone(state: PreviewState, id: string, frequency: number, dur
         return;
     }
     void resumePreviewContext(state, owner);
-    const playback = audioEngine.playAudioPreviewTone(frequency, durationSec, owner.intent);
+    const playback = playAudioPreviewTone(frequency, durationSec, owner.intent);
     if (playback === null) {
         return;
     }
