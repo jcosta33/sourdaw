@@ -18345,14 +18345,6 @@
             "count": 1
         }
     },
-    "src/modules/Transport/useCases/transportControls/executePlayheadSeek.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Transport/useCases/transportControls/nativeRecordingCaptureHistory.ts": {
         "eslint/complexity": {
             "count": 3
