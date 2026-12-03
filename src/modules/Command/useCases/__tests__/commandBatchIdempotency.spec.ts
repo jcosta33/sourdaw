@@ -1,6 +1,7 @@
 import { from } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { logger } from '#/infra/logger/appLogger';
 import {
     configureAutomergeStoragePort,
     createAutomergeStorage,
@@ -1262,7 +1263,9 @@ describe('command batch idempotency', () => {
         projectDocument = projectBeforeCommit;
         commandBatchIdempotencyStore.hydrate();
         const executionError = new Error('divergence classifier unavailable');
-        const release = vi.fn(() => Promise.reject(new Error('repository release unavailable')));
+        const releaseError = new Error('repository release unavailable');
+        const release = vi.fn(() => Promise.reject(releaseError));
+        const loggedError = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
         commandBatchIdempotencyPort.setRepository({
             lookup: () => Promise.resolve({ status: 'missing' }),
             claim: () => Promise.resolve({ status: 'claimed' }),
@@ -1287,6 +1290,8 @@ describe('command batch idempotency', () => {
             })
         ).rejects.toBe(executionError);
         expect(release).toHaveBeenCalledOnce();
+        expect(loggedError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cause: releaseError }));
+        loggedError.mockRestore();
 
         // A leaked in-session claim would hide the completed project checkpoint and
         // let the resubmission execute again instead of replaying the receipt.
