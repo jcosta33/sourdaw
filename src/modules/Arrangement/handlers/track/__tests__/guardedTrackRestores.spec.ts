@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { handleDisableTrack } from '../disableTrack';
 import { handleRestoreMidiOutput } from '../restoreMidiOutput';
 import { handleRestoreTrackDisabled } from '../restoreTrackDisabled';
 import { handleRestoreTrackInput } from '../restoreTrackInput';
@@ -102,6 +103,64 @@ describe('guarded track restores', () => {
 
         it('is not itself undoable', () => {
             expect(handleRestoreTrackDisabled.undoable).toBe(false);
+        });
+
+        describe('as the compensation of a disableTrack inside an atomic batch', () => {
+            function describeDisable() {
+                withTrack({ id: 't1', disabled: false });
+                const forward = { type: 'disableTrack', payload: { trackId: 't1', disabled: true } } as const;
+                return handleDisableTrack.describe(forward, { actions: [forward], actionIndex: 0 });
+            }
+
+            it('certifies reapplication after divergence for the guarded inverse the disable describes', () => {
+                const { inverseAction } = describeDisable();
+
+                expect(inverseAction).toEqual({
+                    type: 'restoreTrackDisabled',
+                    payload: { trackId: 't1', expected: true, replacement: false },
+                });
+                if (inverseAction?.type !== 'restoreTrackDisabled') {
+                    throw new Error('disableTrack described no restoreTrackDisabled inverse');
+                }
+                expect(
+                    handleRestoreTrackDisabled.canReapplyAfterDivergence?.(inverseAction, {
+                        actions: [inverseAction],
+                        actionIndex: 0,
+                    })
+                ).toBe(true);
+            });
+
+            it('certifies the guarded redo too, and does so without reading the live track', () => {
+                const { redoAction } = describeDisable();
+                if (redoAction?.type !== 'restoreTrackDisabled') {
+                    throw new Error('disableTrack described no restoreTrackDisabled redo');
+                }
+                mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+
+                expect(
+                    handleRestoreTrackDisabled.canReapplyAfterDivergence?.(redoAction, {
+                        actions: [redoAction],
+                        actionIndex: 0,
+                    })
+                ).toBe(true);
+            });
+
+            it('satisfies every check the atomic batch makes of a compensation handler', () => {
+                const { inverseAction } = describeDisable();
+                if (inverseAction?.type !== 'restoreTrackDisabled') {
+                    throw new Error('disableTrack described no restoreTrackDisabled inverse');
+                }
+                const compensation = [inverseAction];
+
+                expect(handleRestoreTrackDisabled.validate).toBeTypeOf('function');
+                expect(handleRestoreTrackDisabled.batchRestriction).not.toBe('missing-validation');
+                expect(
+                    handleRestoreTrackDisabled.canReapplyAfterDivergence?.(inverseAction, {
+                        actions: compensation,
+                        actionIndex: compensation.length - 1,
+                    })
+                ).toBe(true);
+            });
         });
     });
 

@@ -7,22 +7,30 @@ import { isDisableTrackSessionEntry } from '../isDisableTrackSessionEntry';
 
 type DisableAction = Extract<AppAction, { type: 'disableTrack' }>;
 
+const mocks = vi.hoisted(() => ({
+    getTrackStoreState: vi.fn<() => { tracks: { id: string; disabled: boolean }[] } | null>(() => ({
+        tracks: [{ id: 't1', disabled: false }],
+    })),
+}));
+
 vi.mock('../../../useCases/getTrackStoreState', () => ({
-    getTrackStoreState: () => null,
+    getTrackStoreState: mocks.getTrackStoreState,
 }));
 
 const forward: DisableAction = { type: 'disableTrack', payload: { trackId: 't1', disabled: true } };
-const inverse: AppAction = {
-    type: 'restoreTrackDisabled',
-    payload: { trackId: 't1', expected: true, replacement: false },
-};
-const redo: AppAction = {
-    type: 'restoreTrackDisabled',
-    payload: { trackId: 't1', expected: false, replacement: true },
-};
+// The entry the handler records for a track that is enabled, so a drift between describe and the
+// validator turns the acceptance case red.
+const described = handleDisableTrack.describe(forward);
+if (!described.inverseAction || !described.redoAction) {
+    throw new Error('disableTrack described no guarded inverse and redo for an enabled track');
+}
+const inverse: AppAction = described.inverseAction;
+const redo: AppAction = described.redoAction;
 
 describe('isDisableTrackSessionEntry', () => {
     it('accepts the entry the handler describes', () => {
+        expect(inverse).toMatchObject({ type: 'restoreTrackDisabled' });
+        expect(redo).toMatchObject({ type: 'restoreTrackDisabled' });
         expect(isDisableTrackSessionEntry({ action: forward, inverseAction: inverse, redoAction: redo })).toBe(true);
     });
 
@@ -60,6 +68,7 @@ describe('isDisableTrackSessionEntry', () => {
     });
 
     it('accepts the entry the handler describes for a track it cannot find outside a batch', () => {
+        mocks.getTrackStoreState.mockReturnValueOnce(null);
         const description = handleDisableTrack.describe(forward);
 
         expect(description.inverseAction).toBeNull();

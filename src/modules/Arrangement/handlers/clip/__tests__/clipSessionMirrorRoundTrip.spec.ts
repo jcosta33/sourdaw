@@ -80,6 +80,7 @@ import { isBeatInClipLoopWindow } from '#/utils/clipLoopOrigin';
 import { type AppAction, type ActionHandler } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
+    NotificationEventBus,
     type NotifyPayload,
     type PromptPayload,
     setNotificationEventBus,
@@ -2698,11 +2699,16 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 bus.on('ui.notify', (payload) => {
                     notices.push(payload);
                 });
+                const previousBus = Container.get(NotificationEventBus);
                 setNotificationEventBus(bus);
 
-                expect((await undo()).headConsumed).toBe(true);
-                expect(notices).toEqual([]);
-                expect(read()).toBe(original);
+                try {
+                    expect((await undo()).headConsumed).toBe(true);
+                    expect(notices).toEqual([]);
+                    expect(read()).toBe(original);
+                } finally {
+                    setNotificationEventBus(previousBus);
+                }
             }
         );
 
