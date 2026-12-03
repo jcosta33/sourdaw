@@ -2336,7 +2336,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                             kind: 'audio',
                             frozen: true,
                             frozenBufferId: 'freeze-1',
-                            freezeState: { ...take },
+                            freezeState: take,
                         }),
                     ],
                     selectedTrackId: TRACK_ID,
