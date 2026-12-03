@@ -16,6 +16,16 @@ vi.mock('../../../repositories/webMidi/getTargetTrackId', () => ({
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const engine_double = {
+        context: {
+            currentTime: 2,
+            sampleRate: 48000,
+            baseLatency: 0,
+            outputLatency: 0,
+        },
+        ensureTrackStrip,
+        getTrackStrip,
+    };
     return {
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
@@ -31,16 +41,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         applyNoteExpression: vi.fn(),
         startFaustNote: vi.fn(),
         soundsNativeNotes: vi.fn(() => false),
-        audioEngine: {
-            context: {
-                currentTime: 2,
-                sampleRate: 48000,
-                baseLatency: 0,
-                outputLatency: 0,
-            },
-            ensureTrackStrip,
-            getTrackStrip,
-        },
+        audioEngine: engine_double,
+        readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         getFactoryDrumKitByIndex: () => null,

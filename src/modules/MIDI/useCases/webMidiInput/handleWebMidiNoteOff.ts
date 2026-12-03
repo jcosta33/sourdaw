@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-import { audioEngine, isMidiTransformDevice } from '#/modules/AudioEngine/useCases';
+import { isMidiTransformDevice, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { readBeatAtSamples } from '#/modules/Transport/stores';
 import { DEFAULT_NOTE_VELOCITY } from '#/utils/midiData';
 
@@ -85,6 +85,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         releaseVelocity: number = 0,
         timeStamp?: number | CapturedInputEventTime
     ): Promise<void> {
+        const engine = readAudioEngine();
         // When the key was released, not when this handler got its turn. The
         // recorded note length is the difference between two of these, so both
         // ends have to be measured on the same footing (audit MD-1).
@@ -123,7 +124,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             // held; an undone removal would replay it (#5257).
             await releaseKeyInRemovedYeastRack({
                 process: deps.processRealtimeMidiInput,
-                context: audioEngine.context,
+                context: engine.context,
                 yeastDeviceId,
                 instrumentTrackId,
                 note,
@@ -133,7 +134,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             });
         }
         if (instrumentTrack && yeastDevice) {
-            const context = audioEngine.context;
+            const context = engine.context;
             const sampleTime = dispatchFrame;
             const pendingRelease = pendingYeastRelease.begin(
                 `${instrumentTrackId}:${yeastDevice.id}`,
@@ -210,10 +211,10 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
                             instrumentTrackId,
                             trackDevices: instrumentTrack.devices,
                             toasterChildPad,
-                            strip: audioEngine.getTrackStrip(instrumentTrackId),
-                            engine: audioEngine,
+                            strip: engine.getTrackStrip(instrumentTrackId),
+                            engine,
                             context,
-                            resolveDestination: () => audioEngine.ensureTrackStrip(instrumentTrackId).gainNode,
+                            resolveDestination: () => engine.ensureTrackStrip(instrumentTrackId).gainNode,
                             deps,
                             capture: (start, release) =>
                                 startCapturedVoice(
@@ -321,7 +322,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         }
 
         if (noteData.fermenterDeviceId) {
-            const strip = audioEngine.getTrackStrip(instrumentTrackId);
+            const strip = engine.getTrackStrip(instrumentTrackId);
             // By instance id alone: a note-off has to release the very node its
             // note-on latched onto, so it must not fall back to the device kind.
             const deviceNode = resolveDeviceNode(strip, { deviceId: noteData.fermenterDeviceId });
@@ -330,10 +331,10 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             }
         }
 
-        releaseActiveToasterNote(noteData, (trackId) => audioEngine.getTrackStrip(trackId));
+        releaseActiveToasterNote(noteData, (trackId) => engine.getTrackStrip(trackId));
 
         if (noteData.grandBouleDeviceId) {
-            const strip = audioEngine.getTrackStrip(instrumentTrackId);
+            const strip = engine.getTrackStrip(instrumentTrackId);
             const deviceNode = resolveDeviceNode(strip, { deviceId: noteData.grandBouleDeviceId });
             if (deviceNode?.grandBouleControls) {
                 deviceNode.grandBouleControls.noteOff(note, dispatchFrame, releaseVelocity, noteData.channel);
@@ -346,7 +347,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         }
 
         if (noteData.levainDeviceId) {
-            const strip = audioEngine.getTrackStrip(instrumentTrackId);
+            const strip = engine.getTrackStrip(instrumentTrackId);
             const levainId = noteData.levainDeviceId;
             const deviceNode = resolveDeviceNode(strip, { deviceId: levainId });
             if (deviceNode?.levainControls) {
@@ -355,7 +356,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         }
 
         if (noteData.crumbsDeviceId) {
-            const strip = audioEngine.getTrackStrip(instrumentTrackId);
+            const strip = engine.getTrackStrip(instrumentTrackId);
             const deviceNode = resolveDeviceNode(strip, { deviceId: noteData.crumbsDeviceId });
             if (deviceNode?.crumbsControls) {
                 deviceNode.crumbsControls.noteOff(note, dispatchFrame, noteData.channel);
@@ -369,7 +370,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         }
 
         if (noteData.osc) {
-            const now = dispatchFrame / audioEngine.context.sampleRate;
+            const now = dispatchFrame / engine.context.sampleRate;
             const synthParams = deps.getSynthParamsForTrack(targetTrackId);
             const releaseTime = synthParams.release;
             if (noteData.osc._env) {

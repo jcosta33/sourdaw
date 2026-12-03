@@ -1,4 +1,4 @@
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 
 import { resolveDeviceNode } from './resolveDeviceNode';
 
@@ -93,7 +93,7 @@ export function routePedalToBodies(pedal: PedalMessage, deps: PedalRouteDependen
 }
 
 function writePedalToWebAudioNode(pedal: PedalMessage): void {
-    const strip = audioEngine.getTrackStrip(pedal.trackId);
+    const strip = readAudioEngine().getTrackStrip(pedal.trackId);
     const controls = resolveDeviceNode(strip, { deviceId: pedal.deviceId, type: 'grand-boule' })?.grandBouleControls;
     if (!controls?.ready) {
         return;

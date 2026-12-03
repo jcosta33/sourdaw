@@ -1,5 +1,5 @@
 import { inject } from '#/infra/di/inject';
-import { applyNoteExpression, audioEngine } from '#/modules/AudioEngine/useCases';
+import { applyNoteExpression, readAudioEngine } from '#/modules/AudioEngine/useCases';
 
 import {
     CC_ALL_NOTES_OFF,
@@ -182,9 +182,9 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
             }
 
             if (controlChange.cc === CC_CHANNEL_VOLUME) {
-                audioEngine.setTrackGain(targetTrackId, controlChange.normalized);
+                readAudioEngine().setTrackGain(targetTrackId, controlChange.normalized);
             } else if (controlChange.cc === CC_PAN) {
-                audioEngine.setTrackPan(targetTrackId, (controlChange.normalized * 2 - 1) * PAN_RANGE);
+                readAudioEngine().setTrackPan(targetTrackId, (controlChange.normalized * 2 - 1) * PAN_RANGE);
             }
 
             // The frame the notes around this controller are voiced at, so a pedal
@@ -215,7 +215,7 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
 
             const levainDevice = track?.devices.find((device) => device.type === 'levain');
             if (levainDevice) {
-                const strip = audioEngine.getTrackStrip(targetTrackId);
+                const strip = readAudioEngine().getTrackStrip(targetTrackId);
                 const deviceNode = resolveDeviceNode(strip, { deviceId: levainDevice.id, type: 'levain' });
                 if (deviceNode?.levainControls?.ready) {
                     // The raw wire bytes, deliberately: `handleCc` is the

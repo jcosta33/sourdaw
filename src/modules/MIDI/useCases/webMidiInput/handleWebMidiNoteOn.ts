@@ -3,9 +3,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import {
     applyNoteExpression,
-    audioEngine,
     findMidiTransformDevice,
     isBypassedNoteReceiver,
+    readAudioEngine,
     resolveDrumKitBy,
     resolveDrumKitOutputGain,
     resolveLiveNoteControls,
@@ -112,7 +112,7 @@ export const handleWebMidiNoteOn = inject({
                     ?.tracks.find((track) => track.id === targetTrackId)
                     ?.clips.find((clip) => clip.type === 'midi' && activeRecordingRef.current.includes(clip.id))?.id;
             }
-            const engine = audioEngine;
+            const engine = readAudioEngine();
             // When the key was struck, not when this handler got its turn on
             // the main thread (audit MD-1). Everything downstream — the voice
             // dispatch frame and the recorded note length — is measured from
