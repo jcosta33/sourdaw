@@ -566,11 +566,15 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                 runId: parsed.envelope.runId,
             },
         });
-        await commandBatchIdempotencyPort.release({
-            projectId: parsed.envelope.projectId,
-            idempotencyKey: parsed.envelope.idempotencyKey,
-            contentHash: batchContentHash,
-        });
+        try {
+            await commandBatchIdempotencyPort.release({
+                projectId: parsed.envelope.projectId,
+                idempotencyKey: parsed.envelope.idempotencyKey,
+                contentHash: batchContentHash,
+            });
+        } catch {
+            // The execution error is the outcome the caller must see; repository release is best effort.
+        }
         activeIdempotencyClaims.delete(`${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`);
         throw error;
     }

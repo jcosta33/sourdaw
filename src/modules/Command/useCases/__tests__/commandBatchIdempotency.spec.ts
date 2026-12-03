@@ -1246,6 +1246,61 @@ describe('command batch idempotency', () => {
         expect(runtimeEffectCount).toBe(0);
     });
 
+    it('surfaces the execution error and clears the in-session claim when the repository release rejects', async () => {
+        const batch = compileBatch();
+        const projectBeforeCommit = structuredClone(projectDocument);
+        const first = await executeVersionedCommandBatchEnvelope({
+            authority: batch.authority,
+            confirmed: true,
+            serialized: batch.serialized,
+        });
+        expect(first).toMatchObject({ status: 'committed' });
+        const projectWithCompletedCheckpoint = structuredClone(projectDocument);
+        const mutationsAfterFirst = mutationCount;
+
+        // Forget the completed checkpoint so the failing attempt starts unclaimed.
+        projectDocument = projectBeforeCommit;
+        commandBatchIdempotencyStore.hydrate();
+        const executionError = new Error('divergence classifier unavailable');
+        const release = vi.fn(() => Promise.reject(new Error('repository release unavailable')));
+        commandBatchIdempotencyPort.setRepository({
+            lookup: () => Promise.resolve({ status: 'missing' }),
+            claim: () => Promise.resolve({ status: 'claimed' }),
+            complete: () => Promise.resolve(),
+            release,
+        });
+        clearHandlerRegistry();
+        registerHandlerMap({
+            setTrackGain: {
+                ...createHandler({ execute: () => ({ status: 'written' }) }),
+                canReapplyAfterDivergence: () => {
+                    throw executionError;
+                },
+            },
+        });
+
+        await expect(
+            executeVersionedCommandBatchEnvelope({
+                authority: batch.authority,
+                confirmed: true,
+                serialized: batch.serialized,
+            })
+        ).rejects.toBe(executionError);
+        expect(release).toHaveBeenCalledOnce();
+
+        // A leaked in-session claim would hide the completed project checkpoint and
+        // let the resubmission execute again instead of replaying the receipt.
+        projectDocument = projectWithCompletedCheckpoint;
+        commandBatchIdempotencyStore.hydrate();
+        const resubmission = await executeVersionedCommandBatchEnvelope({
+            authority: batch.authority,
+            confirmed: true,
+            serialized: batch.serialized,
+        });
+        expect(resubmission).toMatchObject({ status: 'idempotent-replay' });
+        expect(mutationCount).toBe(mutationsAfterFirst);
+    });
+
     it('returns the prior receipt after the durable repository is recreated', async () => {
         configureCommandBatchIdempotency({ canExecute: () => true });
         const batch = compileBatch();
