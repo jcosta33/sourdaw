@@ -56,6 +56,7 @@ import { bridgeMarkerSectionToolCall } from './llmActionStrategies/markerSection
 import { bridgeMasterVcaToolCall } from './llmActionStrategies/masterVcaStrategy';
 import { bridgeMidiToolCall } from './llmActionStrategies/midiStrategy';
 import { bridgeRoutingToolCall } from './llmActionStrategies/routingStrategy';
+import { bridgeTimelineEditToolCall } from './llmActionStrategies/timelineEditStrategy';
 import { bridgeTrackToolCall } from './llmActionStrategies/trackStrategy';
 import { bridgeTransportTimelineToolCall } from './llmActionStrategies/transportTimelineStrategy';
 import { getAutomationPointLaneId } from './llmAutomationPointLaneId';
@@ -172,6 +173,11 @@ function bridgeToolCall({
     const automationRangeResult = bridgeAutomationRangeToolCall({ call, context, index, sectionSignatures });
     if (automationRangeResult !== null) {
         return automationRangeResult;
+    }
+
+    const timelineEditResult = bridgeTimelineEditToolCall({ call, context, index });
+    if (timelineEditResult !== null) {
+        return timelineEditResult;
     }
 
     return rejection(index, call.name, 'Tool is not in the executable LLM allowlist');

@@ -208,6 +208,7 @@ const applicationIdMaterializerByActionType: {
     setLoopEnabled: materializeByIdRule,
     setMetronomeEnabled: materializeByIdRule,
     restoreLoopRegion: materializeByIdRule,
+    restoreTimeSignatureChanges: materializeByIdRule,
     addClip: materializeByIdRule,
     moveClip: materializeByIdRule,
     restoreClipPlacement: materializeByIdRule,

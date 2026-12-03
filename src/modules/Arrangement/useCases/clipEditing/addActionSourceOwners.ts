@@ -226,6 +226,7 @@ const addActionSourceOwnersByActionType: {
     setLoopEnabled: addNoOwners,
     setMetronomeEnabled: addNoOwners,
     restoreLoopRegion: addNoOwners,
+    restoreTimeSignatureChanges: addNoOwners,
     addClip: addNoOwners,
     moveClip: addNoOwners,
     restoreClipPlacement: addNoOwners,

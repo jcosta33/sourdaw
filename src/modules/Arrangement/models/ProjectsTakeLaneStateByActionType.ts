@@ -50,6 +50,7 @@ export const projectsTakeLaneStateByActionType: { readonly [Type in AppActionTyp
     setLoopEnabled: false,
     setMetronomeEnabled: false,
     restoreLoopRegion: false,
+    restoreTimeSignatureChanges: false,
     addClip: false,
     moveClip: false,
     restoreClipPlacement: false,

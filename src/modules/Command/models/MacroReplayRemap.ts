@@ -191,6 +191,7 @@ export const macroReplayRemapByActionType: {
     setLoopEnabled: leaveReferencesUnmapped,
     setMetronomeEnabled: leaveReferencesUnmapped,
     restoreLoopRegion: leaveReferencesUnmapped,
+    restoreTimeSignatureChanges: leaveReferencesUnmapped,
     addClip: leaveReferencesUnmapped,
     moveClip: leaveReferencesUnmapped,
     restoreClipPlacement: leaveReferencesUnmapped,

@@ -131,7 +131,15 @@ export type TransportAppAction =
     | { type: 'togglePreRoll'; payload?: undefined }
     | { type: 'setPreRollBars'; payload: { bars: number } }
     | { type: 'addTimeSignatureChange'; payload: { beat: number; numerator: number; denominator: number } }
-    | { type: 'removeTimeSignatureChange'; payload: { beat: number } };
+    | { type: 'removeTimeSignatureChange'; payload: { beat: number } }
+    | {
+          /** Internal compare-and-swap replay action: the whole meter-change list before and after an edit. */
+          type: 'restoreTimeSignatureChanges';
+          payload: {
+              expected: { id: string; beat: number; numerator: number; denominator: number }[];
+              replacement: { id: string; beat: number; numerator: number; denominator: number }[];
+          };
+      };
 
 declare module '#/utils/handlerContract' {
     // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration-merging target: a type alias cannot merge

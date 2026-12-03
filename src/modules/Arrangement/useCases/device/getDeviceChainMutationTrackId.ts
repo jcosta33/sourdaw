@@ -83,6 +83,7 @@ export const deviceChainMutationTrackIdByActionType: {
     setLoopEnabled: noMutatedTrack,
     setMetronomeEnabled: noMutatedTrack,
     restoreLoopRegion: noMutatedTrack,
+    restoreTimeSignatureChanges: noMutatedTrack,
     addClip: noMutatedTrack,
     moveClip: noMutatedTrack,
     restoreClipPlacement: noMutatedTrack,

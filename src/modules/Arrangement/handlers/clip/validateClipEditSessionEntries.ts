@@ -468,7 +468,10 @@ export function isRestoreTimeOperationSessionPayload(value: unknown): boolean {
  * global restore plan: both plans valid, both global, and the redo exactly the undo reversed.
  */
 function isGlobalTimeRestorePair(entry: HandlerSessionActionEntry): boolean {
-    if (entry.inverseAction?.type !== 'restoreTimeOperationState' || entry.redoAction?.type !== 'restoreTimeOperationState') {
+    if (
+        entry.inverseAction?.type !== 'restoreTimeOperationState' ||
+        entry.redoAction?.type !== 'restoreTimeOperationState'
+    ) {
         return false;
     }
     const inversePlan: unknown = entry.inverseAction.payload.plan;
@@ -509,7 +512,13 @@ export function isDuplicateTimeRangeSessionEntry(entry: HandlerSessionActionEntr
         return false;
     }
     const { startBeat, endBeat } = entry.action.payload;
-    return Number.isFinite(startBeat) && Number.isFinite(endBeat) && startBeat >= 0 && endBeat > startBeat && isGlobalTimeRestorePair(entry);
+    return (
+        Number.isFinite(startBeat) &&
+        Number.isFinite(endBeat) &&
+        startBeat >= 0 &&
+        endBeat > startBeat &&
+        isGlobalTimeRestorePair(entry)
+    );
 }
 
 export function isDeleteTimeSessionEntry(entry: HandlerSessionActionEntry): boolean {

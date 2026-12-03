@@ -68,6 +68,7 @@ export const legacyRangeRemovalByActionType: {
     setLoopEnabled: notLegacyRangeWrite,
     setMetronomeEnabled: notLegacyRangeWrite,
     restoreLoopRegion: notLegacyRangeWrite,
+    restoreTimeSignatureChanges: notLegacyRangeWrite,
     addClip: notLegacyRangeWrite,
     moveClip: notLegacyRangeWrite,
     restoreClipPlacement: notLegacyRangeWrite,

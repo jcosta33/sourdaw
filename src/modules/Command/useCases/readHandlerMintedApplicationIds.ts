@@ -113,6 +113,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     setLoopEnabled: noHandlerMintedIds,
     setMetronomeEnabled: noHandlerMintedIds,
     restoreLoopRegion: noHandlerMintedIds,
+    restoreTimeSignatureChanges: noHandlerMintedIds,
     addClip: noHandlerMintedIds,
     moveClip: noHandlerMintedIds,
     restoreClipPlacement: noHandlerMintedIds,

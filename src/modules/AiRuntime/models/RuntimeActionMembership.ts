@@ -41,6 +41,7 @@ const runtimeActionMembershipByActionType = {
     setLoopEnabled: true,
     setMetronomeEnabled: true,
     restoreLoopRegion: false,
+    restoreTimeSignatureChanges: false,
     addClip: true,
     drawClip: true,
     duplicateClipAt: true,

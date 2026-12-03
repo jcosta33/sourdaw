@@ -69,6 +69,7 @@ export const plannedOwnerProjectorByActionType: {
     setLoopEnabled: projectEveryOwner,
     setMetronomeEnabled: projectEveryOwner,
     restoreLoopRegion: projectEveryOwner,
+    restoreTimeSignatureChanges: projectEveryOwner,
     addClip: projectEveryOwner,
     moveClip: projectEveryOwner,
     restoreClipPlacement: projectEveryOwner,

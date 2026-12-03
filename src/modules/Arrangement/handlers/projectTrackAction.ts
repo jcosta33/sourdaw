@@ -223,6 +223,7 @@ export const trackProjectionByActionType: {
     setLoopEnabled: keepTrack,
     setMetronomeEnabled: keepTrack,
     restoreLoopRegion: keepTrack,
+    restoreTimeSignatureChanges: keepTrack,
     addClip: keepTrack,
     moveClip: keepTrack,
     restoreClipPlacement: keepTrack,
