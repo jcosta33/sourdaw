@@ -45,7 +45,15 @@ function createEntryBeginningReplayContract(actionType: 'restoreAutomationLanePo
 }
 
 function createCapturedDeviceReplayContract(
-    actionType: 'setBacteriaFactoryPatch' | 'setGlutenFactoryPreset' | 'setLevainIdentity' | 'setToasterFactoryKit'
+    actionType:
+        | 'setBacteriaFactoryPatch'
+        | 'setCrustFactoryPreset'
+        | 'setGlutenFactoryPreset'
+        | 'setGrandBouleDeviceState'
+        | 'setLevainIdentity'
+        | 'setProofPatchSelection'
+        | 'setToasterFactoryKit'
+        | 'setToasterMasterGain'
 ): SessionActionContract {
     return {
         actionType,
@@ -113,9 +121,13 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
             restoreEntry: (entry) => getHandlerByType('insertAutomationLanePoints')?.restoreSessionEntry?.(entry),
         },
         createCapturedDeviceReplayContract('setBacteriaFactoryPatch'),
+        createCapturedDeviceReplayContract('setCrustFactoryPreset'),
         createCapturedDeviceReplayContract('setGlutenFactoryPreset'),
+        createCapturedDeviceReplayContract('setGrandBouleDeviceState'),
         createCapturedDeviceReplayContract('setLevainIdentity'),
+        createCapturedDeviceReplayContract('setProofPatchSelection'),
         createCapturedDeviceReplayContract('setToasterFactoryKit'),
+        createCapturedDeviceReplayContract('setToasterMasterGain'),
         createInternalReplayContract('discardRecording'),
         createInternalReplayContract('restoreRecording'),
         createOwnerEntryReplayContract('editTempoMap'),

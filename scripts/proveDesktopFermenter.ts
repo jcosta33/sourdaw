@@ -19,6 +19,11 @@ import { basename, dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import {
+    crumbsSamplerFailure,
+    freshCrumbsSamplerObservations,
+    type CrumbsSamplerObservations,
+} from './desktopCrumbsSamplerEvidence.ts';
+import {
     familyFailure,
     freshFamilyObservations,
     type EditorFamilyDrive,
@@ -36,6 +41,12 @@ import {
     type FermenterDrive,
     type FermenterObservation,
 } from './desktopFermenterEvidence.ts';
+import {
+    auditionFailure,
+    CaptureReadError,
+    freshAuditionObservations,
+    type AuditionObservations,
+} from './desktopGrandBouleAuditionEvidence.ts';
 import { digestPayloadComponents, payloadRelativePaths } from './desktopLatencyRecord.ts';
 
 const APP_PATH = 'release/desktop/mac-arm64/Sourdaw.app';
@@ -44,7 +55,8 @@ const COMMIT = /^[a-f0-9]{40}$/u;
 const DIGEST = /^[a-f0-9]{64}$/u;
 const RUN_NUMBER = /^[1-9][0-9]{0,19}$/u;
 const MAX_RECEIPT_BYTES = 1024;
-const USAGE = 'Expected either --capture --receipt PATH or [--family | --workspace] --receipt PATH --json PATH';
+const USAGE =
+    'Expected either --capture --receipt PATH or [--family | --workspace | --audition | --crumbs] --receipt PATH --json PATH';
 
 type RunIdentity = { sourceSha: string; runId: string; runAttempt: string };
 type Digests = { payloadSha256: string; executableSha256: string };
@@ -65,6 +77,11 @@ type FailureCode =
     | 'observations-incomplete'
     | NonNullable<ReturnType<typeof familyFailure>>
     | NonNullable<ReturnType<typeof workspaceFailure>>
+    | NonNullable<ReturnType<typeof auditionFailure>>
+    | 'crumbs-observations-incomplete'
+    | 'crumbs-control-invalid'
+    | 'crumbs-audio-invalid'
+    | 'crumbs-not-scheduled-main'
     | 'checkout-changed'
     | 'bundle-changed'
     | 'driver-failed';
@@ -378,6 +395,61 @@ export async function runEditorWorkspaceProof(
     return { ...record, scope: 'packaged-premium-editor-workspace', observations };
 }
 
+type AuditionRecord = BoundRecord & {
+    scope: 'packaged-grand-boule-output-audition';
+    observations: AuditionObservations;
+};
+
+type CrumbsRecord = BoundRecord & { scope: 'packaged-crumbs-sampler'; observations: CrumbsSamplerObservations };
+export async function runCrumbsSamplerProof(
+    options: Options,
+    env: NodeJS.ProcessEnv,
+    ports: { hostSupported: boolean; drive: (binary: string, observations: CrumbsSamplerObservations) => Promise<void> }
+): Promise<CrumbsRecord> {
+    const observations = freshCrumbsSamplerObservations();
+    const record = await runBoundObservation(options, env, ports.hostSupported, async (binary) => {
+        if (env.GITHUB_EVENT_NAME !== 'schedule' || env.GITHUB_REF !== 'refs/heads/main') {
+            throw new FermenterProofError('crumbs-not-scheduled-main');
+        }
+        await ports.drive(binary, observations);
+        const failure = crumbsSamplerFailure(observations);
+        if (failure) {
+            throw new FermenterProofError(failure);
+        }
+    });
+    const result: CrumbsRecord = { ...record, scope: 'packaged-crumbs-sampler', observations };
+    if (record.failureCode === 'capture-unavailable' || record.failureCode === 'crumbs-not-scheduled-main') {
+        result.verdict = 'not-run';
+    }
+    return result;
+}
+export async function runGrandBouleAuditionProof(
+    options: Options,
+    env: NodeJS.ProcessEnv,
+    ports: { hostSupported: boolean; drive: (binary: string, observations: AuditionObservations) => Promise<void> }
+): Promise<AuditionRecord> {
+    const observations = freshAuditionObservations();
+    const record = await runBoundObservation(options, env, ports.hostSupported, async (binary) => {
+        try {
+            await ports.drive(binary, observations);
+        } catch (error) {
+            if (error instanceof CaptureReadError) {
+                throw new FermenterProofError('capture-unavailable');
+            }
+            throw error;
+        }
+        const failure = auditionFailure(observations);
+        if (failure) {
+            throw new FermenterProofError(failure);
+        }
+    });
+    const result: AuditionRecord = { ...record, scope: 'packaged-grand-boule-output-audition', observations };
+    if (record.failureCode === 'capture-unavailable') {
+        result.verdict = 'not-run';
+    }
+    return result;
+}
+
 /** Publish a fully written private file under its final name, without overwriting prior evidence. */
 function writeFinalJson(path: string, value: object): void {
     const directory = mkdtempSync(join(dirname(path), '.fermenter-'));
@@ -401,13 +473,16 @@ async function main(): Promise<number> {
             capture: { type: 'boolean' },
             family: { type: 'boolean' },
             workspace: { type: 'boolean' },
+            audition: { type: 'boolean' },
+            crumbs: { type: 'boolean' },
             receipt: { type: 'string' },
             json: { type: 'string' },
         },
     });
     const checkout = process.cwd();
-    const { capture, family, workspace, receipt, json } = values;
-    if (!receipt || (family && workspace) || (capture && (family || workspace || json !== undefined))) {
+    const { capture, family, workspace, audition, crumbs, receipt, json } = values;
+    const observerCount = [family, workspace, audition, crumbs].filter(Boolean).length;
+    if (!receipt || observerCount > 1 || (capture && (observerCount > 0 || json !== undefined))) {
         throw new TypeError(USAGE);
     }
     const options = { checkout, app: join(checkout, APP_PATH), receipt };
@@ -420,8 +495,24 @@ async function main(): Promise<number> {
     if (!json) {
         throw new TypeError(USAGE);
     }
-    let record: FamilyRecord | ProofRecord | WorkspaceRecord;
-    if (workspace) {
+    let record: FamilyRecord | ProofRecord | WorkspaceRecord | AuditionRecord | CrumbsRecord;
+    if (crumbs) {
+        record = await runCrumbsSamplerProof(options, process.env, {
+            hostSupported,
+            async drive(binary, observations) {
+                const { driveDesktopCrumbsSampler } = await import('./desktopCrumbsSamplerDrive.ts');
+                await driveDesktopCrumbsSampler(binary, observations);
+            },
+        });
+    } else if (audition) {
+        record = await runGrandBouleAuditionProof(options, process.env, {
+            hostSupported,
+            async drive(binary, observations) {
+                const { driveDesktopGrandBouleAudition } = await import('./desktopGrandBouleAuditionDrive.ts');
+                await driveDesktopGrandBouleAudition(binary, observations);
+            },
+        });
+    } else if (workspace) {
         record = await runEditorWorkspaceProof(options, process.env, {
             hostSupported,
             async drive(binary, observations) {
@@ -448,7 +539,11 @@ async function main(): Promise<number> {
     }
     writeFinalJson(json, record);
     let label = 'Fermenter';
-    if (workspace) {
+    if (crumbs) {
+        label = 'Crumbs Sampler';
+    } else if (audition) {
+        label = 'Grand Boule output audition';
+    } else if (workspace) {
         label = 'Premium editor workspace';
     } else if (family) {
         label = 'Premium editor family';

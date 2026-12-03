@@ -84,6 +84,7 @@ import { type BoundRefinementValue, type RefinementClause } from './bindRefineme
 import { bridgeBackingVocalPlatePlan } from './bridgeBackingVocalPlatePlan';
 import { bridgeDrumRenderComparisonPlan } from './bridgeDrumRenderComparisonPlan';
 import { bridgeSharedVocalFxBusesPlan } from './bridgeSharedVocalFxBusesPlan';
+import { clipProtectionReading } from './clipProtectionReading';
 import {
     getSpentCreationBudgetReason,
     SPENT_CREATION_BUDGET_INFIX,
@@ -169,7 +170,7 @@ import { projectBatchLocalCreation } from './projectBatchLocalCreation';
 import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { protectionObjectForms } from './protectionObjectForms';
-import { readExplicitProtections } from './readExplicitProtections';
+import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
@@ -2932,22 +2933,26 @@ function getNamedReferenceSpans(
 }
 
 /**
- * The name of the one section the scope text names in whole; null when it names none, several, or a
- * name several sections share. Names are read longest first, so "Chorus Two" names that section
- * alone and never the "Chorus" inside it, while "Chorus or Chorus Two" names both.
+ * The name of the one existing section a section request states, whole, between its section intent
+ * and its beat range ("remove the section Chorus Two from beat 16 to beat 32"); null when that text is
+ * no section's whole name or a name several sections share. The text and each name are normalized
+ * alike and compared whole, never searched for a name inside it, so a request naming a section the
+ * project lacks never names a shorter one its name contains.
  */
 function getWholeSectionReferenceName(
-    scopeText: string,
+    promptText: string,
     sections: readonly { id: string; name: string }[]
 ): string | null {
-    const namedIds = new Set(getNamedReferenceSpans(scopeText, sections).map((span) => span.id));
-    const named = sections.filter((section) => namedIds.has(section.id));
-    if (named.length !== 1) {
+    const slot = getSectionNameSlot(promptText);
+    if (slot === null) {
         return null;
     }
-    const name = normalizePromptText(named[0]!.name);
-    const sharingName = sections.filter((section) => normalizePromptText(section.name) === name);
-    return sharingName.length === 1 ? named[0]!.name : null;
+    const name = normalizePromptText(getLabeledSectionName(slot) ?? slot);
+    if (name.length === 0) {
+        return null;
+    }
+    const named = sections.filter((section) => normalizePromptText(section.name) === name);
+    return named.length === 1 ? named[0]!.name : null;
 }
 
 /**
@@ -3277,18 +3282,33 @@ function parseExplicitSectionName(value: string): string | null {
     return trimmed.replace(/[,:;.?!]+$/u, '').trim() || null;
 }
 
-function getSectionNameFromPrompt(promptText: string): string | null {
+/**
+ * The text after the first section intent in the clause, up to the beat range; null when the range
+ * comes before that intent.
+ */
+function getSectionNameSlot(promptText: string): string | null {
     const intent = /\b(?:add|create|remove|delete|rename)(?:\s+the|\s+a)?\s+section\b/iu.exec(promptText);
     const range = getSectionRangeFromPrompt(promptText);
     if (!intent || !range || range.startIndex <= intent.index + intent[0].length) {
         return null;
     }
-    const assertedName = promptText.slice(intent.index + intent[0].length, range.startIndex).trim();
-    const explicitLabel = /^(?:named|called)\s+(.+)$/iu.exec(assertedName);
-    if (!explicitLabel) {
+    return promptText.slice(intent.index + intent[0].length, range.startIndex).trim();
+}
+
+/** The text after a leading "named" or "called" label in a section name slot, or null without one. */
+function getLabeledSectionName(slot: string): string | null {
+    return /^(?:named|called)\s+(.+)$/iu.exec(slot)?.[1] ?? null;
+}
+
+function getSectionNameFromPrompt(promptText: string): string | null {
+    const assertedName = getSectionNameSlot(promptText);
+    if (assertedName === null) {
         return null;
     }
-    const rawName = explicitLabel[1] ?? '';
+    const rawName = getLabeledSectionName(assertedName);
+    if (rawName === null) {
+        return null;
+    }
     if (/^(?:"|'|“|‘)/u.test(rawName.trim())) {
         return parseExplicitSectionName(rawName);
     }
@@ -7488,9 +7508,11 @@ function refuseWhenProtectionIsUnresolved(
 
 /**
  * The clips a request's explicit protections and exclusions keep, whether every member resolved, and
- * the text that reading was taken from. A resolved track clause is blanked and the request read again
- * only when the whole request does not parse completely, since removing a following track clause can
- * extend an earlier exclusion; the blanked text keeps every offset of the request.
+ * the text that reading was taken from. The clauses the track reader classifies are blanked and the
+ * request read again only when the whole request does not parse completely, since removing a following
+ * track clause can extend an earlier exclusion: a resolved track clause, and a protection clause the
+ * track reader reads as protecting nothing (`protectsNothing`) that names no clip, by the clip noun or by
+ * a clip's name or close name ("keep the Kick level punchy"). The blanked text keeps every offset of the request.
  */
 function readClipProtection(
     prompt: string,
@@ -7501,7 +7523,10 @@ function readClipProtection(
     if (clipProtection.complete) {
         return { ...clipProtection, read: prompt };
     }
-    const clipPrompt = trackProtections.resolvedTrackClauses.reduce(
+    const inertClauses = inertProtectionClauses
+        .read(prompt, context)
+        .filter(({ start, end }) => !clipProtectionReading.namesClip(prompt.slice(start, end), context));
+    const clipPrompt = [...trackProtections.resolvedTrackClauses, ...inertClauses].reduce(
         (text, { start, end }) => `${text.slice(0, start)}${' '.repeat(end - start)}${text.slice(end)}`,
         prompt
     );

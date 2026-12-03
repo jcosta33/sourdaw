@@ -125,14 +125,6 @@ describe('validateActions', () => {
     });
 
     it.each([
-        {
-            type: 'createTrackAlternative',
-            payload: { trackId: 'track-1', name: 'Alt', duplicateActive: false, alternativeId: 'alt-1' },
-        },
-        {
-            type: 'deleteTrackAlternative',
-            payload: { trackId: 'track-1', alternativeId: 'alt-1', fallbackAlternativeId: 'alt-2' },
-        },
         { type: 'duplicateClip', payload: { clipId: 'clip-1', targetClipId: 'clip-2' } },
         { type: 'duplicateClipToNextBar', payload: { clipId: 'clip-1', targetClipId: 'clip-2' } },
         { type: 'addMarker', payload: { beat: 4, name: 'Verse', markerId: 'marker-1' } },
@@ -141,9 +133,6 @@ describe('validateActions', () => {
             type: 'addAutomationLane',
             payload: { trackId: 'track-1', parameterId: 'gain', parameterName: 'Gain', laneId: 'lane-1' },
         },
-        { type: 'generateDrumPattern', payload: { style: 'house', startBeat: 4 } },
-        { type: 'generateMelody', payload: { style: 'ambient', octave: 4 } },
-        { type: 'generateChordProgression', payload: { style: 'jazz', startBeat: 4 } },
         { type: 'extractGroove', payload: { clipId: 'clip-1', templateId: 'groove-1' } },
         { type: 'createCollabSession', payload: { name: 'Review', sessionId: 'session-1' } },
         {

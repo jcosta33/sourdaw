@@ -423,6 +423,10 @@ const CONTINUE_ON_ERROR_STEP_PINS: readonly SoftenedStepPin[] = [
         PREMIUM_EDITOR_UPLOAD,
         EDITOR_WORKSPACE_PROOF,
         EDITOR_WORKSPACE_UPLOAD,
+        'Observe Grand Boule output audition in the packaged app',
+        'Upload the Grand Boule output audition record',
+        'Observe Crumbs Sampler in the packaged app',
+        'Upload the Crumbs Sampler record',
     ].map((step) => ({
         workflow: 'nightly.yml',
         job: 'desktop-measure',
@@ -464,6 +468,7 @@ const { document: nightlyDocument, parsed: nightly } = loadWorkflow('nightly.yml
 const { parsed: nightlyEvidenceReporter } = loadWorkflow('nightly-evidence-report.yml');
 const { parsed: hostedQuantumMeasurement } = loadWorkflow('quantum-measurements.yml');
 const { parsed: hostedWasm } = loadWorkflow('wasm-artifacts.yml');
+const { parsed: desktopPackageSmoke } = loadWorkflow('desktop-package-smoke.yml');
 const parsedVercelConfig: unknown = JSON.parse(readFileSync(join(repositoryRoot, 'vercel.json'), 'utf8'));
 const vercelConfig = asRecord(parsedVercelConfig, 'Vercel configuration');
 
@@ -1688,6 +1693,11 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
         'cargo clippy --package daw-engine --package daw-plugin-host --package sourdaw-harness-fx --all-targets --all-features'
     );
     expect(recordAt(windowsLint, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
+    const windowsScanner = stepNamed(windowsConsumer, 'Test scanning canonical Windows paths');
+    expect(windowsScanner.run).toBe(
+        'cargo test --locked --package daw-plugin-host --lib scanner::tests::scan_directory_accepts_a_canonicalized_windows_root -- --exact'
+    );
+    expect(recordAt(windowsScanner, 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
     const windowsNames = arrayAt(windowsConsumer, 'steps').map((step) => asRecord(step, 'step').name);
     expect(windowsNames.indexOf('Lint the Windows audio crates')).toBeLessThan(
         windowsNames.indexOf('Test the audio crates')
@@ -1703,6 +1713,7 @@ type WorkflowSet = {
     nightlyEvidenceReporter: UnknownRecord;
     hostedQuantumMeasurement: UnknownRecord;
     hostedWasm: UnknownRecord;
+    desktopPackageSmoke: UnknownRecord;
 };
 
 function workflowSet(): WorkflowSet {
@@ -1715,6 +1726,7 @@ function workflowSet(): WorkflowSet {
         nightlyEvidenceReporter,
         hostedQuantumMeasurement,
         hostedWasm,
+        desktopPackageSmoke,
     };
 }
 
@@ -1729,6 +1741,7 @@ function cloneWorkflows(label: string): WorkflowSet {
         nightlyEvidenceReporter: asRecord(clone.nightlyEvidenceReporter, `${label} nightly evidence reporter`),
         hostedQuantumMeasurement: asRecord(clone.hostedQuantumMeasurement, `${label} hosted quantum measurement`),
         hostedWasm: asRecord(clone.hostedWasm, `${label} hosted WASM`),
+        desktopPackageSmoke: asRecord(clone.desktopPackageSmoke, `${label} desktop package smoke`),
     };
 }
 
@@ -1759,6 +1772,7 @@ function workflowFiles(set: WorkflowSet): ReadonlyArray<readonly [string, Unknow
         ['nightly-evidence-report.yml', set.nightlyEvidenceReporter],
         ['quantum-measurements.yml', set.hostedQuantumMeasurement],
         ['wasm-artifacts.yml', set.hostedWasm],
+        ['desktop-package-smoke.yml', set.desktopPackageSmoke],
     ];
 }
 
@@ -2872,8 +2886,116 @@ function assertPackagedEditorWorkspaceProof(candidate: UnknownRecord): void {
         'if-no-files-found': 'error',
     });
 }
+function assertPackagedGrandBouleAudition(candidate: UnknownRecord): void {
+    const job = jobAt(candidate, 'desktop-measure');
+    const steps = jobSteps('nightly.yml', 'desktop-measure', job);
+    const proof = stepNamed(job, 'Observe Grand Boule output audition in the packaged app');
+    const upload = stepNamed(job, 'Upload the Grand Boule output audition record');
+    expect(steps[steps.indexOf(stepNamed(job, EDITOR_WORKSPACE_UPLOAD)) + 1]).toBe(proof);
+    expect(steps[steps.indexOf(proof) + 1]).toBe(upload);
+    expect(proof).toMatchObject({
+        id: 'prove-grand-boule-audition',
+        if: FERMENTER_ADMISSION,
+        'continue-on-error': true,
+        'timeout-minutes': 15,
+        env: { FERMENTER_CAPTURE_OUTCOME: '${{ steps.capture-fermenter.outcome }}' },
+    });
+    expect(stringAt(proof, 'run').trimEnd().split('\n')).toEqual([
+        'if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then',
+        '  if ! SwitchAudioSource -t input -s "BlackHole 2ch"; then',
+        '    echo "::warning::Could not preselect BlackHole input; the packaged audition will verify the current input"',
+        '  fi',
+        'else',
+        '  echo "::warning::BlackHole input preselection is limited to GitHub-hosted runners"',
+        'fi',
+        'node scripts/proveDesktopFermenter.ts --audition --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --json "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"',
+    ]);
+    expect(upload).toMatchObject({
+        if: "${{ !cancelled() && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}",
+        'continue-on-error': true,
+        uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+    });
+    expect(recordAt(upload, 'with')).toEqual({
+        name: 'desktop-grand-boule-audition-${{ github.sha }}-${{ github.run_attempt }}',
+        path: '${{ runner.temp }}/sourdaw-grand-boule-audition-${{ github.run_id }}-${{ github.run_attempt }}.json',
+        'retention-days': 7,
+        'if-no-files-found': 'error',
+    });
+}
+
+function assertPackagedCrumbsSampler(candidate: UnknownRecord): void {
+    const job = jobAt(candidate, 'desktop-measure');
+    const steps = jobSteps('nightly.yml', 'desktop-measure', job);
+    const proof = stepNamed(job, 'Observe Crumbs Sampler in the packaged app');
+    const upload = stepNamed(job, 'Upload the Crumbs Sampler record');
+    expect(steps[steps.indexOf(stepNamed(job, 'Upload the Grand Boule output audition record')) + 1]).toBe(proof);
+    expect(steps[steps.indexOf(proof) + 1]).toBe(upload);
+    expect(proof).toMatchObject({
+        id: 'prove-crumbs-sampler',
+        if: FERMENTER_ADMISSION,
+        'continue-on-error': true,
+        'timeout-minutes': 15,
+        env: { FERMENTER_CAPTURE_OUTCOME: '${{ steps.capture-fermenter.outcome }}' },
+    });
+    expect(stringAt(proof, 'run').trimEnd().split('\n')).toEqual([
+        'node scripts/proveDesktopFermenter.ts --crumbs --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --json "$RUNNER_TEMP/sourdaw-crumbs-sampler-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"',
+    ]);
+    expect(upload).toMatchObject({
+        if: "${{ !cancelled() && (steps.prove-crumbs-sampler.outcome == 'success' || steps.prove-crumbs-sampler.outcome == 'failure') }}",
+        'continue-on-error': true,
+        uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+    });
+    expect(recordAt(upload, 'with')).toEqual({
+        name: 'desktop-crumbs-sampler-${{ github.sha }}-${{ github.run_attempt }}',
+        path: '${{ runner.temp }}/sourdaw-crumbs-sampler-${{ github.run_id }}-${{ github.run_attempt }}.json',
+        'retention-days': 7,
+        'if-no-files-found': 'error',
+    });
+}
 
 describe('health gates workflow contract', () => {
+    it('pins the Crumbs witness to scheduled main and its matching receipt', () => {
+        assertPackagedCrumbsSampler(nightly);
+        const name = 'Observe Crumbs Sampler in the packaged app';
+        const proof = stepNamed(jobAt(nightly, 'desktop-measure'), name);
+        for (const change of [
+            { if: FERMENTER_ADMISSION.replace("github.event_name == 'schedule' && ", '') },
+            { if: FERMENTER_ADMISSION.replace("github.ref == 'refs/heads/main' && ", '') },
+            { run: stringAt(proof, 'run').replace('--crumbs ', '') },
+            { run: stringAt(proof, 'run').replace('sourdaw-fermenter-build-', 'different-receipt-') },
+        ]) {
+            const candidate = cloneWorkflows('altered Crumbs proof').nightly;
+            Object.assign(stepNamed(jobAt(candidate, 'desktop-measure'), name), change);
+            expect(() => assertPackagedCrumbsSampler(candidate)).toThrow();
+        }
+    });
+    it('pins the separate exact-receipt Grand Boule audition after workspace evidence', () => {
+        assertPackagedGrandBouleAudition(nightly);
+        const proofName = 'Observe Grand Boule output audition in the packaged app';
+        const proof = stepNamed(jobAt(nightly, 'desktop-measure'), proofName);
+        for (const change of [
+            { if: FERMENTER_ADMISSION.replace("github.event_name == 'schedule' && ", '') },
+            { if: FERMENTER_ADMISSION.replace('!cancelled()', 'always()') },
+            {
+                run: stringAt(proof, 'run').replace(
+                    'if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then',
+                    'if true; then'
+                ),
+            },
+            { run: stringAt(proof, 'run').replace('SwitchAudioSource -t input -s "BlackHole 2ch"', 'true') },
+            { run: stringAt(proof, 'run').replace('--audition ', '') },
+            { run: stringAt(proof, 'run').replace('sourdaw-fermenter-build-', 'different-receipt-') },
+            { env: { FERMENTER_CAPTURE_OUTCOME: 'success' } },
+            { 'continue-on-error': false },
+        ]) {
+            const candidate = cloneWorkflows('altered audition proof').nightly;
+            Object.assign(stepNamed(jobAt(candidate, 'desktop-measure'), proofName), change);
+            expect(() => assertPackagedGrandBouleAudition(candidate)).toThrow();
+        }
+    });
+
     it('runs the separate workspace observation after the family record with the exact scheduled receipt and narrow upload', () => {
         assertPackagedEditorWorkspaceProof(nightly);
     });
@@ -4701,7 +4823,7 @@ describe('health gates workflow contract', () => {
             const candidate = loadWorkflow(file).parsed;
             callers += assertVerifiedPnpmCallers(candidate, file === 'wasm-artifacts.yml');
         }
-        expect(callers).toBe(29);
+        expect(callers).toBe(30);
 
         const oldBootstrap = structuredClone(validationWorkflow);
         stepNamed(jobAt(oldBootstrap, 'lint'), PNPM_SETUP_STEP).uses =

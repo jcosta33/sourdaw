@@ -10,7 +10,7 @@ import {
     externalPluginParameterStore,
     writeExternalPluginParameterSnapshot,
 } from '../../stores/externalPluginParameterStore';
-import { writeExternalPluginTail } from '../../stores/externalPluginTailStore';
+import { reviseExternalPluginTail, writeExternalPluginTail } from '../../stores/externalPluginTailStore';
 
 import { activationFailureMessage } from './activationFailureMessage';
 import {
@@ -27,6 +27,7 @@ import {
     type ExternalPluginActivationResult,
 } from './externalPluginActivationTasks';
 import { externalPluginRestoreFailures } from './externalPluginRestoreFailures';
+import { externalPluginServiceMessages } from './externalPluginServiceMessages';
 import { loadedExternalInstancePluginIds, loadedExternalInstances } from './loadedExternalInstances';
 import { loadPlugin } from './loadPlugin';
 import { markExternalPluginRestoreFailure } from './markExternalPluginRestoreFailure';
@@ -39,6 +40,7 @@ import { toExternalPluginParameters } from './toExternalPluginParameters';
 import { watchExternalPluginLatency } from './watchExternalPluginLatency';
 import { watchExternalPluginParameterEvents } from './watchExternalPluginParameterEvents';
 import { watchExternalPluginParameterRescan } from './watchExternalPluginParameterRescan';
+import { watchExternalPluginService } from './watchExternalPluginService';
 import { watchExternalPluginTail } from './watchExternalPluginTail';
 
 type ActivateExternalPluginInput = {
@@ -66,6 +68,35 @@ const SUPERSEDED_RESTORE: ExternalPluginActivationResult = {
     reason: 'External plugin activation was superseded by a runtime teardown',
 };
 
+const SUPERSEDED_LOAD: ExternalPluginActivationResult = {
+    status: 'failed',
+    stage: 'attach',
+    reason: 'External plugin activation was superseded by a runtime teardown',
+};
+
+/**
+ * Whether a settled activation records its outcome and drops its task. A superseded answer does not
+ * describe the instance: its plugin may hold defaults with no marker, and its registered task is what
+ * makes a rebuild's read and a save preserve the stored chunk, so it settles only within its own
+ * generation. Any other answer describes the instance a rebuild waited on, so it settles after the
+ * epoch moved on too; otherwise a rebuild whose unload rejects would leave the stale task answering
+ * every later activation.
+ */
+function settlesTask(
+    instanceId: string,
+    activationEpoch: number,
+    outcome: ExternalPluginActivationResult,
+    task: Promise<ExternalPluginActivationResult>
+): boolean {
+    if (externalPluginActivationTasks.get(instanceId) !== task) {
+        return false;
+    }
+    if (outcome === SUPERSEDED_RESTORE || outcome === SUPERSEDED_LOAD) {
+        return activationEpoch === externalPluginActivationEpoch.current;
+    }
+    return true;
+}
+
 function activationSlot(instanceId: string): ExternalPluginActivationStatus | undefined {
     return externalPluginActivationStore.value?.byInstanceId[instanceId];
 }
@@ -78,7 +109,10 @@ function writeActivationSlot(instanceId: string, slot: ExternalPluginActivationS
 }
 
 function setActivationStatus(instanceId: string, status: 'loading' | 'active' | 'error', message?: string): void {
-    writeActivationSlot(instanceId, message ? { status, message } : { status });
+    // A plain 'active' must not erase the out-of-service message the host raised
+    // while this load was in flight: each change is published once.
+    const shown = message ?? (status === 'active' ? externalPluginServiceMessages.get(instanceId) : undefined);
+    writeActivationSlot(instanceId, shown ? { status, message: shown } : { status });
 }
 
 /**
@@ -173,7 +207,8 @@ function loadedInstanceSlot(instanceId: string, pluginId: string): ExternalPlugi
     if (externalPluginParameterStore.value?.byInstanceId[instanceId]?.engineAttached === false) {
         return { status: 'active', message: NO_ENGINE_MESSAGE };
     }
-    return { status: 'active' };
+    const serviceMessage = externalPluginServiceMessages.get(instanceId);
+    return serviceMessage ? { status: 'active', message: serviceMessage } : { status: 'active' };
 }
 
 /**
@@ -300,10 +335,7 @@ export function activateExternalPlugin({
                     return { status: 'failed', stage: 'restore', reason };
                 })
                 .then((outcome) => {
-                    if (
-                        activationEpoch === externalPluginActivationEpoch.current &&
-                        externalPluginActivationTasks.get(instanceId) === restoreTask
-                    ) {
+                    if (settlesTask(instanceId, activationEpoch, outcome, restoreTask)) {
                         externalPluginActivationOutcomes.set(instanceId, outcome);
                         externalPluginActivationTasks.delete(instanceId);
                     }
@@ -328,6 +360,8 @@ export function activateExternalPlugin({
     // Before the load for the same reason: a plugin that lengthens its tail
     // while it first activates must find the subscription already up.
     watchExternalPluginTail();
+    // And a plugin the host takes out of service on its first block.
+    watchExternalPluginService();
 
     if (onLatencyMs) {
         // Register before the load so a latency change the plugin flags during
@@ -360,11 +394,7 @@ export function activateExternalPlugin({
         try {
             const instance = await loadPlugin(pluginId, instanceId);
             if (!isCurrentActivation()) {
-                return {
-                    status: 'failed',
-                    stage: 'attach',
-                    reason: 'External plugin activation was superseded by a runtime teardown',
-                };
+                return SUPERSEDED_LOAD;
             }
             // Publish what this instance reports about itself before anything
             // else reads it. The metadata is in hand here, so the automation
@@ -376,9 +406,16 @@ export function activateExternalPlugin({
                 parameters: toExternalPluginParameters(instance.parameters),
             });
             // What an export reserves after the last note for this instance's
-            // decay; later revisions arrive over `plugin-tail-changed`. One the
-            // plugin reported before this answer arrived is newer than it.
-            writeExternalPluginTail(instanceId, tailRevisionsDuringLoad.get(instanceId) ?? instance.tail_samples);
+            // decay; later revisions arrive over `plugin-tail-changed`. A figure
+            // held during the load applies only if its native sequence outranks this answer's.
+            writeExternalPluginTail(instanceId, {
+                tailSamples: instance.tail_samples,
+                sequence: instance.tail_sequence,
+            });
+            const heldTail = tailRevisionsDuringLoad.get(instanceId);
+            if (heldTail !== undefined) {
+                reviseExternalPluginTail(instanceId, heldTail);
+            }
             tailRevisionsDuringLoad.delete(instanceId);
             if (instance.engine_plugin_id === null) {
                 // Loaded, but no native engine was running to attach it to, so
@@ -411,6 +448,12 @@ export function activateExternalPlugin({
                 setActivationStatus(instanceId, 'error', reason);
             }
             logger.warn(`Failed to load external plugin ${pluginId} for instance ${instanceId}: ${reason}`);
+            // A load a rebuild overtook still holds its task and leaves its instance loaded, so it answers
+            // like an overtaken success and keeps the task for the rebuild's read. A load whose task a
+            // teardown or successor took over reports its own failure.
+            if (activationHoldsInstance() && activationEpoch !== externalPluginActivationEpoch.current) {
+                return SUPERSEDED_LOAD;
+            }
             return { status: 'failed', stage: 'load', reason };
         }
 
@@ -432,6 +475,11 @@ export function activateExternalPlugin({
 
         if (!stateChunk) {
             return attachment ?? { status: 'active' };
+        }
+        // A rebuild that began before this restore was issued: it could only run after the generation
+        // ends, queued behind the fence that is waiting on this activation.
+        if (!isCurrentActivation()) {
+            return SUPERSEDED_RESTORE;
         }
         try {
             await restorePluginState(instanceId, stateChunk);
@@ -460,10 +508,7 @@ export function activateExternalPlugin({
             return { status: 'failed', stage: 'restore', reason: String(error) };
         }
     })().then((outcome) => {
-        if (
-            activationEpoch === externalPluginActivationEpoch.current &&
-            externalPluginActivationTasks.get(instanceId) === activationTask
-        ) {
+        if (settlesTask(instanceId, activationEpoch, outcome, activationTask)) {
             externalPluginActivationOutcomes.set(instanceId, outcome);
             externalPluginActivationTasks.delete(instanceId);
         }
