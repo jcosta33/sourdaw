@@ -3167,43 +3167,50 @@ async function withAdmittedCreativeReading(
     }
 }
 
+// Each case is deterministic CPU work (no timers or polling): 0.5-1.4 s unloaded, so 60 s keeps a loaded machine from deciding the outcome.
+const ADMITTED_READING_CASE_TIMEOUT_MS = 60_000;
+
 describe('agent acceptance corpora', () => {
     beforeEach(() => fixtureLifetime.drain());
     it.each([
         ['A small vintage receiver', 'commit'],
         ['A polished broadcast sound', 'commit'],
         ['A small vintage receiver', 'cancel'],
-    ] as const)('carries the actual admitted public reading %s through a %s chat result', (reading, disposition) =>
-        fixtureLifetime.track(() =>
-            withAdmittedCreativeReading(reading, disposition, async (batchId) => {
-                runtimeMocks.generateWebLlmCompletion.mockReset();
-                const messages = scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-                    () => [declineCall({ kind: 'clarify', reason: 'Which edit?', questions: ['Which edit?'] })],
-                ]);
-                await sendChatMessage('Keep that tone, but make the lick less busy', { mode: 'apply' });
-                expect(messages).toHaveLength(1);
-                expect(messages[0]).toContain(reading);
-                expect(messages[0]).toContain(batchId);
-                const currentTracks = trackStore.value;
-                if (!currentTracks) {
-                    throw new Error('Expected the open track store');
-                }
-                trackStore.set({ ...currentTracks, selectedTrackId: 'track-kick' });
-                expect(getProjectContext().selectedTrackId).toBe('track-kick');
-                const afterSelection = readChatThreadContext();
-                const retained = disposition === 'commit' ? afterSelection?.lastCommit : afterSelection?.lastCancelled;
-                expect(retained).toMatchObject({ batchId, creativeInterpretation: reading });
-                const currentChat = chatStore.value;
-                if (!currentChat) {
-                    throw new Error('Expected the chat');
-                }
-                chatStore.set({ ...currentChat, messages: [] });
-                expect(readChatThreadContext()).toBeNull();
-                chatStore.set(currentChat);
-                resetCrdtProjectAuthority('switch project');
-                expect(readChatThreadContext()).toBeNull();
-            })
-        )
+    ] as const)(
+        'carries the actual admitted public reading %s through a %s chat result',
+        (reading, disposition) =>
+            fixtureLifetime.track(() =>
+                withAdmittedCreativeReading(reading, disposition, async (batchId) => {
+                    runtimeMocks.generateWebLlmCompletion.mockReset();
+                    const messages = scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
+                        () => [declineCall({ kind: 'clarify', reason: 'Which edit?', questions: ['Which edit?'] })],
+                    ]);
+                    await sendChatMessage('Keep that tone, but make the lick less busy', { mode: 'apply' });
+                    expect(messages).toHaveLength(1);
+                    expect(messages[0]).toContain(reading);
+                    expect(messages[0]).toContain(batchId);
+                    const currentTracks = trackStore.value;
+                    if (!currentTracks) {
+                        throw new Error('Expected the open track store');
+                    }
+                    trackStore.set({ ...currentTracks, selectedTrackId: 'track-kick' });
+                    expect(getProjectContext().selectedTrackId).toBe('track-kick');
+                    const afterSelection = readChatThreadContext();
+                    const retained =
+                        disposition === 'commit' ? afterSelection?.lastCommit : afterSelection?.lastCancelled;
+                    expect(retained).toMatchObject({ batchId, creativeInterpretation: reading });
+                    const currentChat = chatStore.value;
+                    if (!currentChat) {
+                        throw new Error('Expected the chat');
+                    }
+                    chatStore.set({ ...currentChat, messages: [] });
+                    expect(readChatThreadContext()).toBeNull();
+                    chatStore.set(currentChat);
+                    resetCrdtProjectAuthority('switch project');
+                    expect(readChatThreadContext()).toBeNull();
+                })
+            ),
+        ADMITTED_READING_CASE_TIMEOUT_MS
     );
     it('leaves no thread context or provider-visible reading after a reload keeps only the persisted run state', () =>
         fixtureLifetime.track(() =>
