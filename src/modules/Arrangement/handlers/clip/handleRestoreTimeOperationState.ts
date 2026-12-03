@@ -14,6 +14,11 @@ import { isRestoreTimeOperationSessionPayload } from './validateClipEditSessionE
  * undoable — same as `restoreFreezeState`.
  */
 export const handleRestoreTimeOperationState = createHandler<'restoreTimeOperationState'>({
+    // The restore names the state it expects and reports a conflict instead of overwriting a newer edit,
+    // so an atomic batch may compensate with it and a replay may reapply it after divergence.
+    canReapplyAfterDivergence: () => true,
+    canReportConflict: true,
+    validate: () => true,
     validateSessionActionArguments: isRestoreTimeOperationSessionPayload,
     execute: (action) => {
         const restoration = prepareTimeOperationStateRestore(action.payload.plan);

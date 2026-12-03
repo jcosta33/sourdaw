@@ -68,7 +68,13 @@ function createCapturedDeviceReplayContract(
 
 /** A forward command whose own handler validates the whole undo entry it recorded. */
 function createOwnerEntryReplayContract(
-    actionType: 'commitRecording' | 'editTempoMap' | 'deleteTime' | 'zoomTracksVertical'
+    actionType:
+        | 'commitRecording'
+        | 'editTempoMap'
+        | 'deleteTime'
+        | 'insertTime'
+        | 'duplicateTimeRange'
+        | 'zoomTracksVertical'
 ): SessionActionContract {
     return {
         actionType,
@@ -145,6 +151,8 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
                 ) && getHandlerByType('relinkClipAudioSources')?.validateSessionEntry?.(entry) === true,
         },
         createOwnerEntryReplayContract('deleteTime'),
+        createOwnerEntryReplayContract('insertTime'),
+        createOwnerEntryReplayContract('duplicateTimeRange'),
         ...createVerticalZoomReplayContracts(),
         ...createTransportBarsReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),
