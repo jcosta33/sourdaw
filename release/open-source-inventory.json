@@ -1644,6 +1644,7 @@
                 "src/modules/AiRuntime/useCases/agentReference/getSharedVocalFxBusesPromptScope.ts",
                 "src/modules/AiRuntime/useCases/perceptualConstraints/constraintClauseWords.ts",
                 "src/modules/Arrangement/models/DeviceParameter.ts",
+                "src/modules/Arrangement/models/DeviceStateSignatureByDeviceType.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptors.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptorsGuidance.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustInstrumentDescriptors.ts",
@@ -2816,6 +2817,7 @@
             "paths": [
                 "src/modules/AiRuntime/models/PerceptualDimensionByDeviceType.ts",
                 "src/modules/Arrangement/models/DeviceParameter.ts",
+                "src/modules/Arrangement/models/DeviceStateSignatureByDeviceType.ts",
                 "src/modules/AudioEngine/models/DeviceRolesByDeviceType.ts",
                 "src/modules/AudioEngine/models/LiveNoteControlsByDeviceType.ts",
                 "src/modules/AudioEngine/models/NativeCalibrationByDeviceType.ts",
