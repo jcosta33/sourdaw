@@ -139,6 +139,9 @@ async function redoAll(count: number): Promise<void> {
     }
 }
 
+const PLAIN_OPTIONS = { source: 'prompt' } as const;
+const ATOMIC_OPTIONS = { source: 'prompt', requireCompensation: true, groupId: 'clip-edit-batch' } as const;
+
 type RoundTripOptions = {
     /** An atomic, grouped batch is undone and redone as one unit whose inverses replay through batch validation. */
     atomic?: boolean;
@@ -146,28 +149,45 @@ type RoundTripOptions = {
     redone?: (state: ProjectState) => unknown;
 };
 
-/** Runs a batch, then undoes and redoes every entry it left, asserting each end state and that nothing warned. */
-async function expectBatchRoundTrip(batch: AppAction[], options: RoundTripOptions = {}): Promise<void> {
+type RoundTripObservation = {
+    status: string;
+    entries: number;
+    undoWarnings: unknown[];
+    afterUndo: ProjectState;
+    redoWarnings: unknown[];
+    afterRedo: unknown;
+};
+
+type RoundTrip = { observed: RoundTripObservation; expected: RoundTripObservation };
+
+/** Runs a batch, then undoes and redoes every entry it left, returning what was observed beside what must hold. */
+async function runBatchRoundTrip(batch: AppAction[], options: RoundTripOptions = {}): Promise<RoundTrip> {
     const redone = options.redone ?? ((state: ProjectState) => state);
     const before = captureProject();
-    const result = await executeAppActionBatch(
-        batch,
-        options.atomic
-            ? { source: 'prompt', requireCompensation: true, groupId: 'clip-edit-batch' }
-            : { source: 'prompt' }
-    );
-    expect(result).toMatchObject({ status: 'committed' });
+    const result = await executeAppActionBatch(batch, options.atomic ? ATOMIC_OPTIONS : PLAIN_OPTIONS);
     const after = captureProject();
-    expect(undoStore.value?.past).toHaveLength(batch.length);
+    const entries = undoStore.value?.past.length ?? 0;
     const units = options.atomic ? 1 : batch.length;
 
     await undoAll(units);
-    expect(notifications).toEqual([]);
-    expect(captureProject()).toEqual(before);
+    const undoWarnings = [...notifications];
+    const afterUndo = captureProject();
 
     await redoAll(units);
-    expect(notifications).toEqual([]);
-    expect(redone(captureProject())).toEqual(redone(after));
+    const redoWarnings = [...notifications];
+    const afterRedo = redone(captureProject());
+
+    return {
+        observed: { status: result.status, entries, undoWarnings, afterUndo, redoWarnings, afterRedo },
+        expected: {
+            status: 'committed',
+            entries: batch.length,
+            undoWarnings: [],
+            afterUndo: before,
+            redoWarnings: [],
+            afterRedo: redone(after),
+        },
+    };
 }
 
 const split: AppAction = { type: 'splitClip', payload: { clipId: CLIP_ID, beat: 4 } };
@@ -225,7 +245,7 @@ describe('clip edits batched with actions the plan does not project', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         midiStore.set({ probabilitySeed: 1, notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
         takeLaneStore.set({ lanes: [] });
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         tempoMapStore.set({ changes: [] });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
@@ -234,7 +254,8 @@ describe('clip edits batched with actions the plan does not project', () => {
     describe.each(midiEdits)('$name after a split of the clip', ({ edit }) => {
         it('records an inverse, and undo then redo restore each end state with no warning', async () => {
             seedMidiClip();
-            await expectBatchRoundTrip([split, edit]);
+            const { observed, expected } = await runBatchRoundTrip([split, edit]);
+            expect(observed).toEqual(expected);
         });
     });
 
@@ -244,7 +265,8 @@ describe('clip edits batched with actions the plan does not project', () => {
         ({ edit }) => {
             it('splits the edited clip, and undo then redo restore each end state with no warning', async () => {
                 seedMidiClip();
-                await expectBatchRoundTrip([edit, split]);
+                const { observed, expected } = await runBatchRoundTrip([edit, split]);
+                expect(observed).toEqual(expected);
             });
         }
     );
@@ -254,7 +276,8 @@ describe('clip edits batched with actions the plan does not project', () => {
         ({ edit }) => {
             it('replays its grouped undo and redo through batch validation with no warning', async () => {
                 seedMidiClip();
-                await expectBatchRoundTrip([edit, split], { atomic: true });
+                const { observed, expected } = await runBatchRoundTrip([edit, split], { atomic: true });
+                expect(observed).toEqual(expected);
             });
         }
     );
@@ -271,7 +294,7 @@ describe('clip edits batched with actions the plan does not project', () => {
         it.each([
             {
                 mode: 'atomic',
-                options: { source: 'prompt', requireCompensation: true, groupId: 'clip-edit-batch' },
+                options: ATOMIC_OPTIONS,
                 status: 'rejected',
             },
             // Without compensation required, the split's own validation refuses the batch as a conflict.
@@ -289,7 +312,8 @@ describe('clip edits batched with actions the plan does not project', () => {
 
         it('commits and undoes exactly when the trim shifts no rows', async () => {
             seedLoopedMidiClip();
-            await expectBatchRoundTrip(batchOf(NON_SHIFTING_TRIM_START), { atomic: true });
+            const { observed, expected } = await runBatchRoundTrip(batchOf(NON_SHIFTING_TRIM_START), { atomic: true });
+            expect(observed).toEqual(expected);
             expect(clipA()).toMatchObject({ startBeat: NON_SHIFTING_TRIM_START, endBeat: 8 });
         });
     });
@@ -298,35 +322,40 @@ describe('clip edits batched with actions the plan does not project', () => {
         it('records an inverse, and undo then redo restore each end state with no warning', async () => {
             seedMidiClip();
             // A redone duplicate mints fresh note ids for its copy, so the redo is compared on the clips.
-            await expectBatchRoundTrip([{ type: 'duplicateClip', payload: { clipId: CLIP_ID } }, edit], {
-                redone: (state) => state.clips,
-            });
+            const { observed, expected } = await runBatchRoundTrip(
+                [{ type: 'duplicateClip', payload: { clipId: CLIP_ID } }, edit],
+                { redone: (state) => state.clips }
+            );
+            expect(observed).toEqual(expected);
         });
     });
 
     it('fades an audio clip after a split of it and restores it on undo', async () => {
         seedAudioClip();
-        await expectBatchRoundTrip([
+        const { observed, expected } = await runBatchRoundTrip([
             split,
             { type: 'setClipFade', payload: { clipId: CLIP_ID, fadeInBeats: 1, fadeOutBeats: 1 } },
         ]);
+        expect(observed).toEqual(expected);
     });
 
     it('splits an audio clip after a trim of its end and restores it on undo', async () => {
         seedAudioClip();
-        await expectBatchRoundTrip([
+        const { observed, expected } = await runBatchRoundTrip([
             { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 5 } },
             { type: 'splitClip', payload: { clipId: CLIP_ID, beat: 3 } },
         ]);
+        expect(observed).toEqual(expected);
         expect(clipA()).toMatchObject({ startBeat: 0, endBeat: 3 });
     });
 
     it('splits an audio clip after a fade of it and restores it on undo', async () => {
         seedAudioClip();
-        await expectBatchRoundTrip([
+        const { observed, expected } = await runBatchRoundTrip([
             { type: 'setClipFade', payload: { clipId: CLIP_ID, fadeInBeats: 1, fadeOutBeats: 1 } },
             split,
         ]);
+        expect(observed).toEqual(expected);
     });
 
     describe('edits a peer makes are still refused', () => {
