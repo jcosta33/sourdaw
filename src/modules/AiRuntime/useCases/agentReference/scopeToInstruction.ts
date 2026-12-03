@@ -6,7 +6,7 @@ export type BackReference = { index: number; plural: boolean };
 
 /** How the scope reads the request: the tracks it names and the instructions it gives. */
 export type InstructionReader = {
-    /** Whether the text states tracks in any form a selector picks them by: a name, a role, a family or a fragment. */
+    /** Whether the text states tracks in any form a selector picks them by: a name, a role, a family or a whole word of a name. */
     namesTracks: (text: string) => boolean;
     /** Where the text first refers back to tracks stated before it: "it", "them", "that track". */
     findBackReference: (text: string) => BackReference | undefined;

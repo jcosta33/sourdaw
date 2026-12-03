@@ -69,8 +69,8 @@ import { scopeToInstruction } from './scopeToInstruction';
  * tracks, where an instruction is the clause the direct route grounds an action in with the clauses
  * continuing it, so another instruction's name never picks the call's target ("set Vocals volume to
  * 75% and mute Keys" states no Keys gain). An instruction names tracks when it states them in any
- * form a selector picks by: a name, id or position, a role phrase, a family word, or a word-start
- * fragment of a track name ("mute the pad" names Synth Pad). Text giving no instruction always
+ * form a selector picks by: a name, id or position, a role phrase, a family word, or a whole word
+ * of a track name ("mute the pad" names Synth Pad). Text giving no instruction always
  * counts ("Mute Vocals. Keys too.", "Turn down these tracks by 3 dB\nBass\nDrums"). Only an
  * instruction that refers back, naming no track before that reference, keeps earlier instructions
  * naming tracks: every one for "them" ("Mute Vocals. Mute Keys. Pan them left."), the nearest for
@@ -487,7 +487,7 @@ function namesTrack(text: string, context: ProjectContext): boolean {
 
 /**
  * Whether the text states tracks in any form a selector picks them by: a whole name, id or position,
- * or a role, family or name fragment outside every object name.
+ * or a role, family or whole name word outside every object name.
  */
 function statesTracks(text: string, context: ProjectContext): boolean {
     return namesTrack(text, context) || namesTrackSelectorForm(maskObjectNames(text, context), context.tracks);

@@ -3243,7 +3243,7 @@ describe('a call reads the figures of the other tracks in its scope only where t
     });
 });
 
-describe('a name fragment that is a stop word of the request states no track', () => {
+describe('a word of a track name that is a stop word of the request states no track', () => {
     it('grounds "Mute Vocals. Add a compressor to it." beside a track named Synth A', () => {
         const synthA = createTrack({ id: 'track-mix-synth-a', name: 'Synth A' });
         const result = compileAndBridge(
@@ -3251,6 +3251,47 @@ describe('a name fragment that is a stop word of the request states no track', (
             [trackItem('muteTrack', mixVocals, { muted: true }), addDeviceItem(mixVocals, 'builtin-compressor')],
             [],
             { ...mixContext, tracks: [...mixContext.tracks, synthA] }
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixVocals.id]);
+    });
+
+    it('grounds "Mute Vocals. Add 2 compressors to it." beside a track named Synth 2', () => {
+        const synth2 = createTrack({ id: 'track-mix-synth-2', name: 'Synth 2' });
+        const result = compileAndBridge(
+            'Mute Vocals. Add 2 compressors to it.',
+            [trackItem('muteTrack', mixVocals, { muted: true }), addDeviceItem(mixVocals, 'builtin-compressor')],
+            [],
+            { ...mixContext, tracks: [...mixContext.tracks, synth2] }
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixVocals.id]);
+    });
+});
+
+describe('an ordinary word that only starts a track name states no track', () => {
+    it('grounds "Mute Vocals. Add a compressor to it." beside a track named Toms', () => {
+        const toms = createTrack({ id: 'track-mix-toms', name: 'Toms' });
+        const result = compileAndBridge(
+            'Mute Vocals. Add a compressor to it.',
+            [trackItem('muteTrack', mixVocals, { muted: true }), addDeviceItem(mixVocals, 'builtin-compressor')],
+            [],
+            { ...mixContext, tracks: [...mixContext.tracks, toms] }
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixVocals.id]);
+    });
+
+    it('grounds "Mute Vocals. Pan it to the left." beside a track named Atmos', () => {
+        const atmos = createTrack({ id: 'track-mix-atmos', name: 'Atmos' });
+        const result = compileAndBridge(
+            'Mute Vocals. Pan it to the left.',
+            [trackItem('muteTrack', mixVocals, { muted: true }), trackItem('setTrackPan', mixVocals, { pan: -50 })],
+            [],
+            { ...mixContext, tracks: [...mixContext.tracks, atmos] }
         );
 
         expect(result.rejections).toEqual([]);
