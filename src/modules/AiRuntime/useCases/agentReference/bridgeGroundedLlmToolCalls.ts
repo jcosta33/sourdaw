@@ -129,6 +129,7 @@ import {
     type ClearSolosRestrictionActionSpan,
 } from './groundingStrategies/collectClearSolosRestrictionClauses';
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
+import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
@@ -140,19 +141,17 @@ import { getNearestIntentAction } from './groundingStrategies/getNearestIntentAc
 import { getPoliteCommandPrefixLength } from './groundingStrategies/getPoliteCommandPrefixLength';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { getReferencedCancellationAction } from './groundingStrategies/getReferencedCancellationAction';
-import { getStatedDecibelLevelForms } from './groundingStrategies/getStatedDecibelLevelForms';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getUniversalTrackControlIntentPhrases } from './groundingStrategies/getUniversalTrackControlIntentPhrases';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
-import { isLeftAsWritten } from './groundingStrategies/isLeftAsWritten';
+import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
 import { isNegatedIntent } from './groundingStrategies/isNegatedIntent';
-import { MASKED_REFERENCE_PATTERN, maskProjectReferences } from './groundingStrategies/maskProjectReferences';
+import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
 import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOutsideActionFader';
-import { namesOnlyNonTrackObject } from './groundingStrategies/namesOnlyNonTrackObject';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
 import { groundPostScopeAdmission } from './groundingStrategies/postScopeAdmissionStrategy';
@@ -1225,51 +1224,6 @@ function getProposedCreationNames(
     );
 }
 
-/** One masked reference and its decibel figure: "the Snare at -9 dB", or "Riff to -3 dB" for a four-character clip. */
-const LEVEL_CONTINUATION_PATTERN = new RegExp(
-    String.raw`^\s*(?:(?:the|a|an)\s+)?(?:${MASKED_REFERENCE_PATTERN.source})\s+(?:at|to|by|up|down)\s+[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*d\s?b\s*$`,
-    'iu'
-);
-
-/**
- * A clause that only adds one more reference and its decibel figure to the level change before it:
- * "and the Snare at -9 dB". The figure's connector states its form, and the action must declare it.
- */
-function isLevelContinuationClause(
-    maskedClause: string,
-    decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[]
-): boolean {
-    if (!LEVEL_CONTINUATION_PATTERN.test(maskedClause)) {
-        return false;
-    }
-    const statedLevelForms = getStatedDecibelLevelForms(maskedClause);
-    return decibelLevelForms.some((form) => statedLevelForms.has(form));
-}
-
-/**
- * Whether a continuation adds an object other than a track to a track action's level: "set Drums to
- * -6 dB, Vocal Take to -3 dB" names the clip Vocal Take, which no fader is, and so does the word "clip"
- * the masking leaves as written.
- */
-function continuesOntoNonTrackObject(
-    groundingRules: GroundingRules,
-    clause: PromptClause,
-    context: ProjectContext
-): boolean {
-    if (groundingRules.targetRules[0]?.capability !== 'track') {
-        return false;
-    }
-    const [reference] = clause.masked.matchAll(MASKED_REFERENCE_PATTERN);
-    if (reference === undefined) {
-        return false;
-    }
-    const span = { start: reference.index, end: reference.index + reference[0].length };
-    return (
-        isLeftAsWritten(clause.text, clause.masked, span) ||
-        namesOnlyNonTrackObject(clause.text.slice(span.start, span.end), context)
-    );
-}
-
 /**
  * Whether a clause continues the level change before it onto this action's own fader: one more track
  * reference and its figure, naming no other fader and no object other than a track.
@@ -1285,7 +1239,7 @@ function continuesActionFaderLevel(input: {
     return (
         isLevelContinuationClause(clause.masked, input.decibelLevelForms) &&
         !namesLevelOutsideActionFader(actionName, clause, context) &&
-        !continuesOntoNonTrackObject(input.groundingRules, clause, context)
+        !continuesOntoNonTrackObject(input.groundingRules.targetRules[0]?.capability, clause, context)
     );
 }
 
