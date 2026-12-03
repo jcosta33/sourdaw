@@ -9,6 +9,7 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
+import { type LoopPassScope } from './delayedLoopPassPlacement';
 import {
     MIDI_NOTE_STORE_CAPACITY,
     MIDI_TRAIL_SECONDS,
@@ -38,6 +39,36 @@ function firstGroupAtFrame(groups: readonly LiveMidiFrameGroup[], frame: number)
     return first;
 }
 
+/**
+ * Which pass a stretch of the store is filled for: the one playing ahead of the
+ * position, the next one after the seam, or the spent trail kept resident.
+ */
+type PassRange = 'current' | 'next' | 'trail';
+
+/** Whether an event of one pass scope (`placeDelayedInLoopPass`) is held for that pass. */
+function belongsIn(scope: LoopPassScope, range: PassRange, entryOver: boolean): boolean {
+    if (scope === 'entry-pass') {
+        // Spent once played: the engine would replay a resident entry on the next pass.
+        return range === 'current' && !entryOver;
+    }
+    if (scope === 'later-passes') {
+        return range !== 'current' || entryOver;
+    }
+    return true;
+}
+
+/** Whether the engine has wrapped since this pass's first reading. */
+function entryPassOver(pass: LiveMidiWriterPass, loopWraps: number | null): boolean {
+    const entryLoopWraps = pass.entryLoopWraps ?? null;
+    return loopWraps !== null && entryLoopWraps !== null && loopWraps !== entryLoopWraps;
+}
+
+type BelongsTo = (index: number) => boolean;
+
+function membership(slot: LiveMidiWriterTarget, entryOver: boolean): (range: PassRange) => BelongsTo {
+    return (range) => (index) => belongsIn(slot.loopPassScopes?.[index] ?? 'every-pass', range, entryOver);
+}
+
 type AheadWindow = Readonly<{
     position: number;
     start: number;
@@ -45,6 +76,8 @@ type AheadWindow = Readonly<{
     firstAtPosition: number;
     horizonFrames: number;
     looping: boolean;
+    /** Which events each range holds, by the passes they sound on. */
+    belongsTo: (range: PassRange) => BelongsTo;
 }>;
 
 function takeAhead(
@@ -53,10 +86,11 @@ function takeAhead(
     window: AheadWindow,
     releases: ReadonlySet<number>
 ): Set<number> {
+    const { belongsTo } = window;
     const selected = new Set(releases);
     const loopFirst = firstGroupAtFrame(groups, window.start);
     const loopEnd = firstGroupAtFrame(groups, window.end);
-    function admit(group: LiveMidiFrameGroup, distance: number): boolean {
+    function admit(group: LiveMidiFrameGroup, distance: number, belongs: BelongsTo): boolean {
         if (distance >= window.horizonFrames || selected.size - releases.size >= MIDI_NOTE_STORE_CAPACITY / 2) {
             return false;
         }
@@ -71,9 +105,9 @@ function takeAhead(
             }
             return false;
         }
-        const additions = groupWithReleases(slot, group, selected);
+        const additions = groupWithReleases(slot, group, selected, belongs);
         if (selected.size + additions.length > MIDI_NOTE_STORE_CAPACITY) {
-            const required = groupWithReleases(slot, group, new Set()).length;
+            const required = groupWithReleases(slot, group, new Set(), belongs).length;
             if (required > MIDI_NOTE_STORE_CAPACITY && !slot.saturationReported) {
                 slot.saturationReported = true;
                 logger.warn(
@@ -91,7 +125,7 @@ function takeAhead(
     }
     for (let index = window.firstAtPosition; index < loopEnd; index += 1) {
         const group = groups[index];
-        if (!group || !admit(group, group.frame - window.position)) {
+        if (!group || !admit(group, group.frame - window.position, belongsTo('current'))) {
             return selected;
         }
     }
@@ -99,7 +133,7 @@ function takeAhead(
     // region's first entry, the first range already includes its whole head.
     for (let index = loopFirst; window.looping && index < Math.min(window.firstAtPosition, loopEnd); index += 1) {
         const group = groups[index];
-        if (!group || !admit(group, window.end - window.position + group.frame - window.start)) {
+        if (!group || !admit(group, window.end - window.position + group.frame - window.start, belongsTo('next'))) {
             break;
         }
     }
@@ -110,10 +144,14 @@ function takeAhead(
 function groupWithReleases(
     slot: LiveMidiWriterTarget,
     group: LiveMidiFrameGroup,
-    retained: ReadonlySet<number>
+    retained: ReadonlySet<number>,
+    belongs: BelongsTo
 ): number[] {
     const additions = new Set<number>();
     for (let index = group.firstEventIndex; index < group.endEventIndex; index += 1) {
+        if (!belongs(index)) {
+            continue;
+        }
         if (!retained.has(index)) {
             additions.add(index);
         }
@@ -185,18 +223,22 @@ function spanningReleaseIndices(
     held: ReadonlySet<number>,
     opening: boolean,
     position: number,
-    sampleRate: number
+    sampleRate: number,
+    belongs: BelongsTo
 ): Set<number> {
     const releases = new Set<number>();
     if (opening) {
         for (const index of slot.loopOpeningNoteOffIndices ?? []) {
             const event = slot.events[index];
-            if (event !== undefined && Math.round(event.time * sampleRate) >= position) {
+            if (event !== undefined && Math.round(event.time * sampleRate) >= position && belongs(index)) {
                 releases.add(index);
             }
         }
     }
     for (const index of held) {
+        if (!belongs(index)) {
+            continue;
+        }
         const event = slot.events[index];
         const partner = slot.loopNotePartners?.[index];
         const onset = partner === undefined ? undefined : slot.events[partner];
@@ -220,7 +262,8 @@ function retainTrail(
     retained: Set<number>,
     trailFloor: number,
     sampleRate: number,
-    clearedBefore: number
+    clearedBefore: number,
+    belongs: BelongsTo
 ): number {
     for (let groupIndex = firstAtPosition - 1; groupIndex >= 0; groupIndex -= 1) {
         const group = groups[groupIndex];
@@ -230,7 +273,7 @@ function retainTrail(
         if (retained.has(group.firstEventIndex)) {
             continue;
         }
-        const additions = groupWithReleases(slot, group, retained);
+        const additions = groupWithReleases(slot, group, retained, belongs);
         if (retained.size + additions.length > MIDI_NOTE_STORE_CAPACITY) {
             break;
         }
@@ -256,6 +299,7 @@ export function loopMidiWindowBatch(
     // A wrap can be missed between polls even when the next position is larger.
     const floor = wrapped ? (region?.startSeconds ?? 0) : pass.lastClearedBeforeSeconds;
     const trailFloor = Math.max(floor, positionSeconds - MIDI_TRAIL_SECONDS);
+    const entryOver = entryPassOver(pass, loopWraps);
     let clearedBefore = positionSeconds;
     const commands: AudioGraphCommand[] = [];
     const admissions: MidiAdmission[] = [];
@@ -266,7 +310,8 @@ export function loopMidiWindowBatch(
         }
         const firstAtPosition = firstGroupAtFrame(groups, position);
         const held = new Set(opening ? [] : slot.heldEventIndices);
-        const releases = spanningReleaseIndices(slot, held, opening, position, pass.sampleRate);
+        const belongsTo = membership(slot, entryOver);
+        const releases = spanningReleaseIndices(slot, held, opening, position, pass.sampleRate, belongsTo('current'));
         const ahead = takeAhead(
             slot,
             groups,
@@ -277,6 +322,7 @@ export function loopMidiWindowBatch(
                 firstAtPosition,
                 horizonFrames: MIDI_WINDOW_SECONDS * pass.sampleRate,
                 looping: pass.looping,
+                belongsTo,
             },
             releases
         );
@@ -288,7 +334,8 @@ export function loopMidiWindowBatch(
             retained,
             trailFloor,
             pass.sampleRate,
-            clearedBefore
+            clearedBefore,
+            belongsTo('trail')
         );
         const cleared = clearExcluded(slot, held, retained, pass.sampleRate);
         const heldAfter = new Set(

@@ -16,9 +16,19 @@ import { type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 
+import {
+    type AudioGraphApplyResult,
+    type AudioGraphCommandBatch,
+    type AudioGraphMidiNoteEvent,
+} from '../../../models/AudioGraphBackend';
 import { type OfflineMidiEventProjector } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { armNativeLiveMidiWriter } from '../armNativeLiveMidiWriter';
+import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
+import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
+import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
+import { pumpNativeLiveMidiWriter } from '../pumpNativeLiveMidiWriter';
 import { readLiveMidiProgramme } from '../readLiveMidiProgramme';
 
 const SAMPLE_RATE = 48_000;
@@ -117,22 +127,10 @@ afterEach(() => {
 });
 
 describe('readLiveMidiProgramme over a looping pass', () => {
-    it('leaves out a note the compensation moves past the loop end, as its strip’s clips are left out', () => {
-        writeNotes('lead', [5, 7.9]);
-
-        expect(onsetsOf(LOOP, DELAY_SECONDS)).toEqual([5 + DELAY_SECONDS]);
-    });
-
     it('keeps a note that still ends its cycle inside the loop once shifted', () => {
         writeNotes('lead', [7.7]);
 
         expect(onsetsOf(LOOP, DELAY_SECONDS)).toEqual([7.7 + DELAY_SECONDS]);
-    });
-
-    it('brings in a note written just before the loop start that the compensation lands inside it', () => {
-        writeNotes('lead', [3.7, 3.9]);
-
-        expect(onsetsOf(LOOP, DELAY_SECONDS)).toEqual([3.9 + DELAY_SECONDS]);
     });
 
     it('admits from a seek position before the loop by the shifted time too', () => {
@@ -156,5 +154,196 @@ describe('readLiveMidiProgramme over a looping pass', () => {
         writeNotes('lead', [3.7, 3.9, 5, 7.9]);
 
         expect(onsetsOf(LOOP, DELAY_SECONDS, 'toaster')).toEqual([3.9 + DELAY_SECONDS, 5 + DELAY_SECONDS]);
+    });
+});
+
+/**
+ * Compensation across a loop seam (#7444): each pass delivers the loop's own
+ * material delayed by the strip's figure. What the delay pushes past the loop
+ * end lands at the next pass's start, and what it carries in from before the
+ * loop start sounds only on the pass the transport enters from before it.
+ */
+describe('compensated material across a loop seam', () => {
+    const REGION = { ...LOOP, enabled: true };
+    const ENTRY_LEAD_IN = { startSeconds: 3, endSeconds: LOOP.endSeconds };
+    const PLAYHEAD_STEP_SECONDS = 0.125;
+    const APPLIED: AudioGraphApplyResult = {
+        acceptance: 'accepted',
+        application: 'applied',
+        runtimeRevision: 1,
+        reports: [],
+    };
+
+    function frameOf(seconds: number): number {
+        return Math.round(seconds * SAMPLE_RATE);
+    }
+
+    function identity(event: AudioGraphMidiNoteEvent): string {
+        return `${frameOf(event.time)}:${event.note}:${event.isNoteOn ? 'on' : 'off'}`;
+    }
+
+    /** Each event with the passes it belongs to, as the reader hands them to the writer. */
+    function placementsOf(span: { startSeconds: number; endSeconds: number }, delay: number): string[] {
+        mocks.delayByStripId.set('lead', delay);
+        const programme = readLiveMidiProgramme({
+            stripTracks: [strip('lead')],
+            attachedInstanceIds: new Set(),
+            carriedStripIds: new Set(['lead']),
+            sampleRate: SAMPLE_RATE,
+            span,
+            loopRegion: LOOP,
+        });
+        const target = programme.targets[0];
+        if (!target) {
+            return [];
+        }
+        return target.events.map((event, index) => `${identity(event)}:${target.passScopes[index] ?? 'unscoped'}`);
+    }
+
+    /**
+     * A store with the engine's persistence: entries are addressed by frame,
+     * survive every pass until a clear names their frame, and a render
+     * delivers the entries its frames cover.
+     */
+    function engineStore(): { render: (from: number, to: number) => string[] } {
+        let stored: AudioGraphMidiNoteEvent[] = [];
+        nativeLiveGraphSession.backend = {
+            backendId: 'loop-seam-compensation-spec',
+            apply: (batch: AudioGraphCommandBatch) => {
+                for (const command of batch.commands) {
+                    if (command.kind === 'clear-midi') {
+                        const to = command.toTime === null ? Infinity : frameOf(command.toTime);
+                        stored = stored.filter(
+                            (event) => frameOf(event.time) < frameOf(command.fromTime) || frameOf(event.time) >= to
+                        );
+                    }
+                    if (command.kind === 'schedule-midi') {
+                        stored = [...stored, ...command.notes].sort((left, right) => left.time - right.time);
+                    }
+                }
+                return Promise.resolve(APPLIED);
+            },
+            dispose: () => undefined,
+        };
+        return {
+            render: (from, to) =>
+                stored
+                    .filter((event) => frameOf(event.time) >= frameOf(from) && frameOf(event.time) < frameOf(to))
+                    .map(identity),
+        };
+    }
+
+    /** The note-ons each pass sounds, entering at `entrySeconds` and pumping the writer as the engine plays. */
+    async function noteOnsByPass(entrySeconds: number, delay: number, passes: number): Promise<string[][]> {
+        mocks.delayByStripId.set('lead', delay);
+        nativeLiveGraphSession.loopRegion = REGION;
+        nativeLiveGraphSession.loopEnabled = true;
+        const store = engineStore();
+        await armNativeLiveMidiWriter({
+            stripTracks: [strip('lead')],
+            attachedInstanceIds: new Set(),
+            carriedStripIds: new Set(['lead']),
+            sampleRate: SAMPLE_RATE,
+            positionSeconds: entrySeconds,
+        });
+        const heard: string[][] = [[]];
+        let position = entrySeconds;
+        while (heard.length <= passes) {
+            const next = Math.min(position + PLAYHEAD_STEP_SECONDS, LOOP.endSeconds);
+            heard.at(-1)?.push(...store.render(position, next).filter((entry) => entry.endsWith(':on')));
+            position = next >= LOOP.endSeconds ? LOOP.startSeconds : next;
+            if (next >= LOOP.endSeconds) {
+                heard.push([]);
+            }
+            await pumpNativeLiveMidiWriter({
+                positionSeconds: position,
+                loopWraps: heard.length - 1,
+                writerEpoch: nativeLiveMidiWriter.epoch,
+            });
+        }
+        return heard.slice(0, passes);
+    }
+
+    function on(seconds: number, pitch: number): string {
+        return `${frameOf(seconds)}:${pitch}:on`;
+    }
+
+    beforeEach(() => {
+        disarmNativeLiveMidiWriter();
+        nativeLiveGraphSession.rolling = true;
+        nativeLiveGraphSession.pending = Promise.resolve();
+        nativeLiveGraphSession.nativeChainByStripId = new Map();
+        nativeLiveGraphSession.compensationDelaysByStripId = new Map();
+    });
+
+    afterEach(() => {
+        disarmNativeLiveMidiWriter();
+        nativeLiveGraphSession.backend = null;
+        nativeLiveGraphSession.loopRegion = null;
+        nativeLiveGraphSession.loopEnabled = false;
+    });
+
+    it('wraps a note the compensation moves past the loop end, release and all, to the next pass’s start', () => {
+        writeNotes('lead', [5, 7.9]);
+
+        expect(placementsOf(LOOP, DELAY_SECONDS)).toEqual([
+            `${frameOf(4.15)}:61:on:later-passes`,
+            `${frameOf(4.65)}:61:off:later-passes`,
+            `${frameOf(5.25)}:60:on:every-pass`,
+            `${frameOf(5.75)}:60:off:every-pass`,
+        ]);
+    });
+
+    it('brings in a note written before the loop start only for the pass entered from before it', () => {
+        writeNotes('lead', [3.7, 3.9]);
+
+        expect(placementsOf(ENTRY_LEAD_IN, DELAY_SECONDS)).toEqual([
+            `${frameOf(3.95)}:60:on:entry-pass`,
+            `${frameOf(4.15)}:61:on:entry-pass`,
+            `${frameOf(4.45)}:60:off:entry-pass`,
+            `${frameOf(4.65)}:61:off:entry-pass`,
+        ]);
+        expect(placementsOf(LOOP, DELAY_SECONDS)).toEqual([]);
+    });
+
+    it('places an uncompensated strip on its written times, every pass alike', () => {
+        writeNotes('lead', [3.9, 5, 7.9, 8.1]);
+
+        expect(placementsOf(LOOP, 0)).toEqual([
+            `${frameOf(5)}:61:on:every-pass`,
+            `${frameOf(5.5)}:61:off:every-pass`,
+            `${frameOf(7.9)}:62:on:every-pass`,
+            `${frameOf(8.4)}:62:off:every-pass`,
+        ]);
+    });
+
+    it('sounds the pre-loop note on the entry pass and the wrapped tail on every pass after it', async () => {
+        writeNotes('lead', [3.9, 5, 7.9]);
+
+        expect(await noteOnsByPass(3, DELAY_SECONDS, 3)).toEqual([
+            [on(4.15, 60), on(5.25, 61)],
+            [on(4.15, 62), on(5.25, 61)],
+            [on(4.15, 62), on(5.25, 61)],
+        ]);
+    });
+
+    it('starts the wrapped tail on the second pass when the transport enters inside the loop', async () => {
+        writeNotes('lead', [3.9, 5, 7.9]);
+
+        expect(await noteOnsByPass(5, DELAY_SECONDS, 3)).toEqual([
+            [on(5.25, 61)],
+            [on(4.15, 62), on(5.25, 61)],
+            [on(4.15, 62), on(5.25, 61)],
+        ]);
+    });
+
+    it('changes nothing for a strip with no compensation', async () => {
+        writeNotes('lead', [3.9, 5, 7.9]);
+
+        expect(await noteOnsByPass(3, 0, 3)).toEqual([
+            [on(3.9, 60), on(5, 61), on(7.9, 62)],
+            [on(5, 61), on(7.9, 62)],
+            [on(5, 61), on(7.9, 62)],
+        ]);
     });
 });
