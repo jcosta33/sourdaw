@@ -36,16 +36,17 @@ type AgentRunPlanByteFieldName = 'metricGoalState' | 'batchSchedule.metricGoalSt
 /** A field of the run itself, named `run.` and its path, that the persistent schema reads back under a bound. */
 export type AgentRunFieldName = `run.${string}`;
 
-export type AgentRunPlanBoundedCollection = AgentRunPlanCollectionName | AgentRunPlanByteFieldName | AgentRunFieldName;
+export type AgentRunPlanBoundedCollection =
+    AgentRunPlanCollectionName | AgentRunPlanByteFieldName | AgentRunFieldName | 'run';
 
 /**
  * A run the persistent schema would not read back: a collection holding more entries than its
  * bound, a receipt, goal state or settlement larger than its byte bound, or a text longer than its
- * character bound. `collection` names the bounded field. Writing it would lose the whole run, or the field, on restore.
+ * character bound, or a shape the restore reader drops or rewrites. `collection` names the bounded field. Writing it would lose the whole run, or the field, on restore.
  */
 export type AgentRunPlanBoundRefusal = {
     status: 'refused';
-    reason: 'collection-bound' | 'receipt-bytes' | 'field-bytes' | 'field-length';
+    reason: 'collection-bound' | 'receipt-bytes' | 'field-bytes' | 'field-length' | 'restore-shape';
     collection: AgentRunPlanBoundedCollection;
     bound: number;
 };

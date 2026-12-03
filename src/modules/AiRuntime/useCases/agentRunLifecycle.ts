@@ -41,7 +41,6 @@ import { readAgentResourceLimits } from '../stores/agentResourceLimitsStore';
 import { persistAgentRunState, readAgentRunState, resetAgentRunState } from '../stores/agentRunStore';
 import { createLegacyAgentRunPlan } from '../transformers/createLegacyAgentRunPlan';
 import { hasSamePreparedStemImportRecovery } from '../validators/hasSamePreparedStemImportRecovery';
-import { readAgentRunBoundRefusal } from '../validators/readAgentRunBoundRefusal';
 import { type AgentRunPlanBoundRefusal } from '../validators/readAgentRunPlanBoundRefusal';
 
 import { admitRecoveredAgentRuns } from './admitRecoveredAgentRuns';
@@ -65,6 +64,7 @@ import { NO_AUDIBLE_CLAIM_REASON } from './deriveMeasuredAudibleImpact';
 import { derivePredictedAudibleImpact } from './derivePredictedAudibleImpact';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { projectAgentRunReceiptSaga, type AgentRunReceiptSagaInput } from './projectAgentRunReceiptSaga';
+import { readAgentRunAdmissionRefusal } from './readAgentRunAdmissionRefusal';
 import { readBudgetReservationRefusal } from './readBudgetReservationRefusal';
 import { requireAdmittedAgentRun } from './requireAdmittedAgentRun';
 
@@ -464,7 +464,7 @@ function readAgentRunPlanWriteRefusal(
     if (run === null) {
         return null;
     }
-    return readAgentRunBoundRefusal(write(run));
+    return readAgentRunAdmissionRefusal(write(run));
 }
 
 type RecordAgentRunPlanInput = {
@@ -1271,6 +1271,24 @@ function projectManualRenderRepairSagaSteps(
     return projectedSteps.toSorted((left, right) => left.order - right.order);
 }
 
+/** Keeps only the continuation's own fields: a recovery entry passed as a continuation carries ledger keys a run never stores. */
+function cloneExactPendingEffectContinuation(
+    continuation: AgentRunPendingEffectContinuation
+): AgentRunPendingEffectContinuation {
+    const { batchId, effects, receiptIdentity, recovery, serializedBatch, authority, lastError, sourceRevision } =
+        structuredClone(continuation);
+    return {
+        batchId,
+        effects,
+        receiptIdentity,
+        recovery,
+        serializedBatch,
+        authority,
+        lastError,
+        ...(sourceRevision === undefined ? {} : { sourceRevision }),
+    };
+}
+
 function recordAgentRunPendingEffectContinuation(input: {
     runId: string;
     continuation: AgentRunPendingEffectContinuation;
@@ -1278,7 +1296,7 @@ function recordAgentRunPendingEffectContinuation(input: {
 }): AgentRun | null {
     const recordedAt = input.recordedAt ?? Date.now();
     const state = readAgentRunState();
-    const clonedContinuation = structuredClone(input.continuation);
+    const clonedContinuation = cloneExactPendingEffectContinuation(input.continuation);
     const continuation = {
         ...clonedContinuation,
         recovery: clonedContinuation.effects.some(({ remediation }) => remediation === 'manual-repair')
@@ -1416,6 +1434,16 @@ function withoutSourceRevision<TContinuation extends AgentRunPendingEffectContin
     return next;
 }
 
+function readManualRepairBase<TContinuation extends AgentRunPendingEffectContinuation>(
+    continuation: TContinuation,
+    preserveEffects: boolean | undefined
+): Omit<TContinuation, 'sourceRevision'> {
+    if (preserveEffects) {
+        return withoutSourceRevision(continuation);
+    }
+    return continuation;
+}
+
 function requireAgentRunPendingEffectManualRepair(input: {
     runId: string;
     batchId: string;
@@ -1468,7 +1496,7 @@ function requireAgentRunPendingEffectManualRepair(input: {
         pendingEffectContinuations: run.pendingEffectContinuations.map((candidate) =>
             candidate.batchId === input.batchId
                 ? {
-                      ...(input.preserveEffects ? withoutSourceRevision(candidate) : candidate),
+                      ...readManualRepairBase(candidate, input.preserveEffects),
                       effects: requireManualRepairEffects(candidate.effects),
                       recovery: 'manual-repair',
                       lastError: input.reason,
@@ -1482,7 +1510,7 @@ function requireAgentRunPendingEffectManualRepair(input: {
         (candidate): AgentRunPendingEffectRecovery =>
             isPendingEffectRecovery(candidate, input)
                 ? {
-                      ...(input.preserveEffects ? withoutSourceRevision(candidate) : candidate),
+                      ...readManualRepairBase(candidate, input.preserveEffects),
                       effects: requireManualRepairEffects(candidate.effects),
                       recovery: 'manual-repair',
                       lastError: input.reason,

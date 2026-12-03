@@ -2086,6 +2086,11 @@ function isAdmittedAgentRun(value: unknown): value is AgentRun {
     return isRecord(value) && admittedAgentRuns.has(value);
 }
 
+/** The run as the next launch reads it back from storage; `null` when the reader drops it whole. */
+export function readRestoredAgentRun(run: AgentRun): AgentRun | null {
+    return readAgentRun(run);
+}
+
 function readAdmittedAgentRun(candidate: unknown): AgentRun | null {
     if (isAdmittedAgentRun(candidate)) {
         return candidate;
@@ -2333,6 +2338,9 @@ export function applyAgentRunRetention(state: AgentRunState, now: number): Agent
 }
 
 export function persistAgentRunState(state: AgentRunState, now: number = Date.now()): void {
+    if ((state.pendingEffectRecoveryLedger ?? []).length > MAX_PENDING_EFFECT_RECOVERIES) {
+        throw new Error('Agent run pending-effect recovery ledger reached its persistent capacity');
+    }
     const requestedPreparedStemRecoveries = state.preparedStemImportRecoveryLedger ?? [];
     if (requestedPreparedStemRecoveries.length > MAX_PREPARED_STEM_IMPORT_RECOVERIES) {
         throw new Error('Agent run prepared-stem recovery ledger reached its persistent capacity');

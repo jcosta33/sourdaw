@@ -1,5 +1,6 @@
 import { type AgentRunState } from '../models/AgentRun';
-import { readAgentRunBoundRefusal } from '../validators/readAgentRunBoundRefusal';
+
+import { readAgentRunAdmissionRefusal } from './readAgentRunAdmissionRefusal';
 
 type Recovery = { state: AgentRunState; recoveredRunIds: string[] };
 
@@ -12,7 +13,7 @@ export function admitRecoveredAgentRuns(stored: AgentRunState, recovery: Recover
         if (original === undefined || !recovery.recoveredRunIds.includes(run.runId)) {
             return run;
         }
-        if (readAgentRunBoundRefusal(run) === null) {
+        if (readAgentRunAdmissionRefusal(run) === null) {
             return run;
         }
         refusedRunIds.add(run.runId);
