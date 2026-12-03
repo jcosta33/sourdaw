@@ -27,6 +27,10 @@ if (!described.inverseAction || !described.redoAction) {
 const inverse: AppAction = described.inverseAction;
 const redo: AppAction = described.redoAction;
 
+function restoreDisabled(trackId: string, expected: boolean, replacement: boolean): AppAction {
+    return { type: 'restoreTrackDisabled', payload: { trackId, expected, replacement } };
+}
+
 describe('isDisableTrackSessionEntry', () => {
     it('accepts the entry the handler describes', () => {
         expect(inverse).toMatchObject({ type: 'restoreTrackDisabled' });
@@ -34,30 +38,14 @@ describe('isDisableTrackSessionEntry', () => {
         expect(isDisableTrackSessionEntry({ action: forward, inverseAction: inverse, redoAction: redo })).toBe(true);
     });
 
-    it.each([
-        [
-            'an inverse for another track',
-            { ...inverse, payload: { trackId: 't2', expected: true, replacement: false } },
-            redo,
-        ],
-        [
-            'an inverse expecting a state the action did not leave',
-            { ...inverse, payload: { trackId: 't1', expected: false, replacement: false } },
-            redo,
-        ],
-        [
-            'a redo that does not write the action state',
-            inverse,
-            { ...redo, payload: { trackId: 't1', expected: false, replacement: false } },
-        ],
-        [
-            'a redo that does not start where the inverse ends',
-            inverse,
-            { ...redo, payload: { trackId: 't1', expected: true, replacement: true } },
-        ],
+    it.each<[string, AppAction, AppAction | undefined]>([
+        ['an inverse for another track', restoreDisabled('t2', true, false), redo],
+        ['an inverse expecting a state the action did not leave', restoreDisabled('t1', false, false), redo],
+        ['a redo that does not write the action state', inverse, restoreDisabled('t1', false, false)],
+        ['a redo that does not start where the inverse ends', inverse, restoreDisabled('t1', true, true)],
         ['an inverse of another action type', { type: 'hideTrack', payload: { trackId: 't1', hidden: false } }, redo],
         ['no redo', inverse, undefined],
-    ] as const)('refuses %s', (_name, badInverse, badRedo) => {
+    ])('refuses %s', (_name, badInverse, badRedo) => {
         expect(
             isDisableTrackSessionEntry({
                 action: forward,
