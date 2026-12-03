@@ -5,13 +5,14 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { observeReopenedWorkspace } from './desktopCrumbsSamplerReopen.ts';
 import { measureCrumbsWindow } from './desktopCrumbsSamplerSignal.ts';
 import { readCrumbsSnapshot } from './desktopCrumbsSamplerSnapshot.ts';
 import { deviceEditor, devicesNamed } from './desktopEditorFamilyDrive.ts';
 import { renderedPlayheadBeat } from './desktopEditorWorkspaceEvidence.ts';
-import { launchEditorSession, readyWorkspace } from './desktopFermenterDrive.ts';
+import { launchEditorSession, readyWorkspace, readyWorkspaceControls } from './desktopFermenterDrive.ts';
 import { blackHoleCaptureAllowsHiddenDefault, cardDeviceId } from './desktopGrandBouleAuditionDrive.ts';
-import { captureAdmissionFailure, captureBlackHole } from './desktopGrandBouleCapture.ts';
+import { captureAdmissionFailure, captureBlackHole, captureReadFailure } from './desktopGrandBouleCapture.ts';
 import { STEP_TIMEOUT_MS, step } from './packagedAppSession.ts';
 
 import type { CrumbsSamplerObservations, CrumbsTrial } from './desktopCrumbsSamplerEvidence.ts';
@@ -23,15 +24,6 @@ const DEVICE = 'BlackHole 2ch';
 type Capture = Awaited<ReturnType<typeof captureBlackHole>>;
 
 class CaptureWindowUnavailable extends Error {}
-
-export function isCaptureWindowFailure(error: unknown): boolean {
-    return (
-        error instanceof Error &&
-        /(?:^|: )(?:capture-clock-unavailable|capture-clock-stale|capture-message-invalid|capture-window-invalid)(?:\n|$)/u.test(
-            error.message
-        )
-    );
-}
 
 function wav(seconds: number, tone: (frame: number) => number): Buffer {
     const frames = RATE * seconds;
@@ -55,18 +47,26 @@ function wav(seconds: number, tone: (frame: number) => number): Buffer {
     return data;
 }
 
-async function captureWindow(observer: Capture, observations: CrumbsSamplerObservations, start = 0, count = 32768) {
+async function readCapture<Result>(
+    observations: CrumbsSamplerObservations,
+    read: () => Result | Promise<Result>
+): Promise<Result> {
     try {
-        return measureCrumbsWindow(
-            await observer.evaluate((c, args) => c.sample(args.start, args.count), { start, count })
-        );
+        return await read();
     } catch (error) {
-        if (!isCaptureWindowFailure(error)) {
+        const failure = captureReadFailure(error);
+        if (!failure) {
             throw error;
         }
-        observations.unavailable = 'capture-clock-or-input-unavailable';
-        throw new CaptureWindowUnavailable(observations.unavailable);
+        observations.unavailable = failure;
+        throw new CaptureWindowUnavailable(failure);
     }
+}
+
+async function captureWindow(observer: Capture, observations: CrumbsSamplerObservations, start = 0, count = 32768) {
+    return readCapture(observations, async () =>
+        measureCrumbsWindow(await observer.evaluate((c, args) => c.sample(args.start, args.count), { start, count }))
+    );
 }
 
 async function until(read: () => Promise<boolean>): Promise<void> {
@@ -150,50 +150,69 @@ async function trial(
     assert(await pad.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), point));
     const baseline = await captureWindow(observer, observations);
     const receipt = await pad.evaluateHandle((element, receiver) => {
-        const state: { frame: number | null; down: boolean; up: boolean } = { frame: null, down: false, up: false };
+        const listeners = new AbortController();
+        const listenerOptions = { once: true, capture: true, signal: listeners.signal };
+        let pressFrame: number | null = null;
+        let releaseFrame: number | null = null;
+        let positive: Awaited<ReturnType<typeof receiver.sample>> | null = null;
         element.addEventListener(
             'pointerdown',
             (event) => {
-                state.down = event.isTrusted;
-                state.frame = receiver.frame();
+                if (event.isTrusted) {
+                    pressFrame = receiver.frame();
+                }
             },
-            { once: true, capture: true }
+            listenerOptions
         );
         element.addEventListener(
             'pointerup',
             (event) => {
-                state.up = event.isTrusted;
+                if (event.isTrusted) {
+                    releaseFrame = receiver.frame();
+                }
             },
-            { once: true, capture: true }
+            listenerOptions
         );
-        return state;
+        return {
+            capturePositive: async () => {
+                if (pressFrame === null) {
+                    throw new Error('Crumbs pad did not receive a trusted press');
+                }
+                positive = await receiver.sample(pressFrame + 4096, 32768);
+                const holdFrame = receiver.frame();
+                const playhead = document.querySelector('[data-testid="transport-playhead"]');
+                return { pressFrame, holdFrame, endFrame: positive.endFrame, playhead: playhead?.textContent ?? '' };
+            },
+            read: () => ({ positive, releaseFrame }),
+            close: () => listeners.abort(),
+        };
     }, observer);
-    await page.mouse.move(point.x, point.y);
-    await page.mouse.down();
     try {
-        const pressFrame = await receipt.evaluate((state) => state.frame);
-        assert(pressFrame !== null);
-        const positive = await captureWindow(observer, observations, pressFrame + 4096);
-        const before = renderedPlayheadBeat((await page.getByTestId('transport-playhead').textContent()) ?? '');
+        await page.mouse.move(point.x, point.y);
+        await page.mouse.down();
+        // Keep the positive PCM in the renderer until after the trusted action.
+        const capture = await readCapture(observations, () => receipt.evaluate((state) => state.capturePositive()));
         if (kind === 'release') {
             await page.mouse.up();
         }
-        const actionFrame = await observer.evaluate((c) => c.frame());
-        const late = await captureWindow(observer, observations, positive.firstFrame + positive.frames, 98304);
+        const late = await captureWindow(observer, observations, capture.endFrame, 98304);
         const after = renderedPlayheadBeat((await page.getByTestId('transport-playhead').textContent()) ?? '');
         if (kind === 'held') {
             await page.mouse.up();
         }
-        const events = await receipt.jsonValue();
+        const { positive, releaseFrame } = await receipt.evaluate((state) => state.read());
+        const actionFrame = kind === 'held' ? capture.holdFrame : releaseFrame;
+        assert(positive && actionFrame !== null);
+        const before = renderedPlayheadBeat(capture.playhead);
         return {
             kind,
             baseline,
-            positive,
+            positive: await readCapture(observations, () => measureCrumbsWindow(positive)),
             late,
-            pressFrame,
+            pressFrame: capture.pressFrame,
             actionFrame,
-            trustedDown: events.down,
-            trustedUp: events.up,
+            trustedDown: true,
+            trustedUp: releaseFrame !== null,
             nativeRunning:
                 (await page.locator('span[title^="Engine: "]').getAttribute('title'))?.startsWith(
                     'Engine: native running'
@@ -201,8 +220,15 @@ async function trial(
             advancing: before !== null && after !== null && after > before,
         };
     } finally {
-        await page.mouse.up();
-        await receipt.dispose();
+        try {
+            await page.mouse.up();
+        } finally {
+            try {
+                await receipt.evaluate((state) => state.close());
+            } finally {
+                await receipt.dispose();
+            }
+        }
     }
 }
 
@@ -328,7 +354,16 @@ async function drivePhase(
         if (phase === 'fresh') {
             await readyWorkspace(page, browser, playback);
         } else {
-            await page.getByRole('grid', { name: 'Track list', exact: true }).waitFor({ timeout: 20000 });
+            await step(
+                'observe reopened workspace and binary',
+                () => observeReopenedWorkspace(page, observations),
+                27000
+            );
+            await step(
+                'ready reopened Crumbs workspace controls',
+                () => readyWorkspaceControls(page, browser, playback),
+                3 * STEP_TIMEOUT_MS
+            );
         }
         observer = await openCapture(page, observations);
         if (!observer) {
@@ -355,24 +390,27 @@ async function drivePhase(
             await editor.getByRole('button', { name: 'Close Sampler', exact: true }).press('Enter');
             await importControl(page, track, observer, observations);
         } else {
-            assert(observations.trackId && observations.deviceId);
-            track = trackList.locator(`[data-track-id="${observations.trackId}"]`);
-            await track.click({ position: { x: 8, y: 12 } });
-            await track.and(page.locator('[aria-selected="true"]')).waitFor();
-            if (!(await inspector.isVisible())) {
-                await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
-            }
-            const back = inspector.getByRole('button', { name: 'Back to track', exact: true });
-            if (await back.isVisible()) {
-                await back.click();
-            }
-            observations.reopenedTrackId = await track.getAttribute('data-track-id');
-            observations.reopenedDeviceId = cardDeviceId(
-                await inspector.getByTestId(`device-card-${observations.deviceId}`).getAttribute('data-testid')
-            );
-            const reopened = await readCrumbsSnapshot(page, observations.trackId, observations.deviceId);
-            observations.reopenedSnapshot = reopened.snapshot;
-            observations.reopenedHeads = reopened.heads;
+            const { trackId, deviceId } = observations;
+            assert(trackId && deviceId);
+            track = trackList.locator(`[data-track-id="${trackId}"]`);
+            await step('select original Crumbs track', async () => {
+                await track.click({ position: { x: 8, y: 12 } });
+                await track.and(page.locator('[aria-selected="true"]')).waitFor();
+                observations.reopenedTrackId = await track.getAttribute('data-track-id');
+            });
+            await step('find original Sampler in the track inspector', async () => {
+                if (!(await inspector.isVisible())) {
+                    await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
+                }
+                await inspector.waitFor({ state: 'visible' });
+                const back = inspector.getByRole('button', { name: 'Back to track', exact: true });
+                if (await back.isVisible()) {
+                    await back.click();
+                }
+                const card = inspector.getByTestId(`device-card-${deviceId}`);
+                await card.waitFor({ state: 'visible' });
+                observations.reopenedDeviceId = cardDeviceId(await card.getAttribute('data-testid'));
+            });
         }
         observations.seekBeats[phase] = await seekBeyondControl(page);
         assert(observations.deviceId);
