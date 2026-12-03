@@ -67,7 +67,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isMidiTransformDevice: actual.isMidiTransformDevice,
         builtinSynthVoice: { read: vi.fn() },
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         initializeTrackStripFromSnapshot: mocks.initializeTrackStripFromSnapshot,
         removeBusStrip: mocks.removeBusStrip,

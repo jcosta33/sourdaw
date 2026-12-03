@@ -183,6 +183,8 @@ export { startNativeGrandBoulePreviewNote } from './livePlayback/startNativeGran
 export { isTunerTelemetryNativelyOwned } from './livePlayback/isTunerTelemetryNativelyOwned';
 // Published because the MIDI module's live note sink needs the same answer the session's own sink reads.
 export { soundsNativeNotes } from './livePlayback/soundsNativeNotes';
+// Published because the MIDI module's live note sink admits a carried Crumbs sampler as well as a body that sounds notes.
+export { takesCarriedNativeNotes } from './livePlayback/takesCarriedNativeNotes';
 export { mirrorDeviceChainDelta } from './livePlayback/mirrorDeviceChainDelta';
 // Published because handleSetDeviceState needs the same bank-key-changed law mirrorDeviceChainDelta swaps on (#4203).
 export { projectsToDifferentNativeBank } from './livePlayback/projectsToDifferentNativeBank';

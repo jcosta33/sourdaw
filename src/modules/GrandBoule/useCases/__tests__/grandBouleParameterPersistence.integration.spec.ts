@@ -193,7 +193,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         stopTrackInputMonitoring: vi.fn(),
 
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         updateDeviceParam: (_trackId: string, _deviceId: string, paramId: string, value: number) => {
             engineWrites.push({ paramId, value });

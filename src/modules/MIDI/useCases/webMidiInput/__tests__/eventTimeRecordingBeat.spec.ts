@@ -42,7 +42,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
-        soundsNativeNotes: () => false,
+        takesCarriedNativeNotes: () => false,
         startFaustNote: vi.fn(),
         writeNativeBuiltinParameters: vi.fn(),
     };

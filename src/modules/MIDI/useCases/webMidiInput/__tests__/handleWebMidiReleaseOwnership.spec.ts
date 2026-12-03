@@ -71,7 +71,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
-        soundsNativeNotes: () => false,
+        takesCarriedNativeNotes: () => false,
         startFaustNote: () => () => {},
         applyNoteExpression,
     };
@@ -226,7 +226,7 @@ describe('live Yeast release ownership across input reset', () => {
                 scheduleDrumKitNote: () => {},
                 isDeviceCarriedByNativeSession: () => false,
                 sendNativeLiveMidiNote: async () => true,
-                soundsNativeNotes: () => false,
+                takesCarriedNativeNotes: () => false,
             };
             const release = handleWebMidiNoteOff._factory(deps);
             const strike = handleWebMidiNoteOn._factory({ ...deps, handleWebMidiNoteOff: release });
@@ -351,7 +351,7 @@ describe('live Yeast release ownership across input reset', () => {
             scheduleDrumKitNote: () => {},
             isDeviceCarriedByNativeSession: () => false,
             sendNativeLiveMidiNote: async () => true,
-            soundsNativeNotes: () => false,
+            takesCarriedNativeNotes: () => false,
         };
         const release = handleWebMidiNoteOff._factory(deps);
         const strike = handleWebMidiNoteOn._factory({ ...deps, handleWebMidiNoteOff: release });
@@ -464,7 +464,7 @@ describe('live Yeast release ownership across input reset', () => {
             scheduleDrumKitNote: () => {},
             isDeviceCarriedByNativeSession: () => false,
             sendNativeLiveMidiNote: async () => true,
-            soundsNativeNotes: () => false,
+            takesCarriedNativeNotes: () => false,
         };
         const release = handleWebMidiNoteOff._factory(deps);
         const strike = handleWebMidiNoteOn._factory({ ...deps, handleWebMidiNoteOff: release });

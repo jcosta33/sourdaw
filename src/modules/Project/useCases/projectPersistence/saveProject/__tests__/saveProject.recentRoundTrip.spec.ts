@@ -172,7 +172,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         reconcileAutoInputMonitoring: vi.fn(),
         forgetProjectLatchedPedals: vi.fn(),
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         cancelPendingAudioBufferImport: vi.fn(),
         clearRuntimeCachedAudioBuffers: vi.fn(),
