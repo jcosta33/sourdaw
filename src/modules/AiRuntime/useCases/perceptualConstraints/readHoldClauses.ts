@@ -62,6 +62,7 @@ import {
     SPLIT_VERB_PARTICLE_WORD,
     WORD_END,
 } from './constraintDirections';
+import { matchesOf } from './matchesOf';
 import { normalizeObjectName } from './normalizeObjectName';
 import { nounConstraintId } from './nounConstraintId';
 import { describeSkippedMembers, UNMEASURED_MEMBERS } from './readSkippedTerms';
@@ -118,7 +119,7 @@ const UNMEASURED_LIST_END = String.raw`(?=${UNMEASURED_MEMBERS})`;
  * vocal quieter", "or lower the bass", "and turn the drums down"), its particle alone ("and the drums
  * down") or nothing but itself ("nor the vocal").
  */
-const NEXT_MOVE_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)(?:${OBJECT_MEMBERS}(?:\s+${TO})?\s+${DIRECTION_LEAD}${DIRECTION}|${OBJECT_MEMBERS}\s+${SPLIT_VERB_PARTICLE_WORD}${WORD_END}|${CAUSING_VERB}\s|${QUALITY_VERB_WORD}|${SPLIT_VERB_HEAD_WORD}\s|${OBJECT_MEMBERS}${JOINED_CLAUSE_END}))`;
+const NEXT_MOVE_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)(?:${OBJECT_MEMBERS}(?:(?:\s+${TO})?\s+${DIRECTION_LEAD}${DIRECTION}|\s+${SPLIT_VERB_PARTICLE_WORD}${WORD_END}|${JOINED_CLAUSE_END})|${CAUSING_VERB}\s|${QUALITY_VERB_WORD}|${SPLIT_VERB_HEAD_WORD}\s))`;
 /** Where a move ends: at a clause end, where the next clause opens, or before another member of its list. */
 const MOVE_CLAUSE_END = String.raw`(?:${JOINED_CLAUSE_END}|${NEXT_MOVE_AHEAD})`;
 const SKIPPED_MEMBERS = new RegExp(UNMEASURED_MEMBERS, 'dyiu');
@@ -497,11 +498,11 @@ export function readHoldClauses(masked: string, prompt: string): HoldClause[] {
         return [];
     }
     const readable = HOLD_PATTERNS.flatMap(({ pattern, continuations }) =>
-        Array.from(masked.matchAll(pattern), (match) =>
+        matchesOf(pattern, masked).map((match) =>
             readHoldMatch(withContinuations(match, continuations, masked), masked, prompt)
         )
     );
-    const unreadable = Array.from(masked.matchAll(UNREADABLE_DIRECTION), (match) =>
+    const unreadable = matchesOf(UNREADABLE_DIRECTION, masked).map((match) =>
         readUnreadableDirection(match, masked, prompt)
     );
     // No readable clause opens or ends inside a fallback object, so the two overlap only by sharing a

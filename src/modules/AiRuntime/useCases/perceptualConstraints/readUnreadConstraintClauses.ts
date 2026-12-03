@@ -59,6 +59,7 @@ import {
     SPLIT_VERB_PARTICLE_WORD,
     WORD_END,
 } from './constraintDirections';
+import { matchesOf } from './matchesOf';
 
 /** A span of the request a constraint reader consumed, start inclusive and end exclusive. */
 export type ConsumedSpan = { start: number; end: number };
@@ -200,7 +201,7 @@ function segmentsOf(masked: string): Segment[] {
     let start = 0;
     let joined = false;
     let separated = false;
-    for (const boundary of masked.matchAll(BOUNDARY)) {
+    for (const boundary of matchesOf(BOUNDARY, masked)) {
         segments.push({ start, end: boundary.index, joined, separated });
         start = boundary.index + boundary[0].length;
         joined = boundary.groups?.joiner !== undefined;
@@ -266,10 +267,7 @@ function governedPattern({ holds, stops }: Pick<Governed, 'holds' | 'stops'>): R
 /** Where the measured words a span governs stand; a hold governs what it names, never a move a joined clause asks for. */
 function governedWords(masked: string, governed: Governed): number[] {
     const pattern = governedPattern(governed);
-    return Array.from(
-        masked.slice(governed.start, governed.end).matchAll(pattern),
-        (word) => governed.start + word.index
-    );
+    return matchesOf(pattern, masked.slice(governed.start, governed.end)).map((word) => governed.start + word.index);
 }
 
 function overlapsConsumed(governed: Governed, consumed: readonly ConsumedSpan[]): boolean {

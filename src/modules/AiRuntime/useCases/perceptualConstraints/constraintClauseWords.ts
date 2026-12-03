@@ -371,7 +371,8 @@ const FORBIDDING_NOT = String.raw`${FORBIDDING_MODAL}${STRESSED}\s+${words([NOT]
  * "any" follows it: "I can't make it any louder", "the master can't get any louder" say the limit the
  * musician hit, so they state no bound.
  */
-const ABILITY_NEGATION = String.raw`(?:${words([`${CAN} ${NOT}`, `${CAN}${NOT}`])}|${words([`${CAN} t`], CONTRACTION)})(?!\s+(?:\p{L}+\s+){0,3}?${ANY}\s+${DIRECTION})`;
+const ABILITY_WORD = String.raw`(?:${words([`${CAN} ${NOT}`, `${CAN}${NOT}`])}|${words([`${CAN} t`], CONTRACTION)})`;
+const ABILITY_NEGATION = String.raw`${ABILITY_WORD}(?!\s+(?:\p{L}+\s+){0,3}?${ANY}\s+${DIRECTION})`;
 /** A modal that forbids, with its negation, which a person subject may lead: "you shouldn't make it louder". */
 export const FORBIDDING_NEGATION = String.raw`(?:${FORBIDDING_NOT}${STRESSED}|${MODAL_CONTRACTION}${STRESSED}|${MODAL_NEVER}${STRESSED})`;
 /**
@@ -406,8 +407,12 @@ export const NO = words([NO_WORD]);
  * read every word ending in "nt" ("want", "event") as a negation.
  */
 const NEGATED_CONTRACTION = String.raw`\p{L}+n${APOSTROPHE}t`;
-/** Any negation at all, which a keep or stop right after it permits: "don't keep …", "no need to keep …". */
-const ANY_NEGATION = String.raw`(?:${NEGATION}|${MODAL_NEGATION}|${BARE_NEGATION}|${NEGATED_CONTRACTION})`;
+/**
+ * Any negation word, with no look-ahead past it: a member of an object repeats its word test for each
+ * word it may hold, so a test carrying a direction list would multiply that list into every object. A word
+ * an ability's negation opens is no object word whatever follows it.
+ */
+const NEGATION_WORD = String.raw`(?:${NEGATION}|${FORBIDDING_NEGATION}|${ABILITY_WORD}${STRESSED}|${DOES_NEGATION}|${SUBJECT_NEVER}|${BARE_NEGATION}|${NEGATED_CONTRACTION})`;
 /** A character of the same clause short of its boundary words. */
 export const IN_CLAUSE_CHARACTER = String.raw`(?:(?!\b${ANY_BOUNDARY_WORD}\b)${SAME_CLAUSE_CHARACTER})`;
 
@@ -494,9 +499,11 @@ const RELEASE_LEAD = words([
  * A negation or permission governing the verb right after it: "don't", "you don't have to", "nobody needs
  * to". The negations that already end in their stressing adverbs are listed apart from those that take
  * them here, so a run of one adverb is read by exactly one of two adjacent repeats and never split
- * between them.
+ * between them. An ability's negation governs whatever follows it: its "any louder" exemption belongs to the
+ * bound it states, and carrying that direction list here would repeat it in every release and permission
+ * look-behind built from this.
  */
-const GOVERNING_NEGATION = String.raw`\b(?:${NEGATION}|${MODAL_VERB_NEGATION}|${SUBJECT_NEVER}|(?:${DOES_NEGATION}|${BARE_NEGATION}|${NEGATED_CONTRACTION}|${NOBODY}|${NO_LONGER})${STRESSED})(?:\s+${PERMISSION_LEAD})?\s+`;
+const GOVERNING_NEGATION = String.raw`\b(?:${NEGATION}|${FORBIDDING_NEGATION}|${ABILITY_WORD}${STRESSED}|${SUBJECT_NEVER}|(?:${DOES_NEGATION}|${BARE_NEGATION}|${NEGATED_CONTRACTION}|${NOBODY}|${NO_LONGER})${STRESSED})(?:\s+${PERMISSION_LEAD})?\s+`;
 /** A verb's gerund, the "-ing" form a release or a continued move goes through: "keeping", "making". */
 const GERUND = String.raw`\p{L}+ing${WORD_END}`;
 /** A release lead no negation or permission governs: "stop", never the "stop" of "don't stop". */
@@ -574,7 +581,7 @@ export const ASSURING_NOT_TO = String.raw`${ASSURING_LEAD}\s+${words([NOT])}\s+$
  */
 export const REQUESTED_NEGATION = String.raw`(?:${CLAUSE_SUBJECT}\s+${FORBIDDING_NEGATION}|${ASSURING_NOT_TO})`;
 
-const NON_OBJECT_WORD = String.raw`(?:${ANY_BOUNDARY_WORD}|${COMPARATIVE_WORDS}|${PREDICATE_WORD}|${ANY_NEGATION})`;
+const NON_OBJECT_WORD = String.raw`(?:${ANY_BOUNDARY_WORD}|${COMPARATIVE_WORDS}|${PREDICATE_WORD}|${NEGATION_WORD})`;
 /**
  * A word an object member may hold: never a boundary, a direction, a negation or a predicate word, so a
  * member never runs into the next clause ("The vocal is louder and the drums must not …").

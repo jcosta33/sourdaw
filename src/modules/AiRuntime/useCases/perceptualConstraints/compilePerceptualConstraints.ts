@@ -58,6 +58,7 @@ import {
     QUALITY_OF,
     WORD_END,
 } from './constraintDirections';
+import { matchesOf } from './matchesOf';
 import { normalizeObjectName } from './normalizeObjectName';
 import { normalizeObjectText } from './normalizeObjectText';
 import { normalizePhrase } from './normalizePhrase';
@@ -201,7 +202,7 @@ function resolveMemberList(object: string, context: ProjectContext): ObjectResol
 }
 
 function readClauses(pattern: RegExp, masked: string, prompt: string): ClauseMatch[] {
-    return Array.from(masked.matchAll(pattern), (match) => {
+    return matchesOf(pattern, masked).map((match) => {
         const end = match.index + match[0].length;
         const clause = prompt.slice(match.index, end).trim();
         const span = match.indices?.groups?.object;
@@ -555,15 +556,15 @@ function readKeepOpenings(
     { unread, prompt, termPattern }: KeepText,
     { pattern, prevented }: Pick<QualityPattern, 'pattern' | 'prevented'>
 ): ReadKeepPart[] {
-    const qualities = Array.from(unread.matchAll(pattern), (match) => ({
+    const qualities = matchesOf(pattern, unread).map((match) => ({
         part: { kind: 'quality', part: readQualityPart(match, prompt, termPattern) } satisfies KeepPart,
         end: match.index + match[0].length,
     }));
-    const preventedQualities = Array.from(unread.matchAll(prevented), (match) => ({
+    const preventedQualities = matchesOf(prevented, unread).map((match) => ({
         part: { kind: 'prevented-quality', part: readQualityPart(match, prompt, termPattern) } satisfies KeepPart,
         end: match.index + match[0].length,
     }));
-    const moves = Array.from(unread.matchAll(KEPT_MOVE), (match) => ({
+    const moves = matchesOf(KEPT_MOVE, unread).map((match) => ({
         part: readMovePart(match, prompt, undefined),
         end: match.index + match[0].length,
     }));
