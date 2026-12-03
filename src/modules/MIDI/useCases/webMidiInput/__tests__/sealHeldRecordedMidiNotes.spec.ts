@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
@@ -25,7 +27,7 @@ vi.mock('../resolveRecordingPlacement', () => ({
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     builtinSynthVoice: { read: vi.fn() },
-    audioEngine: { context: { currentTime: 3, sampleRate: 48_000, baseLatency: 0, outputLatency: 0 } },
+    audioEngine: {},
     getCompensationDelay: () => 0,
     getFactoryDrumKitByIndex: () => null,
     isDeviceCarriedByNativeSession: () => false,
@@ -36,7 +38,14 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 
 const { sealHeldRecordedMidiNotes } = await import('../sealHeldRecordedMidiNotes');
 
+type SealEngine = { context: Pick<AudioContext, 'currentTime'> };
+
 describe('sealHeldRecordedMidiNotes', () => {
+    beforeEach(() => {
+        const engine: SealEngine = { context: { currentTime: 3 } };
+        injectDependencies(sealHeldRecordedMidiNotes, { audioEngine: engine });
+    });
+
     afterEach(() => {
         activeNotes.clear();
         appended.length = 0;
@@ -61,5 +70,23 @@ describe('sealHeldRecordedMidiNotes', () => {
 
         expect(appended).toHaveLength(1);
         expect(appended[0]?.note).toMatchObject({ pitch: 64, startBeat: 4, duration: 2, channel: 6 });
+    });
+
+    it('closes a held key at the engine clock when Stop names no end time', () => {
+        activeNotes.set(createWebMidiNoteKey(1, 60), {
+            channel: 1,
+            note: 60,
+            velocity: 70,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            recordingClipId: 'clip-1',
+            startTime: 1,
+            startBeat: 4,
+        });
+
+        sealHeldRecordedMidiNotes({ clipId: 'clip-1', trackId: 'track-1' });
+
+        expect(appended).toHaveLength(1);
+        expect(appended[0]?.note).toMatchObject({ pitch: 60, startBeat: 4, duration: 4 });
     });
 });

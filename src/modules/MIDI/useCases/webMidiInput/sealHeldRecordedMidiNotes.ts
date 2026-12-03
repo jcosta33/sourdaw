@@ -1,3 +1,4 @@
+import { inject } from '#/infra/di/inject';
 import { type RecordingMidiAdmission } from '#/modules/Arrangement/stores';
 import { audioEngine } from '#/modules/AudioEngine/useCases';
 import { readBeatAtSamples } from '#/modules/Transport/stores';
@@ -23,69 +24,76 @@ type SealHeldRecordedMidiNotesInput = {
 };
 
 /** Close registered held keys inside the recording's existing Stop commit. */
-export function sealHeldRecordedMidiNotes({
-    clipId,
-    trackId,
-    endAudioTime,
-    admissions = [],
-    endSourceBeat,
-    exclusiveEndSourceBeat,
-}: SealHeldRecordedMidiNotesInput): void {
-    const stoppedAt = endAudioTime ?? audioEngine.context.currentTime;
-    for (const admitted of admissions) {
-        if (admitted.clipId !== clipId || admitted.trackId !== trackId || admitted.onsetAudioTime >= stoppedAt) {
-            continue;
-        }
-        const note = createRecordedAdmittedMidiNote(admitted, stoppedAt, endSourceBeat, exclusiveEndSourceBeat);
-        if (note) {
-            appendRecordedMidiNote({ clipId, note });
-        }
-    }
-    for (const held of activeNotes.values()) {
-        if (
-            held.recordingExcluded ||
-            held.trackId !== trackId ||
-            held.recordingClipId !== clipId ||
-            held.startTime >= stoppedAt
-        ) {
-            continue;
-        }
-        if (admissions.some((admitted) => admitted.id === held.recordingAdmissionId)) {
-            continue;
-        }
-        const placement = resolveRecordingPlacement(midiMessageHandlerDependencies, {
-            trackId,
-            admittedBeat: held.startBeat,
-        });
-        if (
-            !placement ||
-            placement.clipId !== clipId ||
-            recordingMidiAdmissionPort.isRecordingMidiInputExcluded(held.startTime, trackId, placement.clipId)
-        ) {
-            continue;
-        }
-        const durationSeconds = stoppedAt - held.startTime;
-        const secondsToBeats = (seconds: number): number => {
-            if (placement.flatTimeline) {
-                return (seconds * placement.defaultTempo) / 60;
-            }
-            return (
-                readBeatAtSamples({ samples: placement.originSeconds + seconds, sampleRate: 1 }) -
-                placement.latencyAdjustedBeat
-            );
-        };
-        const note = {
-            ...createMidiNote(
-                held.note,
-                placement.clipBeat,
-                Math.max(secondsToBeats(durationSeconds), 0.0625),
-                held.velocity ?? 100
-            ),
-            channel: held.channel,
-        };
-        appendRecordedMidiNote({
+export const sealHeldRecordedMidiNotes = inject({ audioEngine })(
+    ({ audioEngine }) =>
+        function sealHeldRecordedMidiNotes({
             clipId,
-            note: getMpeEnabled() ? withRecordedNoteExpression(note, held, secondsToBeats) : note,
-        });
-    }
-}
+            trackId,
+            endAudioTime,
+            admissions = [],
+            endSourceBeat,
+            exclusiveEndSourceBeat,
+        }: SealHeldRecordedMidiNotesInput): void {
+            const stoppedAt = endAudioTime ?? audioEngine.context.currentTime;
+            for (const admitted of admissions) {
+                if (
+                    admitted.clipId !== clipId ||
+                    admitted.trackId !== trackId ||
+                    admitted.onsetAudioTime >= stoppedAt
+                ) {
+                    continue;
+                }
+                const note = createRecordedAdmittedMidiNote(admitted, stoppedAt, endSourceBeat, exclusiveEndSourceBeat);
+                if (note) {
+                    appendRecordedMidiNote({ clipId, note });
+                }
+            }
+            for (const held of activeNotes.values()) {
+                if (
+                    held.recordingExcluded ||
+                    held.trackId !== trackId ||
+                    held.recordingClipId !== clipId ||
+                    held.startTime >= stoppedAt
+                ) {
+                    continue;
+                }
+                if (admissions.some((admitted) => admitted.id === held.recordingAdmissionId)) {
+                    continue;
+                }
+                const placement = resolveRecordingPlacement(midiMessageHandlerDependencies, {
+                    trackId,
+                    admittedBeat: held.startBeat,
+                });
+                if (
+                    !placement ||
+                    placement.clipId !== clipId ||
+                    recordingMidiAdmissionPort.isRecordingMidiInputExcluded(held.startTime, trackId, placement.clipId)
+                ) {
+                    continue;
+                }
+                const durationSeconds = stoppedAt - held.startTime;
+                const secondsToBeats = (seconds: number): number => {
+                    if (placement.flatTimeline) {
+                        return (seconds * placement.defaultTempo) / 60;
+                    }
+                    return (
+                        readBeatAtSamples({ samples: placement.originSeconds + seconds, sampleRate: 1 }) -
+                        placement.latencyAdjustedBeat
+                    );
+                };
+                const note = {
+                    ...createMidiNote(
+                        held.note,
+                        placement.clipBeat,
+                        Math.max(secondsToBeats(durationSeconds), 0.0625),
+                        held.velocity ?? 100
+                    ),
+                    channel: held.channel,
+                };
+                appendRecordedMidiNote({
+                    clipId,
+                    note: getMpeEnabled() ? withRecordedNoteExpression(note, held, secondsToBeats) : note,
+                });
+            }
+        }
+);

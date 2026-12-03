@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+
 const release_all_active_notes = vi.hoisted(() => vi.fn());
 const send_panic_to_midi_outputs = vi.hoisted(() => vi.fn());
 const get_track_strip = vi.hoisted(() => vi.fn());
@@ -27,16 +29,18 @@ vi.mock('../../../repositories/webMidi/sendPanicToMidiOutputs', () => ({
 vi.mock('#/modules/Arrangement/stores', () => ({
     trackStore: track_store,
 }));
+// The use case reads `audioEngine` through `inject`; the barrel factory only
+// supplies the token the injected fake replaces.
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: {
-        context: { currentTime: 7 },
-        getTrackStrip: get_track_strip,
-    },
+    audioEngine: {},
     sendNativeLiveMidiControl: send_native_live_midi_control,
     sendNativeLiveMidiNote: send_native_live_midi_note,
 }));
 
 const { panicLiveNotes } = await import('../panicLiveNotes');
+
+type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
+type PanicEngine = Pick<AudioEngine, 'getTrackStrip'> & { context: Pick<AudioContext, 'currentTime'> };
 
 /** All Sound Off and Reset All Controllers, spelled as the wire literals. */
 const CC_ALL_SOUND_OFF = 120;
@@ -77,6 +81,8 @@ describe('panicLiveNotes', () => {
         grand_boule_controls.setSostenuto.mockClear();
         grand_boule_controls.setUnaCorda.mockClear();
         track_store.value = null;
+        const engine: PanicEngine = { context: { currentTime: 7 }, getTrackStrip: get_track_strip };
+        injectDependencies(panicLiveNotes, { audioEngine: engine });
     });
 
     it('releases held notes against the live audio clock and broadcasts downstream', () => {
