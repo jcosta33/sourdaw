@@ -1013,7 +1013,9 @@ jobs:
 
       # alsa-sys, through cpal and midir, probes ALSA with pkg-config, so the
       # headers are installed with the bounded transaction the `rust` leg
-      # records. Nothing else needs a package: whisper-rs-sys builds
+      # records. The two virtual-port MIDI tests also need the kernel sequencer,
+      # which ships in linux-modules-extra for the hosted kernel. Nothing else
+      # needs a package: whisper-rs-sys builds
       # whisper.cpp with cmake, a C++ compiler and libclang for bindgen,
       # aws-lc-sys with cmake and a C compiler, all on the hosted image;
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
@@ -1024,7 +1026,16 @@ jobs:
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev linux-modules-extra-$(uname -r)'
+
+      - name: Load the ALSA sequencer
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          sudo modprobe snd-seq
+          test -c /dev/snd/seq
+          sudo chmod a+rw /dev/snd/seq
 
       - name: Restore pinned Rust toolchain
         id: pinned-toolchain
