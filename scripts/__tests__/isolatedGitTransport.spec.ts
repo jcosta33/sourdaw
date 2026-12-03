@@ -305,9 +305,11 @@ describe('isolated git transport', () => {
         });
     });
 
-    it('refuses to overwrite a tracking ref that moved while it fetched', () => {
-        withFixture((f) => {
-            fixtureGit(f.primary, ['update-ref', 'refs/remotes/origin/main', f.main]);
+    describe('a tracking ref another writer moved during the fetch', () => {
+        const MAIN = 'refs/remotes/origin/main';
+
+        /** Pushes one new commit to the remote's main and returns it. */
+        function pushNextMain(f: Fixture): string {
             const work = join(f.root, 'work');
             fixtureGit(f.root, ['clone', '-q', f.remote, work]);
             fixtureGit(work, [
@@ -322,20 +324,93 @@ describe('isolated git transport', () => {
                 'chore: next',
             ]);
             fixtureGit(work, ['push', '-q', 'origin', 'HEAD:main']);
-            fixtureGit(f.primary, ['commit', '-q', '--allow-empty', '-m', 'chore: concurrent']);
-            const concurrent = fixtureGit(f.primary, ['rev-parse', 'HEAD']);
+            return fixtureGit(work, ['rev-parse', 'HEAD']);
+        }
 
-            expect(() =>
-                withIsolatedGitTransport(
-                    runner(f.primary, f.env),
-                    { token: SENTINEL, helperDir: f.helperDir },
-                    (transport) => {
-                        transport.run(['fetch', f.remoteUrl, '+refs/heads/main:refs/remotes/origin/main']);
-                        fixtureGit(f.primary, ['update-ref', 'refs/remotes/origin/main', concurrent]);
-                    }
-                )
-            ).toThrow();
-            expect(fixtureGit(f.primary, ['rev-parse', 'refs/remotes/origin/main'])).toBe(concurrent);
+        /** A commit on top of `parent` in the shared object store. */
+        function childOf(f: Fixture, parent: string, message: string): string {
+            return fixtureGit(f.primary, ['commit-tree', `${parent}^{tree}`, '-p', parent, '-m', message]);
+        }
+
+        function fetchMain(f: Fixture, afterFetch: () => void): void {
+            withIsolatedGitTransport(
+                runner(f.primary, f.env),
+                { token: SENTINEL, helperDir: f.helperDir },
+                (transport) => {
+                    transport.run(['fetch', '--prune', f.remoteUrl, '+refs/heads/*:refs/remotes/origin/*']);
+                    afterFetch();
+                }
+            );
+        }
+
+        it('keeps a value that already descends from the fetched one', () => {
+            withFixture((f) => {
+                fixtureGit(f.primary, ['update-ref', MAIN, f.main]);
+                const next = pushNextMain(f);
+                let newer = '';
+
+                fetchMain(f, () => {
+                    newer = childOf(f, next, 'chore: newer');
+                    fixtureGit(f.primary, ['update-ref', MAIN, newer]);
+                });
+
+                expect(fixtureGit(f.primary, ['rev-parse', MAIN])).toBe(newer);
+            });
+        });
+
+        it('ends at the fetched value when the other writer left an older or unrelated one', () => {
+            withFixture((f) => {
+                fixtureGit(f.primary, ['update-ref', MAIN, f.main]);
+                const next = pushNextMain(f);
+
+                fetchMain(f, () => {
+                    fixtureGit(f.primary, ['update-ref', MAIN, childOf(f, f.main, 'chore: unrelated')]);
+                });
+
+                expect(fixtureGit(f.primary, ['rev-parse', MAIN])).toBe(next);
+            });
+        });
+
+        it('lets a ref the fetch dropped be deleted by another writer first', () => {
+            withFixture((f) => {
+                fixtureGit(f.primary, ['update-ref', 'refs/remotes/origin/stale', f.main]);
+                pushNextMain(f);
+
+                fetchMain(f, () => {
+                    fixtureGit(f.primary, ['update-ref', '-d', 'refs/remotes/origin/stale']);
+                });
+
+                expect(fixtureGit(f.primary, ['for-each-ref', 'refs/remotes/origin/stale'])).toBe('');
+            });
+        });
+
+        it('does not delete a dropped ref that another writer moved to a new value', () => {
+            withFixture((f) => {
+                fixtureGit(f.primary, ['update-ref', 'refs/remotes/origin/stale', f.main]);
+                pushNextMain(f);
+                let recreated = '';
+
+                fetchMain(f, () => {
+                    recreated = childOf(f, f.main, 'chore: recreated');
+                    fixtureGit(f.primary, ['update-ref', 'refs/remotes/origin/stale', recreated]);
+                });
+
+                expect(fixtureGit(f.primary, ['rev-parse', 'refs/remotes/origin/stale'])).toBe(recreated);
+            });
+        });
+
+        it('still fails when the ref cannot be written for a reason other than a move', () => {
+            withFixture((f) => {
+                fixtureGit(f.primary, ['update-ref', MAIN, f.main]);
+                pushNextMain(f);
+
+                expect(() =>
+                    fetchMain(f, () => {
+                        writeFileSync(join(f.primary, '.git', 'refs', 'remotes', 'origin', 'main.lock'), '');
+                    })
+                ).toThrow();
+                expect(fixtureGit(f.primary, ['rev-parse', MAIN])).toBe(f.main);
+            });
         });
     });
 

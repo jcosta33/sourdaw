@@ -32,7 +32,9 @@ type TrackingRefs = ReadonlyMap<string, string>;
  * The directory starts with the repository's `origin` tracking refs, so fetch negotiation has the
  * local history to offer and `--prune` sees what it may prune. After `body` returns, every tracking
  * ref the transport changed is applied to the repository with its seeded value as the expected old
- * value, so a concurrent update refuses instead of being overwritten. Nothing else crosses back.
+ * value. A ref another writer moved in the meantime is not a conflict (see `applyTrackingRefChanges`):
+ * it keeps a value at or beyond the fetched one and is otherwise set to the fetched one. Any other
+ * write failure refuses. Nothing else crosses back.
  */
 export function withIsolatedGitTransport<Result>(
     repository: GitRunner,
@@ -128,25 +130,92 @@ function writeIsolatedGitDir(
     symlinkSync(objects, join(gitDir, 'objects'), 'dir');
 }
 
-/** Pruned refs go first: a fetched ref may nest under a pruned one's name (`feature` replaced by `feature/x`). */
+/**
+ * Pruned refs go first: a fetched ref may nest under a pruned one's name (`feature` replaced by `feature/x`).
+ *
+ * A tracking ref is a cache of the remote, so another writer moving one during the fetch is not a
+ * conflict. Each write is a compare-and-swap against what this transport last saw. When it fails and
+ * the ref has moved, the current value decides: a ref another writer already left at the fetched
+ * value, or at a descendant of it, stays; any other value is replaced, again as a compare-and-swap
+ * against that value. A failure that leaves the ref unchanged (a held lock, a name that collides with
+ * another ref, I/O) is not a race and propagates.
+ */
 function applyTrackingRefChanges(
     repository: GitRunner,
     seeded: TrackingRefs,
     fetched: TrackingRefs,
     objectFormat: 'sha1' | 'sha256'
 ): void {
+    const absent = '0'.repeat(objectFormat === 'sha1' ? 40 : 64);
     for (const [name, oid] of seeded) {
         if (!fetched.has(name)) {
-            repository.run(['update-ref', '--no-deref', '-d', name, oid]);
+            deleteTrackingRef(repository, name, oid);
         }
     }
-    const absent = '0'.repeat(objectFormat === 'sha1' ? 40 : 64);
     for (const [name, oid] of fetched) {
         const previous = seeded.get(name);
         if (previous !== oid) {
-            repository.run(['update-ref', '--no-deref', name, oid, previous ?? absent]);
+            writeTrackingRef(repository, name, oid, previous ?? absent, absent);
         }
     }
+}
+
+const MAX_MOVED_REF_ATTEMPTS = 5;
+
+/** A ref another writer moved or already deleted is left as that writer left it. */
+function deleteTrackingRef(repository: GitRunner, name: string, expected: string): void {
+    try {
+        repository.run(['update-ref', '--no-deref', '-d', name, expected]);
+    } catch (error) {
+        if (readTrackingRef(repository, name) === expected) {
+            throw error;
+        }
+    }
+}
+
+function writeTrackingRef(
+    repository: GitRunner,
+    name: string,
+    oid: string,
+    initialExpected: string,
+    absent: string
+): void {
+    let expected = initialExpected;
+    for (let attempt = 1; ; attempt += 1) {
+        try {
+            repository.run(['update-ref', '--no-deref', name, oid, expected]);
+            return;
+        } catch (error) {
+            const current = readTrackingRef(repository, name);
+            if (current === undefined && expected === absent) {
+                throw error;
+            }
+            if (current === expected || attempt >= MAX_MOVED_REF_ATTEMPTS) {
+                throw error;
+            }
+            if (current !== undefined && isAtOrBeyond(repository, current, oid)) {
+                return;
+            }
+            expected = current ?? absent;
+        }
+    }
+}
+
+/** The ref's value, or undefined when absent. The exact name is matched: a listing also returns nested refs. */
+function readTrackingRef(repository: GitRunner, name: string): string | undefined {
+    const output = repository.capture(['for-each-ref', '--format=%(refname) %(objectname)', name]);
+    for (const line of output.split('\n')) {
+        const [refname, oid] = line.trim().split(' ');
+        if (refname === name) {
+            return oid;
+        }
+    }
+    return undefined;
+}
+
+/** True when `candidate` is `target` or a commit that has `target` in its history. */
+function isAtOrBeyond(repository: GitRunner, candidate: string, target: string): boolean {
+    return repository.capture(['rev-list', '-n', '1', target, '--not', candidate]) === '';
 }
 
 /** The `objects` link is removed on its own first, so the recursive removal never reaches the store. */
