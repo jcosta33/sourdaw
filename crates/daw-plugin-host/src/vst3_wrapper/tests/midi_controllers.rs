@@ -219,3 +219,43 @@ fn staging_a_full_block_of_mapped_messages_allocates_nothing() {
     assert_eq!(points(&state).len(), MAX_MIDI_EVENTS_PER_BLOCK);
     assert_eq!(after - before, 0);
 }
+
+/// A block's mapped messages are that block's alone: the next block, carrying
+/// none, stages none of them again.
+#[test]
+fn a_block_after_mapped_messages_stages_none_of_them_again() {
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    process(
+        &mut wrapper,
+        &[
+            message(2, control(1, 127), 10),
+            message(0, HostMidiMessage::PitchBend { value: 0 }, 40),
+        ],
+        &[],
+    );
+    assert_eq!(points(&state).len(), 2, "block A stages its own points");
+    state.parameter_points.lock().expect("points").clear();
+
+    process(&mut wrapper, &[], &[]);
+
+    assert!(points(&state).is_empty());
+}
+
+/// A plugin with no event input bus has no bus its MIDI mapping could name,
+/// so a mapped message reaches no parameter on any block.
+#[test]
+fn a_plugin_without_an_event_input_stages_no_mapped_message_on_any_block() {
+    let state = FakeState::new();
+    *state.midi_assignments.lock().expect("assignments") = vec![(2, 1, MOD_WHEEL_PARAM)];
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    assert!(!wrapper.accepts_midi());
+    render(&mut wrapper, 0.0, 128);
+    state.parameter_points.lock().expect("points").clear();
+
+    process(&mut wrapper, &[message(2, control(1, 127), 10)], &[]);
+    process(&mut wrapper, &[], &[]);
+
+    assert!(points(&state).is_empty());
+}
