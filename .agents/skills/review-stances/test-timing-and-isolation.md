@@ -29,7 +29,12 @@ Report a probe that cannot run with its exact mutation, named check and limitati
    first-read PCM miss even while permanent absence fails with the right message (#6342). Return null once at the
    actual cached-buffer read while retaining the real PCM, then allow later reads: the case must fail on the
    one-shot miss, with hydration and document-witness refusals also remaining strict.
-   (#6342, #5661, #5874, #5363, #5849, #5520, #5613, #5517, #3318, #5464)
+   An exact count of a timer's callbacks after a wait with no time bound counts elapsed time: #7568 replaced
+   a fixed snapshot poll with a wait for the save's outcome but kept asserting one firing of the 30 s
+   autosave callback, so a slow save retry let a second tick fire and the case failed with one save landed
+   (#7680). Count what the claim names (committed writes, not ticks), and slow the producer past the next
+   tick: the count must not move.
+   (#6342, #5661, #5874, #5363, #5849, #5520, #5613, #5517, #3318, #5464, #7680)
 
 2. **The case's deadline pays for work it does not observe.**
    Runs: author. Phase timing and CPU measurement are author work; the reviewer reads per-case durations in the

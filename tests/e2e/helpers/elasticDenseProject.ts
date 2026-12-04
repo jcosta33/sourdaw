@@ -279,6 +279,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * Marks `dense-elastic-named-snapshot-commit` each time a named snapshot write under `key` commits. An
+ * autosave tick on a clean project writes nothing, so the marks count the saves that landed, however
+ * many ticks fire.
+ */
+export function observeNamedSnapshotCommits(key: string): void {
+    const nativePut = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = new Proxy(nativePut, {
+        apply(target, store: IDBObjectStore, args: Parameters<IDBObjectStore['put']>): IDBRequest<IDBValidKey> {
+            const request = Reflect.apply(target, store, args);
+            if (store.name === 'projects' && args[1] === key) {
+                store.transaction.addEventListener('complete', () => {
+                    performance.mark('dense-elastic-named-snapshot-commit');
+                });
+            }
+            return request;
+        },
+    });
+}
+
 export async function readNamedElasticSave(key: string, clipId: string, trackId: string) {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open('sourdaw-projects');
