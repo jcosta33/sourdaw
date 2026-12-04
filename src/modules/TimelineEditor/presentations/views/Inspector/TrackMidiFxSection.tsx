@@ -10,6 +10,7 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { addMidiFx, removeMidiFx, bypassMidiFx, updateMidiFxParam } from '#/modules/Arrangement/useCases';
 import { cn } from '#/utils/Styles/cn';
+import { readTrackMidiFxParameter, TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { ChoiceCard } from '../../components/Inspector/ChoiceCard';
@@ -169,7 +170,11 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                         <RotaryKnob
                                             aria-label={`${fx.name} ${index + 1} seed`}
                                             size="sm"
-                                            value={fx.parameterValues.seed || 12345}
+                                            value={readTrackMidiFxParameter(
+                                                fx,
+                                                'seed',
+                                                TRACK_MIDI_FX_PARAMETERS.probability.seed
+                                            )}
                                             min={1}
                                             max={65535}
                                             onChange={(value) => handleParamChange(fx.id, 'seed', value)}
