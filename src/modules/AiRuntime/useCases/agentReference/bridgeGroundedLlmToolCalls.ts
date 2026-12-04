@@ -90,6 +90,7 @@ import {
     SPENT_CREATION_BUDGET_INFIX,
     SPENT_CREATION_BUDGET_PREFIX,
 } from './creativeAuthorityReasons';
+import { dropQualifiedLevelScope } from './dropQualifiedLevelScope';
 import { type CoordinatedTrackList, findCoordinatedTrackLists } from './findCoordinatedTrackLists';
 import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
 import { getArticulationTransferPromptScope } from './getArticulationTransferPromptScope';
@@ -110,6 +111,7 @@ import {
 } from './getMidiOverlapTransformPromptScope';
 import { getMutedEmptyTrackDeletionScope } from './getMutedEmptyTrackDeletionScope';
 import { getSidechainRoutingPromptScope } from './getSidechainRoutingPromptScope';
+import { getStatedNames } from './getStatedNames';
 import {
     getSyncopatedArpeggioPromptScope,
     type SyncopatedArpeggioRequestScope,
@@ -159,7 +161,7 @@ import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTar
 import { groundPostTargetScopeAdmission } from './groundingStrategies/postTargetScopeAdmissionStrategy';
 import { groundPreScopeAdmission } from './groundingStrategies/preScopeAdmissionStrategy';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
-import { levelClauseQualifier, readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
+import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
@@ -1257,33 +1259,6 @@ function readsAsTrackLevelClause(
     return (
         entry !== undefined && readsAsLevelClause({ clause, closesOnRange: declaresRange(actionName), context, entry })
     );
-}
-
-/**
- * Drops the level scope a clause cut off right after it qualifies ("in the chorus", "only for now"). That
- * scope is the whole of what the request grounds only when nothing says where, when or whether the level
- * applies, so a qualifier the splitter cut off leaves the level unread and the request asks.
- */
-function dropQualifiedLevelScope(input: {
-    actionName: string;
-    catalog: GroundingCatalog;
-    clause: PromptClause;
-    context: ProjectContext;
-    follows: boolean;
-    previous: PromptClauseScope | undefined;
-    scopes: PromptClauseScope[];
-}): void {
-    const { actionName, catalog, clause, context } = input;
-    const entry = catalog.find((candidate) => candidate.actionType === actionName);
-    const qualifies =
-        input.follows &&
-        input.previous !== undefined &&
-        actionName === 'setTrackGain' &&
-        entry !== undefined &&
-        levelClauseQualifier.states({ clause, context, entry });
-    if (qualifies) {
-        input.scopes.pop();
-    }
 }
 
 /**
@@ -6976,14 +6951,6 @@ function findDirectComparativeOutcome(
         }
     }
     return null;
-}
-
-/** The names the batch's calls give the objects they create or rename, each as the request must state it. */
-function getStatedNames(calls: readonly ToolCallResult[]): string[] {
-    return calls.flatMap((call) => {
-        const { name } = call.arguments;
-        return typeof name === 'string' ? [name] : [];
-    });
 }
 
 function withRefinement(
