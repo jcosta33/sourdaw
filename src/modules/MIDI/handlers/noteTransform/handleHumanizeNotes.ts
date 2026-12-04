@@ -15,13 +15,21 @@ function isUnitAmount(value: number): boolean {
     return Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
-function findHumanizeRefusal(action: HumanizeNotesAction, context?: HandlerValidationContext): string | null {
+function findHumanizeAmountRefusal(action: HumanizeNotesAction): string | null {
     const { amount, velocityAmount } = action.payload;
     if (!isUnitAmount(amount)) {
         return `amount must be from 0 through 1, got ${String(amount)}`;
     }
     if (velocityAmount !== undefined && !isUnitAmount(velocityAmount)) {
         return `velocityAmount must be from 0 through 1, got ${String(velocityAmount)}`;
+    }
+    return null;
+}
+
+function findHumanizeRefusal(action: HumanizeNotesAction, context?: HandlerValidationContext): string | null {
+    const amountRefusal = findHumanizeAmountRefusal(action);
+    if (amountRefusal !== null) {
+        return amountRefusal;
     }
     return getWritableMidiClipReplayGuardForBatch(action.payload.clipId, context) === null
         ? `Clip "${action.payload.clipId}" is not a writable MIDI clip`
@@ -49,7 +57,10 @@ function prepareHumanizeNotes(action: HumanizeNotesAction, context?: HandlerVali
 
 export const handleHumanizeNotes = createHandler<'humanizeNotes'>({
     execute: (action) => {
-        if (!getWritableMidiClipReplayGuardForBatch(action.payload.clipId)) {
+        if (
+            findHumanizeAmountRefusal(action) !== null ||
+            !getWritableMidiClipReplayGuardForBatch(action.payload.clipId)
+        ) {
             return { status: 'conflict' };
         }
         // Capture the RNG seed into the action payload on first execute so the

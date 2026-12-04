@@ -105,6 +105,25 @@ describe('handleHumanizeNotes — deterministic undo/redo (item #2)', () => {
     });
 });
 
+describe('handleHumanizeNotes — a lone dispatch with an invalid amount', () => {
+    beforeEach(seedStore);
+
+    it.each([
+        { name: 'a NaN amount', payload: { amount: Number.NaN } },
+        { name: 'an amount above 1', payload: { amount: 3 } },
+        { name: 'a negative amount', payload: { amount: -1 } },
+        { name: 'a velocityAmount above 1', payload: { amount: 0.5, velocityAmount: 2 } },
+        { name: 'a NaN velocityAmount', payload: { amount: 0.5, velocityAmount: Number.NaN } },
+    ])('refuses $name in execute and leaves the notes unchanged', ({ payload }) => {
+        const before = snapshot();
+        const action: HumanizeNotesAction = { type: 'humanizeNotes', payload: { clipId: 'clip1', ...payload } };
+
+        expect(handleHumanizeNotes.execute(action)).toEqual({ status: 'conflict' });
+
+        expect(snapshot()).toEqual(before);
+    });
+});
+
 describe('handleHumanizeNotes — notes at the clip start', () => {
     function findSeedDrawingNegativeTimingOffset(): number {
         for (let seed = 1; seed < 1000; seed += 1) {

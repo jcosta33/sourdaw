@@ -130,6 +130,8 @@ function reloadSavedProject(): string[] {
     }
     const saved = Automerge.save(current);
     removeCrdtDoc('root');
+    // A fresh boot holds the defaults, so a value read after the reload came back from the saved project.
+    transportStore.set(defaultTransportState);
     registerProduction(true);
     expect(undoStore.value).toMatchObject({ past: [], future: [] });
     replaceCrdtDoc({ id: 'root', doc: Automerge.load(saved) });

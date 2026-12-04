@@ -263,6 +263,37 @@ describe('playMacro', () => {
         });
     });
 
+    it('clears the recorded createPatternInstance clip id so replay mints a fresh instance, not a refusal', async () => {
+        const instanceMacro: Macro = {
+            id: 'instance-1',
+            name: 'Instance the pattern',
+            actions: [
+                {
+                    type: 'createPatternInstance',
+                    payload: {
+                        sourceClipId: 'c1',
+                        targetTrackId: 't2',
+                        startBeat: 8,
+                        targetClipId: 'recorded-instance',
+                    },
+                },
+            ],
+            createdAt: 0,
+        };
+        macroStore.set({ macros: [instanceMacro], recording: false, currentRecording: [] });
+
+        await playMacro('instance-1');
+
+        expect(executeAppActionMock.mock.calls[0]![0]).toEqual({
+            type: 'createPatternInstance',
+            payload: { sourceClipId: 'c1', targetTrackId: 't2', startBeat: 8 },
+        });
+        expect(macroStore.value?.macros[0]?.actions[0]).toEqual({
+            type: 'createPatternInstance',
+            payload: { sourceClipId: 'c1', targetTrackId: 't2', startBeat: 8, targetClipId: 'recorded-instance' },
+        });
+    });
+
     it('clears the recorded transient quantize plan so replay plans against the project as it now is', async () => {
         const snapshot = { trackId: 't1', clips: [], clipOrder: [], clipSatellites: [], clipAutomationLanes: [] };
         const plan = {

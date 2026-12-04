@@ -100,6 +100,15 @@ function flagSuite<Action extends AppAction>({ type, handler, make: action, key 
             expect(transportStore.value?.[key]).toBe(false);
         });
 
+        it('refuses a restore whose expected state no longer holds, leaving the live value', async () => {
+            transportStore.set({ ...defaultTransportState, [key]: false });
+
+            expect(await handler.execute(action({ enabled: true, expectedEnabled: true }))).toEqual({
+                status: 'conflict',
+            });
+            expect(transportStore.value?.[key]).toBe(false);
+        });
+
         it('refuses without transport state', () => {
             transportStore.set(null);
             const forward = action({ enabled: true });

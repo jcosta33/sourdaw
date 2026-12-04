@@ -138,6 +138,7 @@ import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPrompt
 import { getCancellationCues } from './groundingStrategies/getCancellationCues';
 import { getGlueClipPairTargetPattern } from './groundingStrategies/getGlueClipPairTargetPattern';
 import { getIntentPhraseIndex } from './groundingStrategies/getIntentPhraseIndex';
+import { getMeterChangeBarRejection } from './groundingStrategies/getMeterChangeBarRejection';
 import { getNearestIntentAction } from './groundingStrategies/getNearestIntentAction';
 import { getPoliteCommandPrefixLength } from './groundingStrategies/getPoliteCommandPrefixLength';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
@@ -8405,9 +8406,12 @@ function bridgeUnrefinedLlmToolCalls(
             prompt,
             visibleBindings,
         });
+        const meterChangeRejection = getMeterChangeBarRejection(effectiveCalls, index);
         let grounded: ToolCallResult | LlmActionRejection;
         if (createdDeviceOrderingRejection !== null) {
             grounded = rejection(index, call.name, createdDeviceOrderingRejection);
+        } else if (meterChangeRejection !== null) {
+            grounded = rejection(index, call.name, meterChangeRejection);
         } else if (createdTargetIntent === 'mismatched') {
             grounded = rejection(
                 index,

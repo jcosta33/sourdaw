@@ -2164,7 +2164,7 @@ const EXPECTED_GROUNDING = [
         actionType: 'createPatternInstance',
         intentPhrases: ['pattern instance', 'instance of the pattern', 'linked copy', 'linked instance'],
         targetRules: [
-            { argument: 'sourceClipId', capability: 'clip' },
+            { argument: 'sourceClipId', capability: 'clip', allowBatchLocal: false },
             { argument: 'targetTrackId', capability: 'track', allowBatchLocal: false },
         ],
         valueRules: [
@@ -2180,7 +2180,7 @@ const EXPECTED_GROUNDING = [
     {
         actionType: 'detachPatternInstance',
         intentPhrases: ['detach pattern instance', 'detach instance', 'unlink instance', 'make independent'],
-        targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
+        targetRules: [{ argument: 'clipId', capability: 'editable-clip', allowBatchLocal: false }],
         valueRules: [],
     },
     {
@@ -3589,6 +3589,7 @@ const EXPECTED_GROUNDING = [
             'add a time signature change',
             'add meter change',
             'add a meter change',
+            'insert time signature change',
             'time signature change at',
             'meter change at',
         ],
@@ -3603,6 +3604,7 @@ const EXPECTED_GROUNDING = [
             'remove meter change',
             'remove the meter change',
             'delete time signature change',
+            'delete the time signature change',
             'delete the meter change',
         ],
         targetRules: [],

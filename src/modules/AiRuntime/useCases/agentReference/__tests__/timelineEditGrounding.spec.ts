@@ -67,6 +67,13 @@ function ground(name: string, args: Record<string, unknown>, prompt: string) {
     });
 }
 
+function groundCalls(calls: { name: string; arguments: Record<string, unknown> }[], prompt: string) {
+    return bridgeGroundedLlmToolCalls({ calls, prompt, context, markerSignatures: [], sectionSignatures: [] });
+}
+
+const TWO_METER_CHANGES_PROMPT =
+    'add a time signature change to 2/4 at bar 5 and add a time signature change to 3/4 at bar 9';
+
 // In 4/4 a bar is four beats, so bar N opens on beat 4 * (N - 1).
 describe('timeline edits grounded from their documented prompts', () => {
     it('grounds "delete bars 5 to 8" to beats 16 through 32', () => {
@@ -105,6 +112,123 @@ describe('timeline edits grounded from their documented prompts', () => {
         expect(result.actions).toEqual([
             { type: 'addTimeSignatureChange', payload: { beat: 32, numerator: 3, denominator: 4 } },
         ]);
+    });
+
+    it('refuses the second of two meter changes whose bars the request states, since the first moves the later bar', () => {
+        const result = groundCalls(
+            [
+                {
+                    name: 'addTimeSignatureChange',
+                    arguments: { range: { startBar: 5, endBar: 5 }, numerator: 2, denominator: 4 },
+                },
+                {
+                    name: 'addTimeSignatureChange',
+                    arguments: { range: { startBar: 9, endBar: 9 }, numerator: 3, denominator: 4 },
+                },
+            ],
+            TWO_METER_CHANGES_PROMPT
+        );
+
+        expect(result.actions.map((action) => action.payload)).toEqual([{ beat: 16, numerator: 2, denominator: 4 }]);
+        expect(result.rejections).toEqual([
+            {
+                index: 1,
+                name: 'addTimeSignatureChange',
+                reason: 'An earlier meter change in this request moves the bars after it; make one meter change per request or state the position in beats',
+            },
+        ]);
+    });
+
+    it('refuses a later bar-stated timeline edit after a meter change', () => {
+        const result = groundCalls(
+            [
+                {
+                    name: 'addTimeSignatureChange',
+                    arguments: { range: { startBar: 5, endBar: 5 }, numerator: 2, denominator: 4 },
+                },
+                { name: 'deleteTime', arguments: { range: { startBar: 9, endBar: 9 } } },
+            ],
+            'add a time signature change to 2/4 at bar 5 and delete the time at bar 9'
+        );
+
+        expect(result.rejections.map((rejected) => rejected.index)).toEqual([1]);
+    });
+
+    it('still grounds a single meter change at bar 9', () => {
+        const result = groundCalls(
+            [
+                {
+                    name: 'addTimeSignatureChange',
+                    arguments: { range: { startBar: 9, endBar: 9 }, numerator: 3, denominator: 4 },
+                },
+            ],
+            'add a time signature change to 3/4 at bar 9'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toHaveLength(1);
+    });
+
+    it('still grounds "delete the time at bar 9" as a deleteTime of that bar', () => {
+        const result = ground('deleteTime', { range: { startBar: 9, endBar: 9 } }, 'delete the time at bar 9');
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'deleteTime', payload: { startBeat: 32, endBeat: 36 } }]);
+    });
+
+    it.each(['delete the time signature change at bar 9', 'remove the time signature change at bar 9'])(
+        'grounds "%s" as a removeTimeSignatureChange',
+        (prompt) => {
+            const result = ground('removeTimeSignatureChange', { range: { startBar: 9, endBar: 9 } }, prompt);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([{ type: 'removeTimeSignatureChange', payload: { beat: 32 } }]);
+        }
+    );
+
+    it('refuses a deleteTime call whose range the request states beside a delete of a time signature change', () => {
+        const result = ground(
+            'deleteTime',
+            { range: { startBar: 9, endBar: 12 } },
+            'delete the time signature change at bars 9 to 12'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(1);
+    });
+
+    it('grounds "insert time signature change to 3/4 at bar 9" as an addTimeSignatureChange', () => {
+        const result = ground(
+            'addTimeSignatureChange',
+            { range: { startBar: 9, endBar: 9 }, numerator: 3, denominator: 4 },
+            'insert time signature change to 3/4 at bar 9'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            { type: 'addTimeSignatureChange', payload: { beat: 32, numerator: 3, denominator: 4 } },
+        ]);
+    });
+
+    it.each([
+        ['delete', 'delete the time signature change at bar 9'],
+        ['remove', 'remove the time signature change at bar 5'],
+    ])('refuses a deleteTime call for a request to %s a time signature change', (_verb, prompt) => {
+        const result = ground('deleteTime', { range: { startBar: 9, endBar: 9 } }, prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(1);
+    });
+
+    it('refuses an insertTime call for a request to insert a time signature change', () => {
+        const result = ground(
+            'insertTime',
+            { range: { startBar: 9, endBar: 9 }, durationBars: 1 },
+            'insert a time signature change at bar 9'
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(1);
     });
 
     it.each([

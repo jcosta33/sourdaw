@@ -517,7 +517,7 @@ export const executableAppActionDescriptors = [
             'Place a linked instance of an existing MIDI clip on an existing unfrozen MIDI track at an absolute start beat; the instance starts with the source clip notes and stays linked to it.',
         intentPhrases: ['pattern instance', 'instance of the pattern', 'linked copy', 'linked instance'],
         targetRules: [
-            { argument: 'sourceClipId', capability: 'clip' },
+            { argument: 'sourceClipId', capability: 'clip', allowBatchLocal: false },
             { argument: 'targetTrackId', capability: 'track', allowBatchLocal: false },
         ],
         valueRules: [
@@ -544,7 +544,7 @@ export const executableAppActionDescriptors = [
         description:
             'Break the link between a pattern instance and its parent pattern so the clip becomes an independent MIDI clip; a clip with no link is left as it is.',
         intentPhrases: ['detach pattern instance', 'detach instance', 'unlink instance', 'make independent'],
-        targetRules: editableClipTargetRules,
+        targetRules: [{ argument: 'clipId', capability: 'editable-clip', allowBatchLocal: false }],
         parameters: {
             properties: { clipId: { type: 'string', description: 'Existing unlocked pattern instance clip ID' } },
             required: ['clipId'],
