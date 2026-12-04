@@ -126,7 +126,6 @@ describe('committed input monitoring through Off gestures', () => {
     afterEach(() => {
         refuseCommit = false;
         unsubscribe?.();
-        configureInputMonitoringProjectAccess(null);
         stopInputMonitoring();
         removeTrackStrip('a');
         removeTrackStrip('b');
@@ -286,10 +285,15 @@ describe('committed input monitoring through Off gestures', () => {
         expect(mediaTrack.stop).toHaveBeenCalledOnce();
     });
 
-    it('closes a projected Off edge when no committed-project provider is installed', async () => {
+    it('closes a projected Off edge when the committed project holds no row for the track', async () => {
         unsubscribe?.();
         unsubscribe = undefined;
-        configureInputMonitoringProjectAccess(null);
+        configureInputMonitoringProjectAccess({
+            captureRootIdentity: () => 'root-without-tracks',
+            hasTrack: () => false,
+            readTrack: () => null,
+            subscribe: () => () => undefined,
+        });
         unsubscribe = syncAutoInputMonitoring();
         await startInputMonitoring('a', null);
         const aGain = gainNode('a');

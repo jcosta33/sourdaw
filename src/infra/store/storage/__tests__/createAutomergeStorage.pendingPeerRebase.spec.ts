@@ -118,6 +118,29 @@ describe('createAutomergeStorage rebasing a pending write over a peer change', (
         expect(readEntries(storage)).toEqual({ B: entry(2) });
     });
 
+    it('keeps removed an entry a peer removes that the pending write rebuilt unchanged with its keys in another order', () => {
+        const document = createDocumentPort({ slot: { entries: { A: entry(1), B: entry(2) } } });
+        configureAutomergeStoragePort(document.port);
+        const storage = createEntryStorage();
+        storage.hydrate?.();
+        const storedA = readEntries(storage).A!;
+        // A fresh object with the stored values, its keys in the other order.
+        const rebuiltA = Object.fromEntries(Object.entries(storedA).reverse()) as Entry;
+        expect(rebuiltA).toStrictEqual(storedA);
+        expect(Object.keys(rebuiltA)).not.toEqual(Object.keys(storedA));
+        storage.set({ entries: { A: rebuiltA, B: readEntries(storage).B!, C: entry(3) } });
+
+        document.applyPeerChange((draft) => {
+            delete peerEntries(draft).A;
+        });
+        storage.hydrate?.();
+
+        expect(readEntries(storage)).toEqual({ B: entry(2), C: entry(3) });
+        flushAutomergeStorageWrites();
+        expect(document.readEntries()).toEqual({ B: entry(2), C: entry(3) });
+        expect(readEntries(storage)).toEqual({ B: entry(2), C: entry(3) });
+    });
+
     it('lets the pending write win a field both sides changed and keeps every field only the peer changed', () => {
         const { document, storage } = openPendingWrite({ A: entry(1), B: entry(2) }, { A: { ...entry(1), tempo: 10 } });
 
