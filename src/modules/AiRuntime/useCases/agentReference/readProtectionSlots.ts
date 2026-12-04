@@ -1,4 +1,4 @@
-import { protectionObjectForms, SKIP_VERBS } from './protectionObjectForms';
+import { protectionObjectForms, SKIP_VERBS, STATE_TOGGLE_VERBS } from './protectionObjectForms';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** Where an explicit protection clause sits in a request: the references it protects and how it was closed. */
@@ -11,8 +11,10 @@ const startPatterns: ReadonlyArray<{ kind: StartKind; pattern: RegExp }> = [
     { kind: 'verb', pattern: new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'giu') },
     {
         kind: 'prohibition',
-        pattern:
-            /\b(?:do\s+not|don['’]t|never)\s+(?:change|touch|alter|adjust|modify|edit|affect|move|mess\s+with)\b/giu,
+        pattern: new RegExp(
+            String.raw`\b(?:do\s+not|don['’]t|never)\s+(?:change|touch|alter|adjust|modify|edit|affect|move|mess\s+with|${STATE_TOGGLE_VERBS.join('|')})\b`,
+            'giu'
+        ),
     },
     { kind: 'prohibition', pattern: /\b(?:keep\s+(?:your\s+)?)?hands\s+off\b/giu },
     { kind: 'prohibition', pattern: /\bwithout\s+(?:touching|changing|altering|moving|editing)\b/giu },

@@ -3471,6 +3471,66 @@ describe('a name inside a negation protects rather than states its track', () =>
     });
 });
 
+describe('a negated state verb protects the track it names', () => {
+    it.each(["set Vocals volume to 75% and don't mute Keys", 'set Vocals volume to 75% and do not mute Keys'])(
+        'refuses the Keys gain in "%s"',
+        (prompt) => {
+            const result = compileMix(prompt, [trackItem('setTrackGain', mixKeys, { gain: 0.75 })]);
+
+            expect(result.actions).toEqual([]);
+            expect(authorityRefusals(result)).not.toEqual([]);
+        }
+    );
+
+    it.each([
+        ["don't mute Keys", trackItem('muteTrack', mixKeys, { muted: true })],
+        ["don't solo Keys", trackItem('soloTrack', mixKeys, { soloed: true })],
+        ["don't bypass the Keys EQ", bypassItem(mixKeysEq, mixKeys.id)],
+    ])('refuses the state change "%s" forbids', (prompt, item) => {
+        const result = compileMix(prompt, [item]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections.map(({ name }) => name)).toEqual([item.name]);
+    });
+
+    it('grounds a state verb no negation governs in "set Vocals volume to 75% and solo Keys"', () => {
+        const result = compileMix('set Vocals volume to 75% and solo Keys', [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('soloTrack', mixKeys, { soloed: true }),
+        ]);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixKeys.id]);
+    });
+});
+
+describe('a whole name is stated only where the request writes it whole (#5351)', () => {
+    it('grounds only Bass DI for "set Bass DI volume to 50%" beside Bass', () => {
+        const { context, track } = namedTracksContext(['Bass', 'Bass DI']);
+        const result = compileAndBridge(
+            'set Bass DI volume to 50%',
+            [
+                trackItem('setTrackGain', track('Bass'), { gain: 0.5 }),
+                trackItem('setTrackGain', track('Bass DI'), { gain: 0.5 }),
+            ],
+            [],
+            context
+        );
+
+        expect(targetsOf(result)).toEqual([track('Bass DI').id]);
+        expect(result.rejections).toContainEqual({ index: 0, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK });
+    });
+
+    it('refuses the Keys gain in "set Vocals volume to 75% but don\'t change Keys"', () => {
+        const result = compileMix("set Vocals volume to 75% but don't change Keys", [
+            trackItem('setTrackGain', mixKeys, { gain: 0.75 }),
+        ]);
+
+        expect(result.actions).toEqual([]);
+        expect(authorityRefusals(result)).not.toEqual([]);
+    });
+});
+
 describe('a compiled pick is stated only by the instruction that asks for its change', () => {
     it('refuses a Keys gain for "set Vocals volume to 75% and mute Keys"', () => {
         const result = compileMix('set Vocals volume to 75% and mute Keys', [

@@ -17,7 +17,7 @@ import {
     type Token,
 } from './protectionObjectForms';
 import { protectsNothing } from './protectsNothing';
-import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
+import { PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
 import { readTrackPosition } from './readTrackPosition';
@@ -87,7 +87,7 @@ const RESERVED_SELECTION = new RegExp(
     'giu'
 );
 const MEMBER_SEPARATOR = /\s*,\s*|\s+(?:and|or|as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\s*&\s*/giu;
-const PROTECTION_VERB_WORD = /^(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)$/u;
+const PROTECTION_VERB_WORD = new RegExp(String.raw`^${PROTECTION_VERB}$`, 'u');
 
 type MemberReading =
     | { kind: 'ignore' }

@@ -81,6 +81,21 @@ export const SELECTION_WORDS: ReadonlySet<string> = new Set(['selected', 'this',
 /** The verbs that set what they name aside from the request's change: "skip Keys", "ignoring Bass". */
 export const SKIP_VERBS: readonly string[] = ['skip', 'skipping', 'ignore', 'ignoring'];
 /**
+ * The verbs that toggle a track or device state, which a negation turns into a prohibition of the object they
+ * name: "don't mute Keys", "do not bypass the Keys EQ".
+ */
+export const STATE_TOGGLE_VERBS: readonly string[] = [
+    'mute',
+    'unmute',
+    'solo',
+    'unsolo',
+    'bypass',
+    'arm',
+    'disarm',
+    'lock',
+    'unlock',
+];
+/**
  * Words that stand for the project's aggregate mix or conventional routing: "the overall level",
  * "the Master bus", "the FX return", "the Click track". Quoting a name still makes its whole owner explicit.
  */
