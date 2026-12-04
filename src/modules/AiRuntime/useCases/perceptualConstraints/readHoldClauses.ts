@@ -1,4 +1,5 @@
 import {
+    AFTER_NON_AND_JOINER,
     AND_JOIN,
     ANY,
     ASSURED_NEGATION,
@@ -7,14 +8,19 @@ import {
     CAUSING_VERB,
     CLAUSE_END,
     CLAUSE_HEAD,
+    CLAUSE_OPENING_AHEAD,
+    CLAUSE_STOP,
+    COMMA_LISTED_JOIN,
+    DIRECTION_CLAUSE_STOP,
     DIRECTION_LEAD,
     DIRECTION_LIST,
     DOES_NOT,
     HELD_STATE,
     IN_CLAUSE_CHARACTER,
-    JOINED_CLAUSE_END,
     KEEP,
     KEEP_VERBS,
+    LEAVE_VERB,
+    LEFT_STATE,
     LIST_JOIN,
     LIST_JOINER,
     MASK_GLYPH,
@@ -28,6 +34,7 @@ import {
     OPENING_NEGATION,
     PERMITTED_PERSON,
     PURPOSE_HEAD,
+    REQUESTED_NEGATION,
     SCOPE_WORD,
     STRESSED,
     THE,
@@ -47,13 +54,18 @@ import {
     LOUDNESS_NOUN_WORD,
     type MeasuredConstraintId,
     NOUN_VERB,
+    PASSIVE_MOVE,
+    PASSIVE_MOVE_WORD,
     QUALITY_OF,
     QUALITY_VERB,
+    QUALITY_VERB_WORD,
     SPLIT_VERB_HEAD,
     SPLIT_VERB_HEAD_WORD,
     SPLIT_VERB_PARTICLE,
+    SPLIT_VERB_PARTICLE_WORD,
     WORD_END,
 } from './constraintDirections';
+import { matchesOf } from './matchesOf';
 import { normalizeObjectName } from './normalizeObjectName';
 import { nounConstraintId } from './nounConstraintId';
 import { describeSkippedMembers, UNMEASURED_MEMBERS } from './readSkippedTerms';
@@ -104,6 +116,17 @@ const NOUN_IN_LIST = new RegExp(
     'dgiu'
 );
 const UNMEASURED_LIST_END = String.raw`(?=${UNMEASURED_MEMBERS})`;
+/**
+ * Another member of the list follows the move, joined as every list is: an object with its own move
+ * ("or the vocal brighter", "or the vocal to get wider"), its own causing or level verb ("nor make the
+ * vocal quieter", "or lower the bass", "and turn the drums down") or its particle alone ("and the drums
+ * down"). A member that is nothing but itself ("nor the vocal") follows a comma, which ends the move.
+ */
+const NEXT_MOVE_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)(?:${OBJECT_MEMBERS}(?:(?:\s+${TO})?\s+${DIRECTION_LEAD}${DIRECTION}|\s+${SPLIT_VERB_PARTICLE_WORD}${WORD_END})|${CAUSING_VERB}\s|${QUALITY_VERB_WORD}|${SPLIT_VERB_HEAD_WORD}\s))`;
+/** A later object with its own move, which a direction clause ends before: "don't make it louder or the vocal quieter". */
+const NEXT_DIRECTION_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)${OBJECT_MEMBERS}(?:\s+${TO})?\s+${DIRECTION_LEAD}${DIRECTION})`;
+/** Where a move ends: at a clause end, where the next clause opens, or before another member of its list. */
+const MOVE_CLAUSE_END = String.raw`(?:${CLAUSE_STOP}|${NEXT_MOVE_AHEAD})`;
 const SKIPPED_MEMBERS = new RegExp(UNMEASURED_MEMBERS, 'dyiu');
 /**
  * Where a direction clause ends: at a clause end, where a later object with its own direction joins it,
@@ -112,14 +135,38 @@ const SKIPPED_MEMBERS = new RegExp(UNMEASURED_MEMBERS, 'dyiu');
  * wider keep the vocal bright"), before an ampersand opening one ("don't make the mix wider&keep the
  * vocal bright"), and before unmeasured members ending it.
  */
-const DIRECTION_CLAUSE_END = String.raw`(?:${JOINED_CLAUSE_END}|(?=${LIST_JOIN}(?!${ANY}\b)${OBJECT_MEMBERS}\s+${DIRECTION_LEAD}${DIRECTION})|(?=\s+${KEEP_VERBS}\b)|${UNMEASURED_LIST_END})`;
+const DIRECTION_CLAUSE_END = String.raw`(?:${DIRECTION_CLAUSE_STOP}|${NEXT_DIRECTION_AHEAD}|${UNMEASURED_LIST_END})`;
 const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}${DIRECTION_CLAUSE_END}`;
 /**
  * A later object under the same negation, joined as every list is: "don't make the mix louder, and the
- * vocal quieter", "don't make the mix wider, or the vocal brighter".
+ * vocal quieter", "don't make the mix wider, or the vocal brighter", "don't make it louder, nor make the
+ * vocal quieter", "I don't want the drums to get louder or the vocal to get wider".
  */
 const DIRECTION_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${AFTER_NON_AND_JOINER}${CAUSING_VERB}\s+)?${OBJECT_LIST}(?:\s+${TO})?\s+${DIRECTION_CLAUSE}`,
+    'dyiu'
+);
+/** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */
+const VERB_CONTINUATION = new RegExp(
+    String.raw`${LIST_JOIN}${QUALITY_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?${MOVE_CLAUSE_END}`,
+    'dyiu'
+);
+/**
+ * A later object with no move of its own, which takes the move before it: "don't make the drums louder,
+ * nor the vocal", "don't make the vocal louder, plus the drums".
+ */
+const SHARED_CONTINUATION = new RegExp(
+    String.raw`${COMMA_LISTED_JOIN}(?!${ANY}\b)${OBJECT_LIST}(?<shared>)${MOVE_CLAUSE_END}`,
+    'dyiu'
+);
+/** A later object whose level verb is gapped, its particle its own: "don't turn the vocal up and the drums down". */
+const GAPPED_CONTINUATION = new RegExp(
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
+    'dyiu'
+);
+/** A later move under the same negation that names its own split level verb: "and turn the drums down". */
+const SPLIT_CONTINUATION = new RegExp(
+    String.raw`${LIST_JOIN}${SPLIT_VERB_HEAD}\s+(?!${ANY}\b)${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
     'dyiu'
 );
 /**
@@ -131,83 +178,115 @@ const NOUN_CONTINUATION = new RegExp(
     'dyiu'
 );
 
-type HoldPattern = { pattern: RegExp; continuation: RegExp | null };
+type HoldPattern = { pattern: RegExp; continuations: readonly RegExp[] };
 
-function holdPattern(source: string, continuation: RegExp | null): HoldPattern {
-    return { pattern: new RegExp(source, 'dgiu'), continuation };
+function holdPattern(source: string, continuations: readonly RegExp[]): HoldPattern {
+    return { pattern: new RegExp(source, 'dgiu'), continuations };
 }
+
+/** What may follow a move named through a comparative or a causing verb: an object with its own move, or one that takes this move. */
+const DIRECTION_CONTINUATIONS = [DIRECTION_CONTINUATION, SHARED_CONTINUATION];
+/** What may follow a level verb: another verb, or an object that takes the move before it. */
+const VERB_CONTINUATIONS = [VERB_CONTINUATION, SHARED_CONTINUATION];
+/** What may follow a split level verb: its own verb, an object with only its particle, or an object that takes the move. */
+const SPLIT_CONTINUATIONS = [SPLIT_CONTINUATION, GAPPED_CONTINUATION, SHARED_CONTINUATION];
+/** A refused wish with its person and "to" stated, up to the verb or level it wishes for: "I don't want you to". */
+const WISH_LEAD = String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}(?:\s+${PERMITTED_PERSON})?(?:\s+${TO})?${STRESSED}`;
+/** An object list standing before the one held noun they share: "the vocal and the reverb level". */
+const LISTED_NOUN = String.raw`${OBJECT_LIST}\s+${QUALIFIED}(?<listedNoun>${HOLD_NOUN_WORD})\b`;
 
 /** In reading order: on one span the earlier pattern's reading stands. */
 const HOLD_PATTERNS: readonly HoldPattern[] = [
     // "don't make it sound louder", "without making the drums any quieter", "don't make the mix any wider",
-    // "don't go louder"
+    // "don't go louder", "you should really not make it louder", "make sure not to make it louder"
     holdPattern(
-        String.raw`\b${OPENING_NEGATION}\s+${CAUSING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?\s+${DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATION
+        String.raw`\b(?:${OPENING_NEGATION}|${REQUESTED_NEGATION})\s+${CAUSING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?\s+${DIRECTION_CLAUSE}`,
+        DIRECTION_CONTINUATIONS
     ),
     // "I don't want it louder", "I don't want the drums to get louder", "I wouldn't want the drums to ever get louder"
     holdPattern(
         String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?(?:\s+${TO})?${STRESSED}\s+${DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATION
+        DIRECTION_CONTINUATIONS
     ),
     // "I don't want to make the drums wider", "I don't want you to make it louder", "I don't wanna make it louder"
     holdPattern(
-        String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}(?:\s+${PERMITTED_PERSON})?(?:\s+${TO})?${STRESSED}\s+${CAUSING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?\s+${DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATION
+        String.raw`${WISH_LEAD}\s+${CAUSING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?\s+${DIRECTION_CLAUSE}`,
+        DIRECTION_CONTINUATIONS
+    ),
+    // "I don't want you to turn the drums up"
+    holdPattern(
+        String.raw`${WISH_LEAD}\s+${SPLIT_VERB_HEAD}\s+(?!${ANY}\b)${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
+        SPLIT_CONTINUATIONS
+    ),
+    // "I don't want you to raise the vocal", "I don't want them to widen the drums"
+    holdPattern(
+        String.raw`${WISH_LEAD}\s+${QUALITY_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?${MOVE_CLAUSE_END}`,
+        VERB_CONTINUATIONS
+    ),
+    // "I don't want the drums turned up": a wish refused through the move done to its object
+    holdPattern(
+        String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}\s+(?!${ANY}\b)${OBJECT_LIST}\s+${PASSIVE_MOVE}${MOVE_CLAUSE_END}`,
+        DIRECTION_CONTINUATIONS
     ),
     // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
     holdPattern(
         String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+${MODAL_NEGATION}\s+${DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATION
+        DIRECTION_CONTINUATIONS
     ),
     // "make sure the vocal isn't any louder": after "make sure" a copula negation asks for a bound
     holdPattern(
         String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATION
+        DIRECTION_CONTINUATIONS
     ),
-    // "without the mix getting louder": "without" may name the subject of the move it rules out
+    // "without the mix getting louder", "without the drums really getting louder": "without" may name the
+    // subject of the move it rules out
     holdPattern(
-        String.raw`\b${WITHOUT_WORD}\s+(?!${ANY}\b)${OBJECT_LIST}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATION
+        String.raw`\b${WITHOUT_WORD}\s+(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_CLAUSE}`,
+        DIRECTION_CONTINUATIONS
     ),
     // "add some warmth so it doesn't sound louder": a purpose's "doesn't" bounds, even through a linking verb
-    holdPattern(String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}\s+${DIRECTION_CLAUSE}`, DIRECTION_CONTINUATION),
+    holdPattern(String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}\s+${DIRECTION_CLAUSE}`, DIRECTION_CONTINUATIONS),
     // "don't raise the level of the drums", "don't change the drums volume", "don't widen the stereo image"
-    holdPattern(
-        String.raw`\b${NEGATION}\s+${NOUN_VERB}\s+${nounList(HOLD_NOUN_WORD)}${LIST_TAIL}${CLAUSE_END}`,
-        NOUN_CONTINUATION
-    ),
+    holdPattern(String.raw`\b${NEGATION}\s+${NOUN_VERB}\s+${nounList(HOLD_NOUN_WORD)}${LIST_TAIL}${CLAUSE_END}`, [
+        NOUN_CONTINUATION,
+    ]),
     // "don't turn the level of the vocal up"
     holdPattern(
         String.raw`\b${NEGATION}\s+${SPLIT_VERB_HEAD}\s+${nounList(HOLD_NOUN_WORD)}${LIST_TAIL}\s+${SPLIT_VERB_PARTICLE}${CLAUSE_END}`,
-        null
+        []
     ),
-    // "don't turn the vocal up", "without turning it down"
+    // "don't turn the vocal up", "without turning it down", "don't turn them all up"
     holdPattern(
-        String.raw`\b${OPENING_NEGATION}\s+${SPLIT_VERB_HEAD}\s+(?!${ANY}\b)${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${CLAUSE_END}`,
-        null
+        String.raw`\b${OPENING_NEGATION}\s+${SPLIT_VERB_HEAD}\s+(?!${ANY}\b)${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
+        SPLIT_CONTINUATIONS
     ),
-    // "don't widen the drums", "without squashing the mix", "don't raise the vocal"
+    // "don't widen the drums", "without squashing the mix", "don't raise the vocal", "don't dim the vocal"
     holdPattern(
-        String.raw`\b${OPENING_NEGATION}\s+${QUALITY_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?${CLAUSE_END}`,
-        null
+        String.raw`\b${OPENING_NEGATION}\s+${QUALITY_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?${MOVE_CLAUSE_END}`,
+        VERB_CONTINUATIONS
     ),
     // "keep the overall level the same", "keep the width and dynamics of the vocal", "keep the stereo width"
     holdPattern(
         String.raw`${NOT_PERMITTED}\b${KEEP_VERBS}\s+${nounList(HOLD_NOUN_WORD)}${LIST_TAIL}${HOLD_SUFFIX}${CLAUSE_END}`,
-        NOUN_CONTINUATION
+        [NOUN_CONTINUATION]
     ),
     // "keep the Keys at the same level"
     holdPattern(
         String.raw`${NOT_PERMITTED}\b${KEEP}\s+${OBJECT_LIST}\s+${AT}\s+${THE_SAME}\s+${LOUDNESS_NOUN_WORD}${CLAUSE_END}`,
-        null
+        []
     ),
+    // "don't touch the vocal or the drums level": the objects before one level noun they share
+    holdPattern(String.raw`\b${NEGATION}\s+${NOUN_VERB}\s+${LISTED_NOUN}${CLAUSE_END}`, []),
+    // "keep the vocal and the reverb level", "keep the vocal and the reverb level the same"
+    holdPattern(String.raw`${NOT_PERMITTED}\b${KEEP_VERBS}\s+${LISTED_NOUN}${HOLD_SUFFIX}${CLAUSE_END}`, []),
+    // "leave the vocal and the reverb level alone"
+    holdPattern(String.raw`${NOT_PERMITTED}\b${LEAVE_VERB}\s+${LISTED_NOUN}\s+${LEFT_STATE}${CLAUSE_END}`, []),
 ];
 /**
  * A character of a fallback object: it never crosses a conjunction, a negation or a "please" into the
  * next clause. Those and punctuation are every boundary a readable clause opens or ends at.
  */
-const IN_CLAUSE = String.raw`(?:(?!\b${NEGATION}${WORD_END})${IN_CLAUSE_CHARACTER})`;
+const IN_CLAUSE = String.raw`(?:(?!\b${NEGATION}${WORD_END}|${CLAUSE_OPENING_AHEAD})${IN_CLAUSE_CHARACTER})`;
 /**
  * A direction clause whose object is no list the reader can read ("don't make the cello part
  * louder"): recorded unsupported rather than held on a guessed scope or dropped.
@@ -290,37 +369,76 @@ function readNounPart(match: RegExpExecArray, verb: string | undefined, prompt: 
  * The holds a direction clause states: its directions, or the split verb it moves its object through
  * ("turn … up"), or else the level it keeps ("keep the Keys at the same level").
  */
-function directionPartIds(match: RegExpExecArray): MeasuredConstraintId[] {
-    const direction = match.groups?.direction ?? verbOf(match);
+function directionPartIds(match: RegExpExecArray, head: string | undefined): MeasuredConstraintId[] {
+    const direction = match.groups?.direction ?? verbOf(match) ?? gappedVerbOf(match, head);
     return direction === undefined ? [FAMILY_IDS.loudness.held] : directionConstraintIds(direction);
 }
 
-function readPart(match: RegExpExecArray, verb: string | undefined, prompt: string, clause: string): HoldPart {
-    if (match.groups?.nouns !== undefined) {
-        return readNounPart(match, verb, prompt, clause);
-    }
+/** A later object's own particle on the verb the clause opened with: "turn the vocal up and the drums down". */
+function gappedVerbOf(match: RegExpExecArray, head: string | undefined): string | undefined {
+    const particle = match.groups?.particle;
+    return head === undefined || particle === undefined ? undefined : `${head} ${particle}`;
+}
+
+/** One object's hold of the single noun it shares with the objects listed before it: "the vocal and the reverb level". */
+function readListedNounPart(match: RegExpExecArray, verb: string | undefined, prompt: string): HoldPart {
+    const id = nounConstraintId(match.groups?.listedNoun ?? '', verb);
     return {
         start: match.index,
-        constraintIds: directionPartIds(match),
+        constraintIds: id === undefined ? [] : [id],
+        object: spanText(prompt, match.indices?.groups?.object),
+        unreadable: null,
+    };
+}
+
+/** What every part of one clause reads under: the opening verb and its first word, the prompt and the clause quoted. */
+type PartLead = { verb: string | undefined; head: string | undefined; prompt: string; clause: string };
+
+function readPart(match: RegExpExecArray, lead: PartLead, previous: HoldPart | undefined): HoldPart {
+    const { prompt, clause } = lead;
+    if (match.groups?.nouns !== undefined) {
+        return readNounPart(match, lead.verb, prompt, clause);
+    }
+    if (match.groups?.listedNoun !== undefined) {
+        return readListedNounPart(match, lead.verb, prompt);
+    }
+    // An object with no move of its own is held to the move before it.
+    const shared = match.groups?.shared !== undefined && previous !== undefined;
+    return {
+        start: match.index,
+        constraintIds: shared ? previous.constraintIds : directionPartIds(match, lead.head),
         object: spanText(prompt, match.indices?.groups?.object),
         unreadable: null,
     };
 }
 
 /** The match and every continuation that follows it under the same verb or negation. */
-function withContinuations(match: RegExpExecArray, continuation: RegExp | null, masked: string): RegExpExecArray[] {
+function withContinuations(
+    match: RegExpExecArray,
+    continuations: readonly RegExp[],
+    masked: string
+): RegExpExecArray[] {
     const matches = [match];
     let end = match.index + match[0].length;
-    while (continuation !== null) {
-        continuation.lastIndex = end;
-        const next = continuation.exec(masked);
-        if (next === null) {
-            break;
-        }
+    let next = nextContinuation(continuations, end, masked);
+    while (next !== null) {
         matches.push(next);
         end = next.index + next[0].length;
+        next = nextContinuation(continuations, end, masked);
     }
     return matches;
+}
+
+/** The first continuation, in the order they are listed, that reads right at `end`. */
+function nextContinuation(continuations: readonly RegExp[], end: number, masked: string): RegExpExecArray | null {
+    for (const continuation of continuations) {
+        continuation.lastIndex = end;
+        const next = continuation.exec(masked);
+        if (next !== null) {
+            return next;
+        }
+    }
+    return null;
 }
 
 /** The unmeasured members the clause's list ended on, which no hold or bound covers, or none. */
@@ -343,11 +461,16 @@ function readHoldMatch(matches: readonly RegExpExecArray[], masked: string, prom
     const start = first?.index ?? 0;
     const end = last === undefined ? start : last.index + last[0].length;
     const clause = prompt.slice(start, end).trim();
-    const verb = first === undefined ? undefined : verbOf(first);
+    const lead: PartLead = {
+        verb: first === undefined ? undefined : verbOf(first),
+        head: first?.groups?.verb,
+        prompt,
+        clause,
+    };
     const parts: HoldPart[] = [];
     for (const match of matches) {
-        const part = readPart(match, verb, prompt, clause);
         const inherited = parts.at(-1);
+        const part = readPart(match, lead, inherited);
         parts.push(part.object === null && inherited !== undefined ? { ...part, object: inherited.object } : part);
     }
     return { clause, start, end, parts, skipped: readSkippedMembers(masked, end, prompt) };
@@ -370,7 +493,7 @@ function readUnreadableDirection(match: RegExpExecArray, masked: string, prompt:
  * verb or a held noun, so a request naming none holds nothing and never pays to compile the patterns.
  */
 const HOLD_WORD = new RegExp(
-    String.raw`${DIRECTION}|${QUALITY_VERB}|${SPLIT_VERB_HEAD_WORD}|${HOLD_NOUN_WORD}|${LOUDNESS_NOUN_WORD}`,
+    String.raw`${DIRECTION}|${QUALITY_VERB}|${PASSIVE_MOVE_WORD}|${SPLIT_VERB_HEAD_WORD}|${HOLD_NOUN_WORD}|${LOUDNESS_NOUN_WORD}`,
     'iu'
 );
 
@@ -379,12 +502,12 @@ export function readHoldClauses(masked: string, prompt: string): HoldClause[] {
     if (!HOLD_WORD.test(masked)) {
         return [];
     }
-    const readable = HOLD_PATTERNS.flatMap(({ pattern, continuation }) =>
-        Array.from(masked.matchAll(pattern), (match) =>
-            readHoldMatch(withContinuations(match, continuation, masked), masked, prompt)
+    const readable = HOLD_PATTERNS.flatMap(({ pattern, continuations }) =>
+        matchesOf(pattern, masked).map((match) =>
+            readHoldMatch(withContinuations(match, continuations, masked), masked, prompt)
         )
     );
-    const unreadable = Array.from(masked.matchAll(UNREADABLE_DIRECTION), (match) =>
+    const unreadable = matchesOf(UNREADABLE_DIRECTION, masked).map((match) =>
         readUnreadableDirection(match, masked, prompt)
     );
     // No readable clause opens or ends inside a fallback object, so the two overlap only by sharing a

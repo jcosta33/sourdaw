@@ -1,3 +1,4 @@
+import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 import { audioEngine, nativeLiveGraphSessionOffered, resumeEngine } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
@@ -31,19 +32,22 @@ import type { TransportState } from '../../models/TransportState';
  * browser build prepares its first window before admitting the roll; a desktop
  * build decides when the native session settles or the hold cap expires.
  */
-export async function startPlayback(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
-    audioEngine.beginAudioPreviewIntent().release();
-    try {
-        await startPlaybackRequest(onRoll);
-    } catch (error) {
-        // Gesture callers do not await this admission. Early setup failures
-        // happened before the roll was published; report them here so the
-        // new asynchronous boundary cannot turn a thrown setup error into an
-        // unobserved rejection.
-        logger.error(new Error('Playback start failed', { cause: error }));
-        notifyUser('Playback could not start. Press Play again.', 'error');
-    }
-}
+export const startPlayback = inject({ audioEngine })(
+    ({ audioEngine }) =>
+        async function startPlayback(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
+            audioEngine.beginAudioPreviewIntent().release();
+            try {
+                await startPlaybackRequest(onRoll);
+            } catch (error) {
+                // Gesture callers do not await this admission. Early setup failures
+                // happened before the roll was published; report them here so the
+                // new asynchronous boundary cannot turn a thrown setup error into an
+                // unobserved rejection.
+                logger.error(new Error('Playback start failed', { cause: error }));
+                notifyUser('Playback could not start. Press Play again.', 'error');
+            }
+        }
+);
 
 /**
  * Whether Play must let an earlier gesture's closing take land before it takes
