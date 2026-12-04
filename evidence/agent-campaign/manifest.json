@@ -618,7 +618,7 @@
                 },
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/singleAudioContextInvariant.spec.ts",
-                    "digest": "abb83018a3de03718544ea397dabc257ff2783c01fb8a261bff5e5699e926d7a"
+                    "digest": "f4579eee6473a4cce8e858753758a41193852db794cd496a265a390e140e9393"
                 }
             ]
         },
@@ -782,7 +782,7 @@
             "fixtures": [
                 {
                     "path": "evidence/agent-campaign/corpora/development.json",
-                    "digest": "c2115306b0d96dfdffcc4f450a08dc524c850a8d1be707e3063ae7a078fe7259"
+                    "digest": "29b4742805079248066ab93890666a0439557a351126fd38532f74bcf82cd47c"
                 },
                 {
                     "path": "evidence/agent-campaign/corpora/fixture-project.json",
@@ -790,7 +790,7 @@
                 },
                 {
                     "path": "evidence/agent-campaign/corpora/held-out.json",
-                    "digest": "25f86913228980b0e86fe442001190090bf78b5261cbdad87f57ec144786652d"
+                    "digest": "d389e137cd50c585dbc5dd4f400c1e4a9f59481b0176c7107ad80da6530c0af6"
                 },
                 {
                     "path": "scripts/agent-campaign/run-evidence-gate.ts",
@@ -802,7 +802,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts",
-                    "digest": "aa24d2e1a9fbb4d9e46983ef64b173af117fce06c2f50574c06fca2c839bd2f1"
+                    "digest": "20ca52a06b44dd97c136967d381b5646f33696967936f5ef975d4997108a3468"
                 }
             ]
         },
@@ -838,11 +838,11 @@
             "fixtures": [
                 {
                     "path": "electron/__tests__/commands.spec.ts",
-                    "digest": "17e14e21b91a708b6ce2043b0d62a8587abfb7c2d2bdbd231b1dc478cc3d1c2c"
+                    "digest": "45b2311bef38deca23f7819706a747d2d448c320f5a168d2279c8374e3c7fa61"
                 },
                 {
                     "path": "electron/__tests__/webviewSecurity.spec.ts",
-                    "digest": "2eeafd5cf4c1562aad2b90073b095ead7e3a79687dc3f105c85dbcacca8dea81"
+                    "digest": "ad4b62a66f51bc3f2c600f2f8a12eea60353b6da717eab085af4fc98e786908a"
                 }
             ]
         },

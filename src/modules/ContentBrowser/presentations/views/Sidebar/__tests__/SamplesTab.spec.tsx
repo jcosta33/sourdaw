@@ -26,6 +26,8 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     discardDecodedAudioFile: vi.fn(),
     getCachedAudioBuffer: vi.fn(),
     playAudioBufferPreview: vi.fn(),
+    beginAudioPreviewIntent: vi.fn(),
+    playAudioPreviewTone: vi.fn(),
     addMidiFxToStrip: vi.fn(),
     analyzePitchForClip: vi.fn(),
     applyNoteExpression: vi.fn(),
