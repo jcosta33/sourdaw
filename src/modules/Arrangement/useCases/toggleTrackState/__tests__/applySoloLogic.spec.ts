@@ -18,7 +18,8 @@ vi.mock('../../getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    hostsPadOutputs: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()).hostsPadOutputs,
     setTrackGain: mocks.setTrackGain,
     setTrackMute: mocks.setTrackMute,
     setTrackSoloGate: mocks.setTrackSoloGate,

@@ -39,7 +39,14 @@ it('retains runner and process-group evidence when a real worker hook times out'
         const text = readdirSync(journalPath)
             .map((name) => readFileSync(join(journalPath, name), 'utf8'))
             .join('\n');
-        for (const event of ['runner-start', 'module-queued', 'worker-setup', 'module-collected', 'case-ready']) {
+        for (const event of [
+            'runner-start',
+            'module-queued',
+            'worker-setup',
+            'module-collected',
+            'case-ready',
+            'modules-in-flight',
+        ]) {
             expect(text).toContain(event);
         }
         expect(result.stderr).toContain(journal);

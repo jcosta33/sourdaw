@@ -75,7 +75,7 @@ export function restoreDevice(
     };
     const beforeTrack = structuredClone(track);
     let afterTrack = beforeTrack;
-    const wasLive = shouldCreateLiveTrackStrip(track);
+    const wasLive = shouldCreateLiveTrackStrip(track, hostsPadOutputs);
     const activatesFolderStrip = !wasLive && track.kind === 'folder' && hostsPadOutputs(device.type);
     updateTrack(trackId, (current) => {
         const devices = [...current.devices];
@@ -115,7 +115,7 @@ export function restoreDevice(
             target.trackId !== trackId ||
             !committedTrack ||
             !committedDevice ||
-            !shouldCreateLiveTrackStrip(committedTrack)
+            !shouldCreateLiveTrackStrip(committedTrack, hostsPadOutputs)
         ) {
             return;
         }
@@ -149,7 +149,7 @@ export function restoreDevice(
             }
             if (activatesFolderStrip) {
                 for (const child of committedState.tracks) {
-                    if (child.parentId === trackId && shouldCreateLiveTrackStrip(child)) {
+                    if (child.parentId === trackId && shouldCreateLiveTrackStrip(child, hostsPadOutputs)) {
                         projectExactTrack(child.id);
                     }
                 }

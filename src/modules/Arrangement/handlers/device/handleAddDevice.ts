@@ -1,4 +1,4 @@
-import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
+import { hostsPadOutputs, updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
@@ -247,20 +247,23 @@ export const handleAddDevice = createHandler<'addDevice'>({
             if (postCommitFailure) {
                 throw postCommitFailure;
             }
-            const wasLive = shouldCreateLiveTrackStrip(committedBefore);
-            const activatesFolderStrip = !wasLive && after.kind === 'folder' && shouldCreateLiveTrackStrip(after);
+            const wasLive = shouldCreateLiveTrackStrip(committedBefore, hostsPadOutputs);
+            const activatesFolderStrip =
+                !wasLive && after.kind === 'folder' && shouldCreateLiveTrackStrip(after, hostsPadOutputs);
             if (!wasLive) {
                 if (activatesFolderStrip) {
                     const activationTasks: Array<{
                         activation: ExternalPluginActivation;
                         trackId: string;
                     }> = [];
-                    const promotedTrackIds = [
-                        after.id,
-                        ...(getTrackStoreState()?.tracks ?? []).flatMap((child) =>
-                            child.parentId === after.id && shouldCreateLiveTrackStrip(child) ? [child.id] : []
-                        ),
-                    ];
+                    const children = (getTrackStoreState()?.tracks ?? []).filter(
+                        (child) => child.parentId === after.id
+                    );
+                    const promotedChildren = children.filter((child) =>
+                        shouldCreateLiveTrackStrip(child, hostsPadOutputs)
+                    );
+                    const promotedChildIds = promotedChildren.map((child) => child.id);
+                    const promotedTrackIds = [after.id, ...promotedChildIds];
                     for (const trackId of promotedTrackIds) {
                         const initializationFailure = getRuntimeTrackStripInitializationPostCommitFailure(
                             projectTrackToLiveStrip({

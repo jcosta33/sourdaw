@@ -44,7 +44,8 @@ vi.mock('../../../repositories/track/mapAllTracks', () => ({
     mapAllTracks: mocks.mapAllTracks,
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    hostsPadOutputs: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()).hostsPadOutputs,
     deactivateTrackStrip: mocks.deactivateTrackStrip,
     clearReportedLatency: mocks.clearReportedLatency,
 }));
@@ -53,7 +54,8 @@ vi.mock('../applyDeviceChainRuntimeDelta', () => ({
     applyDeviceChainRuntimeDelta: mocks.applyDeviceChainRuntimeDelta,
 }));
 
-vi.mock('#/modules/PluginHost/useCases', () => ({
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
     unloadPluginCarryingLiveState: mocks.unloadPluginCarryingLiveState,
 }));
 
