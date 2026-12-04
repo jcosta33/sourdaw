@@ -12,7 +12,7 @@ import { resolveRoleFamily } from '../canonicalRoleFamilies';
 import { blankRanges } from './blankRanges';
 import { findAgentReferenceNameSpans, type AgentReferenceTextRange } from './findAgentReferenceNameSpans';
 import { DEMONSTRATIVE_TRACK_REFERENCE, findBackReference, SELECTION_PRONOUN } from './findBackReference';
-import { findSentenceLeads, type SentenceLead } from './findSentenceLeads';
+import { findForeignSentenceLeads } from './findForeignSentenceLeads';
 import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
 import { type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
 import { findTrackControlRestrictionStarts } from './groundingStrategies/findTrackControlRestrictionStarts';
@@ -22,7 +22,6 @@ import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { hasExplicitTrackSelection } from './hasExplicitTrackSelection';
 import { holdsFragmentAtWordStart } from './holdsFragmentAtWordStart';
-import { isInLeadSentence } from './isInLeadSentence';
 import { namesTrackSelectorForm } from './namesTrackSelectorForm';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { readExplicitProtections } from './readExplicitProtections';
@@ -515,22 +514,12 @@ function getEvidenceText(input: RequestReadingInput, request: MaskedRequest, unw
             extendInstruction: (clause) => extendInstruction(request, clause, catalog),
         },
     });
-    return blankRanges(scoped, getForeignLeads(request, input.instruction.start, catalog, context), ' ');
-}
-
-/**
- * The opening clauses of other sentences that name a track and give no instruction ("For Keys,"):
- * each belongs to the instructions of its own sentence, so it is no evidence for this call's.
- */
-function getForeignLeads(
-    request: MaskedRequest,
-    instructionStart: number,
-    catalog: GroundingCatalog,
-    context: ProjectContext
-): SentenceLead[] {
-    return findSentenceLeads(request.prompt, request.clauses, catalog, (text) =>
-        namesObjectByName(text, 'track', context)
-    ).filter((lead) => !isInLeadSentence(lead, instructionStart));
+    const namesTrackByName = (text: string) => namesObjectByName(text, 'track', context);
+    return blankRanges(
+        scoped,
+        findForeignSentenceLeads(request, catalog, namesTrackByName, input.instruction.start),
+        ' '
+    );
 }
 
 /**
