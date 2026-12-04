@@ -33,6 +33,11 @@ import {
     trackStateMutationIdempotenceByType,
     trackStateMutationIdentityRulesByType,
 } from './executableDescriptors/trackStateDescriptors';
+import {
+    transportCountInDescriptors,
+    transportCountInMutationIdempotenceByType,
+    transportCountInMutationIdentityRulesByType,
+} from './executableDescriptors/transportCountInDescriptors';
 
 export type {
     ExecutableAppActionDerivedMutationIdentityArgument,
@@ -2013,6 +2018,7 @@ export const executableAppActionDescriptors = [
             required: [],
         },
     },
+    ...transportCountInDescriptors,
     {
         actionType: 'setMasterGain',
         risk: 'authority-sensitive',
@@ -3367,6 +3373,7 @@ export const executableAppActionMutationIdentityRulesByType = {
     reorderYeastProcessor: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
     ...trackDisplayMutationIdentityRulesByType,
     ...trackStateMutationIdentityRulesByType,
+    ...transportCountInMutationIdentityRulesByType,
 } as const satisfies Record<ExecutableAppActionType, readonly ExecutableAppActionMutationIdentityRule[]>;
 
 export const executableAppActionMutationIdempotenceByType = {
@@ -3489,6 +3496,7 @@ export const executableAppActionMutationIdempotenceByType = {
     reorderYeastProcessor: false,
     ...trackDisplayMutationIdempotenceByType,
     ...trackStateMutationIdempotenceByType,
+    ...transportCountInMutationIdempotenceByType,
 } as const satisfies Record<ExecutableAppActionType, boolean>;
 
 export const executableAppActionDescriptorByType: ReadonlyMap<string, (typeof executableAppActionDescriptors)[number]> =
