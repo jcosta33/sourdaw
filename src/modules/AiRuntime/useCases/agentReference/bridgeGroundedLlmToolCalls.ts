@@ -3350,8 +3350,10 @@ function getSectionNewNameFromPrompt(promptText: string): string | null {
     return parseExplicitSectionName(rawName.slice(0, rationale?.index ?? rawName.length));
 }
 
-function isTimelineEditActionName(actionName: string): boolean {
-    return timelineEditActionNames.some((name) => name === actionName);
+function getRangeStatementForAction(actionName: string, statement: string): string {
+    return timelineEditActionNames.some((name) => name === actionName)
+        ? withoutCarriedTimelineEditFigures(statement)
+        : statement;
 }
 
 function getValueMismatchReason(argument: string): string {
@@ -4372,11 +4374,7 @@ function groundStatedRange(
     const entry = catalog.find((candidate) => candidate.actionType === actionName);
     const actionPhrases = [...(entry?.intentPhrases ?? []), ...(entry?.levelIntentPhrases ?? [])];
     const statement = getRangeStatementText(scopeStart, prompt, catalog, context);
-    const stated = readStatedRangeBeats(
-        isTimelineEditActionName(actionName) ? withoutCarriedTimelineEditFigures(statement) : statement,
-        context,
-        actionPhrases
-    );
+    const stated = readStatedRangeBeats(getRangeStatementForAction(actionName, statement), context, actionPhrases);
     if (stated !== null && 'refusal' in stated) {
         return stated.refusal;
     }
