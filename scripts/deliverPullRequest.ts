@@ -8,7 +8,7 @@ import { runCleanup } from './cleanupLanes.ts';
 import { refreshCommitGraph, trustedDeliveryGitEnv } from './deliveryGit.ts';
 import {
     AUTHOR_BOT_NODE_ID,
-    AUTHOR_MINT_PERMISSIONS,
+    DELIVER_AUTHOR_MINT_PERMISSIONS,
     DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
     authorWorkflowWriteRequired,
     isOrchestratorUserNodeId,
@@ -26,7 +26,17 @@ import {
     type MintPermissions,
 } from './githubAppIdentity.ts';
 import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
-import { lintLedgerCrossingRefusal, readLintLedgerCrossing, type LintLedgerCrossing } from './lintLedgerCrossing.ts';
+import {
+    LEDGER_MEASUREMENT_JOB_NAME,
+    LEDGER_MEASUREMENT_RUN_NAME_PREFIX,
+    LEDGER_MEASUREMENT_WORKFLOW_PATH,
+    lintLedgerCrossingRefusal,
+    readLintLedgerCrossing,
+    readLintLedgerCrossingSinceMeasuredMain,
+    type CrossingSinceMeasuredMain,
+    type LedgerMeasurementStanding,
+    type LintLedgerCrossing,
+} from './lintLedgerCrossing.ts';
 import {
     assertConventionalSubject,
     assertPullRequestBody,
@@ -141,6 +151,28 @@ export type GateProvenanceFacts = {
     }>;
 };
 
+/** One `ledger-measurement.yml` run as GitHub's REST API lists it; `displayTitle` is its run-name. */
+export type LedgerMeasurementRun = {
+    id: number;
+    runNumber: number;
+    runAttempt: number;
+    path: string;
+    event: string;
+    headBranch: string | null;
+    headSha: string;
+    displayTitle: string;
+    status: string;
+    conclusion: string | null;
+    htmlUrl: string;
+    checkSuiteId: number;
+};
+
+/** The latest attempt's jobs of one run, and the app its check suite belongs to. */
+export type LedgerMeasurementJobs = {
+    appNodeId: string | null;
+    jobs: Array<{ name: string; conclusion: string | null }>;
+};
+
 export type DeliveryPort = CheckEvidencePort & {
     fetch: () => void;
     /**
@@ -148,6 +180,15 @@ export type DeliveryPort = CheckEvidencePort & {
      * fetched `origin/main` both changed since their merge base.
      */
     lintLedgerCrossing: (headRefOid: string) => LintLedgerCrossing;
+    /** Read from fetched object data only: what `main` crossed since a measured `main`. */
+    lintLedgerCrossingSince: (measuredMain: string, main: string, headRefOid: string) => CrossingSinceMeasuredMain;
+    /** Every recent run of the measurement workflow, read completely or not at all. */
+    ledgerMeasurementRuns: () => LedgerMeasurementRun[];
+    ledgerMeasurementJobs: (
+        run: Pick<LedgerMeasurementRun, 'id' | 'runAttempt' | 'checkSuiteId'>
+    ) => LedgerMeasurementJobs;
+    /** Dispatches the measurement of `head` on `main`; the run URL when GitHub returns one. */
+    dispatchLedgerMeasurement: (head: string) => { url: string | undefined };
     pullRequest: (number: number) => PullRequestSnapshot;
     reviewState: (number: number, expectedHead: string) => ReviewState;
     reviewBundleDeliveryAuthorization: (number: number, head: string) => DeliveryAuthorizationBinding;
@@ -465,13 +506,143 @@ function validatePullRequest(
 /**
  * The ruleset is non-strict, so `Gate` measured the head merged into an older `main`. Lint ledgers
  * bind exact per-file figures, and a file both sides changed since the merge base can combine two
- * green measurements into a red `main`; a fresh `Gate` on a head carrying current `main` decides it.
+ * green measurements into a red `main`. A crossing is admitted only on a successful
+ * `ledger-measurement.yml` run that merged this exact head into `main` or into an ancestor of it
+ * that `main` has not crossed since; otherwise deliver dispatches one and refuses.
  */
 function validateLintLedgerCrossing(pullRequest: PullRequestSnapshot, port: DeliveryPort): void {
-    const refusal = lintLedgerCrossingRefusal(pullRequest.number, port.lintLedgerCrossing(pullRequest.headRefOid));
-    if (refusal !== undefined) {
-        fail(refusal);
+    const head = pullRequest.headRefOid;
+    const crossing = port.lintLedgerCrossing(head);
+    if (crossing.paths.length === 0) {
+        return;
     }
+    const standing = ledgerMeasurementStanding(pullRequest.number, head, crossing.main, port);
+    if (standing === undefined) {
+        port.log(`PR #${pullRequest.number} lint-ledger crossing admitted by a successful ledger measurement`);
+        return;
+    }
+    fail(lintLedgerCrossingRefusal(pullRequest.number, crossing, standing) ?? 'unreachable empty crossing');
+}
+
+const FORTY_HEX = /^[0-9a-f]{40}$/u;
+
+/** The head a run measured, read from its fixed run-name; undefined unless it is exactly prefix + 40 hex. */
+export function ledgerMeasurementRunHead(displayTitle: string): string | undefined {
+    if (!displayTitle.startsWith(LEDGER_MEASUREMENT_RUN_NAME_PREFIX)) {
+        return undefined;
+    }
+    const head = displayTitle.slice(LEDGER_MEASUREMENT_RUN_NAME_PREFIX.length);
+    return FORTY_HEX.test(head) ? head : undefined;
+}
+
+function measuresHead(run: LedgerMeasurementRun, head: string): boolean {
+    return (
+        run.path === LEDGER_MEASUREMENT_WORKFLOW_PATH &&
+        run.event === 'workflow_dispatch' &&
+        run.headBranch === REQUIRED_BASE_BRANCH &&
+        FORTY_HEX.test(run.headSha) &&
+        ledgerMeasurementRunHead(run.displayTitle) === head
+    );
+}
+
+function newestRun(runs: LedgerMeasurementRun[]): LedgerMeasurementRun | undefined {
+    return runs.reduce<LedgerMeasurementRun | undefined>(
+        (newest, run) => (newest === undefined || run.runNumber > newest.runNumber ? run : newest),
+        undefined
+    );
+}
+
+/** The runs of this head, refused when GitHub's listing is inconsistent. */
+function headMeasurementRuns(number: number, head: string, port: DeliveryPort): LedgerMeasurementRun[] {
+    const listed = port.ledgerMeasurementRuns();
+    if (new Set(listed.map((run) => run.id)).size !== listed.length) {
+        fail(`PR #${number} ledger measurement listing repeats a run id`);
+    }
+    return listed.filter((run) => measuresHead(run, head));
+}
+
+/**
+ * One (head, main) pair is measured once: deliver never re-dispatches it. A second run of the pair
+ * that shares a run number, or concluded differently, is a retry, and a retry never retires a
+ * failed measurement.
+ */
+function assertSinglePairOutcome(number: number, newest: LedgerMeasurementRun, runs: LedgerMeasurementRun[]): void {
+    const pair = runs.filter((run) => run.headSha === newest.headSha);
+    if (new Set(pair.map((run) => run.runNumber)).size !== pair.length) {
+        fail(`PR #${number} ledger measurements of main ${newest.headSha} share a run number`);
+    }
+    const conflicting = pair.find((run) => run.conclusion !== newest.conclusion);
+    if (conflicting !== undefined) {
+        fail(
+            `PR #${number} ledger measurements ${conflicting.htmlUrl} and ${newest.htmlUrl} of one head on main ` +
+                `${newest.headSha} concluded ${conflicting.conclusion ?? 'unconcluded'} and ` +
+                `${newest.conclusion ?? 'unconcluded'}; a later measurement never retires an earlier one`
+        );
+    }
+}
+
+/** Why a completed run cannot admit this head on `main`, or undefined when it does. */
+function inadmissibleReason(
+    run: LedgerMeasurementRun,
+    head: string,
+    main: string,
+    port: DeliveryPort
+): string | undefined {
+    if (run.conclusion !== 'success') {
+        return `concluded ${run.conclusion ?? 'unconcluded'}`;
+    }
+    const evidence = port.ledgerMeasurementJobs(run);
+    if (evidence.appNodeId !== GITHUB_ACTIONS_APP_NODE_ID) {
+        return 'is not a GitHub Actions run';
+    }
+    const jobs = evidence.jobs.filter((job) => job.name === LEDGER_MEASUREMENT_JOB_NAME);
+    const job = jobs.length === 1 ? jobs[0] : undefined;
+    if (job?.conclusion !== 'success') {
+        return `has no single successful ${LEDGER_MEASUREMENT_JOB_NAME} job`;
+    }
+    if (run.headSha === main) {
+        return undefined;
+    }
+    const since = port.lintLedgerCrossingSince(run.headSha, main, head);
+    if (!since.ancestor) {
+        return `measured a main that is not an ancestor of main ${main}`;
+    }
+    if (since.transitiveBaselineChanged) {
+        return `was overtaken: main ${main} changed the reachability baseline since`;
+    }
+    if (since.paths.length > 0) {
+        return `was overtaken: main ${main} crossed ${since.paths.join(', ')} since`;
+    }
+    return undefined;
+}
+
+/** Where the measurement for this head stands against `main`, or undefined when one admits it. */
+function ledgerMeasurementStanding(
+    number: number,
+    head: string,
+    main: string,
+    port: DeliveryPort
+): LedgerMeasurementStanding | undefined {
+    if (!FORTY_HEX.test(head)) {
+        fail(`PR #${number} head ${head} is not a full commit id`);
+    }
+    const runs = headMeasurementRuns(number, head, port);
+    const pending = newestRun(runs.filter((run) => run.status !== 'completed'));
+    if (pending !== undefined) {
+        return { kind: 'pending', url: pending.htmlUrl, head, main: pending.headSha, status: pending.status };
+    }
+    const newest = newestRun(runs);
+    if (newest !== undefined) {
+        assertSinglePairOutcome(number, newest, runs);
+        const reason = inadmissibleReason(newest, head, main, port);
+        if (reason === undefined) {
+            return undefined;
+        }
+        if (newest.headSha === main) {
+            return { kind: 'refused', url: newest.htmlUrl, head, main, reason };
+        }
+    }
+    return { kind: 'dispatched', url: port.dispatchLedgerMeasurement(head).url, head, main };
 }
 
 function validateCiAdmission(pullRequest: PullRequestSnapshot, checks: CheckEvidencePort, mode: CiAdmissionMode): void {
@@ -3129,10 +3300,11 @@ function deliverPullRequestWithCiAdmission(
     validateBaseBranch(initial);
     const initialTrackerTarget = trackerCompletionTarget(initial);
     validatePullRequest(initial, port, ciAdmissionMode);
-    validateLintLedgerCrossing(initial, port);
     const initialReview = port.reviewState(number, initial.headRefOid);
     validateReview(number, initialReview);
     validateDeliveryAuthorization(initial, initialReview, port);
+    // After the review checks: a dispatch runs the approved head's code in main's scope.
+    validateLintLedgerCrossing(initial, port);
 
     const dependents = port.dependents(initial.headRefName).filter((candidate) => candidate.number !== number);
     if (dependents.length > 0 && port.repositoryDeletesMergedBranches()) {
@@ -3204,11 +3376,11 @@ function deliverPullRequestWithCiAdmission(
                 validateStableTrackerTarget(number, initialTrackerTarget, finalTrackerTarget);
                 validateStablePullRequest(initial, finalSnapshot);
                 validatePullRequest(finalSnapshot, port, ciAdmissionMode);
-                validateLintLedgerCrossing(finalSnapshot, port);
                 validateBaseBranch(finalSnapshot);
                 const finalReview = port.reviewState(number, finalSnapshot.headRefOid);
                 validateReview(number, finalReview);
                 validateDeliveryAuthorization(finalSnapshot, finalReview, port);
+                validateLintLedgerCrossing(finalSnapshot, port);
                 const finalDependents = port
                     .dependents(finalSnapshot.headRefName)
                     .filter((candidate) => candidate.number !== number);
@@ -3982,6 +4154,111 @@ function readWorkflowRunAttempts(
     });
 }
 
+/**
+ * How far back deliver lists measurement runs. A measurement older than this measured a main that
+ * ancestry and crossing checks practically never admit, and the window keeps the listing under
+ * GitHub's 1,000-result cap so it reads completely; an unlisted run only costs a fresh dispatch.
+ */
+const LEDGER_MEASUREMENT_LISTING_DAYS = 14;
+const LEDGER_MEASUREMENT_WORKFLOW_ID = LEDGER_MEASUREMENT_WORKFLOW_PATH.slice('.github/workflows/'.length);
+
+function readLedgerMeasurementRuns(repository: string, shell: Pick<ShellRunner, 'capture'>): LedgerMeasurementRun[] {
+    const since = new Date(Date.now() - LEDGER_MEASUREMENT_LISTING_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const label = 'ledger measurement runs';
+    return readCountedRestItems(
+        shell,
+        `repos/${repository}/actions/workflows/${LEDGER_MEASUREMENT_WORKFLOW_ID}/runs?event=workflow_dispatch` +
+            `&branch=${REQUIRED_BASE_BRANCH}&created=${encodeURIComponent(`>=${since}`)}&per_page=100`,
+        'workflow_runs',
+        label
+    ).map((run) => {
+        if (
+            !isPositiveInteger(run.id) ||
+            !isPositiveInteger(run.run_number) ||
+            !isPositiveInteger(run.run_attempt) ||
+            !isPositiveInteger(run.check_suite_id) ||
+            typeof run.path !== 'string' ||
+            typeof run.event !== 'string' ||
+            !isNullableString(run.head_branch) ||
+            typeof run.head_sha !== 'string' ||
+            typeof run.display_title !== 'string' ||
+            typeof run.status !== 'string' ||
+            !isNullableString(run.conclusion) ||
+            typeof run.html_url !== 'string'
+        ) {
+            fail(`${label} are unreadable`);
+        }
+        return {
+            id: run.id,
+            runNumber: run.run_number,
+            runAttempt: run.run_attempt,
+            path: run.path,
+            event: run.event,
+            headBranch: run.head_branch,
+            headSha: run.head_sha,
+            displayTitle: run.display_title,
+            status: run.status,
+            conclusion: run.conclusion,
+            htmlUrl: run.html_url,
+            checkSuiteId: run.check_suite_id,
+        };
+    });
+}
+
+function readLedgerMeasurementJobs(
+    repository: string,
+    run: Pick<LedgerMeasurementRun, 'id' | 'runAttempt' | 'checkSuiteId'>,
+    shell: Pick<ShellRunner, 'capture'>
+): LedgerMeasurementJobs {
+    const label = `ledger measurement run ${run.id} attempt ${run.runAttempt}`;
+    const suite = parseJson<unknown>(
+        shell.capture('gh', ['api', `repos/${repository}/check-suites/${run.checkSuiteId}`]),
+        `${label} check suite`
+    );
+    const app = isRecord(suite) && isRecord(suite.app) ? suite.app : undefined;
+    const jobs = readCountedRestItems(
+        shell,
+        `repos/${repository}/actions/runs/${run.id}/attempts/${run.runAttempt}/jobs?per_page=100`,
+        'jobs',
+        `${label} jobs`
+    ).map((job) => {
+        if (typeof job.name !== 'string' || !isNullableString(job.conclusion)) {
+            fail(`${label} jobs are unreadable`);
+        }
+        return { name: job.name, conclusion: job.conclusion };
+    });
+    return { appNodeId: typeof app?.node_id === 'string' ? app.node_id : null, jobs };
+}
+
+function dispatchLedgerMeasurement(
+    repository: string,
+    head: string,
+    shell: Pick<ShellRunner, 'capture'>
+): { url: string | undefined } {
+    if (!/^[0-9a-f]{40}$/u.test(head)) {
+        fail(`ledger measurement head ${head} is not a full commit id`);
+    }
+    const response = shell.capture('gh', [
+        'api',
+        '--method',
+        'POST',
+        `repos/${repository}/actions/workflows/${LEDGER_MEASUREMENT_WORKFLOW_ID}/dispatches`,
+        '-f',
+        `ref=${REQUIRED_BASE_BRANCH}`,
+        '-f',
+        `inputs[head]=${head}`,
+        '-F',
+        'return_run_details=true',
+    ]);
+    if (response.trim() === '') {
+        return { url: undefined };
+    }
+    const details = parseJson<unknown>(response, 'ledger measurement dispatch');
+    const url = isRecord(details) ? details.html_url : undefined;
+    const runs = `https://github.com/${repository}/actions/runs/`;
+    return { url: typeof url === 'string' && url.startsWith(runs) ? url : undefined };
+}
+
 export function shellPort(
     repository: string,
     shell: ShellRunner = { capture, run },
@@ -4065,6 +4342,17 @@ export function shellPort(
                 `refs/remotes/origin/${REQUIRED_BASE_BRANCH}`,
                 headRefOid
             ),
+        lintLedgerCrossingSince: (measuredMain, main, headRefOid) =>
+            readLintLedgerCrossingSinceMeasuredMain(
+                (args) => shell.capture('git', args, { trim: false }),
+                measuredMain,
+                main,
+                headRefOid
+            ),
+        ledgerMeasurementRuns: () => readLedgerMeasurementRuns(repository, shell),
+        ledgerMeasurementJobs: (run) => readLedgerMeasurementJobs(repository, run, shell),
+        // The dispatch changes no pull-request state, so it is not a remote mutation of the lock.
+        dispatchLedgerMeasurement: (head) => dispatchLedgerMeasurement(repository, head, shell),
         pullRequest: (number) => {
             const snapshot = toPullRequestSnapshot(
                 shell.capture('gh', ['pr', 'view', String(number), '--repo', repository, '--json', pullRequestFields]),
@@ -4896,7 +5184,7 @@ export async function coordinateDelivery(
         primaryRoot,
         number,
         async ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) => {
-            let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
+            let authorAuth = await dependencies.authenticateAuthor(primaryRoot, DELIVER_AUTHOR_MINT_PERMISSIONS);
             let trackerAuth: DeliveryAuthentication | undefined;
             try {
                 const repository = dependencies.repositoryName(authorAuth.session, primaryRoot);

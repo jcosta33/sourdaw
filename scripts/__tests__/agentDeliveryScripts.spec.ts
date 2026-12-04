@@ -938,7 +938,11 @@ describe('package scripts and gitignore', () => {
         };
         const port: DeliveryPort = {
             fetch: () => undefined,
-            lintLedgerCrossing: () => ({ mergeBase: 'merge-base', paths: [] }),
+            lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
+            lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementJobs: () => expect.fail('an empty crossing reads no measurement'),
+            dispatchLedgerMeasurement: () => expect.fail('an empty crossing dispatches nothing'),
             pullRequest: (number) => {
                 if (number === 2495) {
                     return receipt === undefined ? initial : final;
@@ -3976,6 +3980,10 @@ describe('package scripts and gitignore', () => {
                 const unusedPort: DeliveryPort = {
                     fetch: () => undefined,
                     lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
+                    lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
+                    ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
+                    ledgerMeasurementJobs: () => expect.fail('delivery domain should not run'),
+                    dispatchLedgerMeasurement: () => expect.fail('delivery domain should not run'),
                     pullRequest: (snapshotNumber) => {
                         expect(snapshotNumber).toBe(number);
                         return pullRequestSnapshot({ baseRefOid: baseSha, headRefOid: baseSha });
@@ -4044,6 +4052,10 @@ describe('package scripts and gitignore', () => {
         const unusedPort: DeliveryPort = {
             fetch: () => undefined,
             lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
+            lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
+            ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
+            ledgerMeasurementJobs: () => expect.fail('delivery domain should not run'),
+            dispatchLedgerMeasurement: () => expect.fail('delivery domain should not run'),
             pullRequest: (number) => {
                 expect(number).toBe(2495);
                 return pullRequestSnapshot({ baseRefOid: baseSha, headRefOid: baseSha });
@@ -4581,7 +4593,11 @@ describe('package scripts and gitignore', () => {
         const tracker = authentication('ghs_tracker', { issues: 'write' });
         const deliveryPort: DeliveryPort = {
             fetch: () => undefined,
-            lintLedgerCrossing: () => ({ mergeBase: 'merge-base', paths: [] }),
+            lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
+            lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementJobs: () => expect.fail('an empty crossing reads no measurement'),
+            dispatchLedgerMeasurement: () => expect.fail('an empty crossing dispatches nothing'),
             pullRequest: (number) => {
                 expect(number).toBe(2495);
                 return pullRequestSnapshot({ baseRefOid: baseSha, headRefOid: baseSha });

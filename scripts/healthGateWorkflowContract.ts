@@ -41,6 +41,7 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'wasm-artifacts.yml',
     'cargo-dependency-seed.yml',
     'desktop-package-smoke.yml',
+    'ledger-measurement.yml',
 ] as const;
 
 export const WORKFLOW_SNAPSHOT_PATH = 'scripts/__tests__/fixtures/health-gate-workflows.snapshot.json';
@@ -140,6 +141,20 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Launch the extracted macOS ZIP and scan the fixture',
             'Launch the AppImage payload under Xvfb and scan the fixture',
             'Upload package smoke receipts',
+        ],
+    },
+    'ledger-measurement.yml': {
+        measure: [
+            'Require main',
+            'Checkout the measured main',
+            'Set up pnpm',
+            'Set up Node',
+            'Merge the head into the measured main',
+            'Install dependencies',
+            'Lint',
+            'Size baseline only shrinks',
+            'Validate the dependency graph',
+            'Ledger consistency specs',
         ],
     },
     'nightly-evidence-report.yml': {

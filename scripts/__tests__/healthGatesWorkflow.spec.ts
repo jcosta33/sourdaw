@@ -39,6 +39,11 @@ import {
 } from '../healthGateWorkflowContract';
 import { assertHostedQuantumMeasurementWorkflow } from '../hostedQuantumMeasurementWorkflowContract';
 import { assertHostedWasmWorkflow } from '../hostedWasmWorkflowContract';
+import {
+    assertLedgerMeasurementOutsideGate,
+    assertLedgerMeasurementWorkflow,
+    LEDGER_MEASUREMENT_JOB_NAME,
+} from '../ledgerMeasurementWorkflowContract';
 import { parsePnpmLock } from '../pnpmLock';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract';
 import { assertJobLevelPermissions, assertWorkflowSecuritySurface } from '../workflowSecuritySurfaceContract';
@@ -489,6 +494,7 @@ const { parsed: nightlyEvidenceReporter } = loadWorkflow('nightly-evidence-repor
 const { parsed: hostedQuantumMeasurement } = loadWorkflow('quantum-measurements.yml');
 const { parsed: hostedWasm } = loadWorkflow('wasm-artifacts.yml');
 const { parsed: desktopPackageSmoke } = loadWorkflow('desktop-package-smoke.yml');
+const { parsed: ledgerMeasurement } = loadWorkflow('ledger-measurement.yml');
 const parsedVercelConfig: unknown = JSON.parse(readFileSync(join(repositoryRoot, 'vercel.json'), 'utf8'));
 const vercelConfig = asRecord(parsedVercelConfig, 'Vercel configuration');
 
@@ -1754,6 +1760,7 @@ type WorkflowSet = {
     hostedQuantumMeasurement: UnknownRecord;
     hostedWasm: UnknownRecord;
     desktopPackageSmoke: UnknownRecord;
+    ledgerMeasurement: UnknownRecord;
 };
 
 function workflowSet(): WorkflowSet {
@@ -1767,6 +1774,7 @@ function workflowSet(): WorkflowSet {
         hostedQuantumMeasurement,
         hostedWasm,
         desktopPackageSmoke,
+        ledgerMeasurement,
     };
 }
 
@@ -1782,6 +1790,7 @@ function cloneWorkflows(label: string): WorkflowSet {
         hostedQuantumMeasurement: asRecord(clone.hostedQuantumMeasurement, `${label} hosted quantum measurement`),
         hostedWasm: asRecord(clone.hostedWasm, `${label} hosted WASM`),
         desktopPackageSmoke: asRecord(clone.desktopPackageSmoke, `${label} desktop package smoke`),
+        ledgerMeasurement: asRecord(clone.ledgerMeasurement, `${label} ledger measurement`),
     };
 }
 
@@ -1813,6 +1822,7 @@ function workflowFiles(set: WorkflowSet): ReadonlyArray<readonly [string, Unknow
         ['quantum-measurements.yml', set.hostedQuantumMeasurement],
         ['wasm-artifacts.yml', set.hostedWasm],
         ['desktop-package-smoke.yml', set.desktopPackageSmoke],
+        ['ledger-measurement.yml', set.ledgerMeasurement],
     ];
 }
 
@@ -3156,6 +3166,146 @@ describe('health gates workflow contract', () => {
 
     it('registers the hosted quantum producer contract in the global workflow set', () => {
         expect(() => assertHostedQuantumMeasurementWorkflow(hostedQuantumMeasurement)).not.toThrow();
+    });
+
+    describe('ledger measurement', () => {
+        function measureSteps(set: WorkflowSet): UnknownRecord[] {
+            return arrayAt(jobAt(set.ledgerMeasurement, 'measure'), 'steps').map((step) =>
+                asRecord(step, 'ledger measurement step')
+            );
+        }
+
+        function gateWorkflows(set: WorkflowSet): Record<string, unknown> {
+            return { 'health-gates.yml': set.health, 'validation.yml': set.validation, 'heavy-gates.yml': set.heavy };
+        }
+
+        it('holds the dispatch-only, read-only, restore-only measurement shape', () => {
+            expect(() => assertLedgerMeasurementWorkflow(ledgerMeasurement)).not.toThrow();
+            expect(STEP_INVENTORY['ledger-measurement.yml']?.measure).toEqual(
+                measureSteps(workflowSet()).map((step) => step.name)
+            );
+        });
+
+        it.each([
+            [
+                'actions/cache, which saves after the job',
+                {
+                    name: 'Cache',
+                    uses: 'actions/cache@0123456789abcdef0123456789abcdef01234567',
+                    with: { path: 'x', key: 'k' },
+                },
+            ],
+            [
+                'actions/cache/save',
+                {
+                    name: 'Cache',
+                    uses: 'actions/cache/save@0123456789abcdef0123456789abcdef01234567',
+                    with: { path: 'x', key: 'k' },
+                },
+            ],
+            [
+                'setup-node with cache',
+                {
+                    name: 'Node',
+                    uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+                    with: { 'node-version': '26.13.1', cache: 'pnpm', 'package-manager-cache': false },
+                },
+            ],
+            [
+                'setup-node with its implicit package-manager cache',
+                {
+                    name: 'Node',
+                    uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+                    with: { 'node-version': '26.13.1' },
+                },
+            ],
+            [
+                'an action option that saves a cache',
+                { name: 'Tool', uses: './.github/actions/setup-pnpm', with: { 'cache-save': true } },
+            ],
+        ])('refuses a cache write through %s', (_label, step) => {
+            const mutated = cloneWorkflows('ledger measurement cache write');
+            arrayAt(jobAt(mutated.ledgerMeasurement, 'measure'), 'steps').splice(4, 0, step);
+            expect(() => assertLedgerMeasurementWorkflow(mutated.ledgerMeasurement)).toThrow('must not write a cache');
+        });
+
+        it('admits a restore-only cache step', () => {
+            const mutated = cloneWorkflows('ledger measurement cache restore');
+            arrayAt(jobAt(mutated.ledgerMeasurement, 'measure'), 'steps').splice(4, 0, {
+                name: 'Restore',
+                uses: 'actions/cache/restore@0123456789abcdef0123456789abcdef01234567',
+                with: { path: 'x', key: 'k' },
+            });
+            expect(() => assertLedgerMeasurementWorkflow(mutated.ledgerMeasurement)).not.toThrow();
+        });
+
+        it('refuses a conditional or softened measurement step', () => {
+            const conditional = cloneWorkflows('ledger measurement conditional');
+            stepNamed(jobAt(conditional.ledgerMeasurement, 'measure'), 'Lint').if = 'false';
+            expect(() => assertLedgerMeasurementWorkflow(conditional.ledgerMeasurement)).toThrow(
+                'must run unconditionally'
+            );
+            const softened = cloneWorkflows('ledger measurement softened');
+            stepNamed(jobAt(softened.ledgerMeasurement, 'measure'), 'Validate the dependency graph')[
+                'continue-on-error'
+            ] = true;
+            expect(() => assertLedgerMeasurementWorkflow(softened.ledgerMeasurement)).toThrow(
+                'must run unconditionally'
+            );
+        });
+
+        it('refuses a trigger other than dispatch, a loosened run-name, or wider permissions', () => {
+            const pushed = cloneWorkflows('ledger measurement push');
+            recordAt(pushed.ledgerMeasurement, 'on').push = { branches: ['main'] };
+            expect(() => assertLedgerMeasurementWorkflow(pushed.ledgerMeasurement)).toThrow('workflow_dispatch alone');
+            const renamed = cloneWorkflows('ledger measurement run-name');
+            renamed.ledgerMeasurement['run-name'] = 'Ledger ${{ inputs.head }}';
+            expect(() => assertLedgerMeasurementWorkflow(renamed.ledgerMeasurement)).toThrow('run-name');
+            const widened = cloneWorkflows('ledger measurement permissions');
+            widened.ledgerMeasurement.permissions = { contents: 'write' };
+            expect(() => assertLedgerMeasurementWorkflow(widened.ledgerMeasurement)).toThrow('contents: read');
+        });
+
+        it('refuses a dropped main-ref refusal or a dropped head verification', () => {
+            const unguarded = cloneWorkflows('ledger measurement ref');
+            stepNamed(jobAt(unguarded.ledgerMeasurement, 'measure'), 'Require main').run = 'true';
+            expect(() => assertLedgerMeasurementWorkflow(unguarded.ledgerMeasurement)).toThrow('refs/heads/main');
+            const unverified = cloneWorkflows('ledger measurement verify');
+            const merge = stepNamed(
+                jobAt(unverified.ledgerMeasurement, 'measure'),
+                'Merge the head into the measured main'
+            );
+            merge.run = String(merge.run).replace('FETCH_HEAD^{commit}', 'FETCH_HEAD');
+            expect(() => assertLedgerMeasurementWorkflow(unverified.ledgerMeasurement)).toThrow('merge step must keep');
+        });
+
+        it('keeps the measurement off the required Gate', () => {
+            expect(() => assertLedgerMeasurementOutsideGate(gateWorkflows(workflowSet()))).not.toThrow();
+            const called = cloneWorkflows('gate calls ledger measurement');
+            recordAt(called.health, 'jobs').ledger = { uses: './.github/workflows/ledger-measurement.yml' };
+            expect(() => assertLedgerMeasurementOutsideGate(gateWorkflows(called))).toThrow(
+                'health-gates.yml must not call, wait on or read ledger-measurement.yml'
+            );
+            const read = cloneWorkflows('gate reads ledger measurement');
+            const gateStep = stepNamed(jobAt(read.health, 'gate'), 'Require selected checks to succeed');
+            gateStep.run = `${String(gateStep.run)}\n# ${LEDGER_MEASUREMENT_JOB_NAME}`;
+            expect(() => assertLedgerMeasurementOutsideGate(gateWorkflows(read))).toThrow(
+                'health-gates.yml must not call'
+            );
+            const validation = cloneWorkflows('validation waits on ledger measurement');
+            recordAt(validation.validation, 'jobs').ledger = { uses: './.github/workflows/ledger-measurement.yml' };
+            expect(() => assertLedgerMeasurementOutsideGate(gateWorkflows(validation))).toThrow(
+                'validation.yml must not call'
+            );
+        });
+
+        it('refuses a job named Gate in the measurement', () => {
+            const minted = cloneWorkflows('ledger measurement Gate');
+            jobAt(minted.ledgerMeasurement, 'measure').name = 'Gate';
+            expect(() => assertLedgerMeasurementWorkflow(minted.ledgerMeasurement)).toThrow(
+                `must stay ${LEDGER_MEASUREMENT_JOB_NAME}`
+            );
+        });
     });
 
     it('resolves the hosted WASM output directory only after a runner is assigned', () => {
@@ -4872,7 +5022,7 @@ describe('health gates workflow contract', () => {
             const candidate = loadWorkflow(file).parsed;
             callers += assertVerifiedPnpmCallers(candidate, file === 'wasm-artifacts.yml');
         }
-        expect(callers).toBe(30);
+        expect(callers).toBe(31);
 
         const oldBootstrap = structuredClone(validationWorkflow);
         stepNamed(jobAt(oldBootstrap, 'lint'), PNPM_SETUP_STEP).uses =

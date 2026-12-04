@@ -47,12 +47,14 @@ import {
     type TrackerCompletionPort,
     type DeliveryAuthorizationBinding,
     type GateProvenanceFacts,
+    type LedgerMeasurementJobs,
+    type LedgerMeasurementRun,
     run,
 } from '../deliverPullRequest';
 import { refreshCommitGraph } from '../deliveryGit.ts';
 import {
     AUTHOR_BOT_NODE_ID,
-    AUTHOR_MINT_PERMISSIONS,
+    DELIVER_AUTHOR_MINT_PERMISSIONS,
     DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
     ORCHESTRATOR_USER_NODE_ID,
     GITHUB_HTTPS_REMOTE,
@@ -66,7 +68,10 @@ import { composeDeliveryReceipt } from '../prContract.ts';
 import { reviewBundlePath } from '../reviewBundleLocator.ts';
 import { summarizeGateWorkflow } from '../trustedGithubWriteBootstrap.ts';
 
-import type { LintLedgerCrossing } from '../lintLedgerCrossing.ts';
+import type { CrossingSinceMeasuredMain, LintLedgerCrossing } from '../lintLedgerCrossing.ts';
+
+const MEASURED_MAIN = 'a'.repeat(40);
+const GITHUB_ACTIONS_APP = 'MDM6QXBwMTUzNjg=';
 
 const WORKFLOW_PATH = '.github/workflows/health-gates.yml';
 
@@ -1061,6 +1066,13 @@ type FakeInput = {
     gateProvenanceReads?: Array<GateProvenanceFacts | Error>;
     /** Successive crossing reads; once exhausted, every read finds none. */
     lintLedgerCrossings?: LintLedgerCrossing[];
+    /** Successive measurement listings; once exhausted, the last one repeats. */
+    ledgerMeasurementRunReads?: LedgerMeasurementRun[][];
+    /** Latest-attempt evidence by run id; a run absent here reports one successful measurement job. */
+    ledgerMeasurementJobs?: Record<number, LedgerMeasurementJobs>;
+    /** What main crossed since a measured main, by measured main; absent means an ancestor with nothing since. */
+    crossingsSince?: Record<string, CrossingSinceMeasuredMain>;
+    dispatchUrl?: string;
 };
 
 type DeliveryReceiptComment = {
@@ -1223,6 +1235,8 @@ function fakePort(input: FakeInput = {}) {
     const receipts = [...(input.receipts ?? [])];
     const lintLedgerCrossings = [...(input.lintLedgerCrossings ?? [])];
     const lintLedgerReads: string[] = [];
+    const measurementRunReads = input.ledgerMeasurementRunReads?.slice() ?? [[]];
+    const dispatches: string[] = [];
     const port: DeliveryPort & {
         deliveryReceipts: (number: number) => DeliveryReceiptComment[];
         addDeliveryReceipt: (number: number, body: string) => DeliveryReceiptComment;
@@ -1230,7 +1244,29 @@ function fakePort(input: FakeInput = {}) {
         fetch: () => calls.push('fetch'),
         lintLedgerCrossing: (headRefOid) => {
             lintLedgerReads.push(headRefOid);
-            return lintLedgerCrossings.shift() ?? { mergeBase: 'merge-base', paths: [] };
+            return lintLedgerCrossings.shift() ?? { main: MEASURED_MAIN, mergeBase: 'merge-base', paths: [] };
+        },
+        lintLedgerCrossingSince: (measuredMain, main, headRefOid) => {
+            calls.push(`crossing-since:${measuredMain}:${main}:${headRefOid}`);
+            return (
+                input.crossingsSince?.[measuredMain] ?? { ancestor: true, paths: [], transitiveBaselineChanged: false }
+            );
+        },
+        ledgerMeasurementRuns: () => {
+            const runs = measurementRunReads.length > 1 ? measurementRunReads.shift() : measurementRunReads[0];
+            return structuredClone(runs ?? []);
+        },
+        ledgerMeasurementJobs: (run) =>
+            structuredClone(
+                input.ledgerMeasurementJobs?.[run.id] ?? {
+                    appNodeId: GITHUB_ACTIONS_APP,
+                    jobs: [{ name: 'Measure the lint ledgers', conclusion: 'success' }],
+                }
+            ),
+        dispatchLedgerMeasurement: (head) => {
+            dispatches.push(head);
+            calls.push(`dispatch-ledger-measurement:${head}`);
+            return { url: input.dispatchUrl };
         },
         pullRequest: (number) => {
             if (number === 42) {
@@ -1461,6 +1497,7 @@ function fakePort(input: FakeInput = {}) {
         persistedReceiptAuthority: () => persistedReceiptAuthority,
         pullRequests,
         lintLedgerReads,
+        dispatches,
     };
 }
 
@@ -1678,34 +1715,320 @@ describe('pull-request delivery', () => {
         expect(calls).toContain('merge:42:head');
     });
 
-    it('refuses a lint-ledger crossing on the initial head before any receipt or merge', () => {
-        const { port, calls, tracker } = fakePort({
-            lintLedgerCrossings: [{ mergeBase: 'merge-base', paths: ['src/a.ts'] }],
+    describe('lint-ledger crossing measurement', () => {
+        const HEAD = 'b'.repeat(40);
+        const OLDER_HEAD = 'c'.repeat(40);
+        const OLDER_MAIN = 'd'.repeat(40);
+        const NEWER_MAIN = 'e'.repeat(40);
+        const WORKFLOW = '.github/workflows/ledger-measurement.yml';
+        const RUN_URL = 'https://github.com/jcosta33/sourdaw/actions/runs/7001';
+        const PREFIX = 'PR #42 crosses lint-ledger-bound paths src/a.ts; ledger measurement';
+
+        function crossing(overrides: Partial<LintLedgerCrossing> = {}): LintLedgerCrossing {
+            return { main: MEASURED_MAIN, mergeBase: 'merge-base', paths: ['src/a.ts'], ...overrides };
+        }
+
+        function measurementRun(overrides: Partial<LedgerMeasurementRun> = {}): LedgerMeasurementRun {
+            return {
+                id: 7001,
+                runNumber: 11,
+                runAttempt: 1,
+                path: WORKFLOW,
+                event: 'workflow_dispatch',
+                headBranch: 'main',
+                headSha: MEASURED_MAIN,
+                displayTitle: `Ledger measurement ${HEAD}`,
+                status: 'completed',
+                conclusion: 'success',
+                htmlUrl: RUN_URL,
+                checkSuiteId: 9001,
+                ...overrides,
+            };
+        }
+
+        function crossingDelivery(input: FakeInput = {}) {
+            return fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                lintLedgerCrossings: [crossing(), crossing()],
+                ...input,
+            });
+        }
+
+        const dispatchedOnMeasuredMain =
+            `${PREFIX} ${WORKFLOW} for head ${HEAD} on main ${MEASURED_MAIN} is dispatched; ` +
+            'rerun deliver after it completes';
+
+        function refusedExactPair(reason: string): string {
+            return (
+                `${PREFIX} ${RUN_URL} for head ${HEAD} on main ${MEASURED_MAIN} ${reason}, and deliver never ` +
+                're-dispatches a measured pair; merge current main into the lane and publish so a fresh Gate ' +
+                'measures the combination'
+            );
+        }
+
+        function expectNoMerge(calls: string[]): void {
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        }
+
+        it('admits an empty crossing without reading or dispatching any measurement', () => {
+            const { port, calls, tracker, dispatches } = fakePort({
+                ledgerMeasurementRunReads: [[measurementRun({ conclusion: 'failure' })]],
+            });
+
+            deliverPullRequest(42, port, tracker);
+
+            expect(dispatches).toEqual([]);
+            expect(calls.some((call) => call.startsWith('crossing-since:'))).toBe(false);
+            expect(calls).toContain('merge:42:head');
         });
 
-        expect(() => deliverPullRequest(42, port, tracker)).toThrow(
-            'PR #42 and main both changed lint-ledger-bound file since merge base merge-base: src/a.ts; ' +
-                'merge current main into the lane and publish so a fresh Gate measures the combination'
-        );
-        expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
-    });
+        it('admits a successful measurement of the exact head on the exact main', () => {
+            const { port, calls, tracker, dispatches } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun()]],
+            });
 
-    it('refuses a lint-ledger crossing main introduced before the final read without merging', () => {
-        const { port, calls, tracker } = fakePort({
-            lintLedgerCrossings: [
-                { mergeBase: 'merge-base', paths: [] },
-                { mergeBase: 'merge-base', paths: ['src/a.ts'] },
+            deliverPullRequest(42, port, tracker);
+
+            expect(dispatches).toEqual([]);
+            expect(calls).toContain(`merge:42:${HEAD}`);
+        });
+
+        it('admits a successful measurement on an older ancestor main that main has not crossed since', () => {
+            const { port, calls, tracker, dispatches } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun({ headSha: OLDER_MAIN })]],
+            });
+
+            deliverPullRequest(42, port, tracker);
+
+            expect(calls).toContain(`crossing-since:${OLDER_MAIN}:${MEASURED_MAIN}:${HEAD}`);
+            expect(dispatches).toEqual([]);
+            expect(calls).toContain(`merge:42:${HEAD}`);
+        });
+
+        it('dispatches once and refuses when nothing measured the head', () => {
+            const { port, calls, tracker, dispatches } = crossingDelivery();
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(dispatchedOnMeasuredMain);
+            expect(dispatches).toEqual([HEAD]);
+            expectNoMerge(calls);
+        });
+
+        it('names the dispatched run when GitHub returns its URL', () => {
+            const { port, tracker } = crossingDelivery({ dispatchUrl: RUN_URL });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                `${PREFIX} ${RUN_URL} for head ${HEAD} on main ${MEASURED_MAIN} is dispatched; rerun deliver after it completes`
+            );
+        });
+
+        it.each(['queued', 'in_progress'])('waits without dispatching while a run of the head is %s', (status) => {
+            const { port, calls, tracker, dispatches } = crossingDelivery({
+                ledgerMeasurementRunReads: [
+                    [
+                        measurementRun(),
+                        measurementRun({ id: 7002, runNumber: 12, headSha: OLDER_MAIN, status, conclusion: null }),
+                    ],
+                ],
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                `${PREFIX} ${RUN_URL} for head ${HEAD} on main ${OLDER_MAIN} is ${status}; rerun deliver after it completes`
+            );
+            expect(dispatches).toEqual([]);
+            expectNoMerge(calls);
+        });
+
+        it('refuses a failed measurement of the exact pair without dispatching it again', () => {
+            const { port, calls, tracker, dispatches } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun({ conclusion: 'failure' })]],
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(refusedExactPair('concluded failure'));
+            expect(dispatches).toEqual([]);
+            expectNoMerge(calls);
+        });
+
+        it.each(['cancelled', 'timed_out', 'skipped'])('refuses a %s measurement of the exact pair', (conclusion) => {
+            const { port, calls, tracker, dispatches } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun({ conclusion })]],
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(refusedExactPair(`concluded ${conclusion}`));
+            expect(dispatches).toEqual([]);
+            expectNoMerge(calls);
+        });
+
+        it.each([
+            ['skipped', [{ name: 'Measure the lint ledgers', conclusion: 'skipped' }]],
+            ['absent', []],
+        ])('refuses a successful run whose measurement job is %s', (_label, jobs) => {
+            const { port, calls, tracker } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun()]],
+                ledgerMeasurementJobs: { 7001: { appNodeId: GITHUB_ACTIONS_APP, jobs } },
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                refusedExactPair('has no single successful Measure the lint ledgers job')
+            );
+            expectNoMerge(calls);
+        });
+
+        it('refuses a run whose check suite does not belong to GitHub Actions', () => {
+            const { port, tracker } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun()]],
+                ledgerMeasurementJobs: {
+                    7001: {
+                        appNodeId: 'MDM6QXBwOTk5',
+                        jobs: [{ name: 'Measure the lint ledgers', conclusion: 'success' }],
+                    },
+                },
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                refusedExactPair('is not a GitHub Actions run')
+            );
+        });
+
+        it('dispatches for current main when the newest run failed on an older main', () => {
+            const { port, tracker, dispatches } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun({ headSha: OLDER_MAIN, conclusion: 'failure' })]],
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(dispatchedOnMeasuredMain);
+            expect(dispatches).toEqual([HEAD]);
+        });
+
+        it.each<[string, CrossingSinceMeasuredMain]>([
+            ['is not an ancestor of main', { ancestor: false, paths: [], transitiveBaselineChanged: false }],
+            ['was crossed again since', { ancestor: true, paths: ['src/a.ts'], transitiveBaselineChanged: false }],
+            [
+                'had its reachability baseline changed since',
+                { ancestor: true, paths: [], transitiveBaselineChanged: true },
             ],
+        ])('refuses and dispatches when the measured older main %s', (_label, since) => {
+            const { port, calls, tracker, dispatches } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun({ headSha: OLDER_MAIN })]],
+                crossingsSince: { [OLDER_MAIN]: since },
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(dispatchedOnMeasuredMain);
+            expect(dispatches).toEqual([HEAD]);
+            expectNoMerge(calls);
         });
 
-        expect(() => deliverPullRequest(42, port, tracker)).toThrow(
-            'PR #42 and main both changed lint-ledger-bound file since merge base merge-base: src/a.ts; ' +
-                'merge current main into the lane and publish so a fresh Gate measures the combination'
-        );
-        // The final read runs after the delivery receipt is posted, so the refusal leaves that receipt.
-        expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(true);
-        expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        it.each<[string, Partial<LedgerMeasurementRun>]>([
+            ['an older head', { displayTitle: `Ledger measurement ${OLDER_HEAD}` }],
+            ['a different workflow path with the same run-name', { path: '.github/workflows/health-gates.yml' }],
+            ['a push event on the right path', { event: 'push' }],
+            ['a pull_request event on the right path', { event: 'pull_request' }],
+            ['a branch other than main', { headBranch: 'release' }],
+            ['an unparseable run-name', { displayTitle: 'Ledger measurement' }],
+            ['a run-name naming a head prefix', { displayTitle: `Ledger measurement ${HEAD.slice(0, 39)}` }],
+            ['a run-name naming the head in upper case', { displayTitle: `Ledger measurement ${HEAD.toUpperCase()}` }],
+            ['a run-name with a suffix after the head', { displayTitle: `Ledger measurement ${HEAD} ` }],
+            ['a run-name with another prefix of the same length', { displayTitle: `Ledger-measurement ${HEAD}` }],
+        ])('never admits a successful run of %s', (_label, overrides) => {
+            const { port, calls, tracker, dispatches } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun(overrides)]],
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(dispatchedOnMeasuredMain);
+            expect(dispatches).toEqual([HEAD]);
+            expectNoMerge(calls);
+        });
+
+        it('refuses when main changed the reachability baseline and nothing measured the pair', () => {
+            const { port, calls, tracker } = crossingDelivery({
+                lintLedgerCrossings: [crossing({ paths: ['src/hooks/Q.ts'], transitiveBaselineChangedOnMain: true })],
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                'PR #42 crosses lint-ledger-bound paths src/hooks/Q.ts (main changed the reachability baseline, ' +
+                    `which binds every file under src/ that gate cruises); ledger measurement ${WORKFLOW} for head ${HEAD}`
+            );
+            expectNoMerge(calls);
+        });
+
+        it('refuses a boundary-row deletion crossing an edit of its from file when nothing measured the pair', () => {
+            const from = 'src/modules/Example/useCases/a.ts';
+            const { port, calls, tracker, dispatches } = crossingDelivery({
+                lintLedgerCrossings: [crossing({ paths: [from] })],
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                `PR #42 crosses lint-ledger-bound paths ${from}; ledger measurement ${WORKFLOW} for head ${HEAD}`
+            );
+            expect(dispatches).toEqual([HEAD]);
+            expectNoMerge(calls);
+        });
+
+        it('repeats admission against the final main and refuses when main moved under the measurement', () => {
+            const { port, calls, tracker, dispatches } = crossingDelivery({
+                lintLedgerCrossings: [crossing(), crossing({ main: NEWER_MAIN })],
+                ledgerMeasurementRunReads: [[measurementRun()]],
+                crossingsSince: {
+                    [MEASURED_MAIN]: { ancestor: true, paths: ['src/a.ts'], transitiveBaselineChanged: false },
+                },
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                `${PREFIX} ${WORKFLOW} for head ${HEAD} on main ${NEWER_MAIN} is dispatched; rerun deliver after it completes`
+            );
+            expect(calls).toContain(`crossing-since:${MEASURED_MAIN}:${NEWER_MAIN}:${HEAD}`);
+            expect(dispatches).toEqual([HEAD]);
+            // The final read runs after the delivery receipt is posted, so the refusal leaves that receipt.
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(true);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        });
+
+        it('refuses two runs of one pair that concluded differently, whichever is newer', () => {
+            const { port, calls, tracker, dispatches } = crossingDelivery({
+                ledgerMeasurementRunReads: [
+                    [
+                        measurementRun({ conclusion: 'failure' }),
+                        measurementRun({ id: 7002, runNumber: 12, htmlUrl: `${RUN_URL}2` }),
+                    ],
+                ],
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                `PR #42 ledger measurements ${RUN_URL} and ${RUN_URL}2 of one head on main ${MEASURED_MAIN} concluded ` +
+                    'failure and success; a later measurement never retires an earlier one'
+            );
+            expect(dispatches).toEqual([]);
+            expectNoMerge(calls);
+        });
+
+        it('takes the newest run per pair and admits a pair measured twice with one outcome', () => {
+            const { port, calls, tracker } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun(), measurementRun({ id: 7002, runNumber: 12 })]],
+            });
+
+            deliverPullRequest(42, port, tracker);
+
+            expect(calls).toContain(`merge:42:${HEAD}`);
+        });
+
+        it('refuses two runs of one pair that share a run number', () => {
+            const { port, tracker } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun(), measurementRun({ id: 7002 })]],
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                `PR #42 ledger measurements of main ${MEASURED_MAIN} share a run number`
+            );
+        });
+
+        it('refuses a listing that repeats a run id', () => {
+            const { port, tracker } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun(), measurementRun({ runNumber: 12 })]],
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                'PR #42 ledger measurement listing repeats a run id'
+            );
+        });
     });
 
     it('completes merged delivery without invoking an authorship extension', () => {
@@ -10238,6 +10561,18 @@ describe('delivery author authentication', () => {
             lintLedgerCrossing: () => {
                 throw new Error('classification never reads lint ledgers');
             },
+            lintLedgerCrossingSince: () => {
+                throw new Error('classification never reads lint ledgers');
+            },
+            ledgerMeasurementRuns: () => {
+                throw new Error('classification never reads ledger measurements');
+            },
+            ledgerMeasurementJobs: () => {
+                throw new Error('classification never reads ledger measurements');
+            },
+            dispatchLedgerMeasurement: () => {
+                throw new Error('classification never dispatches a ledger measurement');
+            },
             pullRequest: (number) => {
                 events.push('snapshot');
                 expect(number).toBe(PR_NUMBER);
@@ -10420,12 +10755,18 @@ describe('delivery author authentication', () => {
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
-        expect(authorMints[0]).toEqual({ contents: 'write', pull_requests: 'write' });
-        expect(authorMints[1]).toEqual({ contents: 'write', pull_requests: 'write', workflows: 'write' });
+        expect(authorMints[0]).toEqual({ actions: 'write', contents: 'write', pull_requests: 'write' });
+        expect(authorMints[1]).toEqual({
+            actions: 'write',
+            contents: 'write',
+            pull_requests: 'write',
+            workflows: 'write',
+        });
         expect(authorMints).toHaveLength(2);
         expect(authorMints[0]).not.toHaveProperty('workflows');
         expect(authorMints[1]).not.toHaveProperty('issues');
         expect(deliveredAuthentication?.minted.permissions).toEqual({
+            actions: 'write',
             contents: 'write',
             pull_requests: 'write',
             workflows: 'write',
@@ -10459,9 +10800,13 @@ describe('delivery author authentication', () => {
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
-        expect(authorMints).toEqual([{ contents: 'write', pull_requests: 'write' }]);
+        expect(authorMints).toEqual([{ actions: 'write', contents: 'write', pull_requests: 'write' }]);
         expect(authorMints[0]).not.toHaveProperty('workflows');
-        expect(deliveredAuthentication?.minted.permissions).toEqual({ contents: 'write', pull_requests: 'write' });
+        expect(deliveredAuthentication?.minted.permissions).toEqual({
+            actions: 'write',
+            contents: 'write',
+            pull_requests: 'write',
+        });
         expect(events).toEqual([
             'mint:author-ordinary',
             'repository',
@@ -10508,16 +10853,18 @@ describe('delivery author authentication', () => {
         const mintBodies = requests.filter((entry) => entry.url.endsWith('/access_tokens'));
         expect(mintBodies).toHaveLength(2);
         expect(DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS).toEqual({
+            actions: 'write',
             contents: 'write',
             pull_requests: 'write',
             workflows: 'write',
         });
-        expect(JSON.parse(mintBodies[0]?.body ?? '{}')).toEqual({ permissions: AUTHOR_MINT_PERMISSIONS });
+        expect(JSON.parse(mintBodies[0]?.body ?? '{}')).toEqual({ permissions: DELIVER_AUTHOR_MINT_PERMISSIONS });
         expect(JSON.parse(mintBodies[1]?.body ?? '{}')).toEqual({
             permissions: DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
         });
         expect(mintBodies[1]?.body).not.toContain('issues');
         expect(deliveredAuthentication?.minted.permissions).toEqual({
+            actions: 'write',
             contents: 'write',
             pull_requests: 'write',
             workflows: 'write',
@@ -10556,8 +10903,8 @@ describe('delivery author authentication', () => {
             rmSync(root, { recursive: true, force: true });
         }
         expect(authorMints).toEqual([
-            { contents: 'write', pull_requests: 'write' },
-            { contents: 'write', pull_requests: 'write', workflows: 'write' },
+            { actions: 'write', contents: 'write', pull_requests: 'write' },
+            { actions: 'write', contents: 'write', pull_requests: 'write', workflows: 'write' },
         ]);
         expect(events).toEqual([
             'mint:author-ordinary',
@@ -10810,7 +11157,11 @@ describe('delivery shell boundary', () => {
             },
         });
 
-        expect(port.lintLedgerCrossing('head-oid')).toEqual({ mergeBase: 'merge-base', paths: [] });
+        expect(port.lintLedgerCrossing('head-oid')).toEqual({
+            main: 'refs/remotes/origin/main',
+            mergeBase: 'merge-base',
+            paths: [],
+        });
         expect(captures.every(({ command }) => command === 'git')).toBe(true);
         expect(captures.slice(0, 3).map(({ args }) => args)).toEqual([
             ['rev-parse', '--verify', '--end-of-options', 'refs/remotes/origin/main^{commit}'],
@@ -10841,6 +11192,113 @@ describe('delivery shell boundary', () => {
         });
 
         expect(port.lintLedgerCrossing('head-oid').paths).toEqual([' x.ts']);
+    });
+
+    it('dispatches the ledger measurement on main with the head as its only input', () => {
+        const head = 'b'.repeat(40);
+        const captures: string[][] = [];
+        const port = shellPort('jcosta33/sourdaw', {
+            capture: (command, args) => {
+                captures.push([command, ...args]);
+                return JSON.stringify({
+                    workflow_run_id: 7001,
+                    html_url: 'https://github.com/jcosta33/sourdaw/actions/runs/7001',
+                });
+            },
+            run: () => undefined,
+        });
+
+        expect(port.dispatchLedgerMeasurement(head)).toEqual({
+            url: 'https://github.com/jcosta33/sourdaw/actions/runs/7001',
+        });
+        expect(captures).toEqual([
+            [
+                'gh',
+                'api',
+                '--method',
+                'POST',
+                'repos/jcosta33/sourdaw/actions/workflows/ledger-measurement.yml/dispatches',
+                '-f',
+                'ref=main',
+                '-f',
+                `inputs[head]=${head}`,
+                '-F',
+                'return_run_details=true',
+            ],
+        ]);
+        expect(() => port.dispatchLedgerMeasurement('head')).toThrow('is not a full commit id');
+    });
+
+    it('reports no run URL when the dispatch response carries none', () => {
+        const port = shellPort('jcosta33/sourdaw', { capture: () => '', run: () => undefined });
+
+        expect(port.dispatchLedgerMeasurement('b'.repeat(40))).toEqual({ url: undefined });
+    });
+
+    it('lists measurement runs of the workflow file by dispatch event on main and reads every identifying field', () => {
+        const paths: string[] = [];
+        const run = {
+            id: 7001,
+            run_number: 11,
+            run_attempt: 1,
+            path: '.github/workflows/ledger-measurement.yml',
+            event: 'workflow_dispatch',
+            head_branch: 'main',
+            head_sha: 'a'.repeat(40),
+            display_title: `Ledger measurement ${'b'.repeat(40)}`,
+            status: 'completed',
+            conclusion: 'success',
+            html_url: 'https://github.com/jcosta33/sourdaw/actions/runs/7001',
+            check_suite_id: 9001,
+        };
+        const port = shellPort('jcosta33/sourdaw', {
+            capture: (_command, args) => {
+                paths.push(args.at(-1) ?? '');
+                return JSON.stringify([{ total_count: 1, workflow_runs: [run] }]);
+            },
+            run: () => undefined,
+        });
+
+        expect(port.ledgerMeasurementRuns()).toEqual([
+            {
+                id: 7001,
+                runNumber: 11,
+                runAttempt: 1,
+                path: run.path,
+                event: 'workflow_dispatch',
+                headBranch: 'main',
+                headSha: run.head_sha,
+                displayTitle: run.display_title,
+                status: 'completed',
+                conclusion: 'success',
+                htmlUrl: run.html_url,
+                checkSuiteId: 9001,
+            },
+        ]);
+        expect(paths[0]).toMatch(
+            /^repos\/jcosta33\/sourdaw\/actions\/workflows\/ledger-measurement\.yml\/runs\?event=workflow_dispatch&branch=main&created=%3E%3D\d{4}-\d{2}-\d{2}&per_page=100$/u
+        );
+    });
+
+    it('reads the latest attempt jobs and the check suite app of a measurement run', () => {
+        const port = shellPort('jcosta33/sourdaw', {
+            capture: (_command, args) => {
+                const path = args.at(-1) ?? '';
+                if (path === 'repos/jcosta33/sourdaw/check-suites/9001') {
+                    return JSON.stringify({ id: 9001, app: { node_id: 'MDM6QXBwMTUzNjg=' } });
+                }
+                expect(path).toBe('repos/jcosta33/sourdaw/actions/runs/7001/attempts/2/jobs?per_page=100');
+                return JSON.stringify([
+                    { total_count: 1, jobs: [{ name: 'Measure the lint ledgers', conclusion: 'success' }] },
+                ]);
+            },
+            run: () => undefined,
+        });
+
+        expect(port.ledgerMeasurementJobs({ id: 7001, runAttempt: 2, checkSuiteId: 9001 })).toEqual({
+            appNodeId: 'MDM6QXBwMTUzNjg=',
+            jobs: [{ name: 'Measure the lint ledgers', conclusion: 'success' }],
+        });
     });
 
     function rollupPort(pages: Array<RollupPageFixture | string>) {

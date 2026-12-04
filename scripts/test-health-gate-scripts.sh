@@ -207,6 +207,9 @@ const { assertPullRequestGateWorkflows } = await import(
 const { assertHostedQuantumMeasurementWorkflow } = await import(
     `${process.env.REPO_ROOT}/scripts/hostedQuantumMeasurementWorkflowContract.ts`
 );
+const { assertLedgerMeasurementOutsideGate, assertLedgerMeasurementWorkflow } = await import(
+    `${process.env.REPO_ROOT}/scripts/ledgerMeasurementWorkflowContract.ts`
+);
 const workflow = parse(readFileSync(process.env.WORKFLOW_PATH, 'utf8'));
 const validationWorkflow = parse(readFileSync(process.env.VALIDATION_WORKFLOW_PATH, 'utf8'));
 const heavyWorkflow = parse(readFileSync(process.env.HEAVY_WORKFLOW_PATH, 'utf8'));
@@ -218,8 +221,17 @@ const hostedWasm = parse(readFileSync(`${process.env.REPO_ROOT}/.github/workflow
 const desktopPackageSmoke = parse(
     readFileSync(`${process.env.REPO_ROOT}/.github/workflows/desktop-package-smoke.yml`, 'utf8')
 );
+const ledgerMeasurement = parse(
+    readFileSync(`${process.env.REPO_ROOT}/.github/workflows/ledger-measurement.yml`, 'utf8')
+);
 assertHostedQuantumMeasurementWorkflow(hostedQuantumMeasurement);
 assertHostedWasmWorkflow(hostedWasm);
+assertLedgerMeasurementWorkflow(ledgerMeasurement);
+assertLedgerMeasurementOutsideGate({
+    'health-gates.yml': workflow,
+    'validation.yml': validationWorkflow,
+    'heavy-gates.yml': heavyWorkflow,
+});
 const gitleaksHelper = readFileSync(`${process.env.REPO_ROOT}/scripts/run-gitleaks-history-scan.sh`, 'utf8');
 const gitleaksConfig = readFileSync(`${process.env.REPO_ROOT}/.gitleaks.toml`, 'utf8');
 const gitleaksIgnore = readFileSync(`${process.env.REPO_ROOT}/.gitleaksignore`, 'utf8');
@@ -491,6 +503,7 @@ try {
         'quantum-measurements.yml': hostedQuantumMeasurement,
         'wasm-artifacts.yml': hostedWasm,
         'desktop-package-smoke.yml': desktopPackageSmoke,
+        'ledger-measurement.yml': ledgerMeasurement,
     });
 } catch (error) {
     gateBoundaryError = error;
@@ -537,6 +550,7 @@ for (const [file, parsed] of [
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],
+    ['ledger-measurement.yml', ledgerMeasurement],
 ]) {
     for (const violation of gateNameViolations(file, parsed.jobs ?? {})) {
         expect(false, violation);
@@ -1194,6 +1208,7 @@ for (const [file, parsed] of [
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],
+    ['ledger-measurement.yml', ledgerMeasurement],
 ]) {
     for (const [id, job] of Object.entries(parsed.jobs ?? {})) {
         expect(
@@ -1252,6 +1267,7 @@ const workflowsByFile = {
     'quantum-measurements.yml': hostedQuantumMeasurement,
     'wasm-artifacts.yml': hostedWasm,
     'desktop-package-smoke.yml': desktopPackageSmoke,
+    'ledger-measurement.yml': ledgerMeasurement,
 };
 // A shrunk shard list still reports green: every shard that ran passed, and
 // the dropped shards never ran at all.
@@ -1750,6 +1766,7 @@ for (const [file, parsed] of [
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],
+    ['ledger-measurement.yml', ledgerMeasurement],
 ]) {
     for (const [id, job] of Object.entries(parsed.jobs ?? {})) {
         for (const step of job?.steps ?? []) {

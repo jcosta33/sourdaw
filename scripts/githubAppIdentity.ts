@@ -107,13 +107,22 @@ export const PUBLISH_AUTHOR_WORKFLOW_MINT_PERMISSIONS = {
 } as const;
 
 /**
+ * Delivery dispatches `ledger-measurement.yml` when a pull request crosses a lint ledger, which
+ * needs actions write. Delivery keeps its own set so no other author command's token is broadened.
+ */
+export const DELIVER_AUTHOR_MINT_PERMISSIONS = {
+    ...AUTHOR_MINT_PERMISSIONS,
+    actions: 'write',
+} as const;
+
+/**
  * Delivery merges through the author App, and GitHub refuses an API merge whose committed diff
  * touches `.github/workflows/` unless the merging token carries workflows write (first proven on
  * #5136). Delivery keeps its own set so only a merge whose diff classifies as workflow-scoped
  * mints it, and no publish-scoped issues write rides along.
  */
 export const DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS = {
-    ...AUTHOR_MINT_PERMISSIONS,
+    ...DELIVER_AUTHOR_MINT_PERMISSIONS,
     workflows: 'write',
 } as const;
 
@@ -158,6 +167,7 @@ export type RoleCredentials = {
 };
 
 export type MintPermissions = {
+    actions?: 'write';
     contents?: 'read' | 'write';
     pull_requests?: 'read' | 'write';
     issues?: 'read' | 'write';
@@ -1088,6 +1098,12 @@ function normalizePem(value: string): string {
 function assertMintedPermissions(requested: MintPermissions, granted: Record<string, string>): void {
     if (requested.contents === 'read' && granted.contents === 'write') {
         fail('reviewer installation token granted contents: write');
+    }
+    if (requested.actions === 'write' && granted.actions !== 'write') {
+        fail(
+            `installation token actions is ${granted.actions ?? '<missing>'}; deliver needs actions: write to ` +
+                'dispatch ledger-measurement.yml, so the author App installation must grant Actions write'
+        );
     }
     for (const [name, expected] of Object.entries(requested)) {
         if (granted[name] !== expected) {

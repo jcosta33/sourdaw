@@ -1,0 +1,101 @@
+name: Ledger measurement
+
+# Measures one pull-request head merged into the exact main this run starts on,
+# against every lint ledger, so `pnpm deliver` can admit a lint-ledger crossing
+# without a full Health gates run. Only `pnpm deliver` dispatches it.
+#
+# The definition always comes from main, so a head cannot edit the check that
+# judges it. The merged tree is pull-request code running in main's scope, so
+# the job holds a read-only token, reads no secret, persists no credential and
+# writes no cache. It is not a required check and never mints Gate.
+
+on:
+  workflow_dispatch:
+    inputs:
+      head:
+        description: Full 40-hex commit SHA of the pull-request head to measure.
+        required: true
+        type: string
+
+run-name: Ledger measurement ${{ inputs.head }}
+
+permissions:
+  contents: read
+
+# Delivery never re-dispatches a measured pair, so this cancels only a run of
+# the same head on a superseded main.
+concurrency:
+  group: ledger-measurement-${{ inputs.head }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: Measure the lint ledgers
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Require main
+        env:
+          HEAD_INPUT: ${{ inputs.head }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "ledger measurement runs only on refs/heads/main, not $GITHUB_REF" >&2
+            exit 1
+          fi
+          if ! printf '%s' "$HEAD_INPUT" | grep -Eqx '[0-9a-f]{40}'; then
+            echo "head must be a full lower-case 40-hex commit SHA" >&2
+            exit 1
+          fi
+
+      - name: Checkout the measured main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The pnpm and Node set-up run from main's tree, before the head is merged.
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        with:
+          package_json_file: package.json
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+
+      - name: Merge the head into the measured main
+        env:
+          HEAD_INPUT: ${{ inputs.head }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --no-tags origin "$HEAD_INPUT"
+          test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"
+          # checkSizeBaselineShrinks.ts compares against origin/main.
+          git update-ref refs/remotes/origin/main "$GITHUB_SHA"
+          git -c user.name=ledger-measurement -c user.email=ledger-measurement@users.noreply.github.com \
+            merge --no-ff --no-edit "$HEAD_INPUT"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        env:
+          SOURDAW_LINT_CONCURRENCY: auto
+          SOURDAW_LINT_THREADS: '0'
+        run: pnpm lint:full
+
+      - name: Size baseline only shrinks
+        run: node scripts/checkSizeBaselineShrinks.ts
+
+      - name: Validate the dependency graph
+        run: pnpm deps:validate
+
+      # The specs that pin one live ledger to another. Fixture-only ledger specs
+      # are left out: they cannot see the merged tree.
+      - name: Ledger consistency specs
+        run: pnpm test:run scripts/__tests__/lintSizeBaseline.spec.ts scripts/__tests__/oxlintPluginMigration.spec.ts scripts/__tests__/eslintWarnLevels.spec.ts --maxWorkers=2
