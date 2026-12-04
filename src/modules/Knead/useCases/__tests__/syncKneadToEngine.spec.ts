@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
@@ -7,10 +8,6 @@ import { kneadStore, defaultKneadState, type KneadClipState } from '../../stores
 import { syncKneadToEngine } from '../syncKneadToEngine';
 
 const { syncKneadState } = vi.hoisted(() => ({ syncKneadState: vi.fn() }));
-
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: { syncKneadState },
-}));
 
 function clipState(clipId: string): KneadClipState {
     return {
@@ -68,7 +65,7 @@ describe('syncKneadToEngine', () => {
         setTrack(null);
         tempoMapStore.set({ changes: [] });
         transportStore.set({ ...defaultTransportState });
-        unsubscribe = syncKneadToEngine();
+        unsubscribe = injectDependencies(syncKneadToEngine, { audioEngine: { syncKneadState } })();
         // Drain the subscriptions' immediate calls from the set() calls above.
         syncKneadState.mockClear();
     });

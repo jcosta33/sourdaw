@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { batchStoreUpdates } from '#/infra/store/createStore';
 
+import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
 import { reconcileAutoInputMonitoring } from '../reconcileAutoInputMonitoring';
 import { stopInputMonitoring } from '../stopInputMonitoring';
 import { suspendAutoInputMonitoring } from '../suspendAutoInputMonitoring';
@@ -85,6 +86,13 @@ describe('syncAutoInputMonitoring', () => {
     let unsubscribe: () => void;
 
     beforeEach(() => {
+        // Committed project truth holds none of the harness tracks.
+        setInputMonitoringProjectAccess({
+            captureRootIdentity: () => 'root',
+            hasTrack: () => false,
+            readTrack: () => null,
+            subscribe: () => () => undefined,
+        });
         harness.monitored.clear();
         harness.startInputMonitoring.mockReset();
         harness.stopTrackInputMonitoring.mockReset();
