@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -77,6 +78,7 @@ describe('createFolder undo/redo integration (issue #6817)', () => {
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
+        initInputMonitoringProjectAccess();
         setArrangementEventBus(new NoopArrangementEventBus());
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());

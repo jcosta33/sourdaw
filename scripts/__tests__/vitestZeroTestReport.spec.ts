@@ -228,10 +228,10 @@ describe('runZeroTestGuard', () => {
         return { bin, argvPath, envPath, root };
     }
 
-    it('exits 1 when Vitest reports a passed file with zero assertions', () => {
+    it('exits 1 when Vitest reports a passed file with zero assertions', async () => {
         const fake = fakeVitest('silent');
         try {
-            const status = runZeroTestGuard({
+            const status = await runZeroTestGuard({
                 vitestBin: fake.bin,
                 args: ['scripts/__tests__/zeroCollectProbe.spec.ts'],
                 cwd: repoRoot,
@@ -251,10 +251,10 @@ describe('runZeroTestGuard', () => {
         }
     });
 
-    it('propagates a nonzero Vitest exit when the JSON suite already failed', () => {
+    it('propagates a nonzero Vitest exit when the JSON suite already failed', async () => {
         const fake = fakeVitest('fail');
         try {
-            const status = runZeroTestGuard({
+            const status = await runZeroTestGuard({
                 vitestBin: fake.bin,
                 args: ['scripts/__tests__/zeroCollectProbe.spec.ts'],
                 cwd: repoRoot,
@@ -268,10 +268,10 @@ describe('runZeroTestGuard', () => {
         }
     });
 
-    it('exits 0 when Vitest passed and every collected file has assertions', () => {
+    it('exits 0 when Vitest passed and every collected file has assertions', async () => {
         const fake = fakeVitest('ok');
         try {
-            const status = runZeroTestGuard({
+            const status = await runZeroTestGuard({
                 vitestBin: fake.bin,
                 args: ['scripts/__tests__/prContract.spec.ts'],
                 cwd: repoRoot,
@@ -285,10 +285,10 @@ describe('runZeroTestGuard', () => {
         }
     });
 
-    it('exits 1 when a -t filter matches nothing and every assertion is skipped', () => {
+    it('exits 1 when a -t filter matches nothing and every assertion is skipped', async () => {
         const fake = fakeVitest('name-filter');
         try {
-            const status = runZeroTestGuard({
+            const status = await runZeroTestGuard({
                 vitestBin: fake.bin,
                 args: ['scripts/__tests__/prContract.spec.ts', '-t', 'no-such-test-name-xyz'],
                 cwd: repoRoot,
@@ -302,11 +302,11 @@ describe('runZeroTestGuard', () => {
         }
     });
 
-    it('exits 1 and prints the reason when the JSON report is missing or unparseable', () => {
+    it('exits 1 and prints the reason when the JSON report is missing or unparseable', async () => {
         const fake = fakeVitest('unreadable');
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         try {
-            const status = runZeroTestGuard({
+            const status = await runZeroTestGuard({
                 vitestBin: fake.bin,
                 args: ['scripts/__tests__/prContract.spec.ts'],
                 cwd: repoRoot,
@@ -324,7 +324,7 @@ describe('runZeroTestGuard', () => {
         }
     });
 
-    it('exits 1 and prints the reason when a report entry parses as JSON but an assertion result is missing status', () => {
+    it('exits 1 and prints the reason when a report entry parses as JSON but an assertion result is missing status', async () => {
         const missingStatusJson = JSON.stringify({
             success: true,
             numTotalTests: 1,
@@ -339,7 +339,7 @@ describe('runZeroTestGuard', () => {
         const fake = fakeVitest('missing-status');
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         try {
-            const status = runZeroTestGuard({
+            const status = await runZeroTestGuard({
                 vitestBin: fake.bin,
                 args: ['scripts/__tests__/prContract.spec.ts'],
                 cwd: repoRoot,
@@ -357,7 +357,7 @@ describe('runZeroTestGuard', () => {
         }
     });
 
-    it('exits 1 and prints the reason when an assertion result has a non-string status', () => {
+    it('exits 1 and prints the reason when an assertion result has a non-string status', async () => {
         const nonStringStatusJson = JSON.stringify({
             success: true,
             numTotalTests: 1,
@@ -372,7 +372,7 @@ describe('runZeroTestGuard', () => {
         const fake = fakeVitest('non-string-status');
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         try {
-            const status = runZeroTestGuard({
+            const status = await runZeroTestGuard({
                 vitestBin: fake.bin,
                 args: ['scripts/__tests__/prContract.spec.ts'],
                 cwd: repoRoot,
@@ -390,13 +390,13 @@ describe('runZeroTestGuard', () => {
         }
     });
 
-    it('records wrapper entry when the child exits before reporters start', () => {
+    it('records wrapper entry when the child exits before reporters start', async () => {
         const fake = fakeVitest('early-exit');
         const outer = join(fake.root, 'outer');
         mkdirSync(outer);
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         try {
-            const status = runZeroTestGuard({
+            const status = await runZeroTestGuard({
                 vitestBin: fake.bin,
                 args: ['scripts/__tests__/prContract.spec.ts'],
                 cwd: repoRoot,
@@ -426,10 +426,10 @@ describe('runZeroTestGuard', () => {
             rmSync(fake.root, { recursive: true, force: true });
         }
     });
-    it('does not inherit a parent journal when its own diagnostic directory is unavailable', () => {
+    it('does not inherit a parent journal when its own diagnostic directory is unavailable', async () => {
         const fake = fakeVitest('no-progress-directory');
         try {
-            const status = runZeroTestGuard({
+            const status = await runZeroTestGuard({
                 vitestBin: fake.bin,
                 args: ['scripts/__tests__/prContract.spec.ts'],
                 cwd: repoRoot,
@@ -447,10 +447,10 @@ describe('runZeroTestGuard', () => {
         }
     });
 
-    it('excludes every isolated spec from unit shard invocations, in list order', () => {
+    it('excludes every isolated spec from unit shard invocations, in list order', async () => {
         const fake = fakeVitest('unit-shard-exclusion');
         try {
-            runZeroTestGuard({
+            await runZeroTestGuard({
                 vitestBin: fake.bin,
                 args: ['--shard=2/4'],
                 cwd: repoRoot,

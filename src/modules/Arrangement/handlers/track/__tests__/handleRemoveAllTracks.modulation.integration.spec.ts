@@ -2,6 +2,7 @@ import { clone } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -182,6 +183,8 @@ function quantiseIdentity({ value }: { value: number }): number {
 
 describe('removeAllTracks modulation lifecycle (#5090)', () => {
     beforeEach(() => {
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('remove all tracks modulation integration');
         removeCrdtDoc('root');
