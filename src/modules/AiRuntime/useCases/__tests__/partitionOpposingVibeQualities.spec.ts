@@ -54,17 +54,47 @@ describe('stating an opposing pull', () => {
         );
     });
 
+    it.each([
+        [
+            'a band of the band-energy metric',
+            { ...pull('warm', 'tight'), band: 'presence' },
+            "warm raises and tight lowers the vocal's presence band",
+        ],
+        [
+            'a metric with no band',
+            { ...pull('bright', 'dark'), metric: 'spectralCentroid', band: null },
+            "bright raises and dark lowers the vocal's spectral centroid",
+        ],
+        [
+            'a band-energy metric stated with no band',
+            { ...pull('warm', 'tight'), band: null },
+            "warm raises and tight lowers the vocal's frequency-band energy",
+        ],
+        [
+            'a banded metric that is not band energy',
+            { ...pull('bright', 'dark'), metric: 'spectralCentroid', band: 'mid' },
+            "bright raises and dark lowers the vocal's spectral centroid (mid)",
+        ],
+    ] satisfies readonly (readonly [string, OpposingVibeQuality, string])[])(
+        'states %s as the measure it pulls',
+        (_label, quality, expected) => {
+            expect(describeOpposingVibeQuality(quality)).toBe(expected);
+        }
+    );
+
     it('reads a pull from the expected deltas of batches, across batches of one role', () => {
         const batch = (
             descriptor: string,
             direction: 'increase' | 'decrease',
             band = 'bass',
-            metric = 'frequencyBandEnergy'
+            metric = 'frequencyBandEnergy',
+            targetId = 'v',
+            role: 'vocal' | 'drums' = 'vocal'
         ) => ({
-            objective: { descriptors: [descriptor], role: 'vocal' as const },
+            objective: { descriptors: [descriptor], role },
             targets: [
                 {
-                    targetId: 'v',
+                    targetId,
                     recipeIds: [`vocal-${descriptor}`],
                     expectedDeltas: [{ descriptor, metric, band, direction }],
                     commandCount: 1,
@@ -85,5 +115,32 @@ describe('stating an opposing pull', () => {
             ])
         ).toEqual([]);
         expect(readOpposingVibeQualities([batch('warm', 'increase'), batch('warm', 'decrease')])).toEqual([]);
+        expect(
+            readOpposingVibeQualities([
+                batch('warm', 'increase', 'bass', 'frequencyBandEnergy', 'v1'),
+                batch('tight', 'decrease', 'bass', 'frequencyBandEnergy', 'v2'),
+            ])
+        ).toEqual([]);
+        expect(
+            readOpposingVibeQualities([
+                batch('warm', 'increase', 'bass', 'frequencyBandEnergy', 'v1'),
+                batch('dark', 'increase', 'bass', 'frequencyBandEnergy', 'v2'),
+                batch('tight', 'decrease', 'bass', 'frequencyBandEnergy', 'v2'),
+            ])
+        ).toEqual([pull('dark', 'tight')]);
+        expect(
+            readOpposingVibeQualities([
+                batch('warm', 'increase', 'bass', 'frequencyBandEnergy', 'v1'),
+                batch('tight', 'decrease', 'bass', 'frequencyBandEnergy', 'v1'),
+                batch('warm', 'increase', 'bass', 'frequencyBandEnergy', 'v2'),
+                batch('tight', 'decrease', 'bass', 'frequencyBandEnergy', 'v2'),
+            ])
+        ).toEqual([pull('warm', 'tight')]);
+        expect(
+            readOpposingVibeQualities([
+                batch('warm', 'increase', 'bass', 'frequencyBandEnergy', 'v', 'vocal'),
+                batch('tight', 'decrease', 'bass', 'frequencyBandEnergy', 'v', 'drums'),
+            ])
+        ).toEqual([]);
     });
 });

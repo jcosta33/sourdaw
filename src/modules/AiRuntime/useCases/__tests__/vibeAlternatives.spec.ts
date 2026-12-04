@@ -49,6 +49,7 @@ import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getBriefMixIntentCatalog } from '../getBriefMixIntentCatalog';
 import { getProjectContext } from '../getProjectContext';
 import { compilePerceptualConstraints } from '../perceptualConstraints/compilePerceptualConstraints';
+import { BRIEF_ALTERNATIVE_NAME_MAX_LENGTH } from '../readBriefMixAlternatives';
 import { readBriefMixIntent } from '../readBriefMixIntent';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { planVibeRunSchedule } from '../vibeRun/planVibeRunSchedule';
@@ -403,7 +404,54 @@ describe('a brief request whose characters admit more than one reading', () => {
 
 describe('a single selection whose characters oppose', () => {
     const OPPOSING_PROMPT = 'make the vocals warm and tight';
-    const OPPOSING_SELECTION = mixIntentWith(undefined, ['warm', 'tight']);
+    const OPPOSING_CHARACTERS = ['warm', 'tight'];
+    const OPPOSING_SELECTION = mixIntentWith(undefined, OPPOSING_CHARACTERS);
+
+    function compileOpposing(characters: readonly string[], prompt: string, runId: string) {
+        return executeBriefCompile({
+            call: {
+                id: 'brief-compile',
+                name: 'brief.compile',
+                arguments: { vision: 'A tight, warm vocal', mixIntent: mixIntentWith(undefined, characters) },
+            },
+            callId: 'brief-compile',
+            turn: 2,
+            revision: captureProjectRevision(),
+            prompt,
+            context: getProjectContext(),
+            sourceRunId: runId,
+            isBriefOffered: true,
+            isBriefRequested: () => true,
+        });
+    }
+
+    /** What the pooled run, planned on the characters the request retained, refuses with. */
+    function refusalOfPooledRun(
+        result: ReturnType<typeof compileOpposing>,
+        characters: readonly string[],
+        prompt: string,
+        runId: string
+    ): string {
+        const brief = result.composedBrief;
+        const mixIntent = readBriefMixIntent({
+            catalogId: getBriefMixIntentCatalog().catalogId,
+            requestedDescriptors: characters,
+        });
+        if (brief === null || mixIntent === null) {
+            throw new TypeError('Expected a composed brief and a selection from the live catalogue');
+        }
+        const prepared = prepareVibeRunSchedule({
+            prompt,
+            context: getProjectContext(),
+            reading: compilePerceptualConstraints(prompt, getProjectContext()),
+            brief,
+            mixIntent,
+            runId,
+            priorReceipts: [],
+        });
+        expect(prepared.status).toBe('unscheduled');
+        return prepared.status === 'unscheduled' ? prepared.lines.join('\n') : '';
+    }
 
     it('is offered as one reading per character, naming the band the two pull both ways', async () => {
         const { card } = await ask(OPPOSING_SELECTION, OPPOSING_PROMPT);
@@ -436,6 +484,52 @@ describe('a single selection whose characters oppose', () => {
         ]);
     });
 
+    it('retains no requested characters beside the readings it derives, so a choice plans only the reading', () => {
+        const result = compileOpposing(OPPOSING_CHARACTERS, OPPOSING_PROMPT, createLiveRun());
+
+        expect(result.mixAlternatives?.map(({ name }) => name)).toEqual(['warm', 'tight']);
+        expect(result.mixIntent?.requestedDescriptors).toEqual([]);
+    });
+
+    it('states a contradiction with a hold the request keeps without naming a pair, since no two characters pull', () => {
+        const prompt = 'keep the vocal intimate and make it punchier';
+        const runId = createLiveRun();
+        const result = compileOpposing(['punchy'], prompt, runId);
+
+        expect(result.mixAlternatives).toBeUndefined();
+        expect(refusalOfPooledRun(result, ['punchy'], prompt, runId)).toContain(
+            'would be asked to move a metric one way and another, or to move one the request holds'
+        );
+    });
+
+    it('offers a reading whose name is exactly as long as a card holds', () => {
+        cheapRecipes.enabled = true;
+        const characters = ['warm', 'dark', 'vintage', 'controlled', 'tight', 'bright', 'airy', 'intimate'];
+        const prompt = 'make the vocals warm, dark, vintage, controlled, tight, bright, airy and intimate';
+        const result = compileOpposing(characters, prompt, createLiveRun());
+
+        const names = result.mixAlternatives?.map(({ name }) => name);
+        expect(names).toEqual(['warm and dark and vintage and intimate', 'controlled and tight and bright and airy']);
+        expect(names?.[1]).toHaveLength(BRIEF_ALTERNATIVE_NAME_MAX_LENGTH);
+        expect(result.mixIntent?.requestedDescriptors).toEqual([]);
+    });
+
+    it('derives no readings, and keeps the selection, when the characters oppose nothing', () => {
+        const characters = ['warm', 'wide'];
+        const result = compileOpposing(characters, 'make the vocals warm and wide', createLiveRun());
+
+        expect(result.receipt.status).toBe('success');
+        expect(result.mixAlternatives).toBeUndefined();
+        expect(result.mixIntent?.requestedDescriptors).toEqual(characters);
+    });
+
+    it('derives no readings when a protection the request states names an object that is not in the project', () => {
+        const prompt = `${OPPOSING_PROMPT}, and leave the Ghost track alone`;
+        const result = compileOpposing(OPPOSING_CHARACTERS, prompt, createLiveRun());
+        expect(result.mixAlternatives).toBeUndefined();
+        expect(result.mixIntent?.requestedDescriptors).toEqual(OPPOSING_CHARACTERS);
+    });
+
     it('plans only the chosen character when a reading is chosen', async () => {
         const { card } = await ask(OPPOSING_SELECTION, OPPOSING_PROMPT);
 
@@ -448,46 +542,27 @@ describe('a single selection whose characters oppose', () => {
 
     it('refuses the run, naming the pair, when no reading fits the run', () => {
         const runId = createLiveRun({ maxRenderJobs: 1 });
-        const result = executeBriefCompile({
-            call: {
-                id: 'brief-compile',
-                name: 'brief.compile',
-                arguments: { vision: 'A tight, warm vocal', mixIntent: OPPOSING_SELECTION },
-            },
-            callId: 'brief-compile',
-            turn: 2,
-            revision: captureProjectRevision(),
-            prompt: OPPOSING_PROMPT,
-            context: getProjectContext(),
-            sourceRunId: runId,
-            isBriefOffered: true,
-            isBriefRequested: () => true,
-        });
+        const result = compileOpposing(OPPOSING_CHARACTERS, OPPOSING_PROMPT, runId);
         expect(result.receipt.status).toBe('success');
         expect(result.mixAlternatives).toBeUndefined();
-        expect(result.mixIntent?.requestedDescriptors).toEqual(['warm', 'tight']);
-        const brief = result.composedBrief;
-        if (brief === null) {
-            throw new TypeError('Expected a composed brief');
-        }
-        const mixIntent = readBriefMixIntent({
-            catalogId: getBriefMixIntentCatalog().catalogId,
-            requestedDescriptors: ['warm', 'tight'],
-        });
-        if (mixIntent === null) {
-            throw new TypeError('Expected the characters to be a selection from the live catalogue');
-        }
-        const prepared = prepareVibeRunSchedule({
-            prompt: OPPOSING_PROMPT,
-            context: getProjectContext(),
-            reading: compilePerceptualConstraints(OPPOSING_PROMPT, getProjectContext()),
-            brief,
-            mixIntent,
-            runId,
-            priorReceipts: [],
-        });
-        expect(prepared.status).toBe('unscheduled');
-        expect(prepared.status === 'unscheduled' ? prepared.lines.join('\n') : '').toContain(
+        expect(result.mixIntent?.requestedDescriptors).toEqual(OPPOSING_CHARACTERS);
+        expect(refusalOfPooledRun(result, OPPOSING_CHARACTERS, OPPOSING_PROMPT, runId)).toContain(
+            "would be asked to move a metric one way and another: warm raises and tight lowers the vocal's bass band"
+        );
+    });
+
+    it('refuses the run, naming the pair, when a reading would need a name longer than a card holds', () => {
+        cheapRecipes.enabled = true;
+        // Two readings keep these apart: the first holds five contested characters, whose names join past the cap.
+        const characters = ['warm', 'dark', 'thin', 'lo-fi', 'vintage', 'tight', 'bright', 'airy'];
+        const prompt = 'make the vocals warm, dark, thin, lo-fi, vintage, tight, bright and airy';
+        const runId = createLiveRun();
+        const result = compileOpposing(characters, prompt, runId);
+
+        expect(result.receipt.status).toBe('success');
+        expect(result.mixAlternatives).toBeUndefined();
+        expect(result.mixIntent?.requestedDescriptors).toEqual(characters);
+        expect(refusalOfPooledRun(result, characters, prompt, runId)).toContain(
             "would be asked to move a metric one way and another: warm raises and tight lowers the vocal's bass band"
         );
     });

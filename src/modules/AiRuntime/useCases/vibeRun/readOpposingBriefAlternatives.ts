@@ -15,7 +15,7 @@ type MixDescriptor = CatalogBriefMixIntent['requestedDescriptors'][number];
 
 /**
  * The readings a single selection stands for when the requested characters' recipes pull one metric
- * band of one role family both ways, so the pooled run could never fit: each reading is a set of
+ * band of one target both ways, so the pooled run could never fit: each reading is a set of
  * characters whose recipes oppose nothing, named by the characters it keeps apart from the other
  * readings, so neutral characters never lengthen a name. None when nothing opposes or the
  * characters need more readings than a card offers. The readings are inert; the caller still holds
