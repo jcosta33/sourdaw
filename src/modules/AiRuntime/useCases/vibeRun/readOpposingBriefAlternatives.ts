@@ -10,6 +10,8 @@ import { readOpposingVibeQualities } from './readOpposingVibeQualities';
 import { readVibeRunCandidates } from './readVibeRunCandidates';
 import { withBriefRoleContext } from './withBriefRoleContext';
 
+type MixDescriptor = CatalogBriefMixIntent['requestedDescriptors'][number];
+
 /**
  * The readings a single selection stands for when the requested characters' recipes pull one metric
  * band of one role family both ways, so the pooled run could never fit: each reading is a set of
@@ -23,7 +25,7 @@ export function readOpposingBriefAlternatives(input: {
     brief: ProjectContextProductionBrief;
     mixIntent: CatalogBriefMixIntent;
 }): CatalogBriefMixAlternative[] {
-    const { requestedDescriptors } = input.mixIntent;
+    const requestedDescriptors: readonly MixDescriptor[] = input.mixIntent.requestedDescriptors;
     if (requestedDescriptors.length < 2) {
         return [];
     }

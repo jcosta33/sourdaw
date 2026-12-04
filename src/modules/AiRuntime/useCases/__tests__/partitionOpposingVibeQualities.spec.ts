@@ -62,6 +62,7 @@ describe('stating an opposing pull', () => {
                     targetId: 'v',
                     recipeIds: [`vocal-${descriptor}`],
                     expectedDeltas: [{ descriptor, metric: 'frequencyBandEnergy', band: 'bass', direction }],
+                    commandCount: 1,
                 },
             ],
         });
