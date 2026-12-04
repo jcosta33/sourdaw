@@ -156,7 +156,6 @@ jobs:
       # --exact keeps each skip matching only that one test.
       - name: Test the native crate
         run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
-<<<<<<< HEAD
 
   native-windows-crate:
     name: Seed Windows native dependencies
@@ -190,5 +189,3 @@ jobs:
 
       - name: Test the native crate
         run: cargo test --package sourdaw-native --features napi-addon
-=======
->>>>>>> 00695dc741c92def5a2b58c197741ff07cf80a4f

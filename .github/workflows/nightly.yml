@@ -324,12 +324,8 @@ jobs:
     # `public/wasm/*` packages, and this job is the only leg of the nightly
     # train that tests them, so `deploy-web` waits on it. `sourdaw-native` is
     # excluded: `native-macos` below tests it here, and pull-request
-<<<<<<< HEAD
     # validation's `native-linux` and `native-windows-crate` legs lint and
     # test it on Linux and Windows.
-=======
-    # validation's `native-linux` leg lints and tests it on Linux.
->>>>>>> 00695dc741c92def5a2b58c197741ff07cf80a4f
     #
     # The collaboration server is deliberately not here: sharing one job made
     # a server test failure freeze the web deploy even though the bundle ships
