@@ -1,6 +1,7 @@
 import {
     deactivateTrackStrip,
     getTrackStrip,
+    hostsPadOutputs,
     initializeTrackStripFromSnapshot,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
@@ -139,7 +140,7 @@ function createPostCommitRuntimeEffect(
     batchContext?: Pick<HandlerValidationContext, 'actions' | 'actionIndex'>
 ): () => void {
     let failure: RuntimeDeviceDeltaPostCommitError | undefined;
-    let leftStripSettled = !shouldCreateLiveTrackStrip(before);
+    let leftStripSettled = !shouldCreateLiveTrackStrip(before, hostsPadOutputs);
 
     /**
      * Whether the runtime result landed. A void delta for a track the same
@@ -176,7 +177,7 @@ function createPostCommitRuntimeEffect(
         if (!authoritativeTrack) {
             return;
         }
-        if (shouldCreateLiveTrackStrip(authoritativeTrack)) {
+        if (shouldCreateLiveTrackStrip(authoritativeTrack, hostsPadOutputs)) {
             settleRuntimeResult(
                 applyDeviceChainRuntimeDelta({ before, after, operation: 'replace-device-chain', batchContext })
             );
@@ -189,7 +190,7 @@ function createPostCommitRuntimeEffect(
         if (failure) {
             throw failure;
         }
-        if (!shouldCreateLiveTrackStrip(after)) {
+        if (!shouldCreateLiveTrackStrip(after, hostsPadOutputs)) {
             if (!leftStripSettled) {
                 settleStripLeftByNonLiveChain();
                 leftStripSettled = true;
