@@ -204,8 +204,10 @@ export function grandBouleNativeTiming(page: ConsoleSource, read: () => Promise<
         const sample = async (): Promise<void> => {
             if (inFlight) {
                 report.status = 'busy';
+                timer = setTimeout(() => void sample(), SAMPLE_INTERVAL_MS);
                 return;
             }
+            report.status = 'stopped';
             inFlight = true;
             pending = true;
             try {

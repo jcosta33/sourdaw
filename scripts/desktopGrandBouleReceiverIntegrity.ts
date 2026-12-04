@@ -1,11 +1,16 @@
+import { randomUUID } from 'node:crypto';
+
 import { MAX_RECEIVER_TRACE_EVENTS, type AuditionReceiverIntegrity } from './desktopGrandBouleAuditionEvidence.ts';
 
 import type { CDPSession, Page } from 'playwright';
+
+import { collectGrandBouleUpstreamTrace, emptyUpstreamTrace, traceRecord } from './desktopGrandBouleUpstreamTrace.ts';
 
 const CATEGORY = 'disabled-by-default-mediastream';
 const MAX_TRACE_DURATION_MS = 120_000;
 const PROTOCOL_DEADLINE_MS = 4_000;
 const TRACE_BUFFER_KIB = 8192;
+const MAX_RECEIVER_PROCESSES = 32;
 
 type Status = AuditionReceiverIntegrity['status'];
 
@@ -31,29 +36,23 @@ function emptyIntegrity(status: Status): AuditionReceiverIntegrity {
     return { status, onData: 0, provideInput: 0, fifoFull: 0, underruns: 0 };
 }
 
-function countReceiverEvent(event: unknown, counts: AuditionReceiverIntegrity): void {
-    if (
-        typeof event !== 'object' ||
-        event === null ||
-        !('cat' in event) ||
-        event.cat !== CATEGORY ||
-        !('name' in event)
-    ) {
-        return;
+type ReceiverCounter = 'onData' | 'provideInput' | 'fifoFull' | 'underruns';
+
+function receiverCounter(event: Record<string, unknown>): ReceiverCounter | null {
+    if (event.cat !== CATEGORY) {
+        return null;
     }
     switch (event.name) {
         case 'WebAudioMediaStreamAudioSink::OnData':
-            counts.onData++;
-            break;
+            return 'onData';
         case 'WebAudioMediaStreamAudioSink::ProvideInput':
-            counts.provideInput++;
-            break;
+            return 'provideInput';
         case 'WebAudioMediaStreamAudioSink::OnData FIFO full':
-            counts.fifoFull++;
-            break;
+            return 'fifoFull';
         case 'WebAudioMediaStreamAudioSink::ProvideInput underrun':
-            counts.underruns++;
-            break;
+            return 'underruns';
+        default:
+            return null;
     }
 }
 
@@ -78,10 +77,15 @@ async function finishTrace(session: CDPSession, completion: Promise<unknown>): P
 
 async function collectReceiverIntegrity(
     session: CDPSession,
+    scope: { page: Page; markerName: string } | null,
     observe: () => Promise<void>,
     report: (integrity: AuditionReceiverIntegrity) => void
 ): Promise<void> {
     const integrity = emptyIntegrity('unavailable');
+    const upstream = scope ? collectGrandBouleUpstreamTrace(scope.markerName) : null;
+    // CDP can flush events from multiple processes in any order, including before the marker.
+    const receivers = new Map<number, Record<ReceiverCounter, number>>();
+    let markedRendererMs: number | undefined;
     const completion = Promise.withResolvers<unknown>();
     const progress: {
         watched: number;
@@ -103,8 +107,35 @@ async function collectReceiverIntegrity(
             progress.bufferFull = true;
             return;
         }
-        for (const event of payload.value) {
-            countReceiverEvent(event, integrity);
+        for (const rawEvent of payload.value) {
+            const event = traceRecord(rawEvent);
+            if (!event) {
+                continue;
+            }
+            upstream?.record(event);
+            const counter = receiverCounter(event);
+            if (counter === null) {
+                continue;
+            }
+            if (!scope) {
+                integrity[counter]++;
+                continue;
+            }
+            const { pid } = event;
+            if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) {
+                progress.malformedBatch = true;
+                continue;
+            }
+            let receiver = receivers.get(pid);
+            if (!receiver) {
+                if (receivers.size === MAX_RECEIVER_PROCESSES) {
+                    progress.bufferFull = true;
+                    return;
+                }
+                receiver = { onData: 0, provideInput: 0, fifoFull: 0, underruns: 0 };
+                receivers.set(pid, receiver);
+            }
+            receiver[counter]++;
         }
     };
     const onUsage = (payload: unknown) => {
@@ -147,7 +178,7 @@ async function collectReceiverIntegrity(
                 traceConfig: {
                     recordMode: 'recordUntilFull',
                     traceBufferSizeInKb: TRACE_BUFFER_KIB,
-                    includedCategories: [CATEGORY],
+                    includedCategories: scope ? [CATEGORY, 'audio', 'blink.user_timing'] : [CATEGORY],
                     excludedCategories: ['*'],
                 },
             })
@@ -162,6 +193,18 @@ async function collectReceiverIntegrity(
             progress.ending = finishExpiredTrace();
         }, MAX_TRACE_DURATION_MS);
         try {
+            if (scope) {
+                const marked = await bounded(() =>
+                    scope.page.evaluate((name) => {
+                        const { startTime } = performance.mark(name);
+                        performance.clearMarks(name);
+                        return startTime;
+                    }, scope.markerName)
+                );
+                if (marked.status === 'ok') {
+                    markedRendererMs = marked.value;
+                }
+            }
             await observe();
         } finally {
             clearTimeout(deadline);
@@ -175,29 +218,59 @@ async function collectReceiverIntegrity(
         }
     } finally {
         await detachOnce();
+        integrity.upstream =
+            upstream?.finish(integrity.status === 'complete', markedRendererMs) ?? emptyUpstreamTrace();
+        if (scope) {
+            const pid = integrity.upstream.rendererClock?.pid;
+            if (pid !== undefined) {
+                Object.assign(integrity, receivers.get(pid));
+            } else if (integrity.status === 'complete') {
+                integrity.status = 'incomplete';
+            }
+        }
         report(integrity);
     }
 }
 
-/** Trace the upstream Chromium FIFO while the exact receive worklet acquires all audition arms. */
+async function attachTrace(attach: () => Promise<CDPSession>): Promise<CDPSession | null> {
+    const attaching = Promise.resolve().then(attach);
+    const attached = await bounded(() => attaching);
+    if (attached.status === 'ok') {
+        return attached.value;
+    }
+    if (attached.status === 'timeout') {
+        // An attach that completed after its deadline still owns a session.
+        void attaching.then(
+            (late) => bounded(() => late.detach()),
+            () => undefined
+        );
+    }
+    return null;
+}
+
+/** Trace the exact receiver FIFO and browser capture callbacks in one recording. */
 export async function observeGrandBouleReceiverIntegrity(
     page: Page,
     observe: () => Promise<void>,
     report: (integrity: AuditionReceiverIntegrity) => void
 ): Promise<void> {
-    const attaching = Promise.resolve().then(() => page.context().newCDPSession(page));
-    const attached = await bounded(() => attaching);
-    if (attached.status !== 'ok') {
-        if (attached.status === 'timeout') {
-            // An attach that completed after its deadline still owns a session.
-            void attaching.then(
-                (late) => bounded(() => late.detach()),
-                () => undefined
-            );
-        }
-        report(emptyIntegrity('unavailable'));
-        await observe();
+    const context = page.context();
+    const browser = context.browser();
+    const browserSession = browser && (await attachTrace(() => browser.newBrowserCDPSession()));
+    if (browserSession) {
+        await collectReceiverIntegrity(
+            browserSession,
+            { page, markerName: `grand-boule-clock-${randomUUID()}` },
+            observe,
+            report
+        );
         return;
     }
-    await collectReceiverIntegrity(attached.value, observe, report);
+    const pageSession = await attachTrace(() => context.newCDPSession(page));
+    if (pageSession) {
+        await collectReceiverIntegrity(pageSession, null, observe, report);
+        return;
+    }
+    report({ ...emptyIntegrity('unavailable'), upstream: emptyUpstreamTrace() });
+    await observe();
 }

@@ -1,4 +1,5 @@
 import type { GrandBouleNativeTiming } from './desktopGrandBouleNativeTiming.ts';
+import type { UpstreamAudioTrace } from './desktopGrandBouleUpstreamTrace.ts';
 
 const REFERENCE_HZ = 220;
 const REFERENCE_PHASE_STEP_LIMIT = 0.25;
@@ -84,6 +85,7 @@ export type AuditionReceiverIntegrity = {
     provideInput: number;
     fifoFull: number;
     underruns: number;
+    upstream?: UpstreamAudioTrace;
 };
 
 export type AuditionObservations = {

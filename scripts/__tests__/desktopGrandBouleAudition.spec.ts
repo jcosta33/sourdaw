@@ -155,6 +155,31 @@ describe('Grand Boule native timing', () => {
         }
     });
 
+    it('resumes on the next sampling tick after a retired arm releases the outstanding query', async () => {
+        vi.useFakeTimers();
+        const messages = new EventEmitter();
+        const pending = Promise.withResolvers<'invalid'>();
+        const read = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue('unavailable');
+        const reports: GrandBouleNativeTiming[] = [];
+        try {
+            const start = grandBouleNativeTiming(messages, read);
+            start('held', reports)();
+            const stop = start('release', reports);
+            await vi.advanceTimersByTimeAsync(100);
+            expect(read).toHaveBeenCalledTimes(1);
+            pending.resolve('invalid');
+            await vi.advanceTimersByTimeAsync(50);
+            stop();
+            expect(read).toHaveBeenCalledTimes(2);
+            expect(reports).toMatchObject([
+                { status: 'stopped', pendingAtStop: true },
+                { status: 'unavailable', pendingAtStop: false },
+            ]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('allows the arm to end with an unsettled probe and discards its later completion', async () => {
         vi.useFakeTimers();
         const bus = new EventEmitter();
@@ -972,9 +997,34 @@ function mockReceiverTrace() {
     const send = vi.fn(dispatch);
     const detach = vi.fn();
     const newCDPSession = vi.fn().mockResolvedValue(Object.assign(session, { send, detach }));
-    const context = () => ({ newCDPSession });
+    const context = () => ({ newCDPSession, browser: () => null });
     const page = { context } as unknown as Page;
     return { page, context, newCDPSession, session, send, detach, dispatch };
+}
+
+function mockBrowserReceiverTrace() {
+    const trace = mockReceiverTrace();
+    const newBrowserCDPSession = vi.fn().mockResolvedValue(trace.session);
+    const context = () => ({ ...trace.context(), browser: () => ({ newBrowserCDPSession }) });
+    const rendererMs = 801.32;
+    const rendererMark = vi.fn(async (_evaluate: unknown, _name: string) => rendererMs);
+    const page = { context, evaluate: rendererMark } as unknown as Page;
+    const batch = (...value: object[]) => trace.session.emit('Tracing.dataCollected', { value });
+    const marker = (pid = 31) => ({
+        cat: 'blink.user_timing',
+        name: rendererMark.mock.calls[0]?.[1],
+        ph: 'I',
+        ts: 2_500_000,
+        pid,
+        tid: 41,
+        args: { data: { startTime: rendererMs, navigationId: 'private document' } },
+    });
+    trace.send.mockImplementation(async (method) => {
+        if (method === 'Tracing.end') {
+            trace.session.emit('Tracing.tracingComplete', { dataLossOccurred: false });
+        }
+    });
+    return { ...trace, page, newBrowserCDPSession, batch, rendererMark, marker, rendererMs };
 }
 
 describe('Grand Boule receiver integrity trace', () => {
@@ -1014,15 +1064,209 @@ describe('Grand Boule receiver integrity trace', () => {
         ]);
         expect(trace.send.mock.invocationCallOrder[0]).toBeLessThan(observe.mock.invocationCallOrder[0]!);
         expect(observe.mock.invocationCallOrder[0]).toBeLessThan(trace.send.mock.invocationCallOrder[1]!);
-        expect(report).toHaveBeenCalledExactlyOnceWith({
-            status: 'complete',
-            onData: 2,
-            provideInput: 1,
-            fifoFull: 5,
-            underruns: 1,
-        });
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                status: 'complete',
+                onData: 2,
+                provideInput: 1,
+                fifoFull: 5,
+                underruns: 1,
+                upstream: expect.objectContaining({ status: 'unavailable' }),
+            })
+        );
         expect(trace.detach).toHaveBeenCalledExactlyOnceWith();
         expect(trace.session.eventNames()).toEqual([]);
+    });
+
+    it('anchors one whole-browser trace to the actual renderer and attributes capture faults by callback span', async () => {
+        const trace = mockBrowserReceiverTrace();
+        const observe = vi.fn(async () => {
+            trace.batch(
+                { ...receiverEvent('OnData'), pid: 31 },
+                { ...receiverEvent('ProvideInput'), pid: 31 },
+                { ...receiverEvent('OnData FIFO full'), pid: 31 },
+                { ...receiverEvent('OnData FIFO full'), pid: 32 },
+                { ...receiverEvent('ProvideInput underrun'), pid: 32 },
+                {
+                    cat: 'audio',
+                    name: 'AUAudioInputStream::Provide',
+                    ph: 'X',
+                    pid: 21,
+                    tid: 7,
+                    ts: 2540000,
+                    dur: 120,
+                    args: { number_of_frames: 128 },
+                },
+                {
+                    cat: 'audio',
+                    name: 'Glitch!',
+                    ph: 'I',
+                    pid: 21,
+                    tid: 7,
+                    ts: 2540020,
+                    args: { 'glitch duration': 2667, 'glitch count': 1 },
+                },
+                { cat: 'audio', name: 'Glitch!', ph: 'I', pid: 22, tid: 7, ts: 2540020 },
+                { cat: 'audio', name: 'Glitch!', ph: 'I', pid: 21, tid: 7, ts: 2550020 },
+                {
+                    cat: 'audio',
+                    name: 'AUAudioInputStream::Provide',
+                    ph: 'X',
+                    pid: 21,
+                    tid: 7,
+                    ts: 2550000,
+                    dur: 120,
+                    args: { number_of_frames: 128 },
+                },
+                { cat: 'audio', name: 'AudioUnitRender error', ph: 'I', pid: 21, tid: 7, ts: 2560000 },
+                trace.marker()
+            );
+        });
+        const report = vi.fn();
+        await observeGrandBouleReceiverIntegrity(trace.page, observe, report);
+
+        expect(trace.newBrowserCDPSession).toHaveBeenCalledOnce();
+        expect(trace.newCDPSession).not.toHaveBeenCalled();
+        expect(trace.send).toHaveBeenCalledTimes(2);
+        expect(trace.send).toHaveBeenNthCalledWith(
+            1,
+            'Tracing.start',
+            expect.objectContaining({
+                traceConfig: expect.objectContaining({
+                    includedCategories: [mediaStreamCategory, 'audio', 'blink.user_timing'],
+                    traceBufferSizeInKb: 8192,
+                }),
+            })
+        );
+        expect(trace.send.mock.invocationCallOrder[0]).toBeLessThan(trace.rendererMark.mock.invocationCallOrder[0]!);
+        expect(trace.rendererMark.mock.invocationCallOrder[0]).toBeLessThan(observe.mock.invocationCallOrder[0]!);
+        expect(report).toHaveBeenCalledExactlyOnceWith({
+            status: 'complete',
+            onData: 1,
+            provideInput: 1,
+            fifoFull: 1,
+            underruns: 0,
+            upstream: {
+                status: 'complete',
+                rendererClock: { pid: 31, tid: 41, traceUs: 2_500_000, rendererMs: trace.rendererMs },
+                captureCallbacks: 2,
+                captureBlockSizes: [{ frames: 128, callbacks: 2 }],
+                captureBlockSizesOmitted: 0,
+                faultCount: 4,
+                faults: [
+                    {
+                        kind: 'glitch',
+                        source: 'capture-callback',
+                        durationUs: 2667,
+                        count: 1,
+                        pid: 21,
+                        tid: 7,
+                        traceUs: 2540020,
+                    },
+                    {
+                        kind: 'glitch',
+                        source: 'unknown',
+                        durationUs: null,
+                        count: null,
+                        pid: 22,
+                        tid: 7,
+                        traceUs: 2540020,
+                    },
+                    {
+                        kind: 'glitch',
+                        source: 'capture-callback',
+                        durationUs: null,
+                        count: null,
+                        pid: 21,
+                        tid: 7,
+                        traceUs: 2550020,
+                    },
+                    { kind: 'capture-render-error', pid: 21, tid: 7, traceUs: 2560000 },
+                ],
+            },
+        });
+        expect(trace.detach).toHaveBeenCalledOnce();
+        expect(trace.session.eventNames()).toEqual([]);
+    });
+
+    it.each(['missing', 'duplicate', 'mismatched-clock', 'valid'] as const)(
+        'keeps foreign receiver callbacks out of proof with a %s renderer marker',
+        async (marker) => {
+            const trace = mockBrowserReceiverTrace();
+            const report = vi.fn();
+            await observeGrandBouleReceiverIntegrity(
+                trace.page,
+                async () => {
+                    trace.batch({ ...receiverEvent('OnData'), pid: 32 }, { ...receiverEvent('ProvideInput'), pid: 32 });
+                    if (marker === 'valid') {
+                        trace.batch(trace.marker());
+                    } else if (marker === 'duplicate') {
+                        trace.batch(trace.marker(), trace.marker(32));
+                    } else if (marker === 'mismatched-clock') {
+                        trace.batch({ ...trace.marker(32), args: { data: { startTime: 8 } } });
+                    }
+                },
+                report
+            );
+            expect(report).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    status: marker === 'valid' ? 'complete' : 'incomplete',
+                    onData: 0,
+                    provideInput: 0,
+                    fifoFull: 0,
+                    underruns: 0,
+                })
+            );
+        }
+    );
+
+    it('caps upstream details and refuses a browser trace that exhausts the receive event limit', async () => {
+        const trace = mockBrowserReceiverTrace();
+        const report = vi.fn<(integrity: AuditionReceiverIntegrity) => void>();
+        await observeGrandBouleReceiverIntegrity(
+            trace.page,
+            async () => {
+                trace.batch(
+                    trace.marker(),
+                    ...Array.from({ length: 70 }, (_, index) => ({
+                        cat: 'audio',
+                        name: 'Glitch!',
+                        ph: 'I',
+                        pid: 21,
+                        tid: 7,
+                        ts: 2_540_000 + index,
+                    }))
+                );
+                trace.session.emit('Tracing.dataCollected', { value: Array<object>(200_000).fill({}) });
+            },
+            report
+        );
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                status: 'data-loss',
+                upstream: expect.objectContaining({ status: 'incomplete', faultCount: 70 }),
+            })
+        );
+        expect(report.mock.calls[0]?.[0].upstream?.faults).toHaveLength(64);
+    });
+
+    it('falls back to the target-scoped FIFO trace when browser attachment fails before start', async () => {
+        const trace = mockBrowserReceiverTrace();
+        trace.newBrowserCDPSession.mockRejectedValue(new Error('browser CDP unavailable'));
+        trace.send.mockImplementation(trace.dispatch);
+        const report = vi.fn();
+        await observeGrandBouleReceiverIntegrity(trace.page, vi.fn(), report);
+        expect(trace.newCDPSession).toHaveBeenCalledExactlyOnceWith(trace.page);
+        expect(trace.rendererMark).not.toHaveBeenCalled();
+        expect(trace.send).toHaveBeenCalledTimes(2);
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                status: 'complete',
+                onData: 1,
+                provideInput: 1,
+                upstream: expect.objectContaining({ status: 'unavailable' }),
+            })
+        );
     });
 
     it.each([
@@ -1040,13 +1284,16 @@ describe('Grand Boule receiver integrity trace', () => {
 
         await observeGrandBouleReceiverIntegrity(trace.page, vi.fn(), report);
 
-        expect(report).toHaveBeenCalledExactlyOnceWith({
-            status: expected,
-            onData: 0,
-            provideInput: 0,
-            fifoFull: 0,
-            underruns: 0,
-        });
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                status: expected,
+                onData: 0,
+                provideInput: 0,
+                fifoFull: 0,
+                underruns: 0,
+                upstream: expect.objectContaining({ status: 'unavailable' }),
+            })
+        );
         expect(trace.detach).toHaveBeenCalledExactlyOnceWith();
     });
 
@@ -1079,13 +1326,16 @@ describe('Grand Boule receiver integrity trace', () => {
 
         expect(trace.send).toHaveBeenCalledOnce();
         expect(trace.detach.mock.invocationCallOrder[0]).toBeLessThan(observe.mock.invocationCallOrder[0]!);
-        expect(report).toHaveBeenCalledExactlyOnceWith({
-            status: 'unavailable',
-            onData: 0,
-            provideInput: 0,
-            fifoFull: 0,
-            underruns: 0,
-        });
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                status: 'unavailable',
+                onData: 0,
+                provideInput: 0,
+                fifoFull: 0,
+                underruns: 0,
+                upstream: expect.objectContaining({ status: 'unavailable' }),
+            })
+        );
     });
 
     it('retains the first action error when Chromium never flushes the trace', async () => {
@@ -1109,13 +1359,16 @@ describe('Grand Boule receiver integrity trace', () => {
         await vi.advanceTimersByTimeAsync(4000);
         expect(await outcome).toBe(actionFailure);
         expect(trace.detach).toHaveBeenCalledExactlyOnceWith();
-        expect(report).toHaveBeenCalledExactlyOnceWith({
-            status: 'incomplete',
-            onData: 0,
-            provideInput: 0,
-            fifoFull: 0,
-            underruns: 0,
-        });
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                status: 'incomplete',
+                onData: 0,
+                provideInput: 0,
+                fifoFull: 0,
+                underruns: 0,
+                upstream: expect.objectContaining({ status: 'unavailable' }),
+            })
+        );
     });
 
     it('ends the trace once at its duration limit and refuses the partial trace', async () => {
@@ -1143,13 +1396,16 @@ describe('Grand Boule receiver integrity trace', () => {
 
         expect(trace.send).toHaveBeenCalledTimes(2);
         expect(trace.detach).toHaveBeenCalledExactlyOnceWith();
-        expect(report).toHaveBeenCalledExactlyOnceWith({
-            status: 'incomplete',
-            onData: 1,
-            provideInput: 1,
-            fifoFull: 0,
-            underruns: 0,
-        });
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                status: 'incomplete',
+                onData: 1,
+                provideInput: 1,
+                fifoFull: 0,
+                underruns: 0,
+                upstream: expect.objectContaining({ status: 'unavailable' }),
+            })
+        );
     });
 });
 
@@ -1475,7 +1731,7 @@ describe('packaged audition capture admission', () => {
         expect(traceStarted).toBeLessThan(stop.mock.invocationCallOrder[0]!);
         expect(sample.mock.invocationCallOrder.at(-1)).toBeLessThan(traceEnded!);
         expect(traceEnded).toBeLessThan(close.mock.invocationCallOrder[0]!);
-        expect(observations.receiverIntegrity).toEqual({
+        expect(observations.receiverIntegrity).toMatchObject({
             status: 'complete',
             onData: 1,
             provideInput: 1,
@@ -1623,7 +1879,7 @@ describe('packaged audition capture admission', () => {
         expect(traceStarted).toBeLessThan(stop.mock.invocationCallOrder[0]!);
         expect(readNative.mock.invocationCallOrder.at(-1)).toBeLessThan(traceEnded!);
         expect(traceEnded).toBeLessThan(close.mock.invocationCallOrder[0]!);
-        expect(observations.receiverIntegrity).toEqual({
+        expect(observations.receiverIntegrity).toMatchObject({
             status: 'complete',
             onData: 1,
             provideInput: 1,
