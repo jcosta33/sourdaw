@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -22,6 +23,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
@@ -30,8 +32,11 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Take } from '../../../models/TakeLane';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
 const noActionHistoryMetadataPort = {
@@ -261,6 +266,83 @@ describe('selectTake admission and replay', () => {
 
             expect(result).toMatchObject({ status: 'rejected', reason: compensationRefusal('selectTake') });
             expect(takeLaneStore.value).toEqual(prior);
+        });
+    });
+
+    describe('a batch pairing a selection with a rewrite of the same comped lane', () => {
+        const rewrite = (): AppAction => ({ type: 'removeCompRegion', payload: { trackId: 'audio', startBeat: 0 } });
+        const compedLane = () => takeLaneStore.value?.lanes.find((lane) => lane.trackId === 'audio');
+
+        beforeEach(() => {
+            registerProjectSlotProjections();
+            registerHandlers(false);
+            transportStore.set({ ...defaultTransportState, tempo: 120 });
+            tempoMapStore.set({ changes: [] });
+            const source = ClipDummy.create({
+                id: 'source',
+                trackId: 'audio',
+                type: 'audio',
+                startBeat: 0,
+                endBeat: 8,
+                audioBufferId: 'buffer',
+            });
+            trackStore.set({
+                tracks: [TrackDummy.create({ id: 'audio', kind: 'audio', clips: [source] })],
+                selectedTrackId: 'audio',
+                ghostClips: [],
+            });
+            takeLaneStore.set({
+                lanes: [
+                    {
+                        id: 'lane-audio',
+                        trackId: 'audio',
+                        takes: ['a', 'b'].map((id) => ({
+                            id,
+                            clipId: source.id,
+                            name: id,
+                            startBeat: 0,
+                            endBeat: 8,
+                            selected: id === 'a',
+                        })),
+                        activeCompRegions: [{ startBeat: 0, endBeat: 8, takeId: 'a' }],
+                    },
+                    {
+                        id: 'lane-other',
+                        trackId: 'other',
+                        activeCompRegions: [],
+                        takes: [take('x', true), take('y', false)],
+                    },
+                ],
+            });
+            flushAutomergeStorageWrites();
+        });
+
+        afterEach(() => {
+            trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+            tempoMapStore.set({ changes: [] });
+            transportStore.set(structuredClone(defaultTransportState));
+        });
+
+        it.each(MODES)('commits the $mode batch when the selection is of another lane', async (mode) => {
+            const result = await executeAppActionBatch([select('y', 'other'), rewrite()], mode.options);
+
+            expect({ status: result.status, regions: compedLane()?.activeCompRegions }).toEqual({
+                status: 'committed',
+                regions: [],
+            });
+        });
+
+        it.each(MODES)('refuses the $mode batch with the lane unchanged and no undo entry', async (mode) => {
+            const before = structuredClone(takeLaneStore.value);
+
+            const result = await executeAppActionBatch([select('b', 'audio'), rewrite()], mode.options);
+
+            expect({
+                refused: result.status === 'rejected' || result.status === 'conflicted',
+                lanes: takeLaneStore.value,
+                selected: selectedTakeId('audio'),
+                entries: undoStore.value?.past.length ?? 0,
+            }).toEqual({ refused: true, lanes: before, selected: 'a', entries: 0 });
         });
     });
 
