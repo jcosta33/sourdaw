@@ -98,9 +98,11 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track } from '#/modules/Arrangement/stores';
 
 import { NATIVE_ADDON_FILE } from '../../../../../../electron/native';
+import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
 import { type AudioGraphCommand } from '../../../models/AudioGraphBackend';
 import { deinterleaveStereoPcm } from '../../../repositories/nativeGraph/deinterleaveStereoPcm';
 import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
@@ -748,6 +750,7 @@ function firstDifference(left: readonly Float32Array[], right: readonly Float32A
 
 describe('live and export projections render one project the same way (#3068)', () => {
     beforeEach(async () => {
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.stubGlobal('AudioBuffer', StubAudioBuffer);
         // Retire the previous actual native generation before creating this
         // case's privately owned fixture material.
