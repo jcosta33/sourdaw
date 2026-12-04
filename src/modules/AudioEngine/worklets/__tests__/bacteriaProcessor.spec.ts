@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createBacteriaRuntimeParameterIds } from '../../models/BacteriaRuntimeControl';
+import { LATENCY_REPORT_MESSAGE_TYPE, REPORT_LATENCY_MESSAGE_TYPE } from '../../models/OfflineLatencyReport';
 import {
     RealFloat32Array,
     installWorkletGlobals,
@@ -33,6 +34,8 @@ const paramCalls: Array<{ name: string; value: number }> = [];
 const modAssignmentCalls: Array<{ sourceId: number; targetParam: number; amount: number }> = [];
 let clearModAssignmentCount = 0;
 let latencySamples = 0;
+// When true the engine's latency is derived from the parameters it has received.
+let latencyFollowsParams = false;
 let inputDb = -12;
 let outputDb = -6;
 let processShouldThrow = false;
@@ -52,7 +55,7 @@ class BacteriaInstanceMock {
         clearModAssignmentCount += 1;
     }
     get_latency_samples(): number {
-        return latencySamples;
+        return latencyFollowsParams ? 10 + paramCalls.length : latencySamples;
     }
     get_input_left_ptr(): number {
         return IN_LEFT_PTR;
@@ -152,6 +155,7 @@ function resetRecording(): void {
     modAssignmentCalls.length = 0;
     clearModAssignmentCount = 0;
     latencySamples = 0;
+    latencyFollowsParams = false;
     inputDb = -12;
     outputDb = -6;
     processShouldThrow = false;
@@ -171,6 +175,54 @@ describe('BacteriaProcessor message handling', () => {
         const ready = proc.port.postMessage.mock.calls.filter((c) => (c[0] as { type: string }).type === 'ready');
         expect(ready).toHaveLength(1);
         expect((ready[0]![0] as { latency: number }).latency).toBe(0);
+    });
+
+    it('answers a report-latency request with null before an engine exists', async () => {
+        const proc = await loadProcessor();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with null once the processor has faulted', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        send(proc, {
+            get type(): string {
+                throw new Error('wasm trap');
+            },
+        });
+        proc.port.postMessage.mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with the latency the earlier parameters left behind', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        initializeControl(proc);
+        latencyFollowsParams = true;
+        send(proc, control('band5_drive', 0.3, 1));
+        send(proc, control('band5_drive', 0.9, 2));
+        proc.port.postMessage.mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(paramCalls).toHaveLength(2);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: 12,
+        });
     });
 
     it('maps camelCase param names through PARAM_MAP and reports latency changes', async () => {
