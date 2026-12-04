@@ -300,6 +300,25 @@ describe('createNativeDspStrategy factory dispatch', () => {
         expect({ beforeReady, afterReady: built }).toEqual({ beforeReady: false, afterReady: true });
     });
 
+    it('destroys the device and rethrows the same error when its latency request rejects', async () => {
+        const refusal = new Error('gluten reported no latency: its engine is not running');
+        const destroy = vi.fn();
+        creators.createFermenterNode.mockResolvedValueOnce({
+            workletNode: {} as AudioWorkletNode,
+            ready: Promise.resolve({}),
+            destroy,
+            requestLatencySamples: vi.fn().mockRejectedValue(refusal),
+        });
+
+        const outcome = await createNativeDspStrategy(ctx, { type: 'fermenter', parameterValues: {} } as never).then(
+            () => null,
+            (error: unknown) => error
+        );
+
+        expect(outcome).toBe(refusal);
+        expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
     it('seeds the strategy with the device parameterValues after ready', async () => {
         const setParam = vi.fn();
         const seeded = { workletNode: {} as AudioWorkletNode, ready: Promise.resolve({}), setParam };
