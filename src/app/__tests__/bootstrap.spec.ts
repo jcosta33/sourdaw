@@ -220,6 +220,8 @@ const {
     updateTunerTelemetryMock,
     canExecuteCommandBatchMock,
     configureCollaborationAssetOwnerMock,
+    configureProjectOriginalMediaMock,
+    originalMediaMocks,
     configureDurableAssetCommitProofMock,
     getAssetTransferMock,
     getDurableProjectOwnerIdMock,
@@ -298,6 +300,8 @@ const {
         configureCommandBatchIdempotencyMock: vi.fn(),
         canExecuteCommandBatchMock: vi.fn(() => true),
         configureCollaborationAssetOwnerMock: vi.fn(),
+        configureProjectOriginalMediaMock: vi.fn(),
+        originalMediaMocks: { capture: vi.fn(), restore: vi.fn(), activate: vi.fn() },
         configureDurableAssetCommitProofMock: vi.fn<(provider: DurableAssetCommitProofProvider) => void>(),
         getAssetTransferMock: vi.fn<() => AssetTransferMock | null>(() => ({
             resumeDurableOwnerRebindsAfterProjectLoad: vi.fn(() => Promise.resolve()),
@@ -580,16 +584,16 @@ vi.mock('#/modules/BrowserAi/useCases', () => ({
 }));
 
 vi.mock('#/modules/Collaboration/useCases', () => ({
-    activateProjectOriginalMedia: noop,
+    activateProjectOriginalMedia: originalMediaMocks.activate,
     canExecuteCommandBatch: canExecuteCommandBatchMock,
     canMutateBranchMetadata: () => true,
     configureCollaborationAssetOwner: configureCollaborationAssetOwnerMock,
-    captureProjectOriginalMedia: noop,
+    captureProjectOriginalMedia: originalMediaMocks.capture,
     configureDurableAssetCommitProof: configureDurableAssetCommitProofMock,
     getCollaborationHandlers: sentinelHandlers('Collaboration'),
     getAssetTransfer: getAssetTransferMock,
     leaveSession: noop,
-    restoreProjectOriginalMedia: noop,
+    restoreProjectOriginalMedia: originalMediaMocks.restore,
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
@@ -801,7 +805,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     subscribeToProductionBriefChanges: briefAdmissionWiring.subscribeToProductionBriefChanges,
     getProjectHandlers: sentinelHandlers('Project'),
     initGrooveTemplateDirtyTracking: noop,
-    projectOriginalMediaPort: { configure: noop },
+    projectOriginalMediaPort: { configure: configureProjectOriginalMediaMock },
     initPluginStateDirtyTracking: noop,
     initProjectDirtyTracking: noop,
     getDurableProjectOwnerId: getDurableProjectOwnerIdMock,
@@ -1196,6 +1200,14 @@ describe('bootstrap', () => {
     it('gives Collaboration only Project-owned settled identity reads', () => {
         expect(configureCollaborationAssetOwnerMock).toHaveBeenCalledExactlyOnceWith({
             captureOwnerId: getDurableProjectOwnerIdMock,
+        });
+    });
+
+    it('fills the original media port with the Collaboration media store', () => {
+        expect(configureProjectOriginalMediaMock).toHaveBeenCalledExactlyOnceWith({
+            capture: originalMediaMocks.capture,
+            restore: originalMediaMocks.restore,
+            activate: originalMediaMocks.activate,
         });
     });
 
