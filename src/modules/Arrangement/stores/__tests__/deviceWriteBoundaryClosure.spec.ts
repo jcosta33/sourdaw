@@ -160,7 +160,17 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // 'src/modules/Arrangement/useCases/setTrackGainPan/setTrackGain.ts': removed (0),
         'src/modules/Arrangement/useCases/setTrackGainPan/setTrackPan.ts': 2,
         'src/modules/AudioEngine/models/AudioEngineState.ts': 2,
-        'src/modules/AudioEngine/repositories/createWebAudioEngine.ts': 2,
+        // Count provenance: measured 4 — the composer hands the engine's
+        // `updateDeviceParam` and `updateDevicePatch` members to the strip
+        // device unit (`updateDeviceParam: devices.updateDeviceParam`, two
+        // names per member). The writes themselves live in that unit.
+        'src/modules/AudioEngine/repositories/createWebAudioEngine.ts': 4,
+        // Count provenance: new file, measured 4 — the operation type's
+        // `updateDeviceParam`/`updateDevicePatch` signatures and their two
+        // implementations, each writing only the live strip's device node
+        // (`TrackNode.updateParam`/`updatePatch`). Engine-only, reaches no
+        // document.
+        'src/modules/AudioEngine/repositories/webAudioEngine/createStripDeviceOperations.ts': 4,
         // Count provenance: 0 in code, was 2 lexical — both were doc-comment
         // mentions of `updateDeviceParam` explaining why the offline scheduler
         // passes the quantiser as `quantiseEmit` rather than folding it into
@@ -381,11 +391,16 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Tuner/useCases/setDisplayMode.ts': 3,
     },
     'strip-add': {
-        // Count provenance: measured 4 — the identifier now lives only as the
-        // engine repository's internal primitive plus the test-harness override.
+        // Count provenance: measured 3 — the engine interface's member and the
+        // composer's adapter that hands it to the strip device unit
+        // (`addDeviceToStrip: ... devices.addDeviceToStrip({ ... })`).
         // Production add/reorder/preset paths compile a runtime graph delta and
         // no longer name `addDeviceToStrip`.
-        'src/modules/AudioEngine/repositories/createWebAudioEngine.ts': 4,
+        'src/modules/AudioEngine/repositories/createWebAudioEngine.ts': 3,
+        // Count provenance: new file, measured 4 — the operation type's member,
+        // the internal primitive's declaration, and the returned member that
+        // calls it. Engine-internal; reached only through the engine.
+        'src/modules/AudioEngine/repositories/webAudioEngine/createStripDeviceOperations.ts': 4,
     },
     'direct-built-in': {
         // Count provenance: new file entry, measured 2 with `grep -o` — both
@@ -510,17 +525,21 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // findToasterNodeOnStrip.ts is absent on purpose: measured 0. It is the
         // id-scoping half, shared by every caller, and names neither sink.
         'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts': 1,
-        // Count provenance: measured 1 in code — the single `setParam` call on
-        // the flush path, unchanged. The flush scopes by `deviceId` but
-        // deliberately does *not* gate on `ready`: the placeholder controller
-        // for a loading Toaster buffers `setParam` into `pendingParams` and the
-        // loader replays it, so skipping a not-ready node here would discard kit
-        // edits made during load instead of deferring them.
-        'src/modules/Toaster/useCases/toasterParamBridge/setToasterKitParam.ts': 1,
+        // The kit bridge owns one runtime scalar sink for queued kit edits,
+        // acquired Master previews, and committed Master reconciliation. The
+        // queued path still admits loading placeholders; captured previews keep
+        // their original worklet and native carrier.
+        'src/modules/Toaster/useCases/toasterParamBridge/writeToasterKitScalar.ts': 1,
         'src/modules/Toaster/useCases/toasterParamBridge/setToasterPadParam.ts': 1,
         'src/modules/Toaster/useCases/toasterSubscriber.ts': 2,
     },
     'load-compile-hydration': {
+        // The broad compile matcher also counts this pure project patch builder:
+        // its declaration and the handler's import and call construct a sparse
+        // chunk preserving siblings. They do not load or write an audio runtime;
+        // the handler commits through the existing device patch action boundary.
+        'src/modules/Toaster/models/ToasterMasterGainPatch.ts': 1,
+        'src/modules/Toaster/handlers/handleSetToasterMasterGain.ts': 2,
         'src/app/bootstrap.ts': 1,
         // Count provenance: the AC-011 preflight calls the pure topology
         // compiler for the live and isolated project projections. These three
@@ -1469,7 +1488,7 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Toaster/useCases/loadToasterKit.ts',
     'src/modules/Toaster/useCases/toasterSubscriber.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts',
-    'src/modules/Toaster/useCases/toasterParamBridge/setToasterKitParam.ts',
+    'src/modules/Toaster/useCases/toasterParamBridge/writeToasterKitScalar.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/setToasterPadParam.ts',
     'src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts',
     'src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts',

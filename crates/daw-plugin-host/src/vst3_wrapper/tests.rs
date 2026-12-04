@@ -7,6 +7,8 @@
 //! same `setupProcessing`, and the same `process`. What is faked is the plugin,
 //! not the path to it.
 
+mod midi_controllers;
+
 use super::*;
 use crate::allocation_counter::allocation_count;
 use crate::runtime::HostedRuntime;
@@ -17,6 +19,7 @@ use crate::vst3_host::tuid_from_guid;
 use std::ffi::{CStr, CString};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::thread::ThreadId;
+use vst3::Steinberg::Vst::IMidiMapping;
 use vst3::Steinberg::Vst::{
     BusInfo, BusTypes_, IComponentHandler, IComponentHandler2, IComponentHandler2Trait,
     IComponentHandlerTrait, IHostApplication, IHostApplicationTrait, IMessage, IMessageTrait,
@@ -41,6 +44,7 @@ const UNKNOWN_CID: TUID = uid(0x00000000, 0x00000000, 0x00000000, 0x0000BEEF);
 
 const GAIN_PARAM: ParamID = 0;
 const HIDDEN_PARAM: ParamID = 1;
+const METER_PARAM: ParamID = 2;
 
 /// A six-channel speaker bitmask, for a plugin that ships wider than the host
 /// carries. Any six bits will do: the host reads the speaker count out of an
@@ -99,6 +103,12 @@ struct FakeState {
     /// sample_offset)`. The offset is recorded because it is the one field a
     /// host can get wrong without the note going missing.
     notes: Mutex<Vec<(i16, i16, bool, int32)>>,
+    /// Every point of every parameter queue the plugin was handed, as
+    /// `(parameter, sample_offset, value)`, across blocks.
+    parameter_points: Mutex<Vec<(ParamID, int32, f64)>>,
+    /// The controller assignments this plugin's `IMidiMapping` answers, as
+    /// `(channel, controller number, parameter)`.
+    midi_assignments: Mutex<Vec<(i16, i16, ParamID)>>,
     handler: Mutex<Option<ComPtr<IComponentHandler>>>,
 
     /// The audio buses the plugin declares, and the arrangement it currently
@@ -166,6 +176,11 @@ impl FakeState {
             .notes
             .lock()
             .expect("notes mutex")
+            .reserve(MAX_MIDI_EVENTS_PER_BLOCK * 4);
+        state
+            .parameter_points
+            .lock()
+            .expect("parameter point mutex")
             .reserve(MAX_MIDI_EVENTS_PER_BLOCK * 4);
         state
             .observed_inputs
@@ -400,7 +415,7 @@ struct FakeCombined {
 }
 
 impl Class for FakeCombined {
-    type Interfaces = (IComponent, IAudioProcessor, IEditController);
+    type Interfaces = (IComponent, IAudioProcessor, IEditController, IMidiMapping);
 }
 
 /// The processor half of a plugin that ships its controller as a separate class.
@@ -730,6 +745,8 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
                 continue;
             };
             // SAFETY: `queue` is live for the call.
+            unsafe { midi_controllers::record_parameter_points(state, queue) };
+            // SAFETY: `queue` is live for the call.
             if unsafe { queue.getParameterId() } != GAIN_PARAM {
                 continue;
             }
@@ -1058,19 +1075,31 @@ unsafe fn controller_parameter_info(index: int32, info: *mut ParameterInfo) -> t
     if info.is_null() {
         return kInvalidArgument;
     }
-    let (id, title, flags) = match index {
-        0 => (GAIN_PARAM, "Gain", ParameterFlags_::kCanAutomate),
+    let (id, title, flags, step_count) = match index {
+        0 => (
+            GAIN_PARAM,
+            "Gain",
+            ParameterFlags_::kCanAutomate | ParameterFlags_::kIsList,
+            3,
+        ),
         1 => (
             HIDDEN_PARAM,
             "Internal",
             ParameterFlags_::kCanAutomate | ParameterFlags_::kIsHidden,
+            0,
+        ),
+        2 => (
+            METER_PARAM,
+            "Meter",
+            ParameterFlags_::kCanAutomate | ParameterFlags_::kIsReadOnly,
+            0,
         ),
         _ => return kInvalidArgument,
     };
     // SAFETY: `info` is non-null (checked above) and writable per this fn's contract.
     unsafe { (*info).id = id };
     // SAFETY: as above.
-    unsafe { (*info).stepCount = 0 };
+    unsafe { (*info).stepCount = step_count };
     // SAFETY: as above.
     unsafe { (*info).defaultNormalizedValue = 1.0 };
     // SAFETY: as above.
@@ -1130,7 +1159,7 @@ macro_rules! fake_controller_impls {
             }
 
             unsafe fn getParameterCount(&self) -> int32 {
-                2
+                3
             }
 
             unsafe fn getParameterInfo(
@@ -1144,11 +1173,23 @@ macro_rules! fake_controller_impls {
 
             unsafe fn getParamStringByValue(
                 &self,
-                _id: ParamID,
-                _value_normalized: ParamValue,
-                _string: *mut [TChar; 128],
+                id: ParamID,
+                value_normalized: ParamValue,
+                string: *mut [TChar; 128],
             ) -> tresult {
-                kNotImplemented
+                if string.is_null() {
+                    return kResultFalse;
+                }
+                if id != GAIN_PARAM {
+                    // Refuses after writing text, so only the result keeps it from the host.
+                    // SAFETY: `string` is non-null (checked above) and the host's writable String128.
+                    write_tchar(unsafe { &mut *string }, "Refused");
+                    return kResultFalse;
+                }
+                let text = format!("{value_normalized:.2} dB");
+                // SAFETY: `string` is non-null (checked above) and the host's writable String128.
+                write_tchar(unsafe { &mut *string }, &text);
+                kResultOk
             }
 
             unsafe fn getParamValueByString(
@@ -2010,6 +2051,7 @@ fn host_note(
         channel,
         is_note_on,
         frame_offset,
+        message: HostMidiMessage::Note,
     }
 }
 
@@ -2268,13 +2310,57 @@ fn the_parameter_list_omits_hidden_parameters() {
 
     let parameters = wrapper.get_parameters();
 
-    assert_eq!(parameters.len(), 1);
-    assert_eq!(parameters[0].id, GAIN_PARAM);
+    assert_eq!(
+        parameters.iter().map(|p| p.id).collect::<Vec<_>>(),
+        vec![GAIN_PARAM, METER_PARAM]
+    );
     assert_eq!(parameters[0].name, "Gain");
     assert_eq!(parameters[0].unit.as_deref(), Some("dB"));
     assert_eq!(parameters[0].min_value, 0.0);
     assert_eq!(parameters[0].max_value, 1.0);
     assert!(parameters[0].is_automatable);
+}
+
+/// The live parameter carries the plugin's own text, step count and flags, and
+/// read-only still folds out of automation.
+#[test]
+fn the_parameter_list_carries_display_text_step_count_and_flags() {
+    let state = FakeState::new();
+    let wrapper = load(&state, COMBINED_CID);
+
+    let parameters = wrapper.get_parameters();
+
+    let gain = &parameters[0];
+    assert_eq!(gain.display_text.as_deref(), Some("1.00 dB"));
+    assert_eq!(gain.step_count, 3);
+    assert!(gain.is_list);
+    assert!(!gain.is_read_only);
+
+    let meter = &parameters[1];
+    assert_eq!(meter.id, METER_PARAM);
+    assert_eq!(
+        meter.display_text, None,
+        "a plugin that refuses the text call has no text"
+    );
+    assert_eq!(meter.step_count, 0);
+    assert!(!meter.is_list);
+    assert!(meter.is_read_only);
+    assert!(
+        !meter.is_automatable,
+        "a read-only parameter is never automatable"
+    );
+}
+
+#[test]
+fn the_text_of_a_value_comes_from_the_controller() {
+    let state = FakeState::new();
+    let wrapper = load(&state, COMBINED_CID);
+
+    assert_eq!(
+        wrapper.parameter_value_text(GAIN_PARAM, 0.25).as_deref(),
+        Some("0.25 dB")
+    );
+    assert_eq!(wrapper.parameter_value_text(METER_PARAM, 0.25), None);
 }
 
 /// The runtime owner queues a host write for the audio thread, and the audio
@@ -2678,6 +2764,46 @@ fn both_state_chunks_round_trip_through_the_seams_single_blob() {
         "the controller was never shown the processor state, so its editor \
          would open on the values of the previous session"
     );
+}
+
+/// A write queued before a load is older than the state that replaced it.
+/// Delivering it in the next block would revert its parameter to the value the
+/// load just overwrote.
+#[test]
+fn a_host_write_queued_before_a_state_load_does_not_reach_the_next_block() {
+    let state = FakeState::new();
+    let mut wrapper = load(&state, SPLIT_COMPONENT_CID);
+    render(&mut wrapper, 1.0, 8);
+    wrapper.set_parameter(GAIN_PARAM, 0.25);
+
+    wrapper
+        .set_state(&encode_state(b"processor-state", b""))
+        .expect("the processor takes the chunk");
+    render(&mut wrapper, 1.0, 8);
+
+    assert_eq!(
+        state.processor_gain(),
+        1.0,
+        "a write made before the load reached the processor after it"
+    );
+}
+
+/// A refused load left the processor on its previous state, so the write made
+/// for that state is still owed to it.
+#[test]
+fn a_host_write_queued_before_a_refused_state_load_still_reaches_the_next_block() {
+    let state = FakeState::new();
+    let mut wrapper = load(&state, SPLIT_COMPONENT_CID);
+    render(&mut wrapper, 1.0, 8);
+    wrapper.set_parameter(GAIN_PARAM, 0.25);
+    state.refuses_set_state.store(true, Ordering::Release);
+
+    wrapper
+        .set_state(&encode_state(b"processor-state", b""))
+        .expect_err("the processor refused the chunk");
+    render(&mut wrapper, 1.0, 8);
+
+    assert_eq!(state.processor_gain(), 0.25);
 }
 
 /// A combined class is one object, so its two `getState` entry points return the
@@ -4523,14 +4649,17 @@ fn a_full_queue_keeps_its_count_and_ends_on_the_newest_value() {
 /// A full queue ends on the newest value whatever offset the new point names,
 /// including one an earlier middle point already holds.
 /// Mutation: test the equal-offset replacement before the full-queue law — the
-/// middle point takes 99.0 and the queue ends on 64.0.
+/// middle point takes 99.0 and the queue ends on its old last value.
 #[test]
 fn a_full_queue_given_a_point_at_a_middle_offset_still_ends_on_it() {
     let changes = HostParameterChanges::new();
     for point in 0..MAX_QUEUE_POINTS {
         changes.stage(3, point as u32 * 2, point as f64);
     }
-    assert_eq!(changes.queues[0].last_value(), Some(64.0));
+    assert_eq!(
+        changes.queues[0].last_value(),
+        Some((MAX_QUEUE_POINTS - 1) as f64)
+    );
 
     changes.stage(3, 4, 99.0);
 

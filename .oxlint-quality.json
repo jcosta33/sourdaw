@@ -71,13 +71,18 @@
                 ],
                 "max-params": ["error", { "max": 4 }],
                 "no-new-wrappers": "error",
+                "eslint/no-unreachable-loop": [
+                    "error",
+                    { "ignore": ["ForOfStatement", "ForInStatement", "DoWhileStatement"] }
+                ],
+                "eslint/prefer-object-has-own": "error",
                 "sourdaw-craft/no-positional-boolean-flags": "error",
                 "typescript/no-non-null-assertion": "error",
                 "unicorn/no-invalid-remove-event-listener": "error"
             }
         },
         {
-            "files": ["src/{app,helpers,infra,routes,utils}/**/*.{ts,tsx}"],
+            "files": ["src/{app,components,helpers,infra,modules,routes,utils}/**/*.{ts,tsx}"],
             "excludeFiles": [
                 "**/*.d.ts",
                 "**/*.{spec,test,mock}.{ts,tsx}",

@@ -321,7 +321,7 @@ pub fn apply_pending_editor_resizes(
         signal_pending_editor_resize,
     );
     RESIZE_RETRY.forget_absent(&runtimes);
-    for (instance_id, runtime) in &runtimes {
+    for (instance_id, runtime) in runtimes.iter() {
         if !RESIZE_RETRY.admits(instance_id, signal_pending_editor_resize) {
             continue;
         }
@@ -1099,6 +1099,10 @@ mod tests {
             max_value: 1.0,
             unit: None,
             is_automatable: true,
+            display_text: None,
+            step_count: 0,
+            is_list: false,
+            is_read_only: false,
         }
     }
 

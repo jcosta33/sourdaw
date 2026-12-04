@@ -1,69 +1,117 @@
 import { type UnsupportedPerceptualConstraint } from '../../models/PerceptualConstraint';
 
 import {
+    ANY,
+    ASSURED_NEGATION,
+    ASSURING_LEAD,
+    ASSURING_NOT_TO,
+    AT,
     AVOID_VERB,
     BECOMING_VERB,
     CAUSING_VERB,
+    CHANGING_VERB,
+    CLAUSE_END,
     CLAUSE_JOINING_AMPERSAND,
+    CLAUSE_OPENING_AHEAD,
     CLAUSE_PUNCTUATION,
     CLAUSE_SEPARATOR,
     CLAUSE_SUBJECT,
     COMPARED_DIRECTION,
     DEGREE_WORD,
+    OPENING_DEGREE_WORD,
     DETERMINER,
     FROM,
     HARD_BOUNDARY_WORD,
+    HELD_STATE,
     holdingKeep,
+    IMPERATIVE_MAKE,
     LEAVE_VERB,
     LINKING_VERB,
-    LIST_JOINER,
     MASK_GLYPH,
     MIX_PRONOUN,
     MODAL_VERB_NEGATION,
     MOVE_LEAD_VERB,
     NEGATION,
     NO,
+    NOT_AFTER_UNSPLIT_JOINER,
     NOT_PERMITTED,
     OBJECT_MEMBERS,
+    OBJECT_PREPOSITION,
     POSSESSIVE_DETERMINER,
     PREDICATE_WORD,
+    REFUSING_NOT,
     SCOPE_WORD,
+    SEGMENT_JOINER,
     SPACED_AMPERSAND,
     STOP_VERB,
+    STRESSED,
     SUBORDINATOR,
-    WANTING_VERB,
+    WANT_LEAD,
+    WITHOUT_WORD,
+    WOULD_NOT,
 } from './constraintClauseWords';
-import { DIRECTION, MEASURED_NOUN, MEASURED_WORD, MOVE_WORD, NOUN_VERB_HEAD, WORD_END } from './constraintDirections';
+import {
+    DIRECTION,
+    MEASURED_NOUN,
+    MEASURED_WORD,
+    MOVE_WORD,
+    NOUN_VERB_HEAD,
+    SPLIT_VERB_HEAD_WORD,
+    SPLIT_VERB_PARTICLE_WORD,
+    WORD_END,
+} from './constraintDirections';
+import { matchesOf } from './matchesOf';
 
 /** A span of the request a constraint reader consumed, start inclusive and end exclusive. */
 export type ConsumedSpan = { start: number; end: number };
 /** A clause the net recorded unsupported, with the span of the request it quotes. */
 export type UnreadClause = { unsupported: UnsupportedPerceptualConstraint; span: ConsumedSpan };
 
+/** A level verb split around its object, which names a measured move as "turn up" does: "turn the vocal up". */
+const SPLIT_MOVE = String.raw`${SPLIT_VERB_HEAD_WORD}\s+${OBJECT_MEMBERS}\s+${SPLIT_VERB_PARTICLE_WORD}`;
 /** A clause is recorded only for a measured word a protection governs, so a request naming none reads nothing. */
-const ANY_MEASURED_WORD = new RegExp(String.raw`${MEASURED_WORD}|${MEASURED_NOUN}|${COMPARED_DIRECTION}`, 'iu');
-const MEASURED_QUALITY = new RegExp(String.raw`\b${MEASURED_WORD}${WORD_END}`, 'giu');
+const ANY_MEASURED_WORD = new RegExp(
+    String.raw`${MEASURED_WORD}|${MEASURED_NOUN}|${COMPARED_DIRECTION}|${SPLIT_MOVE}${WORD_END}`,
+    'iu'
+);
+const MEASURED_QUALITY = new RegExp(String.raw`\b(?:${MEASURED_WORD}|${SPLIT_MOVE})${WORD_END}`, 'giu');
 /**
  * What a keep or leave holding what it names governs: a measured noun or a comparison it keeps ("keep
  * the drums quieter than the vocal"), never a way a quality moves.
  */
-const HELD_QUALITY = new RegExp(String.raw`\b(?:${MEASURED_NOUN}${WORD_END}|${COMPARED_DIRECTION})`, 'giu');
+const HELD_QUALITY = new RegExp(
+    String.raw`\b(?:${MEASURED_NOUN}${WORD_END}(?=${CLAUSE_END}|\s+(?:${HELD_STATE}|${OBJECT_PREPOSITION}|${AT})${WORD_END})|${COMPARED_DIRECTION})`,
+    'giu'
+);
+/**
+ * What a stop or prevent governs: a way a quality moves, never a bare measured noun, which a stop names
+ * as part of what it fixes ("stop the vocal volume jumping around") rather than as a quality it holds.
+ */
+const PREVENTED_QUALITY = new RegExp(
+    String.raw`\b(?!${MEASURED_NOUN}${WORD_END})(?:${MEASURED_WORD}|${SPLIT_MOVE})${WORD_END}`,
+    'giu'
+);
 /**
  * A linking verb governs a measured word only when that word follows it ("shouldn't be louder"); one
  * opening another verb phrase ("don't be afraid to make it wider") governs nothing measured.
  */
-const LINKED_QUALITY = String.raw`${LINKING_VERB}\s+(?:${DEGREE_WORD}\s+)?${MEASURED_WORD}`;
+const LINKED_QUALITY = String.raw`${LINKING_VERB}\s+(?:${DEGREE_WORD}\s+)*${MEASURED_WORD}`;
 /**
- * The verbs a negation governs a measured word through: one that moves a level, makes it become one or
- * wants it ("I don't want it louder").
+ * The verbs a negation governs a measured word through: one that moves a level, makes it become one,
+ * changes into one ("the vocal never gets louder") or wants it ("I don't want it louder").
  */
-const GOVERNED_VERB = String.raw`(?:${LINKED_QUALITY}|${CAUSING_VERB}|${WANTING_VERB}|${NOUN_VERB_HEAD}|${DIRECTION})`;
+const GOVERNED_VERB = String.raw`(?:${LINKED_QUALITY}|${CAUSING_VERB}|${CHANGING_VERB}|${WANT_LEAD}|${NOUN_VERB_HEAD}|${DIRECTION})`;
 /**
  * A negation or modal directly before what it governs; a modal names its subject too. A third-person
  * "doesn't" opens nothing here: beside a move it describes the sound or states a purpose ("so it
- * doesn't get lost"), and the bound it states alone ("the mix doesn't get louder") a reader consumes.
+ * doesn't get lost"), and the bound it states alone ("the mix doesn't get louder") a reader consumes. A
+ * wish "do not" refuses is a governed verb above; one refused through "would not" opens here ("I wouldn't
+ * want the drums louder in the chorus"), a bare
+ * "not" refuses a direction ("just not any louder"), "make sure" makes a copula negation a request ("make
+ * sure the vocal isn't louder in the chorus"), and "without" may name the subject of the move it rules
+ * out ("without the mix getting louder in the chorus").
  */
-const NEGATED_GOVERNOR = String.raw`(?:(?<modal>${MODAL_VERB_NEGATION})|${NEGATION}|${AVOID_VERB})\s+${GOVERNED_VERB}`;
+const NEGATED_GOVERNOR = String.raw`(?:(?:(?<modal>${MODAL_VERB_NEGATION})|${NEGATION}|${AVOID_VERB}|${ASSURING_NOT_TO})\s+${GOVERNED_VERB}|${WOULD_NOT}\s+${WANT_LEAD}|${REFUSING_NOT}\s+(?:${ANY}\s+)?${DIRECTION}|${ASSURING_LEAD}\s+${OBJECT_MEMBERS}\s+${ASSURED_NEGATION}|${WITHOUT_WORD}\s+${OBJECT_MEMBERS}${STRESSED}\s+${MOVE_LEAD_VERB})`;
 /**
  * What makes a clause protective of a measured quality: a negation or modal directly before a verb
  * it governs the quality through, or a direction ("mustn't get louder"); a keep-type verb continuing
@@ -76,7 +124,7 @@ const NEGATED_GOVERNOR = String.raw`(?:(?<modal>${MODAL_VERB_NEGATION})|${NEGATI
  */
 function buildProtectiveClause(heldTerms: string): RegExp {
     return new RegExp(
-        String.raw`\b(?:${NEGATED_GOVERNOR}|${NOT_PERMITTED}(?<holding>${holdingKeep(heldTerms)}|${LEAVE_VERB})|${NOT_PERMITTED}${STOP_VERB}|${NO}\s+${MEASURED_WORD})${WORD_END}`,
+        String.raw`\b(?:${NEGATED_GOVERNOR}|${NOT_PERMITTED}(?:(?<holding>${holdingKeep(heldTerms)}|${LEAVE_VERB})|(?<stopping>${STOP_VERB}))|${NO}\s+${MEASURED_WORD})${WORD_END}`,
         'iu'
     );
 }
@@ -105,7 +153,10 @@ const PREVENTED_MOVE = new RegExp(
  * louder"), while a prevented move named in the protection's own complement ("stop the drums from
  * getting wider") sits before it.
  */
-const GOVERNED_END = new RegExp(String.raw`\b(?:${SUBORDINATOR}|${CLAUSE_SUBJECT})${WORD_END}`, 'iu');
+const GOVERNED_END = new RegExp(
+    String.raw`\b(?:${SUBORDINATOR}|${CLAUSE_SUBJECT}|${NOT_AFTER_UNSPLIT_JOINER}${IMPERATIVE_MAKE})${WORD_END}|${CLAUSE_OPENING_AHEAD}`,
+    'iu'
+);
 const COMPARISON = new RegExp(String.raw`\b${COMPARED_DIRECTION}`, 'iu');
 /**
  * Hard clause boundaries, a separator among them ("don't make it harsh - brighten the vocal"); an "and",
@@ -115,12 +166,12 @@ const COMPARISON = new RegExp(String.raw`\b${COMPARED_DIRECTION}`, 'iu');
  * The joiner is tried first, so the comma is never read as a boundary of its own.
  */
 const BOUNDARY = new RegExp(
-    String.raw`(?<joiner>(?:,\s*)?\b${LIST_JOINER}\b|${CLAUSE_JOINING_AMPERSAND}|${SPACED_AMPERSAND})|${CLAUSE_PUNCTUATION}|(?<separator>${CLAUSE_SEPARATOR})|\b${HARD_BOUNDARY_WORD}\b`,
+    String.raw`(?<joiner>(?:,\s*)?\b${SEGMENT_JOINER}\b|${CLAUSE_JOINING_AMPERSAND}|${SPACED_AMPERSAND})|${CLAUSE_PUNCTUATION}|(?<separator>${CLAUSE_SEPARATOR})|\b${HARD_BOUNDARY_WORD}\b`,
     'giu'
 );
 /** The words a joined clause may open with and still continue the protection before it. */
 const CONTINUES = new RegExp(
-    String.raw`^\s*(?:(?:${DETERMINER}|${POSSESSIVE_DETERMINER}|${MIX_PRONOUN}|${DEGREE_WORD})${WORD_END}|${MASK_GLYPH}|${SCOPE_WORD}\b|${DIRECTION})`,
+    String.raw`^\s*(?:(?:${DETERMINER}|${POSSESSIVE_DETERMINER}|${MIX_PRONOUN}|${OPENING_DEGREE_WORD})${WORD_END}|${MASK_GLYPH}|${SCOPE_WORD}\b|${DIRECTION})`,
     'iu'
 );
 /**
@@ -130,7 +181,7 @@ const CONTINUES = new RegExp(
  * A verb of its own ("don't make it harsh - brighten the vocal") opens a clause of its own.
  */
 const DANGLING_REST = new RegExp(
-    String.raw`^\s*(?:${FROM}|${BECOMING_VERB}|${LINKING_VERB}|(?:${DEGREE_WORD}\s+)?${DIRECTION})${WORD_END}`,
+    String.raw`^\s*(?:${FROM}|${BECOMING_VERB}|${LINKING_VERB}|(?:${OPENING_DEGREE_WORD}\s+)?${DIRECTION})${WORD_END}`,
     'iu'
 );
 /** A joined clause whose object takes a verb of its own states its own clause: "and the vocal needs …". */
@@ -151,7 +202,7 @@ function segmentsOf(masked: string): Segment[] {
     let start = 0;
     let joined = false;
     let separated = false;
-    for (const boundary of masked.matchAll(BOUNDARY)) {
+    for (const boundary of matchesOf(BOUNDARY, masked)) {
         segments.push({ start, end: boundary.index, joined, separated });
         start = boundary.index + boundary[0].length;
         joined = boundary.groups?.joiner !== undefined;
@@ -169,14 +220,14 @@ function continuesChain(text: string): boolean {
  * The words a segment's protection governs, as offsets into the masked request, and whether the
  * protection is a keep or leave holding what it names rather than a negation bounding a move.
  */
-type Governed = { start: number; end: number; holds: boolean };
+type Governed = { start: number; end: number; holds: boolean; stops: boolean };
 
 /**
  * A protection chain: where it starts, whether it holds what it names, and whether a joined segment
  * may continue it, which only an opening that governed a measured word or a reader's clause allows,
  * so "without making it harsh and the drums louder" continues nothing.
  */
-type Chain = { start: number; holds: boolean; continuable: boolean };
+type Chain = { start: number; holds: boolean; stops: boolean; continuable: boolean };
 
 type ChainStep = { chain: Chain; governed: Governed };
 
@@ -203,16 +254,21 @@ function readProtection(segment: Segment, text: string, protective: RegExp): Gov
     const start = modalSubject ? 0 : protection.index;
     const end = governedEnd(text, protection.index + protection[0].length);
     const holds = protection.groups?.holding !== undefined && !PREVENTED_MOVE.test(text.slice(protection.index, end));
-    return { start: segment.start + start, end: segment.start + end, holds };
+    const stops = protection.groups?.stopping !== undefined;
+    return { start: segment.start + start, end: segment.start + end, holds, stops };
+}
+
+function governedPattern({ holds, stops }: Pick<Governed, 'holds' | 'stops'>): RegExp {
+    if (holds) {
+        return HELD_QUALITY;
+    }
+    return stops ? PREVENTED_QUALITY : MEASURED_QUALITY;
 }
 
 /** Where the measured words a span governs stand; a hold governs what it names, never a move a joined clause asks for. */
 function governedWords(masked: string, governed: Governed): number[] {
-    const pattern = governed.holds ? HELD_QUALITY : MEASURED_QUALITY;
-    return Array.from(
-        masked.slice(governed.start, governed.end).matchAll(pattern),
-        (word) => governed.start + word.index
-    );
+    const pattern = governedPattern(governed);
+    return matchesOf(pattern, masked.slice(governed.start, governed.end)).map((word) => governed.start + word.index);
 }
 
 function overlapsConsumed(governed: Governed, consumed: readonly ConsumedSpan[]): boolean {
@@ -228,11 +284,11 @@ function chainStep(segment: Segment, chain: Chain | null, request: NetRequest): 
     const text = request.masked.slice(segment.start, segment.end);
     const end = segment.start + governedEnd(text, 0);
     if (chain?.continuable === true && segment.joined && continuesChain(text)) {
-        return { chain, governed: { start: segment.start, end, holds: chain.holds } };
+        return { chain, governed: { start: segment.start, end, holds: chain.holds, stops: chain.stops } };
     }
     if (chain !== null && !chain.continuable && (segment.separated || segment.joined) && DANGLING_REST.test(text)) {
-        const governed = { start: segment.start, end, holds: false };
-        return { chain: { ...chain, holds: false, continuable: true }, governed };
+        const governed = { start: segment.start, end, holds: false, stops: false };
+        return { chain: { ...chain, holds: false, stops: false, continuable: true }, governed };
     }
     const governed = readProtection(segment, text, request.protective);
     if (governed === null) {
@@ -240,7 +296,7 @@ function chainStep(segment: Segment, chain: Chain | null, request: NetRequest): 
     }
     const continuable =
         governedWords(request.masked, governed).length > 0 || overlapsConsumed(governed, request.consumed);
-    return { chain: { start: segment.start, holds: governed.holds, continuable }, governed };
+    return { chain: { start: segment.start, holds: governed.holds, stops: governed.stops, continuable }, governed };
 }
 
 function isConsumed(index: number, consumed: readonly ConsumedSpan[]): boolean {

@@ -20,11 +20,16 @@ use daw_dsp::crumbs::types::{CrumbsCommand, CrumbsMode, RecordState};
 ///
 /// RT-safety: all scratch buffers are preallocated. No heap allocation occurs
 /// in any `NativePlugin` method.
-use daw_engine::plugin_slot::{CaptureInputBlock, MidiNoteEvent, NativePlugin, TransportState};
+use daw_engine::midi::channel_message_shedding::push_keeping_held_events;
+use daw_engine::midi_fx::MidiEventBuffer;
+use daw_engine::plugin_slot::{
+    CaptureInputBlock, MidiChannelMessage, MidiNoteEvent, NativePlugin, TransportState,
+};
 use daw_engine::{CaptureFirstInput, CapturePeriodObservation};
 use daw_plugin_host::{
-    signal_pending_process_refusal, HostMidiEvent, HostParameterUpdate, HostTransport,
-    HostedPluginRuntime, HostedRuntime, PluginError, PluginParameter, ProcessingGate,
+    signal_pending_process_refusal, HostMidiEvent, HostMidiMessage, HostParameterUpdate,
+    HostTransport, HostedPluginRuntime, HostedRuntime, PluginError, PluginParameter,
+    ProcessingGate,
 };
 use rtrb::Consumer;
 use std::cell::UnsafeCell;
@@ -100,7 +105,7 @@ const PLUGIN_LIFECYCLE_RETIRED: u8 = 2;
 /// a slow call from a hung one; this one is chosen to sit well clear of every
 /// bound the host already puts on a control call's own waits. A control call
 /// spends at most 2 s on the RT seam (every production `with_control` timeout)
-/// and 2 s on the editor's UI-thread hop (`EDITOR_UI_THREAD_DEADLINE`), and the
+/// and 2 s on the editor's UI-thread hop (`EDITOR_UI_THREAD_DEADLINE`; a visit's re-hops for a busy seam are clipped to its own timeout), and the
 /// host gives a whole plugin instantiation plus its full capability query 10 s
 /// in the scan worker (`WORKER_TIMEOUT`) and one shell window round trip 10 s
 /// (`WINDOW_HOST_DEADLINE`). A gate held longer than the longest of those makes
@@ -117,22 +122,29 @@ const CONTROL_GATE_POLL: Duration = Duration::from_millis(2);
 /// (`src/modules/PluginHost/useCases/pluginLifecycle/isPluginUnresponsiveFailure.ts`).
 const PLUGIN_UNRESPONSIVE_MARKER: &str = "plugin-unresponsive:";
 
-/// The retention queue's filler value. `MidiNoteEvent` has no `Default`, so the
-/// inert note-off stands in; its fields are never read past
-/// `retained_event_count`.
-const EMPTY_RETAINED_EVENT: MidiNoteEvent = MidiNoteEvent {
-    note: 0,
-    velocity: 0,
-    channel: 0,
-    is_note_on: false,
-    probability_cutoff: 0,
-    project_probability_seed: 0,
-    clip_id_hash: 0,
-    event_id_hash: 0,
-    absolute_occurrence_index: 0,
-    frame_offset: 0,
-    articulation_id: None,
-};
+/// The event a hosted plugin is handed for one the engine delivered: its key
+/// or channel message, its channel, and the sample it applies at.
+fn host_midi_event(event: &MidiNoteEvent) -> HostMidiEvent {
+    HostMidiEvent {
+        note: event.note,
+        velocity: event.velocity,
+        channel: event.channel,
+        is_note_on: event.is_note_on,
+        frame_offset: event.frame_offset,
+        message: host_midi_message(event.message),
+    }
+}
+
+fn host_midi_message(message: MidiChannelMessage) -> HostMidiMessage {
+    match message {
+        MidiChannelMessage::Note => HostMidiMessage::Note,
+        MidiChannelMessage::ControlChange { controller, value } => {
+            HostMidiMessage::ControlChange { controller, value }
+        }
+        MidiChannelMessage::PitchBend { value } => HostMidiMessage::PitchBend { value },
+        MidiChannelMessage::ChannelPressure { value } => HostMidiMessage::ChannelPressure { value },
+    }
+}
 
 /// Run one of the non-RT control path's blocking bodies — lock acquisition,
 /// seam wait, or the plugin operation itself — without parking an async worker
@@ -667,17 +679,22 @@ impl<Runtime: HostedPluginRuntime> ControlVisit<'_, Runtime> {
     }
 
     /// Run `call` against the wrapper on `ui`'s thread, claiming the access seam
-    /// only once the call has landed there.
+    /// only once the call has landed there, and never waiting for it there.
     ///
     /// The seam is what the audio thread's `with_process` competes for, and the
     /// wait for the shell's thread to take the call is unbounded by anything
     /// this instance does: a seam held across it skips the plugin's blocks for
     /// as long as the shell is busy. So the wait holds the gate alone. Landed,
-    /// the call waits up to `timeout` for the seam — while this visit holds the
-    /// gate, the audio thread is the seam's only other holder, and it lets go
-    /// at the end of a block, so the UI thread waits on nothing that waits on
-    /// it. The seam then covers the plugin's own call, because that call is
-    /// handed the whole wrapper the audio thread also borrows.
+    /// the call makes one non-blocking try at the seam. The seam is free unless
+    /// the audio thread is inside a block, and a plugin whose block hangs holds
+    /// it indefinitely, so the shell's thread — which every editor, menu and
+    /// window of the app shares — waits for it not at all: a busy seam hands
+    /// the call back unrun. The caller, still holding the gate on its own
+    /// thread, backs off and hops again until `timeout` has passed from the
+    /// start of the visit, then refuses with [`PluginControlRefusal::TimedOut`].
+    /// A visit run on the UI thread itself waits at most [`UI_THREAD_SEAM_WAIT`].
+    /// The seam then covers the plugin's own call, because that call is handed
+    /// the whole wrapper the audio thread also borrows.
     pub fn on_ui_thread<Ui, Produced>(
         &self,
         ui: &Ui,
@@ -694,7 +711,8 @@ impl<Runtime: HostedPluginRuntime> ControlVisit<'_, Runtime> {
 
     /// [`Self::on_ui_thread`], withdrawing the call if the UI thread has not
     /// started it by `hop_deadline`; for a caller on a timer, whose retry
-    /// carries a call withdrawn unrun.
+    /// carries a call withdrawn unrun. The deadline bounds each hop, and
+    /// `timeout` the whole visit.
     pub fn on_ui_thread_within<Ui, Produced>(
         &self,
         ui: &Ui,
@@ -710,44 +728,96 @@ impl<Runtime: HostedPluginRuntime> ControlVisit<'_, Runtime> {
         self.hop(ui, Some(hop_deadline), timeout, call)
     }
 
-    fn hop<Ui, Produced>(
+    fn hop<Ui, Produced, Call>(
         &self,
         ui: &Ui,
         hop_deadline: Option<Duration>,
         timeout: Duration,
-        call: impl FnOnce(&mut Runtime) -> Produced + Send + 'static,
+        call: Call,
     ) -> Result<Produced, PluginControlError<UiThreadError>>
     where
         Ui: UiThread + ?Sized,
         Runtime: 'static,
         Produced: Send + 'static,
+        Call: FnOnce(&mut Runtime) -> Produced + Send + 'static,
     {
-        let owner = LentRef::new(self.owner);
-        let landed = move || {
-            // SAFETY: lent for exactly this call, and the hop below parks this
-            // visit — and with it the borrow of the owner — until the call has
-            // run or been withdrawn unrun.
-            unsafe {
-                owner.with(|owner| {
-                    owner.spin_for_control(timeout, |runtime| {
-                        Ok::<_, std::convert::Infallible>(call(runtime))
-                    })
-                })
-            }
+        let started = Instant::now();
+        let deadline = started + timeout;
+        // A caller that is itself the UI thread is the shell's one thread, so
+        // its wait for the seam is the short bound, not the control timeout.
+        let seam_wait_until = if ui.is_ui_thread() {
+            deadline.min(started + UI_THREAD_SEAM_WAIT)
+        } else {
+            deadline
         };
-        let hopped = without_stalling_async_worker(|| match hop_deadline {
-            Some(deadline) => call_on_ui_thread_within(ui, deadline, landed),
-            None => call_on_ui_thread(ui, landed),
-        });
-        match hopped {
-            Err(unreached) => Err(PluginControlError::Operation(unreached)),
-            Ok(Ok(produced)) => Ok(produced),
-            Ok(Err(PluginControlError::Refused(refusal))) => {
-                Err(PluginControlError::Refused(refusal))
+        let mut call = call;
+        let mut rehop = false;
+        loop {
+            // A hop after the first is clipped to what is left of `timeout`, so
+            // a shell that stops taking work mid-wait cannot stretch the visit
+            // past the longer of `timeout` and one hop.
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let this_hop = match (rehop, hop_deadline) {
+                (false, hop_deadline) => hop_deadline,
+                (true, Some(hop_deadline)) => Some(hop_deadline.min(remaining)),
+                (true, None) => Some(remaining),
+            };
+            let owner = LentRef::new(self.owner);
+            let landed = move || {
+                // SAFETY: lent for exactly this call, and the hop below parks
+                // this visit — and with it the borrow of the owner — until the
+                // call has run or been withdrawn unrun.
+                unsafe { owner.with(|owner| owner.try_run_landed(call)) }
+            };
+            let hopped = without_stalling_async_worker(|| match this_hop {
+                Some(this_hop) => call_on_ui_thread_within(ui, this_hop, landed),
+                None => call_on_ui_thread(ui, landed),
+            });
+            match hopped {
+                Ok(Landed::Ran(produced)) => return Ok(produced),
+                Ok(Landed::SeamBusy(returned)) => call = returned,
+                // The seam was busy on an earlier hop, so this one running out
+                // of time is the seam's timeout, not the shell's.
+                Err(UiThreadError::NotRunInTime) if rehop => return Err(self.seam_timed_out()),
+                Err(unreached) => return Err(PluginControlError::Operation(unreached)),
             }
-            Ok(Err(PluginControlError::Operation(never))) => match never {},
+
+            if Instant::now() >= seam_wait_until {
+                return Err(self.seam_timed_out());
+            }
+            without_stalling_async_worker(|| thread::sleep(SEAM_RETRY_BACKOFF));
+            rehop = true;
         }
     }
+
+    fn seam_timed_out(&self) -> PluginControlError<UiThreadError> {
+        PluginControlError::Refused(PluginControlRefusal::TimedOut {
+            plugin: self.owner.name.clone(),
+        })
+    }
+}
+
+/// How long a visit waits, off the UI thread, before it hops again to find the
+/// access seam free; the audio thread's block is normally far shorter.
+const SEAM_RETRY_BACKOFF: Duration = Duration::from_millis(2);
+
+/// The most a visit run on the UI thread itself waits for the audio seam.
+///
+/// Its callers are an OS window close and the quit cascade's editor close, which
+/// cannot hop elsewhere and must not fail merely because the audio thread is
+/// inside a block: while playing, the seam is held for part of every block, and
+/// a plugin's processing of one block is a few milliseconds even under heavy
+/// load. 50 ms is comfortably above that, so a close finds the seam free, and
+/// far below the control timeout, so a plugin whose block hangs costs the shell
+/// at most this before the close refuses.
+const UI_THREAD_SEAM_WAIT: Duration = Duration::from_millis(50);
+
+/// What a call that hopped to the UI thread found there.
+enum Landed<Produced, Call> {
+    /// The seam was free and the call ran under it.
+    Ran(Produced),
+    /// The audio thread held the seam; the call comes back unrun.
+    SeamBusy(Call),
 }
 
 /// Why the control path refused to run an operation against one hosted
@@ -969,6 +1039,13 @@ impl PluginRuntimeLifecycle {
 
     fn is_active(&self) -> bool {
         self.state.load(Ordering::SeqCst) == PLUGIN_LIFECYCLE_ACTIVE
+    }
+
+    /// Whether the unload that closed this instance has finished. Unlike an
+    /// unloading instance, which a cancelled unload returns to service, a
+    /// retired one never serves again.
+    fn is_retired(&self) -> bool {
+        self.state.load(Ordering::Acquire) == PLUGIN_LIFECYCLE_RETIRED
     }
 
     fn begin_unload(&self) {
@@ -1507,6 +1584,10 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         self.lifecycle.retire();
     }
 
+    pub fn is_retired(&self) -> bool {
+        self.lifecycle.is_retired()
+    }
+
     pub fn ensure_public_control_allowed(&self) -> Result<(), PluginControlRefusal> {
         self.ensure_active_lifecycle()
     }
@@ -2019,6 +2100,22 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         }
     }
 
+    /// One non-blocking try at the control side of the access seam, for a call
+    /// that has landed on the UI thread: run `call` under it, or hand `call`
+    /// back unrun when the audio thread holds it. Never waits.
+    fn try_run_landed<Produced, Call>(&self, call: Call) -> Landed<Produced, Call>
+    where
+        Call: FnOnce(&mut Runtime) -> Produced,
+    {
+        let Some(_guard) = self.try_claim_control() else {
+            return Landed::SeamBusy(call);
+        };
+        // SAFETY: `_guard` holds the control side of the access seam until this
+        // return, so neither the audio thread nor another control visit can be
+        // inside the wrapper.
+        Landed::Ran(call(unsafe { &mut *self.wrapper.get() }))
+    }
+
     fn with_process<ResultValue>(
         &self,
         operation: impl FnOnce(&mut Runtime, &PendingParameterQueue) -> ResultValue,
@@ -2118,7 +2215,7 @@ pub struct HostedPluginSlot<Runtime = HostedRuntime> {
     /// Preallocated pending parameter drain scratch.
     pending_parameter_scratch: [PendingParameterUpdate; PENDING_PARAMETER_CAPACITY],
     /// Events accepted for this plugin but not yet delivered to it, oldest
-    /// first, with their count.
+    /// first.
     ///
     /// The scheduler clears the buffer it hands over the moment the dispatch
     /// returns, so this slot is the only place an unconsumed event can survive
@@ -2128,8 +2225,7 @@ pub struct HostedPluginSlot<Runtime = HostedRuntime> {
     /// scratch. Both drain at the head of the first block the plugin actually
     /// receives — the note-off a stuck key is waiting for is the event this
     /// exists for.
-    retained_events: [MidiNoteEvent; MAX_MIDI_EVENTS],
-    retained_event_count: usize,
+    retained_events: MidiEventBuffer,
 }
 
 impl<Runtime: HostedPluginRuntime> HostedPluginSlot<Runtime> {
@@ -2142,8 +2238,7 @@ impl<Runtime: HostedPluginRuntime> HostedPluginSlot<Runtime> {
             out_l_scratch: Box::new([0.0f32; MAX_BUFFER]),
             out_r_scratch: Box::new([0.0f32; MAX_BUFFER]),
             pending_parameter_scratch,
-            retained_events: [EMPTY_RETAINED_EVENT; MAX_MIDI_EVENTS],
-            retained_event_count: 0,
+            retained_events: MidiEventBuffer::new(),
         }
     }
 
@@ -2155,25 +2250,21 @@ impl<Runtime: HostedPluginRuntime> HostedPluginSlot<Runtime> {
     /// exists, and the plugin is entitled to reject an event past its frame
     /// count. The queue is exactly one engine buffer deep, which is everything
     /// one dispatch can hand over declined. A second declined block arriving
-    /// while it is still full has nowhere to go: those events are counted on
-    /// the plugin as dropped, because growing the queue would allocate here.
+    /// while it is still full sheds by the engine's one overflow rule —
+    /// superseded channel values first, then the oldest standing ones, never a
+    /// key or a pedal lift — and what it sheds or still cannot hold is counted
+    /// on the plugin as dropped, because growing the queue would allocate here.
     fn retain_events(&mut self, events: &[MidiNoteEvent]) {
-        let room = MAX_MIDI_EVENTS - self.retained_event_count;
-        let kept = events.len().min(room);
-        for (slot, event) in self.retained_events[self.retained_event_count..]
-            .iter_mut()
-            .zip(events)
-            .take(kept)
-        {
-            *slot = MidiNoteEvent {
+        let mut dropped = 0;
+        for event in events {
+            let late = MidiNoteEvent {
                 frame_offset: 0,
                 ..*event
             };
+            dropped += push_keeping_held_events(&mut self.retained_events, late).lost();
         }
-        self.retained_event_count += kept;
-        let dropped = events.len() - kept;
         if dropped > 0 {
-            self.plugin.record_dropped_note_events(dropped);
+            self.plugin.record_dropped_note_events(dropped as usize);
         }
     }
 }
@@ -2241,33 +2332,20 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
         // per-event frame offset travels with the note: dropping it here would
         // collapse a block's timing onto its first frame, whatever the wrapper
         // below does with it.
-        let retained_count = self.retained_event_count;
+        let retained_count = self.retained_events.len();
         let fresh_capacity = MAX_MIDI_EVENTS - retained_count;
         let fresh_staged_count = midi_events.len().min(fresh_capacity);
 
         let mut event_buf = [HostMidiEvent::default(); MAX_MIDI_EVENTS];
-        for (index, slot) in event_buf.iter_mut().enumerate().take(retained_count) {
-            let event = &self.retained_events[index];
-            *slot = HostMidiEvent {
-                note: event.note,
-                velocity: event.velocity,
-                channel: event.channel,
-                is_note_on: event.is_note_on,
-                frame_offset: event.frame_offset,
-            };
+        for (slot, event) in event_buf.iter_mut().zip(self.retained_events.iter()) {
+            *slot = host_midi_event(event);
         }
         for (slot, event) in event_buf[retained_count..]
             .iter_mut()
             .zip(midi_events)
             .take(fresh_staged_count)
         {
-            *slot = HostMidiEvent {
-                note: event.note,
-                velocity: event.velocity,
-                channel: event.channel,
-                is_note_on: event.is_note_on,
-                frame_offset: event.frame_offset,
-            };
+            *slot = host_midi_event(event);
         }
         let count = retained_count + fresh_staged_count;
 
@@ -2302,7 +2380,7 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
                 // Everything staged was delivered. What was staged over is the
                 // tail of a dispatch longer than one block's delivery scratch,
                 // and it drains the same way: at the head of the next block.
-                self.retained_event_count = 0;
+                self.retained_events.clear();
                 self.retain_events(&midi_events[fresh_staged_count..]);
             }
             None => {
@@ -4847,6 +4925,42 @@ mod tests {
         }
     }
 
+    /// A channel message the engine delivers reaches the plugin as that same
+    /// message, on its channel and at its sample, never as a key.
+    #[test]
+    fn a_delivered_channel_message_reaches_the_plugin_as_that_message() {
+        for (engine, host) in [
+            (
+                MidiChannelMessage::ControlChange {
+                    controller: 64,
+                    value: 127,
+                },
+                HostMidiMessage::ControlChange {
+                    controller: 64,
+                    value: 127,
+                },
+            ),
+            (
+                MidiChannelMessage::PitchBend { value: 9000 },
+                HostMidiMessage::PitchBend { value: 9000 },
+            ),
+            (
+                MidiChannelMessage::ChannelPressure { value: 41 },
+                HostMidiMessage::ChannelPressure { value: 41 },
+            ),
+        ] {
+            let mut event = MidiNoteEvent::channel_message(5, engine);
+            event.frame_offset = 23;
+
+            let handed = host_midi_event(&event);
+
+            assert_eq!(
+                (handed.channel, handed.frame_offset, handed.message),
+                (5, 23, host)
+            );
+        }
+    }
+
     /// One note as the engine stamps it for a block. Every field the bridge
     /// copies takes a value of its own, so a packing that read one field into
     /// another shows up as a wrong figure rather than as a note that happens
@@ -4870,6 +4984,7 @@ mod tests {
             event_id_hash: 0,
             absolute_occurrence_index: 0,
             articulation_id: None,
+            message: MidiChannelMessage::Note,
         }
     }
 
@@ -5312,6 +5427,200 @@ mod tests {
         );
     }
 
+    /// A shell whose thread is another thread, which times how long each task
+    /// occupies it and counts them: the cost the rest of the app pays for an
+    /// editor call's hop.
+    #[derive(Default)]
+    struct TimedUiThread {
+        occupancy: Mutex<Vec<Duration>>,
+        ran_on: Mutex<Vec<std::thread::ThreadId>>,
+    }
+
+    impl TimedUiThread {
+        fn hops(&self) -> usize {
+            self.occupancy.lock().expect("the occupancy log").len()
+        }
+    }
+
+    impl UiThread for TimedUiThread {
+        fn is_ui_thread(&self) -> bool {
+            false
+        }
+
+        fn run_on_ui_thread(
+            &self,
+            task: &Arc<crate::host::ui_thread::UiThreadTask>,
+        ) -> Result<(), UiThreadError> {
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        let started = Instant::now();
+                        task.run();
+                        self.occupancy
+                            .lock()
+                            .expect("the occupancy log")
+                            .push(started.elapsed());
+                        self.ran_on
+                            .lock()
+                            .expect("the thread log")
+                            .push(std::thread::current().id());
+                    })
+                    .join()
+                    .expect("the shell thread does not panic");
+            });
+            Ok(())
+        }
+    }
+
+    /// The longest a landed call may sit on the shell's thread when it is not
+    /// running the plugin: one failed compare-exchange and a return.
+    const UI_THREAD_OCCUPANCY_BOUND: Duration = Duration::from_millis(10);
+
+    /// #7427's remainder: a plugin block that hangs holds the seam, and the
+    /// landed call used to poll for it on the shell's thread for the caller's
+    /// whole timeout. The shell's thread now spends only a try per hop, the
+    /// caller waits off it, and the refusal arrives at the caller's own timeout.
+    /// Mutation: poll the seam inside `ControlVisit::hop`'s landed closure —
+    /// the occupancy bound fails.
+    #[test]
+    fn a_hop_that_finds_the_seam_held_frees_the_shell_thread_and_refuses_at_the_timeout() {
+        let (_slot, shared, _notes) = seam_recording_slot();
+        let ui = TimedUiThread::default();
+        let timeout = Duration::from_millis(300);
+        let _audio_block = shared
+            .try_claim_control()
+            .expect("the audio side takes a free seam");
+
+        let started = Instant::now();
+        let outcome = shared.with_control_on_ui_thread(timeout, &ui, |_| ());
+
+        assert_eq!(
+            outcome,
+            Err(PluginControlError::Refused(
+                PluginControlRefusal::TimedOut {
+                    plugin: shared.name.clone()
+                }
+            )),
+            "a seam held past the timeout is the refusal the caller always got"
+        );
+        assert!(
+            started.elapsed() >= timeout,
+            "the caller waits out its own timeout before refusing"
+        );
+        assert!(ui.hops() >= 2, "the caller hops again while it waits");
+        let occupancy = ui.occupancy.lock().expect("the occupancy log");
+        assert!(
+            occupancy
+                .iter()
+                .all(|spent| *spent < UI_THREAD_OCCUPANCY_BOUND),
+            "no hop may hold the shell's thread waiting for the seam: {occupancy:?}"
+        );
+    }
+
+    /// The seam freed while the caller waits: a later hop finds it and the call
+    /// runs, on the shell's thread, and never ran for the hops that found it held.
+    #[test]
+    fn a_seam_freed_while_the_caller_waits_lets_the_call_run_on_a_later_hop() {
+        let (_slot, shared, _notes) = seam_recording_slot();
+        let ui = TimedUiThread::default();
+        let audio_block = shared
+            .try_claim_control()
+            .expect("the audio side takes a free seam");
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+        let outcome = std::thread::scope(|scope| {
+            let counted = Arc::clone(&runs);
+            let caller = scope.spawn(|| {
+                shared.with_control_on_ui_thread(Duration::from_secs(10), &ui, move |_| {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    7
+                })
+            });
+            let waiting_since = Instant::now();
+            while ui.hops() < 1 {
+                assert!(
+                    waiting_since.elapsed() < Duration::from_secs(10),
+                    "the caller must hop at all"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(
+                runs.load(std::sync::atomic::Ordering::SeqCst),
+                0,
+                "a hop that finds the seam held must not run the plugin call"
+            );
+            drop(audio_block);
+            caller.join().expect("the caller does not panic")
+        });
+
+        assert_eq!(outcome, Ok(7), "the call completes once the seam is free");
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(ui.hops() >= 2, "it ran on a later hop than the first");
+        assert!(
+            shared.try_claim_control().is_some(),
+            "the seam is free again once the call has run"
+        );
+    }
+
+    /// A shell whose caller is the UI thread: every task runs inline.
+    struct InlineUiThread;
+
+    impl UiThread for InlineUiThread {}
+
+    /// A close issued from the shell's own thread (an OS window close, the quit
+    /// cascade) while the audio thread is inside a block must wait out the
+    /// block, not fail on the first busy try. Mutation: refuse at once when the
+    /// caller is the UI thread — this fails.
+    #[test]
+    fn a_visit_on_the_ui_thread_waits_out_a_short_audio_block() {
+        let (_slot, shared, _notes) = seam_recording_slot();
+        let audio_block = shared
+            .try_claim_control()
+            .expect("the audio side takes a free seam");
+
+        let outcome = std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(5));
+                drop(audio_block);
+            });
+            shared.with_control_on_ui_thread(Duration::from_secs(2), &InlineUiThread, |_| 9)
+        });
+
+        assert_eq!(
+            outcome,
+            Ok(9),
+            "the call runs once the block's seam is free"
+        );
+    }
+
+    /// A seam held past the bound refuses within about the bound, not the
+    /// control timeout: the shell's thread is not parked for a hung block.
+    #[test]
+    fn a_visit_on_the_ui_thread_refuses_within_the_bound_when_the_seam_stays_held() {
+        let (_slot, shared, _notes) = seam_recording_slot();
+        let _audio_block = shared
+            .try_claim_control()
+            .expect("the audio side takes a free seam");
+
+        let started = Instant::now();
+        let outcome =
+            shared.with_control_on_ui_thread(Duration::from_secs(2), &InlineUiThread, |_| ());
+        let waited = started.elapsed();
+
+        assert_eq!(
+            outcome,
+            Err(PluginControlError::Refused(
+                PluginControlRefusal::TimedOut {
+                    plugin: shared.name.clone()
+                }
+            ))
+        );
+        assert!(
+            waited >= UI_THREAD_SEAM_WAIT && waited < UI_THREAD_SEAM_WAIT * 4,
+            "refused after {waited:?}, expected about {UI_THREAD_SEAM_WAIT:?}"
+        );
+    }
+
     /// Both process entries count a block they could not hand the plugin, and
     /// neither counts one they did. Mutation: drop either
     /// `record_unserved_block` call — its count stays behind.
@@ -5358,6 +5667,9 @@ mod tests {
         drop(guard);
         assert_eq!(shared.unserved_blocks(), 2);
     }
+
+    mod crumbs_channel_messages;
+    mod retention_shedding;
 }
 
 /// Crumbs plugin slot — adapts CrumbsEngine for the native audio thread.
@@ -5902,8 +6214,12 @@ impl CrumbsPluginSlot {
             .store(peak_right.to_bits(), Ordering::Relaxed);
     }
 
-    /// Hand one engine event to the sampler as the command it names.
+    /// Hand one engine event to the sampler as the command it names. The
+    /// sampler voices keys only, so a channel message names none.
     fn dispatch_note(&mut self, event: &MidiNoteEvent) {
+        if !event.is_note() {
+            return;
+        }
         if event.is_note_on {
             self.engine.handle_command(CrumbsCommand::NoteOn {
                 note: event.note,

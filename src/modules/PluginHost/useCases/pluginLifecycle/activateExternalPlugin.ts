@@ -1,6 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { type PluginInstance } from '../../repositories/pluginBridge/types';
 import {
     defaultExternalPluginActivationState,
     externalPluginActivationStore,
@@ -19,12 +20,14 @@ import {
     type CarriedExternalPluginState,
 } from './carriedExternalPluginStates';
 import { clearExternalPluginRestoreFailure } from './clearExternalPluginRestoreFailure';
+import { dropUnpublishedLoad } from './dropUnpublishedLoad';
 import { externalLatencyReporters } from './externalLatencyReporters';
 import {
     externalPluginActivationEpoch,
     externalPluginActivationOutcomes,
     externalPluginActivationTasks,
     type ExternalPluginActivationResult,
+    type OvertakenExternalPluginActivation,
 } from './externalPluginActivationTasks';
 import { externalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
@@ -33,8 +36,13 @@ import { loadPlugin } from './loadPlugin';
 import { markExternalPluginRestoreFailure } from './markExternalPluginRestoreFailure';
 import { pendingKeyedUnloadGenerations, pendingKeyedUnloads } from './pendingKeyedUnloads';
 import { PENDING_UNLOAD_WAIT_TIMEOUT_MS } from './pendingUnloadWaitTimeout';
+import { releaseConsumedCarry } from './releaseConsumedCarry';
+import { rememberOvertakenTask } from './rememberOvertakenTask';
 import { restorePluginState } from './restorePluginState';
 import { pluginLifecycleScheduler } from './serializePluginLifecycle';
+import { settleActivationTask } from './settleActivationTask';
+import { settleOvertakenActivation } from './settleOvertakenActivation';
+import { SUPERSEDED_LOAD, SUPERSEDED_RESTORE } from './supersededActivationOutcomes';
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 import { toExternalPluginParameters } from './toExternalPluginParameters';
 import { watchExternalPluginLatency } from './watchExternalPluginLatency';
@@ -62,11 +70,66 @@ type ActivateExternalPluginInput = {
 
 const NO_ENGINE_MESSAGE = 'Loaded without a running native engine — this plugin processes no audio yet.';
 
-const SUPERSEDED_RESTORE: ExternalPluginActivationResult = {
-    status: 'failed',
-    stage: 'restore',
-    reason: 'External plugin activation was superseded by a runtime teardown',
-};
+function isRestoreFailure(outcome: ExternalPluginActivationResult | undefined): boolean {
+    return outcome?.status === 'failed' && outcome.stage === 'restore';
+}
+
+/** The instance an overtaken load left, else a fresh load. */
+async function loadOrTakeHeldInstance(
+    pluginId: string,
+    instanceId: string,
+    heldInstance: PluginInstance | null
+): Promise<PluginInstance> {
+    if (heldInstance !== null) {
+        return heldInstance;
+    }
+    return loadPlugin(pluginId, instanceId);
+}
+
+/** Publish what a loaded instance reports about itself; answers the pending attachment when no engine took it. */
+function publishLoadedInstance(
+    pluginId: string,
+    instanceId: string,
+    instance: PluginInstance,
+    onLatencyMs: ((latencyMs: number) => void) | undefined
+): ExternalPluginActivationResult {
+    // Before anything else reads it. The metadata is in hand here, so the automation menu is populated
+    // without a second round trip; a plugin that re-declares its parameters later is picked up by
+    // `refreshExternalPluginParameters`.
+    writeExternalPluginParameterSnapshot(instanceId, {
+        engineAttached: instance.engine_plugin_id !== null,
+        parameters: toExternalPluginParameters(instance.parameters),
+    });
+    // What an export reserves after the last note for this instance's decay; later revisions arrive over
+    // `plugin-tail-changed`. A figure held during the load applies only if its native sequence outranks
+    // this answer's.
+    writeExternalPluginTail(instanceId, {
+        tailSamples: instance.tail_samples,
+        sequence: instance.tail_sequence,
+    });
+    const heldTail = tailRevisionsDuringLoad.get(instanceId);
+    if (heldTail !== undefined) {
+        reviseExternalPluginTail(instanceId, heldTail);
+    }
+    tailRevisionsDuringLoad.delete(instanceId);
+    if (instance.engine_plugin_id === null) {
+        // Loaded, but no native engine was running to attach it to, so it renders nothing yet. The first
+        // graph batch starts one and takes this instance over, and `markExternalPluginEngineAttached`
+        // clears the note below when it does — a pending attachment, not a failed one. Reporting it as
+        // failed made every plugin loaded before the first play raise out of the committed action that
+        // loaded it.
+        setActivationStatus(instanceId, 'active', NO_ENGINE_MESSAGE);
+        logger.warn(`External plugin ${pluginId} instance ${instanceId}: ${NO_ENGINE_MESSAGE}`);
+        onLatencyMs?.(instance.latency_ms);
+        return { status: 'active', attachment: 'pending' };
+    }
+    setActivationStatus(instanceId, 'active');
+    // Report the latency read at activation (PH-4). loadPlugin always resolves a PluginInstance with a
+    // numeric latency_ms (0 in the browser stub), so no runtime guard is needed. Later changes arrive
+    // through the plugin-latency-changed subscription instead.
+    onLatencyMs?.(instance.latency_ms);
+    return { status: 'active' };
+}
 
 function activationSlot(instanceId: string): ExternalPluginActivationStatus | undefined {
     return externalPluginActivationStore.value?.byInstanceId[instanceId];
@@ -109,46 +172,39 @@ function takeCarriedState(instanceId: string, pluginId: string): CarriedExternal
  * Restore carried live state into a fresh instance. A rejected carry is
  * dropped here; a restored one stays until the activation task settles (see
  * `releaseConsumedCarry`); one a later teardown overtook keeps it for the next
- * activation.
+ * activation, which consumes it if the plugin accepted it (`overtaken`).
  */
 async function restoreCarriedState(
     instanceId: string,
     pluginId: string,
     carried: CarriedExternalPluginState,
-    isCurrentActivation: () => boolean
-): Promise<'restored' | 'rejected' | 'superseded'> {
+    { isCurrentActivation, holdsInstance }: { isCurrentActivation: () => boolean; holdsInstance: () => boolean }
+): Promise<'restored' | 'overtaken' | 'rejected' | 'superseded'> {
     let rejection: string | null = null;
     try {
         await restorePluginState(instanceId, carried.stateChunk);
     } catch (error) {
         rejection = String(error);
     }
-    if (!isCurrentActivation()) {
-        return 'superseded';
-    }
     if (rejection === null) {
+        if (!isCurrentActivation()) {
+            return 'overtaken';
+        }
         clearExternalPluginRestoreFailure(instanceId);
         return 'restored';
     }
+    // A task another activation replaced or a teardown forgot was refused by an instance that is gone,
+    // not by these bytes, so the carry stays for the activation that holds the id now.
+    if (!holdsInstance()) {
+        return 'superseded';
+    }
+    // The plugin rejected these bytes even when a rebuild overtook the restore, so they are dropped and
+    // reported here, once.
     carriedExternalPluginStates.delete(instanceId);
     carriedExternalPluginStateFence.advanceSlot(instanceId);
     logger.warn(`External plugin ${pluginId} instance ${instanceId} rejected its carried live state: ${rejection}`);
     notifyUser(`Unsaved edits in ${pluginId} could not be restored after the plugin was reloaded.`, 'warning');
     return 'rejected';
-}
-
-/**
- * Drop the carry a settled activation restored. While the activation task is
- * registered, a teardown read carries this entry forward instead of reading
- * the plugin (`readLiveStatesForTeardown`), so the entry outlives the restore
- * until the task settles. A teardown that landed meanwhile owns whatever the
- * store now holds, so only the very entry this activation consumed, on an
- * instance still loaded, is dropped.
- */
-function releaseConsumedCarry(instanceId: string, consumed: CarriedExternalPluginState): void {
-    if (loadedExternalInstances.has(instanceId) && carriedExternalPluginStates.get(instanceId) === consumed) {
-        carriedExternalPluginStates.delete(instanceId);
-    }
 }
 
 type PendingUnloadWait = 'settled' | 'timed-out';
@@ -266,13 +322,14 @@ export function activateExternalPlugin({
         return activateAfterPendingUnload({ pluginId, instanceId, stateChunk, onLatencyMs }, pendingUnload);
     }
     const activationEpoch = externalPluginActivationEpoch.current;
+    const { heldInstance, chunkUnapplied } = settleOvertakenActivation(instanceId);
     const activeTask = externalPluginActivationTasks.get(instanceId);
     if (activeTask) {
         return activeTask;
     }
-    if (loadedExternalInstances.has(instanceId)) {
+    if (loadedExternalInstances.has(instanceId) && heldInstance === null) {
         const priorOutcome = externalPluginActivationOutcomes.get(instanceId);
-        if (priorOutcome?.status === 'failed' && priorOutcome.stage === 'restore' && stateChunk) {
+        if (stateChunk && (chunkUnapplied || isRestoreFailure(priorOutcome))) {
             // Every teardown that destroys or replaces the instance drops this task with it. A rebuild
             // or session retirement ends the graph generation but waits on this retry with the
             // instance still loaded, so its outcome still describes the instance the rebuild reads.
@@ -306,13 +363,7 @@ export function activateExternalPlugin({
                     return { status: 'failed', stage: 'restore', reason };
                 })
                 .then((outcome) => {
-                    if (
-                        activationEpoch === externalPluginActivationEpoch.current &&
-                        externalPluginActivationTasks.get(instanceId) === restoreTask
-                    ) {
-                        externalPluginActivationOutcomes.set(instanceId, outcome);
-                        externalPluginActivationTasks.delete(instanceId);
-                    }
+                    settleActivationTask(instanceId, activationEpoch, outcome, restoreTask);
                     return outcome;
                 });
             externalPluginActivationTasks.set(instanceId, restoreTask);
@@ -362,70 +413,36 @@ export function activateExternalPlugin({
         return externalPluginActivationTasks.get(instanceId) === activationTask;
     }
 
+    const activationGuards = { isCurrentActivation, holdsInstance: activationHoldsInstance };
     let restoredCarry: CarriedExternalPluginState | undefined;
+    // What this activation has left on the instance, should a rebuild overtake it.
+    let leftOnInstance: OvertakenExternalPluginActivation = { left: 'published' };
     const activationTask = (async (): Promise<ExternalPluginActivationResult> => {
-        let attachment: ExternalPluginActivationResult | null = null;
+        let attachment: ExternalPluginActivationResult;
         try {
-            const instance = await loadPlugin(pluginId, instanceId);
+            const instance = await loadOrTakeHeldInstance(pluginId, instanceId, heldInstance);
             if (!isCurrentActivation()) {
-                return {
-                    status: 'failed',
-                    stage: 'attach',
-                    reason: 'External plugin activation was superseded by a runtime teardown',
-                };
+                // Nothing published yet: remember the instance so a replacing activation can.
+                leftOnInstance = { left: 'unpublished-load', instance };
+                return SUPERSEDED_LOAD;
             }
-            // Publish what this instance reports about itself before anything
-            // else reads it. The metadata is in hand here, so the automation
-            // menu is populated without a second round trip; a plugin that
-            // re-declares its parameters later is picked up by
-            // `refreshExternalPluginParameters`.
-            writeExternalPluginParameterSnapshot(instanceId, {
-                engineAttached: instance.engine_plugin_id !== null,
-                parameters: toExternalPluginParameters(instance.parameters),
-            });
-            // What an export reserves after the last note for this instance's
-            // decay; later revisions arrive over `plugin-tail-changed`. A figure
-            // held during the load applies only if its native sequence outranks this answer's.
-            writeExternalPluginTail(instanceId, {
-                tailSamples: instance.tail_samples,
-                sequence: instance.tail_sequence,
-            });
-            const heldTail = tailRevisionsDuringLoad.get(instanceId);
-            if (heldTail !== undefined) {
-                reviseExternalPluginTail(instanceId, heldTail);
-            }
-            tailRevisionsDuringLoad.delete(instanceId);
-            if (instance.engine_plugin_id === null) {
-                // Loaded, but no native engine was running to attach it to, so
-                // it renders nothing yet. The first graph batch starts one and
-                // takes this instance over, and `markExternalPluginEngineAttached`
-                // clears the note below when it does — so this is a pending
-                // attachment, not a failed one. Reporting it as failed made
-                // every plugin loaded before the first play raise out of the
-                // committed action that loaded it.
-                setActivationStatus(instanceId, 'active', NO_ENGINE_MESSAGE);
-                logger.warn(`External plugin ${pluginId} instance ${instanceId}: ${NO_ENGINE_MESSAGE}`);
-                attachment = { status: 'active', attachment: 'pending' };
-            } else {
-                setActivationStatus(instanceId, 'active');
-            }
-            // Report the latency read at activation (PH-4). loadPlugin always
-            // resolves a PluginInstance with a numeric latency_ms (0 in the
-            // browser stub), so no runtime guard is needed. Later changes arrive
-            // through the plugin-latency-changed subscription instead.
-            onLatencyMs?.(instance.latency_ms);
+            attachment = publishLoadedInstance(pluginId, instanceId, instance, onLatencyMs);
         } catch (error) {
             const reason = String(error);
             if (isCurrentActivation()) {
                 // Drop the guard so a later rebuild can retry, and the sink
                 // with it since the instance never went live.
-                loadedExternalInstances.delete(instanceId);
-                loadedExternalInstancePluginIds.delete(instanceId);
-                externalLatencyReporters.delete(instanceId);
-                tailRevisionsDuringLoad.delete(instanceId);
+                dropUnpublishedLoad(instanceId);
                 setActivationStatus(instanceId, 'error', reason);
             }
             logger.warn(`Failed to load external plugin ${pluginId} for instance ${instanceId}: ${reason}`);
+            // A load a rebuild overtook still holds its task and leaves its instance loaded, so it answers
+            // like an overtaken success and keeps the task for the rebuild's read. A load whose task a
+            // teardown or successor took over reports its own failure.
+            if (activationHoldsInstance() && activationEpoch !== externalPluginActivationEpoch.current) {
+                leftOnInstance = { left: 'unpublished-load', instance: null };
+                return SUPERSEDED_LOAD;
+            }
             return { status: 'failed', stage: 'load', reason };
         }
 
@@ -435,18 +452,27 @@ export function activateExternalPlugin({
         // instance is never carried; a capture writes the live state itself.
         const carried = takeCarriedState(instanceId, pluginId);
         if (carried !== undefined) {
-            const carriedRestore = await restoreCarriedState(instanceId, pluginId, carried, isCurrentActivation);
+            const carriedRestore = await restoreCarriedState(instanceId, pluginId, carried, activationGuards);
+            if (carriedRestore === 'overtaken') {
+                leftOnInstance = { left: 'accepted-carry', carried, attachment };
+                return SUPERSEDED_RESTORE;
+            }
             if (carriedRestore === 'superseded') {
                 return SUPERSEDED_RESTORE;
             }
             if (carriedRestore === 'restored') {
                 restoredCarry = carried;
-                return attachment ?? { status: 'active' };
+                return attachment;
             }
         }
 
         if (!stateChunk) {
-            return attachment ?? { status: 'active' };
+            return attachment;
+        }
+        // A rebuild that began before this restore was issued: it could only run after the generation
+        // ends, queued behind the fence that is waiting on this activation.
+        if (!isCurrentActivation()) {
+            return SUPERSEDED_RESTORE;
         }
         try {
             await restorePluginState(instanceId, stateChunk);
@@ -456,7 +482,7 @@ export function activateExternalPlugin({
             // The saved chunk is in the plugin again, so what it reports over
             // get-state is authoritative state.
             clearExternalPluginRestoreFailure(instanceId);
-            return attachment ?? { status: 'active' };
+            return attachment;
         } catch (error) {
             // A teardown that overtook the load owns the instance now, and a newer activation may hold
             // the same id: this restore's outcome is no longer this instance's state.
@@ -475,13 +501,8 @@ export function activateExternalPlugin({
             return { status: 'failed', stage: 'restore', reason: String(error) };
         }
     })().then((outcome) => {
-        if (
-            activationEpoch === externalPluginActivationEpoch.current &&
-            externalPluginActivationTasks.get(instanceId) === activationTask
-        ) {
-            externalPluginActivationOutcomes.set(instanceId, outcome);
-            externalPluginActivationTasks.delete(instanceId);
-        }
+        settleActivationTask(instanceId, activationEpoch, outcome, activationTask);
+        rememberOvertakenTask(instanceId, outcome, activationTask, leftOnInstance);
         if (restoredCarry !== undefined) {
             releaseConsumedCarry(instanceId, restoredCarry);
         }

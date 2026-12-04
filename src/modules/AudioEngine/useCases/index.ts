@@ -71,6 +71,8 @@ export { prepareCachedAudioBuffersFromIdb } from './prepareCachedAudioBuffersFro
 export { cachePreviewAudioBuffer } from './cachePreviewAudioBuffer';
 export { playCachedAudioBufferPreview } from './playCachedAudioBufferPreview';
 export { playAudioBufferPreview } from './playAudioBufferPreview';
+export { beginAudioPreviewIntent } from './beginAudioPreviewIntent';
+export { playAudioPreviewTone } from './playAudioPreviewTone';
 export { playExclusiveAudioBufferPreview } from './playExclusiveAudioBufferPreview';
 export { persistPreparedAudioBuffer } from './persistPreparedAudioBuffer';
 export { reclaimPreparedAudioBufferOrphans } from './reclaimPreparedAudioBufferOrphans';
@@ -105,6 +107,7 @@ export { discardDecodedAudioFileIfCurrent } from './discardDecodedAudioFileIfCur
 export { updateDeviceParam } from './deviceControls/updateDeviceParam';
 export { updateDeviceParameters } from './deviceControls/updateDeviceParameters';
 export { captureDeviceParameterRuntimeWriteAuthority } from './deviceControls/captureDeviceParameterRuntimeWriteAuthority';
+export { captureNativeBuiltinParameterWriter } from './deviceControls/captureNativeBuiltinParameterWriter';
 export { writeNativeBuiltinParameters } from './deviceControls/writeNativeBuiltinParameters';
 export { holdWebFallbackDeviceParam } from './deviceControls/holdWebFallbackDeviceParam';
 export { updateDevicePatch } from './deviceControls/updateDevicePatch';

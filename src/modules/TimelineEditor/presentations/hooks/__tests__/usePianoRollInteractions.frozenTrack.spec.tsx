@@ -43,7 +43,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: { beginAudioPreviewIntent: vi.fn() },
+    beginAudioPreviewIntent: vi.fn(),
     playAuditionNote: vi.fn(() => vi.fn()),
 }));
 

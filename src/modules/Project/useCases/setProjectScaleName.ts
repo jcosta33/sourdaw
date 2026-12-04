@@ -8,7 +8,7 @@ export function setProjectScaleName(scaleName: string): void {
         return;
     }
 
-    if (!Object.prototype.hasOwnProperty.call(SCALE_PATTERNS, scaleName)) {
+    if (!Object.hasOwn(SCALE_PATTERNS, scaleName)) {
         return;
     }
 

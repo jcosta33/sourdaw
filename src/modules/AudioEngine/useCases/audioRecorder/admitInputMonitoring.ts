@@ -8,10 +8,14 @@ export function admitInputMonitoring(
     captureInputId: string | null | undefined,
     readIntent: ReadIntent
 ): Promise<boolean> {
-    const requestingRootIdentity = captureInputMonitoringProjectRootIdentity();
+    const requestingRootIdentity = captureInputMonitoringProjectRootIdentity('admitInputMonitoring');
     // Reconciliation reuses this reader when input changes; it must retain the original root authority.
-    const readAuthorizedIntent: ReadIntent = () =>
-        captureInputMonitoringProjectRootIdentity() === requestingRootIdentity ? readIntent() : null;
+    const readAuthorizedIntent: ReadIntent = () => {
+        if (captureInputMonitoringProjectRootIdentity('admitInputMonitoring') !== requestingRootIdentity) {
+            return null;
+        }
+        return readIntent();
+    };
     const intent = readAuthorizedIntent();
     if (!intent) {
         return Promise.resolve(false);
@@ -24,7 +28,7 @@ export function admitInputMonitoring(
     };
     inputMonitoringAdmissions.set(trackId, admission);
     const isCurrent = (): boolean | 'retain' => {
-        if (captureInputMonitoringProjectRootIdentity() !== requestingRootIdentity) {
+        if (captureInputMonitoringProjectRootIdentity('admitInputMonitoring') !== requestingRootIdentity) {
             return false;
         }
         const current = readAuthorizedIntent();

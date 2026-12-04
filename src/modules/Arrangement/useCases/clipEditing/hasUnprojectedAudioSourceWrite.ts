@@ -19,7 +19,6 @@ function clipWriteOverlapsAudioClip(
         {
             type:
                 | 'trimClipStart'
-                | 'trimClipEnd'
                 | 'slipClipContent'
                 | 'moveClip'
                 | 'restoreClipPlacement'
@@ -121,7 +120,8 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     splitClip: noUnprojectedWrite,
     restoreClipSplitState: noUnprojectedWrite,
     trimClipStart: clipWriteOverlapsAudioClip,
-    trimClipEnd: clipWriteOverlapsAudioClip,
+    // The prefix projects an end trim through the writer's own law, which leaves the source window alone.
+    trimClipEnd: noUnprojectedWrite,
     restoreAudioClipStartTrim: noUnprojectedWrite,
     restoreAudioClipSlip: noUnprojectedWrite,
     slipClipContent: clipWriteOverlapsAudioClip,
@@ -143,6 +143,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     setLevainIdentity: noUnprojectedWrite,
     setGrandBouleDeviceState: noUnprojectedWrite,
     setToasterFactoryKit: noUnprojectedWrite,
+    setToasterMasterGain: noUnprojectedWrite,
     setBacteriaFactoryPatch: noUnprojectedWrite,
     setCrustFactoryPreset: noUnprojectedWrite,
     setGlutenFactoryPreset: noUnprojectedWrite,
@@ -360,7 +361,6 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     variationMidi: noUnprojectedWrite,
     generateBassline: noUnprojectedWrite,
     replayGeneratedMidi: noUnprojectedWrite,
-    stemSeparate: noUnprojectedWrite,
     autoOrganizeProject: noUnprojectedWrite,
     addChordEvent: noUnprojectedWrite,
     moveChordEvent: noUnprojectedWrite,
