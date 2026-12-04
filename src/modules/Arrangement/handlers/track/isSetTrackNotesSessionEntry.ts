@@ -24,13 +24,14 @@ function areLegsGuardedReversals(forward: NotesPayload, inverse: NotesPayload, r
  * A saved notes edit is replayable only when its undo restores the notes the edit found, guarded by
  * the notes the edit left, and its redo is that restore reversed, all on the one track. An unguarded
  * leg would overwrite a newer edit on replay, a leg naming another track would write notes the action
- * never touched, and notes beyond the limit are no notes the project can hold.
+ * never touched, and notes beyond the limit are no notes the project can hold. The forward is never
+ * a guarded restore and its notes are bounded without exception.
  */
 export function isSetTrackNotesSessionEntry(entry: HandlerSessionActionEntry): boolean {
     const forward = readNotesPayload(entry.action);
-    // Only a fresh write is bounded, as the handler bounds it: a restore puts back notes a saved project
-    // already held, and the inverse of an edit restores whatever the track held, however long.
-    if (forward === null || (forward.expectedNotes === undefined && forward.notes.length > MAX_TRACK_NOTES_LENGTH)) {
+    // A forward is the action a user or agent dispatched, never a restore: it is bounded and unguarded.
+    // Only the inverse of an edit restores whatever the track held, however long.
+    if (forward === null || forward.expectedNotes !== undefined || forward.notes.length > MAX_TRACK_NOTES_LENGTH) {
         return false;
     }
     if (entry.inverseAction === null) {

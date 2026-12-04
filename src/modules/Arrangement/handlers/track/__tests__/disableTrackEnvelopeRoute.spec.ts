@@ -35,6 +35,8 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { type AppAction } from '#/utils/handlerContract';
+import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { trackStore } from '../../../stores/trackStore';
@@ -50,7 +52,7 @@ function readTrack(trackId: string) {
     return trackStore.value?.tracks.find((track) => track.id === trackId);
 }
 
-async function runDisableThroughEnvelope(trackId: string, disabled: boolean, key: string) {
+async function runActionThroughEnvelope(action: AppAction, intent: string, key: string) {
     const baseRevision = captureProjectRevision();
     commandProjectRevisionPort.setProvider(() => baseRevision);
     commandBatchPreflightPort.setProvider(({ targetIds }) => ({
@@ -63,14 +65,14 @@ async function runDisableThroughEnvelope(trackId: string, disabled: boolean, key
         targetFingerprints: Object.fromEntries(targetIds.map((targetId) => [targetId, `present:${targetId}`])),
     }));
     const command = migrateLegacyAppActionToVersionedCommandEnvelope({
-        action: { type: 'disableTrack', payload: { trackId, disabled } },
+        action,
         normalizedProjectRevision: baseRevision,
     });
     const batch = compileVersionedCommandBatchEnvelope({
         baseRevision,
         batchId: `batch-${key}`,
         commands: [serializeVersionedCommandEnvelope(command)],
-        intent: 'Disable a track',
+        intent,
         mode: 'commit',
         projectId: `project-${key}`,
         runId: `run-${key}`,
@@ -84,6 +86,10 @@ async function runDisableThroughEnvelope(trackId: string, disabled: boolean, key
         authority: batch.authority,
         serialized: batch.serialized,
     });
+}
+
+function runDisableThroughEnvelope(trackId: string, disabled: boolean, key: string) {
+    return runActionThroughEnvelope({ type: 'disableTrack', payload: { trackId, disabled } }, 'Disable a track', key);
 }
 
 describe('disableTrack through the versioned envelope route', () => {
@@ -144,5 +150,30 @@ describe('disableTrack through the versioned envelope route', () => {
         expect(result).toMatchObject({ status: 'conflicted' });
         expect(JSON.stringify(result)).toContain('The master track cannot be disabled');
         expect(readTrack('master')?.disabled).toBe(false);
+    });
+
+    it('refuses oversize setTrackNotes that names the live notes and leaves the notes unchanged', async () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'master', name: 'Master', kind: 'master' }),
+                TrackDummy.create({ id: 'track-1', notes: 'live' }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+
+        const result = await runActionThroughEnvelope(
+            {
+                type: 'setTrackNotes',
+                payload: { trackId: 'track-1', notes: 'x'.repeat(MAX_TRACK_NOTES_LENGTH + 1), expectedNotes: 'live' },
+            },
+            'Set track notes',
+            'notes-oversize'
+        );
+
+        expect(result).toMatchObject({ status: 'conflicted' });
+        expect(JSON.stringify(result)).toContain(`Track notes are limited to ${MAX_TRACK_NOTES_LENGTH} characters`);
+        expect(readTrack('track-1')?.notes).toBe('live');
     });
 });

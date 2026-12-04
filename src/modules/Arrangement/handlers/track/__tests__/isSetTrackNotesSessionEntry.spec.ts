@@ -95,6 +95,28 @@ describe('isSetTrackNotesSessionEntry', () => {
         ).toBe(false);
     });
 
+    it('refuses an oversize forward that carries expectedNotes', () => {
+        const long = 'L'.repeat(MAX_TRACK_NOTES_LENGTH + 1);
+
+        expect(
+            isSetTrackNotesSessionEntry({
+                action: notes('t1', long, 'A'),
+                inverseAction: notes('t1', 'A', long),
+                redoAction: notes('t1', long, 'A'),
+            })
+        ).toBe(false);
+    });
+
+    it('refuses a within-limit forward that carries expectedNotes', () => {
+        expect(
+            isSetTrackNotesSessionEntry({
+                action: notes('t1', 'new', 'old'),
+                inverseAction: inverse,
+                redoAction: redo,
+            })
+        ).toBe(false);
+    });
+
     it('refuses an entry whose forward action is not a notes edit', () => {
         expect(
             isSetTrackNotesSessionEntry({
