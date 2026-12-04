@@ -76,7 +76,8 @@ describe('eslint size-ceiling baseline', () => {
         expect(new Set(sizeBaselineFiles).size).toBe(sizeBaselineFiles.length);
     });
 
-    it('should name only files that still exist on disk', () => {
+    // Stats every baselined file; measured 7.1 s under host load (timed out at 5 s), tens of ms when idle.
+    it('should name only files that still exist on disk', { timeout: 30_000 }, () => {
         const missing = sizeBaselineFiles.filter((relativePath) => !existsSync(resolve(repoRoot, relativePath)));
         expect(missing).toEqual([]);
     });
@@ -381,7 +382,8 @@ describe('recorded lint size ceilings', () => {
         expect(written).toEqual([...written].sort());
     });
 
-    it('should hold every baselined file within its recorded ceiling', () => {
+    // Reads every baselined file synchronously; measured 0.23 s on an idle host, timed out at 5 s under host load.
+    it('should hold every baselined file within its recorded ceiling', { timeout: 30_000 }, () => {
         const violations = findSizeCeilingViolations({
             baselineFiles: sizeBaselineFiles,
             ceilings: readSizeCeilings(repoRoot),
@@ -891,7 +893,9 @@ describe('size baseline check against the merge base', () => {
             return { status: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
         }
 
-        describe('existing native complexity findings', () => {
+        // Each case boots a node subprocess (the real module loader, which Vitest's in-process import cannot
+        // stand in for) that spawns the native complexity scorer; measured 0.8 to 1.2 s idle, 5.2 s under load.
+        describe('existing native complexity findings', { timeout: 30_000 }, () => {
             function runFixtureCli(): { status: number | null; stdout: string; stderr: string } {
                 const entry = pathToFileURL(join(repoRoot, 'scripts/checkSizeBaselineShrinks.ts')).href;
                 const result = spawnSync(
