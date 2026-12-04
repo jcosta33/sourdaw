@@ -159,7 +159,7 @@ import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTar
 import { groundPostTargetScopeAdmission } from './groundingStrategies/postTargetScopeAdmissionStrategy';
 import { groundPreScopeAdmission } from './groundingStrategies/preScopeAdmissionStrategy';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
-import { readsAsLevelClause, statesLevelQualifier } from './groundingStrategies/readsAsLevelClause';
+import { levelClauseQualifier, readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
@@ -1259,15 +1259,29 @@ function readsAsTrackLevelClause(
     );
 }
 
-/** Whether a clause cut off after a track level clause qualifies that level ("in the chorus", "only for now"). */
-function qualifiesLevelClause(
-    actionName: string,
-    clause: PromptClause,
-    catalog: GroundingCatalog,
-    context: ProjectContext
-): boolean {
+/**
+ * Drops the level scope a clause cut off right after it qualifies ("in the chorus", "only for now"). That
+ * scope is the whole of what the request grounds only when nothing says where, when or whether the level
+ * applies, so a qualifier the splitter cut off leaves the level unread and the request asks.
+ */
+function dropQualifiedLevelScope(input: {
+    actionName: string;
+    catalog: GroundingCatalog;
+    clause: PromptClause;
+    context: ProjectContext;
+    follows: boolean;
+    scopes: PromptClauseScope[];
+}): void {
+    const { actionName, catalog, clause, context } = input;
     const entry = catalog.find((candidate) => candidate.actionType === actionName);
-    return actionName === 'setTrackGain' && entry !== undefined && statesLevelQualifier({ clause, context, entry });
+    const qualifies =
+        input.follows &&
+        actionName === 'setTrackGain' &&
+        entry !== undefined &&
+        levelClauseQualifier.states({ clause, context, entry });
+    if (qualifies) {
+        input.scopes.pop();
+    }
 }
 
 /**
@@ -1860,12 +1874,14 @@ function resolveActionPromptScope({
             takesContinuation = true;
             continue;
         }
-        if (continuesScope && previousScope && qualifiesLevelClause(actionName, clause, catalog, context)) {
-            // The level clause before it is the whole of what the request grounds only when nothing
-            // says where, when or for what it applies; a qualifier the splitter cut off leaves it unread.
-            matchingScopes.pop();
-            continue;
-        }
+        dropQualifiedLevelScope({
+            actionName,
+            catalog,
+            clause,
+            context,
+            follows: continuesScope && previousScope !== undefined,
+            scopes: matchingScopes,
+        });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)

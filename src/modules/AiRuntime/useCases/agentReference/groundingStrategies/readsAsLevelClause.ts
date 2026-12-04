@@ -47,7 +47,7 @@ import { findPromptNumbers } from './findPromptNumbers';
 import { BAR_WORD, BEAT_WORD, findRangePhrases } from './findRangePhrases';
 import { REFERENCE_PLACEHOLDER } from './findReferencedIntentPhrase';
 import { findTrailingRangePhrase } from './findTrailingRangePhrase';
-import { getRetractionCues } from './getCancellationCues';
+import { getRetractionCues } from './getRetractionCues';
 import { getClauseIntentVocabulary } from './getClauseIntentVocabulary';
 import { getPoliteCommandPrefixLength } from './getPoliteCommandPrefixLength';
 import { getStatedDecibelLevelForms } from './getStatedDecibelLevelForms';
@@ -840,27 +840,31 @@ export function readsAsLevelClause(input: {
  * not in the Bridge", "except for the Intro") or a protection ("leave Bass alone") is an exception the protection readers own, so neither
  * qualifies it here.
  */
-export function statesLevelQualifier(input: {
+function statesLevelQualifier(input: {
     clause: LevelClause;
     context: ProjectContext;
     entry: GroundingCatalogEntry;
 }): boolean {
     const { clause, context, entry } = input;
+    const words = normalizePromptText(clause.masked);
     if (getRetractionCues(clause.masked.toLocaleLowerCase()).length > 0) {
         return true;
     }
-    const words = normalizePromptText(clause.masked);
     if (refinementRequestReading.statesNegation(clause) || refinementActionWords.protectionClosingWords.test(words)) {
         return false;
     }
-    const tokens = readTokens(clause, 0, clause.masked.length, context);
+    const stretchWords = getStretchWords(context);
+    const levelWords = getLevelClauseWords(entry, clause.masked);
     return (
         MUSICAL_TIME_PATTERN.test(clause.masked) ||
         findRangePhrases(clause.text, context).length > 0 ||
-        namesStretchOfSong(tokens, getStretchWords(context), getLevelClauseWords(entry, clause.masked)) ||
+        namesStretchOfSong(readTokens(clause, 0, clause.masked.length, context), stretchWords, levelWords) ||
         refinementActionWords.levelRestrictionWords.test(words)
     );
 }
+
+/** How a clause cut off after a track level clause reads against it. */
+export const levelClauseQualifier = { states: statesLevelQualifier } as const;
 
 /** One stretch of a level clause, read from the clause it belongs to. */
 type ClauseStretch = ReadSpan & { clause: LevelClause };

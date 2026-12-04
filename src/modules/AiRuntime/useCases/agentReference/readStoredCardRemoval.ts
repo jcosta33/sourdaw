@@ -4,7 +4,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { readStoredCommandObjects, type ReadCommandRemoval } from '../../validators/admitProposalRefinement';
 
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
-import { getRetractionCues } from './groundingStrategies/getCancellationCues';
+import { getRetractionCues } from './groundingStrategies/getRetractionCues';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { proposalCommandShape } from './proposalCommandShape';
