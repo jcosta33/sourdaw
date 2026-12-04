@@ -3,7 +3,7 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 import { type ProjectContext } from '../../models/ProjectContext';
 
 import { type PromptClause } from './groundingStrategies/promptScope';
-import { levelClauseQualifier } from './groundingStrategies/readsAsLevelClause';
+import { statesLevelQualifier } from './groundingStrategies/statesLevelQualifier';
 
 /**
  * Pops the last level scope off the caller's `scopes` list when the clause cut off right after it
@@ -26,7 +26,7 @@ export function popQualifiedLevelScope(input: {
         input.scopes.length > 0 &&
         actionName === 'setTrackGain' &&
         entry !== undefined &&
-        levelClauseQualifier.states({ clause, context, entry });
+        statesLevelQualifier({ clause, context, entry });
     if (qualifies) {
         input.scopes.pop();
     }
