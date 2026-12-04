@@ -71,6 +71,7 @@
                 ],
                 "max-params": ["error", { "max": 4 }],
                 "no-new-wrappers": "error",
+                "eslint/no-sequences": ["error", { "allowInParentheses": true }],
                 "eslint/no-unreachable-loop": [
                     "error",
                     { "ignore": ["ForOfStatement", "ForInStatement", "DoWhileStatement"] }
