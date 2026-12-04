@@ -3,8 +3,10 @@ import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCas
 import { type ProjectContext } from '../../models/ProjectContext';
 import { readStoredCommandObjects, type ReadCommandRemoval } from '../../validators/admitProposalRefinement';
 
+import { readStatedName } from './getStatedNames';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { getRetractionCues } from './groundingStrategies/getRetractionCues';
+import { maskStatedNames } from './groundingStrategies/maskObjectNames';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { proposalCommandShape } from './proposalCommandShape';
@@ -481,6 +483,8 @@ function readCreationRemoval(input: {
 }
 
 type ProtectionScope = Parameters<typeof refinementProtectionForms.read>[1] & {
+    /** The names the refined batch gives the objects it creates or renames. */
+    statedNames: readonly string[];
     /** The verb word of each command type the refined batch adds and the card holds none of. */
     addedVerbs: ReadonlySet<string>;
 };
@@ -500,6 +504,7 @@ function readProtectionScope(
 ): ProtectionScope {
     const heldTypes = new Set(pendingActions.map((pending) => pending.type));
     return {
+        statedNames: actions.flatMap((action) => readStatedName(action.payload)),
         addedVerbs: new Set(actions.filter((action) => !heldTypes.has(action.type)).map((a) => readVerbWord(a.type))),
         candidates: refinementRequestReading.candidates(context),
         pendingIds: new Set(
@@ -574,7 +579,7 @@ function readClauseBesideRemoval(
 ): ClauseBesideRemoval {
     // A retraction withdraws the removal and the addition it follows alike, even worded as a removal
     // ("skip it"), and a described addition's continuation ("using the published values") is never one.
-    if (getRetractionCues(clause.text.toLocaleLowerCase()).length > 0) {
+    if (getRetractionCues(maskStatedNames(clause.masked, scope.statedNames).toLocaleLowerCase()).length > 0) {
         return { unread: true, describesAddition };
     }
     if (clause.directives.some((directive) => directive.intention === 'remove')) {

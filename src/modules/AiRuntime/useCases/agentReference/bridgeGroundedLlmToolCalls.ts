@@ -111,7 +111,7 @@ import {
 } from './getMidiOverlapTransformPromptScope';
 import { getMutedEmptyTrackDeletionScope } from './getMutedEmptyTrackDeletionScope';
 import { getSidechainRoutingPromptScope } from './getSidechainRoutingPromptScope';
-import { getStatedNames } from './getStatedNames';
+import { getStatedNames, readStatedName } from './getStatedNames';
 import {
     getSyncopatedArpeggioPromptScope,
     type SyncopatedArpeggioRequestScope,
@@ -146,6 +146,7 @@ import { getReferencedCancellationAction } from './groundingStrategies/getRefere
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getUniversalTrackControlIntentPhrases } from './groundingStrategies/getUniversalTrackControlIntentPhrases';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
+import { maskObjectNames } from './groundingStrategies/maskObjectNames';
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
@@ -1063,6 +1064,7 @@ type ActionCancellationInput = {
     context: ProjectContext;
     prompt: string;
     plannedActionNames: readonly string[];
+    statedNames: readonly string[];
 };
 
 /**
@@ -1076,10 +1078,11 @@ function isActionCancelledByPrompt({
     context,
     prompt,
     plannedActionNames,
+    statedNames,
 }: ActionCancellationInput): boolean {
     const cancellationPrompt = actionName === 'glueClips' ? maskGlueQuotedLabels(prompt) : prompt;
     let hasActionCancellation = hasTrailingIntentCancellation(
-        cancellationPrompt,
+        maskObjectNames(cancellationPrompt, context, statedNames),
         actionName,
         catalog,
         plannedActionNames
@@ -1712,6 +1715,7 @@ function resolveActionPromptScope({
         context,
         prompt,
         plannedActionNames,
+        statedNames: [assertedArguments, ...sameActionAssertedArguments].flatMap(readStatedName),
     });
     if (!groundingRules) {
         return null;
@@ -6608,7 +6612,6 @@ function findRepeatedPendingCommand(
 /** A pending command the batch leaves out stands only when the refinement removed it by name. */
 function findSilentOmission(input: {
     basis: ProposalGroundingBasis;
-    calls: readonly ToolCallResult[];
     inheritedOrRestated: ReadonlySet<number>;
     removed: ReadonlySet<number>;
     prompt: string;
@@ -6623,7 +6626,7 @@ function findSilentOmission(input: {
             prompt: input.prompt,
             command: pendingActions[index]!,
             pendingActions,
-            actions: input.calls.map((call) => ({ type: call.name, payload: call.arguments })),
+            actions: [],
             context: input.context,
         });
         if (removal.status === 'ambiguous') {
@@ -7136,7 +7139,6 @@ function findRefinementDefect(input: {
     }
     const omission = findSilentOmission({
         basis,
-        calls: input.calls,
         inheritedOrRestated: input.kept,
         removed: removals.removedCommandIndexes,
         prompt,

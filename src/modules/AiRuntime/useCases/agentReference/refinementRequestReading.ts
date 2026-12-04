@@ -8,6 +8,7 @@ import { maskProjectReferences, reservedVcaGroupReferenceWords } from './groundi
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { type PromptClause } from './groundingStrategies/promptScope';
+import { TRACK_KIND_NOUNS } from './protectionObjectForms';
 
 /** A named object of the open project, and every object id the name can denote. */
 export type ReferenceCandidate = { name: string; denotes: ReadonlySet<string> };
@@ -101,7 +102,7 @@ const OPERATION_WORD_FORMS: Readonly<Record<string, readonly string[]>> = {
 };
 const GENERIC_REFERENCE_NOUNS = /\s+(?:track|channel|bus|change|one)$/u;
 
-const TRACK_KIND_NOUN = /^\s+(?:track|channel)(?![\p{L}\p{N}])/iu;
+const TRACK_KIND_NOUN = new RegExp(`^\\s+(?:${[...TRACK_KIND_NOUNS].join('|')})(?![\\p{L}\\p{N}])`, 'iu');
 
 /**
  * The masked text with the kind noun that follows a track's name blanked ("the Vocals track down 1 dB"

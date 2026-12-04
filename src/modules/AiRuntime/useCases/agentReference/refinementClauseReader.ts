@@ -333,6 +333,22 @@ function isQuotedAt(text: string, start: number, end: number): boolean {
 }
 
 /**
+ * Where a name the batch states stands in the clause text: the name itself, with the quotation marks
+ * around it when it is quoted. A name no quote surrounds counts only when its own marks all sit inside it.
+ */
+function findStatedNameSpan(text: string, name: string): { from: number; end: number } | null {
+    const start = text.toLowerCase().indexOf(name.toLowerCase());
+    if (name.length === 0 || start < 0) {
+        return null;
+    }
+    const end = start + name.length;
+    if (isQuotedAt(text, start, end)) {
+        return { from: start - 1, end: end + 1 };
+    }
+    return PLAIN_NAME.test(name) ? { from: start, end } : null;
+}
+
+/**
  * The clause with each name its batch states for a new object blanked from the text the marks are read
  * in: the name is the object's own text, so a mark inside it ("Kick-In", "Kick & Snare") or the
  * quotation marks around it state nothing about the change. The text around the name is still read, so
@@ -341,18 +357,10 @@ function isQuotedAt(text: string, start: number, end: number): boolean {
 function withoutStatedNames(clause: RefinementClause, names: readonly string[]): RefinementClause {
     const characters = clause.masked.split('');
     for (const name of names) {
-        const start = clause.text.toLowerCase().indexOf(name.toLowerCase());
-        if (name.length === 0 || start < 0) {
-            continue;
+        const span = findStatedNameSpan(clause.text, name);
+        if (span !== null) {
+            characters.fill(PROJECT_REFERENCE_MASK_GLYPH, span.from, span.end);
         }
-        let end = start + name.length;
-        const quoted = isQuotedAt(clause.text, start, end);
-        if (!quoted && !PLAIN_NAME.test(name)) {
-            continue;
-        }
-        const from = quoted ? start - 1 : start;
-        end = quoted ? end + 1 : end;
-        characters.fill(PROJECT_REFERENCE_MASK_GLYPH, from, end);
     }
     return { ...clause, masked: characters.join('') };
 }
