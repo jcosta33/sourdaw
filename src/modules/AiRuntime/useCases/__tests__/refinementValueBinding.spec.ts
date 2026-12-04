@@ -7315,6 +7315,20 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
         });
 
         it.each(['Oops Pad', 'No Wait FX', 'Lead Pad'])(
+            'grounds the refinement removing the pending card’s new %s track from a project that has none',
+            (name) => {
+                const stored = ground(`add an audio track named ${name} and turn Vocals down 3 dB`, [
+                    addTrackNamed(name),
+                    vocalsBy(-3),
+                ]);
+                const refined = ground(`turn Vocals down 3 dB, remove the ${name} track`, [vocalsBy(-3)]);
+
+                expect(stored.status, JSON.stringify(stored)).toBe('grounded');
+                expect(refined.status, JSON.stringify(refined)).toBe('grounded');
+            }
+        );
+
+        it.each(['Oops Pad', 'No Wait FX', 'Lead Pad'])(
             'grounds a request removing the %s track beside a cut',
             (name) => {
                 const result = ground(
