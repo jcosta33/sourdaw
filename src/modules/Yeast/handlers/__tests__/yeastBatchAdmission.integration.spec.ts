@@ -1,0 +1,598 @@
+import { change, from, type Doc } from '@automerge/automerge';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
+import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    executeAppActionBatch,
+    redo,
+    registerProductionCommandHandlers,
+    undo,
+} from '#/modules/Command/useCases';
+import { type AppAction } from '#/utils/handlerContract';
+
+import { type YeastArpStepSnapshot } from '../../events/yeastAppActions';
+import { decodeArpPatternParams } from '../../models/ArpPattern';
+import { PROCESSOR_PARAM_DEFAULTS } from '../../models/ProcessorCatalog';
+import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
+import { reorderYeastProcessor } from '../../useCases/reorderYeastProcessor';
+import { setYeastArpPattern } from '../../useCases/setYeastArpPattern';
+import { setYeastProcessorBypass } from '../../useCases/setYeastProcessorBypass';
+import { setYeastProcessorParam } from '../../useCases/setYeastProcessorParam';
+
+/*
+ * The outcome table of a Yeast processor edit (setYeastProcessorParam, setYeastProcessorBypass,
+ * reorderYeastProcessor, setYeastArpPattern). Each describe block below is one column of the table and every row
+ * is one cell:
+ *
+ * - a single action: admitted, and its undo and redo restore each end state exactly;
+ * - an undo or redo after a peer changed the field the leg writes: refused as a conflict, the peer's value kept;
+ * - a batch of the same action type: admitted, exact;
+ * - a batch of different edits of one processor: admitted exact when they write different fields, refused with
+ *   nothing written when they write the same field through two routes or add or remove the processor;
+ * - a batch on different processors: admitted, exact;
+ * - each batch cell runs atomic (compensation required, one undo group) and plain (one undo entry per action).
+ */
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+
+vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../engine/yeastRuntime')>()),
+    setYeastRuntimeProjection: vi.fn(),
+    applyYeastRuntimeProjection: vi.fn(async () => {}),
+    getYeastRuntimeStatus: () => 'ready',
+    getYeastRuntimeError: () => undefined,
+}));
+
+type RootDocument = { yeast?: unknown };
+const DEVICE_ID = 'yeast-device';
+const PROCESSOR_IDS = ['arp-1', 'arp-2', 'arp-3'];
+/** Not the default velocity, so the sparse pattern encoding stores `pattern_0_velocity` and a key edit has a value to restore. */
+const SEED_VELOCITY = 99;
+
+const ATOMIC_OPTIONS = {
+    source: 'prompt',
+    requireCompensation: true,
+    groupId: 'yeast-batch',
+    groupLabel: 'Yeast batch',
+} as const;
+const PLAIN_OPTIONS = { source: 'prompt' } as const;
+const MODES = [
+    { mode: 'atomic', options: ATOMIC_OPTIONS, undoUnits: () => 1 },
+    { mode: 'plain', options: PLAIN_OPTIONS, undoUnits: (batch: readonly AppAction[]) => batch.length },
+] as const;
+
+function processor(id: string) {
+    const found = readYeastRack(DEVICE_ID).processors.find((entry) => entry.id === id);
+    if (!found) {
+        throw new Error(`Expected processor ${id}`);
+    }
+    return found;
+}
+
+function patternWithVelocity(velocity: number): YeastArpStepSnapshot[] {
+    return decodeArpPatternParams(PROCESSOR_PARAM_DEFAULTS.arpeggiator).map((step, index) =>
+        index === 0 ? { ...step, velocity } : step
+    );
+}
+
+const order = () => readYeastRack(DEVICE_ID).processors.map((entry) => entry.id);
+const snapshotRack = () => structuredClone(readYeastRack(DEVICE_ID));
+const pastLength = () => undoHistoryStore.value?.past.length ?? 0;
+
+const setParam = (processorId: string, paramId: string, value: number, expectedValue?: number): AppAction => ({
+    type: 'setYeastProcessorParam',
+    payload: { processorId, paramId, value, ...(expectedValue === undefined ? {} : { expectedValue }) },
+});
+const setBypass = (processorId: string, bypassed: boolean): AppAction => ({
+    type: 'setYeastProcessorBypass',
+    payload: { processorId, bypassed, expectedBypassed: !bypassed },
+});
+const reorder = (processorId: string, toIndex: number, expectedOrder: readonly string[]): AppAction => ({
+    type: 'reorderYeastProcessor',
+    payload: { processorId, toIndex, expectedOrder },
+});
+const setPattern = (processorId: string, velocity: number): AppAction => ({
+    type: 'setYeastArpPattern',
+    payload: { processorId, steps: patternWithVelocity(velocity) },
+});
+const removeProcessor = (processorId: string): AppAction => ({
+    type: 'removeYeastProcessor',
+    payload: {
+        processorId,
+        expectedProcessor: structuredClone(processor(processorId)),
+        expectedIndex: order().indexOf(processorId),
+    },
+});
+const addProcessor = (processorId: string): AppAction => ({
+    type: 'addYeastProcessor',
+    payload: { processorId, type: 'arpeggiator', name: 'Arpeggiator' },
+});
+
+/** A batch is built after seeding, because some actions snapshot the live rack. */
+type Row = { name: string; batch: () => AppAction[] };
+
+const SINGLE_ROWS: Row[] = [
+    { name: 'setYeastProcessorParam', batch: () => [setParam('arp-1', 'gate', 0.5)] },
+    { name: 'setYeastProcessorParam of an arp pattern key', batch: () => [setParam('arp-1', 'pattern_len', 4)] },
+    { name: 'setYeastProcessorBypass', batch: () => [setBypass('arp-1', true)] },
+    { name: 'reorderYeastProcessor', batch: () => [reorder('arp-1', 2, PROCESSOR_IDS)] },
+    { name: 'setYeastArpPattern', batch: () => [setPattern('arp-1', 40)] },
+];
+
+/** The same action on the same target, and different actions or targets that write different fields. */
+const EXACT_BATCH_ROWS: Row[] = [
+    {
+        name: 'the same parameter of one processor twice',
+        batch: () => [setParam('arp-1', 'gate', 0.5), setParam('arp-1', 'gate', 0.6)],
+    },
+    {
+        name: 'two parameters of one processor',
+        batch: () => [setParam('arp-1', 'gate', 0.5), setParam('arp-1', 'swing', 0.2)],
+    },
+    {
+        name: 'two keys of one arp pattern',
+        batch: () => [setParam('arp-1', 'pattern_len', 4), setParam('arp-1', 'pattern_0_velocity', 60)],
+    },
+    {
+        name: 'the bypass of one processor twice',
+        batch: () => [setBypass('arp-1', true), setBypass('arp-1', false), setBypass('arp-1', true)],
+    },
+    {
+        name: 'the order twice',
+        batch: () => [reorder('arp-1', 2, PROCESSOR_IDS), reorder('arp-1', 1, ['arp-2', 'arp-3', 'arp-1'])],
+    },
+    {
+        name: 'the order of two different processors',
+        batch: () => [reorder('arp-1', 2, PROCESSOR_IDS), reorder('arp-3', 0, ['arp-2', 'arp-3', 'arp-1'])],
+    },
+    {
+        name: 'the arp pattern of one processor twice',
+        batch: () => [setPattern('arp-1', 40), setPattern('arp-1', 60)],
+    },
+    {
+        name: 'a parameter and the bypass of one processor',
+        batch: () => [setParam('arp-1', 'gate', 0.5), setBypass('arp-1', true)],
+    },
+    {
+        name: 'a parameter outside the pattern and the arp pattern of one processor',
+        batch: () => [setParam('arp-1', 'gate', 0.5), setPattern('arp-1', 40)],
+    },
+    {
+        name: 'the arp pattern and a parameter outside it of one processor',
+        batch: () => [setPattern('arp-1', 40), setParam('arp-1', 'gate', 0.5)],
+    },
+    {
+        name: 'the bypass and the arp pattern of one processor',
+        batch: () => [setBypass('arp-1', true), setPattern('arp-1', 40)],
+    },
+    {
+        name: 'the order and a parameter of one processor',
+        batch: () => [reorder('arp-1', 2, PROCESSOR_IDS), setParam('arp-1', 'gate', 0.5)],
+    },
+    {
+        name: 'the bypass and the order of one processor',
+        batch: () => [setBypass('arp-1', true), reorder('arp-1', 2, PROCESSOR_IDS)],
+    },
+    {
+        name: 'the order and the arp pattern of one processor',
+        batch: () => [reorder('arp-1', 2, PROCESSOR_IDS), setPattern('arp-1', 40)],
+    },
+    {
+        name: 'a parameter of two processors',
+        batch: () => [setParam('arp-1', 'gate', 0.5), setParam('arp-2', 'gate', 0.6)],
+    },
+    {
+        name: 'the arp pattern of two processors',
+        batch: () => [setPattern('arp-1', 40), setPattern('arp-2', 60)],
+    },
+    {
+        name: 'the bypass of two processors',
+        batch: () => [setBypass('arp-1', true), setBypass('arp-2', true)],
+    },
+    {
+        name: 'the arp pattern key of one processor and the arp pattern of another',
+        batch: () => [setParam('arp-1', 'pattern_len', 4), setPattern('arp-2', 40)],
+    },
+    {
+        name: 'the order and a parameter of another processor',
+        batch: () => [reorder('arp-1', 2, PROCESSOR_IDS), setParam('arp-2', 'gate', 0.5)],
+    },
+];
+
+/** Batches whose grouped undo could not restore each end state, so they are refused before anything is written. */
+const REFUSED_BATCH_ROWS: Row[] = [
+    {
+        name: 'an arp pattern key then the arp pattern of the same processor',
+        batch: () => [setParam('arp-1', 'pattern_len', 4), setPattern('arp-1', 40)],
+    },
+    {
+        name: 'the arp pattern then an arp pattern key of the same processor',
+        batch: () => [setPattern('arp-1', 40), setParam('arp-1', 'pattern_len', 4)],
+    },
+    {
+        name: 'a parameter after the removal of its processor',
+        batch: () => [removeProcessor('arp-1'), setParam('arp-1', 'gate', 0.5)],
+    },
+    {
+        name: 'a parameter before the removal of its processor',
+        batch: () => [setParam('arp-1', 'gate', 0.5), removeProcessor('arp-1')],
+    },
+    {
+        name: 'the bypass before the removal of its processor',
+        batch: () => [setBypass('arp-1', true), removeProcessor('arp-1')],
+    },
+    {
+        name: 'the arp pattern before the removal of its processor',
+        batch: () => [setPattern('arp-1', 40), removeProcessor('arp-1')],
+    },
+    {
+        name: 'the order before the removal of another processor',
+        batch: () => [reorder('arp-1', 2, PROCESSOR_IDS), removeProcessor('arp-3')],
+    },
+    {
+        name: 'the order after the addition of a processor',
+        batch: () => [addProcessor('arp-4'), reorder('arp-1', 2, PROCESSOR_IDS)],
+    },
+    {
+        name: 'a parameter of a processor the batch adds',
+        batch: () => [addProcessor('arp-4'), setParam('arp-4', 'gate', 0.5)],
+    },
+    {
+        name: 'a parameter the processor never held',
+        batch: () => [setParam('arp-1', 'ghost_param', 1), setParam('arp-2', 'gate', 0.5)],
+    },
+    {
+        name: 'a move of a processor the rack does not hold',
+        batch: () => [reorder('ghost', 1, PROCESSOR_IDS), setParam('arp-1', 'gate', 0.5)],
+    },
+    {
+        name: 'a move past the end of the rack',
+        batch: () => [reorder('arp-1', 9, PROCESSOR_IDS), setParam('arp-1', 'gate', 0.5)],
+    },
+    {
+        name: 'a parameter guard a peer already invalidated',
+        batch: () => [setParam('arp-1', 'gate', 0.5, 0.123), setParam('arp-2', 'gate', 0.5)],
+    },
+];
+
+/** One peer edit of the field a single action writes, and what the leg restores. */
+type PeerCase = {
+    name: string;
+    action: () => AppAction;
+    read: () => unknown;
+    peer: () => Promise<unknown>;
+    peerValue: unknown;
+    /** The peer's edit of a two-valued flag can only equal a value a leg writes, so the leg finds nothing to do. */
+    peerWritesLegValue?: true;
+    /** The undo leg's payload key that carries its expected state. */
+    expectedKey: 'expectedValue' | 'expectedBypassed' | 'expectedOrder' | 'expectedSteps';
+    type: 'setYeastProcessorParam' | 'setYeastProcessorBypass' | 'reorderYeastProcessor' | 'setYeastArpPattern';
+};
+
+const PEER_CASES: PeerCase[] = [
+    {
+        name: 'setYeastProcessorParam',
+        type: 'setYeastProcessorParam',
+        action: () => setParam('arp-1', 'pattern_len', 4),
+        read: () => processor('arp-1').params?.pattern_len,
+        peer: () => setYeastProcessorParam('arp-1', 'pattern_len', 5),
+        peerValue: 5,
+        expectedKey: 'expectedValue',
+    },
+    {
+        name: 'setYeastArpPattern',
+        type: 'setYeastArpPattern',
+        action: () => setPattern('arp-1', 40),
+        read: () => decodeArpPatternParams(processor('arp-1').params)[0]?.velocity,
+        peer: () => setYeastArpPattern('arp-1', patternWithVelocity(90)),
+        peerValue: 90,
+        expectedKey: 'expectedSteps',
+    },
+    {
+        name: 'reorderYeastProcessor',
+        type: 'reorderYeastProcessor',
+        action: () => reorder('arp-1', 2, PROCESSOR_IDS),
+        read: order,
+        peer: async () => reorderYeastProcessor(1, 0),
+        peerValue: ['arp-3', 'arp-2', 'arp-1'],
+        expectedKey: 'expectedOrder',
+    },
+    {
+        name: 'setYeastProcessorBypass',
+        type: 'setYeastProcessorBypass',
+        action: () => setBypass('arp-1', true),
+        read: () => processor('arp-1').bypassed,
+        peer: async () => setYeastProcessorBypass('arp-1', false),
+        peerValue: false,
+        peerWritesLegValue: true,
+        expectedKey: 'expectedBypassed',
+    },
+];
+
+function registerHandlers(strip?: { type: PeerCase['type']; key: PeerCase['expectedKey'] }): void {
+    clearHandlerRegistry();
+    const maps = getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true });
+    if (!strip) {
+        registerProductionCommandHandlers(maps);
+        return;
+    }
+    const wrapped = maps.map((map) => {
+        const original = (map as Record<string, unknown>)[strip.type] as
+            | {
+                  describe: (action: AppAction, context?: unknown) => { inverseAction?: AppAction | null };
+              }
+            | undefined;
+        if (!original) {
+            return map;
+        }
+        return {
+            ...map,
+            [strip.type]: {
+                ...original,
+                describe: (action: AppAction, context?: unknown) => {
+                    const description = original.describe(action, context);
+                    const inverse = description.inverseAction;
+                    if (!inverse) {
+                        return description;
+                    }
+                    const payload = Object.fromEntries(
+                        Object.entries(inverse.payload).filter(([key]) => key !== strip.key)
+                    );
+                    return { ...description, inverseAction: { ...inverse, payload } };
+                },
+            },
+        };
+    });
+    registerProductionCommandHandlers(wrapped);
+}
+
+describe('Yeast processor edit admission and replay', () => {
+    let document: Doc<RootDocument>;
+    const track: ReturnType<typeof createTrack> = {
+        ...createTrack({
+            id: 'midi-track',
+            initialAlternativeId: 'alt-1',
+            name: 'Track 1',
+            kind: 'midi',
+            withoutDefaultDevice: true,
+        }),
+        devices: [{ id: DEVICE_ID, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+    };
+
+    async function seed(strip?: { type: PeerCase['type']; key: PeerCase['expectedKey'] }): Promise<void> {
+        registerHandlers();
+        for (const processorId of PROCESSOR_IDS) {
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { processorId, type: 'arpeggiator', name: 'Arpeggiator' },
+            });
+        }
+        // Writing a pattern stores its length, so seed both patterns once: the exact-rack comparisons start from it.
+        await setYeastArpPattern('arp-1', patternWithVelocity(SEED_VELOCITY));
+        await setYeastArpPattern('arp-2', patternWithVelocity(SEED_VELOCITY));
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        if (strip) {
+            registerHandlers(strip);
+        }
+    }
+
+    beforeEach(() => {
+        undoHistoryStore.set({ past: [], future: [] });
+        document = from({});
+        configureAutomergeStoragePort({
+            getDoc: () => document,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                document = change(document, (draft) => changeFn(draft as unknown as Record<string, unknown>));
+            },
+        });
+        trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+        yeastStore.hydrate();
+        setActiveYeastDevice(DEVICE_ID);
+    });
+
+    afterEach(() => {
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
+        setActiveYeastDevice(null);
+        clearUndoHistory();
+        clearHandlerRegistry();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+    });
+
+    async function undoAll(units: number): Promise<void> {
+        for (let step = 0; step < units; step += 1) {
+            await undo();
+        }
+    }
+
+    async function redoAll(units: number): Promise<void> {
+        for (let step = 0; step < units; step += 1) {
+            await redo();
+        }
+    }
+
+    /** Runs the batch, then undoes and redoes it, and reports each rack the round trip passes through. */
+    async function roundTrip(batch: AppAction[], mode: (typeof MODES)[number]) {
+        const before = snapshotRack();
+        const result = await executeAppActionBatch(batch, mode.options);
+        const after = snapshotRack();
+        const entries = pastLength();
+        await undoAll(mode.undoUnits(batch));
+        const afterUndo = snapshotRack();
+        await redoAll(mode.undoUnits(batch));
+        return {
+            observed: { status: result.status, entries, afterUndo, afterRedo: snapshotRack() },
+            expected: {
+                status: 'committed',
+                entries: batch.length,
+                afterUndo: before,
+                afterRedo: after,
+            },
+            changed: JSON.stringify(after) !== JSON.stringify(before),
+        };
+    }
+
+    describe('a single action', () => {
+        describe.each(SINGLE_ROWS)('$name', ({ batch }) => {
+            it.each(MODES)('commits as a $mode batch and undoes and redoes exactly', async (mode) => {
+                await seed();
+
+                const { observed, expected, changed } = await roundTrip(batch(), mode);
+
+                expect(observed).toEqual(expected);
+                expect(changed).toBe(true);
+            });
+
+            it('commits through executeAppAction and undoes and redoes exactly', async () => {
+                await seed();
+                const [action] = batch();
+                if (!action) {
+                    throw new Error('Expected an action');
+                }
+                const before = snapshotRack();
+
+                await executeAppAction(action);
+                const after = snapshotRack();
+                await undo();
+                const afterUndo = snapshotRack();
+                await redo();
+
+                expect({ afterUndo, afterRedo: snapshotRack() }).toEqual({ afterUndo: before, afterRedo: after });
+                expect(after).not.toEqual(before);
+            });
+        });
+    });
+
+    describe('an undo or redo after a peer changed the field the leg writes', () => {
+        describe.each(PEER_CASES)('$name', (guard) => {
+            it.runIf(guard.peerWritesLegValue === undefined)(
+                'refuses the atomic undo and keeps the peer value',
+                async () => {
+                    await seed();
+                    await executeAppActionBatch([guard.action()], ATOMIC_OPTIONS);
+                    await guard.peer();
+                    expect(guard.read()).toEqual(guard.peerValue);
+                    const pastBefore = pastLength();
+
+                    await undo();
+
+                    expect(guard.read()).toEqual(guard.peerValue);
+                    expect(pastLength()).toBe(pastBefore);
+                    expect(undoHistoryStore.value?.future).toHaveLength(0);
+                }
+            );
+
+            it.runIf(guard.peerWritesLegValue === undefined)('refuses the redo and keeps the peer value', async () => {
+                await seed();
+                await executeAppActionBatch([guard.action()], ATOMIC_OPTIONS);
+                await undo();
+                await guard.peer();
+                const peerState = guard.read();
+                const futureBefore = undoHistoryStore.value?.future.length;
+
+                await redo();
+
+                expect(guard.read()).toEqual(peerState);
+                expect(undoHistoryStore.value?.future).toHaveLength(futureBefore ?? 0);
+            });
+
+            it.runIf(guard.peerWritesLegValue !== undefined)(
+                'finds nothing to undo when the peer already wrote the restored value, and keeps it',
+                async () => {
+                    await seed();
+                    await executeAppActionBatch([guard.action()], ATOMIC_OPTIONS);
+                    await guard.peer();
+
+                    await undo();
+
+                    expect(guard.read()).toEqual(guard.peerValue);
+                }
+            );
+
+            it('stays refused in an atomic batch when the recorded inverse carries no expected state', async () => {
+                await seed({ type: guard.type, key: guard.expectedKey });
+                const prior = snapshotRack();
+
+                const result = await executeAppActionBatch([guard.action()], ATOMIC_OPTIONS);
+
+                expect(result).toMatchObject({
+                    status: 'rejected',
+                    reason: `Action compensation is not guarded inside an atomic batch: ${guard.type}`,
+                });
+                expect(snapshotRack()).toEqual(prior);
+            });
+        });
+
+        it('refuses the whole grouped undo and restores nothing when a peer changed one of two targets', async () => {
+            await seed();
+            await executeAppActionBatch(
+                [setParam('arp-1', 'pattern_len', 4), setBypass('arp-2', true)],
+                ATOMIC_OPTIONS
+            );
+            await setYeastProcessorParam('arp-1', 'pattern_len', 5);
+            const peerRack = snapshotRack();
+
+            await undo();
+
+            expect(snapshotRack()).toEqual(peerRack);
+            expect(pastLength()).toBe(2);
+        });
+
+        it('refuses the whole grouped redo and writes nothing when a peer changed one of two targets', async () => {
+            await seed();
+            await executeAppActionBatch(
+                [setParam('arp-1', 'pattern_len', 4), setBypass('arp-2', true)],
+                ATOMIC_OPTIONS
+            );
+            await undo();
+            await setYeastProcessorParam('arp-1', 'pattern_len', 5);
+            const peerRack = snapshotRack();
+
+            await redo();
+
+            expect(snapshotRack()).toEqual(peerRack);
+        });
+    });
+
+    describe('a batch the admission rule accepts', () => {
+        describe.each(EXACT_BATCH_ROWS)('$name', ({ batch }) => {
+            it.each(MODES)('commits the $mode batch and undoes and redoes it exactly', async (mode) => {
+                await seed();
+
+                const { observed, expected, changed } = await roundTrip(batch(), mode);
+
+                expect(observed).toEqual(expected);
+                expect(changed).toBe(true);
+            });
+        });
+    });
+
+    describe('a batch the admission rule refuses', () => {
+        describe.each(REFUSED_BATCH_ROWS)('$name', ({ batch }) => {
+            it.each(MODES)('refuses the $mode batch with nothing written and no undo entry', async (mode) => {
+                await seed();
+                const before = snapshotRack();
+
+                const result = await executeAppActionBatch(batch(), mode.options);
+
+                expect({
+                    refused: result.status === 'rejected' || result.status === 'conflicted',
+                    rack: snapshotRack(),
+                    entries: pastLength(),
+                }).toEqual({ refused: true, rack: before, entries: 0 });
+            });
+        });
+    });
+});

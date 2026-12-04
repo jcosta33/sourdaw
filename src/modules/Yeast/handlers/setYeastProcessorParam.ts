@@ -2,11 +2,11 @@ import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { ARP_PATTERN_PARAM_PREFIX } from '../models/ArpPattern';
 import { type YeastProcessorInfo } from '../stores/yeastStore';
 import { GROOVE_AMOUNT_PARAM, setYeastProcessorParam } from '../useCases/setYeastProcessorParam';
 
-import { findLiveProcessor, hasUnprojectedRackWrite } from './rackState';
+import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
+import { findLiveProcessor } from './rackState';
 
 type ParamPayload = {
     processorId: string;
@@ -70,10 +70,19 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         if (isGrooveAmount(processor, action.payload.paramId)) {
             return false;
         }
-        return valueMatchesExpected(
-            action.payload.expectedValue,
-            plannedParamValue(liveParamValue(processor, action.payload.paramId), context, action.payload)
+        if (!admitsBatchYeastEdit(action, context)) {
+            return false;
+        }
+        const plannedValue = plannedParamValue(
+            liveParamValue(processor, action.payload.paramId),
+            context,
+            action.payload
         );
+        // A batch's grouped undo restores the value the edit replaces, which a parameter the processor never held lacks.
+        if (context.actions.length > 1 && plannedValue === undefined) {
+            return false;
+        }
+        return valueMatchesExpected(action.payload.expectedValue, plannedValue);
     },
     execute: async (action) => {
         const processor = findLiveProcessor(action.payload.processorId);
@@ -119,15 +128,6 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
     canReapplyAfterDivergence: (action) => action.payload.expectedValue !== undefined,
     describe: (action, context) => {
         const processor = findLiveProcessor(action.payload.processorId);
-        if (
-            hasUnprojectedRackWrite(
-                context,
-                action.payload.processorId,
-                action.payload.paramId.startsWith(ARP_PATTERN_PARAM_PREFIX) ? 'patternParam' : 'none'
-            )
-        ) {
-            return { label: 'Set Yeast parameter', inverseAction: null };
-        }
         const liveValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
         const previousValue = context ? plannedParamValue(liveValue, context, action.payload) : liveValue;
         return {

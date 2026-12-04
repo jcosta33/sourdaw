@@ -1,4 +1,5 @@
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { payloadMentions } from '#/utils/payloadMentions';
 
 import { type Clip } from '../../models/Track';
 import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';
@@ -74,19 +75,6 @@ const TRACK_CLIP_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set<AppActio
     'discardCreatedCompGroup',
 ]);
 
-function mentions(value: unknown, clipId: string): boolean {
-    if (value === clipId) {
-        return true;
-    }
-    if (Array.isArray(value)) {
-        return value.some((item) => mentions(item, clipId));
-    }
-    if (typeof value === 'object' && value !== null) {
-        return Object.values(value).some((item) => mentions(item, clipId));
-    }
-    return false;
-}
-
 /** Ripple moves and ripple draws shift neighbours their payload does not name, and no projection plans that shift. */
 function shiftsUnnamedClips(action: AppAction): boolean {
     return (action.type === 'moveClips' || action.type === 'drawClip') && action.payload.ripple;
@@ -97,10 +85,10 @@ export function touchesClip(action: AppAction, clip: Clip): boolean {
     if (CLIP_WIDE_ACTION_TYPES.has(action.type) || shiftsUnnamedClips(action)) {
         return true;
     }
-    if (TRACK_CLIP_ACTION_TYPES.has(action.type) && mentions(action.payload, clip.trackId)) {
+    if (TRACK_CLIP_ACTION_TYPES.has(action.type) && payloadMentions(action.payload, clip.trackId)) {
         return true;
     }
-    return mentions(action.payload, clip.id);
+    return payloadMentions(action.payload, clip.id);
 }
 
 export function isSplitAction(action: AppAction): boolean {

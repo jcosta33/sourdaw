@@ -5,7 +5,8 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 import { type ArpStep, decodeArpPatternParams } from '../models/ArpPattern';
 import { setYeastArpPattern } from '../useCases/setYeastArpPattern';
 
-import { findLiveProcessor, hasUnprojectedRackWrite, isSameSnapshot } from './rackState';
+import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
+import { findLiveProcessor, isSameSnapshot } from './rackState';
 
 /** The pattern as the batch's preceding same-processor actions leave it. A
  *  paint stroke replays its inverses as one batch, so a guard must read the
@@ -35,6 +36,9 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     validate: (action, context) => {
         const processor = findLiveProcessor(action.payload.processorId);
         if (processor?.type !== 'arpeggiator') {
+            return false;
+        }
+        if (!admitsBatchYeastEdit(action, context)) {
             return false;
         }
         const { expectedSteps } = action.payload;
@@ -77,9 +81,6 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     },
     canReapplyAfterDivergence: (action) => action.payload.expectedSteps !== undefined,
     describe: (action, context) => {
-        if (hasUnprojectedRackWrite(context, action.payload.processorId, 'arpPattern')) {
-            return { label: 'Set arp pattern', inverseAction: null };
-        }
         const processor = findLiveProcessor(action.payload.processorId);
         const liveSteps = processor ? decodeArpPatternParams(processor.params) : [];
         const previousSteps = context ? plannedSteps(liveSteps, context, action.payload.processorId) : liveSteps;

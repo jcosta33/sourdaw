@@ -4,7 +4,8 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { setYeastProcessorBypass } from '../useCases/setYeastProcessorBypass';
 
-import { findLiveProcessor, hasUnprojectedRackWrite } from './rackState';
+import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
+import { findLiveProcessor } from './rackState';
 
 /** The bypass state as the batch's preceding same-processor actions leave it. */
 function plannedBypassed(liveBypassed: boolean, context: HandlerValidationContext, processorId: string): boolean {
@@ -41,6 +42,7 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
             return false;
         }
         return (
+            admitsBatchYeastEdit(action, context) &&
             plannedBypassed(processor.bypassed, context, action.payload.processorId) === action.payload.expectedBypassed
         );
     },
@@ -68,9 +70,6 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
     },
     canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedBypassed'),
     describe: (action, context) => {
-        if (hasUnprojectedRackWrite(context, action.payload.processorId, 'none')) {
-            return { label: 'Set Yeast bypass', inverseAction: null };
-        }
         const previousBypassed = previousBypassedOf(action.payload, context);
         return {
             label: 'Set Yeast bypass',
