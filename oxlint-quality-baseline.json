@@ -9725,7 +9725,7 @@
             "count": 3
         },
         "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/AudioEngine/useCases/offlineRender/renderTempoTimeline.ts": {
