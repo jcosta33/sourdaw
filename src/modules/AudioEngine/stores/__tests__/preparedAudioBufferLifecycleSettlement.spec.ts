@@ -57,6 +57,9 @@ beforeEach(async () => {
         await import('../audioBufferCache'));
     ({ garbageCollectCachedAudioBuffersBySize } =
         await import('../../useCases/garbageCollectCachedAudioBuffersBySize'));
+    const references = await import('../liveAudioBufferReferences');
+    references.setLiveAudioBufferReferenceReader(() => []);
+    references.setHistoryAudioBufferReferenceReader(() => []);
 });
 
 afterEach(() => {
