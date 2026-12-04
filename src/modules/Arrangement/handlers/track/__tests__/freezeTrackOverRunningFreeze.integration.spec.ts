@@ -1,7 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { logger } from '#/infra/logger/appLogger';
@@ -52,7 +52,7 @@ import { settledBeforeFreeze } from '../../../useCases/freezeBounce/settledBefor
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
 beforeEach(() => {
-    fillCommandRegisteredPorts();
+    fillActionDispatchRegisteredPorts();
 });
 
 const render = vi.hoisted(() => vi.fn<typeof renderTrackOffline>());
