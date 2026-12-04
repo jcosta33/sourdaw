@@ -1478,7 +1478,7 @@ describe('projectLiveMidiProgramme track MIDI FX', () => {
         const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
         const track = createTrack({ id: 'midi-1', devices: [instrument('d1', 'i1')], clips: [clip], midiFx });
         const programme = projectProgramme({ stripTracks: [track], notesByClipId: { 'clip-1': chord } });
-        const events = programme.targets.flatMap((target) => target.events);
+        const events = programme.targets.flatMap((target) => target.events).filter(isMidiNoteEvent);
         const ons = events.filter((event) => event.isNoteOn);
         const notes = ons.map((on) => {
             const off = events.find((event) => !event.isNoteOn && event.note === on.note && event.time > on.time);
