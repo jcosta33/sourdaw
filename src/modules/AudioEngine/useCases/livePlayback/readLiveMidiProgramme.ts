@@ -173,7 +173,7 @@ function compensateTargets(
     }));
 }
 
-const EMPTY_PROGRAMME: LiveMidiProgramme = {
+const EMPTY_PROGRAMME: Omit<LiveMidiProgrammeRead, 'probabilitySeed'> = {
     targets: [],
     exclusions: [],
     nativeVoicedStripIds: new Set(),
