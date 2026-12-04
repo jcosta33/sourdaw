@@ -1189,7 +1189,35 @@ describe('Grand Boule receiver integrity trace', () => {
         expect(trace.session.eventNames()).toEqual([]);
     });
 
-    it.each(['missing', 'duplicate', 'mismatched-clock', 'valid'] as const)(
+    it('admits Chromium’s adjacent serialized value for the exact renderer mark', async () => {
+        const trace = mockBrowserReceiverTrace();
+        trace.rendererMark.mockResolvedValue(431.70000000298023);
+        const report = vi.fn();
+        await observeGrandBouleReceiverIntegrity(
+            trace.page,
+            async () => {
+                trace.batch(
+                    { ...trace.marker(), args: { data: { startTime: 431.7000000029802 } } },
+                    { ...receiverEvent('OnData'), pid: 31 },
+                    { ...receiverEvent('ProvideInput'), pid: 31 }
+                );
+            },
+            report
+        );
+
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                status: 'complete',
+                onData: 1,
+                provideInput: 1,
+                upstream: expect.objectContaining({
+                    rendererClock: { pid: 31, tid: 41, traceUs: 2_500_000, rendererMs: 431.7000000029802 },
+                }),
+            })
+        );
+    });
+
+    it.each(['missing', 'duplicate', 'mismatched-clock', 'nearby-clock', 'nonfinite-clock', 'valid'] as const)(
         'keeps foreign receiver callbacks out of proof with a %s renderer marker',
         async (marker) => {
             const trace = mockBrowserReceiverTrace();
@@ -1204,6 +1232,10 @@ describe('Grand Boule receiver integrity trace', () => {
                         trace.batch(trace.marker(), trace.marker(32));
                     } else if (marker === 'mismatched-clock') {
                         trace.batch({ ...trace.marker(32), args: { data: { startTime: 8 } } });
+                    } else if (marker === 'nearby-clock') {
+                        trace.batch({ ...trace.marker(32), args: { data: { startTime: 801.3200000000003 } } });
+                    } else if (marker === 'nonfinite-clock') {
+                        trace.batch({ ...trace.marker(32), args: { data: { startTime: Number.NaN } } });
                     }
                 },
                 report
