@@ -21,7 +21,9 @@ import {
     TRACK_KIND_NOUNS,
 } from '../protectionObjectForms';
 import { protectionSlots } from '../readProtectionSlots';
+import { refinementActionWords } from '../refinementActionWords';
 import { refinementCourtesy } from '../refinementCourtesy';
+import { refinementRequestReading } from '../refinementRequestReading';
 
 import { AMOUNT_QUALIFIER_PHRASES } from './amountQualifierWords';
 import {
@@ -45,6 +47,7 @@ import { findPromptNumbers } from './findPromptNumbers';
 import { BAR_WORD, BEAT_WORD, findRangePhrases } from './findRangePhrases';
 import { REFERENCE_PLACEHOLDER } from './findReferencedIntentPhrase';
 import { findTrailingRangePhrase } from './findTrailingRangePhrase';
+import { getRetractionCues } from './getCancellationCues';
 import { getClauseIntentVocabulary } from './getClauseIntentVocabulary';
 import { getPoliteCommandPrefixLength } from './getPoliteCommandPrefixLength';
 import { getStatedDecibelLevelForms } from './getStatedDecibelLevelForms';
@@ -825,6 +828,37 @@ export function readsAsLevelClause(input: {
             levelWords: getLevelClauseWords(entry, masked),
             tail: { clause: readClause, ...tail },
         })
+    );
+}
+
+/**
+ * Whether a clause standing on its own after a level clause, the splitter having cut it off, qualifies or
+ * withdraws that level: it states a unit of musical time, a range or a stretch of the song ("in the
+ * chorus", "over 4 bars"), a restriction word ("only for now") or a retraction ("forget that"). Such a
+ * clause says where, when or whether the level applies, which the level clause before it does not state.
+ * A figure alone ("Master up 2 dB") continues the level, and a negation that is no retraction ("but
+ * not in the Bridge", "except for the Intro") or a protection ("leave Bass alone") is an exception the protection readers own, so neither
+ * qualifies it here.
+ */
+export function statesLevelQualifier(input: {
+    clause: LevelClause;
+    context: ProjectContext;
+    entry: GroundingCatalogEntry;
+}): boolean {
+    const { clause, context, entry } = input;
+    if (getRetractionCues(clause.masked.toLocaleLowerCase()).length > 0) {
+        return true;
+    }
+    const words = normalizePromptText(clause.masked);
+    if (refinementRequestReading.statesNegation(clause) || refinementActionWords.protectionClosingWords.test(words)) {
+        return false;
+    }
+    const tokens = readTokens(clause, 0, clause.masked.length, context);
+    return (
+        MUSICAL_TIME_PATTERN.test(clause.masked) ||
+        findRangePhrases(clause.text, context).length > 0 ||
+        namesStretchOfSong(tokens, getStretchWords(context), getLevelClauseWords(entry, clause.masked)) ||
+        refinementActionWords.levelRestrictionWords.test(words)
     );
 }
 

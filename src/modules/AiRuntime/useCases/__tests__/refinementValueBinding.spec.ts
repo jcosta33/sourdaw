@@ -5701,7 +5701,8 @@ describe('binding a terse refinement to the pending card it refines', () => {
                     `turn Vocals down ${mark}`,
                     [vocalsBy(-3)],
                 ]),
-                [P0_CARD, 'turn Vocals down 1.5 dB!', [vocalsBy(-1.5)]],
+                [P0_CARD, 'turn Vocals down 1.5 dB! thanks', [vocalsBy(-1.5)]],
+                [P0_CARD, 'turn Vocals down 1.5 dB? thanks', [vocalsBy(-1.5)]],
                 ...['mute Bass ❌', 'mute Bass 🚫', 'mute Bass ✗', 'mute Bass and arm Keys 🚫'].map(
                     (refinement): [Card, string, readonly ProviderCall[]] => [
                         MUTE_ARM_CARD,
@@ -5726,6 +5727,8 @@ describe('binding a terse refinement to the pending card it refines', () => {
             // apostrophe inside a word still read.
             for (const [card, refinement, calls] of [
                 [P0_CARD, 'turn Vocals down 1.5 dB.', [vocalsBy(-1.5)]],
+                [P0_CARD, 'turn Vocals down 1.5 dB!', [vocalsBy(-1.5)]],
+                [P0_CARD, 'turn Vocals down 1.5 dB?!', [vocalsBy(-1.5)]],
                 [P0_CARD, 'make it 1.5 dB.', [vocalsBy(-1.5)]],
                 [P0_CARD, 'turn Vocals down 1.5 dB. Thanks.', [vocalsBy(-1.5)]],
                 [P0_CARD, 'turn it by – 1.5 dB', [vocalsBy(-1.5)]],
@@ -7106,6 +7109,22 @@ describe('#5541 and #5479: a refinement asks a retraction, negation or mark it c
             }
         );
 
+        it.each(['actually no', 'no wait', 'oops', 'just kidding', 'forget that', 'skip it', 'scratch that'])(
+            'asks the bare retraction "%s" after a described addition beside a removal',
+            (retraction) => {
+                expect(
+                    admitWithImport(
+                        `Remove the guitar pan and import the selected stems using the published gain values, ${retraction}`
+                    )
+                ).toEqual({
+                    status: 'refused',
+                    reason: expect.stringContaining(
+                        `"${retraction}" beside a removal does not say whether that change is removed`
+                    ),
+                });
+            }
+        );
+
         it('asks a qualifier beside a removal when the batch adds nothing the clause names', () => {
             expect(admit('Remove the guitar pan and import the selected stems')).toEqual({
                 status: 'refused',
@@ -7157,5 +7176,81 @@ describe('#5541 and #5479: a refinement asks a retraction, negation or mark it c
         ])('admits "%s", whose every other clause it reads', (prompt) => {
             expect(admit(prompt)).toEqual({ status: 'valid' });
         });
+    });
+});
+
+describe('#5541 (3): a refinement grounds the forms the closed grammar reads', () => {
+    const bassMute: ProviderCall = { name: 'muteTrack', arguments: { trackId: 'track-bass', muted: true } };
+    const rename = (name: string): ProviderCall => ({
+        name: 'renameTrack',
+        arguments: { trackId: 'track-bass', name },
+    });
+    const addAudioTrack = (name: string): ProviderCall => ({ name: 'addTrack', arguments: { name, kind: 'audio' } });
+    const vocalsGain = (gain: number): ProviderCall => ({
+        name: 'setTrackGain',
+        arguments: { trackId: 'track-vocals', gain },
+    });
+    const MUTE_CARD = { prompt: 'mute Bass', calls: [bassMute] };
+    const GAIN_CARD = { prompt: 'set Vocals gain to 50%', calls: [vocalsGain(0.5)] };
+
+    function outcomeOf(result: ReturnType<typeof ground>) {
+        if (result.status === 'rejected') {
+            return { status: result.status, said: result.rejectionReason };
+        }
+        if (result.status === 'clarify') {
+            return { status: result.status, said: result.planningOutcome.questions.join(' ') };
+        }
+        return { status: result.status, said: commandsOf(result) };
+    }
+
+    it.each([
+        ['a quoted rename', P1_CARD, 'rename Bass to "Kick"', [vocalsBy(-3), snareBy(-2), rename('Kick')]],
+        ['a hyphenated new name', P1_CARD, 'rename Bass to Kick-In', [vocalsBy(-3), snareBy(-2), rename('Kick-In')]],
+        ['a slashed new name', P1_CARD, 'rename Bass to Kick/Snare', [vocalsBy(-3), snareBy(-2), rename('Kick/Snare')]],
+        [
+            'a quoted track name added',
+            P1_CARD,
+            'add an audio track named "Congas"',
+            [vocalsBy(-3), snareBy(-2), addAudioTrack('Congas')],
+        ],
+        ['the noun track in a restatement', P0_CARD, 'turn the Vocals track down 3 dB', [vocalsBy(-3)]],
+        ['the noun track in a mute restatement', MUTE_CARD, 'mute the Bass track', [bassMute]],
+        ['could you before a value clause', P0_CARD, 'could you make it 4 dB', [vocalsBy(-4)]],
+        ['can you before a value clause', P0_CARD, 'can you make it 4 dB', [vocalsBy(-4)]],
+        ['a trailing question mark', P0_CARD, 'make it 4 dB?', [vocalsBy(-4)]],
+        ['the card’s own gain wording with a new figure', GAIN_CARD, 'set Vocals gain to 80%', [vocalsGain(0.8)]],
+    ] as const)('grounds %s', (_kind, card, refinement, calls) => {
+        const outcome = outcomeOf(refine(card, refinement, calls));
+
+        expect(outcome.status, JSON.stringify(outcome.said)).toBe('grounded');
+    });
+
+    it('still refuses a new name holding an ampersand, which the project name rule never admits', () => {
+        const outcome = outcomeOf(
+            refine(P1_CARD, 'rename Bass to Kick & Snare', [vocalsBy(-3), snareBy(-2), rename('Kick & Snare')])
+        );
+
+        expect(outcome).toEqual({
+            status: 'rejected',
+            said: expect.stringContaining('without framing or control characters'),
+        });
+    });
+
+    it('grounds a trailing exclamation mark on a value clause', () => {
+        expect(outcomeOf(refine(P0_CARD, 'make it 4 dB!', [vocalsBy(-4)])).status).toBe('grounded');
+    });
+
+    it.each([
+        ['rename Bass to "Kick" - forget that', [vocalsBy(-3), snareBy(-2), rename('Kick')]],
+        ['rename Bass to "Kick", scratch that', [vocalsBy(-3), snareBy(-2), rename('Kick')]],
+        ['rename Bass to Kick-In - forget that', [vocalsBy(-3), snareBy(-2), rename('Kick-In')]],
+    ] as const)('still asks the retraction in %j', (refinement, calls) => {
+        expect(outcomeOf(refine(P1_CARD, refinement, calls)).status).not.toBe('grounded');
+    });
+
+    it.each(['in the chorus', 'only for now', 'over 4 bars'])('asks the qualifier %j after a comma', (qualifier) => {
+        for (const text of [`make it 4 dB, ${qualifier}`, `make it 4 dB ${qualifier}`]) {
+            expect(outcomeOf(refine(P0_CARD, text, [vocalsBy(-4)])).status).not.toBe('grounded');
+        }
     });
 });

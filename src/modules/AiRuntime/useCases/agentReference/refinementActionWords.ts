@@ -11,6 +11,8 @@ import { refinementCardCommands } from './refinementCardCommands';
  * two clauses, so `and`, `but` and `then` open only the refinement's first clause ("and lower it 2 dB").
  */
 const CLAUSE_OPENING_WORDS: ReadonlySet<string> = new Set(['and', 'but', 'then', 'please']);
+/** The two-word openers that ask for the clause's verb politely ("could you make it 2 dB"). */
+const POLITE_OPENING_FIRST_WORDS: ReadonlySet<string> = new Set(['can', 'could', 'would']);
 const ARTICLE_WORDS: ReadonlySet<string> = new Set(['the', 'a', 'an']);
 /** The verbs a value clause sets its value by. */
 const VALUE_VERBS: readonly string[] = ['make', 'set', 'put', 'turn', 'bring', 'move', 'change'];
@@ -22,6 +24,49 @@ const VALUE_VERBS: readonly string[] = ['make', 'set', 'put', 'turn', 'bring', '
  * lands. Only a pan reads a side at all.
  */
 const MOVING_VERBS: readonly string[] = ['bring', 'turn', 'move', 'shift', 'nudge', 'push'];
+
+/**
+ * The closed restriction and replacement words an addition is asked for, in normalized words with
+ * object names masked: each may say the addition stands alone or in place of the pending changes.
+ */
+const RESTRICTION_PHRASES: readonly string[] = [
+    'only',
+    'just',
+    'instead',
+    'exclusively',
+    'rather',
+    'solely',
+    'merely',
+    'simply',
+    'strictly',
+    'purely',
+    'afresh',
+    'anew',
+    'in\\s+(?:(?:its|their|that|this|the)\\s+)?place',
+    'as\\s+(?:a\\s+)?replacement',
+    'replac(?:e|es|ed|ing)',
+    'from\\s+scratch',
+];
+/** The restriction words that also close a protection ("leave Vocals alone"), so a protection holds them. */
+const PROTECTION_CLOSING_PHRASES: readonly string[] = [
+    'alone',
+    'on\\s+(?:its|their)\\s+own',
+    'by\\s+(?:itself|themselves)',
+];
+const restrictionPattern = (phrases: readonly string[]) =>
+    new RegExp(`(?:^|\\s)(?:${phrases.join('|')})(?:\\s|$)`, 'u');
+const RESTRICTION_WORDS = restrictionPattern([...RESTRICTION_PHRASES, ...PROTECTION_CLOSING_PHRASES]);
+/** The restriction words a clause qualifying a level may hold, leaving out the ones a protection closes on. */
+const LEVEL_RESTRICTION_WORDS = restrictionPattern(RESTRICTION_PHRASES);
+/** The words a protection closes on ("leave Vocals alone", "keep the Bass unchanged"), which restrict no level. */
+const PROTECTION_CLOSING_WORDS = restrictionPattern([
+    ...PROTECTION_CLOSING_PHRASES,
+    'unchanged',
+    'untouched',
+    'intact',
+    'as\\s+(?:it\\s+)?is',
+    'the\\s+same',
+]);
 
 /**
  * The one closed word or phrase a restatement or protection clause may close on, read off its end as
@@ -41,8 +86,18 @@ function withoutClosingWord(text: string): string {
 
 /** The index of a clause's first word that is no opening word: its verb, or the end when it has none. */
 function findVerbIndex(tokens: readonly string[]): number {
-    const index = tokens.findIndex((word) => !CLAUSE_OPENING_WORDS.has(word));
-    return index < 0 ? tokens.length : index;
+    let index = 0;
+    while (index < tokens.length) {
+        const word = tokens[index]!;
+        if (CLAUSE_OPENING_WORDS.has(word)) {
+            index += 1;
+        } else if (POLITE_OPENING_FIRST_WORDS.has(word) && tokens[index + 1] === 'you') {
+            index += 2;
+        } else {
+            break;
+        }
+    }
+    return index;
 }
 
 /**
@@ -166,6 +221,9 @@ export const refinementActionWords = {
     movingVerbs: MOVING_VERBS,
     verbIndex: findVerbIndex,
     withoutClosingWord,
+    restrictionWords: RESTRICTION_WORDS,
+    levelRestrictionWords: LEVEL_RESTRICTION_WORDS,
+    protectionClosingWords: PROTECTION_CLOSING_WORDS,
     actionWords: readActionWords,
     isSame: isSameWords,
     toggle: readToggle,

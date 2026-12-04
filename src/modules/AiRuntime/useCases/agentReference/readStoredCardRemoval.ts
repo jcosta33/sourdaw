@@ -4,11 +4,13 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { readStoredCommandObjects, type ReadCommandRemoval } from '../../validators/admitProposalRefinement';
 
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
+import { getRetractionCues } from './groundingStrategies/getCancellationCues';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { proposalCommandShape } from './proposalCommandShape';
 import { refinementCourtesy } from './refinementCourtesy';
 import { refinementProtectionForms } from './refinementProtectionForms';
+import { refinementRemovalReading } from './refinementRemovalReading';
 import { refinementRequestReading, type ReferenceCandidate } from './refinementRequestReading';
 
 type Command = Parameters<ReadCommandRemoval>[0]['command'];
@@ -570,6 +572,11 @@ function readClauseBesideRemoval(
     scope: ProtectionScope,
     catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>
 ): ClauseBesideRemoval {
+    // A retraction withdraws the removal and the addition it follows alike, even worded as a removal
+    // ("skip it"), and a described addition's continuation ("using the published values") is never one.
+    if (getRetractionCues(clause.text.toLocaleLowerCase()).length > 0) {
+        return { unread: true, describesAddition };
+    }
     if (clause.directives.some((directive) => directive.intention === 'remove')) {
         return { unread: false, describesAddition: false };
     }
@@ -608,7 +615,7 @@ function settleRemoval(reading: readonly ClauseReading[], scope: ProtectionScope
     }
     return {
         status: 'ambiguous',
-        reason: `"${qualifier.text.trim()}" beside a removal does not say whether that change is removed. Name each pending change to remove, as in "remove the snare".`,
+        reason: refinementRemovalReading.askQualifierBesideRemoval(qualifier.text),
     };
 }
 

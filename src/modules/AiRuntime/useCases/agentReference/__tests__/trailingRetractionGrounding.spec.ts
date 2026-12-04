@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+
+import { type ProjectContext } from '../../../models/ProjectContext';
+import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
+
+type ProjectTrack = ProjectContext['tracks'][number];
+
+function createTrack({ id, name }: { id: string; name: string }): ProjectTrack {
+    return {
+        id,
+        name,
+        kind: 'audio',
+        muted: false,
+        soloed: false,
+        soloSafe: false,
+        armed: false,
+        gain: 1,
+        pan: 0,
+        automationMode: 'read',
+        outputId: 'master',
+        clipCount: 0,
+        deviceCount: 0,
+        clips: [],
+        devices: [],
+        sends: [],
+    };
+}
+
+const context: ProjectContext = {
+    tempo: 120,
+    timeSignature: [4, 4],
+    isPlaying: false,
+    isRecording: false,
+    isLooping: false,
+    loopStart: 0,
+    loopEnd: 16,
+    punchInEnabled: false,
+    punchInBeat: 0,
+    punchOutBeat: 16,
+    metronomeEnabled: false,
+    metronomeVolume: 0.5,
+    masterGain: 0.8,
+    tracks: [
+        createTrack({ id: 'track-vocals', name: 'Vocals' }),
+        createTrack({ id: 'track-snare', name: 'Snare' }),
+        createTrack({ id: 'track-kick-in', name: 'Kick-In' }),
+        createTrack({ id: 'track-kick-snare', name: 'Kick/Snare' }),
+    ],
+    selectedTrackId: null,
+    selectedClipId: null,
+    selectedClipIds: [],
+    activeView: 'mix',
+    playheadPosition: 0,
+};
+
+function ground(prompt: string, trackIds: readonly string[]) {
+    return bridgeGroundedLlmToolCalls({
+        calls: trackIds.map((trackId) => ({ name: 'setTrackGain', arguments: { trackId, deltaDb: -2 } })),
+        prompt,
+        context,
+        markerSignatures: [],
+        sectionSignatures: [],
+    });
+}
+
+const BOTH = ['track-vocals', 'track-snare'];
+const CUTS = 'turn Vocals down 2 dB and turn Snare down 2 dB';
+
+describe('a retraction or qualifier trailing a clause the splitter does not cut', () => {
+    it.each(['-', '—', ':', '/', '?', '!', '--', '~', '*', '\t', '(', ' '])(
+        'grounds nothing for a retraction after the separator %j',
+        (separator) => {
+            const result = ground(`${CUTS}${separator}forget that`, BOTH);
+            expect(result.actions).toEqual([]);
+        }
+    );
+
+    it.each([
+        'forget that',
+        'scratch that',
+        'cancel that',
+        'just kidding',
+        'actually no',
+        'no wait',
+        'oops',
+        'skip it',
+    ])('grounds nothing for the retraction %j after a dash', (retraction) => {
+        const result = ground(`${CUTS} - ${retraction}`, BOTH);
+        expect(result.actions).toEqual([]);
+    });
+
+    it.each([
+        'forget that',
+        'scratch that',
+        'cancel that',
+        'just kidding',
+        'actually no',
+        'no wait',
+        'oops',
+        'skip it',
+    ])('grounds nothing for the retraction %j after a comma', (retraction) => {
+        expect(ground(`${CUTS}, ${retraction}`, BOTH).actions).toEqual([]);
+        expect(ground(`turn Vocals down 2 dB, ${retraction}`, ['track-vocals']).actions).toEqual([]);
+    });
+
+    it.each(['in the chorus', 'only for now', 'over 4 bars'])('grounds nothing for the qualifier %j', (qualifier) => {
+        expect(ground(`turn Vocals down 2 dB ${qualifier}`, ['track-vocals']).actions).toEqual([]);
+        expect(ground(`turn Vocals down 2 dB, ${qualifier}`, ['track-vocals']).actions).toEqual([]);
+        expect(ground(`${CUTS}, ${qualifier}`, BOTH).actions).toEqual([]);
+    });
+
+    it.each(['thanks', 'please', 'because it is too loud', 'leave Snare alone'])(
+        'still grounds the cut when a clause cut off after it is %j',
+        (clause) => {
+            const result = ground(`turn Vocals down 2 dB, ${clause}`, ['track-vocals']);
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(1);
+        }
+    );
+
+    it.each([CUTS, `${CUTS}.`, 'turn Vocals down 2 dB, turn Snare down 2 dB.', `${CUTS}!`])(
+        'still grounds the plain request %j',
+        (prompt) => {
+            const result = ground(prompt, BOTH);
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(2);
+        }
+    );
+
+    it.each([
+        ['turn Kick-In down 2 dB', 'track-kick-in'],
+        ['turn Kick/Snare down 2 dB', 'track-kick-snare'],
+    ])('still grounds the track named in %j', (prompt, trackId) => {
+        const result = ground(prompt, [trackId]);
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toHaveLength(1);
+    });
+});

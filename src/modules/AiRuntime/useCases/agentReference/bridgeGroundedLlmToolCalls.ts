@@ -159,7 +159,7 @@ import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTar
 import { groundPostTargetScopeAdmission } from './groundingStrategies/postTargetScopeAdmissionStrategy';
 import { groundPreScopeAdmission } from './groundingStrategies/preScopeAdmissionStrategy';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
-import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
+import { readsAsLevelClause, statesLevelQualifier } from './groundingStrategies/readsAsLevelClause';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
@@ -1259,6 +1259,17 @@ function readsAsTrackLevelClause(
     );
 }
 
+/** Whether a clause cut off after a track level clause qualifies that level ("in the chorus", "only for now"). */
+function qualifiesLevelClause(
+    actionName: string,
+    clause: PromptClause,
+    catalog: GroundingCatalog,
+    context: ProjectContext
+): boolean {
+    const entry = catalog.find((candidate) => candidate.actionType === actionName);
+    return actionName === 'setTrackGain' && entry !== undefined && statesLevelQualifier({ clause, context, entry });
+}
+
 /**
  * The scope extended over a continuation clause. The continuation's reference joins the source
  * side; the destination stays the one the scope already named.
@@ -1847,6 +1858,12 @@ function resolveActionPromptScope({
                 matchingScopes.push({ ...clause, directional: false, matchedIntentPhrase: '' });
             }
             takesContinuation = true;
+            continue;
+        }
+        if (continuesScope && previousScope && qualifiesLevelClause(actionName, clause, catalog, context)) {
+            // The level clause before it is the whole of what the request grounds only when nothing
+            // says where, when or for what it applies; a qualifier the splitter cut off leaves it unread.
+            matchingScopes.pop();
             continue;
         }
         const directionalIntentPhrase =
@@ -6593,6 +6610,7 @@ function findRepeatedPendingCommand(
 /** A pending command the batch leaves out stands only when the refinement removed it by name. */
 function findSilentOmission(input: {
     basis: ProposalGroundingBasis;
+    calls: readonly ToolCallResult[];
     inheritedOrRestated: ReadonlySet<number>;
     removed: ReadonlySet<number>;
     prompt: string;
@@ -6607,7 +6625,7 @@ function findSilentOmission(input: {
             prompt: input.prompt,
             command: pendingActions[index]!,
             pendingActions,
-            actions: [],
+            actions: input.calls.map((call) => ({ type: call.name, payload: call.arguments })),
             context: input.context,
         });
         if (removal.status === 'ambiguous') {
@@ -6941,6 +6959,14 @@ function findDirectComparativeOutcome(
     return null;
 }
 
+/** The names the batch's calls give the objects they create or rename, each as the request must state it. */
+function getStatedNames(calls: readonly ToolCallResult[]): string[] {
+    return calls.flatMap((call) => {
+        const { name } = call.arguments;
+        return typeof name === 'string' ? [name] : [];
+    });
+}
+
 function withRefinement(
     bridged: BridgeGroundedLlmToolCallsResult,
     refinement: RefinementGroundingOutcome
@@ -6970,7 +6996,7 @@ function bridgeRefinedLlmToolCalls(
     if (repeated !== null) {
         return refuseRefinement(repeated);
     }
-    const unreadMark = refinementClauseReader.unreadMark({ text: prompt, context });
+    const unreadMark = refinementClauseReader.unreadMark({ text: prompt, context, statedNames: getStatedNames(calls) });
     if (unreadMark !== null) {
         return {
             actions: [],
@@ -7120,6 +7146,7 @@ function findRefinementDefect(input: {
     }
     const omission = findSilentOmission({
         basis,
+        calls: input.calls,
         inheritedOrRestated: input.kept,
         removed: removals.removedCommandIndexes,
         prompt,
