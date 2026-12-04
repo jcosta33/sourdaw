@@ -136,10 +136,10 @@ import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
 import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPromptEvidence';
+import { getCallOrderingRejection } from './groundingStrategies/getCallOrderingRejection';
 import { getCancellationCues } from './groundingStrategies/getCancellationCues';
 import { getGlueClipPairTargetPattern } from './groundingStrategies/getGlueClipPairTargetPattern';
 import { getIntentPhraseIndex } from './groundingStrategies/getIntentPhraseIndex';
-import { getMeterChangeBarRejection } from './groundingStrategies/getMeterChangeBarRejection';
 import { getNearestIntentAction } from './groundingStrategies/getNearestIntentAction';
 import { getPoliteCommandPrefixLength } from './groundingStrategies/getPoliteCommandPrefixLength';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
@@ -8420,21 +8420,22 @@ function bridgeUnrefinedLlmToolCalls(
             prompt,
             producedName: collectedBindings.bindingsByCallIndex.get(index)?.name,
         });
-        const createdDeviceOrderingRejection = getCreatedDeviceOrderingRejection({
-            binding: collectedBindings.bindingsByCallIndex.get(index),
-            call,
-            catalog,
-            context: prospectiveContext,
-            declaredBindings: collectedBindings.bindingsByName,
-            prompt,
-            visibleBindings,
-        });
-        const meterChangeRejection = getMeterChangeBarRejection(effectiveCalls, index);
+        const orderingRejection = getCallOrderingRejection(
+            getCreatedDeviceOrderingRejection({
+                binding: collectedBindings.bindingsByCallIndex.get(index),
+                call,
+                catalog,
+                context: prospectiveContext,
+                declaredBindings: collectedBindings.bindingsByName,
+                prompt,
+                visibleBindings,
+            }),
+            effectiveCalls,
+            index
+        );
         let grounded: ToolCallResult | LlmActionRejection;
-        if (createdDeviceOrderingRejection !== null) {
-            grounded = rejection(index, call.name, createdDeviceOrderingRejection);
-        } else if (meterChangeRejection !== null) {
-            grounded = rejection(index, call.name, meterChangeRejection);
+        if (orderingRejection !== null) {
+            grounded = rejection(index, call.name, orderingRejection);
         } else if (createdTargetIntent === 'mismatched') {
             grounded = rejection(
                 index,
