@@ -20,6 +20,7 @@ import {
     cacheAudioBuffer,
     clearRuntimeCachedAudioBuffers,
     configureDurableAudioBufferOwnership,
+    configureHistoryAudioBufferReferences,
     configureLiveAudioBufferReferences,
     getCachedAudioBuffer,
     getAudioContext,
@@ -292,6 +293,7 @@ describe('imported sample placement after real cache eviction', () => {
         configureCollaborationAssetOwner({ captureOwnerId: () => `library-residency-${owner}` });
         setClipAudioAssetStager(stageAudioBufferAsset);
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
+        configureHistoryAudioBufferReferences(() => []);
         configureLiveAudioBufferReferences(() => [
             ...extraProtectedIds,
             ...projectedTracks().flatMap((track) =>
@@ -308,10 +310,8 @@ describe('imported sample placement after real cache eviction', () => {
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
-        configureLiveAudioBufferReferences(null);
         audioBufferCache.clear();
         await withProjectAudioStorageLock(async () => undefined);
-        configureDurableAudioBufferOwnership(null);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         vi.restoreAllMocks();
