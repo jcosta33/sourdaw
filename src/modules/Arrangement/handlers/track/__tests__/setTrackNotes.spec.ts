@@ -91,8 +91,6 @@ describe('handleSetTrackNotes', () => {
             const guarded = notesAction('t1', 'x'.repeat(MAX_TRACK_NOTES_LENGTH + 1), 'live');
             const reason = `Track notes are limited to ${MAX_TRACK_NOTES_LENGTH} characters`;
 
-            expect(handleSetTrackNotes.validate?.(guarded)).toBe(false);
-            expect(handleSetTrackNotes.validationRefusalReason?.(guarded)).toBe(reason);
             expect(handleSetTrackNotes.validate?.(guarded, single(guarded))).toBe(false);
             expect(handleSetTrackNotes.validationRefusalReason?.(guarded, single(guarded))).toBe(reason);
             expect(handleSetTrackNotes.validate?.(guarded, { ...single(guarded), replaysRecordedHistory: true })).toBe(

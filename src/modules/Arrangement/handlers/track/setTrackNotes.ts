@@ -10,14 +10,14 @@ import { describeMissingTrack, readPlannedDisplayTrack } from './readPlannedDisp
 
 type SetTrackNotesAction = Extract<AppAction, { type: 'setTrackNotes' }>;
 
-function findRefusal(action: SetTrackNotesAction, context?: HandlerValidationContext): string | null {
+function findRefusal(action: SetTrackNotesAction, context: HandlerValidationContext): string | null {
     const { trackId, notes, expectedNotes } = action.payload;
     const track = readPlannedDisplayTrack(trackId, context);
     if (track === null) {
         return describeMissingTrack(trackId);
     }
     // Only a history replay is exempt: an undo puts back notes a saved project already held past the limit.
-    if (context?.replaysRecordedHistory !== true && notes.length > MAX_TRACK_NOTES_LENGTH) {
+    if (context.replaysRecordedHistory !== true && notes.length > MAX_TRACK_NOTES_LENGTH) {
         return `Track notes are limited to ${MAX_TRACK_NOTES_LENGTH} characters`;
     }
     return expectedNotes === undefined || track.notes === expectedNotes
