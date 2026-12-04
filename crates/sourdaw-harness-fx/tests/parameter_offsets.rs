@@ -14,7 +14,9 @@
 
 mod support;
 
-use daw_plugin_host::{HostMidiEvent, HostParameterUpdate, HostedPluginRuntime, ProcessMode};
+use daw_plugin_host::{
+    HostMidiEvent, HostMidiMessage, HostParameterUpdate, HostedPluginRuntime, ProcessMode,
+};
 use sourdaw_harness_fx::{
     CLAP_INSTRUMENT_PLUGIN_ID, GAIN_DEFAULT, GAIN_PARAM_ID, VST3_INSTRUMENT_CLASS_ID,
 };
@@ -29,6 +31,7 @@ fn full_velocity_note_on() -> HostMidiEvent {
         channel: 0,
         is_note_on: true,
         frame_offset: 0,
+        message: HostMidiMessage::Note,
     }
 }
 

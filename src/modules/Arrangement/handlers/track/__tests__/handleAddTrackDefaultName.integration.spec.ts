@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
@@ -55,6 +56,8 @@ function seedTracks(tracks: ReturnType<typeof createTrack>[]): void {
 describe('addTrack default names', () => {
     beforeEach(() => {
         Container.clear();
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         setArrangementEventBus(createEventBus<ArrangementTrackEvents>());
         automergeStorage.configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('add track default name integration');

@@ -93,7 +93,13 @@ export function resolveLoopedOffsetBeats({
         configuredLoopLengthBeats,
         loopEnabled,
     });
-    return ((offsetBeats % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
+    // `%` is exact, so a figure already inside the loop keeps its exact value; only a negative phase is lifted.
+    // Adding the loop length to a phase that needs no lift would leave float noise the writers shift rows by.
+    const phase = offsetBeats % loopLengthBeats;
+    if (phase < 0) {
+        return (phase + loopLengthBeats) % loopLengthBeats;
+    }
+    return phase === 0 ? 0 : phase;
 }
 
 /**
