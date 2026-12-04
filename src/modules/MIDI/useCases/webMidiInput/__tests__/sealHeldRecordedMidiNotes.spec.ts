@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fillLiveMidiInputPorts } from '#/app/__tests__/fillLiveMidiInputPorts';
-
+import { fillMidiRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
 import { activeNotes } from '../../../repositories/webMidi/state';
@@ -40,7 +39,7 @@ const { sealHeldRecordedMidiNotes } = await import('../sealHeldRecordedMidiNotes
 
 describe('sealHeldRecordedMidiNotes', () => {
     beforeEach(() => {
-        fillLiveMidiInputPorts();
+        fillMidiRegisteredPorts();
     });
 
     afterEach(() => {
