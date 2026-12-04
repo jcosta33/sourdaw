@@ -1,5 +1,5 @@
-import { payloadMentions } from '#/utils/payloadMentions';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { payloadMentions } from '#/utils/payloadMentions';
 
 import { projectsTakeLaneState } from '../../models/ProjectsTakeLaneStateByActionType';
 

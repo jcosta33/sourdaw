@@ -345,7 +345,7 @@ function registerHandlers(strip?: { type: PeerCase['type']; key: PeerCase['expec
                         return description;
                     }
                     const payload = Object.fromEntries(
-                        Object.entries(inverse.payload).filter(([key]) => key !== strip.key)
+                        Object.entries(inverse.payload ?? {}).filter(([key]) => key !== strip.key)
                     );
                     return { ...description, inverseAction: { ...inverse, payload } };
                 },
