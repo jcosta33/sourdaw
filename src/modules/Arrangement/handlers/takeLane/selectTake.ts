@@ -5,8 +5,6 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
 import { compRegionInterval } from '../../useCases/comping/compRegionInterval';
 import { takeLaneSelection } from '../../useCases/comping/takeLaneSelection';
 
-import { admitsBatchSelectTake } from './admitsBatchSelectTake';
-
 type SelectTakeAction = Extract<AppAction, { type: 'selectTake' }>;
 
 function resolveSelection(action: SelectTakeAction, context?: HandlerValidationContext) {
@@ -56,8 +54,7 @@ export const handleSelectTake = createHandler<'selectTake'>({
     // `canReportConflict` registry honesty spec; undo step-over (#2881)
     // relies on it.
     canReportConflict: true,
-    canReapplyAfterDivergence: (action) => action.payload.expectedSelectedTakeId !== undefined,
-    validate: (action, context) => admitsBatchSelectTake(action, context) && resolveSelection(action, context) !== null,
+    validate: (action, context) => resolveSelection(action, context) !== null,
     execute: (action) => {
         const state = takeLaneStore.value;
         const selected = state ? takeLaneSelection.apply(state, action) : null;
