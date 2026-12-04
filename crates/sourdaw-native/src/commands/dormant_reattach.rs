@@ -54,17 +54,33 @@ pub fn start(singletons: Weak<NativeSingletons>) {
         .name("dormant-plugin-reattach".to_string())
         .spawn(move || {
             serve_owed_reattaches(|| {
-                let Some(singletons) = singletons.upgrade() else {
-                    return ControlFlow::Break(());
-                };
-                reattach_dormant_plugins(&singletons.app_state, &*singletons.events);
-                let_go_off_this_thread(singletons, registered_ui_thread().as_deref());
-                ControlFlow::Continue(())
+                pass_on_upgraded_owner(&singletons, registered_ui_thread().as_deref(), |owner| {
+                    reattach_dormant_plugins(&owner.app_state, &*owner.events);
+                })
             });
         });
     if let Err(error) = spawned {
         eprintln!("[Plugin] failed to start the dormant plugin re-attach worker: {error}");
     }
+}
+
+/// One turn of the worker: upgrade the owner, run `pass` against it, and let go
+/// of the upgraded reference through [`let_go_off_this_thread`]. Ends the worker
+/// once the owner is gone.
+///
+/// Named apart from [`start`] so a test drives the very hand-off the worker
+/// runs, with an owner whose last reference this turn ends up holding.
+fn pass_on_upgraded_owner<Owner: Send + Sync + 'static>(
+    owner: &Weak<Owner>,
+    ui: Option<&dyn UiThread>,
+    pass: impl FnOnce(&Owner),
+) -> ControlFlow<()> {
+    let Some(owner) = owner.upgrade() else {
+        return ControlFlow::Break(());
+    };
+    pass(&owner);
+    let_go_off_this_thread(owner, ui);
+    ControlFlow::Continue(())
 }
 
 /// Let go of the reference a pass upgraded, never as its last holder.
@@ -537,5 +553,43 @@ mod tests {
             dropped_on.lock().expect("drop log").is_empty(),
             "a last reference with no UI thread to take it is not dropped here"
         );
+    }
+
+    /// The turn the worker runs hands the last reference to the UI thread: the
+    /// owner finalizes while the pass runs, so the upgraded reference is the
+    /// last. Mutation: replace the let-go in `pass_on_upgraded_owner` with a
+    /// plain `drop`, and the drop log names this thread.
+    #[test]
+    fn a_worker_turn_that_ends_holding_the_last_reference_hands_it_to_the_ui_thread() {
+        let dropped_on = Arc::new(Mutex::new(Vec::new()));
+        let owner = Arc::new(DropRecorder(Arc::clone(&dropped_on)));
+        let weak = Arc::downgrade(&owner);
+        let owners_reference = Mutex::new(Some(owner));
+
+        let flow = pass_on_upgraded_owner(&weak, Some(&SpawningUiThread), |_| {
+            drop(owners_reference.lock().expect("owner slot").take());
+            assert!(
+                dropped_on.lock().expect("drop log").is_empty(),
+                "the pass's own reference keeps the owner alive"
+            );
+        });
+
+        assert!(flow.is_continue());
+        let dropped_on = dropped_on.lock().expect("drop log");
+        assert_eq!(dropped_on.len(), 1, "the last reference was released");
+        assert_ne!(
+            dropped_on[0],
+            std::thread::current().id(),
+            "and not on the worker"
+        );
+    }
+
+    #[test]
+    fn a_worker_turn_with_no_owner_left_ends_the_worker_without_a_pass() {
+        let weak = Arc::downgrade(&Arc::new(DropRecorder(Arc::default())));
+
+        let flow = pass_on_upgraded_owner(&weak, None, |_| panic!("no owner, no pass"));
+
+        assert!(flow.is_break());
     }
 }

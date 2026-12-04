@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+use crate::commands::instance_id::check_instance_id;
 use crate::events::{EventSink, EventSinkExt};
 use crate::host::native_bridge::{
     CrumbsCommandSender, CrumbsPluginSlot, CrumbsSlotLifetime, NativeCrumbsCommand,
@@ -969,6 +970,8 @@ pub async fn create_crumbs(
     state: &CrumbsState,
     app_state: &AppState,
 ) -> Result<CrumbsCreateResult, String> {
+    check_instance_id(&instance_id).map_err(|refusal| refusal.to_string())?;
+
     // Three locks, taken registry -> instances -> engine. `apply_graph_commands`
     // already establishes that order — it holds the registry guard, then its
     // attach locks instances then engine — so a create cannot invert against a
@@ -3022,6 +3025,29 @@ pub(crate) mod tests {
             Ok(CrumbsCommand::PadAuditionOff { audition_id: id }) if id == audition_id
         ));
         assert!(commands.pop().is_err());
+    }
+
+    #[test]
+    fn create_crumbs_refuses_a_malformed_instance_id_before_creating_anything() {
+        let state = CrumbsState::default();
+        let app = AppState::default();
+
+        for (instance_id, expected) in [
+            (String::new(), "plugin instance id is empty"),
+            (
+                "x".repeat(257),
+                "plugin instance id is longer than 256 characters",
+            ),
+        ] {
+            let error = crate::block_on_test(create_crumbs(instance_id, &state, &app))
+                .expect_err("a malformed instance id must refuse the create");
+
+            assert_eq!(error, expected);
+            assert!(
+                state.instances.lock().unwrap().is_empty(),
+                "a refused create leaves no instance"
+            );
+        }
     }
 
     #[test]

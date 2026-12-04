@@ -1,3 +1,4 @@
+import { logger } from '#/infra/logger/appLogger';
 import { desktopListen, isDesktopRuntime } from '#/utils/desktopBridge';
 
 import { type AudioGraphAttachedPlugin } from '../../models/AudioGraphBackend';
@@ -12,23 +13,38 @@ type PluginsAttachedPayload = Readonly<{ instance_ids: readonly string[] }>;
  */
 const MAX_ATTACHED_INSTANCES = 128;
 
-/** Instance ids are app-minted identifiers far shorter than this; it only bounds a malformed payload. */
+/** Instance ids are app-minted identifiers far shorter than this; a longer one is malformed, and native refuses to load one. */
 const MAX_INSTANCE_ID_LENGTH = 256;
 
 function isInstanceId(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0 && value.length <= MAX_INSTANCE_ID_LENGTH;
 }
 
-function isPluginsAttachedPayload(value: unknown): value is PluginsAttachedPayload {
+function readInstanceIds(value: unknown): readonly unknown[] | undefined {
     if (typeof value !== 'object' || value === null) {
-        return false;
+        return undefined;
     }
-    const instanceIds = (value as Partial<PluginsAttachedPayload>).instance_ids;
-    return (
-        Array.isArray(instanceIds) &&
-        instanceIds.length <= MAX_ATTACHED_INSTANCES &&
-        instanceIds.every((instanceId) => isInstanceId(instanceId))
-    );
+    const instanceIds: unknown = (value as Partial<PluginsAttachedPayload>).instance_ids;
+    if (!Array.isArray(instanceIds) || instanceIds.length > MAX_ATTACHED_INSTANCES) {
+        return undefined;
+    }
+    const entries: readonly unknown[] = instanceIds;
+    return entries;
+}
+
+/**
+ * The valid ids of a well-formed list, in order, first occurrence winning. One
+ * malformed id costs only its own slot: its siblings left the native dormant
+ * map when the host attached them, so no later report would name them.
+ */
+function validInstanceIds(instanceIds: readonly unknown[]): readonly string[] {
+    const valid = new Set<string>();
+    for (const instanceId of instanceIds) {
+        if (isInstanceId(instanceId)) {
+            valid.add(instanceId);
+        }
+    }
+    return [...valid];
 }
 
 /**
@@ -49,9 +65,18 @@ export async function onNativePluginsAttached(
     }
     return desktopListen('plugins-attached', (envelope: unknown) => {
         const { payload } = envelope as { payload?: unknown };
-        if (!isPluginsAttachedPayload(payload)) {
+        const instanceIds = readInstanceIds(payload);
+        if (!instanceIds) {
             return;
         }
-        handler(payload.instance_ids.map((instanceId) => ({ instanceId })));
+        const valid = validInstanceIds(instanceIds);
+        const skipped = instanceIds.length - valid.length;
+        if (skipped > 0) {
+            logger.warn(`plugins-attached named ${skipped} malformed or repeated instance ids; they were skipped`);
+        }
+        if (valid.length === 0) {
+            return;
+        }
+        handler(valid.map((instanceId) => ({ instanceId })));
     });
 }

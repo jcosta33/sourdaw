@@ -11,6 +11,7 @@ pub mod filesystem;
 pub mod gpu_memory;
 pub mod graph;
 pub(crate) mod graph_refusals;
+pub(crate) mod instance_id;
 pub mod levain;
 pub mod link;
 pub mod midi;

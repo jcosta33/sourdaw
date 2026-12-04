@@ -2,6 +2,7 @@
 
 use crate::commands::graph::{self, StripReportPayload};
 use crate::commands::graph_refusals::GraphRefusal;
+use crate::commands::instance_id::{check_instance_id, InstanceIdRefusal};
 use crate::host::dormant_attach_wake::{self, AttachHold, RuntimeClone};
 use crate::host::native_bridge::{
     HostedPluginSlot, ParameterWriteError, PluginControlError, PluginControlRefusal,
@@ -225,6 +226,8 @@ pub(crate) enum PluginCommandError {
     NonFiniteValue {
         value: f64,
     },
+    /// An instance id the renderer would drop; see [`check_instance_id`].
+    InvalidInstanceId(InstanceIdRefusal),
 }
 
 impl PluginCommandError {
@@ -254,6 +257,7 @@ impl fmt::Display for PluginCommandError {
                 "Plugin {plugin_id} is not in the plugin registry and no scanned location is recorded for it. Scan the folder it is installed in to add it."
             ),
             Self::Recorded(reason) => f.write_str(reason),
+            Self::InvalidInstanceId(refusal) => write!(f, "{refusal}"),
             Self::Control(refusal) => write!(f, "{refusal}"),
             Self::ParameterWrite(error) => write!(f, "{error}"),
             Self::StateRead(error) => write!(f, "{error}"),
@@ -2628,6 +2632,10 @@ async fn load_plugin_under_runtime_gate(
     rescan: impl PluginRescan,
     create_runtime: impl RuntimeConstructor,
 ) -> Result<PluginInstance, PluginCommandError> {
+    // The id is checked before anything else: a refused load must leave no
+    // instance, dormant or live, that the renderer cannot be told about.
+    check_instance_id(&instance_id.0).map_err(PluginCommandError::InvalidInstanceId)?;
+
     // The rate is decided before anything is resolved, locked or constructed:
     // it is the native engine's own clock, never a caller's input, and a load
     // that cannot state its rate must not reach a plugin's entry point at all.
@@ -6983,6 +6991,51 @@ mod tests {
             ),
             "the refusal must be the ceiling's own message, not a later failure"
         );
+    }
+
+    /// A load names its instance by a bounded id: native refuses an empty or
+    /// over-long one by name before it resolves, constructs or records anything,
+    /// so no dormant instance can later be reported under an id the renderer
+    /// drops. The 256 boundary itself is pinned on the shared check.
+    #[test]
+    fn load_plugin_refuses_a_malformed_instance_id_before_creating_anything() {
+        let plugins = LoadFixtureRoot::create("load-plugin-refuses-a-malformed-instance-id");
+        let state = AppState::default();
+        plugins.publish(&state, &[scanned("aaaa1111", "com.vendor.reverb", "clap")]);
+
+        for (instance_id, expected) in [
+            (String::new(), "plugin instance id is empty".to_string()),
+            (
+                "x".repeat(257),
+                "plugin instance id is longer than 256 characters".to_string(),
+            ),
+        ] {
+            let error = crate::block_on_test(load_plugin_with_backend(
+                PluginId("aaaa1111".to_string()),
+                PluginInstanceId(instance_id.clone()),
+                &NoWindowHost,
+                &state,
+                plugins.scan_policy(),
+                unexpected_rescan,
+                |_, _, _, _, _| panic!("a malformed instance id must refuse before construction"),
+            ))
+            .expect_err("a malformed instance id must refuse the load")
+            .to_string();
+
+            assert_eq!(error, expected);
+            assert!(
+                state.plugins.lock().expect("plugins lock").is_empty(),
+                "a refused load leaves no dormant instance"
+            );
+            assert!(
+                state
+                    .engine_plugins
+                    .lock()
+                    .expect("engine_plugins lock")
+                    .is_empty(),
+                "a refused load leaves no engine instance"
+            );
+        }
     }
 
     /// A plugin that records the thread its editor support was asked on. The
