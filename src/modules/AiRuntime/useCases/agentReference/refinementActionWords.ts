@@ -89,6 +89,9 @@ function findVerbIndex(tokens: readonly string[]): number {
     let index = 0;
     while (index < tokens.length) {
         const word = tokens[index];
+        if (word === undefined) {
+            break;
+        }
         if (CLAUSE_OPENING_WORDS.has(word)) {
             index += 1;
         } else if (POLITE_OPENING_FIRST_WORDS.has(word) && tokens[index + 1] === 'you') {

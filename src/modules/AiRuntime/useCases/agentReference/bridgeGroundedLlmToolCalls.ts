@@ -174,7 +174,7 @@ import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutRefe
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
 import { isBatchLocalDeviceParameterTarget } from './isBatchLocalDeviceParameterTarget';
-import { levelScopeIsQualified } from './levelScopeIsQualified';
+import { popQualifiedLevelScope } from './popQualifiedLevelScope';
 import { projectBatchLocalCreation } from './projectBatchLocalCreation';
 import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
@@ -1855,17 +1855,15 @@ function resolveActionPromptScope({
             takesContinuation = true;
             continue;
         }
-        if (
-            levelScopeIsQualified({
-                actionName,
-                catalog,
-                clause,
-                context,
-                follows: continuesScope && previousScope !== undefined,
-            })
-        ) {
-            matchingScopes.pop();
-        }
+        popQualifiedLevelScope({
+            actionName,
+            catalog,
+            clause,
+            context,
+            follows: continuesScope,
+            previous: previousScope,
+            scopes: matchingScopes,
+        });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)
