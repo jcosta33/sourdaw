@@ -209,6 +209,7 @@ describe('freezeTrack', () => {
                     outputId: 'master',
                     clips: [{ startBeat: 2, endBeat: 6 }],
                     devices: [],
+                    midiFx: [],
                     freezeState: { status: 'unfrozen' },
                 } as any,
                 {
@@ -218,6 +219,7 @@ describe('freezeTrack', () => {
                     outputId: 'master',
                     clips: [],
                     devices: [{ id: 'deep-device', type: 'knead', bypassed: false }],
+                    midiFx: [],
                     freezeState: { status: 'unfrozen' },
                 } as any,
             ],
