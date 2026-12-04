@@ -6147,14 +6147,18 @@ async fn apply_live_batch(
     // thread pushes onto the ring (the engine mutex is held).
     // The attach below pushes `ENGINE_COMMANDS_PER_ATTACH` commands per
     // instance it takes, onto a ring this batch sizes to exactly itself and
-    // then fills, so the batch leaves exactly that much room free. The
-    // instance count is also the attach's limit: an instance parked after the
-    // count is read is left dormant for the next batch rather than pushed onto
-    // a ring with no room, which is what keeps the reservation exact and a
-    // batch with nothing parked as small as it was before any of this existed.
+    // then fills, so the batch leaves room free for the attach's first chunk.
+    // That is only a head start: the engine lock is let go before the attach,
+    // so the attach reserves its own room again under a hold of its own and
+    // re-checks it under the hold that pushes. The instance count is also the
+    // attach's limit: an instance parked after the count is read is left
+    // dormant for the next batch, and a batch with nothing parked stays as
+    // small as it was before any of this existed.
     match engine.send_graph_batch_with_headroom(
         mapped.ops,
-        crate::commands::plugins::attach_command_headroom(dormant_plugin_count),
+        crate::commands::plugins::attach_command_headroom(
+            dormant_plugin_count.min(crate::commands::plugins::DORMANT_ATTACH_CHUNK),
+        ),
     ) {
         Ok(()) => {}
         Err(GraphBatchError::Refused(reason)) => {
@@ -6227,8 +6231,9 @@ async fn apply_live_batch(
     // the load told it the plugin had no engine, and this result is the only
     // correction it will get.
     //
-    // The engine lock goes first: `attach_dormant_plugins` takes it itself, and
-    // this one is not reentrant.
+    // The engine lock goes first: `attach_dormant_plugins` takes it itself,
+    // once to reserve and once to push, and this one is not reentrant. The
+    // registry guard stays held, so no batch interleaves with the attach.
     let engine_incarnation = working.engine_incarnation();
     if !mapped.reports.is_empty() {
         populate_grand_boule_preview_targets(&working, &mut mapped.reports);
