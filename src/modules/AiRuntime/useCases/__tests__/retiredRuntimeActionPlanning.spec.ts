@@ -18,7 +18,8 @@ vi.mock('#/infra/logger/appLogger', () => ({
     logger: mockLogger,
 }));
 
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     sanitizeTrackSnapshot: vi.fn(),
     readMusicalRangeInputs: vi.fn(() => []),
     resolveEligibleClipWriteTarget: vi.fn<typeof import('#/modules/Arrangement/stores').resolveEligibleClipWriteTarget>(
