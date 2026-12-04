@@ -60,6 +60,13 @@ describe("compressorOutputDb — the node's ranges", () => {
         }
     });
 
+    it('draws a knee above 40 dB as the 40 dB knee and a threshold below -100 dB as -100 dB', () => {
+        for (const inputDb of [-90, -70, -50, -20]) {
+            expect(compressorOutputDb(inputDb, -80, 4, 60)).toBe(compressorOutputDb(inputDb, -80, 4, 40));
+            expect(compressorOutputDb(inputDb, -110, 4, 6)).toBe(compressorOutputDb(inputDb, -100, 4, 6));
+        }
+    });
+
     it("draws the node's own curve across its ranges and beyond them", () => {
         // The port rounds every step to single precision as Blink does, and its knee search branches on those
         // rounded slopes, so the curves part by up to 0.015 dB (measured at the widest knee); drawing an
