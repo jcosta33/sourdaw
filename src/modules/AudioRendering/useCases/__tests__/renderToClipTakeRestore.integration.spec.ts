@@ -9,6 +9,7 @@ import { addClip, createTrack, setTrackStoreState } from '#/modules/Arrangement/
 import { macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    pushUndoEntry,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -281,6 +282,144 @@ describe('renderToClip take restore', () => {
         const taken = trackStore.value?.tracks.find((track) => track.id === rendered.trackId);
         expect(taken?.name).toBe('Taken');
         expect(taken?.clips).toEqual([]);
+    });
+
+    function historyLabels(): { past: string[]; future: string[] } {
+        return {
+            past: (undoHistoryStore.value?.past ?? []).map((entry) => entry.label),
+            future: (undoHistoryStore.value?.future ?? []).map((entry) => entry.label),
+        };
+    }
+
+    function placeHostedPlugin(trackId: string): void {
+        const state = trackStore.value;
+        if (!state) {
+            throw new Error('expected the track store');
+        }
+        setTrackStoreState({ ...state, tracks: state.tracks.map((track) => withHostedPlugin(track, trackId)) });
+        flushAutomergeStorageWrites();
+    }
+
+    function foreignHostedDevice(): Track['devices'][number] {
+        return {
+            id: 'foreign-plugin',
+            name: 'Delay',
+            type: 'external-plugin',
+            bypassed: false,
+            parameterValues: {},
+            externalPluginId: 'plugin-foreign',
+            externalInstanceId: 'foreign-instance',
+        };
+    }
+
+    type RefusalCase = {
+        name: string;
+        // Runs after the render's Undo, so it sets up why the Redo cannot put the render back.
+        obstruct: (rendered: { trackId: string; clipId: string }) => void;
+    };
+
+    const refusalCases: readonly RefusalCase[] = [
+        {
+            name: 'the created track id was taken',
+            obstruct: ({ trackId }) => {
+                const state = trackStore.value;
+                if (!state) {
+                    throw new Error('expected the track store');
+                }
+                const taken = {
+                    ...createTrack({ id: trackId, name: 'Taken', kind: 'audio' }),
+                    devices: [foreignHostedDevice()],
+                };
+                setTrackStoreState({ ...state, tracks: [...state.tracks, taken] });
+            },
+        },
+        {
+            name: 'the rendered clip id was taken',
+            obstruct: ({ clipId }) => {
+                addClip({ id: clipId, trackId: 'track-1', startBeat: 0, endBeat: 1, name: 'Squatter', type: 'audio' });
+            },
+        },
+    ];
+
+    describe.each(refusalCases)('a refused redo, $name', ({ obstruct }) => {
+        it('leaves the document and activations alone, and later undo and redo act on the entry before it', async () => {
+            const earlierUndo = vi.fn();
+            const earlierRedo = vi.fn();
+            pushUndoEntry('Earlier edit', earlierUndo, earlierRedo);
+            const rendered = await renderToNewTrack();
+            placeHostedPlugin(rendered.trackId);
+            await undo();
+            obstruct(rendered);
+            flushAutomergeStorageWrites();
+            const rowsBeforeRedo = structuredClone(trackStore.value?.tracks);
+            mocks.activateExternalPlugin.mockClear();
+            expect(historyLabels()).toEqual({ past: ['Earlier edit'], future: ['Render to clip'] });
+
+            await redo();
+
+            // The refused entry is dropped, so neither stack keeps it.
+            expect(historyLabels()).toEqual({ past: ['Earlier edit'], future: [] });
+            expect(trackStore.value?.tracks).toEqual(rowsBeforeRedo);
+            expect(mocks.activateExternalPlugin).not.toHaveBeenCalled();
+
+            await undo();
+            expect(earlierUndo).toHaveBeenCalledTimes(1);
+            expect(historyLabels()).toEqual({ past: [], future: ['Earlier edit'] });
+            expect(trackStore.value?.tracks).toEqual(rowsBeforeRedo);
+
+            await redo();
+            expect(earlierRedo).toHaveBeenCalledTimes(1);
+            expect(historyLabels()).toEqual({ past: ['Earlier edit'], future: [] });
+            expect(trackStore.value?.tracks).toEqual(rowsBeforeRedo);
+            expect(mocks.activateExternalPlugin).not.toHaveBeenCalled();
+        });
+    });
+
+    it('with no earlier entry, a refused redo leaves empty history and no row for the render', async () => {
+        const rendered = await renderToNewTrack();
+        placeHostedPlugin(rendered.trackId);
+        await undo();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        mocks.activateExternalPlugin.mockClear();
+
+        await redo();
+        await undo();
+        await redo();
+
+        expect(historyLabels()).toEqual({ past: [], future: [] });
+        expect(trackStore.value?.tracks).toEqual([]);
+        expect(mocks.activateExternalPlugin).not.toHaveBeenCalled();
+    });
+
+    it('keeps the device list and one live instance per redo across repeated undo and redo rounds', async () => {
+        const rendered = await renderToNewTrack();
+        placeHostedPlugin(rendered.trackId);
+        const trackOf = () => trackStore.value?.tracks.find((track) => track.id === rendered.trackId);
+        const devicesBeforeUndo = structuredClone(trackOf()?.devices);
+        expect(devicesBeforeUndo?.map((device) => device.externalInstanceId)).toEqual(['render-plugin-instance']);
+        const instanceCalls = (
+            mock: typeof mocks.activateExternalPlugin | typeof mocks.unloadPluginCarryingLiveState
+        ) =>
+            mock.mock.calls.filter(
+                ([arg]) => arg === 'render-plugin-instance' || arg?.instanceId === 'render-plugin-instance'
+            ).length;
+
+        for (let round = 1; round <= 4; round += 1) {
+            await undo();
+            expect(trackOf()).toBeUndefined();
+            await vi.waitFor(() => {
+                expect(instanceCalls(mocks.unloadPluginCarryingLiveState)).toBe(round);
+            });
+
+            await redo();
+            expect(trackOf()?.devices).toEqual(devicesBeforeUndo);
+            expect(trackOf()?.clips.map((clip) => clip.id)).toEqual([rendered.clipId]);
+            await vi.waitFor(() => {
+                expect(instanceCalls(mocks.activateExternalPlugin)).toBe(round);
+            });
+            expect(instanceCalls(mocks.unloadPluginCarryingLiveState)).toBe(round);
+        }
     });
 
     it('refuses the redo when it cannot re-create its clip', async () => {

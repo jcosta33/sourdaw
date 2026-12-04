@@ -77,6 +77,7 @@ function captureCreatedTrack(trackId: string): CreatedTrackCapture | null {
     return { trackJson: JSON.stringify(track), trackIndex, wasSelected: state.selectedTrackId === trackId };
 }
 
+// Puts the row back without touching the engine: the plugins activate only once the whole redo has applied.
 // False when there is nothing to put back: the track was already gone when the undo ran, or its id or
 // slot has been taken since.
 function restoreCreatedTrack(trackId: string, capture: CreatedTrackCapture | null): boolean {
@@ -87,7 +88,6 @@ function restoreCreatedTrack(trackId: string, capture: CreatedTrackCapture | nul
     if (state && capture.wasSelected && state.selectedTrackId === null) {
         setTrackStoreState({ ...state, selectedTrackId: trackId });
     }
-    projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
     return true;
 }
 
@@ -157,10 +157,17 @@ export function renderToClip(input: RenderToClipInput): RenderToClipOutput | nul
             if (!recreated) {
                 // The target track is gone, or the id is taken: nothing came back, so
                 // putting the capture back would insert a lane for a track and a clip
-                // that exist nowhere. The redo reports that it did not apply instead.
+                // that exist nowhere. The redo reports that it did not apply instead, and a
+                // track it just put back goes again, so no half of the render stays behind.
+                if (createdNewTrack) {
+                    removeTrack(trackId);
+                }
                 return REDO_NOT_APPLIED;
             }
             restoreTakesForClip(retiredTakeLanes);
+            if (createdNewTrack) {
+                projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
+            }
             return undefined;
         },
         // The redo closure re-creates the rendered clip with this buffer id.
