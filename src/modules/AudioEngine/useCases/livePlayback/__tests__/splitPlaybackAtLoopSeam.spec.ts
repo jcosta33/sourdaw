@@ -195,6 +195,28 @@ function wrappedPassCount(
     return Number(passIndex(toFrame - 1 - endFrame, loopFrames) - passIndex(fromFrame - endFrame, loopFrames)) + 1;
 }
 
+type FrameSpan = Readonly<{ from: number; to: number }>;
+
+/** The frames each part sounds inside the loop on a pass after a wrap, in order. */
+function framesHeardAfterWrap(
+    parts: readonly AudioGraphClipPlayback[],
+    startFrame: number,
+    endFrame: number
+): FrameSpan[] {
+    const spans: FrameSpan[] = [];
+    for (const part of parts) {
+        const from = Math.max(startFrame, Math.round(part.startTime * SAMPLE_RATE));
+        const to = Math.min(
+            endFrame,
+            Math.round(part.startTime * SAMPLE_RATE) + Math.round(part.durationSeconds * SAMPLE_RATE)
+        );
+        if (part.passScope !== 'entry-pass' && from < to) {
+            spans.push({ from, to });
+        }
+    }
+    return spans.sort((left, right) => left.from - right.from);
+}
+
 describe('splitPlaybackAtLoopSeam pass counting', () => {
     it('ends on a short loop whose seams fall between float steps', () => {
         // A 0.6 s loop under a 1.5 s delay, heard 1.5 to 2.1: a cursor added
@@ -250,8 +272,32 @@ describe('splitPlaybackAtLoopSeam pass counting', () => {
         }
     });
 
-    it('tiles the wrapped stretch with one part per pass it crosses, for any loop, delay and clip', () => {
+    it('cuts on whole frames, so parts meeting between two frames leave none silent or doubled', () => {
+        // Heard from frame 10.4 for 45 frames; the delayed loop start falls on
+        // frame 20.8. Parts placed from their own seconds would end on frame
+        // 20 and start again on 21, a frame of silence inside the sound.
+        const frame = 1 / SAMPLE_RATE;
+        const parts = split({
+            playback: heardClip(10.4 * frame, 45 * frame),
+            delaySeconds: 20.8 * frame,
+            loop: { startSeconds: 0, endSeconds: 30 * frame },
+        });
+
+        expect(frameShapes(parts)).toEqual([
+            { startFrame: 10, durationFrames: 11, passScope: 'entry-pass' },
+            { startFrame: 21, durationFrames: 34, passScope: 'every-pass' },
+            // The overshoot folds back to end on frame 21, where the loop's
+            // own delayed material starts.
+            { startFrame: 0, durationFrames: 21, passScope: 'after-wrap' },
+        ]);
+    });
+
+    it('places every part on whole frames that tile the playback and meet at the fold, for any loop, delay, clip and rate', () => {
         const random = createSeededRandom(7610);
+        const frameOf = (seconds: number): number => Math.round(seconds * SAMPLE_RATE);
+        let splitDraws = 0;
+        let foldDraws = 0;
+        const unmetFolds: string[] = [];
         for (let draw = 0; draw < 2_000; draw++) {
             const startSeconds = random() * 10;
             // Loops down to one hundredth of a second, so short loops and huge
@@ -261,52 +307,78 @@ describe('splitPlaybackAtLoopSeam pass counting', () => {
             const delaySeconds = random() * loopSeconds * (random() < 0.2 ? 2_000 : 4);
             const writtenStart = startSeconds - 2 * loopSeconds + random() * 5 * loopSeconds;
             const durationSeconds = 0.001 + random() * 4 * loopSeconds;
-            const playback = heardClip(writtenStart + delaySeconds, durationSeconds);
-            const context = { draw, loop, delaySeconds, playback };
+            const playbackRate = random() < 0.5 ? 1 : 0.25 + random() * 3;
+            const playback = { ...heardClip(writtenStart + delaySeconds, durationSeconds), playbackRate };
+            const context = JSON.stringify({ draw, loop, delaySeconds, playback });
 
             const parts = split({ playback, delaySeconds, loop });
+            if (parts.length === 1 && parts[0] === playback) {
+                continue;
+            }
+            splitDraws++;
 
-            // The law's wrapped stretch: loop material the delay pushed past
-            // the loop end.
-            const wrapFrom = Math.max(playback.startTime, startSeconds + delaySeconds, loop.endSeconds);
-            const wrapTo = Math.min(playback.startTime + durationSeconds, loop.endSeconds + delaySeconds);
-            const fromFrame = Math.round(wrapFrom * SAMPLE_RATE);
-            const toFrame = Math.round(wrapTo * SAMPLE_RATE);
-            const startFrame = Math.round(startSeconds * SAMPLE_RATE);
-            const endFrame = Math.round(loop.endSeconds * SAMPLE_RATE);
-            const loopFrames = endFrame - startFrame;
-            const passCount = wrappedPassCount({ fromFrame, toFrame, endFrame, loopFrames });
+            // Each edge the engine rounds is already a whole frame.
+            for (const part of parts) {
+                expect(part.startTime * SAMPLE_RATE, context).toBeCloseTo(frameOf(part.startTime), 6);
+                expect(part.durationSeconds * SAMPLE_RATE, context).toBeCloseTo(frameOf(part.durationSeconds), 6);
+            }
 
-            // The parts that stay in place tile the whole playback, head to tail.
-            let inPlaceCursor = 0;
+            // The parts that stay in place tile the frames the uncut playback
+            // holds, head to tail, each reading on from where the last ended.
+            const headFrame = frameOf(playback.startTime);
+            const tailFrame = headFrame + frameOf(durationSeconds);
+            let cursorFrame = headFrame;
+            let cursorSource = playback.sourceOffsetSeconds;
             for (const part of parts.filter((candidate) => candidate.passScope !== 'after-wrap')) {
-                expect(part.sourceOffsetSeconds, JSON.stringify(context)).toBeCloseTo(inPlaceCursor, 6);
-                expect(part.startTime, JSON.stringify(context)).toBeCloseTo(playback.startTime + inPlaceCursor, 6);
-                inPlaceCursor += part.durationSeconds;
+                expect(frameOf(part.startTime), context).toBe(cursorFrame);
+                expect(part.sourceOffsetSeconds, context).toBeCloseTo(cursorSource, 9);
+                cursorFrame += frameOf(part.durationSeconds);
+                cursorSource += part.durationSeconds * playbackRate;
             }
-            expect(inPlaceCursor, JSON.stringify(context)).toBeCloseTo(durationSeconds, 6);
+            expect(cursorFrame, context).toBe(tailFrame);
 
+            // The wrapped stretch: the delayed material past the loop end, as
+            // long as the delay the loop start was cut on.
+            const startFrame = frameOf(startSeconds);
+            const endFrame = frameOf(loop.endSeconds);
+            const loopFrames = endFrame - startFrame;
+            const cutFrame = frameOf(startSeconds + delaySeconds);
+            const fromFrame = Math.max(headFrame, cutFrame, endFrame);
+            const toFrame = Math.min(tailFrame, endFrame + cutFrame - startFrame);
             const wrapped = parts.filter((part) => part.passScope === 'after-wrap');
-            expect(wrapped.length, JSON.stringify(context)).toBe(passCount);
-            let sourceCursor = wrapFrom - playback.startTime;
+            expect(wrapped.length, context).toBe(wrappedPassCount({ fromFrame, toFrame, endFrame, loopFrames }));
+            let wrappedFrames = 0;
+            let wrappedSource = ((fromFrame - headFrame) / SAMPLE_RATE) * playbackRate;
             for (const part of wrapped) {
-                // Contiguous in the material, each inside the loop it sounds in.
-                expect(part.sourceOffsetSeconds, JSON.stringify(context)).toBeCloseTo(sourceCursor, 6);
-                expect(part.durationSeconds, JSON.stringify(context)).toBeGreaterThan(0);
-                expect(Math.round(part.startTime * SAMPLE_RATE), JSON.stringify(context)).toBeGreaterThanOrEqual(
-                    startFrame
-                );
-                expect(
-                    Math.round((part.startTime + part.durationSeconds) * SAMPLE_RATE),
-                    JSON.stringify(context)
-                ).toBeLessThanOrEqual(endFrame);
-                sourceCursor += part.durationSeconds;
+                expect(part.durationSeconds, context).toBeGreaterThan(0);
+                expect(frameOf(part.startTime), context).toBeGreaterThanOrEqual(startFrame);
+                expect(frameOf(part.startTime) + frameOf(part.durationSeconds), context).toBeLessThanOrEqual(endFrame);
+                expect(part.sourceOffsetSeconds, context).toBeCloseTo(wrappedSource, 9);
+                wrappedFrames += frameOf(part.durationSeconds);
+                wrappedSource += part.durationSeconds * playbackRate;
             }
-            // Covering the stretch exactly: its outer edges are the input's own.
-            const wrapOffset = wrapFrom - playback.startTime;
-            const wrapLength = passCount > 0 ? wrapTo - wrapFrom : 0;
-            expect(wrapped[0]?.sourceOffsetSeconds ?? wrapOffset, JSON.stringify(context)).toBe(wrapOffset);
-            expect(sourceCursor - wrapOffset, JSON.stringify(context)).toBeCloseTo(wrapLength, 6);
+            expect(wrappedFrames, context).toBe(Math.max(0, toFrame - fromFrame));
+
+            // A pass after a wrap: what sounds inside the loop never overlaps,
+            // and a fold that holds the whole overshoot ends exactly where the
+            // loop's own delayed material starts.
+            const afterWrap = framesHeardAfterWrap(parts, startFrame, endFrame);
+            for (let index = 1; index < afterWrap.length; index++) {
+                expect(afterWrap[index]!.from, context).toBeGreaterThanOrEqual(afterWrap[index - 1]!.to);
+            }
+            const holdsWholeFold = headFrame <= endFrame && tailFrame >= endFrame + cutFrame - startFrame;
+            const foldInsideLoop = cutFrame < endFrame && cutFrame > startFrame && headFrame <= cutFrame;
+            if (foldInsideLoop && holdsWholeFold) {
+                foldDraws++;
+                const meetsCut =
+                    afterWrap.some((span) => span.to === cutFrame) && afterWrap.some((span) => span.from === cutFrame);
+                if (!meetsCut) {
+                    unmetFolds.push(context);
+                }
+            }
         }
+        expect(splitDraws).toBeGreaterThan(500);
+        expect(foldDraws).toBeGreaterThan(50);
+        expect(unmetFolds).toEqual([]);
     });
 });

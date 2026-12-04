@@ -957,11 +957,13 @@ describe('the live automation writer', () => {
             ).toEqual([step(2.25, 0.3)]);
         });
 
-        it('re-states the loop start value once the delay has passed when no point sits at the loop start', async () => {
+        it('keeps the delayed opening value, so the loop start value sounds once the delay has passed', async () => {
             loopCompensatedBy(0.5);
             // Authored at 2.5 and 3.75, heard half a second late; the lane holds
-            // 0.55 from before the loop until 2.5.
-            mocks.curve = [{ target: FADER, opensAt: 0.55, writes: [step(3, 0.8), step(4.25, 0.3)] }];
+            // 0.55 from before the loop until 2.5. The producer stamps that
+            // opening value undelayed on the loop start and again half a
+            // second in, as `scheduleCompiledEventsOnParam` does.
+            mocks.curve = [{ target: FADER, opensAt: 0.55, writes: [step(2.5, 0.55), step(3, 0.8), step(4.25, 0.3)] }];
 
             arm(2, 1);
             await flush();
@@ -970,6 +972,43 @@ describe('the live automation writer', () => {
                 step(2.25, 0.3),
                 step(2.5, 0.55),
                 step(3, 0.8),
+            ]);
+        });
+
+        it('folds on whole frames, so the overhang meets the delayed loop start and moves by whole loop frames', async () => {
+            const frame = 1 / SAMPLE_RATE;
+            // The loop runs from frame 96,000.4 to 192,000.8 (96,001 whole
+            // frames) and the delay is 24,000.3 frames, so the delayed loop
+            // start is cut on frame 120,001 and the overhang runs to 216,002.
+            const loopStart = 2 + 0.4 * frame;
+            nativeLiveGraphSession.loopRegion = { enabled: true, startSeconds: loopStart, endSeconds: 4 + 0.8 * frame };
+            nativeLiveGraphSession.loopEnabled = true;
+            const delaySeconds = 0.5 + 0.3 * frame;
+            nativeLiveGraphSession.compensationDelaysByStripId = new Map([['track-a', delaySeconds]]);
+            mocks.compensationDelaySeconds = delaySeconds;
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(loopStart + delaySeconds, 0.55), step(4.25, 0.3), step(216_001 * frame, 0.2)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            const writes = nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes ?? [];
+            expect(
+                writes.map((write) => ({
+                    frame: Math.round((write.shape === 'ramp-to' ? write.startTime : write.time) * SAMPLE_RATE),
+                    value: write.shape === 'hold' ? null : write.value,
+                }))
+            ).toEqual([
+                // 204,000 less the loop's 96,001 frames, not less 96,000.4.
+                { frame: 107_999, value: 0.3 },
+                // The overhang's last frame lands just before the cut.
+                { frame: 120_000, value: 0.2 },
+                { frame: 120_001, value: 0.55 },
             ]);
         });
 

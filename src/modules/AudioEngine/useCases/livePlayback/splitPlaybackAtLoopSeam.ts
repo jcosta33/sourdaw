@@ -21,6 +21,18 @@
  * modulo the loop length, because the engine knows passes as "entry" and
  * "after a wrap" and not by number.
  *
+ * The split is made in the engine's whole frames. The engine places a
+ * playback by rounding its start and its length separately, so two parts
+ * that meet at a fractional second can leave a frame between them or sound
+ * one twice. Each cut is therefore rounded once, and both parts that meet
+ * there are stated from that one frame: a part's start and length are whole
+ * frames, its end is its neighbour's start, and the parts together hold the
+ * frames the uncut playback would. The wrapped stretch ends where the delayed
+ * loop start is cut, so after a fold it meets the part that starts there.
+ * A part's source entry is its distance from the head in frames, at the
+ * playback's rate, so the material runs on across a cut to within the
+ * engine's own rounding of a source offset.
+ *
  * Every part that is not one of the clip's own edges continues a sound rather
  * than starting or ending one, so it carries no fade there: the clip's own
  * fade in stays on the part holding its head, and its fade out on the part
@@ -43,21 +55,29 @@ export type SplitPlaybackAtLoopSeamInput = Readonly<{
     delaySeconds: number;
     /** The active loop on the same clock as the playback, or `null`. */
     loop: LoopSeconds | null;
-    /** The engine's rate: passes are counted in its whole frames. */
+    /** The engine's rate: every cut is made in its whole frames. */
     sampleRate: number;
 }>;
 
 type Part = Readonly<{
     /** Where the part sits on the delayed timeline, before any wrap. */
-    fromSeconds: number;
-    toSeconds: number;
-    /** Where the part sounds; differs from `fromSeconds` only for a wrap. */
-    atSeconds: number;
+    fromFrame: number;
+    toFrame: number;
+    /** Where the part sounds; differs from `fromFrame` only for a wrap. */
+    atFrame: number;
     scope: AudioGraphClipPassScope;
 }>;
 
+/** The playback's own edges in whole frames, as the engine places it uncut. */
+type PlaybackFrames = Readonly<{ headFrame: number; tailFrame: number; sampleRate: number }>;
+
 type ClipFadeIn = NonNullable<AudioGraphClipFade['fadeIn']>;
 type ClipFadeOut = NonNullable<AudioGraphClipFade['fadeOut']>;
+
+/** `seconds_to_frames` in `graph.rs`, the rounding the engine places a playback with. */
+function secondsToFrames(seconds: number, sampleRate: number): number {
+    return Math.round(seconds * sampleRate);
+}
 
 function movedFadeIn(fadeIn: ClipFadeIn, shift: number): ClipFadeIn {
     if (fadeIn.reachesFullAt === undefined) {
@@ -78,53 +98,50 @@ function movedFadeOut(fadeOut: ClipFadeOut, shift: number, partStartSeconds: num
  * The clip's fade in stays on the part holding its head and its fade out on
  * the part holding its tail; a cut edge continues a sound, so it fades not.
  */
-function partFade(playback: AudioGraphClipPlayback, part: Part): AudioGraphClipFade {
+function partFade(playback: AudioGraphClipPlayback, part: Part, edges: PlaybackFrames): AudioGraphClipFade {
     const { fadeIn, fadeOut, microFadeSeconds } = playback.fade;
-    const shift = part.atSeconds - part.fromSeconds;
+    const shift = (part.atFrame - part.fromFrame) / edges.sampleRate;
     let fade: AudioGraphClipFade = { microFadeSeconds };
-    if (fadeIn !== undefined && part.fromSeconds === playback.startTime) {
+    if (fadeIn !== undefined && part.fromFrame === edges.headFrame) {
         fade = { ...fade, fadeIn: movedFadeIn(fadeIn, shift) };
     }
-    if (fadeOut !== undefined && part.toSeconds === playback.startTime + playback.durationSeconds) {
-        fade = { ...fade, fadeOut: movedFadeOut(fadeOut, shift, part.atSeconds) };
+    if (fadeOut !== undefined && part.toFrame === edges.tailFrame) {
+        fade = { ...fade, fadeOut: movedFadeOut(fadeOut, shift, part.atFrame / edges.sampleRate) };
     }
     return fade;
 }
 
-function partPlayback(playback: AudioGraphClipPlayback, part: Part): AudioGraphClipPlayback {
+function partPlayback(playback: AudioGraphClipPlayback, part: Part, edges: PlaybackFrames): AudioGraphClipPlayback {
+    const { headFrame, sampleRate } = edges;
     return {
         ...playback,
-        startTime: part.atSeconds,
+        startTime: part.atFrame / sampleRate,
         sourceOffsetSeconds:
-            playback.sourceOffsetSeconds + (part.fromSeconds - playback.startTime) * playback.playbackRate,
-        durationSeconds: part.toSeconds - part.fromSeconds,
-        fade: partFade(playback, part),
+            playback.sourceOffsetSeconds + ((part.fromFrame - headFrame) / sampleRate) * playback.playbackRate,
+        durationSeconds: (part.toFrame - part.fromFrame) / sampleRate,
+        fade: partFade(playback, part, edges),
         passScope: part.scope,
     };
 }
 
 /** The loop in whole frames, the unit the engine cuts its seam on. */
-type LoopFrames = Readonly<{ startFrame: number; endFrame: number; lengthFrames: number; sampleRate: number }>;
+type LoopFrames = Readonly<{ startFrame: number; endFrame: number; lengthFrames: number }>;
 
 function loopFrames(loop: LoopSeconds, sampleRate: number): LoopFrames {
-    const startFrame = Math.round(loop.startSeconds * sampleRate);
-    const endFrame = Math.round(loop.endSeconds * sampleRate);
-    return { startFrame, endFrame, lengthFrames: endFrame - startFrame, sampleRate };
+    const startFrame = secondsToFrames(loop.startSeconds, sampleRate);
+    const endFrame = secondsToFrames(loop.endSeconds, sampleRate);
+    return { startFrame, endFrame, lengthFrames: endFrame - startFrame };
 }
 
 /**
- * The parts of `[from, to)` past the loop end, each moved to the loop start
- * plus its overshoot modulo the loop length, split where that modulo turns.
- *
- * The passes it crosses are counted once, as an integer range of pass indices
- * in frames, and each part's cut and landing come from its own index; only
- * the outer edges keep the exact seconds they were given, so the parts tile
- * `[from, to)` and their number is the number of passes crossed.
+ * The parts of `[fromFrame, toFrame)` past the loop end, each moved to the
+ * loop start plus its overshoot modulo the loop length, split where that
+ * modulo turns. The passes it crosses are counted once, as an integer range
+ * of pass indices, so the parts tile the stretch and their number is the
+ * number of passes crossed.
  */
-function wrappedParts(fromSeconds: number, toSeconds: number, loop: LoopFrames): Part[] {
-    const { startFrame, endFrame, lengthFrames, sampleRate } = loop;
-    const fromFrame = Math.round(fromSeconds * sampleRate);
-    const toFrame = Math.round(toSeconds * sampleRate);
+function wrappedParts(fromFrame: number, toFrame: number, loop: LoopFrames): Part[] {
+    const { startFrame, endFrame, lengthFrames } = loop;
     if (fromFrame >= toFrame) {
         return [];
     }
@@ -134,12 +151,10 @@ function wrappedParts(fromSeconds: number, toSeconds: number, loop: LoopFrames):
     for (let pass = firstPass; pass <= lastPass; pass++) {
         const passStartFrame = endFrame + pass * lengthFrames;
         const partFromFrame = Math.max(fromFrame, passStartFrame);
-        const partFromSeconds = pass === firstPass ? fromSeconds : passStartFrame / sampleRate;
-        const partToSeconds = pass === lastPass ? toSeconds : (passStartFrame + lengthFrames) / sampleRate;
         parts.push({
-            fromSeconds: partFromSeconds,
-            toSeconds: partToSeconds,
-            atSeconds: (startFrame + partFromFrame - passStartFrame) / sampleRate,
+            fromFrame: partFromFrame,
+            toFrame: Math.min(toFrame, passStartFrame + lengthFrames),
+            atFrame: startFrame + partFromFrame - passStartFrame,
             scope: 'after-wrap',
         });
     }
@@ -156,32 +171,39 @@ export function splitPlaybackAtLoopSeam(input: SplitPlaybackAtLoopSeamInput): Au
     if (frames.lengthFrames <= 0) {
         return [playback];
     }
-    const headSeconds = playback.startTime;
-    const tailSeconds = headSeconds + playback.durationSeconds;
+    const headFrame = secondsToFrames(playback.startTime, sampleRate);
+    const edges: PlaybackFrames = {
+        headFrame,
+        tailFrame: headFrame + secondsToFrames(playback.durationSeconds, sampleRate),
+        sampleRate,
+    };
     // The delayed position of the loop start: material before it was written
-    // ahead of the loop, material from it on inside the loop or past it.
-    const loopMaterialSeconds = loop.startSeconds + delaySeconds;
-    const entryEnd = Math.min(tailSeconds, loopMaterialSeconds);
-    const reachesIntoLoop = headSeconds < entryEnd && entryEnd > loop.startSeconds;
-    const wrapFrom = Math.max(headSeconds, loopMaterialSeconds, loop.endSeconds);
-    const wrapTo = Math.min(tailSeconds, loop.endSeconds + delaySeconds);
+    // ahead of the loop, material from it on inside the loop or past it. The
+    // stretch the delay pushes past the loop end is as long, so it folds back
+    // to end exactly here.
+    const cutFrame = secondsToFrames(loop.startSeconds + delaySeconds, sampleRate);
+    const overhangEndFrame = frames.endFrame + cutFrame - frames.startFrame;
+    const entryEnd = Math.min(edges.tailFrame, cutFrame);
+    const reachesIntoLoop = headFrame < entryEnd && entryEnd > frames.startFrame;
+    const wrapFrom = Math.max(headFrame, cutFrame, frames.endFrame);
+    const wrapTo = Math.min(edges.tailFrame, overhangEndFrame);
     if (!reachesIntoLoop && wrapFrom >= wrapTo) {
         return [playback];
     }
 
     const parts: Part[] = [];
-    if (headSeconds < entryEnd) {
+    if (headFrame < entryEnd) {
         parts.push({
-            fromSeconds: headSeconds,
-            toSeconds: entryEnd,
-            atSeconds: headSeconds,
+            fromFrame: headFrame,
+            toFrame: entryEnd,
+            atFrame: headFrame,
             scope: reachesIntoLoop ? 'entry-pass' : 'every-pass',
         });
     }
-    const everyFrom = Math.max(headSeconds, loopMaterialSeconds);
-    if (everyFrom < tailSeconds) {
-        parts.push({ fromSeconds: everyFrom, toSeconds: tailSeconds, atSeconds: everyFrom, scope: 'every-pass' });
+    const everyFrom = Math.max(headFrame, cutFrame);
+    if (everyFrom < edges.tailFrame) {
+        parts.push({ fromFrame: everyFrom, toFrame: edges.tailFrame, atFrame: everyFrom, scope: 'every-pass' });
     }
     parts.push(...wrappedParts(wrapFrom, wrapTo, frames));
-    return parts.map((part) => partPlayback(playback, part));
+    return parts.map((part) => partPlayback(playback, part, edges));
 }
