@@ -232,8 +232,9 @@ describe('createStereoWidener mono-bass crossover on a real render (#7555)', () 
                 skipWithoutRender(ctx);
             }
             const gain = await sideGainAt(CROSSOVER_HZ, baseParams);
+            // Both bounds: a muted side (gain 0) would pass an upper bound alone.
+            expect(gain).toBeGreaterThanOrEqual(0.5 - GAIN_TOLERANCE);
             expect(gain).toBeLessThanOrEqual(0.5 + GAIN_TOLERANCE);
-            expect(gain).toBeLessThanOrEqual(1);
         },
         RENDER_BUDGET_MS
     );
@@ -317,6 +318,7 @@ describe('createStereoWidener mono-bass crossover on a real render (#7555)', () 
             const legacy = await sideGainAt(CROSSOVER_HZ, { ...baseParams, 'width-mono-bass-steep': 0 });
             const steep = await sideGainAt(CROSSOVER_HZ, baseParams);
             expect(legacy).toBeCloseTo(1.122, 2);
+            expect(steep).toBeGreaterThanOrEqual(0.5 - GAIN_TOLERANCE);
             expect(steep).toBeLessThanOrEqual(0.5 + GAIN_TOLERANCE);
         },
         RENDER_BUDGET_MS
