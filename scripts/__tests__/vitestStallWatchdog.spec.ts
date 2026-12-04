@@ -26,10 +26,13 @@ const zeroCollectedJson = JSON.stringify({
 /** One fake Vitest whose behaviour is chosen by FAKE_MODE; it records its own and its grandchild's pid. */
 const fakeSource = String.raw`
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = process.env.FAKE_ROOT;
+// The spec removes the root when it ends; a fake that outlives it leaves by itself, so the spec
+// never signals a pid it read back from a file.
+setInterval(() => { if (!existsSync(root)) process.exit(0); }, 200).unref();
 const progress = process.env.SOURDAW_VITEST_PROGRESS;
 const mode = process.env.FAKE_MODE;
 const output = process.argv.find((argument) => argument.startsWith('--outputFile='));
@@ -41,8 +44,16 @@ writeFileSync(join(root, 'pid'), String(process.pid));
 writeFileSync(join(root, 'token'), process.env.SOURDAW_PROCESS_SESSION ?? '');
 if (process.env.FAKE_IGNORE_SIGTERM) process.on('SIGTERM', () => {});
 if (process.env.FAKE_EXIT_ZERO_ON_SIGTERM) process.on('SIGTERM', () => process.exit(0));
+if (process.env.FAKE_RECORD_SIGNAL) {
+    for (const signal of ['SIGINT', 'SIGTERM']) {
+        process.on(signal, () => {
+            writeFileSync(join(root, 'received'), signal);
+            process.exit(0);
+        });
+    }
+}
 if (process.env.FAKE_GRANDCHILD) {
-    const recorder = "const { appendFileSync } = require('node:fs'); for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT']) process.on(signal, () => appendFileSync(process.argv[1], signal)); setInterval(() => {}, 1000)";
+    const recorder = "const { appendFileSync, existsSync } = require('node:fs'); const { dirname } = require('node:path'); for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT']) process.on(signal, () => appendFileSync(process.argv[1], signal)); setInterval(() => { if (!existsSync(dirname(process.argv[1]))) process.exit(0); }, 200)";
     const grandchild = spawn(process.execPath, ['-e', recorder, join(root, 'grandchild-signals')], { stdio: 'ignore' });
     writeFileSync(join(root, 'grandchild'), String(grandchild.pid));
 }
@@ -131,11 +142,8 @@ describe('Vitest stall watchdog', () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
-        for (const name of ['pid', 'grandchild']) {
-            if (existsSync(join(root, name)) && alive(readPid(root, name))) {
-                process.kill(readPid(root, name), 'SIGKILL');
-            }
-        }
+        vi.useRealTimers();
+        // The fakes leave on their own once their root is gone; no pid read back is signalled.
         rmSync(root, { recursive: true, force: true });
     });
 
@@ -324,14 +332,14 @@ describe('Vitest stall watchdog', () => {
             }
         }
 
-        function runWith(child: FakeChild): Promise<number> {
+        function runWith(child: FakeChild, stallTimeoutMs = 200): Promise<number> {
             return runZeroTestGuard({
                 vitestBin: bin,
                 args: [],
                 cwd: repoRoot,
                 stdio: 'pipe',
                 env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: diagnostics, FAKE_JSON: passingJson },
-                stallTimeoutMs: 200,
+                stallTimeoutMs,
                 stallPollMs: 50,
                 killGraceMs: 200,
                 spawnChild: () => child,
@@ -378,6 +386,61 @@ describe('Vitest stall watchdog', () => {
             expect(status).not.toBe(0);
             expect(child.signals.map((entry) => entry.signal)).toEqual(['SIGTERM', 'SIGKILL']);
             expect(Date.now() - startedAt).toBeLessThan(200 + 200 + POST_KILL_WAIT_MS + 3_000);
+        });
+
+        it('does not read a wall-clock jump past the bound, as after a machine suspend, as a stall', async () => {
+            const child = new FakeChild(() => undefined);
+            const wallNow = Date.now();
+            vi.spyOn(Date, 'now').mockImplementation(() => wallNow + 3_600_000);
+
+            vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+
+            const running = runWith(child, 10_000);
+            await vi.advanceTimersByTimeAsync(400);
+
+            expect(child.signals).toEqual([]);
+            expect(errors.join('\n')).not.toContain('vitest stalled');
+            child.exitBy('SIGTERM');
+            await running;
+        });
+
+        it('still stalls once the monotonic silence reaches the bound', async () => {
+            const child = new FakeChild((signal, self) => {
+                if (signal === 'SIGTERM') {
+                    self.exitBy('SIGTERM');
+                }
+            });
+            const wallNow = Date.now();
+            vi.spyOn(Date, 'now').mockImplementation(() => wallNow - 3_600_000);
+
+            const status = await runWith(child, 200);
+
+            expect(status).not.toBe(0);
+            expect(child.signals.map((entry) => entry.signal)).toEqual(['SIGTERM']);
+        });
+
+        it('reports how many process table lines could not be parsed next to the descendants', async () => {
+            const child = new FakeChild(() => undefined);
+            child.alreadyExited();
+
+            await stopVitestChild(child, 'SIGTERM', 200, {
+                listProcesses: () => ({ rows: [], skipped: 3 }),
+                report: (line) => errors.push(line),
+            });
+
+            expect(errors.join('\n')).toContain('(3 process table lines could not be parsed)');
+        });
+
+        it('says nothing about skipped lines when every line parsed', async () => {
+            const child = new FakeChild(() => undefined);
+            child.alreadyExited();
+
+            await stopVitestChild(child, 'SIGTERM', 200, {
+                listProcesses: () => ({ rows: [], skipped: 0 }),
+                report: (line) => errors.push(line),
+            });
+
+            expect(errors.join('\n')).not.toContain('could not be parsed');
         });
 
         it('sends nothing to a child that already exited', async () => {
@@ -428,6 +491,20 @@ describe('Vitest stall watchdog', () => {
                 expect(await exited).not.toBe(0);
                 await untilGone(readPid(root, 'pid'));
                 expect(alive(readPid(root, 'grandchild'))).toBe(true);
+            },
+            30_000
+        );
+
+        it.each(['SIGTERM', 'SIGINT'] as const)(
+            '%s to the wrapper reaches the Vitest child as the same signal',
+            async (signal) => {
+                const { child, exited } = startDriver({ FAKE_RECORD_SIGNAL: '1' }, false);
+                await waitForTree();
+
+                child.kill(signal);
+
+                await exited;
+                expect(readFileSync(join(root, 'received'), 'utf8')).toBe(signal);
             },
             30_000
         );

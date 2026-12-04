@@ -154,7 +154,6 @@ describe('audioBufferCache base64 surface (AC-5)', () => {
     });
 
     afterEach(() => {
-        setDurableAudioBufferOwnershipProvider(null);
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
