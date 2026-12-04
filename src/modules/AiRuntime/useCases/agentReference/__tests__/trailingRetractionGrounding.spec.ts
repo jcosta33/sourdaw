@@ -129,6 +129,50 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
         expect(result.actions).toEqual([]);
     });
 
+    describe('a clause naming a track that is no section', () => {
+        const VOCALS_CUT = [{ type: 'setTrackGain', payload: { trackId: 'track-vocals', deltaDb: -2 } }];
+        const kickInSection: ProjectContext = {
+            ...context,
+            sections: [{ id: 'section-kick-in', name: 'Kick-In', startBeat: 32, endBeat: 48 }],
+        };
+
+        function groundVocalsCut(prompt: string, projectContext: ProjectContext) {
+            return bridgeGroundedLlmToolCalls({
+                calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+                prompt,
+                context: projectContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+        }
+
+        it.each(['in Kick-In', 'in Kick - In'])(
+            'keeps the cut grounded for "%s" while no section carries that name',
+            (clause) => {
+                const result = groundVocalsCut(`turn Vocals down 2 dB, ${clause}`, context);
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual(VOCALS_CUT);
+            }
+        );
+
+        it('refuses the cut for "in Kick-In" once a section carries that name', () => {
+            const result = groundVocalsCut('turn Vocals down 2 dB, in Kick-In', kickInSection);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+            ]);
+        });
+
+        it('grounds the cut alone with the same section present and no clause after it', () => {
+            const result = groundVocalsCut('turn Vocals down 2 dB', kickInSection);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual(VOCALS_CUT);
+        });
+    });
+
     it.each(['thanks', 'please', 'because it is too loud', 'leave Snare alone'])(
         'still grounds the cut when a clause cut off after it is %j',
         (clause) => {
