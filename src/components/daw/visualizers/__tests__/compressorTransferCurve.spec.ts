@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { dynamicsCompressorStaticOutputDb } from '#/utils/dynamicsCompressorMakeupLaw';
+
 import { compressorOutputDb } from '../compressorTransferCurve';
 
 const THRESHOLD = -24;
@@ -48,5 +50,31 @@ describe('compressorOutputDb — the knee runs from the threshold to threshold +
     it('is a hard knee at the threshold when the knee is 0', () => {
         expect(compressorOutputDb(-24, THRESHOLD, RATIO, 0)).toBe(-24);
         expect(compressorOutputDb(-12, THRESHOLD, RATIO, 0)).toBeCloseTo(-21, 10);
+    });
+});
+
+describe("compressorOutputDb — the node's ranges", () => {
+    it('draws a ratio above 20 as the ratio-20 curve, as the node clamps it', () => {
+        for (const inputDb of [-10, -3, 0]) {
+            expect(compressorOutputDb(inputDb, -20, 25, 6)).toBe(compressorOutputDb(inputDb, -20, 20, 6));
+        }
+    });
+
+    it("draws the node's own curve across its ranges and beyond them", () => {
+        // The port rounds every step to single precision as Blink does, and its knee search branches on those
+        // rounded slopes, so the curves part by up to 0.015 dB (measured at the widest knee); drawing an
+        // unclamped setting parts them by more than this bound.
+        const SINGLE_PRECISION_DB = 0.02;
+        for (const thresholdDb of [-40, -20, -110]) {
+            for (const ratio of [4, 20, 25]) {
+                for (const kneeDb of [0, 6, 60]) {
+                    for (const inputDb of [-120, -60, -45, -35, -25, -18, -10, -3, 0, 6]) {
+                        const drawn = compressorOutputDb(inputDb, thresholdDb, ratio, kneeDb);
+                        const node = dynamicsCompressorStaticOutputDb({ thresholdDb, ratio, kneeDb }, inputDb);
+                        expect(Math.abs(drawn - node)).toBeLessThan(SINGLE_PRECISION_DB);
+                    }
+                }
+            }
+        }
     });
 });

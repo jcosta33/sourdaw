@@ -6,8 +6,11 @@
  * 1/ratio. Inside the knee the kernel bends exponentially in the linear
  * domain, `lt + (1 - exp(-k (x - lt))) / k`, with `k` searched so the slope
  * at the knee end equals 1/ratio and the curve joins the ratio line with no
- * corner.
+ * corner. Settings are clamped to the node's ranges first, as the node clamps
+ * its AudioParams.
  */
+
+import { clampDynamicsCompressorCurve } from '#/utils/dynamicsCompressorMakeupLaw';
 
 const K_SEARCH_STEPS = 15;
 const K_SEARCH_MIN = 0.1;
@@ -47,7 +50,12 @@ const kneeSharpness = (linearThreshold: number, kneeEnd: number, desiredSlope: n
     return k;
 };
 
-export const compressorOutputDb = (inputDb: number, thresholdDb: number, ratio: number, kneeDb: number): number => {
+export const compressorOutputDb = (inputDb: number, threshold: number, ratioSetting: number, knee: number): number => {
+    const { thresholdDb, ratio, kneeDb } = clampDynamicsCompressorCurve({
+        thresholdDb: threshold,
+        ratio: ratioSetting,
+        kneeDb: knee,
+    });
     if (inputDb <= thresholdDb) {
         return inputDb;
     }
