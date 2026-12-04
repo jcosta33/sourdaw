@@ -91,9 +91,10 @@ export function captureProcessGroupOfPid(pid: number): ProcessGroupSnapshot {
     return { status: 'available', rows: [processRow, ...peers.slice(0, 31)], truncated: peers.length > 31 };
 }
 
-function descendantRows(rows: ProcessRow[], rootPid: number): ProcessRow[] {
+/** Rows whose parent chain reaches rootPid, by parent pid alone. A diagnostic: never proof of ownership. */
+export function descendantsOf<Row extends { pid: number; parentPid: number }>(rows: Row[], rootPid: number): Row[] {
     const reached = new Set([rootPid]);
-    const found: ProcessRow[] = [];
+    const found: Row[] = [];
     let grew = true;
     while (grew) {
         grew = false;
@@ -108,43 +109,44 @@ function descendantRows(rows: ProcessRow[], rootPid: number): ProcessRow[] {
     return found;
 }
 
-/** The process and every descendant found by parent pid; a diagnostic and a signal target list, not proof of ownership. */
-export function captureProcessTreeSnapshot(rootPid: number): ProcessGroupSnapshot {
-    if (!Number.isSafeInteger(rootPid) || rootPid <= 1) {
-        return { status: 'unavailable' };
-    }
-    const output = processCensus();
-    const rows = output === undefined ? undefined : parseCensus(output);
-    const root = rows?.find((row) => row.pid === rootPid);
-    if (rows === undefined || root === undefined) {
-        return { status: 'unavailable' };
-    }
-    const tree = [root, ...descendantRows(rows, rootPid)];
-    return { status: 'available', rows: tree.slice(0, 32), truncated: tree.length > 32 };
-}
+export type ProcessListingRow = {
+    pid: number;
+    parentPid: number;
+    startedAt: string;
+    elapsed: string;
+    /** The executable name only; arguments are never read. */
+    command: string;
+};
 
-/** A loaded CI runner can take over a second to list processes, so the kill-target census waits longer. */
-const KILL_CENSUS_TIMEOUT_MS = 5_000;
+const LISTING_ROW =
+    /^\s*(\d+)\s+(\d+)\s+([A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(\S+)\s+(.*?)\s*$/u;
 
-/** Every process with its parent, or undefined when the table cannot be read. Never a guess. */
-export function readProcessParents(): Array<{ pid: number; parentPid: number }> | undefined {
-    const output = processCensus(KILL_CENSUS_TIMEOUT_MS);
-    const rows = output === undefined ? undefined : parseCensus(output);
-    return rows?.map((row) => ({ pid: row.pid, parentPid: row.parentPid }));
-}
-
-/** The start time `ps` prints for one pid: the identity half of "pid plus start time". */
-export function readProcessStartedAt(pid: number): string | undefined {
+/** Every process for a diagnostic listing, or undefined when the table cannot be read. Signals nothing. */
+export function readProcessListing(): ProcessListingRow[] | undefined {
     if (process.platform === 'win32') {
         return undefined;
     }
-    const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+    const result = spawnSync('ps', ['-axo', 'pid=,ppid=,lstart=,etime=,comm='], {
         encoding: 'utf8',
-        timeout: KILL_CENSUS_TIMEOUT_MS,
+        timeout: 5_000,
+        maxBuffer: 4 * 1024 * 1024,
         env: { PATH: process.env.PATH, LC_ALL: 'C' },
     });
     if (result.status !== 0 || result.error !== undefined) {
         return undefined;
     }
-    return result.stdout.trim() || undefined;
+    const rows: ProcessListingRow[] = [];
+    for (const line of result.stdout.split('\n')) {
+        const match = LISTING_ROW.exec(line);
+        if (match !== null) {
+            rows.push({
+                pid: Number(match[1]),
+                parentPid: Number(match[2]),
+                startedAt: match[3]!,
+                elapsed: match[4]!,
+                command: match[5]!,
+            });
+        }
+    }
+    return rows.length === 0 ? undefined : rows;
 }

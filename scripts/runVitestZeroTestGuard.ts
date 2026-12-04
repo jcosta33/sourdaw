@@ -5,13 +5,13 @@
  * suite with no assertions. The JSON report is the independent count (#2352).
  */
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { captureProcessTreeSnapshot } from './processSnapshot.ts';
+import { createChildStopHost, stopVitestChild, type ChildStopHost } from './vitestChildStop.ts';
 import {
     createVitestProgress,
     recordVitestProgressAt,
@@ -19,7 +19,6 @@ import {
     summarizeVitestProgress,
     VITEST_PROGRESS_ENV,
 } from './vitestProgressDiagnostics.ts';
-import { createStallKillHost, terminateVitestTree } from './vitestStallKill.ts';
 import { appendUnitShardExclusions } from './vitestUnitShardExclusions.ts';
 import {
     formatSilentZeroCollectionFailure,
@@ -38,6 +37,8 @@ export const VITEST_STALL_TIMEOUT_MS = 600_000;
 const STALL_POLL_MS = 2_000;
 const KILL_GRACE_MS = 5_000;
 
+type SpawnChild = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
+
 export type ZeroTestGuardOptions = {
     vitestBin: string;
     args: readonly string[];
@@ -47,6 +48,9 @@ export type ZeroTestGuardOptions = {
     stallTimeoutMs?: number;
     stallPollMs?: number;
     killGraceMs?: number;
+    /** Test seams: the child handle and the process listing used by the stall stop. */
+    spawnChild?: SpawnChild;
+    stopHost?: ChildStopHost;
 };
 
 type StallWatch = { progress: string; timeoutMs: number; pollMs: number };
@@ -127,9 +131,8 @@ function stallMessage(watch: StallWatch): string {
     return `vitest stalled: no progress for ${Math.round(watch.timeoutMs / 1000)} s in ${file} > ${testCase}`;
 }
 
-function reportStall(rootPid: number, watch: StallWatch, message: string): void {
+function reportStall(watch: StallWatch, message: string): void {
     console.error(message);
-    console.error(`vitest process tree:\n${JSON.stringify(captureProcessTreeSnapshot(rootPid))}`);
     console.error(`vitest progress at ${watch.progress}:\n${summarizeVitestProgress(watch.progress)}`);
 }
 
@@ -154,7 +157,14 @@ function startStallPoll(
     return timer;
 }
 
-type RunOptions = { cwd: string; stdio: 'inherit' | 'pipe'; env: NodeJS.ProcessEnv; graceMs: number };
+type RunOptions = {
+    cwd: string;
+    stdio: 'inherit' | 'pipe';
+    env: NodeJS.ProcessEnv;
+    graceMs: number;
+    spawnChild: SpawnChild;
+    stopHost: ChildStopHost;
+};
 
 function runVitest(
     command: string,
@@ -163,10 +173,9 @@ function runVitest(
     watch: StallWatch | undefined
 ): Promise<VitestOutcome> {
     return new Promise((resolve) => {
-        const { graceMs, ...spawnOptions } = options;
-        const child: ChildProcess = spawn(command, args, { ...spawnOptions, shell: false });
-        const pid = child.pid;
-        if (pid === undefined) {
+        const { graceMs, spawnChild, stopHost, ...spawnOptions } = options;
+        const child = spawnChild(command, args, { ...spawnOptions, shell: false });
+        if (child.pid === undefined) {
             child.once('error', () => resolve({ status: 1 }));
             return;
         }
@@ -175,14 +184,34 @@ function runVitest(
         let stalled: string | undefined;
         let interrupted = false;
         let terminating: Promise<void> | undefined;
-        let exited = false;
-        const host = createStallKillHost(() => exited);
-        const onSignal = (signal: NodeJS.Signals): void => {
-            interrupted = true;
-            terminating ??= terminateVitestTree(pid, signal, graceMs, host);
+        let settled = false;
+        const finish = (status: number): void => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            clearInterval(poll);
+            process.off('SIGINT', onInterrupt);
+            process.off('SIGTERM', onTerminate);
+            resolve({ status, stalled, interrupted });
         };
-        const onInterrupt = (): void => onSignal('SIGINT');
-        const onTerminate = (): void => onSignal('SIGTERM');
+        const stop = (signal: NodeJS.Signals): void => {
+            terminating ??= stopVitestChild(child, signal, graceMs, stopHost).then(() => {
+                // A child that never reports 'exit' must not hold the run past the stop's bounds.
+                if (child.exitCode === null && child.signalCode === null) {
+                    finish(1);
+                }
+                return undefined;
+            });
+        };
+        const onInterrupt = (): void => {
+            interrupted = true;
+            stop('SIGINT');
+        };
+        const onTerminate = (): void => {
+            interrupted = true;
+            stop('SIGTERM');
+        };
         process.on('SIGINT', onInterrupt);
         process.on('SIGTERM', onTerminate);
         const poll = startStallPoll(watch, (stalledWatch) => {
@@ -190,17 +219,14 @@ function runVitest(
                 return;
             }
             stalled = stallMessage(stalledWatch);
-            reportStall(pid, stalledWatch, stalled);
-            terminating = terminateVitestTree(pid, 'SIGTERM', graceMs, host);
+            reportStall(stalledWatch, stalled);
+            stop('SIGTERM');
         });
-        child.once('error', () => resolve({ status: 1, stalled, interrupted }));
+        child.once('error', () => finish(1));
         child.once('exit', (code) => {
-            exited = true;
             clearInterval(poll);
             void Promise.resolve(terminating).then(() => {
-                process.off('SIGINT', onInterrupt);
-                process.off('SIGTERM', onTerminate);
-                resolve({ status: code ?? 1, stalled, interrupted });
+                finish(code ?? 1);
                 return undefined;
             });
         });
@@ -247,6 +273,8 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
                 stdio: options.stdio ?? 'inherit',
                 env,
                 graceMs: options.killGraceMs ?? KILL_GRACE_MS,
+                spawnChild: options.spawnChild ?? ((command, args, spawnOptions) => spawn(command, args, spawnOptions)),
+                stopHost: options.stopHost ?? createChildStopHost(),
             },
             watch
         );
