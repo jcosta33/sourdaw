@@ -3574,11 +3574,11 @@
         "timeout-minutes": 40,
         "steps": [
           {
-            "name": "Require main",
+            "name": "Require the pair branch",
             "env": {
               "HEAD_INPUT": "${{ inputs.head }}"
             },
-            "run": "set -euo pipefail\nif [ \"$GITHUB_REF\" != refs/heads/main ]; then\n  echo \"ledger measurement runs only on refs/heads/main, not $GITHUB_REF\" >&2\n  exit 1\nfi\nif ! printf '%s' \"$HEAD_INPUT\" | grep -Eqx '[0-9a-f]{40}'; then\n  echo \"head must be a full lower-case 40-hex commit SHA\" >&2\n  exit 1\nfi\n"
+            "run": "set -euo pipefail\nif ! printf '%s' \"$HEAD_INPUT\" | grep -Eqx '[0-9a-f]{40}'; then\n  echo \"head must be a full lower-case 40-hex commit SHA\" >&2\n  exit 1\nfi\nexpected=\"refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}\"\nif [ \"$GITHUB_REF\" != \"$expected\" ]; then\n  echo \"ledger measurement runs only on $expected, not $GITHUB_REF\" >&2\n  exit 1\nfi\n"
           },
           {
             "name": "Checkout the measured main",
@@ -3588,6 +3588,10 @@
               "fetch-depth": 0,
               "persist-credentials": false
             }
+          },
+          {
+            "name": "Require the measured commit on main",
+            "run": "set -euo pipefail\ngit fetch --no-tags origin refs/heads/main\nif ! git merge-base --is-ancestor \"$GITHUB_SHA\" FETCH_HEAD; then\n  echo \"measured commit $GITHUB_SHA is not on main\" >&2\n  exit 1\nfi\n"
           },
           {
             "name": "Set up pnpm",

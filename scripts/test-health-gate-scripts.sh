@@ -207,7 +207,7 @@ const { assertPullRequestGateWorkflows } = await import(
 const { assertHostedQuantumMeasurementWorkflow } = await import(
     `${process.env.REPO_ROOT}/scripts/hostedQuantumMeasurementWorkflowContract.ts`
 );
-const { assertLedgerMeasurementOutsideGate, assertLedgerMeasurementWorkflow } = await import(
+const { assertLedgerMeasurementOutsideGate, assertLedgerMeasurementWorkflow, assertSetupPnpmActionCacheFree } = await import(
     `${process.env.REPO_ROOT}/scripts/ledgerMeasurementWorkflowContract.ts`
 );
 const workflow = parse(readFileSync(process.env.WORKFLOW_PATH, 'utf8'));
@@ -227,6 +227,9 @@ const ledgerMeasurement = parse(
 assertHostedQuantumMeasurementWorkflow(hostedQuantumMeasurement);
 assertHostedWasmWorkflow(hostedWasm);
 assertLedgerMeasurementWorkflow(ledgerMeasurement);
+assertSetupPnpmActionCacheFree(
+    parse(readFileSync(`${process.env.REPO_ROOT}/.github/actions/setup-pnpm/action.yml`, 'utf8'))
+);
 assertLedgerMeasurementOutsideGate({
     'health-gates.yml': workflow,
     'validation.yml': validationWorkflow,

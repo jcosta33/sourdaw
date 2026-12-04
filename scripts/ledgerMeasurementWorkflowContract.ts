@@ -1,8 +1,8 @@
 /**
  * The shape of `ledger-measurement.yml`, the measurement `pnpm deliver` admits for a lint-ledger
- * crossing. Its run executes pull-request code in main's scope, so it must stay dispatch-only on
- * main, read-only, secret-free and cache-write-free; and it must stay off the required check, so
- * no pull-request gate may wait on it or read it.
+ * crossing. Its run executes pull-request code, so it must stay dispatch-only on its pair branch at
+ * a commit main contains, read-only, secret-free and cache-write-free; and it must stay off the
+ * required check, so no pull-request gate may wait on it or read it.
  */
 
 import {
@@ -102,6 +102,122 @@ function writesCache(step: UnknownRecord): boolean {
     return Object.keys(inputs).some((key) => /cache/iu.test(key) && key !== 'package-manager-cache');
 }
 
+const STEP_ORDER = [
+    'Require the pair branch',
+    'Checkout the measured main',
+    'Require the measured commit on main',
+    'Set up pnpm',
+    'Set up Node',
+    'Merge the head into the measured main',
+    'Install dependencies',
+    ...MEASUREMENT_COMMANDS.map(([name]) => name),
+] as const;
+
+/** One `if ...; then` guard: its refusing branch must end the step on its own `exit 1`. */
+type Guard = { readonly condition: string; readonly label: string };
+
+/** Exact executable lines, at the top level of the step, and the guards that must refuse in it. */
+type GuardedStep = { readonly name: string; readonly lines: readonly string[]; readonly guards: readonly Guard[] };
+
+const GUARDED_STEPS: readonly GuardedStep[] = [
+    {
+        name: 'Require the pair branch',
+        lines: ['expected="refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}"'],
+        guards: [
+            {
+                condition: `if ! printf '%s' "$HEAD_INPUT" | grep -Eqx '[0-9a-f]{40}'; then`,
+                label: 'head verification',
+            },
+            { condition: 'if [ "$GITHUB_REF" != "$expected" ]; then', label: 'pair-branch refusal' },
+        ],
+    },
+    {
+        name: 'Require the measured commit on main',
+        lines: ['git fetch --no-tags origin refs/heads/main'],
+        guards: [
+            {
+                condition: 'if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then',
+                label: 'main ancestry verification',
+            },
+        ],
+    },
+    {
+        name: 'Merge the head into the measured main',
+        lines: [
+            'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"',
+            'git fetch --no-tags origin "$HEAD_INPUT"',
+            `test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"`,
+            // checkSizeBaselineShrinks.ts measures against origin/main, which must stay the measured commit.
+            'git update-ref refs/remotes/origin/main "$GITHUB_SHA"',
+            'git -c user.name=ledger-measurement -c user.email=ledger-measurement@users.noreply.github.com ' +
+                'merge --no-ff --no-edit "$HEAD_INPUT"',
+        ],
+        guards: [],
+    },
+];
+
+/** A failure-swallowing suffix or toggle anywhere in a guarded step voids `set -e`. */
+const SWALLOWS_FAILURE = /(\|\|\s*(true|:)\s*$)|(;\s*true\s*$)|(^set\s+\+[a-z]*e)/u;
+
+/** Lines that open or close a compound command; a line inside one may never run. */
+const OPENS_BLOCK = /(; then|; do|\{|^\(|^case .* in)$/u;
+const CLOSES_BLOCK = /^(fi|done|\}|\)|esac)$/u;
+
+/**
+ * A run script as the shell executes it: backslash continuations joined, whitespace collapsed, and
+ * blank and comment lines dropped, each line paired with how many compound commands enclose it.
+ */
+function executableLines(run: string): Array<{ text: string; depth: number }> {
+    const joined = run.replaceAll(/\\\n\s*/gu, ' ');
+    const lines: Array<{ text: string; depth: number }> = [];
+    let depth = 0;
+    for (const raw of joined.split('\n')) {
+        const text = raw.trim().replaceAll(/\s+/gu, ' ');
+        if (text === '' || text.startsWith('#')) {
+            continue;
+        }
+        if (CLOSES_BLOCK.test(text)) {
+            depth -= 1;
+        }
+        lines.push({ text, depth });
+        if (OPENS_BLOCK.test(text)) {
+            depth += 1;
+        }
+    }
+    return lines;
+}
+
+function assertGuardedStep(label: string, run: string, spec: GuardedStep): void {
+    const lines = executableLines(run);
+    if (lines[0]?.text !== 'set -euo pipefail') {
+        throw new Error(`${label} must begin with set -euo pipefail`);
+    }
+    const swallowing = lines.find((line) => SWALLOWS_FAILURE.test(line.text));
+    if (swallowing !== undefined) {
+        throw new Error(`${label} must not swallow a failure: ${swallowing.text}`);
+    }
+    const early = lines.find((line) => line.depth === 0 && /^(exit|return)( 0)?$/u.test(line.text));
+    if (early !== undefined) {
+        throw new Error(`${label} must not end before its checks: ${early.text}`);
+    }
+    for (const required of spec.lines) {
+        if (!lines.some((line) => line.depth === 0 && line.text === required)) {
+            throw new Error(`${label} must run ${required} as a top-level line`);
+        }
+    }
+    for (const guard of spec.guards) {
+        const start = lines.findIndex((line) => line.text === guard.condition);
+        const end = lines.findIndex((line, index) => index > start && line.depth === 0 && line.text === 'fi');
+        const branch = start === -1 || end === -1 ? [] : lines.slice(start + 1, end);
+        if (
+            !branch.some((line) => line.depth === 1 && line.text === 'exit 1') ||
+            branch.some((line) => line.text === 'else' || line.text.startsWith('elif '))
+        ) {
+            throw new Error(`${label} ${guard.label} must refuse with its own exit 1: ${guard.condition}`);
+        }
+    }
+}
+
 function assertSteps(job: UnknownRecord): void {
     const list = steps(job);
     for (const step of list) {
@@ -113,31 +229,67 @@ function assertSteps(job: UnknownRecord): void {
             throw new Error(`${label} must not write a cache; only actions/cache/restore may touch one`);
         }
     }
-    const first = list[0];
-    const firstRun = typeof first?.run === 'string' ? first.run : '';
-    if (!firstRun.includes('"$GITHUB_REF" != refs/heads/main') || !firstRun.includes('exit 1')) {
-        throw new Error(`${LEDGER_MEASUREMENT_WORKFLOW_FILE} must fail its first step off refs/heads/main`);
+    const named = list.filter(
+        (step) => !(typeof step.uses === 'string' && step.uses.startsWith('actions/cache/restore@'))
+    );
+    if (
+        !sameJson(
+            named.map((step) => step.name),
+            STEP_ORDER
+        )
+    ) {
+        throw new Error(
+            `${LEDGER_MEASUREMENT_WORKFLOW_FILE} steps must stay ${STEP_ORDER.join(', ')} in order, ` +
+                'with only cache restores between them'
+        );
     }
-    const checkout = list.find((step) => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@'));
-    if (!sameJson(checkout?.with, { ref: '${{ github.sha }}', 'fetch-depth': 0, 'persist-credentials': false })) {
+    for (const spec of GUARDED_STEPS) {
+        const run = list.find((step) => step.name === spec.name)?.run;
+        assertGuardedStep(
+            `${LEDGER_MEASUREMENT_WORKFLOW_FILE} step ${spec.name}`,
+            typeof run === 'string' ? run : '',
+            spec
+        );
+    }
+    const checkout = list.find((step) => step.name === 'Checkout the measured main');
+    if (
+        typeof checkout?.uses !== 'string' ||
+        !checkout.uses.startsWith('actions/checkout@') ||
+        !sameJson(checkout.with, { ref: '${{ github.sha }}', 'fetch-depth': 0, 'persist-credentials': false })
+    ) {
         throw new Error(`${LEDGER_MEASUREMENT_WORKFLOW_FILE} must check out the measured main without credentials`);
-    }
-    const merge = list.find((step) => step.name === 'Merge the head into the measured main');
-    const mergeRun = typeof merge?.run === 'string' ? merge.run : '';
-    for (const clause of [
-        'git fetch --no-tags origin "$HEAD_INPUT"',
-        `test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"`,
-        'git update-ref refs/remotes/origin/main "$GITHUB_SHA"',
-        'merge --no-ff --no-edit "$HEAD_INPUT"',
-    ]) {
-        if (!mergeRun.includes(clause)) {
-            throw new Error(`${LEDGER_MEASUREMENT_WORKFLOW_FILE} merge step must keep ${clause}`);
-        }
     }
     for (const [name, command] of MEASUREMENT_COMMANDS) {
         if (list.find((step) => step.name === name)?.run !== command) {
             throw new Error(`${LEDGER_MEASUREMENT_WORKFLOW_FILE} step ${name} must run exactly ${command}`);
         }
+    }
+}
+
+/**
+ * The pnpm composite every ledger-measurement run calls. It must set Node up with the package-manager
+ * cache off and write no cache in any of its steps, so a measurement of pull-request code saves
+ * nothing a later run restores.
+ */
+export function assertSetupPnpmActionCacheFree(action: unknown): void {
+    const parsed = record(action, 'setup-pnpm action');
+    const runs = record(parsed.runs, 'setup-pnpm action runs');
+    if (runs.using !== 'composite' || !Array.isArray(runs.steps)) {
+        throw new Error('setup-pnpm action must stay a composite action');
+    }
+    const list = runs.steps.map((step: unknown) => record(step, 'setup-pnpm action step'));
+    const setupNode = list.filter(
+        (step) => typeof step.uses === 'string' && step.uses.startsWith('actions/setup-node@')
+    );
+    if (
+        setupNode.length !== 1 ||
+        record(setupNode[0]?.with ?? {}, 'setup-node inputs')['package-manager-cache'] !== false
+    ) {
+        throw new Error('setup-pnpm action must set Node up once with package-manager-cache: false');
+    }
+    const writer = list.find(writesCache);
+    if (writer !== undefined) {
+        throw new Error(`setup-pnpm action step ${String(writer.uses ?? writer.name)} must not write a cache`);
     }
 }
 

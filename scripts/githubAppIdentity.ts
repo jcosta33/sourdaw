@@ -107,12 +107,14 @@ export const PUBLISH_AUTHOR_WORKFLOW_MINT_PERMISSIONS = {
 } as const;
 
 /**
- * Delivery dispatches `ledger-measurement.yml` when a pull request crosses a lint ledger, which
- * needs actions write. Delivery keeps its own set so no other author command's token is broadened.
+ * When a pull request crosses a lint ledger and no measurement admits it, delivery creates the pair's
+ * `ledger-measurement/<head>/<main>` branch, which needs contents write, and dispatches
+ * `ledger-measurement.yml` on it, which needs actions write. Only that dispatch path mints this set,
+ * in a token of its own, so an ordinary delivery's token never carries actions write.
  */
-export const DELIVER_AUTHOR_MINT_PERMISSIONS = {
-    ...AUTHOR_MINT_PERMISSIONS,
+export const DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS = {
     actions: 'write',
+    contents: 'write',
 } as const;
 
 /**
@@ -122,7 +124,7 @@ export const DELIVER_AUTHOR_MINT_PERMISSIONS = {
  * mints it, and no publish-scoped issues write rides along.
  */
 export const DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS = {
-    ...DELIVER_AUTHOR_MINT_PERMISSIONS,
+    ...AUTHOR_MINT_PERMISSIONS,
     workflows: 'write',
 } as const;
 

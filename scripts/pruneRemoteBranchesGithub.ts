@@ -228,3 +228,72 @@ export function fetchRepositoryId(gh: Gh): string {
     }
     return id;
 }
+
+/** The head commit of every open pull request; `complete` is false when the listing stopped short. */
+export function listOpenPullRequestHeads(gh: Gh): { heads: string[]; complete: boolean } {
+    const query = `query($cursor:String){repository(owner:"${REQUIRED_OWNER}",name:"${REQUIRED_NAME}"){pullRequests(states:OPEN,first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{headRefOid}}}}`;
+    const heads: string[] = [];
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    for (;;) {
+        const fields = cursor === undefined ? [] : ['-f', `cursor=${cursor}`];
+        const response = graphql(gh, query, fields, 'list open pull requests') as {
+            data?: {
+                repository?: {
+                    pullRequests?: { pageInfo?: { hasNextPage?: unknown; endCursor?: unknown }; nodes?: unknown };
+                };
+            };
+        };
+        const page = response.data?.repository?.pullRequests;
+        if (!Array.isArray(page?.nodes) || typeof page.pageInfo?.hasNextPage !== 'boolean') {
+            return { heads, complete: false };
+        }
+        for (const node of page.nodes as Array<{ headRefOid?: unknown } | null>) {
+            if (typeof node?.headRefOid !== 'string') {
+                return { heads, complete: false };
+            }
+            heads.push(node.headRefOid);
+        }
+        const next = page.pageInfo.endCursor;
+        if (!page.pageInfo.hasNextPage) {
+            return { heads, complete: true };
+        }
+        if (typeof next !== 'string' || next === '' || cursors.has(next)) {
+            return { heads, complete: false };
+        }
+        cursors.add(next);
+        cursor = next;
+    }
+}
+
+/** Every run status GitHub reports before a run completes. */
+const LIVE_RUN_STATUSES = ['queued', 'in_progress', 'waiting', 'requested', 'pending'] as const;
+
+/** The branches of `ledger-measurement.yml` runs that have not completed, read for every live status. */
+export function listLiveLedgerMeasurementBranches(gh: Gh, workflowFile: string): string[] {
+    const branches: string[] = [];
+    for (const status of LIVE_RUN_STATUSES) {
+        const pages = JSON.parse(
+            gh([
+                'api',
+                '--paginate',
+                '--slurp',
+                `repos/${REQUIRED_REPOSITORY}/actions/workflows/${workflowFile}/runs?status=${status}&per_page=100`,
+            ])
+        ) as unknown;
+        if (!Array.isArray(pages)) {
+            fail(`invalid ${status} ledger measurement run listing`);
+        }
+        for (const page of pages as Array<{ workflow_runs?: unknown } | null>) {
+            if (!Array.isArray(page?.workflow_runs)) {
+                fail(`invalid ${status} ledger measurement run listing`);
+            }
+            for (const run of page.workflow_runs as Array<{ head_branch?: unknown } | null>) {
+                if (typeof run?.head_branch === 'string') {
+                    branches.push(run.head_branch);
+                }
+            }
+        }
+    }
+    return branches;
+}

@@ -32,7 +32,7 @@ import {
     CLEANUP_MINT_PERMISSIONS,
     PUBLISH_AUTHOR_MINT_PERMISSIONS,
     PUBLISH_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
-    DELIVER_AUTHOR_MINT_PERMISSIONS,
+    DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS,
     DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
     GITHUB_HTTPS_REMOTE,
     REVIEWER_BOT_NODE_ID,
@@ -615,46 +615,51 @@ describe('installation mint', () => {
         expect(requests[0]?.body).not.toContain('workflows');
     });
 
-    it('scopes the deliver mint to the author set plus actions write only', async () => {
+    it('scopes the ledger-measurement dispatch mint to actions and contents write only', async () => {
         const { requests, request } = mintClient({
             login: RENAMED_AUTHOR_LOGIN,
-            permissions: { actions: 'write', contents: 'write', pull_requests: 'write' },
+            permissions: { actions: 'write', contents: 'write' },
         });
         await mintInstallationToken({
             appId: '4650613',
             installationId: '1',
             privateKey: pem,
-            permissions: DELIVER_AUTHOR_MINT_PERMISSIONS,
+            permissions: DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS,
             expectedActorNodeId: AUTHOR_BOT_NODE_ID,
             request,
         });
-        expect(DELIVER_AUTHOR_MINT_PERMISSIONS).toEqual({ ...AUTHOR_MINT_PERMISSIONS, actions: 'write' });
-        expect(JSON.parse(requests[0]?.body ?? '{}')).toEqual({ permissions: DELIVER_AUTHOR_MINT_PERMISSIONS });
+        expect(DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS).toEqual({ actions: 'write', contents: 'write' });
+        expect(JSON.parse(requests[0]?.body ?? '{}')).toEqual({
+            permissions: DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS,
+        });
     });
 
     it.each([
-        ['missing', { contents: 'write', pull_requests: 'write' }, '<missing>'],
-        ['read only', { actions: 'read', contents: 'write', pull_requests: 'write' }, 'read'],
-    ])('refuses a deliver mint whose actions permission is %s', async (_label, permissions, granted) => {
-        const { request } = mintClient({ login: RENAMED_AUTHOR_LOGIN, permissions });
-        await expect(
-            mintInstallationToken({
-                appId: '4650613',
-                installationId: '1',
-                privateKey: pem,
-                permissions: DELIVER_AUTHOR_MINT_PERMISSIONS,
-                expectedActorNodeId: AUTHOR_BOT_NODE_ID,
-                request,
-            })
-        ).rejects.toThrow(
-            `installation token actions is ${granted}; deliver needs actions: write to dispatch ledger-measurement.yml`
-        );
-    });
+        ['missing', { contents: 'write' }, '<missing>'],
+        ['read only', { actions: 'read', contents: 'write' }, 'read'],
+    ])(
+        'refuses a ledger-measurement dispatch mint whose actions permission is %s',
+        async (_label, permissions, granted) => {
+            const { request } = mintClient({ login: RENAMED_AUTHOR_LOGIN, permissions });
+            await expect(
+                mintInstallationToken({
+                    appId: '4650613',
+                    installationId: '1',
+                    privateKey: pem,
+                    permissions: DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS,
+                    expectedActorNodeId: AUTHOR_BOT_NODE_ID,
+                    request,
+                })
+            ).rejects.toThrow(
+                `installation token actions is ${granted}; deliver needs actions: write to dispatch ledger-measurement.yml`
+            );
+        }
+    );
 
-    it('scopes the deliver workflow mint to the deliver set plus workflows write only', async () => {
+    it('scopes the deliver workflow mint to the author set plus workflows write only', async () => {
         const { requests, request } = mintClient({
             login: RENAMED_AUTHOR_LOGIN,
-            permissions: { actions: 'write', contents: 'write', pull_requests: 'write', workflows: 'write' },
+            permissions: { contents: 'write', pull_requests: 'write', workflows: 'write' },
         });
         await mintInstallationToken({
             appId: '4650613',
@@ -665,7 +670,7 @@ describe('installation mint', () => {
             request,
         });
         expect(DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS).toEqual({
-            ...DELIVER_AUTHOR_MINT_PERMISSIONS,
+            ...AUTHOR_MINT_PERMISSIONS,
             workflows: 'write',
         });
         expect(JSON.parse(requests[0]?.body ?? '{}')).toEqual({

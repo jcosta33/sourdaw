@@ -39,11 +39,17 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
 - `.github/workflows/nightly.yml` owns the schedule and dispatch events: the full train and the
   nightly failure report. It is the only production web deploy — `vercel.json` disables the Git
   integration, so reaching `main` deploys nothing by itself.
-- `.github/workflows/ledger-measurement.yml` answers to `workflow_dispatch` on `main` alone and only
-  `pnpm deliver` dispatches it. It is not a required check: no gate workflow calls, waits on or
-  reads it. Its merged tree is pull-request code running in `main`'s scope, so it holds
-  `contents: read`, reads no secret, checks out without persisted credentials and writes no cache;
-  only `actions/cache/restore` may touch one.
+- `.github/workflows/ledger-measurement.yml` answers to `workflow_dispatch` alone and only
+  `pnpm deliver` dispatches it, on the pair branch `ledger-measurement/<head>/<main>` that points at
+  the measured `main` commit. Its first step refuses every ref but exactly that pair branch, so it
+  never runs on `refs/heads/main` and never writes the default branch's caches; its next step
+  refuses a commit that `main` does not contain. It is not a required check: no gate workflow calls,
+  waits on or reads it. Its merged tree is pull-request code, so it holds `contents: read`, reads no
+  secret, checks out without persisted credentials and writes no cache; only
+  `actions/cache/restore` may touch one, and the `setup-pnpm` composite keeps setup-node's
+  package-manager cache off. `scripts/ledgerMeasurementWorkflowContract.ts` pins every guard, the
+  merge and the commit verification as whole top-level lines under `set -euo pipefail`, each guard
+  refusing with its own `exit 1`.
 
 No job outside `health-gates.yml` may be named `Gate`.
 
@@ -148,34 +154,57 @@ or a boundary baseline that is not an array of rows with a `from` path, refuses 
 
 The non-strict ruleset's `Gate` measured the head merged into an older `main`, so two green
 measurements can squash into a red `main`. Delivery therefore admits a crossing only on a
-`ledger-measurement.yml` run that merged this exact head into `main` and ran every ledger enforcer
-on the merged tree. The definition comes from `main`, so a head cannot edit the check that judges
-it. A run admits the pull request only when all of these hold:
+`ledger-measurement.yml` run that merged this exact head into a `main` commit and ran every ledger
+enforcer on the merged tree. A run measures a pair (head, main) only when all of these hold:
 
 - its workflow path is exactly `.github/workflows/ledger-measurement.yml`, its event
-  `workflow_dispatch` and its branch `main`; a display name alone identifies nothing;
-- its run-name parses to exactly the pull request's head SHA;
-- it is the newest completed run of that head, on its first attempt, it concluded `success`, its
-  check suite belongs to GitHub Actions' immutable app, and its one `Measure the lint ledgers` job
-  succeeded. Deliver never reruns a measurement, so a rerun attempt only retires an earlier verdict
-  and is never admitted;
-- every other run measuring the same head on the same `main` concluded the same way and has its own
-  run number: a later run never retires an earlier failure;
-- its measured `main` (`head_sha`) is the `main` the crossing was computed against, or an ancestor
-  of it since which `main` crossed nothing the pull request touched and left the reachability
-  baseline unchanged.
+  `workflow_dispatch`, and its branch exactly `ledger-measurement/<head>/<head_sha>`: a run on
+  `main`, or on a branch naming another head or another main, measured nothing;
+- its run-name parses to exactly the pull request's head SHA; a display name alone identifies
+  nothing.
 
-While any run of the head is queued or in progress, delivery refuses and names it. Otherwise, with
-no admitting run, delivery dispatches one for the head on `main` and refuses with its URL, except
-that a measured pair whose run did not succeed or was rerun is never dispatched again: merge current `main` into
-the lane and publish. Rerun deliver after a dispatched or pending run completes. Dispatch needs the
-author App's Actions write, which the deliver mint requests. An empty crossing reads no
-measurement.
+A pair's runs reach a verdict or reach none:
+
+- A first attempt that concluded `failure` is final for its pair, and so is any rerun (attempt above
+  one): deliver never reruns, so a rerun can only retire an earlier verdict. A later run of the pair
+  never retires either. For the exact (head, current main) pair delivery refuses, names that run, and
+  never dispatches the pair again: merge current `main` into the lane and publish.
+- A first attempt that concluded `success`, whose check suite belongs to GitHub Actions' immutable
+  app and whose one `Measure the lint ledgers` job succeeded, is a success verdict.
+- Every other outcome — `cancelled`, `timed_out`, `startup_failure`, `skipped`, `neutral`, `stale`,
+  `action_required`, or a success without that job's success — measured nothing. It neither admits
+  nor blocks, and the pair may be dispatched again on the same pair branch.
+
+Delivery admits a success of the exact pair, or a success of a pair on an older `main` with no final
+refusal, when that `main` is an ancestor of the current one, `main` has crossed nothing the pull
+request touched since, and the reachability baseline is unchanged since. A head's runs that share a
+run number, or a listing that repeats a run id, refuse. While any run of the head is queued or in
+progress, delivery refuses and names it. Otherwise it dispatches the exact pair once and refuses
+with the run's URL; rerun deliver after the run completes. A run the listing has not shown yet costs
+at most one extra dispatch per invocation, and the next invocation sees it pending. An empty
+crossing reads no measurement.
+
+The dispatch writes two things, both under a token minted for it alone with `actions: write` and
+`contents: write`; an ordinary delivery's token never carries actions write. It creates the pair
+branch with a plain `POST` to `git/refs` at the measured `main`, after checking that the fetched
+`origin/main` is that commit or a descendant of it. It reuses a pair branch that already points
+there and refuses one that points anywhere else; it never forces or moves a ref. It deletes the
+head's other pair branches whose runs completed. It dispatches only after the branch stands, so a
+failed creation dispatches nothing. Only names of exactly
+`refs/heads/ledger-measurement/<40 hex>/<40 hex>` are ever created or deleted.
+
+After a merge, delivery deletes every `ledger-measurement/<head>/*` branch of the delivered head
+whose run is not queued or in progress; a failed sweep is reported and leaves the branches to
+`branch:prune`. Pair branches of a pull request closed unmerged, or of a head the pull request moved
+past, outlive their delivery: `branch:prune` deletes a pair branch once no run of it is queued or in
+progress and either its head is no open pull request's head or its `main` is no longer current main.
+Lane cleanup never touches remote branches.
 
 Delivery judges the crossing after the review checks, because a dispatch runs the approved head's
-code. The initial check refuses with no remote write. The final in-lock check repeats the admission
-against the final `origin/main`; a refusal there comes after the delivery receipt is posted and
-leaves the delivery lock held, so recover it with `pnpm deliver --recover-lock <pr> --owner <oid>`.
+code. The initial check refuses before any remote write except the dispatch. The final in-lock check
+repeats the admission against the final `origin/main`; a refusal there comes after the delivery
+receipt is posted and leaves the delivery lock held, so recover it with
+`pnpm deliver --recover-lock <pr> --owner <oid>`.
 
 For a crashed delivery, repair, confirmation, closure, or review publication, follow the
 operation-specific [lock recovery](repair-and-lock-recovery.md); recovery itself does not

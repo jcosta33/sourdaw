@@ -42,6 +42,7 @@ import { assertHostedWasmWorkflow } from '../hostedWasmWorkflowContract';
 import {
     assertLedgerMeasurementOutsideGate,
     assertLedgerMeasurementWorkflow,
+    assertSetupPnpmActionCacheFree,
     LEDGER_MEASUREMENT_JOB_NAME,
 } from '../ledgerMeasurementWorkflowContract';
 import { parsePnpmLock } from '../pnpmLock';
@@ -3266,17 +3267,232 @@ describe('health gates workflow contract', () => {
             expect(() => assertLedgerMeasurementWorkflow(widened.ledgerMeasurement)).toThrow('contents: read');
         });
 
-        it('refuses a dropped main-ref refusal or a dropped head verification', () => {
-            const unguarded = cloneWorkflows('ledger measurement ref');
-            stepNamed(jobAt(unguarded.ledgerMeasurement, 'measure'), 'Require main').run = 'true';
-            expect(() => assertLedgerMeasurementWorkflow(unguarded.ledgerMeasurement)).toThrow('refs/heads/main');
-            const unverified = cloneWorkflows('ledger measurement verify');
-            const merge = stepNamed(
-                jobAt(unverified.ledgerMeasurement, 'measure'),
-                'Merge the head into the measured main'
+        function mutatedRun(label: string, step: string, mutate: (run: string) => string): UnknownRecord {
+            const mutated = cloneWorkflows(label);
+            const target = stepNamed(jobAt(mutated.ledgerMeasurement, 'measure'), step);
+            const before = String(target.run);
+            target.run = mutate(before);
+            expect(target.run).not.toBe(before);
+            return mutated.ledgerMeasurement;
+        }
+
+        const PAIR_STEP = 'Require the pair branch';
+        const ANCESTRY_STEP = 'Require the measured commit on main';
+        const MERGE_STEP = 'Merge the head into the measured main';
+        const ANCESTRY_GUARD = 'if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then';
+
+        it.each<[string, string, (run: string) => string, string]>([
+            [
+                'a pair branch guard that admits refs/heads/main',
+                PAIR_STEP,
+                (run) =>
+                    run.replace(
+                        'expected="refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}"',
+                        'expected="refs/heads/main"'
+                    ),
+                'must run expected="refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}"',
+            ],
+            [
+                'a pair branch guard that admits any main of the head',
+                PAIR_STEP,
+                (run) => run.replace('/${GITHUB_SHA}"', '/"*'),
+                'must run expected="refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}"',
+            ],
+            [
+                'a pair branch refusal whose exit 1 became :',
+                PAIR_STEP,
+                (run) => {
+                    const at = run.lastIndexOf('exit 1');
+                    return `${run.slice(0, at)}:${run.slice(at + 'exit 1'.length)}`;
+                },
+                'pair-branch refusal must refuse with its own exit 1',
+            ],
+            [
+                'a head verification whose exit 1 became :',
+                PAIR_STEP,
+                (run) => run.replace('exit 1', ':'),
+                'head verification must refuse with its own exit 1',
+            ],
+            [
+                'a pair branch step without set -euo pipefail',
+                PAIR_STEP,
+                (run) => run.replace('set -euo pipefail\n', ''),
+                'must begin with set -euo pipefail',
+            ],
+            [
+                'a commented ancestor check',
+                ANCESTRY_STEP,
+                (run) =>
+                    run
+                        .split('\n')
+                        .map((line, index, lines) =>
+                            index >= lines.findIndex((text) => text.trim() === ANCESTRY_GUARD) && line.trim() !== ''
+                                ? `# ${line}`
+                                : line
+                        )
+                        .join('\n'),
+                'main ancestry verification must refuse with its own exit 1',
+            ],
+            [
+                'an ancestor check nested in a branch that never runs',
+                ANCESTRY_STEP,
+                (run) => run.replace(ANCESTRY_GUARD, `if false; then\n${ANCESTRY_GUARD}`).concat('fi\n'),
+                'main ancestry verification must refuse with its own exit 1',
+            ],
+            [
+                'a main fetch that swallows its failure',
+                ANCESTRY_STEP,
+                (run) =>
+                    run.replace(
+                        'git fetch --no-tags origin refs/heads/main',
+                        'git fetch --no-tags origin refs/heads/main || :'
+                    ),
+                'must not swallow a failure',
+            ],
+            [
+                'a merge that swallows its failure',
+                MERGE_STEP,
+                (run) =>
+                    run.replace(
+                        'merge --no-ff --no-edit "$HEAD_INPUT"',
+                        'merge --no-ff --no-edit "$HEAD_INPUT" || true'
+                    ),
+                'must not swallow a failure',
+            ],
+            [
+                'a head fetch followed by ; true',
+                MERGE_STEP,
+                (run) =>
+                    run.replace(
+                        'git fetch --no-tags origin "$HEAD_INPUT"',
+                        'git fetch --no-tags origin "$HEAD_INPUT"; true'
+                    ),
+                'must not swallow a failure',
+            ],
+            [
+                'a commented rev-parse test',
+                MERGE_STEP,
+                (run) => run.replace(`test "$(git rev-parse --verify`, `# test "$(git rev-parse --verify`),
+                `must run test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"`,
+            ],
+            [
+                'a dropped head verification',
+                MERGE_STEP,
+                (run) => run.replace('FETCH_HEAD^{commit}', 'FETCH_HEAD'),
+                `must run test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"`,
+            ],
+            [
+                'a dropped origin/main pin',
+                MERGE_STEP,
+                (run) => run.replace('git update-ref refs/remotes/origin/main "$GITHUB_SHA"\n', ''),
+                'must run git update-ref refs/remotes/origin/main "$GITHUB_SHA"',
+            ],
+            [
+                'an early exit before the merge',
+                MERGE_STEP,
+                (run) =>
+                    run.replace(
+                        'git fetch --no-tags origin "$HEAD_INPUT"',
+                        'exit 0\ngit fetch --no-tags origin "$HEAD_INPUT"'
+                    ),
+                'must not end before its checks: exit 0',
+            ],
+        ])('refuses %s', (label, step, mutate, message) => {
+            expect(() => assertLedgerMeasurementWorkflow(mutatedRun(label, step, mutate))).toThrow(message);
+        });
+
+        it('refuses a measurement that drops or reorders its ancestor step', () => {
+            const dropped = cloneWorkflows('ledger measurement drop ancestry');
+            const list = arrayAt(jobAt(dropped.ledgerMeasurement, 'measure'), 'steps');
+            list.splice(
+                list.findIndex((step) => asRecord(step, 'step').name === ANCESTRY_STEP),
+                1
             );
-            merge.run = String(merge.run).replace('FETCH_HEAD^{commit}', 'FETCH_HEAD');
-            expect(() => assertLedgerMeasurementWorkflow(unverified.ledgerMeasurement)).toThrow('merge step must keep');
+            expect(() => assertLedgerMeasurementWorkflow(dropped.ledgerMeasurement)).toThrow('in order');
+        });
+
+        describe('pair branch guard, executed', () => {
+            const head = 'b'.repeat(40);
+            const main = 'c'.repeat(40);
+
+            function runGuard(githubRef: string, headInput = head): number | null {
+                const run = String(stepNamed(jobAt(ledgerMeasurement, 'measure'), PAIR_STEP).run);
+                return spawnSync('bash', ['--noprofile', '--norc', '-c', run], {
+                    encoding: 'utf8',
+                    env: {
+                        PATH: process.env.PATH ?? '',
+                        HEAD_INPUT: headInput,
+                        GITHUB_REF: githubRef,
+                        GITHUB_SHA: main,
+                    },
+                }).status;
+            }
+
+            it('admits exactly the pair branch of the head and the run commit', () => {
+                expect(runGuard(`refs/heads/ledger-measurement/${head}/${main}`)).toBe(0);
+            });
+
+            it.each([
+                ['refs/heads/main', 'refs/heads/main'],
+                ['the pair branch of another head', `refs/heads/ledger-measurement/${main}/${main}`],
+                ['the pair branch of another main', `refs/heads/ledger-measurement/${head}/${head}`],
+                ['a nested name under the pair branch', `refs/heads/ledger-measurement/${head}/${main}/x`],
+                ['a tag of the pair name', `refs/tags/ledger-measurement/${head}/${main}`],
+                ['the branch without its refs/heads prefix', `ledger-measurement/${head}/${main}`],
+            ])('refuses %s', (_label, githubRef) => {
+                expect(runGuard(githubRef)).toBe(1);
+            });
+
+            it('refuses a head that is not a full lower-case commit id even on its own pair branch', () => {
+                const upper = head.toUpperCase();
+                expect(runGuard(`refs/heads/ledger-measurement/${upper}/${main}`, upper)).toBe(1);
+            });
+        });
+
+        describe('setup-pnpm composite', () => {
+            const action = asRecord(
+                parseDocument(
+                    readFileSync(join(repositoryRoot, '.github/actions/setup-pnpm/action.yml'), 'utf8')
+                ).toJS(),
+                'setup-pnpm action'
+            );
+
+            function compositeSteps(clone: UnknownRecord): UnknownRecord[] {
+                return arrayAt(recordAt(clone, 'runs'), 'steps').map((step) => asRecord(step, 'setup-pnpm step'));
+            }
+
+            function setupNode(clone: UnknownRecord): UnknownRecord {
+                const step = compositeSteps(clone).find(
+                    (candidate) =>
+                        typeof candidate.uses === 'string' && candidate.uses.startsWith('actions/setup-node@')
+                );
+                return recordAt(asRecord(step, 'setup-node step'), 'with');
+            }
+
+            it('sets Node up with the package-manager cache off and saves no cache', () => {
+                expect(() => assertSetupPnpmActionCacheFree(action)).not.toThrow();
+            });
+
+            it('refuses a composite whose setup-node drops package-manager-cache: false', () => {
+                const mutated = structuredClone(action);
+                delete setupNode(mutated)['package-manager-cache'];
+                expect(() => assertSetupPnpmActionCacheFree(mutated)).toThrow('package-manager-cache: false');
+            });
+
+            it('refuses a composite whose setup-node names a cache', () => {
+                const mutated = structuredClone(action);
+                setupNode(mutated).cache = 'pnpm';
+                expect(() => assertSetupPnpmActionCacheFree(mutated)).toThrow('must not write a cache');
+            });
+
+            it('refuses a composite step that saves a cache', () => {
+                const mutated = structuredClone(action);
+                arrayAt(recordAt(mutated, 'runs'), 'steps').push({
+                    uses: 'actions/cache@0123456789abcdef0123456789abcdef01234567',
+                    with: { path: 'x', key: 'k' },
+                });
+                expect(() => assertSetupPnpmActionCacheFree(mutated)).toThrow('must not write a cache');
+            });
         });
 
         it('keeps the measurement off the required Gate', () => {

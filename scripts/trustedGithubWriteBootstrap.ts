@@ -450,6 +450,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/pruneRemoteBranches.ts',
         'scripts/pruneRemoteBranchesGithub.ts',
         'scripts/measurementRevisionHolders.ts',
+        'scripts/lintLedgerCrossing.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
         'scripts/prContract.ts',

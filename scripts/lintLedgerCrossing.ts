@@ -75,6 +75,53 @@ export const LEDGER_MEASUREMENT_WORKFLOW_PATH = '.github/workflows/ledger-measur
 export const LEDGER_MEASUREMENT_JOB_NAME = 'Measure the lint ledgers';
 export const LEDGER_MEASUREMENT_RUN_NAME_PREFIX = 'Ledger measurement ';
 
+/**
+ * Each measured (head, main) pair runs on its own branch `ledger-measurement/<head>/<main>` that
+ * points at the measured main, so a dispatch never runs on `refs/heads/main` and never writes the
+ * default branch's caches. Deliver creates and deletes only names of exactly this shape, and
+ * `branch:prune` deletes only those that went stale.
+ */
+export const LEDGER_MEASUREMENT_BRANCH_PREFIX = 'ledger-measurement/';
+const LEDGER_MEASUREMENT_REF = /^refs\/heads\/ledger-measurement\/([0-9a-f]{40})\/([0-9a-f]{40})$/u;
+
+export type LedgerMeasurementPair = { head: string; main: string };
+
+/** The pair a full ref name measures, or undefined unless the name is exactly the family's shape. */
+export function ledgerMeasurementRefPair(ref: string): LedgerMeasurementPair | undefined {
+    const match = LEDGER_MEASUREMENT_REF.exec(ref);
+    return match?.[1] === undefined || match[2] === undefined ? undefined : { head: match[1], main: match[2] };
+}
+
+/** The branch name (without `refs/heads/`) of a pair, refused unless both are full commit ids. */
+export function ledgerMeasurementBranch(pair: LedgerMeasurementPair): string {
+    const branch = `${LEDGER_MEASUREMENT_BRANCH_PREFIX}${pair.head}/${pair.main}`;
+    if (ledgerMeasurementRefPair(`refs/heads/${branch}`) === undefined) {
+        fail(`ledger measurement branch ${branch} is not ledger-measurement/<head>/<main> of full commit ids`);
+    }
+    return branch;
+}
+
+/**
+ * Why `branch:prune` deletes a measurement branch, or undefined when it keeps it. A branch whose
+ * run is queued or in progress is always kept; otherwise it is stale once its head heads no open
+ * pull request, or once it measured a main that is no longer current.
+ */
+export function staleLedgerMeasurementReason(
+    pair: LedgerMeasurementPair,
+    facts: { live: boolean; openHeads: ReadonlySet<string>; main: string }
+): string | undefined {
+    if (facts.live) {
+        return undefined;
+    }
+    if (!facts.openHeads.has(pair.head)) {
+        return `head ${pair.head} is the head of no open pull request`;
+    }
+    if (pair.main !== facts.main) {
+        return `main ${pair.main} is not current main ${facts.main}`;
+    }
+    return undefined;
+}
+
 /** One git invocation's stdout, given the arguments after `git`. */
 export type GitCapture = (args: string[]) => string;
 

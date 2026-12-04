@@ -145,8 +145,9 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
     },
     'ledger-measurement.yml': {
         measure: [
-            'Require main',
+            'Require the pair branch',
             'Checkout the measured main',
+            'Require the measured commit on main',
             'Set up pnpm',
             'Set up Node',
             'Merge the head into the measured main',
