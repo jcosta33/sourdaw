@@ -1096,6 +1096,11 @@ jobs:
           for package in "$guest_root"/debs/*.deb; do
             dpkg-deb -x "$package" "$guest_root"
           done
+          # vng reads a kernel's modules from <root>/lib/modules beside its image
+          # and boots without any when that is absent; the packages ship them
+          # under usr/lib, and the guest's 9p and virtiofs drivers are modules.
+          ln -s usr/lib "$guest_root/lib"
+          depmod -b "$guest_root" "$kernel_version"
           test -r "$guest_root/boot/vmlinuz-$kernel_version"
           if [ -z "$(find "$guest_root" -path '*/sound/core/seq/snd-seq.ko*' -print -quit)" ]; then
             echo "::error::the generic kernel $kernel_version ships no snd-seq module"
@@ -1131,7 +1136,7 @@ jobs:
           fi
           guest_out="$RUNNER_TEMP/sequencer-guest"
           mkdir -p "$guest_out"
-          vng --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
+          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
           cat "$guest_out/tests.log"
           test "$(cat "$guest_out/status")" = 0
           grep -Fx 'test commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
