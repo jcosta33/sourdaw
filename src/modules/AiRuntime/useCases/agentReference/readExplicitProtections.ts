@@ -410,6 +410,11 @@ function keepOnlyStateVerb(reading: SlotReading, stateVerb: string | null): void
     }
 }
 
+/** The controls a slot keeps of a member it does not list controls for: its negated state verb, or none (the whole). */
+function readStateControls(slot: Slot): string[] {
+    return slot.stateVerb === null ? [] : [slot.stateVerb];
+}
+
 /** The project references a slot states that name something other than tracks and VCA groups with members. */
 function readNonTrackReferences(
     slot: Slot,
@@ -664,7 +669,7 @@ function readProtectionClauses(
             if (slot.strict) {
                 // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
                 protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
-                const stateControls = slot.stateVerb === null ? [] : [slot.stateVerb];
+                const stateControls = readStateControls(slot);
                 for (const trackId of readVcaMemberTracks(references, slot, vcaGroups, reading.unreadContinuations)) {
                     protectControls(found, trackId, stateControls);
                 }
