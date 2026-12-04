@@ -46,7 +46,7 @@ describe('initStalenessDetection', () => {
     it('does nothing if no tracks are frozen', async () => {
         const unsub = initStalenessDetection();
         trackStore.set({
-            tracks: [{ id: 't1', sends: [], freezeState: { status: 'unfrozen' }, clips: [] } as any],
+            tracks: [{ id: 't1', sends: [], midiFx: [], freezeState: { status: 'unfrozen' }, clips: [] } as any],
             selectedTrackId: null,
         });
 
@@ -66,6 +66,7 @@ describe('initStalenessDetection', () => {
         const legacyFrozenTrack = {
             id: 't1',
             sends: [],
+            midiFx: [],
             freezeState: {
                 status: 'frozen',
                 sourceContentHash: 'mock-hash',
@@ -94,6 +95,7 @@ describe('initStalenessDetection', () => {
         const currentFrozenTrack = {
             id: 't1',
             sends: [],
+            midiFx: [],
             freezeState: {
                 status: 'frozen',
                 sourceContentHash: 'mock-hash',
@@ -124,6 +126,7 @@ describe('initStalenessDetection', () => {
         const legacyFrozenTrack = {
             id: 't1',
             sends: [],
+            midiFx: [],
             freezeState: {
                 status: 'frozen',
                 sourceContentHash: 'mock-hash',
@@ -151,6 +154,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -173,6 +177,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -211,6 +216,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'same-hash',
@@ -233,6 +239,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'same-hash',
@@ -262,6 +269,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -287,6 +295,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -308,6 +317,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -333,6 +343,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -367,6 +378,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -392,6 +404,7 @@ describe('initStalenessDetection', () => {
         const unfrozenTrack = {
             id: 't1',
             sends: [],
+            midiFx: [],
             freezeState: { status: 'unfrozen' },
             clips: [{}] as never[],
             devices: [] as never[],
@@ -427,6 +440,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: sharedSends,
+                    midiFx: [],
                     freezeState: sharedFreezeState,
                     clips: sharedClips,
                     devices: sharedDevices,
@@ -442,6 +456,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: sharedSends,
+                    midiFx: [],
                     freezeState: sharedFreezeState,
                     clips: sharedClips,
                     devices: sharedDevices,
