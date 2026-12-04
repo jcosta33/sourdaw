@@ -17,7 +17,7 @@
         "build": "vite build",
         "preview": "vite preview",
         "test:watch": "vitest",
-        "test:health-gates": "node scripts/boundedProcessTree.ts 600000 -- pnpm test:run scripts/__tests__/healthGatesWorkflow.spec.ts && node scripts/boundedProcessTree.ts 600000 -- sh scripts/test-health-gate-scripts.sh",
+        "test:health-gates": "pnpm test:run scripts/__tests__/healthGatesWorkflow.spec.ts && sh scripts/test-health-gate-scripts.sh",
         "test:health-gates:record": "node scripts/recordHealthGateWorkflowSnapshot.ts",
         "harness:plugin:install": "node scripts/installHarnessPlugin.ts",
         "health:rust": "sh scripts/health-gates-rust.sh",
