@@ -44,6 +44,7 @@ import { hasSamePreparedStemImportRecovery } from '../validators/hasSamePrepared
 import { type AgentRunPlanBoundRefusal } from '../validators/readAgentRunPlanBoundRefusal';
 
 import { admitRecoveredAgentRuns } from './admitRecoveredAgentRuns';
+import { cloneExactPendingEffectContinuation } from './cloneExactPendingEffectContinuation';
 import { normalizeAgentFailure } from './agentErrorAndSaga';
 import {
     type ClaimAgentRunWorkLeaseResult as ClaimWorkLeaseResult,
@@ -66,6 +67,7 @@ import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { projectAgentRunReceiptSaga, type AgentRunReceiptSagaInput } from './projectAgentRunReceiptSaga';
 import { readAgentRunAdmissionRefusal } from './readAgentRunAdmissionRefusal';
 import { readBudgetReservationRefusal } from './readBudgetReservationRefusal';
+import { readManualRepairBase } from './readManualRepairBase';
 import { requireAdmittedAgentRun } from './requireAdmittedAgentRun';
 
 /** Batches a cancellation leaves as they settled: what committed, changed nothing, or was skipped stays so. */
@@ -1271,24 +1273,6 @@ function projectManualRenderRepairSagaSteps(
     return projectedSteps.toSorted((left, right) => left.order - right.order);
 }
 
-/** Keeps only the continuation's own fields: a recovery entry passed as a continuation carries ledger keys a run never stores. */
-function cloneExactPendingEffectContinuation(
-    continuation: AgentRunPendingEffectContinuation
-): AgentRunPendingEffectContinuation {
-    const { batchId, effects, receiptIdentity, recovery, serializedBatch, authority, lastError, sourceRevision } =
-        structuredClone(continuation);
-    return {
-        batchId,
-        effects,
-        receiptIdentity,
-        recovery,
-        serializedBatch,
-        authority,
-        lastError,
-        ...(sourceRevision === undefined ? {} : { sourceRevision }),
-    };
-}
-
 function recordAgentRunPendingEffectContinuation(input: {
     runId: string;
     continuation: AgentRunPendingEffectContinuation;
@@ -1419,29 +1403,6 @@ function failAgentRunPendingEffectContinuation(input: {
     runs[index] = requireAdmittedAgentRun(next);
     persistAgentRunState(withPendingEffectRecoveryLedger({ ...state, runs }, pendingEffectRecoveryLedger), failedAt);
     return structuredClone(next);
-}
-
-/**
- * Strips a bound `sourceRevision` from a continuation. Escalating a preserved-effects
- * continuation to manual repair withdraws its exact-revision evidence — the store would
- * otherwise recompute `recovery` from policy(effects, sourceRevision) as `reconcile-batch`
- * on the next read, silently erasing the escalation.
- */
-function withoutSourceRevision<TContinuation extends AgentRunPendingEffectContinuation>(
-    continuation: TContinuation
-): Omit<TContinuation, 'sourceRevision'> {
-    const { sourceRevision: _sourceRevision, ...next } = continuation;
-    return next;
-}
-
-function readManualRepairBase<TContinuation extends AgentRunPendingEffectContinuation>(
-    continuation: TContinuation,
-    preserveEffects: boolean | undefined
-): Omit<TContinuation, 'sourceRevision'> {
-    if (preserveEffects) {
-        return withoutSourceRevision(continuation);
-    }
-    return continuation;
 }
 
 function requireAgentRunPendingEffectManualRepair(input: {
