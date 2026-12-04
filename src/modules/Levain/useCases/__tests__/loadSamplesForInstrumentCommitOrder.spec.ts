@@ -313,7 +313,6 @@ describe('loadSamplesForInstrument — real autoLoadLevainSamples + real loader,
     });
 
     afterEach(() => {
-        configureLevainZoneTableBuilder(null);
         decodedBankResource.clear();
         vi.unstubAllGlobals();
         vi.clearAllMocks();

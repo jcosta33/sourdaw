@@ -41,8 +41,8 @@ import { unsavedClosedTakes } from './helpers/unsavedClosedTakes';
 import { verifyAudioBufferReferences } from './helpers/verifyAudioBufferReferences';
 import { migrateActiveProjectIdentity } from './migrateActiveProjectIdentity';
 import { prepareProjectDirectoryRead, type PreparedProjectDirectoryRead } from './projectDirectoryRead';
-import { projectIdentityTransitionDependencies } from './projectIdentityTransitionDependencies';
 import { projectOriginalMediaPort } from './projectOriginalMediaPort';
+import { readProjectIdentityTransitionDependencies } from './readProjectIdentityTransitionDependencies';
 import { whenProjectIdentityTransitionDependenciesConfigured } from './whenProjectIdentityTransitionDependenciesConfigured';
 
 const { loadProjectDirectoryBinding, rememberProjectDirectoryRoot } = projectDirectoryBinding;
@@ -312,7 +312,7 @@ export async function loadProject({
     if (!durableOwnerId || !isCurrent()) {
         return false;
     }
-    await projectIdentityTransitionDependencies.resumeDurableAssetOwnerHandoffsAfterProjectLoad?.({
+    await readProjectIdentityTransitionDependencies().resumeDurableAssetOwnerHandoffsAfterProjectLoad?.({
         ownerId: durableOwnerId,
         isCurrent: () => isCurrent() && getDurableProjectOwnerId() === durableOwnerId,
         signal: transaction.signal,

@@ -272,7 +272,6 @@ describe('project export snapshot consistency integration', () => {
         Container.clear();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
-        projectOriginalMediaPort.configure(null);
         agentProjectRepairStateStore.set(null);
         vi.unstubAllGlobals();
     });

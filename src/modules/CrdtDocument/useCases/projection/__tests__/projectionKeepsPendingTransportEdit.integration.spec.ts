@@ -163,9 +163,10 @@ describe('projecting the document into the transport store', () => {
         expect(transportStore.value?.tempo).toBe(LOCAL_TEMPO);
     });
 
-    // A collaborator's winning concurrent write is an Automerge conflict, which raises the repair
-    // state and stops projection before any store hydrates (#7659): the document follows the
-    // collaborator while the store keeps the local tempo.
+    // Current behaviour, pinned until #7659 decides which outcome is intended. A collaborator's
+    // winning concurrent write is an Automerge conflict, which raises the repair state and stops
+    // projection before any store hydrates: the document follows the collaborator while the
+    // store keeps the local tempo.
     it('raises the repair state and keeps the local tempo when the collaborator wins a conflict over a flushed local tempo', () => {
         collaborator_wins_conflict_over_flushed_local_tempo();
 
@@ -177,8 +178,9 @@ describe('projecting the document into the transport store', () => {
         expect(transportStore.value?.tempo).toBe(LOCAL_TEMPO);
     });
 
-    // The behaviour #7659 asks for. The case above pins every step before the last assertion, so
-    // this one fails only because the store does not follow the document.
+    // The alternative #7659 weighs, which this spec claimed before the inspection port was filled.
+    // The case above pins every step before the last assertion, so this one fails only because
+    // the store does not follow the document.
     it.fails('follows the document when the collaborator wins a conflict over a flushed local tempo', () => {
         collaborator_wins_conflict_over_flushed_local_tempo();
 
