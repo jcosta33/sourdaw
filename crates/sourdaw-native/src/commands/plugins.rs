@@ -5404,8 +5404,21 @@ mod tests {
     fn set_plugin_parameter_refuses_a_non_finite_value_by_name() {
         let state = AppState::default();
         insert_engine_owned_fixture(&state, "instance-write-nan", Vec::new());
+        let dormant_calls = insert_dormant_call_counting_fixture(&state, "dormant-write-nan");
 
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let dormant_error = crate::block_on_test(set_plugin_parameter(
+                PluginInstanceId("dormant-write-nan".to_string()),
+                7,
+                value,
+                &state,
+            ))
+            .expect_err("a non-finite value is not a parameter value");
+            assert!(
+                dormant_error.contains("non-finite value"),
+                "the dormant refusal names a non-finite value: {dormant_error}"
+            );
+
             let error = crate::block_on_test(set_plugin_parameter(
                 PluginInstanceId("instance-write-nan".to_string()),
                 7,
@@ -5424,6 +5437,82 @@ mod tests {
             !runtime.has_pending_parameter_writes(),
             "a refused value is never queued for the audio thread"
         );
+        assert_eq!(
+            dormant_calls.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "a refused value never reaches the plugin"
+        );
+    }
+
+    /// The plugin's own vendor calls on a dormant fixture, counted from after
+    /// the fixture's construction.
+    fn insert_dormant_call_counting_fixture(
+        state: &AppState,
+        instance_id: &str,
+    ) -> Arc<std::sync::atomic::AtomicUsize> {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Counting Dormant", Vec::new(), false);
+        wrapper.observe_engine_owned_command_fixture_vendor_calls(Box::new(move || {
+            counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
+        state
+            .plugins
+            .lock()
+            .expect("plugins lock should be available")
+            .insert(
+                instance_id.to_string(),
+                PluginInstanceData::dormant_fixture(wrapper.into()),
+            );
+        calls.store(0, std::sync::atomic::Ordering::SeqCst);
+        calls
+    }
+
+    /// The other side of the refusal: every finite number a plugin can be given
+    /// still goes through, including the ones a careless finiteness check could
+    /// swallow (negative zero, a subnormal, a very large finite value).
+    #[test]
+    fn set_plugin_parameter_still_accepts_every_finite_value() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "instance-write-finite", Vec::new());
+        let dormant_calls = insert_dormant_call_counting_fixture(&state, "dormant-write-finite");
+        let values = [0.0, 1.0, 0.5, -0.0, f64::MIN_POSITIVE / 2.0, 1e300, -1e300];
+
+        for (written, value) in values.into_iter().enumerate() {
+            crate::block_on_test(set_plugin_parameter(
+                PluginInstanceId("dormant-write-finite".to_string()),
+                7,
+                value,
+                &state,
+            ))
+            .unwrap_or_else(|error| panic!("{value:e} reaches a dormant plugin: {error}"));
+            assert_eq!(
+                dormant_calls.load(std::sync::atomic::Ordering::SeqCst),
+                written + 1,
+                "{value:e} is passed to the dormant plugin"
+            );
+
+            crate::block_on_test(set_plugin_parameter(
+                PluginInstanceId("instance-write-finite".to_string()),
+                7,
+                value,
+                &state,
+            ))
+            .unwrap_or_else(|error| panic!("{value:e} is queued for the engine plugin: {error}"));
+            let parameters = crate::block_on_test(get_plugin_parameters(
+                PluginInstanceId("instance-write-finite".to_string()),
+                &state,
+            ))
+            .expect("parameters should resolve");
+            assert_eq!(
+                parameters
+                    .first()
+                    .map(|parameter| parameter.value.to_bits()),
+                Some(value.to_bits()),
+                "{value:e} is the exact value queued for the engine plugin"
+            );
+        }
     }
 
     /// The other half: a host write that the audio thread has not applied yet is

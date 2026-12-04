@@ -8525,6 +8525,7 @@ mod tests {
     fn a_stepped_parameter_counts_the_span_of_a_finite_range() {
         assert_eq!(clap_step_count(&stepped_info(-2.0, 2.0)), 4);
         assert_eq!(clap_step_count(&stepped_info(0.0, 1.0)), 1);
+        assert_eq!(clap_step_count(&stepped_info(0.0, 12.0)), 12);
         assert_eq!(clap_step_count(&stepped_info(0.0, 0.0)), 1);
     }
 

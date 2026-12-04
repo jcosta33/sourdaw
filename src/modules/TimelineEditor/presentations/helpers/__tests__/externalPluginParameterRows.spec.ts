@@ -50,6 +50,17 @@ describe('buildExternalPluginParameterRows', () => {
         expect(rows.map((row) => row.step)).toEqual([0.25, 1, 1, 20]);
     });
 
+    it('still classifies and steps a finite stepped range by its step count', () => {
+        const rows = buildExternalPluginParameterRows([
+            parameter({ id: 1, minValue: 0, maxValue: 1, stepCount: 1 }),
+            parameter({ id: 2, minValue: 0, maxValue: 12, stepCount: 12 }),
+            parameter({ id: 3, minValue: -2, maxValue: 2, stepCount: 4 }),
+        ]);
+
+        expect(rows.map((row) => row.kind)).toEqual(['toggle', 'stepped', 'stepped']);
+        expect(rows.map((row) => row.step)).toEqual([1, 1, 1]);
+    });
+
     it('steps a continuous control with a non-finite range finely and never by NaN', () => {
         const rows = buildExternalPluginParameterRows([
             parameter({ id: 1, minValue: Number.NaN, maxValue: 1 }),
