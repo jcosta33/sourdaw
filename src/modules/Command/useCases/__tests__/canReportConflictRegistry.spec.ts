@@ -24,10 +24,16 @@ import {
     getPlannedDevicePatchState,
     getPluginById,
     persistDevicePatch,
+    setTimeOperationDependencies,
     setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
 import { updateDeviceParam, updateDevicePatch } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
+import {
+    isValidAutomationTimeStateRestorePlan,
+    prepareAutomationTimeOperation,
+    prepareAutomationTimeStateRestore,
+} from '#/modules/Automation/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import {
     createCrdtDoc,
@@ -40,10 +46,20 @@ import {
 import { fermenterStore } from '#/modules/Fermenter/stores';
 import { hydrateFermenterFromProject, setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { chordTrackStore, midiStore } from '#/modules/MIDI/stores';
+import {
+    isValidMidiTimeStateRestorePlan,
+    prepareMidiGlobalTimeTransaction,
+    prepareMidiTimeStateRestore,
+} from '#/modules/MIDI/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { getToasterPresetDeviceState } from '#/modules/Toaster/useCases';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import {
+    isValidTimelineMapStateRestorePlan,
+    prepareTimelineMapStateRestore,
+    prepareTimelineMapTimeOperation,
+} from '#/modules/Transport/useCases';
 import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -1611,6 +1627,50 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         title: 'restoreTempoMapEdit refuses a captured inverse after its row diverges',
         actionType: 'restoreTempoMapEdit',
         createDivergedAction: () => createDivergedTempoMapAction('restoreTempoMapEdit'),
+    },
+    {
+        title: 'restoreReversedClip refuses an undo onto a clip that no longer holds the reversed buffer',
+        actionType: 'restoreReversedClip',
+        divergedAction: {
+            type: 'restoreReversedClip',
+            payload: {
+                clipId: 'clip-live',
+                expectedAudioBufferId: 'reversed-not-held',
+                audioBufferId: 'buffer-before',
+                name: 'Live clip',
+            },
+        },
+    },
+    {
+        title: 'restoreTimeSignatureChanges refuses a restore over a meter list edited since',
+        actionType: 'restoreTimeSignatureChanges',
+        divergedAction: {
+            type: 'restoreTimeSignatureChanges',
+            payload: {
+                expected: [{ id: 'ts-expected', beat: 16, numerator: 3, denominator: 4 }],
+                replacement: [],
+            },
+        },
+    },
+    {
+        title: 'restoreTimeOperationState refuses a restore plan the live project no longer matches',
+        actionType: 'restoreTimeOperationState',
+        createDivergedAction: () => {
+            setTimeOperationDependencies({
+                savedRestorePlanValidators: {
+                    automation: isValidAutomationTimeStateRestorePlan,
+                    midi: isValidMidiTimeStateRestorePlan,
+                    timelineMap: isValidTimelineMapStateRestorePlan,
+                },
+                prepareAutomationTimeOperation,
+                prepareAutomationTimeStateRestore,
+                prepareMidiGlobalTimeTransaction,
+                prepareMidiTimeStateRestore,
+                prepareTimelineMapTimeOperation,
+                prepareTimelineMapStateRestore,
+            });
+            return { type: 'restoreTimeOperationState', payload: { plan: { version: 1 } } };
+        },
     },
 ];
 
