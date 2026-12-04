@@ -65,6 +65,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         readMusicalRange: actual.readMusicalRange,
         readMusicalRangeInputs: actual.readMusicalRangeInputs,
         adjustmentLayerStore: actual.adjustmentLayerStore,
+        clipSelectionStore: actual.clipSelectionStore,
         clampDeviceParamWrite: actual.clampDeviceParamWrite,
         clipHasActiveGainEnvelope: actual.clipHasActiveGainEnvelope,
         deriveEffectiveAudibility: actual.deriveEffectiveAudibility,
@@ -177,6 +178,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
             createGain: vi.fn(() => ({ connect: vi.fn() })),
         })),
         scheduleFaustNote: vi.fn(),
+        startFaustNote: vi.fn(),
+        audioEngine: actual.audioEngine,
         // Pulled in transitively by Levain's param bridge and the web-MIDI
         // message-handler bundle through the real MIDI use-case barrel below;
         // omitted members fail the file at import.
