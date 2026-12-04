@@ -1531,6 +1531,9 @@ pub struct Vst3Wrapper {
     output_bus_buffers: Vec<AudioBusBuffers>,
     /// Consecutive blocks in which the plugin has refused to start processing.
     processing_start_refusals: u32,
+    /// The gate's start request those refusals answered. A later one is a new
+    /// episode with a fresh retry budget. Audio thread plain write.
+    refused_start_request: u32,
     /// Whether the plugin has refused a `process` call. Raised by the audio
     /// thread, which may not allocate or take the I/O lock, and read by the
     /// control path, which is the only thread that may report it.
@@ -1669,6 +1672,7 @@ impl Vst3Wrapper {
             input_bus_buffers: Vec::new(),
             output_bus_buffers: Vec::new(),
             processing_start_refusals: 0,
+            refused_start_request: 0,
             process_refused: false,
             processing_start_refused: false,
             start_refusal_signalled: false,
@@ -2844,7 +2848,9 @@ impl HostedPluginRuntime for Vst3Wrapper {
     /// A plugin that keeps refusing to start is asked a bounded number of times
     /// and then left alone. Retrying on every block spends an unbounded number of
     /// vendor calls on the audio thread for an answer that has not changed, and
-    /// the block passes through either way.
+    /// the block passes through either way. The bound is per start request: a
+    /// stop and a later start — a cancelled unload, a recovery, a latency
+    /// re-setup — ask again, even when no block ran between them.
     fn sync_processing_state(&mut self) {
         let wants = self.processing.wants_processing();
         if wants == self.processing.is_processing() {
@@ -2863,6 +2869,11 @@ impl HostedPluginRuntime for Vst3Wrapper {
             return;
         }
 
+        let start_request = self.processing.start_request();
+        if start_request != self.refused_start_request {
+            self.refused_start_request = start_request;
+            self.processing_start_refusals = 0;
+        }
         if self.processing_start_refusals >= MAX_PROCESSING_START_REFUSALS {
             return;
         }

@@ -2051,3 +2051,94 @@ describe('a level clause holds each rule the round reads it by (#5551)', () => {
         expect(result.actions).toEqual([]);
     });
 });
+
+describe('a level noun qualified by an effect or routing word is no fader change (#7558)', () => {
+    const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+    const bass = createTrack({ id: 'track-bass', name: 'Bass' });
+    const keys = createTrack({ id: 'track-keys', name: 'Keys' });
+    const fx = createTrack({ id: 'track-fx', name: 'FX' });
+    const mixContext: ProjectContext = {
+        ...projectContext,
+        tracks: [drums, bass, keys, vocals, reverb, master],
+        selectedTrackId: null,
+    };
+    const fxContext: ProjectContext = { ...mixContext, tracks: [drums, bass, keys, vocals, fx, reverb, master] };
+
+    function bridgeDrums(prompt: string, value: FaderLevel) {
+        return bridge([{ name: 'setTrackGain', arguments: { trackId: drums.id, ...value } }], prompt, mixContext);
+    }
+
+    it.each([
+        'lower the fx volume on Drums by 3 dB',
+        'lower the delay volume on Drums by 3 dB',
+        'lower the reverb volume on Drums by 3 dB',
+        'lower the reverb send volume on Drums by 3 dB',
+        'lower the aux volume on Drums by 3 dB',
+        'lower the return volume on Drums by 3 dB',
+        'lower the sidechain volume on Drums by 3 dB',
+        'lower the effect level of Drums by 3 dB',
+    ])('puts no fader level on Drums for "%s"', (prompt) => {
+        expect(bridgeDrums(prompt, { deltaDb: -3 }).actions).toEqual([]);
+    });
+
+    it.each([
+        ['lower the volume on Drums by 3 dB', { deltaDb: -3 }],
+        ['lower the Drums volume by 3 dB', { deltaDb: -3 }],
+        ['lower the volume of the Drums by 3 dB', { deltaDb: -3 }],
+    ])('still grounds "%s" on the Drums fader', (prompt, value) => {
+        expect(bridgeDrums(prompt, value).actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: drums.id, ...value } },
+        ]);
+    });
+
+    it('grounds the FX track fader for "lower the FX volume by 3 dB" when a track is named FX', () => {
+        const result = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: fx.id, deltaDb: -3 } }],
+            'lower the FX volume by 3 dB',
+            fxContext
+        );
+
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: fx.id, deltaDb: -3 } }]);
+    });
+
+    it('puts no fader level on Drums for "lower the reverb volume on Drums by 3 dB" when no object is named Reverb', () => {
+        const noReverbContext: ProjectContext = { ...mixContext, tracks: [drums, bass, keys, vocals, master] };
+
+        const result = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: drums.id, deltaDb: -3 } }],
+            'lower the reverb volume on Drums by 3 dB',
+            noReverbContext
+        );
+
+        expect(result.actions).toEqual([]);
+    });
+
+    describe('an effect word that is the whole target names the bus it is the name of', () => {
+        const delays = createTrack({ id: 'track-delays', name: 'Delays', kind: 'bus' });
+        const effects = createTrack({ id: 'track-effects', name: 'Effects', kind: 'bus' });
+        const busContext: ProjectContext = { ...mixContext, tracks: [drums, bass, vocals, delays, effects, master] };
+
+        it.each([
+            ['lower the delay volume by 3 dB', delays.id],
+            ['lower the effect volume by 3 dB', effects.id],
+        ])('grounds "%s" on that bus fader', (prompt, trackId) => {
+            const result = bridge([{ name: 'setTrackGain', arguments: { trackId, deltaDb: -3 } }], prompt, busContext);
+
+            expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId, deltaDb: -3 } }]);
+        });
+
+        it('puts no fader level on Vocals for "lower the vocal delay volume by 3 dB"', () => {
+            const result = bridge(
+                [{ name: 'setTrackGain', arguments: { trackId: vocals.id, deltaDb: -3 } }],
+                'lower the vocal delay volume by 3 dB',
+                busContext
+            );
+
+            expect(result.actions).toEqual([]);
+        });
+
+        it('puts no fader level on Drums for "lower the delay volume by 3 dB"', () => {
+            expect(bridgeDrums('lower the delay volume by 3 dB', { deltaDb: -3 }).actions).toEqual([]);
+        });
+    });
+});
