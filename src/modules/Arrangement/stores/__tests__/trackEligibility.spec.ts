@@ -1,5 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
+import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
+
 import { getTrackEligibility, shouldCreateLiveTrackStrip } from '../trackEligibility';
 
 const ELIGIBLE_FOR_ALL_AUDIO_BEARING_WRITES = {
@@ -122,12 +124,51 @@ describe('getTrackEligibility', () => {
 });
 
 describe('shouldCreateLiveTrackStrip', () => {
+    type StripTrack = Parameters<typeof shouldCreateLiveTrackStrip>[0];
+
+    function createsStrip(track: StripTrack): boolean {
+        return shouldCreateLiveTrackStrip(track, hostsPadOutputs);
+    }
+
     it('distinguishes an ordinary folder from a Toaster folder', () => {
-        expect(shouldCreateLiveTrackStrip({ kind: 'folder', devices: [] })).toBe(false);
-        expect(shouldCreateLiveTrackStrip({ kind: 'folder', devices: [{ type: 'toaster' }] })).toBe(true);
+        expect(createsStrip({ kind: 'folder', devices: [] })).toBe(false);
+        expect(createsStrip({ kind: 'folder', devices: [{ type: 'toaster' }] })).toBe(true);
+    });
+
+    it.each(['builtin-eq', 'levain', 'external-plugin', '', 'Toaster', 'TOASTER', 'constructor', '__proto__'])(
+        'does not give a folder a live strip for a %j device',
+        (type) => {
+            expect(createsStrip({ kind: 'folder', devices: [{ type }] })).toBe(false);
+        }
+    );
+
+    it('gives a folder a live strip when Toaster sits among other devices', () => {
+        expect(createsStrip({ kind: 'folder', devices: [{ type: 'builtin-eq' }, { type: 'toaster' }] })).toBe(true);
     });
 
     it('does not revive a dormant VCA from Toaster residue', () => {
-        expect(shouldCreateLiveTrackStrip({ kind: 'vca', devices: [{ type: 'toaster' }] })).toBe(false);
+        expect(createsStrip({ kind: 'vca', devices: [{ type: 'toaster' }] })).toBe(false);
+    });
+
+    it('asks the supplied pad-output answer about each device type of a folder', () => {
+        const asked: string[] = [];
+        const answer = (deviceType: string): boolean => {
+            asked.push(deviceType);
+            return deviceType === 'a-pad-host';
+        };
+
+        expect(
+            shouldCreateLiveTrackStrip({ kind: 'folder', devices: [{ type: 'x' }, { type: 'a-pad-host' }] }, answer)
+        ).toBe(true);
+        expect(asked).toEqual(['x', 'a-pad-host']);
+    });
+
+    it('does not ask the pad-output answer for a kind that already has a live strip', () => {
+        const answer = (): boolean => {
+            throw new Error('asked');
+        };
+
+        expect(shouldCreateLiveTrackStrip({ kind: 'audio', devices: [{ type: 'toaster' }] }, answer)).toBe(true);
+        expect(shouldCreateLiveTrackStrip({ kind: 'vca', devices: [{ type: 'toaster' }] }, answer)).toBe(false);
     });
 });
