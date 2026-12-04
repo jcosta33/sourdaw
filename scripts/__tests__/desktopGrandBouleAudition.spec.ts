@@ -31,6 +31,11 @@ import {
     openBlackHoleMedia,
     RECEIVE_WORKLET,
 } from '../desktopGrandBouleCapture.ts';
+import {
+    grandBouleNativeTiming,
+    readGrandBouleNativeTiming,
+    type GrandBouleNativeTiming,
+} from '../desktopGrandBouleNativeTiming.ts';
 import { observeGrandBouleReceiverIntegrity } from '../desktopGrandBouleReceiverIntegrity.ts';
 
 const appBoundary = vi.hoisted(() => ({
@@ -45,6 +50,137 @@ vi.mock('node:child_process', async (importOriginal) => ({
     execFileSync,
 }));
 vi.mock('../desktopFermenterDrive.ts', () => appBoundary);
+
+const nativePosition = {
+    playheadFrame: 5120,
+    running: true,
+    playing: true,
+    batchesApplied: 12,
+    engineId: '9007199254740993',
+    engineIncarnation: 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:3',
+    captureClock: {
+        epoch: 2,
+        streamEpoch: 4,
+        sampleRate: 48000,
+        presentationSeconds: 44.2,
+        quality: 'estimated' as const,
+        uncertaintySeconds: 0.001,
+    },
+    captureClockQuery: { epoch: 2, enteredSeconds: 44.21, leavingSeconds: 44.22 },
+    masterPeak: 0.17,
+    stripPeaks: { reference: 0.08, grandBoule: 0.5 },
+};
+
+describe('Grand Boule native timing', () => {
+    it('brackets the exact bridge query with renderer time and capture frames', async () => {
+        vi.useFakeTimers();
+        const reply = Promise.withResolvers<unknown>();
+        const invoke = vi.fn(() => reply.promise);
+        vi.stubGlobal('window', { sourdaw: { invoke } });
+        const receiver = { frame: vi.fn().mockReturnValueOnce(8192).mockReturnValueOnce(8448) };
+        try {
+            const started = performance.now();
+            const reading = readGrandBouleNativeTiming(receiver, 'reference');
+            expect(receiver.frame).toHaveBeenCalledTimes(1);
+            expect(invoke).toHaveBeenCalledExactlyOnceWith('engine_transport_position', []);
+            await vi.advanceTimersByTimeAsync(9);
+            reply.resolve(nativePosition);
+            expect(await reading).toEqual({
+                before: { frame: 8192, rendererMs: started },
+                after: { frame: 8448, rendererMs: started + 9 },
+                transport: {
+                    playheadFrame: 5120,
+                    running: true,
+                    playing: true,
+                    batchesApplied: 12,
+                    engineId: '9007199254740993',
+                    engineIncarnation: 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:3',
+                    captureClock: nativePosition.captureClock,
+                    captureClockQuery: nativePosition.captureClockQuery,
+                    heldPeaks: { master: 0.17, reference: 0.08 },
+                },
+            });
+        } finally {
+            vi.useRealTimers();
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('rejects malformed query clocks and reports a missing bridge', async () => {
+        const receiver = { frame: () => 8192 };
+        const invoke = vi.fn().mockResolvedValue({
+            ...nativePosition,
+            captureClockQuery: { epoch: 2, enteredSeconds: 44.22, leavingSeconds: 44.21 },
+        });
+        try {
+            vi.stubGlobal('window', {});
+            expect(await readGrandBouleNativeTiming(receiver, 'reference')).toBe('unavailable');
+            vi.stubGlobal('window', { sourdaw: { invoke } });
+            expect(await readGrandBouleNativeTiming(receiver, 'reference')).toBe('invalid');
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('limits records and passively timestamps only the output XRuns during the arm', async () => {
+        vi.useFakeTimers();
+        const bus = new EventEmitter();
+        const reading = {
+            before: { frame: 128, rendererMs: 1 },
+            after: { frame: 256, rendererMs: 2 },
+            transport: { ...nativePosition, heldPeaks: { master: 0.17, reference: 0.08 } },
+        };
+        const read = vi.fn(async () => reading);
+        const reports: GrandBouleNativeTiming[] = [];
+        try {
+            const stop = grandBouleNativeTiming(bus, read)('close', reports);
+            bus.emit('console', { text: () => '[AudioEngine] native engine streamError on the input stream: xrun' });
+            const delivery = performance.now();
+            const xrun = { text: () => '[AudioEngine] native engine streamError on the output stream: xrun' };
+            for (let i = 0; i < 33; i++) {
+                bus.emit('console', xrun);
+            }
+            await vi.advanceTimersByTimeAsync(11_000);
+            expect(read).toHaveBeenCalledTimes(160);
+            expect(reports[0]).toMatchObject({
+                status: 'bounded',
+                consoleDelivery: { outputXrunNodeMs: Array(32).fill(delivery), truncated: true },
+            });
+            expect(reports[0]?.samples).toHaveLength(160);
+            expect(reports[0]?.samples[1]).toMatchObject({ sentNodeMs: delivery + 50, receivedNodeMs: delivery + 50 });
+            stop();
+            expect(bus.listenerCount('console')).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('allows the arm to end with an unsettled probe and discards its later completion', async () => {
+        vi.useFakeTimers();
+        const bus = new EventEmitter();
+        const pending = Promise.withResolvers<'invalid'>();
+        const read = vi.fn(() => pending.promise);
+        const reports: GrandBouleNativeTiming[] = [];
+        try {
+            const start = grandBouleNativeTiming(bus, read);
+            const stop = start('held', reports);
+            await vi.advanceTimersByTimeAsync(12001);
+            stop();
+            const stopOther = start('release', reports);
+            stopOther();
+            expect(read).toHaveBeenCalledTimes(1);
+            pending.resolve('invalid');
+            await pending.promise;
+            expect(reports).toMatchObject([
+                { kind: 'held', status: 'bounded', pendingAtStop: true, samples: [] },
+                { kind: 'release', status: 'busy', pendingAtStop: false, samples: [] },
+            ]);
+            expect(bus.listenerCount('console')).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
 
 function signal(firstFrame = 0, frames = 32768, preview = 0.01, sentinel = 0.02): SignalWindow {
     return measureSignalWindow({
@@ -1164,7 +1300,7 @@ describe('packaged audition capture admission', () => {
             sampleRate: 48000,
             values: Array<number>(frames).fill(0),
         }));
-        const capture = { input: device, close, sample };
+        const capture = { input: device, close, sample, frame: () => 1024 };
         const runner = {
             evaluate: async <T, Args extends unknown[]>(
                 read: (source: typeof capture, ...args: Args) => T,
@@ -1245,10 +1381,13 @@ describe('packaged audition capture admission', () => {
             },
         };
         const transportTrace = mockReceiverTrace();
+        const pageEvents = new EventEmitter();
         const app = {
             page: {
                 ...locator,
                 context: transportTrace.context,
+                on: pageEvents.on.bind(pageEvents),
+                off: pageEvents.off.bind(pageEvents),
                 mouse,
                 keyboard,
                 setDefaultTimeout: vi.fn(),
@@ -1267,7 +1406,12 @@ describe('packaged audition capture admission', () => {
     }
 
     it('traces all three exact audition arms after fixture import and before capture teardown', async () => {
-        const { app, stop, play, readout, sample, setFiles, close, gesture, transportTrace } = mockAuditionApp();
+        const { app, stop, play, readout, readNative, sample, setFiles, close, gesture, transportTrace } =
+            mockAuditionApp();
+        readNative
+            .mockResolvedValueOnce(nativePosition)
+            .mockRejectedValueOnce(new Error('private optional probe failure'))
+            .mockResolvedValueOnce(nativePosition);
         let playing = false;
         let beat = 1;
         const pressFrame = () => 32768 + (play.mock.calls.length - 1) * 262144;
@@ -1304,6 +1448,20 @@ describe('packaged audition capture admission', () => {
 
         expect(observations.trials.map((trial) => trial.kind)).toEqual(['held', 'release', 'close']);
         expect(auditionFailure(observations)).toBeNull();
+        expect(observations.nativeTiming).toMatchObject([
+            {
+                kind: 'held',
+                status: 'stopped',
+                samples: [{ before: { frame: 1024 }, transport: { batchesApplied: 12 } }],
+            },
+            { kind: 'release', status: 'failed', samples: [] },
+            {
+                kind: 'close',
+                status: 'stopped',
+                samples: [{ before: { frame: 1024 }, transport: { batchesApplied: 12 } }],
+            },
+        ]);
+        expect(JSON.stringify(observations.nativeTiming)).not.toContain('private');
         expect(sample.mock.calls.filter(([, count]) => count === 98304)).toEqual([
             [69632, 98304],
             [331776, 98304],
@@ -1373,6 +1531,7 @@ describe('packaged audition capture admission', () => {
             if (!acknowledge) {
                 pause.mockRejectedValue(new errors.TimeoutError('private missing Pause control'));
             }
+            readNative.mockResolvedValueOnce(null);
             readNative.mockResolvedValueOnce({ running: true, playing, playheadFrame: 0 });
             readNative.mockResolvedValueOnce({ running: true, playing, playheadFrame: 0 });
             readNative.mockResolvedValueOnce({ running: true, playing, playheadFrame: laterFrame });
@@ -1396,7 +1555,7 @@ describe('packaged audition capture admission', () => {
             expect(stop.mock.invocationCallOrder[0]).toBeLessThan(readout.mock.invocationCallOrder[0]!);
             expect(readout.mock.invocationCallOrder[0]).toBeLessThan(play.mock.invocationCallOrder[0]!);
             expect(play.mock.invocationCallOrder[0]).toBeLessThan(pause.mock.invocationCallOrder[0]!);
-            expect(readNative.mock.calls).toEqual(Array(playing ? 3 : 2).fill(['engine_transport_position', []]));
+            expect(readNative.mock.calls).toEqual(Array(playing ? 4 : 3).fill(['engine_transport_position', []]));
             expect(observations).toMatchObject({
                 trials: [],
                 operationFailure: { operation, trial: 'held', restartClock: clock },
@@ -1424,6 +1583,8 @@ describe('packaged audition capture admission', () => {
             .mockResolvedValueOnce('Bars 1.2.0')
             .mockResolvedValueOnce('Bars 2.1.0');
         readNative
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(null)
             .mockResolvedValueOnce({ running: true, playing: true, playheadFrame: 0 })
             .mockResolvedValueOnce({ running: true, playing: true, playheadFrame: 512 });
         const observations = freshAuditionObservations();
@@ -1446,7 +1607,7 @@ describe('packaged audition capture admission', () => {
         expect(stop).toHaveBeenCalledTimes(2);
         expect(play).toHaveBeenCalledTimes(2);
         expect(pause).toHaveBeenCalledTimes(2);
-        expect(readNative.mock.calls).toEqual(Array(2).fill(['engine_transport_position', []]));
+        expect(readNative.mock.calls).toEqual(Array(4).fill(['engine_transport_position', []]));
         expect(piano.evaluateHandle.mock.calls).toEqual([
             [expect.any(Function), expect.objectContaining({ kind: 'held' })],
         ]);

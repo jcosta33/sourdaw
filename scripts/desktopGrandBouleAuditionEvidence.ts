@@ -1,3 +1,5 @@
+import type { GrandBouleNativeTiming } from './desktopGrandBouleNativeTiming.ts';
+
 const REFERENCE_HZ = 220;
 const REFERENCE_PHASE_STEP_LIMIT = 0.25;
 const PREVIEW_HZ = 261.625565;
@@ -93,6 +95,7 @@ export type AuditionObservations = {
     quiet: SignalWindow | null;
     trials: AuditionTrial[];
     operationFailure: AuditionOperationFailure | null;
+    nativeTiming?: GrandBouleNativeTiming[];
     receiverIntegrity?: AuditionReceiverIntegrity | null;
     unavailable: string | null;
     appQuit: boolean;

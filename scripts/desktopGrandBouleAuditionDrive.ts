@@ -17,6 +17,7 @@ import {
     type AuditionTrial,
 } from './desktopGrandBouleAuditionEvidence.ts';
 import { captureAdmissionFailure, captureGrandBouleBlackHole, captureReadFailure } from './desktopGrandBouleCapture.ts';
+import { grandBouleNativeTiming, readGrandBouleNativeTiming } from './desktopGrandBouleNativeTiming.ts';
 import { observeGrandBouleReceiverIntegrity } from './desktopGrandBouleReceiverIntegrity.ts';
 import { STEP_TIMEOUT_MS, step } from './packagedAppSession.ts';
 
@@ -484,6 +485,12 @@ async function observeTrials(
         .getByRole('grid', { name: 'Track list', exact: true })
         .locator('[data-track-id][aria-selected="true"]');
     const beat = async () => renderedPlayheadBeat((await page.getByTestId('transport-playhead').textContent()) ?? '');
+    const timing: NonNullable<AuditionObservations['nativeTiming']> = [];
+    observations.nativeTiming = timing;
+    const referenceTrackId = observations.referenceTrackId ?? '';
+    const startTiming = grandBouleNativeTiming(page, () =>
+        observer.evaluate(readGrandBouleNativeTiming, referenceTrackId)
+    );
     for (const kind of ['held', 'release', 'close'] as const) {
         trace.trial(kind);
         trace.mark('stop');
@@ -508,24 +515,30 @@ async function observeTrials(
         }
         trace.mark('track-identity');
         assert.equal(await selected.getAttribute('data-track-id'), observations.trackId);
-        trace.mark('play');
-        await playback.getByRole('button', { name: 'Play', exact: true }).click();
+        const stopTiming = startTiming(kind, timing);
         try {
-            trace.mark('acknowledge-play');
-            await playback.getByRole('button', { name: 'Pause', exact: true }).waitFor({ state: 'visible' });
-            trace.mark('advance-playhead');
-            await until(async () => ((await beat()) ?? -1) > 0.25);
-        } catch (error) {
-            trace.recordFirst(error, await readRestartClock(page));
-            throw error;
+            trace.mark('play');
+            await playback.getByRole('button', { name: 'Play', exact: true }).click();
+            try {
+                trace.mark('acknowledge-play');
+                await playback.getByRole('button', { name: 'Pause', exact: true }).waitFor({ state: 'visible' });
+                trace.mark('advance-playhead');
+                await until(async () => ((await beat()) ?? -1) > 0.25);
+            } catch (error) {
+                stopTiming();
+                trace.recordFirst(error, await readRestartClock(page));
+                throw error;
+            }
+            trace.mark('read-scheduled-a3');
+            const sentinel = await sampleOutput(observer, observations);
+            const sentinelThreshold = Math.max(0.00001, quiet.rms * 10);
+            trace.mark('check-scheduled-a3', { measured: sentinel.sentinel, threshold: sentinelThreshold });
+            assert(sentinel.sentinel > sentinelThreshold, 'no positive scheduled A3 sentinel');
+            const { trial, latePcm } = await heldTrial(page, observer, observations, kind, sentinel, trace);
+            observations.trials.push({ ...trial, referencePhase: measureReferencePhase(latePcm) });
+        } finally {
+            stopTiming();
         }
-        trace.mark('read-scheduled-a3');
-        const sentinel = await sampleOutput(observer, observations);
-        const sentinelThreshold = Math.max(0.00001, quiet.rms * 10);
-        trace.mark('check-scheduled-a3', { measured: sentinel.sentinel, threshold: sentinelThreshold });
-        assert(sentinel.sentinel > sentinelThreshold, 'no positive scheduled A3 sentinel');
-        const { trial, latePcm } = await heldTrial(page, observer, observations, kind, sentinel, trace);
-        observations.trials.push({ ...trial, referencePhase: measureReferencePhase(latePcm) });
         trace.mark('track-identity');
         assert.equal(await selected.getAttribute('data-track-id'), observations.trackId);
     }
