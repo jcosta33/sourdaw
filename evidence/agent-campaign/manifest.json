@@ -782,7 +782,7 @@
             "fixtures": [
                 {
                     "path": "evidence/agent-campaign/corpora/development.json",
-                    "digest": "c2115306b0d96dfdffcc4f450a08dc524c850a8d1be707e3063ae7a078fe7259"
+                    "digest": "29b4742805079248066ab93890666a0439557a351126fd38532f74bcf82cd47c"
                 },
                 {
                     "path": "evidence/agent-campaign/corpora/fixture-project.json",
@@ -790,7 +790,7 @@
                 },
                 {
                     "path": "evidence/agent-campaign/corpora/held-out.json",
-                    "digest": "25f86913228980b0e86fe442001190090bf78b5261cbdad87f57ec144786652d"
+                    "digest": "d389e137cd50c585dbc5dd4f400c1e4a9f59481b0176c7107ad80da6530c0af6"
                 },
                 {
                     "path": "scripts/agent-campaign/run-evidence-gate.ts",
