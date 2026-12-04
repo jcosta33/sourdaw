@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 
+import { type Device } from '../../../models/TrackViewTypes';
 import { NativeDspDeviceStrategy, createNativeDspStrategy } from '../NativeDspDeviceStrategy';
 
 // --- factory tests: mock every engine node creator + predicate so the device-
@@ -303,14 +304,22 @@ describe('createNativeDspStrategy factory dispatch', () => {
     it('destroys the device and rethrows the same error when its latency request rejects', async () => {
         const refusal = new Error('gluten reported no latency: its engine is not running');
         const destroy = vi.fn();
-        creators.createFermenterNode.mockResolvedValueOnce({
+        const refusingDevice = {
             workletNode: {} as AudioWorkletNode,
             ready: Promise.resolve({}),
             destroy,
             requestLatencySamples: vi.fn().mockRejectedValue(refusal),
-        });
+        };
+        creators.createFermenterNode.mockResolvedValueOnce(refusingDevice);
+        const device: Device = {
+            id: 'fermenter-1',
+            name: 'Fermenter',
+            type: 'fermenter',
+            bypassed: false,
+            parameterValues: {},
+        };
 
-        const outcome = await createNativeDspStrategy(ctx, { type: 'fermenter', parameterValues: {} } as never).then(
+        const outcome = await createNativeDspStrategy(ctx, device).then(
             () => null,
             (error: unknown) => error
         );
