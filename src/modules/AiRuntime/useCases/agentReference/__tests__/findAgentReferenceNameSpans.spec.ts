@@ -27,4 +27,12 @@ describe('findAgentReferenceNameSpans number forms', () => {
 
         expect(spans.map((span) => span.start)).toEqual([7, 15]);
     });
+
+    it('keeps the indexed span before the unindexed one that starts with it', () => {
+        expect(findAgentReferenceNameSpans('02, 02', '02 02', 'exact', [])).toEqual([
+            { start: 0, end: 6, closeness: 'folded' },
+            { start: 0, end: 2, closeness: 'without-index' },
+            { start: 4, end: 6, closeness: 'without-index' },
+        ]);
+    });
 });

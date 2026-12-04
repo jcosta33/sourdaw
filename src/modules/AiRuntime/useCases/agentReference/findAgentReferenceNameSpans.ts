@@ -472,9 +472,9 @@ function findUnindexedSpans(
         }));
 }
 
-/** Earlier start first, and the longer range first where two start together. */
+/** Earlier start first. The sort is stable, so of two spans starting together the indexed one, the longer, stays first. */
 function compareSpansInTextOrder(left: AgentReferenceTextRange, right: AgentReferenceTextRange): number {
-    return left.start - right.start || right.end - left.end;
+    return left.start - right.start;
 }
 
 /**
@@ -496,8 +496,7 @@ function compareSpansInTextOrder(left: AgentReferenceTextRange, right: AgentRefe
  * composed and with every dash as the hyphen, reads as typed and reaches as far as the typed name does,
  * short of the punctuation closing it, wherever the text goes on: "Kick (In)" reads Kick (In) more
  * closely than Kick In, "Hi–Hat" reads Hi-Hat more closely than Hi Hat, and "Lead?" in "mute Lead?!"
- * reads no further than Lead does. The ranges come in text order: by start, the longer first where two
- * start together.
+ * reads no further than Lead does. The ranges come in text order, by start.
  */
 export function findAgentReferenceNameSpans(
     text: string,
