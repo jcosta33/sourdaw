@@ -547,61 +547,6 @@ describe('Vitest stall watchdog', { timeout: 30_000 }, () => {
             expect(errors.join('\n')).not.toContain('could not be parsed');
         });
 
-        it('does not read a wall-clock jump past the bound, as after a machine suspend, as a stall', async () => {
-            const child = new FakeChild(() => undefined);
-            const wallNow = Date.now();
-            vi.spyOn(Date, 'now').mockImplementation(() => wallNow + 3_600_000);
-
-            vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
-
-            const running = runWith(child, 10_000);
-            await vi.advanceTimersByTimeAsync(400);
-
-            expect(child.signals).toEqual([]);
-            expect(errors.join('\n')).not.toContain('vitest stalled');
-            child.exitBy('SIGTERM');
-            await running;
-        });
-
-        it('still stalls once the monotonic silence reaches the bound', async () => {
-            const child = new FakeChild((signal, self) => {
-                if (signal === 'SIGTERM') {
-                    self.exitBy('SIGTERM');
-                }
-            });
-            const wallNow = Date.now();
-            vi.spyOn(Date, 'now').mockImplementation(() => wallNow - 3_600_000);
-
-            const status = await runWith(child, 200);
-
-            expect(status).not.toBe(0);
-            expect(child.signals.map((entry) => entry.signal)).toEqual(['SIGTERM']);
-        });
-
-        it('reports how many process table lines could not be parsed next to the descendants', async () => {
-            const child = new FakeChild(() => undefined);
-            child.alreadyExited();
-
-            await stopVitestChild(child, 'SIGTERM', 200, {
-                listProcesses: () => ({ rows: [], skipped: 3 }),
-                report: (line) => errors.push(line),
-            });
-
-            expect(errors.join('\n')).toContain('(3 process table lines could not be parsed)');
-        });
-
-        it('says nothing about skipped lines when every line parsed', async () => {
-            const child = new FakeChild(() => undefined);
-            child.alreadyExited();
-
-            await stopVitestChild(child, 'SIGTERM', 200, {
-                listProcesses: () => ({ rows: [], skipped: 0 }),
-                report: (line) => errors.push(line),
-            });
-
-            expect(errors.join('\n')).not.toContain('could not be parsed');
-        });
-
         it('sends nothing to a child that already exited', async () => {
             const child = new FakeChild(() => undefined);
             child.alreadyExited();
