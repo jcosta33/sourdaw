@@ -21,7 +21,10 @@ beforeEach(async () => {
     ]);
     ({ garbageCollectCachedAudioBuffersBySize } =
         await import('../../useCases/garbageCollectCachedAudioBuffersBySize'));
+    const references = await import('../liveAudioBufferReferences');
     setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
+    references.setLiveAudioBufferReferenceReader(() => []);
+    references.setHistoryAudioBufferReferenceReader(() => []);
 });
 
 /** Minimal AudioBuffer double backed by real Float32 channel data. */
@@ -186,7 +189,6 @@ describe('audioBufferCache lifecycle', () => {
     afterEach(async () => {
         audioBufferCache.clear();
         await lockManager.locks.request('sourdaw:project-audio-storage', { mode: 'exclusive' }, async () => undefined);
-        setDurableAudioBufferOwnershipProvider(null);
         vi.unstubAllGlobals();
     });
 
