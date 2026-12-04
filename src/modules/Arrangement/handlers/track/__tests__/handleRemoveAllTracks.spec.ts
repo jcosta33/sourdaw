@@ -47,7 +47,15 @@ vi.mock('../../../useCases/projectTrackToLiveStrip', () => ({
 }));
 
 function hostedDevice(trackId: string) {
-    return { id: `${trackId}-plugin`, type: 'external-plugin', externalInstanceId: `${trackId}-instance` };
+    return {
+        id: `${trackId}-plugin`,
+        name: 'Reverb',
+        type: 'external-plugin',
+        bypassed: false,
+        parameterValues: {},
+        externalPluginId: 'plugin-abc',
+        externalInstanceId: `${trackId}-instance`,
+    } as const;
 }
 vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Routing/useCases')>()),
@@ -164,7 +172,9 @@ describe('handleRemoveAllTracks', () => {
             );
             injectDependencies(actual.removeTrack, { eventBus: { emit: vi.fn() } });
             mocks.removeTrack.mockImplementation(actual.removeTrack);
-            onTestFinished(() => mocks.removeTrack.mockReset());
+            onTestFinished(() => {
+                mocks.removeTrack.mockReset();
+            });
             mocks.unloadPluginCarryingLiveState.mockResolvedValue(undefined);
             resetCrdtProjectAuthority('remove all tracks unload through the action');
             removeCrdtDoc('root');
