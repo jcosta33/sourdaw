@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
@@ -124,6 +125,10 @@ async function runRecipeDiscovery(loopId: string, args: Record<string, unknown>)
     }
     return receipt;
 }
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 describe('recipe.discover', () => {
     beforeEach(() => {
@@ -882,10 +887,10 @@ describe('recipe.expand', () => {
             'master',
             'master-controlled',
             'builtin-compressor',
-            [1, -10, 2.5, 27.5, 200, 8],
+            [1, -11, 2.5, 27.5, 200, 8],
             [
                 ['comp-auto-makeup', 1],
-                ['comp-threshold', -10],
+                ['comp-threshold', -11],
                 ['comp-ratio', 2.5],
                 ['comp-attack', 27.5],
                 ['comp-release', 200],

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
@@ -57,6 +58,7 @@ const dischargedAddDelta: DeviceChainRuntimeDeltaDischarged = {
 
 describe('handleAddDevice', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();

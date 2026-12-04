@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fillLiveMidiInputPorts } from '#/app/__tests__/fillLiveMidiInputPorts';
 
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
@@ -37,6 +39,10 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 const { sealHeldRecordedMidiNotes } = await import('../sealHeldRecordedMidiNotes');
 
 describe('sealHeldRecordedMidiNotes', () => {
+    beforeEach(() => {
+        fillLiveMidiInputPorts();
+    });
+
     afterEach(() => {
         activeNotes.clear();
         appended.length = 0;

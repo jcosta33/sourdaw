@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { type Logger } from '#/infra/logger/types';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -38,6 +39,10 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
 }));
 
 const renameTrack: AppAction = { type: 'renameTrack', payload: { trackId: 'trk', name: 'Lead' } };
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 describe('per-action lookups, entries an action type holds by default', () => {
     it('keeps relink internal and preserves its captured source and owner references during macro lowering', () => {
