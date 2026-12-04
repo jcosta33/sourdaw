@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -69,6 +70,7 @@ function createTakeLane(id: string, trackId: string) {
 }
 
 const mocks = vi.hoisted(() => ({
+    unloadPluginCarryingLiveState: vi.fn<(instanceId: string) => Promise<void>>(),
     getTrackStoreState: vi.fn(),
     removeTrack: vi.fn(),
     publishTrackRemoved: vi.fn(),
@@ -91,6 +93,11 @@ const noActionHistoryMetadataPort = {
     markReverted: () => ({ status: 'unavailable' as const }),
     clear: () => undefined,
 };
+
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
+    unloadPluginCarryingLiveState: mocks.unloadPluginCarryingLiveState,
+}));
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,
@@ -222,6 +229,23 @@ describe('handleRemoveTrack', () => {
 
         // #6557: a peer that restores the track before the release runs keeps its plugins in use. The release
         // is part of the use case's runtime removal, so holding that back holds the plugins back.
+        it('unloads the removed track hosted instances through the action', async () => {
+            const actual = await vi.importActual<typeof import('../../../useCases/removeTrack')>(
+                '../../../useCases/removeTrack'
+            );
+            injectDependencies(actual.removeTrack, { eventBus: { emit: vi.fn() } });
+            mocks.removeTrack.mockImplementation(actual.removeTrack);
+            mocks.unloadPluginCarryingLiveState.mockResolvedValue(undefined);
+            const track = TrackDummy.create({ id: 't1', devices: [hostedDevice()] });
+            trackStore.set({ tracks: [track], selectedTrackId: null, ghostClips: [] });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track], selectedTrackId: null });
+
+            const result = await handleRemoveTrack.execute({ type: 'removeTrack', payload: { trackId: 't1' } });
+            await result?.afterCommit?.();
+
+            expect(mocks.unloadPluginCarryingLiveState.mock.calls).toEqual([['t1-instance']]);
+        });
+
         it('holds the runtime removal back when committed truth holds the track again before afterCommit', async () => {
             const track = TrackDummy.create({ id: 't1', devices: [hostedDevice()] });
             mocks.getTrackStoreState.mockReturnValue({ tracks: [track], selectedTrackId: null });

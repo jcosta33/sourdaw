@@ -772,6 +772,13 @@
           {
             "name": "Health gate infrastructure",
             "run": "pnpm test:health-gates"
+          },
+          {
+            "name": "List surviving processes",
+            "if": "${{ always() }}",
+            "continue-on-error": true,
+            "timeout-minutes": 1,
+            "run": "ps -A -o pid,ppid,pgid,etimes,comm --sort=pgid,pid"
           }
         ]
       },

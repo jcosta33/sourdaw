@@ -1,3 +1,6 @@
+import { CRUST_DSP_PARAM_NAMES } from './CrustDspParamNames';
+import { type ParamEngine } from './ParamEngine';
+
 /**
  * Crust's numeric worklet-wire namespace. This is a runtime safety schema, not
  * project truth: it admits only the finite keys the Crust bridge can emit
@@ -47,3 +50,14 @@ export function isCrustRuntimeParameterId(value: unknown): value is string {
 }
 
 export const CRUST_RUNTIME_PARAMETER_COUNT = CRUST_RUNTIME_PARAMETER_IDS.length;
+
+/**
+ * Write one wire parameter into a Crust engine: the worklet's write and the
+ * offline latency capture's, so both hand the engine one name and value.
+ */
+export function applyCrustParam(engine: ParamEngine, parameterId: string, value: number): void {
+    if (!isCrustRuntimeParameterId(parameterId) || !Number.isFinite(value)) {
+        return;
+    }
+    engine.set_param(CRUST_DSP_PARAM_NAMES[parameterId] ?? parameterId, value);
+}

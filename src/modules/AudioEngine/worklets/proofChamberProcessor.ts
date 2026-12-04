@@ -12,6 +12,8 @@
  *   { type: 'bypass', bypassed }
  */
 
+import { createLatencyReport, REPORT_LATENCY_MESSAGE_TYPE } from '../models/OfflineLatencyReport';
+import { applyProofChamberParam } from '../models/OfflineParamReplay';
 import { PROOF_CHAMBER_AUTOMATION_PARAM_IDS } from '../models/ProofChamberAutomationParams';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, ProofChamberInstance } from '../wasm/proof_chamber.js';
@@ -56,7 +58,8 @@ type ProofChamberMsg =
     | { type: 'init' }
     | { type: 'param'; name: string; value: number }
     | { type: 'paramAutomation'; paramId: number; segments: ParamAutomationSegment[] }
-    | { type: 'bypass'; bypassed: boolean };
+    | { type: 'bypass'; bypassed: boolean }
+    | { type: typeof REPORT_LATENCY_MESSAGE_TYPE };
 
 class ProofChamberProcessor extends AudioWorkletProcessor {
     _instance: ProofChamberInstance | null = null;
@@ -90,7 +93,9 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
                 } else if (msg.type === 'paramAutomation' && this._instance !== null && !this._faulted) {
                     this._setParamAutomation(msg.paramId, msg.segments);
                 } else if (msg.type === 'param' && this._instance !== null && !this._faulted) {
-                    this._instance.set_param(msg.name, msg.value);
+                    applyProofChamberParam(this._instance, msg.name, msg.value);
+                } else if (msg.type === REPORT_LATENCY_MESSAGE_TYPE) {
+                    this._reportLatency();
                 }
             } catch (error) {
                 // Same policy as the process() catch below. A throw at the wasm
@@ -106,6 +111,14 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
                 });
             }
         };
+    }
+
+    _reportLatency(): void {
+        if (this._instance === null || this._faulted) {
+            this.port.postMessage(createLatencyReport(null));
+            return;
+        }
+        this.port.postMessage(createLatencyReport(this._instance.get_latency()));
     }
 
     _initWasm(wasmModule: WebAssembly.Module): void {

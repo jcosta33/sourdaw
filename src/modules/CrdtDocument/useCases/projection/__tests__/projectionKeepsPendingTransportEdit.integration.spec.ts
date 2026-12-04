@@ -9,6 +9,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
+import { agentProjectInspectionPort } from '../../agentProjectInspectionPort';
 import { createCrdtDoc } from '../../createCrdtDoc';
 import { getCrdtDoc } from '../../getCrdtDoc';
 import { registerCrdtStorageRuntime } from '../../registerCrdtStorageRuntime';
@@ -84,6 +85,11 @@ describe('projecting the document into the transport store', () => {
         resetAutomergeStorageProjections('root');
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
+        agentProjectInspectionPort.setProvider(() => ({
+            audioGraphValid: true,
+            projectInvariantsValid: true,
+            targetFingerprints: {},
+        }));
         transportStore.set(defaultTransportState);
         flushAutomergeStorageWrites();
         unsubscribe_projection = setupProjectionBridge();
@@ -94,6 +100,7 @@ describe('projecting the document into the transport store', () => {
         unsubscribe_projection = null;
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
+        agentProjectInspectionPort.setProvider(null);
         removeCrdtDoc('root');
     });
 

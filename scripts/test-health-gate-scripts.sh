@@ -1174,6 +1174,7 @@ expect(
 );
 const continueOnErrorStepPins = new Set([
     'validation.ymldecideFilter changed paths',
+    'validation.ymlstaticList surviving processes',
     'nightly.ymldesktop-measureCapture the Fermenter build receipt',
     'nightly.ymldesktop-measureProve Fermenter in the packaged app',
     'nightly.ymldesktop-measureUpload the Fermenter proof record',

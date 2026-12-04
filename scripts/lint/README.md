@@ -97,6 +97,11 @@ intentionally read the first entry, and `do...while` can express a guarded singl
 Those forms use the rule's built-in ignore option. Oxlint leaves the reported loops unchanged
 in direct fix mode so the author can check which path should reach the next iteration.
 
+The product quality pass uses stock `eslint/no-sequences` to catch implicit comma expressions.
+It allows deliberate forms such as `return (prepare(), result)` and comma expressions in
+classic `for` initializers and updates. Oxlint leaves the reported expressions unchanged in
+direct fix mode.
+
 To convert control-flow ternaries in one handwritten TypeScript file, run Oxlint from
 the repository root with the fixer configuration and no implicit `oxlint-suppressions.json`.
 
