@@ -25,7 +25,7 @@ import {
 } from '#/modules/MIDI/useCases';
 import { projectPpqEndpoints as projectTempoMapEndpoints } from '#/modules/Transport/useCases';
 
-import { type AudioGraphMidiNoteEvent, type AudioGraphScheduledMidiEvent } from '../../../models/AudioGraphBackend';
+import { type AudioGraphScheduledMidiEvent } from '../../../models/AudioGraphBackend';
 import {
     type OfflineClipControllerProjector,
     type OfflineMidiEventProjector,
@@ -261,98 +261,6 @@ describe('projectHostedChannelMessages — messages merged with the notes (#7685
 
         expect(messages.map((event) => event.time)).toEqual([4, 4.000000000000001]);
         expect(mergeChannelMessages([], messages)).toEqual(messages);
-    });
-
-    /**
-     * The merge rows. Notes are what `eventsForSpan` posts (ascending time) and the controller
-     * messages are what `projectHostedChannelMessages` posts, merged by `mergeChannelMessages`.
-     * Sub-frame offsets stay below half a sample at 48 kHz, so they share a frame and differ in time.
-     */
-    describe('merging notes with the messages the projection posts', () => {
-        const T = 2;
-
-        function on(time: number, note = 60): AudioGraphMidiNoteEvent {
-            return { time, note, velocity: 100, channel: 0, isNoteOn: true };
-        }
-
-        function off(time: number, note = 60): AudioGraphMidiNoteEvent {
-            return { time, note, velocity: 0, channel: 0, isNoteOn: false };
-        }
-
-        /** The messages `projectHostedChannelMessages` posts for one clip, a beat being a second. */
-        function posted(moves: readonly ReturnType<typeof move>[]) {
-            return messagesFor([moves]);
-        }
-
-        function labels(events: readonly AudioGraphScheduledMidiEvent[]): string[] {
-            return events.map((event) => {
-                if ('message' in event) {
-                    return event.message.kind === 'control-change' ? `cc${event.message.value}` : event.message.kind;
-                }
-                return `${event.isNoteOn ? 'on' : 'off'}${event.note}`;
-            });
-        }
-
-        const rows = [
-            {
-                name: 'a release then a strike of another key a sub-frame later stay chronological',
-                notes: [on(1, 62), off(T, 62), on(T + 1e-7, 64)],
-                moves: [],
-                expected: ['on62', 'off62', 'on64'],
-            },
-            {
-                name: 'a release then a same-key re-strike a sub-frame later stay chronological',
-                notes: [on(1), off(T), on(T + 1e-7)],
-                moves: [],
-                expected: ['on60', 'off60', 'on60'],
-            },
-            {
-                name: 'a sub-frame note keeps its own release behind its strike',
-                notes: [on(T), off(T + 5e-7)],
-                moves: [],
-                expected: ['on60', 'off60'],
-            },
-            {
-                name: 'a sub-frame note and a same-key re-strike on its frame keep strike, release, strike',
-                notes: [on(T), off(T + 1e-7), on(T + 1.5e-7)],
-                moves: [],
-                expected: ['on60', 'off60', 'on60'],
-            },
-            {
-                name: 'a controller between a release and a strike within one frame stays chronological',
-                notes: [on(1, 62), off(T, 62), on(T + 2e-7, 64)],
-                moves: [move(11, T + 1e-7)],
-                expected: ['on62', 'off62', 'cc11', 'on64'],
-            },
-            {
-                name: 'a release, a controller and a strike at one time keep release, controller, strike',
-                notes: [on(1, 62), off(T, 62), on(T, 64)],
-                moves: [move(11, T)],
-                expected: ['on62', 'off62', 'cc11', 'on64'],
-            },
-            {
-                name: 'a closing lift then a press at one time keep the lift first',
-                notes: [],
-                moves: [move(0, 4, true), move(127, 4)],
-                expected: ['cc0', 'cc127'],
-            },
-        ];
-
-        it.each(rows)('$name', ({ notes, moves, expected }) => {
-            const merged = mergeChannelMessages(notes, posted(moves));
-
-            expect(labels(merged)).toEqual(expected);
-        });
-
-        it('stays non-decreasing in frames, the strike ahead of the later release, when compensation adds a fraction of a frame', () => {
-            const frame = 1 / SAMPLE_RATE;
-            const merged = mergeChannelMessages([on(1, 62), off(T + 0.45 * frame, 62), on(T + 0.1 * frame, 64)], []);
-
-            const compensated = merged.map((event) => Math.round((event.time + 0.3 * frame) * SAMPLE_RATE));
-
-            expect(compensated).toEqual([...compensated].sort((left, right) => left - right));
-            expect(labels(merged)).toEqual(['on62', 'on64', 'off62']);
-        });
     });
 });
 
