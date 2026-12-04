@@ -370,7 +370,9 @@ describe('compensated material across a loop seam', () => {
         });
         const target = programme.targets[0];
 
-        expect(target?.events.map((event, index) => `${identity(event)}:${target.passScopes[index]}`)).toEqual([
+        expect(
+            target?.events.map((event, index) => `${identity(event)}:${target.passScopes[index] ?? 'unscoped'}`)
+        ).toEqual([
             `${frameOf(4.15)}:control-change:later-passes`,
             `${frameOf(5.25)}:control-change:every-pass`,
             `${frameOf(5.25)}:60:on:every-pass`,
