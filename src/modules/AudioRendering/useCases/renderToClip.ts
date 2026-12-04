@@ -77,19 +77,18 @@ function captureCreatedTrack(trackId: string): CreatedTrackCapture | null {
     return { trackJson: JSON.stringify(track), trackIndex, wasSelected: state.selectedTrackId === trackId };
 }
 
-function restoreCreatedTrack(trackId: string, name: string, capture: CreatedTrackCapture | null): void {
-    if (!capture) {
-        addTrack({ id: trackId, name, kind: 'audio' });
-        return;
-    }
-    if (!restoreTrackAtIndex({ trackJson: capture.trackJson, trackIndex: capture.trackIndex })) {
-        return;
+// False when there is nothing to put back: the track was already gone when the undo ran, or its id or
+// slot has been taken since.
+function restoreCreatedTrack(trackId: string, capture: CreatedTrackCapture | null): boolean {
+    if (!capture || !restoreTrackAtIndex({ trackJson: capture.trackJson, trackIndex: capture.trackIndex })) {
+        return false;
     }
     const state = getTrackStoreState();
     if (state && capture.wasSelected && state.selectedTrackId === null) {
         setTrackStoreState({ ...state, selectedTrackId: trackId });
     }
     projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
+    return true;
 }
 
 export function renderToClip(input: RenderToClipInput): RenderToClipOutput | null {
@@ -143,8 +142,8 @@ export function renderToClip(input: RenderToClipInput): RenderToClipOutput | nul
             }
         },
         () => {
-            if (createdNewTrack) {
-                restoreCreatedTrack(trackId, input.name, createdTrackCapture);
+            if (createdNewTrack && !restoreCreatedTrack(trackId, createdTrackCapture)) {
+                return REDO_NOT_APPLIED;
             }
             const recreated = addClip({
                 id: clip.id,

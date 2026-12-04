@@ -231,6 +231,58 @@ describe('renderToClip take restore', () => {
         });
     });
 
+    async function renderToNewTrack(): Promise<{ trackId: string; clipId: string }> {
+        const buffer = { length: 44100, numberOfChannels: 2, sampleRate: 44100 } as unknown as AudioBuffer;
+        const rendered = renderToClip({
+            targetTrackId: 'new',
+            startBeat: 4,
+            endBeat: 8,
+            tailSeconds: 0,
+            buffer,
+            name: 'Rendered',
+        });
+        if (!rendered) {
+            throw new Error('expected the rendered clip');
+        }
+        return rendered;
+    }
+
+    it('refuses the redo of a render whose created track was already gone when it was undone', async () => {
+        const rendered = await renderToNewTrack();
+        // A projection removes the rendered track before the undo.
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        flushAutomergeStorageWrites();
+
+        await undo();
+        await redo();
+
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(undoHistoryStore.value?.future).toHaveLength(0);
+        expect(trackStore.value?.tracks.some((track) => track.id === rendered.trackId)).toBe(false);
+    });
+
+    it('refuses the redo when the created track id has been taken, leaving the other track untouched', async () => {
+        const rendered = await renderToNewTrack();
+        await undo();
+        const state = trackStore.value;
+        if (!state) {
+            throw new Error('expected the track store');
+        }
+        setTrackStoreState({
+            ...state,
+            tracks: [...state.tracks, createTrack({ id: rendered.trackId, name: 'Taken', kind: 'audio' })],
+        });
+        flushAutomergeStorageWrites();
+
+        await redo();
+
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(undoHistoryStore.value?.future).toHaveLength(0);
+        const taken = trackStore.value?.tracks.find((track) => track.id === rendered.trackId);
+        expect(taken?.name).toBe('Taken');
+        expect(taken?.clips).toEqual([]);
+    });
+
     it('refuses the redo when it cannot re-create its clip', async () => {
         const buffer = { length: 44100, numberOfChannels: 2, sampleRate: 44100 } as unknown as AudioBuffer;
         const rendered = renderToClip({
