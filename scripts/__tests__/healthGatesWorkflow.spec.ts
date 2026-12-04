@@ -169,6 +169,11 @@ const CACHE_ACTION_USES_PREFIX = 'actions/cache@';
 const JOB_SCOPE_EXPRESSION = '${{ github.job }}';
 const CARGO_DEPENDENCY_KEY =
     "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
+// The native Linux layer keys per job: its graph adds the crates only
+// sourdaw-native reaches, so the `rust` job's archive under a shared key would
+// read as an exact hit while missing them and fail the offline build.
+const NATIVE_LINUX_DEPENDENCY_KEY =
+    "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
 const CARGO_INDEX_KEY =
     "cargo-index-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
 const CARGO_INDEX_RESTORE = 'cargo-index-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-\n';
@@ -251,6 +256,7 @@ const VALIDATION_JOBS = [
     'rust',
     'native-macos',
     'native-windows',
+    'native-linux',
     'native-parity',
     'dependency-review',
     'pr-secrets',
@@ -390,6 +396,7 @@ const BUILD_CONDITION = "(needs.decide.outputs.web == 'true')";
 const RUST_CONDITION = "(needs.decide.outputs.rust == 'true' || needs.decide.outputs.server == 'true')";
 const NATIVE_MACOS_CONDITION = "(needs.decide.outputs.rust == 'true')";
 const NATIVE_WINDOWS_CONDITION = "(needs.decide.outputs.rust == 'true')";
+const NATIVE_LINUX_CONDITION = "(needs.decide.outputs.rust == 'true')";
 // The nightly split its combined Rust job along the deploy seam (#3516): the
 // crate leg keeps the `rust` scope alone because the crates it tests ship in
 // the web bundle, and the collaboration-server leg answers to the `server`
@@ -1636,6 +1643,36 @@ function assertNativeTransportMutationProof(candidate: UnknownRecord): void {
     expect(names.indexOf(probe.name)).toBeLessThan(names.indexOf(upload.name));
 }
 
+function assertNativeLinuxDependencySeed(seed: UnknownRecord, consumer: UnknownRecord): void {
+    expect(consumer['runs-on']).toBe('ubuntu-latest');
+    const stepNames = (job: UnknownRecord) => arrayAt(job, 'steps').map((step) => asRecord(step, 'step').name);
+    expect(stepNames(seed)).toEqual(stepNames(consumer));
+    for (const job of [seed, consumer]) {
+        const cache = stepNamed(job, 'Cache Cargo dependencies');
+        expect(cache.id).toBe('cargo-deps');
+        expect(cache.uses).toBe('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+        expect(recordAt(cache, 'with')).toEqual({ path: CARGO_DEPENDENCY_PATH, key: NATIVE_LINUX_DEPENDENCY_KEY });
+        expect(stepNamed(job, 'Restore pinned Rust toolchain').uses).toBe(
+            'actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
+        );
+        expect(stepNamed(job, 'Lint the native crate').run).toBe(
+            'cargo clippy --package sourdaw-native --all-targets --features napi-addon'
+        );
+        expect(stepNamed(job, 'Test the native crate').run).toBe(
+            'cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input'
+        );
+    }
+    expect(stepNamed(seed, 'Install ALSA development headers').run).toBe(
+        stepNamed(consumer, 'Install ALSA development headers').run
+    );
+    for (const name of ['Lint the native crate', 'Test the native crate']) {
+        expect(recordAt(stepNamed(consumer, name), 'env')).toEqual({
+            CARGO_HTTP_MULTIPLEXING: 'false',
+            CARGO_NET_OFFLINE: CARGO_OFFLINE_EXACT,
+        });
+    }
+}
+
 function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord): void {
     expect(Object.keys(recordAt(seed, 'on'))).toEqual(['push']);
     const push = recordAt(recordAt(seed, 'on'), 'push');
@@ -1650,16 +1687,19 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
         'rust-toolchain.toml',
     ]);
     expect(seed.permissions).toEqual({ contents: 'read' });
-    expect(Object.keys(recordAt(seed, 'jobs'))).toEqual(['rust', 'native-macos']);
+    expect(Object.keys(recordAt(seed, 'jobs'))).toEqual(['rust', 'native-macos', 'native-linux']);
     expect(JSON.stringify(seed)).not.toMatch(/secrets\.|"environment"|pnpm deliver|vercel/iu);
 
     const linuxSeed = jobAt(seed, 'rust');
     const linuxConsumer = jobAt(consumer, 'rust');
     const nativeSeed = jobAt(seed, 'native-macos');
     const nativeConsumer = jobAt(consumer, 'native-macos');
+    const nativeLinuxSeed = jobAt(seed, 'native-linux');
+    const nativeLinuxConsumer = jobAt(consumer, 'native-linux');
     for (const [job, runner] of [
         [linuxSeed, 'ubuntu-latest'],
         [nativeSeed, 'macos-latest'],
+        [nativeLinuxSeed, 'ubuntu-latest'],
     ] as const) {
         expect(job['runs-on']).toBe(runner);
         expect(job.if).toBe("github.ref == 'refs/heads/main'");
@@ -1737,6 +1777,8 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
     for (const name of ['Test the audio crates', 'Lint the native crate', 'Test the native crate']) {
         expect(recordAt(stepNamed(nativeConsumer, name), 'env').CARGO_NET_OFFLINE).toBe(NATIVE_OFFLINE_EXACT);
     }
+
+    assertNativeLinuxDependencySeed(nativeLinuxSeed, nativeLinuxConsumer);
 
     const windowsConsumer = jobAt(consumer, 'native-windows');
     const windowsLint = stepNamed(windowsConsumer, 'Lint the Windows audio crates');
@@ -2138,6 +2180,9 @@ function assertValidationScopeConditions(candidate: UnknownRecord): void {
     }
     if (jobAt(candidate, 'native-windows').if !== NATIVE_WINDOWS_CONDITION) {
         throw new Error('the native Windows leg must answer to the Rust scope alone');
+    }
+    if (jobAt(candidate, 'native-linux').if !== NATIVE_LINUX_CONDITION) {
+        throw new Error('the native Linux leg must answer to the Rust scope alone');
     }
 }
 
@@ -5194,6 +5239,12 @@ describe('health gates workflow contract', () => {
             'the Rust workspace leg must answer to the Rust and server scopes'
         );
 
+        const droppedLinuxNativeScope = cloneWorkflows('dropped Linux native scope condition');
+        delete jobAt(droppedLinuxNativeScope.validation, 'native-linux').if;
+        expect(() => assertValidationScopeConditions(droppedLinuxNativeScope.validation)).toThrow(
+            'the native Linux leg must answer to the Rust scope alone'
+        );
+
         // CodeQL alone receives SARIF upload permission. The caller and shared
         // validation workflow retain read-only permissions.
         const widenedCodeQl = cloneWorkflows('widened codeql permissions');
@@ -5743,6 +5794,26 @@ describe('health gates workflow contract', () => {
         const missingNativeTest = asRecord(structuredClone(seed), 'missing native test');
         removeStepNamed(jobAt(missingNativeTest, 'native-macos'), 'Test the native crate');
         expect(() => assertCargoDependencySeed(missingNativeTest, validationWorkflow)).toThrow();
+
+        const sharedLinuxNativeKey = asRecord(structuredClone(validationWorkflow), 'shared Linux native key');
+        recordAt(stepNamed(jobAt(sharedLinuxNativeKey, 'native-linux'), 'Cache Cargo dependencies'), 'with').key =
+            CARGO_DEPENDENCY_KEY;
+        expect(() => assertCargoDependencySeed(seed, sharedLinuxNativeKey)).toThrow();
+
+        const unseededLinuxNative = asRecord(structuredClone(seed), 'unseeded Linux native leg');
+        delete recordAt(unseededLinuxNative, 'jobs')['native-linux'];
+        expect(() => assertCargoDependencySeed(unseededLinuxNative, validationWorkflow)).toThrow();
+
+        const missingLinuxNativeTest = asRecord(structuredClone(validationWorkflow), 'missing Linux native test');
+        removeStepNamed(jobAt(missingLinuxNativeTest, 'native-linux'), 'Test the native crate');
+        expect(() => assertCargoDependencySeed(seed, missingLinuxNativeTest)).toThrow();
+
+        const onlineLinuxNative = asRecord(structuredClone(validationWorkflow), 'online Linux native lint');
+        recordAt(
+            stepNamed(jobAt(onlineLinuxNative, 'native-linux'), 'Lint the native crate'),
+            'env'
+        ).CARGO_NET_OFFLINE = 'false';
+        expect(() => assertCargoDependencySeed(seed, onlineLinuxNative)).toThrow();
 
         const unsafeTrigger = asRecord(structuredClone(seed), 'unsafe trigger');
         recordAt(unsafeTrigger, 'on').workflow_dispatch = {};
@@ -6461,7 +6532,16 @@ exec "$NODE_BINARY" --input-type=module -e '
         );
         full.decide = { result: 'success', outputs: broadScope };
         expect(run(full)).toBe(0);
-        const broadJobs = ['unit', 'unit-coverage', 'build', 'rust', 'native-macos', 'native-windows', 'native-parity'];
+        const broadJobs = [
+            'unit',
+            'unit-coverage',
+            'build',
+            'rust',
+            'native-macos',
+            'native-windows',
+            'native-linux',
+            'native-parity',
+        ];
         for (const job of broadJobs) {
             for (const outcome of ['failure', 'cancelled', 'skipped']) {
                 expect(run({ ...full, [job]: { result: outcome } })).not.toBe(0);

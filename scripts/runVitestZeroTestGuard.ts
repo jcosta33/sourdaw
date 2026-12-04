@@ -84,7 +84,7 @@ function readJournalRecord(progress: string, event: string): { detail?: string; 
     }
 }
 
-type ProgressScan = { newestMs: number } | { unreadable: string };
+type ProgressScan = { newestMs: number | undefined } | { unreadable: string };
 
 function errorCode(error: unknown): string {
     if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
@@ -121,7 +121,7 @@ function scanProgress(progress: string): ProgressScan {
         }
         mtimes.push(mtime);
     }
-    return { newestMs: mtimes.length === 0 ? Date.now() : Math.max(...mtimes) };
+    return { newestMs: mtimes.length === 0 ? undefined : Math.max(...mtimes) };
 }
 
 function stallMessage(watch: StallWatch): string {
@@ -143,6 +143,10 @@ function startStallPoll(
     if (watch === undefined) {
         return undefined;
     }
+    // Silence is measured on the monotonic clock from the moment the newest mtime last changed, so a
+    // machine suspend (which moves the wall clock past every mtime) is not read as a stall.
+    let newestSeen: number | undefined;
+    let changedAt = performance.now();
     const timer = setInterval(() => {
         const scan = scanProgress(watch.progress);
         if ('unreadable' in scan) {
@@ -150,7 +154,12 @@ function startStallPoll(
             console.error(`vitest watchdog disabled: progress journal unreadable (${scan.unreadable})`);
             return;
         }
-        if (Date.now() - scan.newestMs >= watch.timeoutMs) {
+        const now = performance.now();
+        if (scan.newestMs === undefined || scan.newestMs !== newestSeen) {
+            newestSeen = scan.newestMs;
+            changedAt = now;
+        }
+        if (now - changedAt >= watch.timeoutMs) {
             onStall(watch);
         }
     }, watch.pollMs);
