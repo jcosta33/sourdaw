@@ -338,7 +338,7 @@ describe('agentRunStore', () => {
                 budgets: { limits: {}, consumed: {} },
                 createdAt: 1,
             })
-        ).toThrow('Agent run state contains data outside the persistent schema bounds');
+        ).toThrow('the run cannot be written because reading it back would drop it');
 
         expect(() =>
             agentRunLifecycle.create({
@@ -354,7 +354,9 @@ describe('agentRunStore', () => {
                 budgets: { limits: {}, consumed: {} },
                 createdAt: 1,
             })
-        ).toThrow('Agent run state contains data outside the persistent schema bounds');
+        ).toThrow('the run cannot be written because reading it back would drop it');
+        expect(agentRunLifecycle.get('point-protected-run')).toBeNull();
+        expect(agentRunLifecycle.get('negative-target-run')).toBeNull();
     });
 
     it('rejects malformed and duplicate prepared-stem recovery capsules', () => {

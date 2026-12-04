@@ -7,7 +7,7 @@
  * A render started before the load compensated a Faust Brick-Wall Limiter as 0
  * and the next export compensated 10 ms, so the two files differed.
  *
- * One table row per device kind, read at both common rates, once with an empty
+ * One table row per device kind, read once with an empty
  * registry and once with the registry holding a figure no kind has.
  */
 
@@ -20,7 +20,7 @@ import { getFaustModuleLatencyMs, isFaustModule, registerBuiltinFaustDSP } from 
 import { LATENT_BUILTIN_DEVICE_TYPES } from '../../../models/LatentBuiltinDevices';
 import { externalLatencyRegistry } from '../../latencyCompensation/compensation/externalLatencyRegistry';
 import { getCompensationDelay } from '../../latencyCompensation/compensation/getCompensationDelay';
-import { deviceLatencyMap, WORKLET_BLOCK_SIZE } from '../../latencyCompensation/compensation/helpers';
+import { deviceLatencyMap } from '../../latencyCompensation/compensation/helpers';
 import { type LatencyCompensationInput } from '../../latencyCompensation/compensation/LatencyCompensationInput';
 import { captureFixedDeviceLatencyMs } from '../captureFixedDeviceLatencyMs';
 
@@ -73,12 +73,8 @@ function deviceTrack(trackId: string, deviceId: string, type: string): Track {
     return track(trackId, [{ id: deviceId, name: type, type, bypassed: false, parameterValues: {} }]);
 }
 
-function captureOne(type: string, sampleRate: number): number | undefined {
-    return captureFixedDeviceLatencyMs([deviceTrack('t', DEVICE_ID, type)], sampleRate).get(DEVICE_ID);
-}
-
-function blockMs(sampleRate: number): number {
-    return (WORKLET_BLOCK_SIZE / sampleRate) * 1000;
+function captureOne(type: string): number | undefined {
+    return captureFixedDeviceLatencyMs([deviceTrack('t', DEVICE_ID, type)]).get(DEVICE_ID);
 }
 
 /** Every device the product offers, under a stubbed native runtime that is the catalog's superset. */
@@ -91,10 +87,10 @@ function readFullDeviceCatalog(): string[] {
     }
 }
 
-type FixedRow = { kind: string; type: string; at44100: number; at48000: number };
+type FixedRow = { kind: string; type: string; ms: number };
 
 function fixed(kind: string, type: string, ms: number): FixedRow {
-    return { kind, type, at44100: ms, at48000: ms };
+    return { kind, type, ms };
 }
 
 const CATALOG = readFullDeviceCatalog();
@@ -104,7 +100,7 @@ const LISTED_BUILTINS = Object.keys(deviceLatencyMap).filter((type) => type !== 
 const CLAIMED = new Set<string>([...LATENT, ...FAUST_IDS, ...LISTED_BUILTINS, SIDECHAIN]);
 
 /**
- * The latency each kind has at the render's rate. A known device with no
+ * The latency each kind has by construction. A known device with no
  * entry delays nothing: no live device reports one for it (only the latent
  * built-ins, Faust modules and hosted plugins ever report into the registry),
  * so an entry-less figure is the same 0 live compensation reads.
@@ -119,12 +115,7 @@ const FIXED_ROWS: readonly FixedRow[] = [
     fixed('Web Audio dynamics lookahead', 'builtin-compressor', 6),
     fixed('Web Audio dynamics lookahead', 'builtin-limiter', 6),
     fixed('Web Audio dynamics lookahead', 'builtin-deesser', 6),
-    {
-        kind: 'sidechain compressor, one worklet block',
-        type: SIDECHAIN,
-        at44100: (128 / 44_100) * 1000,
-        at48000: (128 / 48_000) * 1000,
-    },
+    fixed('sidechain compressor, whose worklet adds no delay', SIDECHAIN, 0),
     fixed('hosted plugin', 'external-plugin', 0),
     ...CATALOG.filter((id) => !CLAIMED.has(id)).map((id) => fixed('known device with no latency entry', id, 0)),
     fixed('type no catalog knows', 'Drum Comp', 0),
@@ -159,12 +150,12 @@ describe('offline capture of fixed device latency reads no live registry (#7639)
             }
         });
 
-        it.each(FIXED_ROWS)('$kind: $type reads its fixed figure', ({ type, at44100, at48000 }) => {
-            expect([captureOne(type, 44_100), captureOne(type, 48_000)]).toEqual([at44100, at48000]);
+        it.each(FIXED_ROWS)('$kind: $type reads its fixed figure', ({ type, ms }) => {
+            expect(captureOne(type)).toBe(ms);
         });
 
         it.each([...LATENT_BUILTIN_DEVICE_TYPES])('latent built-in %s is left for the render to resolve', (type) => {
-            expect(captureOne(type, 48_000)).toBeUndefined();
+            expect(captureOne(type)).toBeUndefined();
         });
     });
 
@@ -178,7 +169,7 @@ describe('offline capture of fixed device latency reads no live registry (#7639)
             const input: LatencyCompensationInput = {
                 tracks,
                 routes: [],
-                deviceLatencyMs: captureFixedDeviceLatencyMs(tracks, 48_000),
+                deviceLatencyMs: captureFixedDeviceLatencyMs(tracks),
             };
 
             expect(input.deviceLatencyMs.get('limiter-1')).toBe(getFaustModuleLatencyMs(LIMITER));
@@ -189,11 +180,4 @@ describe('offline capture of fixed device latency reads no live registry (#7639)
             }).toEqual({ dry: 0.01, mix: 0 });
         }
     );
-
-    it('reads one worklet block at the render rate for the sidechain compressor, whatever the registry holds', () => {
-        externalLatencyRegistry.set(DEVICE_ID, STALE_REPORT_MS);
-
-        expect(captureOne(SIDECHAIN, 96_000)).toBe(blockMs(96_000));
-        expect(captureOne(SIDECHAIN, 96_000)).toBe((128 / 96_000) * 1000);
-    });
 });
