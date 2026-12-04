@@ -17,7 +17,11 @@ import {
     type AuditionTrial,
 } from './desktopGrandBouleAuditionEvidence.ts';
 import { captureAdmissionFailure, captureGrandBouleBlackHole, captureReadFailure } from './desktopGrandBouleCapture.ts';
-import { grandBouleNativeTiming, readGrandBouleNativeTiming } from './desktopGrandBouleNativeTiming.ts';
+import {
+    grandBouleNativeTiming,
+    readGrandBouleNativeTiming,
+    readRestartClock,
+} from './desktopGrandBouleNativeTiming.ts';
 import { observeGrandBouleReceiverIntegrity } from './desktopGrandBouleReceiverIntegrity.ts';
 import { STEP_TIMEOUT_MS, step } from './packagedAppSession.ts';
 
@@ -411,68 +415,6 @@ async function heldTrial(
         }
     }
 }
-async function readRestartClock(page: Page): Promise<AuditionOperationFailure['restartClock']> {
-    const read = () =>
-        page.evaluate(async () => {
-            const bridge: unknown = Reflect.get(window, 'sourdaw');
-            if (typeof bridge !== 'object' || bridge === null) {
-                return null;
-            }
-            const invoke: unknown = Reflect.get(bridge, 'invoke');
-            if (typeof invoke !== 'function') {
-                return null;
-            }
-            const readPosition = invoke as (command: 'engine_transport_position', args: []) => Promise<unknown>;
-            const result = await readPosition('engine_transport_position', []);
-            if (typeof result !== 'object' || result === null) {
-                return null;
-            }
-            const { running, playing, playheadFrame } = result as Record<string, unknown>;
-            if (
-                typeof running !== 'boolean' ||
-                typeof playing !== 'boolean' ||
-                typeof playheadFrame !== 'number' ||
-                !Number.isSafeInteger(playheadFrame) ||
-                playheadFrame < 0
-            ) {
-                return null;
-            }
-            return { running, playing, playheadFrame };
-        });
-    try {
-        return await step(
-            'classify native audition restart',
-            async () => {
-                let previous = await read();
-                for (let attempt = 0; attempt < 4; attempt += 1) {
-                    if (!previous) {
-                        return 'unavailable';
-                    }
-                    await new Promise((resolve) => setTimeout(resolve, 50));
-                    const next = await read();
-                    if (!next) {
-                        return 'unavailable';
-                    }
-                    if (!next.running) {
-                        return 'engine-not-rendering';
-                    }
-                    if (!next.playing) {
-                        return 'transport-stopped';
-                    }
-                    if (previous.running && previous.playing && next.playheadFrame > previous.playheadFrame) {
-                        return 'advancing';
-                    }
-                    previous = next;
-                }
-                return 'playing-motion-unobserved';
-            },
-            1000
-        );
-    } catch {
-        return 'unavailable';
-    }
-}
-
 async function observeTrials(
     page: Page,
     observer: Capture,

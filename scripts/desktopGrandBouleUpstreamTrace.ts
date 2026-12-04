@@ -58,6 +58,65 @@ function withinCallback(fault: Location, span: CaptureSpan): boolean {
     );
 }
 
+function recordCaptureCallback(
+    summary: UpstreamAudioTrace,
+    lastCallback: Map<string, CaptureSpan>,
+    thread: string,
+    location: Location,
+    event: Record<string, unknown>,
+    frames: unknown
+): void {
+    summary.captureCallbacks++;
+    const knownSize = summary.captureBlockSizes.find((entry) => entry.frames === frames);
+    if (knownSize) {
+        knownSize.callbacks++;
+    } else if (positiveInteger(frames) && summary.captureBlockSizes.length < MAX_BLOCK_SIZES) {
+        summary.captureBlockSizes.push({ frames, callbacks: 1 });
+    } else {
+        summary.captureBlockSizesOmitted++;
+    }
+    // A complete callback span with matching process and thread can witness provenance.
+    // Without a span, a generic Glitch! keeps its unknown source.
+    if (event.ph !== 'X' || !nonnegativeFinite(event.dur)) {
+        return;
+    }
+    const span = { ...location, endUs: location.traceUs + event.dur };
+    if (lastCallback.has(thread) || lastCallback.size < MAX_CAPTURE_THREADS) {
+        lastCallback.set(thread, span);
+    }
+    for (const fault of summary.faults) {
+        if (fault.kind === 'glitch' && fault.source === 'unknown' && withinCallback(fault, span)) {
+            fault.source = 'capture-callback';
+        }
+    }
+}
+
+function recordAudioFault(
+    summary: UpstreamAudioTrace,
+    span: CaptureSpan | undefined,
+    location: Location,
+    name: 'Glitch!' | 'AudioUnitRender error',
+    args: Record<string, unknown> | null
+): void {
+    summary.faultCount++;
+    if (summary.faults.length === MAX_FAULT_ROWS) {
+        return;
+    }
+    if (name === 'AudioUnitRender error') {
+        summary.faults.push({ ...location, kind: 'capture-render-error' });
+        return;
+    }
+    const durationUs = args?.['glitch duration'];
+    const count = args?.['glitch count'];
+    summary.faults.push({
+        ...location,
+        kind: 'glitch',
+        source: span && withinCallback(location, span) ? 'capture-callback' : 'unknown',
+        durationUs: nonnegativeFinite(durationUs) ? durationUs : null,
+        count: positiveInteger(count) ? count : null,
+    });
+}
+
 export function collectGrandBouleUpstreamTrace(markerName: string) {
     const summary = emptyUpstreamTrace();
     const lastCallback = new Map<string, CaptureSpan>();
@@ -92,50 +151,10 @@ export function collectGrandBouleUpstreamTrace(markerName: string) {
             const thread = `${location.pid}:${location.tid}`;
 
             if (event.name === CAPTURE_CALLBACK) {
-                summary.captureCallbacks++;
-                const frames = args?.number_of_frames;
-                const knownSize = summary.captureBlockSizes.find((entry) => entry.frames === frames);
-                if (knownSize) {
-                    knownSize.callbacks++;
-                } else if (positiveInteger(frames) && summary.captureBlockSizes.length < MAX_BLOCK_SIZES) {
-                    summary.captureBlockSizes.push({ frames, callbacks: 1 });
-                } else {
-                    summary.captureBlockSizesOmitted++;
-                }
-                // A complete callback span with matching process and thread can witness provenance.
-                // Without a span, a generic Glitch! keeps its unknown source.
-                if (event.ph === 'X' && nonnegativeFinite(event.dur)) {
-                    const span = { ...location, endUs: location.traceUs + event.dur };
-                    if (lastCallback.has(thread) || lastCallback.size < MAX_CAPTURE_THREADS) {
-                        lastCallback.set(thread, span);
-                    }
-                    for (const fault of summary.faults) {
-                        if (fault.kind === 'glitch' && fault.source === 'unknown' && withinCallback(fault, span)) {
-                            fault.source = 'capture-callback';
-                        }
-                    }
-                }
-                return;
+                recordCaptureCallback(summary, lastCallback, thread, location, event, args?.number_of_frames);
+            } else {
+                recordAudioFault(summary, lastCallback.get(thread), location, event.name, args);
             }
-
-            summary.faultCount++;
-            if (summary.faults.length === MAX_FAULT_ROWS) {
-                return;
-            }
-            if (event.name === 'AudioUnitRender error') {
-                summary.faults.push({ ...location, kind: 'capture-render-error' });
-                return;
-            }
-            const span = lastCallback.get(thread);
-            const durationUs = args?.['glitch duration'];
-            const count = args?.['glitch count'];
-            summary.faults.push({
-                ...location,
-                kind: 'glitch',
-                source: span && withinCallback(location, span) ? 'capture-callback' : 'unknown',
-                durationUs: nonnegativeFinite(durationUs) ? durationUs : null,
-                count: positiveInteger(count) ? count : null,
-            });
         },
         finish(complete: boolean, markedRendererMs: number | undefined): UpstreamAudioTrace {
             const traceRendererMs = summary.rendererClock?.rendererMs;

@@ -1,4 +1,7 @@
-import type { AuditionTrial } from './desktopGrandBouleAuditionEvidence.ts';
+import { step } from './packagedAppSession.ts';
+
+import type { AuditionOperationFailure, AuditionTrial } from './desktopGrandBouleAuditionEvidence.ts';
+import type { Page } from 'playwright';
 
 const SAMPLE_INTERVAL_MS = 50;
 const MAX_SAMPLES = 160;
@@ -64,6 +67,44 @@ export async function readGrandBouleNativeTiming(
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:(0|[1-9][0-9]{0,19})$/u.test(value);
     const epoch = (value: unknown): value is number => count(value) && value > 0;
     const peak = (value: unknown): Peak => (value === 'Infinity' || finite(value) ? value : null);
+
+    function readCaptureClock(value: unknown): NativeClock | null | 'invalid' {
+        const clock = object(value);
+        if (!clock) {
+            return value === null || value === undefined ? null : 'invalid';
+        }
+        const { epoch: clockEpoch, streamEpoch, sampleRate, presentationSeconds, quality, uncertaintySeconds } = clock;
+        if (
+            !epoch(clockEpoch) ||
+            !epoch(streamEpoch) ||
+            !finite(sampleRate) ||
+            sampleRate === 0 ||
+            !finite(presentationSeconds) ||
+            (quality !== 'estimated' && quality !== 'degraded') ||
+            (uncertaintySeconds !== null && !finite(uncertaintySeconds))
+        ) {
+            return 'invalid';
+        }
+        return { epoch: clockEpoch, streamEpoch, sampleRate, presentationSeconds, quality, uncertaintySeconds };
+    }
+
+    function readCaptureQuery(value: unknown): NativeQuery | null | 'invalid' {
+        const query = object(value);
+        if (!query) {
+            return value === null || value === undefined ? null : 'invalid';
+        }
+        const { epoch: clockEpoch, enteredSeconds, leavingSeconds } = query;
+        if (
+            !epoch(clockEpoch) ||
+            !finite(enteredSeconds) ||
+            !finite(leavingSeconds) ||
+            leavingSeconds < enteredSeconds
+        ) {
+            return 'invalid';
+        }
+        return { epoch: clockEpoch, enteredSeconds, leavingSeconds };
+    }
+
     const bridge = object(Reflect.get(window, 'sourdaw'));
     const invoke = bridge?.invoke;
     if (typeof invoke !== 'function') {
@@ -89,48 +130,10 @@ export async function readGrandBouleNativeTiming(
         return 'invalid';
     }
 
-    let captureClock: NativeClock | null = null;
-    if (position.captureClock !== null && position.captureClock !== undefined) {
-        const clock = object(position.captureClock);
-        if (
-            !clock ||
-            !epoch(clock.epoch) ||
-            !epoch(clock.streamEpoch) ||
-            !finite(clock.sampleRate) ||
-            clock.sampleRate === 0 ||
-            !finite(clock.presentationSeconds) ||
-            (clock.quality !== 'estimated' && clock.quality !== 'degraded') ||
-            (clock.uncertaintySeconds !== null && !finite(clock.uncertaintySeconds))
-        ) {
-            return 'invalid';
-        }
-        captureClock = {
-            epoch: clock.epoch,
-            streamEpoch: clock.streamEpoch,
-            sampleRate: clock.sampleRate,
-            presentationSeconds: clock.presentationSeconds,
-            quality: clock.quality,
-            uncertaintySeconds: clock.uncertaintySeconds,
-        };
-    }
-
-    let captureClockQuery: NativeQuery | null = null;
-    if (position.captureClockQuery !== null && position.captureClockQuery !== undefined) {
-        const query = object(position.captureClockQuery);
-        if (
-            !query ||
-            !epoch(query.epoch) ||
-            !finite(query.enteredSeconds) ||
-            !finite(query.leavingSeconds) ||
-            query.leavingSeconds < query.enteredSeconds
-        ) {
-            return 'invalid';
-        }
-        captureClockQuery = {
-            epoch: query.epoch,
-            enteredSeconds: query.enteredSeconds,
-            leavingSeconds: query.leavingSeconds,
-        };
+    const captureClock = readCaptureClock(position.captureClock);
+    const captureClockQuery = readCaptureQuery(position.captureClockQuery);
+    if (captureClock === 'invalid' || captureClockQuery === 'invalid') {
+        return 'invalid';
     }
 
     return {
@@ -204,7 +207,9 @@ export function grandBouleNativeTiming(page: ConsoleSource, read: () => Promise<
         const sample = async (): Promise<void> => {
             if (inFlight) {
                 report.status = 'busy';
-                timer = setTimeout(() => void sample(), SAMPLE_INTERVAL_MS);
+                timer = setTimeout(() => {
+                    void sample();
+                }, SAMPLE_INTERVAL_MS);
                 return;
             }
             report.status = 'stopped';
@@ -225,7 +230,9 @@ export function grandBouleNativeTiming(page: ConsoleSource, read: () => Promise<
                     report.status = 'bounded';
                     return;
                 }
-                timer = setTimeout(() => void sample(), SAMPLE_INTERVAL_MS);
+                timer = setTimeout(() => {
+                    void sample();
+                }, SAMPLE_INTERVAL_MS);
             } catch {
                 if (report.stoppedNodeMs === null) {
                     report.status = 'failed';
@@ -239,4 +246,66 @@ export function grandBouleNativeTiming(page: ConsoleSource, read: () => Promise<
         void sample();
         return stop;
     };
+}
+
+export async function readRestartClock(page: Page): Promise<AuditionOperationFailure['restartClock']> {
+    const read = () =>
+        page.evaluate(async () => {
+            const bridge: unknown = Reflect.get(window, 'sourdaw');
+            if (typeof bridge !== 'object' || bridge === null) {
+                return null;
+            }
+            const invoke: unknown = Reflect.get(bridge, 'invoke');
+            if (typeof invoke !== 'function') {
+                return null;
+            }
+            const readPosition = invoke as (command: 'engine_transport_position', args: []) => Promise<unknown>;
+            const result = await readPosition('engine_transport_position', []);
+            if (typeof result !== 'object' || result === null) {
+                return null;
+            }
+            const { running, playing, playheadFrame } = result as Record<string, unknown>;
+            if (
+                typeof running !== 'boolean' ||
+                typeof playing !== 'boolean' ||
+                typeof playheadFrame !== 'number' ||
+                !Number.isSafeInteger(playheadFrame) ||
+                playheadFrame < 0
+            ) {
+                return null;
+            }
+            return { running, playing, playheadFrame };
+        });
+    try {
+        return await step(
+            'classify native audition restart',
+            async () => {
+                let previous = await read();
+                for (let attempt = 0; attempt < 4; attempt += 1) {
+                    if (!previous) {
+                        return 'unavailable';
+                    }
+                    await new Promise((resolve) => setTimeout(resolve, 50));
+                    const next = await read();
+                    if (!next) {
+                        return 'unavailable';
+                    }
+                    if (!next.running) {
+                        return 'engine-not-rendering';
+                    }
+                    if (!next.playing) {
+                        return 'transport-stopped';
+                    }
+                    if (previous.running && previous.playing && next.playheadFrame > previous.playheadFrame) {
+                        return 'advancing';
+                    }
+                    previous = next;
+                }
+                return 'playing-motion-unobserved';
+            },
+            1000
+        );
+    } catch {
+        return 'unavailable';
+    }
 }
