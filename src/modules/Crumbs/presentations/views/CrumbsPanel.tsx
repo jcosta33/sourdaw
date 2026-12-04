@@ -179,7 +179,12 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
             <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[18rem_minmax(0,1fr)_17rem]">
                 {/* Left rail — Pad grid + selected pad info */}
                 <Stack as="aside" gap={3} className="min-w-0">
-                    <SectionCard title="Sample" detail={activeSample?.fileName ?? 'No sample loaded'}>
+                    <SectionCard title="Sample">
+                        {activeSample ? (
+                            <div className="min-w-0 wrap-anywhere text-[10px] text-foreground/70">
+                                {activeSample.fileName}
+                            </div>
+                        ) : null}
                         <Row align="stretch" wrap gap={2}>
                             {activeSample ? (
                                 <>
