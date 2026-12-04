@@ -713,7 +713,7 @@ mod tests {
     }
 
     /// How long the provision may wait for a callback that does not drain:
-    /// `SWAP_PUSH_ATTEMPTS` × `SWAP_PUSH_INTERVAL` in `daw_engine`.
+    /// the wall-clock `SWAP_PUSH_WAIT` in `daw_engine`.
     const PROVISION_BOUND: Duration = Duration::from_secs(1);
 
     /// A stream whose callback does not drain: the reservation gives up with
