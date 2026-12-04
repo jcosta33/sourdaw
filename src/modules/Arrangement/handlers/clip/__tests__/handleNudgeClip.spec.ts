@@ -64,6 +64,8 @@ describe('handleNudgeClip', () => {
                 beats: -1.5,
                 expectedPlacement: { startBeat: 3.5, endBeat: 7.5 },
                 placement: { startBeat: 2, endBeat: 6 },
+                expectedAutomationLanes: [],
+                automationLanes: [],
             },
         });
     });
@@ -87,6 +89,8 @@ describe('handleNudgeClip', () => {
                 beats: 0.5,
                 expectedPlacement: { startBeat: 0, endBeat: 4 },
                 placement: { startBeat: 0.5, endBeat: 4.5 },
+                expectedAutomationLanes: [],
+                automationLanes: [],
             },
         });
     });

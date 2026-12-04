@@ -8,6 +8,7 @@
  */
 
 import {
+    applyGrinderParam,
     GRINDER_PARAMETER_COUNT,
     isGrinderLiveParameter,
     isGrinderRuntimeParameter,
@@ -17,6 +18,7 @@ import {
     MAX_GRINDER_TIMED_PARAMETER_TICKET,
     getGrinderTimedParameterName,
 } from '../models/GrinderTimedParameterControl';
+import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
 import { APPLY_GRINDER_PRESET_COMMAND, GRINDER_PRESET_RESULT } from '../models/RuntimeGrinderPreset';
 import grinderAudioParamContract from '../services/grinderAudioParamContract.json';
@@ -72,112 +74,6 @@ const GRINDER_TIMED_PARAM_DESCRIPTORS: readonly GrinderAudioParamDescriptor[] = 
     })
 );
 const GRINDER_PARAM_DESCRIPTORS = [...GRINDER_AUDIO_PARAM_DESCRIPTORS, ...GRINDER_TIMED_PARAM_DESCRIPTORS];
-
-const PARAM_MAP: Record<string, string> = {
-    engineMode: 'engineMode',
-    gain: 'gain',
-    bass: 'bass',
-    mid: 'mid',
-    treble: 'treble',
-    master: 'master',
-    presence: 'presence',
-    resonance: 'resonance',
-    inputGain: 'inputGain',
-    outputGain: 'outputGain',
-    channel: 'channel',
-    bright: 'bright',
-    fat: 'fat',
-    tubeBias: 'tubeBias',
-    tubeAge: 'tubeAge',
-    millerCapacitance: 'millerCapacitance',
-    gridConduction: 'gridConduction',
-    couplingCapCharge: 'couplingCapCharge',
-    sagAmount: 'sagAmount',
-    sagRecovery: 'sagRecovery',
-    negFeedback: 'negFeedback',
-    powerAmpBias: 'powerAmpBias',
-    transformerDrive: 'transformerDrive',
-    transformerHysteresis: 'transformerHysteresis',
-    transformerLfSaturation: 'transformerLfSaturation',
-    cabType: 'cabType',
-    cabIrSlot: 'cabIrSlot',
-    routingMode: 'routingMode',
-    cabEnabled: 'cabEnabled',
-    cabResonanceFreq: 'cabResonanceFreq',
-    cabDamping: 'cabDamping',
-    coneBreakup: 'coneBreakup',
-    backEmf: 'backEmf',
-    outputMix: 'outputMix',
-    cleanBlend: 'cleanBlend',
-    limiterThreshold: 'limiterThreshold',
-    neuralEnabled: 'neuralEnabled',
-    neuralPlacement: 'neuralPlacement',
-    neuralMix: 'neuralMix',
-    neuralCpuBudget: 'neuralCpuBudget',
-    gateEnabled: 'gateEnabled',
-    gateThreshold: 'gateThreshold',
-    bypass: 'bypass',
-
-    // Pre-pedals
-    preCompressorEnabled: 'preCompressorEnabled',
-    preCompressorThreshold: 'preCompressorThreshold',
-    preCompressorRatio: 'preCompressorRatio',
-    preCompressorAttack: 'preCompressorAttack',
-    preCompressorRelease: 'preCompressorRelease',
-    preCompressorOrder: 'preCompressorOrder',
-    preOverdriveEnabled: 'preOverdriveEnabled',
-    preOverdriveDrive: 'preOverdriveDrive',
-    preOverdriveTone: 'preOverdriveTone',
-    preOverdriveLevel: 'preOverdriveLevel',
-    preOverdriveOrder: 'preOverdriveOrder',
-    preDistortionEnabled: 'preDistortionEnabled',
-    preDistortionDrive: 'preDistortionDrive',
-    preDistortionTone: 'preDistortionTone',
-    preDistortionLevel: 'preDistortionLevel',
-    preDistortionOrder: 'preDistortionOrder',
-    preFuzzEnabled: 'preFuzzEnabled',
-    preFuzzFuzz: 'preFuzzFuzz',
-    preFuzzTone: 'preFuzzTone',
-    preFuzzLevel: 'preFuzzLevel',
-    preFuzzOrder: 'preFuzzOrder',
-
-    // Post-pedals
-    postCompressorEnabled: 'postCompressorEnabled',
-    postCompressorThreshold: 'postCompressorThreshold',
-    postCompressorRatio: 'postCompressorRatio',
-    postCompressorAttack: 'postCompressorAttack',
-    postCompressorRelease: 'postCompressorRelease',
-    postCompressorOrder: 'postCompressorOrder',
-    postOverdriveEnabled: 'postOverdriveEnabled',
-    postOverdriveDrive: 'postOverdriveDrive',
-    postOverdriveTone: 'postOverdriveTone',
-    postOverdriveLevel: 'postOverdriveLevel',
-    postOverdriveOrder: 'postOverdriveOrder',
-    postDistortionEnabled: 'postDistortionEnabled',
-    postDistortionDrive: 'postDistortionDrive',
-    postDistortionTone: 'postDistortionTone',
-    postDistortionLevel: 'postDistortionLevel',
-    postDistortionOrder: 'postDistortionOrder',
-    postFuzzEnabled: 'postFuzzEnabled',
-    postFuzzFuzz: 'postFuzzFuzz',
-    postFuzzTone: 'postFuzzTone',
-    postFuzzLevel: 'postFuzzLevel',
-    postFuzzOrder: 'postFuzzOrder',
-
-    // Mics
-    mic1Enabled: 'mic1Enabled',
-    mic1PositionX: 'mic1PositionX',
-    mic1PositionY: 'mic1PositionY',
-    mic1Distance: 'mic1Distance',
-    mic1Gain: 'mic1Gain',
-    mic2Enabled: 'mic2Enabled',
-    mic2PositionX: 'mic2PositionX',
-    mic2PositionY: 'mic2PositionY',
-    mic2Distance: 'mic2Distance',
-    mic2Gain: 'mic2Gain',
-    micBlend: 'micBlend',
-    roomAmount: 'roomAmount',
-};
 
 const MAX_GRINDER_BLOCK_SIZE = 2048;
 
@@ -324,6 +220,8 @@ class GrinderProcessor extends AudioWorkletProcessor {
                 ) {
                     this._sabView = new Float32Array(msg.sab, msg.byteOffset, 32);
                     this._sabSeqView = new Int32Array(msg.sab, msg.byteOffset, 32);
+                } else if (isLatencyReportRequest(msg)) {
+                    this._reportLatency();
                 } else if (this._initializeFallbackControl(msg)) {
                     return;
                 } else if (this._completeOfflineSetup(msg)) {
@@ -620,9 +518,8 @@ class GrinderProcessor extends AudioWorkletProcessor {
         if (this.presetAutomation.setManualTarget(parameterId, value)) {
             return;
         }
-        const rustName = PARAM_MAP[parameterId] ?? parameterId;
         const oldLatency = this._instance.get_latency_samples();
-        this._instance.set_param(rustName, value);
+        applyGrinderParam(this._instance, parameterId, value);
         if (parameterId === 'neuralModelSlot' || (parameterId === 'neuralModelMode' && value <= 0.5)) {
             this._loadedNeuralModelDigest.current = null;
         }
@@ -630,6 +527,14 @@ class GrinderProcessor extends AudioWorkletProcessor {
         if (reportLatency && newLatency !== oldLatency) {
             this.port.postMessage({ type: LATENCY_CHANGED_MESSAGE_TYPE, latency: newLatency });
         }
+    }
+
+    _reportLatency(): void {
+        if (this._instance === null || this._faulted) {
+            this.port.postMessage(createLatencyReport(null));
+            return;
+        }
+        this.port.postMessage(createLatencyReport(this._instance.get_latency_samples()));
     }
 
     _applyDueFallbackControls(): void {

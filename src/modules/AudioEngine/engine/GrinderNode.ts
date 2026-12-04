@@ -23,6 +23,7 @@ import {
     type GrinderPresetControl,
 } from './GrinderPresetControl';
 import { requireSharedArrayBuffer } from './pluginHostingErrors';
+import { requestLatencyReport } from './requestLatencyReport';
 import { telemetryAllocator, type TelemetrySlot } from './telemetryAllocator';
 
 const DEFAULT_WASM_URL = '/wasm/daw-dsp/daw_dsp_bg.wasm';
@@ -42,6 +43,8 @@ export type GrinderNodeResult = {
     disconnect: () => void;
     destroy: () => void;
     ready: Promise<Record<string, unknown>>;
+    /** The engine's latency in frames after every parameter already posted. */
+    requestLatencySamples?: () => Promise<number>;
     completeOfflineSetup?: () => Promise<void>;
 };
 
@@ -548,6 +551,7 @@ export async function createGrinderNode(
             node.port.close();
         },
         ready: readyPromise,
+        requestLatencySamples: () => requestLatencyReport(node.port, 'grinder'),
     };
     if (offline) {
         result.completeOfflineSetup = completeOfflineSetup;
