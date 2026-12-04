@@ -479,7 +479,6 @@ describe('initial playback witness reads only the prepared inputs (#6012)', () =
             releasePreviewAudioBuffer(bufferId);
         }
         await withProjectAudioStorageLock(() => Promise.resolve());
-        configureDurableAudioBufferOwnership(null);
         disposePlayheadScheduler();
         clearHandlerRegistry();
         clearUndoHistory();
