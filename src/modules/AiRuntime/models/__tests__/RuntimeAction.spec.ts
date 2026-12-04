@@ -328,6 +328,7 @@ const RETIRED_RUNTIME_ACTION_TYPES = [
     'audioToMidi',
     'autoFixMix',
     'enableWarping',
+    'removeChordEvent',
     'createFolder',
     'groupTracks',
     'ungroupTracks',
