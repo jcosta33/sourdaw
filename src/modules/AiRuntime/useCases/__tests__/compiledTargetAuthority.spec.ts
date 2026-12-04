@@ -2027,6 +2027,14 @@ describe('a leading clause naming a track without an instruction ties to the nex
             ],
         },
         {
+            prompt: 'For Keys, mute. For Bass, mute.',
+            items: [trackItem('muteTrack', mixKeys, { muted: true }), trackItem('muteTrack', mixBass, { muted: true })],
+            expected: [
+                ['muteTrack', mixKeys.id],
+                ['muteTrack', mixBass.id],
+            ],
+        },
+        {
             prompt: 'For Keys, mute and set the volume of Vocals to 75%.',
             items: [
                 trackItem('muteTrack', mixKeys, { muted: true }),

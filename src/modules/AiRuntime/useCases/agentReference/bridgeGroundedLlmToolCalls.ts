@@ -2297,6 +2297,14 @@ function stripTrackControlProtectionSpans(text: string, tracks: readonly { id: s
     );
 }
 
+/** The clause a scope stands on: the one at its position, since two sentences may repeat its text ("mute"). */
+function findScopeClauseIndex(clauses: readonly PromptClause[], actionScope: ActionPromptScope): number {
+    const atScope = clauses.findIndex(
+        (clause) => clause.start === actionScope.start && clause.text === actionScope.text
+    );
+    return atScope < 0 ? clauses.findIndex((clause) => clause.text === actionScope.text) : atScope;
+}
+
 function getTrackControlTargetPrompt(
     prompt: string,
     actionScope: ActionPromptScope,
@@ -2305,7 +2313,7 @@ function getTrackControlTargetPrompt(
 ): string {
     const tracks = context.tracks;
     const clauses = getPromptClauses(prompt, prompt);
-    const startIndex = clauses.findIndex((clause) => clause.text === actionScope.text);
+    const startIndex = findScopeClauseIndex(clauses, actionScope);
     if (startIndex < 0) {
         return stripTrackControlProtectionSpans(prompt, tracks);
     }

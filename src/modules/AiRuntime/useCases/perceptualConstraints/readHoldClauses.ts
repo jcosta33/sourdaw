@@ -392,7 +392,8 @@ function readNounPart(match: RegExpExecArray, verb: string | undefined, prompt: 
  */
 function directionPartIds(match: RegExpExecArray, head: string | undefined): MeasuredConstraintId[] {
     if (match.groups?.unmeasured !== undefined) {
-        return [];
+        const trailing = match.groups.trailing;
+        return trailing === undefined ? [] : directionConstraintIds(trailing);
     }
     const direction = match.groups?.direction ?? verbOf(match) ?? gappedVerbOf(match, head);
     return direction === undefined ? [FAMILY_IDS.loudness.held] : directionConstraintIds(direction);
@@ -517,7 +518,7 @@ function readUnmeasuredMembers(
         terms.push(...readUnmeasuredTerms(prompt.slice(end, following)));
     }
     const listsMoreThanOne = terms.length > 1;
-    const statesMeasuredMove = parts.some((part) => part.unmeasured === null);
+    const statesMeasuredMove = parts.some((part) => part.unmeasured === null || part.constraintIds.length > 0);
     if (terms.length === 0 || !(listsMoreThanOne || statesMeasuredMove)) {
         return null;
     }

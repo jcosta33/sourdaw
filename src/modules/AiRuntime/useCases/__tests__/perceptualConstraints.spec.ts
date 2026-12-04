@@ -4955,6 +4955,12 @@ describe('recording each protective list member, pronoun and gapped protection',
             [vocalLouder("don't make the drums punchier or the vocal louder")],
             [unread("don't make the drums punchier or the vocal louder", unmeasured('punchier'))],
         ],
+        // a measured move after an unmeasured one on the same object
+        [
+            "don't make the drums punchier or louder",
+            [measured('loudness-not-raised-v1', "don't make the drums punchier or louder", onTracks('drums'))],
+            [unread("don't make the drums punchier or louder", unmeasured('punchier'))],
+        ],
         [
             "don't make the drums punchier, the vocal louder or the bass boomier",
             [vocalLouder("don't make the drums punchier, the vocal louder")],
