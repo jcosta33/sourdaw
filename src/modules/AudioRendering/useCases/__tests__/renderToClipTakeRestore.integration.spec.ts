@@ -422,6 +422,49 @@ describe('renderToClip take restore', () => {
         }
     });
 
+    it('puts back a device placed after an earlier undo and redo, activating both plugins', async () => {
+        const rendered = await renderToNewTrack();
+        placeHostedPlugin(rendered.trackId);
+        await undo();
+        await redo();
+        const state = trackStore.value;
+        if (!state) {
+            throw new Error('expected the track store');
+        }
+        const second = {
+            id: 'render-plugin-2',
+            name: 'Delay',
+            type: 'external-plugin',
+            bypassed: false,
+            parameterValues: {},
+            externalPluginId: 'plugin-def',
+            externalInstanceId: 'render-plugin-2-instance',
+        };
+        setTrackStoreState({
+            ...state,
+            tracks: state.tracks.map((track) =>
+                track.id === rendered.trackId ? { ...track, devices: [...track.devices, second] } : track
+            ),
+        });
+        flushAutomergeStorageWrites();
+        const trackOf = () => trackStore.value?.tracks.find((track) => track.id === rendered.trackId);
+        const devicesBeforeSecondUndo = structuredClone(trackOf()?.devices);
+        expect(devicesBeforeSecondUndo?.map((device) => device.id)).toEqual(['render-plugin', 'render-plugin-2']);
+
+        await undo();
+        mocks.activateExternalPlugin.mockClear();
+        await redo();
+
+        expect(trackOf()?.devices).toEqual(devicesBeforeSecondUndo);
+        expect(trackOf()?.clips.map((clip) => clip.id)).toEqual([rendered.clipId]);
+        await vi.waitFor(() => {
+            expect(mocks.activateExternalPlugin.mock.calls.map(([input]) => input.instanceId)).toEqual([
+                'render-plugin-instance',
+                'render-plugin-2-instance',
+            ]);
+        });
+    });
+
     it('refuses the redo when it cannot re-create its clip', async () => {
         const buffer = { length: 44100, numberOfChannels: 2, sampleRate: 44100 } as unknown as AudioBuffer;
         const rendered = renderToClip({
