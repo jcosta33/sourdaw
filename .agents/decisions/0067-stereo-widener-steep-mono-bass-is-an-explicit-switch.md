@@ -8,6 +8,8 @@ owner: The Sourdaw team (extends ADR 0064 to the widener's mono-bass filter, iss
 sources:
     - src/modules/Arrangement/models/PluginDescriptors/BuiltinEffectDescriptors.ts
     - src/modules/Arrangement/models/StoredDeviceParameterMigration.ts
+    - src/modules/AudioEngine/engine/AdjustmentBusNode.ts
+    - src/modules/AudioEngine/services/deviceResolution.ts
     - src/modules/AudioEngine/repositories/devices/modulation/createStereoWidener.ts
     - src/modules/AudioEngine/repositories/devices/modulation/applyStereoWidenerParams.ts
     - src/modules/AudioEngine/repositories/devices/modulation/__tests__/createStereoWidenerMonoBass.spec.ts
@@ -68,8 +70,9 @@ track that printed it.
 
 ## Consequences
 
-- A widener added from now on cuts the side below its crossover by 24 dB/oct. Turning Steep Mono
-  Bass off restores the old, resonant 12 dB/oct sound.
+- A widener device added from now on cuts the side below its crossover by 24 dB/oct. Turning Steep
+  Mono Bass off restores the old, resonant 12 dB/oct sound. The one exception is the widener a
+  `stereo-width` adjustment layer builds, which keeps the legacy filter (decision 6).
 - The mix recipes that retune an existing widener gain one `setDeviceParameter` turning the switch on.
 - The switch lives entirely in the Web Audio graph, live and offline alike, and the acceptance render
   law reads it the same way (a missing key means the old single resonant stage).
