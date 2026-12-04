@@ -334,13 +334,24 @@ pub struct ProcessingGate {
     active: AtomicBool,
     /// Stops performed off the audio thread because no further block was coming.
     off_audio_thread_stops: AtomicU32,
+    /// How many times the intent has turned from stop to start. Wraps.
+    starts_requested: AtomicU32,
 }
 
 impl ProcessingGate {
     /// Intent set by the loader once activation succeeds: the plugin should be
     /// processing as soon as the audio thread next runs it.
     pub fn request_start(&self) {
-        self.requested.store(true, Ordering::Release);
+        if !self.requested.swap(true, Ordering::AcqRel) {
+            self.starts_requested.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// Which start request the current intent belongs to. A changed value is a
+    /// new start after a stop, even when no block ran between the two, so the
+    /// audio thread reads it to tell one refusal episode from the next.
+    pub fn start_request(&self) -> u32 {
+        self.starts_requested.load(Ordering::Acquire)
     }
 
     /// Intent set before deactivate/destroy. Callable from any thread; performs

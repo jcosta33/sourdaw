@@ -119,10 +119,22 @@ function getNameSeparators(name: string): string[] {
 }
 
 /**
+ * Whether the folded joiner is a tab the name's own separator there has none of: text written so lists
+ * two names, where the name read across it would be an accident of the words. A dash, spaced or not,
+ * joins a name's words as a space does ("Bass - Drums" states Bass Drums).
+ */
+function separatesListedNames(joiner: string, nameSeparator: string): boolean {
+    return joiner.includes('\t') && !nameSeparator.includes('\t');
+}
+
+/**
  * Whether the folded joiner is only word space, dashes and the punctuation the name's own separator
  * there has, so "Kick In" reads Kick (In) and "Guitar L-R" reads Guitar L/R.
  */
 function joinsAsNameSeparator(joiner: string, nameSeparator: string): boolean {
+    if (separatesListedNames(joiner, nameSeparator)) {
+        return false;
+    }
     return Array.from(joiner).every(
         (character) => NAME_WORD_SPACE.test(character) || nameSeparator.includes(character)
     );

@@ -149,6 +149,7 @@ export const bassMixRecipes: readonly MixRecipe[] = [
                 kind: 'insert',
                 deviceType: 'builtin-stereo-widener',
                 parameters: [
+                    { paramId: 'width-mono-bass-steep', minimum: 1, maximum: 1 },
                     { paramId: 'width-amount', minimum: 1.1, maximum: 1.35 },
                     { paramId: 'width-mono-bass', minimum: 120, maximum: 200 },
                     { paramId: 'width-side', minimum: 0, maximum: 2 },
