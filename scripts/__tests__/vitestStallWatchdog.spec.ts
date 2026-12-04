@@ -147,10 +147,16 @@ describe('Vitest stall watchdog', () => {
         rmSync(root, { recursive: true, force: true });
     });
 
+    /**
+     * The watchdog measures silence on performance.now, which is faked and frozen here: silence cannot
+     * accumulate while the real fake-Vitest is still starting, so a slow machine never stops it early.
+     * Real setInterval polling continues; a case that expects a stall advances the clock itself.
+     */
     function run(
         env: Record<string, string>,
         extra: { stallTimeoutMs?: number; stopHost?: ChildStopHost } = {}
     ): Promise<number> {
+        vi.useFakeTimers({ toFake: ['performance'] });
         return runZeroTestGuard({
             ...extra,
             vitestBin: bin,
@@ -166,8 +172,47 @@ describe('Vitest stall watchdog', () => {
 
     const stalled = { FAKE_MODE: 'stall', FAKE_MODULES: JSON.stringify(['/repo/a.spec.ts']) };
 
+    function progressFile(name: string): string {
+        return join(diagnostics, readdirSync(diagnostics)[0]!, name);
+    }
+
+    function readCaseWrite(): string | undefined {
+        const [entry] = existsSync(diagnostics) ? readdirSync(diagnostics) : [];
+        const file = entry === undefined ? undefined : join(diagnostics, entry, 'case-ready.json');
+        return file !== undefined && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+    }
+
+    /** Waits for the child to write what the case asserts, then lets the clock reach the stall bound. */
+    async function runStalled(
+        env: Record<string, string>,
+        extra: Parameters<typeof run>[1] = {},
+        written: () => boolean = () => true
+    ): Promise<number> {
+        let ended = false;
+        const running = run({ ...stalled, ...env }, extra).finally(() => {
+            ended = true;
+        });
+        await vi.waitFor(
+            () => {
+                expect(existsSync(progressFile('modules-in-flight.json'))).toBe(true);
+                expect(existsSync(progressFile('case-ready.json'))).toBe(true);
+                expect(written()).toBe(true);
+            },
+            { timeout: 10_000 }
+        );
+        // A poll that sees a write restarts the silence, so advance until a later poll sees none.
+        await vi.waitFor(
+            () => {
+                vi.advanceTimersByTime(1_000);
+                expect(ended).toBe(true);
+            },
+            { timeout: 10_000 }
+        );
+        return running;
+    }
+
     it('fails a silent run, names the file and case, and removes the fake', async () => {
-        const status = await run(stalled);
+        const status = await runStalled({});
 
         expect(status).not.toBe(0);
         const text = errors.join('\n');
@@ -179,7 +224,7 @@ describe('Vitest stall watchdog', () => {
     it('lists a grandchild, reports it left running, and never signals it', async () => {
         const kill = vi.spyOn(process, 'kill');
 
-        const status = await run({ ...stalled, FAKE_GRANDCHILD: '1' });
+        const status = await runStalled({ FAKE_GRANDCHILD: '1' }, {}, () => existsSync(join(root, 'grandchild')));
 
         expect(status).not.toBe(0);
         const grandchild = readPid(root, 'grandchild');
@@ -197,9 +242,12 @@ describe('Vitest stall watchdog', () => {
     it('prints the unavailable-listing line and still stops the child when the table cannot be read', async () => {
         const kill = vi.spyOn(process, 'kill');
 
-        const status = await run(stalled, {
-            stopHost: { listProcesses: () => undefined, report: (line) => errors.push(line) },
-        });
+        const status = await runStalled(
+            {},
+            {
+                stopHost: { listProcesses: () => undefined, report: (line) => errors.push(line) },
+            }
+        );
 
         expect(status).not.toBe(0);
         expect(errors.join('\n')).toContain('process listing unavailable:');
@@ -208,14 +256,14 @@ describe('Vitest stall watchdog', () => {
     });
 
     it('kills a run that ignores SIGTERM after the grace period', async () => {
-        const status = await run({ ...stalled, FAKE_IGNORE_SIGTERM: '1' });
+        const status = await runStalled({ FAKE_IGNORE_SIGTERM: '1' });
 
         expect(status).not.toBe(0);
         await untilGone(readPid(root, 'pid'));
     });
 
     it('names the module still in flight, not the one that ended', async () => {
-        await run({ ...stalled, FAKE_MODULES: JSON.stringify(['/repo/b.spec.ts']) });
+        await runStalled({ FAKE_MODULES: JSON.stringify(['/repo/b.spec.ts']) });
 
         const text = errors.join('\n');
         expect(text).toContain('/repo/b.spec.ts > case X');
@@ -225,7 +273,26 @@ describe('Vitest stall watchdog', () => {
     it('does not kill a run that keeps writing progress', async () => {
         const kill = vi.spyOn(process, 'kill');
 
-        const status = await run({ FAKE_MODE: 'steady' });
+        let ended = false;
+        const running = run({ FAKE_MODE: 'steady' }, { stallTimeoutMs: 1_000 }).finally(() => {
+            ended = true;
+        });
+        // Each new write moves the frozen clock on by a fifth of the bound: the ten writes add up to
+        // twice the bound, so a watchdog that ignored the journal would stall, while one that restarts
+        // its silence on every write never sees more than a fifth of it.
+        let lastWrite: string | undefined;
+        await vi.waitFor(
+            () => {
+                const write = readCaseWrite();
+                if (write !== undefined && write !== lastWrite) {
+                    lastWrite = write;
+                    vi.advanceTimersByTime(200);
+                }
+                expect(ended).toBe(true);
+            },
+            { timeout: 10_000, interval: 10 }
+        );
+        const status = await running;
 
         expect(status).toBe(0);
         expect(errors.join('\n')).not.toContain('vitest stalled');
@@ -237,7 +304,7 @@ describe('Vitest stall watchdog', () => {
         const kill = vi.spyOn(process, 'kill');
 
         await run({ FAKE_MODE: 'steady' });
-        await run(stalled);
+        await runStalled({});
 
         expect(kill.mock.calls).toEqual([]);
     });
@@ -263,7 +330,7 @@ describe('Vitest stall watchdog', () => {
     });
 
     it('still fails a stalled run whose fake exits 0 on SIGTERM', async () => {
-        const status = await run({ ...stalled, FAKE_EXIT_ZERO_ON_SIGTERM: '1' });
+        const status = await runStalled({ FAKE_EXIT_ZERO_ON_SIGTERM: '1' });
 
         expect(status).not.toBe(0);
         expect(errors.join('\n')).toContain('vitest stalled: no progress for');
