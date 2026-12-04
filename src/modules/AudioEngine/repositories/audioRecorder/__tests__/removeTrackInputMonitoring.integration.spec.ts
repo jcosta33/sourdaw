@@ -1,6 +1,7 @@
 import { change, clone, toJS } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { logger } from '#/infra/logger/appLogger';
 import {
@@ -23,7 +24,6 @@ import {
     configureInputMonitoringProjectAccess,
     rearmCommittedTrackInputMonitoring,
     reconcileAutoInputMonitoring,
-    registerAudioEngine,
     startInputMonitoring,
     stopInputMonitoring,
     syncAutoInputMonitoring,
@@ -164,7 +164,7 @@ describe('track deletion releases the input monitor at Command commit', () => {
     }
 
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         stopInputMonitoring();
         vi.clearAllMocks();

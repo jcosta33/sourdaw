@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { type AdjustmentLayer } from '#/modules/Arrangement/stores';
 
 import { adjustmentApplicationStore } from '../../../stores/adjustmentApplicationStore';
-import { registerAudioEngine } from '../../engineAccess/audioEngineToken';
 import { getSharedAdjustmentLayerApplier } from '../sharedAdjustmentLayerApplier';
 
 import { resetSharedAdjustmentLayerApplierForTest } from './resetSharedAdjustmentLayerApplierForTest';
@@ -71,7 +71,7 @@ const GAIN_6DB = 10 ** (6 / 20);
 
 describe('getSharedAdjustmentLayerApplier', () => {
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         vi.clearAllMocks();
         mocks.subscribers = [];
         setTracks([{ id: 't1', gain: 0.8, pan: 0 }]);

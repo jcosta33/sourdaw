@@ -22,7 +22,8 @@ vi.mock('../latencyCompensation/compensation/externalLatencyRegistry', () => ({
     clearAllReportedLatency: vi.fn(),
 }));
 
-import { registerAudioEngine } from '../engineAccess/audioEngineToken';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { ensureBusStrip } from '../engineAccess/ensureBusStrip';
 import { ensureTrackStrip } from '../engineAccess/ensureTrackStrip';
 import { getAudioSampleRate } from '../engineAccess/getAudioSampleRate';
@@ -31,7 +32,7 @@ import { setBusGain } from '../engineAccess/setBusGain';
 
 describe('engine access functions', () => {
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         vi.clearAllMocks();
     });
 

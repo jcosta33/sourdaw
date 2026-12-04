@@ -3,12 +3,15 @@ import { useState } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { ExportDialog } from '../ExportDialog';
 
 const exportSettingsKey = 'sourdaw:export-settings';
 
 describe('ExportDialog controls', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         localStorage.removeItem(exportSettingsKey);
     });
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import {
     projectPpqEndpoints,
     restoreTimelineMapSnapshot,
@@ -17,6 +18,7 @@ import { resolveRenderContext } from '../resolveRenderContext';
 describe('resolveRenderContext', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         restoreTransportSnapshot({ tempo: 120 });
         restoreTimelineMapSnapshot({ tempoMap: { changes: [] } });
         configureOfflinePpqEndpointProjection({

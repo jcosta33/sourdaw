@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
-import { registerAudioEngine } from '../audioEngineToken';
 import { refreshSidechainAlignment } from '../refreshSidechainAlignment';
 import { wireSidechainRoute } from '../wireSidechainRoute';
 
@@ -23,7 +24,7 @@ vi.mock('#/modules/Routing/stores', async (importOriginal) => ({
 
 describe('wireSidechainRoute', () => {
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         vi.clearAllMocks();
     });
 
@@ -47,7 +48,7 @@ describe('wireSidechainRoute', () => {
 
 describe('refreshSidechainAlignment', () => {
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         vi.clearAllMocks();
     });
 

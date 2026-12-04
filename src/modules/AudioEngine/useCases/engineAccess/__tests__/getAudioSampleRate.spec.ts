@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { registerAudioEngine } from '../audioEngineToken';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { getAudioSampleRate } from '../getAudioSampleRate';
 
 const engine_context = vi.hoisted(() => ({ value: null as AudioContext | null }));
@@ -15,7 +16,7 @@ vi.mock('../../../repositories/createWebAudioEngine', () => ({
 
 describe('getAudioSampleRate', () => {
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         engine_context.value = { sampleRate: 48_000 } as AudioContext;
     });
 

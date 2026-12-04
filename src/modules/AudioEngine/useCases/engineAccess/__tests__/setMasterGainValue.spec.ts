@@ -9,6 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import {
@@ -17,7 +18,6 @@ import {
     type AudioGraphCommandBatch,
 } from '../../../models/AudioGraphBackend';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from '../../livePlayback/nativeLiveGraphSessionState';
-import { registerAudioEngine } from '../audioEngineToken';
 import { masterGainState } from '../masterGainState';
 import { setMasterGainValue } from '../setMasterGainValue';
 
@@ -51,7 +51,7 @@ function appliedBatches(): AudioGraphCommandBatch[] {
 }
 
 beforeEach(() => {
-    registerAudioEngine();
+    fillAudioEngineToken();
     mocks.setMasterGain.mockReset();
     apply.mockReset();
     apply.mockResolvedValue(APPLIED);

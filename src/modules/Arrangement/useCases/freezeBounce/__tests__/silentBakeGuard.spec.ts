@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -157,6 +158,7 @@ function projectedSelectionSource() {
 describe('silent bake guard', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         clearHandlerRegistry();
         registerHandlerMap({ restoreFreezeState: handleRestoreFreezeState });
         trackStore.set({ tracks: [], selectedTrackId: null });

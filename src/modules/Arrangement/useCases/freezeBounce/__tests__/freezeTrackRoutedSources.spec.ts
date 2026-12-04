@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -259,6 +260,7 @@ async function freeze(): Promise<void> {
 }
 
 beforeEach(() => {
+    fillAudioEngineToken();
     vi.mocked(digestFreezePrintInput).mockImplementation(realDigest);
     vi.mocked(renderTrackOffline).mockReset();
     vi.mocked(notifyUser).mockReset();

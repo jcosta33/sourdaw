@@ -1,3 +1,4 @@
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { runtimeGraphTopology } from '#/modules/Arrangement/useCases';
 import {
@@ -56,6 +57,7 @@ function captureFixturePreflightState({
 
 export function configureAiWorkflowCommandPreflightFixture(projectId?: string): void {
     fixtureProjectId = projectId;
+    fillAudioEngineToken();
     configureAiWorkflowCommandCheckpointRuntime();
     configureRuntimeGraphProjectRevisionValidator(
         (expectedProjectRevision) => captureProjectRevision() === expectedProjectRevision
@@ -93,6 +95,7 @@ export function ambiguousSameObjectDivergenceMessage(targetIds: readonly string[
 }
 
 export function resetAiWorkflowCommandPreflightFixture(): void {
+    fillAudioEngineToken();
     resetAiWorkflowCommandCheckpointRuntime();
     fixtureProjectId = undefined;
     agentProjectInspectionPort.setProvider(null);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -85,6 +86,7 @@ function projectTrack() {
 describe('registered MIDI device actions with real AudioEngine and TrackNode', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());

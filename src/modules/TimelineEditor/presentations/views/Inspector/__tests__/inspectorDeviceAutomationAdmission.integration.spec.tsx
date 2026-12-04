@@ -2,6 +2,7 @@ import * as Automerge from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import {
@@ -11,7 +12,7 @@ import {
 import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, markerStore, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getAutomationParameterRange, setTrackStoreState } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators, registerAudioEngine } from '#/modules/AudioEngine/useCases';
+import { audioEngine, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
 import { setAutomationParameterRangeResolver } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
@@ -58,7 +59,7 @@ describe('Inspector device automation target admission', () => {
     const scrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
 
     beforeEach(async () => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         Object.assign(audioEngine.context, createMockAudioContext());
         initEngineDeviceCollaborators();
         setAutomationParameterRangeResolver(getAutomationParameterRange);

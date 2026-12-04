@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { Container } from '#/infra/di/Container';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 
@@ -106,6 +107,7 @@ const silentEventBus: GrandBouleEventBus = {
 describe('GrandBoulePanel reads project truth when it opens', () => {
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         setGrandBouleEventBus(silentEventBus);
         trackStore.set({
             tracks: [

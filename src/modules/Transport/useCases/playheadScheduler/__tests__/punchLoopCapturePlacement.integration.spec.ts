@@ -6,6 +6,7 @@ import {
 } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -37,7 +38,6 @@ import {
     builtinSynthVoice,
     configureOfflineMidiEventProjection,
     configureOfflinePpqEndpointProjection,
-    registerAudioEngine,
     renderTrackSubgraphOffline,
     type startAudioRecording,
 } from '#/modules/AudioEngine/useCases';
@@ -584,7 +584,7 @@ function reloadSavedRecordingGeometryWithLiveHistory(): void {
 
 describe('punch audio capture loop placement', () => {
     beforeEach(async () => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('punch audio capture loop placement');
         removeCrdtDoc('root');

@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
@@ -1108,6 +1109,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         setNotificationEventBus(createEventBus<NotificationEvents>());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('slice-three session mirror round trips');

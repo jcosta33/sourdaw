@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -16,7 +17,6 @@ import {
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
-    registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import {
     captureProjectRevision,
@@ -103,7 +103,7 @@ describe('project strip initialization before bus facade and send publication', 
     }
 
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         audioEngine.resetGraph();
         const WorkletNode = globalThis.AudioWorkletNode;

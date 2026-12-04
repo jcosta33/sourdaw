@@ -1,6 +1,7 @@
 import { change, clone, merge, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -185,6 +186,7 @@ describe('importAudioFile semantic undo integration', () => {
         mocks.getAssetTransfer.mockReturnValue(null);
 
         Container.clear();
+        fillAudioEngineToken();
         setArrangementEventBus(new NoopArrangementEventBus());
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];

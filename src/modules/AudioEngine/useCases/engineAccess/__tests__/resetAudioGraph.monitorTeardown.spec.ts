@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { createMockAudioContext } from '../../../../../helpers/__tests__/audioContext.mock';
 import { startInputMonitoring } from '../../../repositories/audioRecorder/inputMonitoring';
 import { inputMonitoringSession } from '../../../repositories/audioRecorder/inputMonitoringSession';
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { externalLatencyRegistry } from '../../latencyCompensation/compensation/externalLatencyRegistry';
-import { registerAudioEngine } from '../audioEngineToken';
 import { resetAudioGraph } from '../resetAudioGraph';
 
 import type { TrackChannelStrip } from '../../../models/AudioEngineState';
@@ -40,7 +41,7 @@ describe('resetAudioGraph monitor teardown (project-switch path)', () => {
     let stripGain: object;
 
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         Object.defineProperty(globalThis.navigator, 'mediaDevices', {
             value: { getUserMedia },
             configurable: true,

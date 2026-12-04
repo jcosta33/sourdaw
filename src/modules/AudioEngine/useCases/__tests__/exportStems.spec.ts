@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createAppError } from '#/infra/errors/createAppError';
 import {
     projectPpqEndpoints,
@@ -244,6 +245,7 @@ function createFakeStemContext(finishOnResume = true): FakeStemContext {
 describe('exportStems', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(null));
         offlineRenderMocks.sidechainStore.value = { routes: [] };
         configureOfflineMidiEventProjection({
@@ -1120,6 +1122,7 @@ describe('exportStems', () => {
 describe('exportStems — option parsing, validation & control flow', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         // A row that fails while holding the lock must not fail every row after it.
         exportCancellationState.renderLock = null;
         exportCancellationState.queuedMusicianExport = null;

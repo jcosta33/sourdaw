@@ -13,6 +13,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { createMock } from '#/infra/di/testing/createMock';
 import { type Logger } from '#/infra/logger/types';
@@ -113,6 +114,7 @@ describe('Toaster removed while its engine is still loading', () => {
     let unsubscribe: () => void;
 
     beforeEach(() => {
+        fillAudioEngineToken();
         toasterStore.set({});
         resetToasterDeviceLifecycleState();
         arrangementMocks.resolveEligibleDeviceWriteTarget.mockReturnValue({

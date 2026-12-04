@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 import { clone, getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -119,6 +120,7 @@ function gateRender() {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    fillAudioEngineToken();
     publicationFault = 'none';
     publicationFaultCalls = 0;
     offlineAllocations = 0;

@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { logger } from '#/infra/logger/appLogger';
 
 import { audioEngine } from '../../repositories/createWebAudioEngine';
 import { getAudioDevices } from '../audioDeviceSelection/getAudioDevices';
 import { setOutputDevice } from '../audioDeviceSelection/setOutputDevice';
-import { registerAudioEngine } from '../engineAccess/audioEngineToken';
 
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: {
@@ -25,7 +25,7 @@ vi.mock('../../repositories/createWebAudioEngine', () => ({
 
 describe('audioDeviceSelection injectables', () => {
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         const enumerateDevices = vi
             .fn()
             .mockResolvedValue([{ deviceId: 'd1', kind: 'audioinput', label: 'Mic' }] as MediaDeviceInfo[]);

@@ -2,6 +2,7 @@ import { getObjectId } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -15,7 +16,7 @@ import {
     type TrackStoreState,
 } from '#/modules/Arrangement/stores';
 import { getPluginById } from '#/modules/Arrangement/useCases';
-import { captureDeviceParameterRuntimeWriteAuthority, registerAudioEngine } from '#/modules/AudioEngine/useCases';
+import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import {
     createAutomationLane,
@@ -187,7 +188,7 @@ function beginMasterCeilingPreview(): HTMLElement {
 
 describe('Proof cumulative disclosure in project truth', () => {
     beforeEach(async () => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => {} });
         const transition = runProjectLoadTransaction();

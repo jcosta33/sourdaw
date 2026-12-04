@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -74,6 +75,7 @@ describe('initToasterKitPersistence on a refused project', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         unhandled.length = 0;
         process.on('unhandledRejection', recordUnhandled);
         clearHandlerRegistry();

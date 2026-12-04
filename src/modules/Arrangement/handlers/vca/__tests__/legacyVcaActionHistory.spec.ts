@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -161,6 +162,7 @@ describe('legacy VCA action history', () => {
 
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         createCrdtDoc('root');

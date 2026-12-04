@@ -23,9 +23,9 @@ vi.mock('../../../../repositories/createWebAudioEngine', () => ({
     audioEngine: { context: mockContext },
 }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { trackStore } from '#/modules/Arrangement/stores';
 
-import { registerAudioEngine } from '../../../engineAccess/audioEngineToken';
 import { getLatencyReport } from '../getLatencyReport';
 
 type MutableTrackStore = { value: { tracks: unknown[] } | null };
@@ -48,7 +48,7 @@ const SIDECHAIN_COMP_MS = (128 / 48000) * 1000;
 
 describe('getLatencyReport', () => {
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         mockTrackStore.value = null;
         ctx.baseLatency = 0;
         delete ctx.outputLatency;

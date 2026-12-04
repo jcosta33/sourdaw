@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -10,7 +11,6 @@ import {
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
-    registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
@@ -75,7 +75,7 @@ function importedTrack() {
 }
 
 beforeEach(async () => {
-    registerAudioEngine();
+    fillAudioEngineToken();
     vi.clearAllMocks();
     vi.stubGlobal('AudioContext', createMockAudioContext);
     vi.stubGlobal('AudioWorkletNode', MeterWorklet);

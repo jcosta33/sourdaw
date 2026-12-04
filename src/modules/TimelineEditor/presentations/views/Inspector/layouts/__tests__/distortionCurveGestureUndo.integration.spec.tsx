@@ -2,6 +2,7 @@ import { clone as cloneDoc } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
@@ -13,12 +14,7 @@ import { useStore } from '#/infra/store/useStore';
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getPluginById, setDeviceParameter } from '#/modules/Arrangement/useCases';
-import {
-    audioEngine,
-    initEngineDeviceCollaborators,
-    registerAudioEngine,
-    updateDeviceParam,
-} from '#/modules/AudioEngine/useCases';
+import { audioEngine, initEngineDeviceCollaborators, updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import * as automationUseCases from '#/modules/Automation/useCases';
 import { setAutomationRecordingDependencies, stopAutomationRecording } from '#/modules/Automation/useCases';
@@ -298,7 +294,7 @@ describe('actual registered Distortion curve through real project and history', 
     beforeEach(async () => {
         vi.clearAllMocks();
         engineWrites.length = 0;
-        registerAudioEngine();
+        fillAudioEngineToken();
         Object.assign(audioEngine.context, createMockAudioContext());
         initEngineDeviceCollaborators();
         configureAutomergeStoragePort(null);

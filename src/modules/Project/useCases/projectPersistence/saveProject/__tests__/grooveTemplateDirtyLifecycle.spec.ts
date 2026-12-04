@@ -1,6 +1,7 @@
 import { change, from, getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import {
     configureAutomergeStoragePort,
@@ -68,6 +69,7 @@ describe('groove template project dirty lifecycle', () => {
     }
 
     beforeEach(() => {
+        fillAudioEngineToken();
         registerProjectLifecycle();
         publication = 'normal';
         document = from({});

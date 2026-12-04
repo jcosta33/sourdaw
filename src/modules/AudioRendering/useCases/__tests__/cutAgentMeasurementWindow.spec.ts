@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { captureOfflineRenderInput, configureOfflinePpqEndpointProjection } from '#/modules/AudioEngine/useCases';
 import {
@@ -97,6 +98,7 @@ function expectEveryCutMatchesItsOwnRender(span: AgentMeasurementWindow): void {
 }
 
 beforeEach(() => {
+    fillAudioEngineToken();
     vi.stubGlobal('AudioBuffer', FrameBuffer);
     trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     configureOfflinePpqEndpointProjection({

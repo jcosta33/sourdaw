@@ -1,6 +1,7 @@
 import { clone as cloneAutomergeDoc, toJS } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
@@ -306,6 +307,7 @@ function expectSuccessorUnchanged(before: ReturnType<typeof state>): void {
 describe('recording terminal through the real snapshot queue', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('recording terminal real queue');
         removeCrdtDoc('root');

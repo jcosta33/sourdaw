@@ -22,6 +22,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { Container } from '#/infra/di/Container';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import {
@@ -69,7 +70,6 @@ import {
     offlinePpqEndpointProjectorState,
     type OfflinePpqEndpointProjector,
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
-import { registerAudioEngine } from '../../engineAccess/audioEngineToken';
 import { armNativeLiveAutomationWriter } from '../armNativeLiveAutomationWriter';
 import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
 import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
@@ -1397,7 +1397,7 @@ describe('live store edits on the existing writer pass', () => {
         'restores a pending $control control after typed revert and re-arm following $application',
         async ({ control, application }) => {
             Container.clear();
-            registerAudioEngine();
+            fillAudioEngineToken();
             configureAutomergeStoragePort(null);
             removeCrdtDoc('root');
             createCrdtDoc('root');
@@ -1621,7 +1621,7 @@ describe('live store edits on the existing writer pass', () => {
 
     it('replays raw gain after the owning typed VCA action with a gain lane, without one and with automation off', async () => {
         Container.clear();
-        registerAudioEngine();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         createCrdtDoc('root');

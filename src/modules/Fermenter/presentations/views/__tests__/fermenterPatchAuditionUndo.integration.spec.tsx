@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -24,7 +25,7 @@ import {
     persistDevicePatch,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine, registerAudioEngine } from '#/modules/AudioEngine/useCases';
+import { audioEngine } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import {
     clearHandlerRegistry,
@@ -211,7 +212,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     let otherPatch: FermenterPatch;
 
     beforeEach(async () => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         notices = [];
         const bus = createEventBus<{
             'ui.notify': NotifyPayload;

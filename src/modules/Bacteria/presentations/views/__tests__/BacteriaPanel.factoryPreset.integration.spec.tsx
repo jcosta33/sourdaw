@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -10,7 +11,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators, registerAudioEngine } from '#/modules/AudioEngine/useCases';
+import { audioEngine, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -132,7 +133,7 @@ function publishPeerBitDepth(transaction: object): void {
 
 describe('Bacteria factory preset history', () => {
     beforeEach(async () => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         scalar.mockClear();
         patch.mockClear();
         setNotificationEventBus(

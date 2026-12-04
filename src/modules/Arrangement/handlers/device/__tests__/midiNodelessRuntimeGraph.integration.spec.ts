@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -12,7 +13,6 @@ import {
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
     mirrorDeviceChainDelta,
-    registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
@@ -155,7 +155,7 @@ function warmProject(instrumentType = 'builtin-synth'): { track: Track; bus: Tra
 }
 
 beforeEach(async () => {
-    registerAudioEngine();
+    fillAudioEngineToken();
     vi.clearAllMocks();
     vi.stubGlobal('AudioWorkletNode', audio.MeterWorklet);
     configureAutomergeStoragePort(null);

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { toJS } from '@automerge/automerge';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
@@ -258,6 +259,7 @@ describe('imported sample placement after real cache eviction', () => {
     });
 
     beforeEach(async () => {
+        fillAudioEngineToken();
         extraProtectedIds = [];
         batchAdmission.pressure = undefined;
         batchAdmission.actions = [];

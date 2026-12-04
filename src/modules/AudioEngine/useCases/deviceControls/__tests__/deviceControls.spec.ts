@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
-import { registerAudioEngine } from '../../engineAccess/audioEngineToken';
 import { addMidiFxToStrip } from '../addMidiFxToStrip';
 import { removeMidiFxFromStrip } from '../removeMidiFxFromStrip';
 import { scheduleDeviceKeyOff } from '../scheduleDeviceKeyOff';
@@ -19,7 +20,7 @@ import { updateMidiFxParam } from '../updateMidiFxParam';
 // asserts the exact method + argument list reaching the engine.
 describe('deviceControls delegators', () => {
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
     });
 
     afterEach(() => {

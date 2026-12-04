@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { initCrumbsModePush } from '#/app/initCrumbsModePush';
 import { eventBus } from '#/app/registerDependencies';
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
@@ -14,7 +15,6 @@ import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
 import { createHandler } from '#/utils/createHandler';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
-import { registerAudioEngine } from '../../useCases/engineAccess/audioEngineToken';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
 import { createDeviceReadinessDiagnostics } from '../deviceReadinessDiagnostics';
 import { TrackNode, type TrackNodeDeps } from '../TrackNode';
@@ -408,7 +408,7 @@ describe('Crumbs panel edits reach the node in the track strip', () => {
     let strip: StripHarness;
 
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         Element.prototype.setPointerCapture = vi.fn();
         Element.prototype.releasePointerCapture = vi.fn();
         seedTrackWithDevice(CRUMBS_DEVICE_ID, 'builtin-crumbs');

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -55,6 +56,7 @@ function seedTracks(tracks: ReturnType<typeof createTrack>[]): void {
 describe('addTrack default names', () => {
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         setArrangementEventBus(createEventBus<ArrangementTrackEvents>());
         automergeStorage.configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('add track default name integration');

@@ -56,6 +56,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getTrackStrip: () => ({ deviceNodes: engineStub.nodes }),
 }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -80,7 +81,7 @@ import {
     recordingMidiSourceBeatAt,
     isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine, builtinSynthVoice, registerAudioEngine } from '#/modules/AudioEngine/useCases';
+import { audioEngine, builtinSynthVoice } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -141,7 +142,7 @@ const noActionHistoryMetadataPort = {
  */
 describe('a recorded controller-only take, played by the window scheduler', () => {
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('controller take playback integration');
         removeCrdtDoc('root');

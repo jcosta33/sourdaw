@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import {
     configureAutomergeStoragePort,
@@ -10,7 +11,6 @@ import { createTrack, getArrangementHandlers, setArrangementEventBus } from '#/m
 import {
     audioEngine,
     configureInputMonitoringProjectAccess,
-    registerAudioEngine,
     startInputMonitoring,
     stopInputMonitoring,
     syncAutoInputMonitoring,
@@ -96,7 +96,7 @@ describe('palette Delete Track commits capture ownership through the registered 
     }
 
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         actionHarness.opens.length = 0;
         configureAutomergeStoragePort(null);
         stopInputMonitoring();

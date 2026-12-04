@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { decodeAudioFileBuffer } from '../decodeAudioFileBuffer';
-import { registerAudioEngine } from '../engineAccess/audioEngineToken';
 
 const mocks = vi.hoisted(() => ({
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -41,7 +42,7 @@ function makeFile(name: string): File {
 
 describe('decodeAudioFileBuffer', () => {
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         vi.clearAllMocks();
         mocks.decodeAudioBytesWasm.mockResolvedValue(null);
     });

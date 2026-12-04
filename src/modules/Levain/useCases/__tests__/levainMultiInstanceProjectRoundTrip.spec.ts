@@ -31,6 +31,7 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { initLevainDeviceStateProjectAccess } from '#/app/initLevainDeviceStateProjectAccess';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
@@ -41,7 +42,7 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { persistDeviceParam, resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators, registerAudioEngine } from '#/modules/AudioEngine/useCases';
+import { audioEngine, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
 import { registerCrdtStorageRuntime, removeCrdtDoc, resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
@@ -78,7 +79,7 @@ describe('two Levain patches across a named-project reopen', () => {
     let frameCallbacks: FrameRequestCallback[];
 
     beforeEach(async () => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         audioEngine.resetGraph();
         initEngineDeviceCollaborators();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
@@ -110,7 +111,7 @@ describe('two Levain patches across a named-project reopen', () => {
             writeNativeBuiltinParameters: vi.fn(),
             sendNativeLiveMidiControl: vi.fn(() => Promise.resolve(true)),
         });
-        registerAudioEngine();
+        fillAudioEngineToken();
         setArrangementEventBus({ emit: () => Promise.resolve() });
         expect(await newProject('Two Levain instruments')).toBe(true);
         initLevainDeviceStateProjectAccess();

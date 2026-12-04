@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -104,6 +105,7 @@ const routes: ReadonlyArray<{ name: string; action: AppAction; removedTrackIds: 
 // until the project was replaced.
 describe('track removal releases its hosted plugin instances', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         pluginHostMocks.activateExternalPlugin.mockReset();
         pluginHostMocks.unloadPluginCarryingLiveState.mockReset();
         pluginHostMocks.activateExternalPlugin.mockReturnValue(Promise.resolve({ status: 'active' }));

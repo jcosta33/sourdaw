@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import {
@@ -96,6 +97,7 @@ function canonicalAddNotesAction(action: Extract<AppAction, { type: 'addNotes' }
 describe('handleAddNotes', () => {
     beforeEach(() => {
         vi.restoreAllMocks();
+        fillAudioEngineToken();
         clearHandlerRegistry();
         registerHandlerMap({ addNotes: handleAddNotes, restoreMidiClipNotes: handleRestoreMidiClipNotes });
         clearUndoHistory();

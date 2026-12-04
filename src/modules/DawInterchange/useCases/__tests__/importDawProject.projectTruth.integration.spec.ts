@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -147,6 +148,7 @@ describe('DAWproject import project truth and PCM publication', () => {
     beforeAll(async () => {
         database = installTransactionalIndexedDb();
         runtime = await importRuntime();
+        fillAudioEngineToken();
         const context = runtime.audio.getAudioContext();
         audioContext = context;
         const originalCreateBuffer = Object.getOwnPropertyDescriptor(context, 'createBuffer');
@@ -170,6 +172,7 @@ describe('DAWproject import project truth and PCM publication', () => {
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         localStorage.clear();
         Container.clear();
+        fillAudioEngineToken();
         runtime.crdt.resetCrdtProjectAuthority('DAWproject integration');
         runtime.crdt.registerCrdtStorageRuntime();
         runtime.commandStores.clearHandlerRegistry();

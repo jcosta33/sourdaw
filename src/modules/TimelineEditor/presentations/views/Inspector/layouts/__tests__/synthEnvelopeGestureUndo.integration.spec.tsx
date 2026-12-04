@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
@@ -16,7 +17,6 @@ import {
     audioEngine,
     getAudioContext,
     initEngineDeviceCollaborators,
-    registerAudioEngine,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
@@ -454,7 +454,7 @@ describe('actual registered Synth envelope through real project and history', ()
     beforeEach(async () => {
         vi.clearAllMocks();
         engineWrites.length = 0;
-        registerAudioEngine();
+        fillAudioEngineToken();
         Object.assign(audioEngine.context, createMockAudioContext());
         initEngineDeviceCollaborators();
         configureAutomergeStoragePort(null);

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
-import { registerAudioEngine } from '../../engineAccess/audioEngineToken';
 import { scheduleTrackGain } from '../scheduleTrackGain';
 
 vi.mock('../../../repositories/createWebAudioEngine', () => ({
@@ -10,7 +11,7 @@ vi.mock('../../../repositories/createWebAudioEngine', () => ({
 
 describe('scheduleTrackGain', () => {
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         vi.clearAllMocks();
     });
 

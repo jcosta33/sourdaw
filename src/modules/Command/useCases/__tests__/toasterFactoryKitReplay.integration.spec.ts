@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -192,6 +193,7 @@ describe('Toaster factory kit history through production Command and document st
         setNotificationEventBus(createEventBus<NotificationEvents>());
     });
     beforeEach(async () => {
+        fillAudioEngineToken();
         clearUndoHistory();
         sessionStorage.removeItem(SESSION_KEY);
         await activateProject();

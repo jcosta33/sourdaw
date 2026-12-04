@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -8,12 +9,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import {
-    audioEngine,
-    initEngineDeviceCollaborators,
-    registerAudioEngine,
-    updateDeviceParam,
-} from '#/modules/AudioEngine/useCases';
+import { audioEngine, initEngineDeviceCollaborators, updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -216,7 +212,7 @@ function queueKeyboardThenRelease(knob: HTMLElement): void {
 
 describe('Bacteria Play Input gain', () => {
     beforeEach(async () => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         engineWrites.mockClear();
         notices.mockClear();
         const bus = createEventBus<{

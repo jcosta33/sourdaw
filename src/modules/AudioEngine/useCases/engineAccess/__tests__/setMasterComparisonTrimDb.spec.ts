@@ -10,6 +10,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { clampFaderGain, dbToGain, FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import {
@@ -18,7 +19,6 @@ import {
     type AudioGraphCommandBatch,
 } from '../../../models/AudioGraphBackend';
 import { nativeLiveGraphSession } from '../../livePlayback/nativeLiveGraphSessionState';
-import { registerAudioEngine } from '../audioEngineToken';
 import { masterGainState } from '../masterGainState';
 import { setMasterComparisonTrimDb } from '../setMasterComparisonTrimDb';
 import { setMasterGainValue } from '../setMasterGainValue';
@@ -54,7 +54,7 @@ function engineLevel(): number {
 }
 
 beforeEach(() => {
-    registerAudioEngine();
+    fillAudioEngineToken();
     mocks.setMasterGain.mockReset();
     apply.mockReset();
     apply.mockResolvedValue(APPLIED);
