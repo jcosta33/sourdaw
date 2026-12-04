@@ -5015,7 +5015,12 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                 }
             })();
             void parentBoundary.controller.catch(() => undefined);
-            await parentBoundary.owner;
+            // An owner failing before the deadline returns the body normally, so `it.fails` reports the
+            // case as unexpectedly passing; only the held-until-deadline timeout can satisfy it.
+            await parentBoundary.owner.then(
+                () => undefined,
+                (error: unknown) => error
+            );
         },
         10_000
     );
@@ -7050,6 +7055,7 @@ describe('fixture lifetime deadline integration', () => {
     const oldClosed = deferred();
     const admissionEntered = deferred();
     const timedOut = deferred();
+    const failedBeforeDeadline = deferred();
     const events: string[] = [];
     const sentinel = new Error('controlled fixture release');
     let reason = '';
@@ -7108,6 +7114,8 @@ describe('fixture lifetime deadline integration', () => {
                     throw new Error('expected controlled release');
                 } catch (error) {
                     if (error !== sentinel) {
+                        failedBeforeDeadline.release();
+                        holdCleanup.release();
                         throw error;
                     }
                 } finally {
@@ -7134,7 +7142,15 @@ describe('fixture lifetime deadline integration', () => {
                     holdCleanup.release();
                 }
             })();
-            await owner;
+            // An owner failing before the deadline returns the body normally, so `it.fails` reports the
+            // case as unexpectedly passing; only the held-until-deadline timeout can satisfy it.
+            await Promise.race([
+                owner.then(
+                    () => undefined,
+                    (error: unknown) => error
+                ),
+                failedBeforeDeadline.promise,
+            ]);
         },
         10_000
     );
@@ -7190,6 +7206,6 @@ describe('fixture lifetime deadline integration', () => {
                     closeChatProject();
                 }
             }),
-        30_000
+        CORPUS_RUN_TIMEOUT_MS
     );
 });
