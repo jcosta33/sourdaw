@@ -2368,6 +2368,12 @@
         },
         {
             "surface": "project-source",
+            "file": "scripts/deliverPullRequest.ts",
+            "value": "https://github.com/${slot}/actions/runs/",
+            "templateSha256": "9ac168c64ea64b1a76a193ba4bf176e5e3ec413d7be10f946a45f8356047e0ea"
+        },
+        {
+            "surface": "project-source",
             "file": "scripts/dependencyLicenseReport.ts",
             "value": "https://crates.io/api/v1/crates/${slot}/${slot}/download",
             "templateSha256": "76033b3c969dd78f5a5033be69b396efae1e6de3ab36abb07552ce9c721667ae"
