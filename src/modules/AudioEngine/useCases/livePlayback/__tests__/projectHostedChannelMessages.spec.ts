@@ -290,13 +290,16 @@ describe('projectHostedChannelMessages — a frozen take’s stored rows (#7685)
         overrides: Partial<Track['clips'][number]> & { midiTakeSource?: ResolvedClip['midiTakeSource'] }
     ): ResolvedClip {
         const base = clip(overrides);
-        return {
+        const resolved: ResolvedClip = {
             ...base,
-            ...(overrides.midiTakeSource ? { midiTakeSource: overrides.midiTakeSource } : {}),
             regionStartBeat: base.startBeat,
             regionEndBeat: base.endBeat,
             sourceStartBeat: base.startBeat,
         };
+        if (overrides.midiTakeSource) {
+            resolved.midiTakeSource = overrides.midiTakeSource;
+        }
+        return resolved;
     }
 
     function messagesFor(
