@@ -17,7 +17,14 @@ const startPatterns: ReadonlyArray<{ kind: StartKind; pattern: RegExp }> = [
     { kind: 'prohibition', pattern: /\b(?:keep\s+(?:your\s+)?)?hands\s+off\b/giu },
     { kind: 'prohibition', pattern: /\bwithout\s+(?:touching|changing|altering|moving|editing)\b/giu },
     { kind: 'prohibition', pattern: /\bno\s+changes?\s+to\b/giu },
-    { kind: 'prohibition', pattern: new RegExp(String.raw`\b(?:${SKIP_VERBS.join('|')})\b`, 'giu') },
+    // A negated skip verb ("don't skip Keys", "without skipping Keys") asks to include what it names, not to set it aside.
+    {
+        kind: 'prohibition',
+        pattern: new RegExp(
+            String.raw`(?<!\b(?:do\s+not|don['’]t|never|without)\s+)\b(?:${SKIP_VERBS.join('|')})\b`,
+            'giu'
+        ),
+    },
     {
         kind: 'carve-out',
         pattern: /\b(?:except(?:\s+for)?|excluding|but\s+not|apart\s+from|other\s+than|besides)\b/giu,

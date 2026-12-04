@@ -256,6 +256,15 @@ describe('a compiled pick reads the request less the other instructions that nam
         ).toEqual(UNAUTHORIZED);
     });
 
+    it.each([
+        ['Mute Vocals. Pan -- Keys, that track, left', 'Pan -- Keys, that track, left'],
+        ['Mute Vocals.    Pan Keys, that track, left', '   Pan Keys, that track, left'],
+    ])('refuses Vocals for "%s", whose own instruction names Keys before "that track"', (prompt, clause) => {
+        expect(
+            admitPick(prompt, clause, (instruction) => pickTerms(trackNamed('Vocals'), ['track-vocals'], instruction))
+        ).toEqual(UNAUTHORIZED);
+    });
+
     it('refuses Keys for "mute Keys and set the pad to 60%", whose own instruction refers back to nothing', () => {
         const padMix = createProjectContext([keys, createTrack('track-synth-pad', 'Synth Pad')]);
         const prompt = 'mute Keys and set the pad to 60%';

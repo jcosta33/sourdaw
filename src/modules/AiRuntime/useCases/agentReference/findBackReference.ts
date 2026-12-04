@@ -1,8 +1,7 @@
-import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { type BackReference } from './scopeToInstruction';
 
 /** "that track" points at a track as "this track" does, though the shared reading takes only the latter. */
-export const DEMONSTRATIVE_TRACK_REFERENCE = /\bthat (?:audio |midi |bus |folder )?track\b/u;
+export const DEMONSTRATIVE_TRACK_REFERENCE = /\bthat\s+(?:(?:audio|midi|bus|folder)\s+)?track\b/iu;
 
 /** "it" or "its", which may stand for the selected track. */
 export const SELECTION_PRONOUN = /\bits?\b/iu;
@@ -38,7 +37,7 @@ export function findBackReference(
 ): BackReference | undefined {
     const references: { index: number | undefined; plural: boolean }[] = [
         { index: SELECTION_PRONOUN.exec(masked)?.index, plural: false },
-        { index: DEMONSTRATIVE_TRACK_REFERENCE.exec(normalizeAgentReferenceText(instruction))?.index, plural: false },
+        { index: DEMONSTRATIVE_TRACK_REFERENCE.exec(masked)?.index, plural: false },
         { index: PLURAL_BACK_REFERENCE.exec(masked)?.index, plural: true },
         { index: findListBackReference(masked, instruction, statesTracks), plural: true },
     ];

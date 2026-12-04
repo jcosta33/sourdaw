@@ -3335,6 +3335,29 @@ describe('an ordinary word that only starts a track name states no track', () =>
     });
 });
 
+describe('a negated skip verb includes what it names rather than protecting it', () => {
+    it.each([
+        "Lower Vocals and Drums by 3 dB, and don't skip Keys",
+        'Lower Vocals and Drums by 3 dB without skipping Keys',
+    ])('refuses no Keys cut as protected for "%s"', (prompt) => {
+        const result = compileMix(prompt, [trackItem('setTrackGain', mixKeys, { deltaDb: -3 })]);
+
+        expect(result.rejections.map((rejection) => rejection.reason)).not.toContain(PROTECTED_TRACK);
+    });
+});
+
+describe('an instruction naming its own track before "that track" refers back to none', () => {
+    it.each([
+        'Turn Vocals down 3 dB. Then bypass the EQ on -- Keys, that track.',
+        'Turn Vocals down 3 dB.    Bypass the EQ on Keys, that track.',
+    ])('refuses the Vocals EQ for "%s"', (prompt) => {
+        const result = compileMix(prompt, [bypassItem(mixVocalsEq, mixVocals.id)]);
+
+        expect(targetsOf(result, 'deviceId')).not.toContain(mixVocalsEq.id);
+        expect(result.rejections).not.toEqual([]);
+    });
+});
+
 /** The mix, whose Reverb Bus holds the word "reverb", with a catalog offering a reverb, a delay and a synth. */
 const effectContext: ProjectContext = {
     ...mixContext,

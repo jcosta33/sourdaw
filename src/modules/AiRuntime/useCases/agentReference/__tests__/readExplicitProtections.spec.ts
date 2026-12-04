@@ -452,6 +452,15 @@ describe('readExplicitProtections', () => {
         });
 
         it.each([
+            "Lower Vocals and Drums by 3 dB, and don't skip Keys",
+            'Lower Vocals and Drums by 3 dB, and do not ignore the Bass',
+            'Lower Vocals and Drums by 3 dB without skipping Keys',
+            'Lower Vocals and Drums by 3 dB, never ignore Keys',
+        ])('protects nothing a negated skip verb includes in "%s"', (prompt) => {
+            expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual([]);
+        });
+
+        it.each([
             ['Do not change Keys, not Bass or Drums.', [keys.id, drums.id]],
             ['Do not change Keys, not Bass, Drums.', [keys.id, drums.id]],
             ['Do not change Keys and not Bass.', [keys.id]],
