@@ -141,10 +141,6 @@ describe('validateActions', () => {
         },
         { type: 'createVcaGroup', payload: { name: 'Band', trackIds: [], vcaGroupId: 'vca-new' } },
         { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', eventId: 'chord-1' } },
-        {
-            type: 'createAdjustmentLayer',
-            payload: { name: 'Glue', effectType: 'compressor', layerId: 'layer-1' },
-        },
     ] as const)('should reject payloads outside the initiating contract for $type', (action) => {
         expect(validateActions([action] as unknown as RuntimeAction[])).toEqual([]);
         expect(mockLogger.warn).toHaveBeenCalledWith(`Command-owned payload fields rejected for action ${action.type}`);

@@ -1170,7 +1170,6 @@ const validators = {
         param.numerator <= 32 &&
         isNumber(param.denominator) &&
         [2, 4, 8, 16].includes(param.denominator),
-    createAdjustmentLayer: 'unchecked',
     addAdjustmentRegion: (param): param is PayloadOf<'addAdjustmentRegion'> =>
         isObj(param) &&
         hasExactKeys(param, ['layerId', 'startBeat', 'endBeat', 'blend', 'fadeInBeats', 'fadeOutBeats']) &&
@@ -1295,9 +1294,6 @@ const validators = {
     toggleChordTrack: (param): param is PayloadOf<'toggleChordTrack'> =>
         isObj(param) && hasExactKeys(param, ['enabled']) && typeof param.enabled === 'boolean',
 
-    // MIDI routing + output
-    setMidiOutput: 'unchecked',
-    clearMidiOutput: 'unchecked',
     connectPush: 'unchecked',
     disconnectPush: 'unchecked',
     setControlSurface: 'unchecked',
