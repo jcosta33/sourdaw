@@ -87,6 +87,9 @@ The product pilot also reports direct calls to the global `Boolean`, `String`, a
 `Number` constructors with `new`. Oxlint 1.93 can turn these objects into primitives
 in direct fix mode, which changes truthiness or runtime type. Both `pnpm lint` and
 `pnpm lint:fix` run the quality pass in check mode.
+The stock `eslint/prefer-object-has-own` rule also stays in the read-only quality pass.
+With a nullish receiver, the legacy call can coerce the key before throwing.
+`Object.hasOwn` throws before coercing the key.
 
 The product pilot uses stock `eslint/no-unreachable-loop` to report classic `for` and `while`
 loops whose bodies always exit before the next iteration. `for...of` and `for...in` can
