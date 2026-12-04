@@ -40,7 +40,7 @@ const TRACK_ID = 'track-recording';
 
 type StartAudioRecordingFn = (typeof import('#/modules/AudioEngine/useCases'))['startAudioRecording'];
 type RecordingTerminal = Parameters<StartAudioRecordingFn>[1];
-type StartPlaybackFn = (typeof import('../startPlayback'))['startPlayback'];
+type StartPlaybackFn = (onRoll?: (contextSeconds: number, beat: number) => void) => Promise<void>;
 type CacheAudioBufferFn = (typeof import('#/modules/AudioEngine/useCases'))['cacheAudioBuffer'];
 
 type CommitRecordingFn = (typeof import('#/modules/Arrangement/useCases'))['commitRecording'];
