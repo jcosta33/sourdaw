@@ -12,6 +12,7 @@ export const qualityRuleIds = [
     'eslint/no-else-return',
     'eslint/no-lonely-if',
     'eslint/no-new-wrappers',
+    'eslint/no-sequences',
     'eslint/no-unreachable-loop',
     'eslint/prefer-object-has-own',
     'sourdaw-craft/no-complex-ternary-branch',

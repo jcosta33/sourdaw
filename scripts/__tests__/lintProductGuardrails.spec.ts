@@ -311,6 +311,74 @@ export function finishGesture(record: () => boolean, commit: () => void) {
     45_000
 );
 
+it.each(['check', '--fix'])(
+    'reports implicit comma sequences only in product code and leaves files unchanged in %s mode',
+    (mode) => {
+        const source = `export function prepareResult(prepare: () => void, result: string) {
+    return prepare(), result;
+}
+
+export function finishGesture(record: () => void, commit: () => void) {
+    record(), commit();
+}
+
+export function deliberateSequence(prepare: () => void, result: string) {
+    return (prepare(), result);
+}
+
+export function collectPairs(collect: (pair: number[], bounds: { left: number; right: number }) => void) {
+    let left: number;
+    let right: number;
+    for (left = 0, right = 4; left < right; left++, right--) {
+        collect([left, right], { left, right });
+    }
+}
+`;
+        const productDirectory = mkdtempSync(join(root, 'src/lint-product-guardrails-'));
+        const scriptDirectory = mkdtempSync(join(root, 'scripts/lint-product-guardrails-'));
+        try {
+            const targets = [
+                ...writeFixtureProject(productDirectory, ['product.ts', 'product.tsx', 'product.spec.ts'], source),
+                ...writeFixtureProject(scriptDirectory, ['tooling.ts'], source),
+            ];
+            const argv = buildQualityLintArgv(targets).slice(2);
+            if (mode === '--fix') {
+                argv.push(mode);
+            }
+            const result = spawnSync(resolve(root, 'node_modules/.bin/oxlint'), argv, {
+                cwd: root,
+                encoding: 'utf8',
+                timeout: 30_000,
+            });
+            expect(result.error).toBeUndefined();
+            const report = parseQualityReport(result.stdout, root);
+            expect(report.fileCount).toBe(targets.length);
+            const rule = 'eslint/no-sequences';
+            expect(
+                report.diagnostics
+                    .toSorted((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0))
+                    .map(({ file, rule, line, column, severity }) => [file, rule, line, column, severity])
+            ).toEqual(
+                targets.slice(0, 2).flatMap((file) => [
+                    [file, rule, 2, 21, 'error'],
+                    [file, rule, 6, 13, 'error'],
+                ])
+            );
+            expect(result.status, result.stdout + result.stderr).toBe(1);
+            const budget = readQualityBudget(root);
+            expect([...budget.values()].some((rules) => rules.has(rule))).toBe(false);
+            expect(reconcileQualityBudget(report, budget, targets, root).failed).toBe(true);
+            expect(targets.map((target) => readFileSync(resolve(root, target), 'utf8'))).toEqual(
+                targets.map(() => source)
+            );
+        } finally {
+            rmSync(productDirectory, { recursive: true, force: true });
+            rmSync(scriptDirectory, { recursive: true, force: true });
+        }
+    },
+    45_000
+);
+
 it('reports legacy own-property calls in product code and leaves the quality pass read-only', () => {
     const legacy = 'Object.prototype.hasOwnProperty.call(scales, key)';
     const modern = 'Object.hasOwn(scales, key)';
