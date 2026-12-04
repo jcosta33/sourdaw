@@ -7218,9 +7218,15 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
         ['could you before a value clause', P0_CARD, 'could you make it 4 dB', [vocalsBy(-4)]],
         ['can you before a value clause', P0_CARD, 'can you make it 4 dB', [vocalsBy(-4)]],
         ['a trailing question mark', P0_CARD, 'make it 4 dB?', [vocalsBy(-4)]],
-        ['the card’s own gain wording with a new figure', GAIN_CARD, 'set Vocals gain to 80%', [vocalsGain(0.8)]],
     ] as const)('grounds %s', (_kind, card, refinement, calls) => {
         const outcome = outcomeOf(refine(card, refinement, calls));
+
+        expect(outcome.status, JSON.stringify(outcome.said)).toBe('grounded');
+    });
+
+    // Pin of behaviour that predates #5541 (3): it grounds identically on the merge base.
+    it('grounds the card’s own gain wording with a new figure', () => {
+        const outcome = outcomeOf(refine(GAIN_CARD, 'set Vocals gain to 80%', [vocalsGain(0.8)]));
 
         expect(outcome.status, JSON.stringify(outcome.said)).toBe('grounded');
     });
@@ -7235,6 +7241,15 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
             said: expect.stringContaining('without framing or control characters'),
         });
     });
+
+    it.each(['Kick-In, rename Bass to Kick-In', 'rename Bass to Kick-In and Kick-In'])(
+        'reads a clause that is exactly a stated hyphenated name as that name in %j, with no unread-mark question',
+        (refinement) => {
+            const outcome = outcomeOf(refine(P1_CARD, refinement, [vocalsBy(-3), snareBy(-2), rename('Kick-In')]));
+
+            expect(JSON.stringify(outcome.said)).not.toMatch(/What does .* mean\?/u);
+        }
+    );
 
     it('grounds a trailing exclamation mark on a value clause', () => {
         expect(outcomeOf(refine(P0_CARD, 'make it 4 dB!', [vocalsBy(-4)])).status).toBe('grounded');

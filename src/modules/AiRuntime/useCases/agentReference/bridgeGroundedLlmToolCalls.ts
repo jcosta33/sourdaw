@@ -91,7 +91,6 @@ import {
     SPENT_CREATION_BUDGET_INFIX,
     SPENT_CREATION_BUDGET_PREFIX,
 } from './creativeAuthorityReasons';
-import { dropQualifiedLevelScope } from './dropQualifiedLevelScope';
 import { type CoordinatedTrackList, findCoordinatedTrackLists } from './findCoordinatedTrackLists';
 import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
 import { getArticulationTransferPromptScope } from './getArticulationTransferPromptScope';
@@ -175,6 +174,7 @@ import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutRefe
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
 import { isBatchLocalDeviceParameterTarget } from './isBatchLocalDeviceParameterTarget';
+import { levelScopeIsQualified } from './levelScopeIsQualified';
 import { projectBatchLocalCreation } from './projectBatchLocalCreation';
 import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
@@ -1855,15 +1855,17 @@ function resolveActionPromptScope({
             takesContinuation = true;
             continue;
         }
-        dropQualifiedLevelScope({
-            actionName,
-            catalog,
-            clause,
-            context,
-            follows: continuesScope,
-            previous: previousScope,
-            scopes: matchingScopes,
-        });
+        if (
+            levelScopeIsQualified({
+                actionName,
+                catalog,
+                clause,
+                context,
+                follows: continuesScope && previousScope !== undefined,
+            })
+        ) {
+            matchingScopes.pop();
+        }
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)

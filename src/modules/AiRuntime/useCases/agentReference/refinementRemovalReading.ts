@@ -433,15 +433,15 @@ function readRefinementRemovals(input: {
     };
 }
 
-/**
- * How a refinement's removal, negation and protection clauses read against the pending card it refines,
- * before any value clause is read.
- */
 /** What to ask of a clause beside a removal that may withdraw or qualify it, whichever route read the removal. */
 function askQualifierBesideRemoval(clauseText: string): string {
     return `"${clauseText.trim()}" beside a removal does not say whether that change is removed. Name each pending change to remove, as in "remove the snare".`;
 }
 
+/**
+ * How a refinement's removal, negation and protection clauses read against the pending card it refines,
+ * before any value clause is read.
+ */
 export const refinementRemovalReading = {
     read: readRefinementRemovals,
     negatedClauseReason: NEGATED_CLAUSE_REASON,

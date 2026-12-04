@@ -58,6 +58,15 @@ type ClauseScopeInput = {
     ownActionWords: (index: number) => readonly string[] | null;
 };
 
+/** A quotation mark around a name the refinement states. */
+const NAME_QUOTE_OPENERS = '"“‘\'«`';
+const NAME_QUOTE_CLOSERS = '"”’\'»`';
+/**
+ * A name written without quotes whose marks all sit inside it ("Kick-In", "Kick/Snare", "Kick & Snare"):
+ * words joined by a hyphen, slash, period or apostrophe that touch letters on both sides, a spaced
+ * ampersand or spaces. Any other mark, a spaced dash above all, may end the name and state something else.
+ */
+const PLAIN_NAME = /^[\p{L}\p{N}]+(?:(?:[-/.'’]|\s+&\s+|\s+)[\p{L}\p{N}]+)*$/u;
 const OPEN_VALUE_REASON = 'The refinement leaves part of the change it asks for open.';
 const COMPARATIVE =
     /^(?:(?:make it|go|do it)\s+)?(?:(?:a\s+)?(?:bit|little|touch|tad|lot)\s+|slightly\s+|much\s+|even\s+)?(less|more)(?:\s+please)?$/u;
@@ -311,15 +320,17 @@ function findClauseCombinationQuestion(input: {
 
 const UNREAD_MARK_REASON = 'The refinement holds a mark its clause grammar does not read.';
 
-/** A quotation mark around a name the refinement states. */
-const NAME_QUOTE_OPENERS = '"“‘\'«`';
-const NAME_QUOTE_CLOSERS = '"”’\'»`';
-/**
- * A name written without quotes whose marks all sit inside it ("Kick-In", "Kick/Snare", "Kick & Snare"):
- * words joined by a hyphen, slash, period or apostrophe that touch letters on both sides, a spaced
- * ampersand or spaces. Any other mark, a spaced dash above all, may end the name and state something else.
- */
-const PLAIN_NAME = /^[\p{L}\p{N}]+(?:(?:[-/.'’]|\s+&\s+|\s+)[\p{L}\p{N}]+)*$/u;
+/** Whether a quotation mark sits on each side of the text from start to end; none does past either edge of it. */
+function isQuotedAt(text: string, start: number, end: number): boolean {
+    const before = text[start - 1];
+    const after = text[end];
+    return (
+        before !== undefined &&
+        after !== undefined &&
+        NAME_QUOTE_OPENERS.includes(before) &&
+        NAME_QUOTE_CLOSERS.includes(after)
+    );
+}
 
 /**
  * The clause with each name its batch states for a new object blanked from the text the marks are read
@@ -335,9 +346,7 @@ function withoutStatedNames(clause: RefinementClause, names: readonly string[]):
             continue;
         }
         let end = start + name.length;
-        const quoted =
-            NAME_QUOTE_OPENERS.includes(clause.text[start - 1] ?? '') &&
-            NAME_QUOTE_CLOSERS.includes(clause.text[end] ?? '');
+        const quoted = isQuotedAt(clause.text, start, end);
         if (!quoted && !PLAIN_NAME.test(name)) {
             continue;
         }
