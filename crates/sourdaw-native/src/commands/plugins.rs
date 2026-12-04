@@ -2,6 +2,8 @@
 
 use crate::commands::graph::{self, StripReportPayload};
 use crate::commands::graph_refusals::GraphRefusal;
+use crate::commands::instance_id::{check_instance_id, InstanceIdRefusal};
+use crate::host::dormant_attach_wake::{self, AttachHold, RuntimeClone};
 use crate::host::native_bridge::{
     HostedPluginSlot, ParameterWriteError, PluginControlError, PluginControlRefusal,
     PluginStateError, SharedHostedPlugin,
@@ -224,6 +226,8 @@ pub(crate) enum PluginCommandError {
     NonFiniteValue {
         value: f64,
     },
+    /// An instance id the renderer would drop; see [`check_instance_id`].
+    InvalidInstanceId(InstanceIdRefusal),
 }
 
 impl PluginCommandError {
@@ -253,6 +257,7 @@ impl fmt::Display for PluginCommandError {
                 "Plugin {plugin_id} is not in the plugin registry and no scanned location is recorded for it. Scan the folder it is installed in to add it."
             ),
             Self::Recorded(reason) => f.write_str(reason),
+            Self::InvalidInstanceId(refusal) => write!(f, "{refusal}"),
             Self::Control(refusal) => write!(f, "{refusal}"),
             Self::ParameterWrite(error) => write!(f, "{error}"),
             Self::StateRead(error) => write!(f, "{error}"),
@@ -355,6 +360,19 @@ impl fmt::Display for PluginCommandError {
             Self::NonFiniteValue { value } => {
                 write!(f, "Cannot ask a plugin for the text of a non-finite value: {value}")
             }
+        }
+    }
+}
+
+impl PluginCommandError {
+    /// The counted transient hold this refusal of an engine attach waits on,
+    /// if any. A dormant call's refusal owes its wake to the refused runtime
+    /// itself, where the attach still has it (`attach_one_dormant_plugin`).
+    fn attach_hold(&self) -> Option<AttachHold> {
+        match self {
+            Self::LifecycleHeld => Some(AttachHold::LifecycleLease),
+            Self::RuntimeGateHeld => Some(AttachHold::RuntimeGate),
+            _ => None,
         }
     }
 }
@@ -494,21 +512,38 @@ pub(crate) fn try_hold_plugin_runtime_gate_exclusively(
     PLUGIN_RUNTIME_GATE.try_write().ok()
 }
 
+/// One instance's lifecycle lease.
+///
+/// A lease the engine attach can be refused by wakes the re-attach that
+/// refusal owes once it is let go (`host::dormant_attach_wake`). The attach's
+/// own lease does not: a pass that let go of a lease it took must not wake a
+/// second pass, or an instance refused for another reason would be retried in
+/// a loop.
 pub(super) struct PluginLifecycleLease {
     instance_id: String,
     gate: Arc<tokio::sync::Mutex<()>>,
-    _guard: tokio::sync::OwnedMutexGuard<()>,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+    wakes_reattach: bool,
 }
 impl Drop for PluginLifecycleLease {
     fn drop(&mut self) {
-        let mut gates = PLUGIN_LIFECYCLE_GATES
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let is_current_gate = gates
-            .get(&self.instance_id)
-            .is_some_and(|current| Arc::ptr_eq(current, &self.gate));
-        if is_current_gate && Arc::strong_count(&self.gate) == 3 {
-            gates.remove(&self.instance_id);
+        {
+            let mut gates = PLUGIN_LIFECYCLE_GATES
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // Released before the wake below, so a woken attach finds the lease
+            // free. The guard held its own reference to the gate, so the map's
+            // and this lease's are all that remain when nobody else waits.
+            drop(self.guard.take());
+            let is_current_gate = gates
+                .get(&self.instance_id)
+                .is_some_and(|current| Arc::ptr_eq(current, &self.gate));
+            if is_current_gate && Arc::strong_count(&self.gate) == 2 {
+                gates.remove(&self.instance_id);
+            }
+        }
+        if self.wakes_reattach {
+            dormant_attach_wake::note_hold_released(AttachHold::LifecycleLease);
         }
     }
 }
@@ -528,7 +563,8 @@ pub(super) async fn lock_plugin_lifecycle(instance_id: &str) -> PluginLifecycleL
     PluginLifecycleLease {
         instance_id: instance_id.to_string(),
         gate,
-        _guard: guard,
+        guard: Some(guard),
+        wakes_reattach: true,
     }
 }
 /// The same lease, refused rather than waited for.
@@ -538,13 +574,17 @@ pub(super) async fn lock_plugin_lifecycle(instance_id: &str) -> PluginLifecycleL
 /// load, an unload or another attach owns this instance right now: the attach
 /// leaves it dormant and the next batch tries again, which is the same answer
 /// an engine refusal gets.
+///
+/// Its release wakes no re-attach, because the attach is its only production
+/// caller: see [`PluginLifecycleLease`].
 pub(super) fn try_lock_plugin_lifecycle(instance_id: &str) -> Option<PluginLifecycleLease> {
     let gate = plugin_lifecycle_gate(instance_id);
     let guard = Arc::clone(&gate).try_lock_owned().ok()?;
     Some(PluginLifecycleLease {
         instance_id: instance_id.to_string(),
         gate,
-        _guard: guard,
+        guard: Some(guard),
+        wakes_reattach: false,
     })
 }
 fn remove_engine_plugin_record_after_scheduler_removal<EnginePluginRecord>(
@@ -2592,6 +2632,10 @@ async fn load_plugin_under_runtime_gate(
     rescan: impl PluginRescan,
     create_runtime: impl RuntimeConstructor,
 ) -> Result<PluginInstance, PluginCommandError> {
+    // The id is checked before anything else: a refused load must leave no
+    // instance, dormant or live, that the renderer cannot be told about.
+    check_instance_id(&instance_id.0).map_err(PluginCommandError::InvalidInstanceId)?;
+
     // The rate is decided before anything is resolved, locked or constructed:
     // it is the native engine's own clock, never a caller's input, and a load
     // that cannot state its rate must not reach a plugin's entry point at all.
@@ -3372,6 +3416,16 @@ fn install_host_request_wake(instance_id: &str, runtime: &SharedHostedPlugin) {
     }
 }
 
+/// The engine commands one instance's attach pushes onto the ring:
+/// `add_hosted_plugin`, then `set_effect_latency`
+/// ([`register_runtime_with_engine`]).
+pub(crate) const ENGINE_COMMANDS_PER_ATTACH: usize = 2;
+
+/// The ring room an attach of `instance_count` instances needs reserved.
+pub(crate) fn attach_command_headroom(instance_count: usize) -> usize {
+    instance_count.saturating_mul(ENGINE_COMMANDS_PER_ATTACH)
+}
+
 /// One instance the engine has just taken, for the batch that started it to
 /// report back.
 pub struct AttachedPlugin {
@@ -3388,9 +3442,11 @@ pub struct AttachedPlugin {
 /// the rest of the session. This is what moves it, called by
 /// `apply_graph_commands` right after the crumbs slot it mirrors.
 ///
-/// Each attach pushes one command onto the ring the caller's batch just filled,
-/// so the caller reserves that many slots before sending it and passes the same
-/// number here. Honouring it is what makes the reservation exact: an instance
+/// Each attach pushes [`ENGINE_COMMANDS_PER_ATTACH`] commands onto the ring the
+/// caller's batch just filled, so the caller reserves
+/// [`attach_command_headroom`] of the instance count before sending it and
+/// passes the count itself here. Honouring it is what makes the reservation
+/// exact: an instance
 /// parked after the caller counted is left dormant rather than pushed onto a
 /// ring with no room for it, and the next batch — the roll that follows a
 /// topology within one start sequence — counts it and takes it.
@@ -3400,6 +3456,11 @@ pub struct AttachedPlugin {
 /// two lifecycle gates are therefore *tried* rather than waited on, and a gate
 /// held by a concurrent load or unload leaves the instance dormant for the next
 /// batch — the same answer an engine refusal gets.
+///
+/// Those three holds are transient, so a refusal by one of them is not left to
+/// whichever edit happens to send the next batch: the pass owes a re-attach
+/// against the hold that refused it, and the hold's release wakes the
+/// re-attach worker (`commands::dormant_reattach`), which runs this same pass.
 ///
 /// Locks in the load path's order, `PLUGIN_RUNTIME_GATE` then the per-instance
 /// lifecycle gate then `plugins` then `engine` then `engine_plugins`, and never
@@ -3414,7 +3475,11 @@ pub(crate) fn attach_dormant_plugins(
         return Ok(Vec::new());
     }
 
+    // Read before any hold is tried, so a release that lands while this pass
+    // runs is counted against it rather than lost between the try and the debt.
+    let releases_before = dormant_attach_wake::release_counts();
     let Ok(_runtime_guard) = PLUGIN_RUNTIME_GATE.try_read() else {
+        dormant_attach_wake::owe_reattach([AttachHold::RuntimeGate], releases_before);
         return Err(PluginCommandError::RuntimeGateHeld);
     };
 
@@ -3434,6 +3499,7 @@ pub(crate) fn attach_dormant_plugins(
 
     let attempted = !dormant_instance_ids.is_empty();
     let mut attached = Vec::new();
+    let mut held = Vec::new();
     for instance_id in dormant_instance_ids {
         // Refusals cost the caller nothing, so only an instance actually taken
         // spends a reserved slot.
@@ -3444,12 +3510,14 @@ pub(crate) fn attach_dormant_plugins(
             Ok(Some(plugin)) => attached.push(plugin),
             Ok(None) => {}
             Err(reason) => {
+                held.extend(reason.attach_hold());
                 eprintln!(
                     "[Plugin] instance '{instance_id}' could not attach to the engine: {reason}"
                 );
             }
         }
     }
+    dormant_attach_wake::owe_reattach(held, releases_before);
 
     // An instance in transit between the two stores is in neither snapshot an
     // editor visit takes, so an editor ask raised while it moved was taken by
@@ -3525,6 +3593,7 @@ fn attach_one_dormant_plugin(
         Ok(owner) => owner.into_inner(),
         Err(plugin) => {
             drop(engine_guard);
+            let refused = Arc::downgrade(&plugin);
             park_dormant_plugin(
                 state,
                 instance_id,
@@ -3537,6 +3606,9 @@ fn attach_one_dormant_plugin(
                     load_resolution,
                 },
             );
+            // Owed once it is back in the map, whose reference is the one the
+            // debt counts as free.
+            dormant_attach_wake::owe_reattach_when_free(&refused);
             return Err(PluginCommandError::DormantCallInFlight);
         }
     };
@@ -3679,6 +3751,9 @@ async fn unload_all_plugin_runtimes(
     let mut reply = PluginUnloadReply::default();
     let mut reports = Vec::new();
     {
+        // Declared before the guard so it drops after it, on every exit: the
+        // writer is the one hold that refuses a whole attach pass.
+        let _gate_release = dormant_attach_wake::RuntimeGateRelease;
         let _runtime_guard = observe_gate_release(PLUGIN_RUNTIME_GATE.write().await);
         let instance_ids = {
             let plugins = state
@@ -3933,14 +4008,14 @@ async fn unload_plugin_runtime(
 fn dormant_plugin_runtime(
     state: &AppState,
     instance_id: &str,
-) -> Result<Option<Arc<SharedHostedPlugin>>, PluginCommandError> {
+) -> Result<Option<RuntimeClone>, PluginCommandError> {
     let plugins = state
         .plugins
         .lock()
         .map_err(PluginCommandError::lock("plugins"))?;
     Ok(plugins
         .get(instance_id)
-        .map(|instance| Arc::clone(&instance.plugin)))
+        .map(|instance| RuntimeClone::dormant(&instance.plugin)))
 }
 
 fn update_parameter_cache_after_enqueue(
@@ -4448,6 +4523,7 @@ fn send_note_to_engine_plugin(
                 absolute_occurrence_index: 0,
                 frame_offset: 0,
                 articulation_id: None,
+                message: daw_engine::plugin_slot::MidiChannelMessage::Note,
             },
         )
         .map_err(PluginCommandError::Engine)
@@ -6916,6 +6992,51 @@ mod tests {
             ),
             "the refusal must be the ceiling's own message, not a later failure"
         );
+    }
+
+    /// A load names its instance by a bounded id: native refuses an empty or
+    /// over-long one by name before it resolves, constructs or records anything,
+    /// so no dormant instance can later be reported under an id the renderer
+    /// drops. The 256 boundary itself is pinned on the shared check.
+    #[test]
+    fn load_plugin_refuses_a_malformed_instance_id_before_creating_anything() {
+        let plugins = LoadFixtureRoot::create("load-plugin-refuses-a-malformed-instance-id");
+        let state = AppState::default();
+        plugins.publish(&state, &[scanned("aaaa1111", "com.vendor.reverb", "clap")]);
+
+        for (instance_id, expected) in [
+            (String::new(), "plugin instance id is empty".to_string()),
+            (
+                "x".repeat(257),
+                "plugin instance id is longer than 256 characters".to_string(),
+            ),
+        ] {
+            let error = crate::block_on_test(load_plugin_with_backend(
+                PluginId("aaaa1111".to_string()),
+                PluginInstanceId(instance_id.clone()),
+                &NoWindowHost,
+                &state,
+                plugins.scan_policy(),
+                unexpected_rescan,
+                |_, _, _, _, _| panic!("a malformed instance id must refuse before construction"),
+            ))
+            .expect_err("a malformed instance id must refuse the load")
+            .to_string();
+
+            assert_eq!(error, expected);
+            assert!(
+                state.plugins.lock().expect("plugins lock").is_empty(),
+                "a refused load leaves no dormant instance"
+            );
+            assert!(
+                state
+                    .engine_plugins
+                    .lock()
+                    .expect("engine_plugins lock")
+                    .is_empty(),
+                "a refused load leaves no engine instance"
+            );
+        }
     }
 
     /// A plugin that records the thread its editor support was asked on. The

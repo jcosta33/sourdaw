@@ -70,7 +70,6 @@ export const useAppInitialization = (): void => {
                 // Applies the monitoring state held at boot before the first
                 // subscription fires, so a pre-boot toggle is not lost.
                 unsubscribeControlRoomMonitoring = syncControlRoomMonitoring();
-                unsubscribeAutoInputMonitoring = syncAutoInputMonitoring();
                 if (disposed) {
                     unsubscribeKnead();
                     unsubscribeKnead = null;
@@ -82,8 +81,6 @@ export const useAppInitialization = (): void => {
                     unsubscribeTimelineSamples = null;
                     unsubscribeControlRoomMonitoring();
                     unsubscribeControlRoomMonitoring = null;
-                    unsubscribeAutoInputMonitoring();
-                    unsubscribeAutoInputMonitoring = null;
                 }
                 const transport = getTransportState();
                 if (transport) {
@@ -96,6 +93,9 @@ export const useAppInitialization = (): void => {
                 if (disposed) {
                     return;
                 }
+                // Bootstrap fills the committed-project access this subscribes
+                // through in the same task that opens the gate above.
+                unsubscribeAutoInputMonitoring = syncAutoInputMonitoring();
                 await loadProject({ shouldContinue: () => !disposed });
                 if (disposed) {
                     return;

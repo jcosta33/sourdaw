@@ -5,12 +5,13 @@
  * suite with no assertions. The JSON report is the independent count (#2352).
  */
 
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { createChildStopHost, stopVitestChild, type ChildStopHost } from './vitestChildStop.ts';
 import {
     createVitestProgress,
     recordVitestProgressAt,
@@ -31,15 +32,225 @@ import {
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const productionVitestBin = join(repoRoot, 'node_modules', '.bin', 'vitest');
 
+/** Longest silence tolerated; the longest in four green shard runs was 157-226 s (#7666). */
+export const VITEST_STALL_TIMEOUT_MS = 600_000;
+const STALL_POLL_MS = 2_000;
+const KILL_GRACE_MS = 5_000;
+
+type SpawnChild = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
+
 export type ZeroTestGuardOptions = {
     vitestBin: string;
     args: readonly string[];
     cwd: string;
     stdio?: 'inherit' | 'pipe';
     env?: NodeJS.ProcessEnv;
+    stallTimeoutMs?: number;
+    stallPollMs?: number;
+    killGraceMs?: number;
+    /** Test seams: the child handle and the process listing used by the stall stop. */
+    spawnChild?: SpawnChild;
+    stopHost?: ChildStopHost;
 };
 
-export function runZeroTestGuard(options: ZeroTestGuardOptions): number {
+type StallWatch = { progress: string; timeoutMs: number; pollMs: number };
+type VitestOutcome = { status: number; stalled?: string; interrupted?: boolean };
+
+function stringField(record: object, name: string): string | undefined {
+    const value: unknown = (record as Record<string, unknown>)[name];
+    if (typeof value !== 'string') {
+        return undefined;
+    }
+    return value;
+}
+
+function stringListField(record: object, name: string): string[] {
+    const value: unknown = (record as Record<string, unknown>)[name];
+    if (!Array.isArray(value)) {
+        return [];
+    }
+    return value.filter((item): item is string => typeof item === 'string');
+}
+
+function readJournalRecord(progress: string, event: string): { detail?: string; modules: string[] } {
+    try {
+        const record: unknown = JSON.parse(readFileSync(join(progress, `${event}.json`), 'utf8'));
+        if (typeof record !== 'object' || record === null) {
+            return { modules: [] };
+        }
+        return { detail: stringField(record, 'detail'), modules: stringListField(record, 'modules') };
+    } catch {
+        return { modules: [] };
+    }
+}
+
+type ProgressScan = { newestMs: number | undefined } | { unreadable: string };
+
+function errorCode(error: unknown): string {
+    if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
+        return error.code;
+    }
+    return 'unknown error';
+}
+
+/** A file renamed away mid-scan is skipped; any other read fault means the journal cannot be watched. */
+function statMtimeMs(path: string): number | 'gone' | { unreadable: string } {
+    try {
+        return statSync(path).mtimeMs;
+    } catch (error) {
+        return errorCode(error) === 'ENOENT' ? 'gone' : { unreadable: errorCode(error) };
+    }
+}
+
+/** An empty journal counts as fresh progress: the watchdog only judges silence it has seen. */
+function scanProgress(progress: string): ProgressScan {
+    let names: string[];
+    try {
+        names = readdirSync(progress);
+    } catch (error) {
+        return { unreadable: errorCode(error) };
+    }
+    const mtimes: number[] = [];
+    for (const name of names) {
+        const mtime = statMtimeMs(join(progress, name));
+        if (mtime === 'gone') {
+            continue;
+        }
+        if (typeof mtime !== 'number') {
+            return mtime;
+        }
+        mtimes.push(mtime);
+    }
+    return { newestMs: mtimes.length === 0 ? undefined : Math.max(...mtimes) };
+}
+
+function stallMessage(watch: StallWatch): string {
+    const modules = readJournalRecord(watch.progress, 'modules-in-flight').modules;
+    const file = modules.length === 0 ? 'unknown' : modules.join(', ');
+    const testCase = readJournalRecord(watch.progress, 'case-ready').detail || 'unknown';
+    return `vitest stalled: no progress for ${Math.round(watch.timeoutMs / 1000)} s in ${file} > ${testCase}`;
+}
+
+function reportStall(watch: StallWatch, message: string): void {
+    console.error(message);
+    console.error(`vitest progress at ${watch.progress}:\n${summarizeVitestProgress(watch.progress)}`);
+}
+
+function startStallPoll(
+    watch: StallWatch | undefined,
+    onStall: (watch: StallWatch) => void
+): NodeJS.Timeout | undefined {
+    if (watch === undefined) {
+        return undefined;
+    }
+    // Silence is measured on the monotonic clock from the moment the newest mtime last changed, so a
+    // machine suspend (which moves the wall clock past every mtime) is not read as a stall.
+    let newestSeen: number | undefined;
+    let changedAt = performance.now();
+    const timer = setInterval(() => {
+        const scan = scanProgress(watch.progress);
+        if ('unreadable' in scan) {
+            clearInterval(timer);
+            console.error(`vitest watchdog disabled: progress journal unreadable (${scan.unreadable})`);
+            return;
+        }
+        const now = performance.now();
+        if (scan.newestMs === undefined || scan.newestMs !== newestSeen) {
+            newestSeen = scan.newestMs;
+            changedAt = now;
+        }
+        if (now - changedAt >= watch.timeoutMs) {
+            onStall(watch);
+        }
+    }, watch.pollMs);
+    return timer;
+}
+
+type RunOptions = {
+    cwd: string;
+    stdio: 'inherit' | 'pipe';
+    env: NodeJS.ProcessEnv;
+    graceMs: number;
+    spawnChild: SpawnChild;
+    stopHost: ChildStopHost;
+};
+
+function runVitest(
+    command: string,
+    args: readonly string[],
+    options: RunOptions,
+    watch: StallWatch | undefined
+): Promise<VitestOutcome> {
+    return new Promise((resolve) => {
+        const { graceMs, spawnChild, stopHost, ...spawnOptions } = options;
+        const child = spawnChild(command, args, { ...spawnOptions, shell: false });
+        if (child.pid === undefined) {
+            child.once('error', () => resolve({ status: 1 }));
+            return;
+        }
+        child.stdout?.resume();
+        child.stderr?.resume();
+        let stalled: string | undefined;
+        let interrupted = false;
+        let terminating: Promise<void> | undefined;
+        let settled = false;
+        const finish = (status: number): void => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            clearInterval(poll);
+            process.off('SIGINT', onInterrupt);
+            process.off('SIGTERM', onTerminate);
+            resolve({ status, stalled, interrupted });
+        };
+        const stop = (signal: NodeJS.Signals): void => {
+            terminating ??= stopVitestChild(child, signal, graceMs, stopHost).then(() => {
+                // A child that never reports 'exit' must not hold the run past the stop's bounds.
+                if (child.exitCode === null && child.signalCode === null) {
+                    finish(1);
+                }
+                return undefined;
+            });
+        };
+        const onInterrupt = (): void => {
+            interrupted = true;
+            stop('SIGINT');
+        };
+        const onTerminate = (): void => {
+            interrupted = true;
+            stop('SIGTERM');
+        };
+        process.on('SIGINT', onInterrupt);
+        process.on('SIGTERM', onTerminate);
+        const poll = startStallPoll(watch, (stalledWatch) => {
+            if (terminating !== undefined) {
+                return;
+            }
+            stalled = stallMessage(stalledWatch);
+            reportStall(stalledWatch, stalled);
+            stop('SIGTERM');
+        });
+        child.once('error', () => finish(1));
+        child.once('exit', (code) => {
+            clearInterval(poll);
+            void Promise.resolve(terminating).then(() => {
+                finish(code ?? 1);
+                return undefined;
+            });
+        });
+    });
+}
+
+function createStallWatch(progress: string, options: ZeroTestGuardOptions): StallWatch {
+    return {
+        progress,
+        timeoutMs: options.stallTimeoutMs ?? VITEST_STALL_TIMEOUT_MS,
+        pollMs: options.stallPollMs ?? STALL_POLL_MS,
+    };
+}
+
+export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<number> {
     const directory = mkdtempSync(join(tmpdir(), 'sourdaw-vitest-json-'));
     const jsonPath = join(directory, 'report.json');
     const args = appendUnitShardExclusions(options.args);
@@ -50,10 +261,13 @@ export function runZeroTestGuard(options: ZeroTestGuardOptions): number {
         env[VITEST_PROGRESS_ENV] = progress;
         recordVitestProgressAt(progress, 'wrapper-entry');
         console.error(`vitest progress: ${progress}`);
+    } else {
+        console.error('vitest watchdog disabled: no progress directory could be created');
     }
     let succeeded = false;
     try {
-        const result = spawnSync(
+        const watch = progress === undefined ? undefined : createStallWatch(progress, options);
+        const result = await runVitest(
             options.vitestBin,
             [
                 'run',
@@ -65,13 +279,18 @@ export function runZeroTestGuard(options: ZeroTestGuardOptions): number {
             ],
             {
                 cwd: options.cwd,
-                encoding: 'utf8',
                 stdio: options.stdio ?? 'inherit',
-                shell: false,
                 env,
-            }
+                graceMs: options.killGraceMs ?? KILL_GRACE_MS,
+                spawnChild: options.spawnChild ?? ((command, args, spawnOptions) => spawn(command, args, spawnOptions)),
+                stopHost: options.stopHost ?? createChildStopHost(),
+            },
+            watch
         );
-        const vitestStatus = result.status ?? 1;
+        if (result.stalled !== undefined || result.interrupted === true) {
+            return result.status === 0 ? 1 : result.status;
+        }
+        const vitestStatus = result.status;
         let report: VitestJsonReport;
         try {
             report = readVitestJsonReport(readFileSync(jsonPath, 'utf8'));
@@ -104,7 +323,7 @@ export function runZeroTestGuard(options: ZeroTestGuardOptions): number {
     }
 }
 
-function main(): number {
+function main(): Promise<number> {
     return runZeroTestGuard({
         vitestBin: productionVitestBin,
         args: process.argv.slice(2),
@@ -113,5 +332,5 @@ function main(): number {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-    process.exit(main());
+    process.exit(await main());
 }
