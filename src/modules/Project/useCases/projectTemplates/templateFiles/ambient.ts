@@ -201,7 +201,13 @@ export async function createAmbientTemplate(): Promise<void> {
         {
             type: 'builtin-stereo-widener',
             name: 'Widener',
-            params: { 'width-amount': 1.5, 'width-mid': 0, 'width-side': 2.5, 'width-mono-bass': 150 },
+            params: {
+                'width-mono-bass-steep': 1,
+                'width-amount': 1.5,
+                'width-mid': 0,
+                'width-side': 2.5,
+                'width-mono-bass': 150,
+            },
         },
     ]);
 

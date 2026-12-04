@@ -4,6 +4,9 @@ import { type OfflineDeviceNode } from '../types';
 
 // ── Stereo Widener ───────────────────────────────────────────────────────
 
+// Web Audio reads a highpass filter's Q in decibels, so Butterworth's 1/√2 is -3.01 dB.
+export const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
+
 export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
     const input = ctx.createGain();
     configureDualMonoPannerInput(input);
@@ -32,6 +35,14 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
     const monoBassFilter = ctx.createBiquadFilter();
     monoBassFilter.type = 'highpass'; // Highpass the Side signal to remove bass from stereo field
     monoBassFilter.frequency.value = 200;
+    monoBassFilter.Q.value = BUTTERWORTH_Q_DB;
+
+    // Two Butterworth stages in series make a 4th-order Linkwitz-Riley high-pass:
+    // -6 dB at the crossover, 24 dB/oct below it, no gain above unity.
+    const monoBassFilterSecondStage = ctx.createBiquadFilter();
+    monoBassFilterSecondStage.type = 'highpass';
+    monoBassFilterSecondStage.frequency.value = 200;
+    monoBassFilterSecondStage.Q.value = BUTTERWORTH_Q_DB;
 
     const sideInvert = ctx.createGain();
     sideInvert.gain.value = -1; // -S for Right channel reconstruction
@@ -57,7 +68,8 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
 
     // Side goes through highpass to keep bass mono, then width, then level
     sideSum.connect(monoBassFilter);
-    monoBassFilter.connect(sideGain);
+    monoBassFilter.connect(monoBassFilterSecondStage);
+    monoBassFilterSecondStage.connect(sideGain);
     sideGain.connect(sideLevel);
 
     // Decode Matrix: L = M + S, R = M - S
@@ -89,6 +101,8 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
             monoBassFilter,
             sideInvert,
             sideLevel,
+            // Appended: callers read the earlier nodes by position.
+            monoBassFilterSecondStage,
         ],
         namedNodes: {
             input,
@@ -103,6 +117,7 @@ export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
             monoBassFilter,
             sideInvert,
             sideLevel,
+            monoBassFilterSecondStage,
         },
     };
 }
