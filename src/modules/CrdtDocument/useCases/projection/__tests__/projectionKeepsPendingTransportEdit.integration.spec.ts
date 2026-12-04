@@ -9,12 +9,12 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
+import { agentProjectInspectionPort } from '../../agentProjectInspectionPort';
 import { createCrdtDoc } from '../../createCrdtDoc';
 import { getCrdtDoc } from '../../getCrdtDoc';
 import { registerCrdtStorageRuntime } from '../../registerCrdtStorageRuntime';
 import { removeCrdtDoc } from '../../removeCrdtDoc';
 import { replaceCrdtDocInLineage } from '../../replaceCrdtDocInLineage';
-import { agentProjectInspectionPort } from '../../agentProjectInspectionPort';
 import { setupProjectionBridge } from '../setupProjectionBridge';
 
 // The store projects the document, and a local durable edit that has not

@@ -18,7 +18,6 @@ import {
     compileVersionedCommandBatchEnvelope,
     configureCommandBatchIdempotency,
     createVersionedCommandEnvelope,
-    executeAppAction,
     executeVersionedCommandBatch,
     executeVersionedCommandBatchEnvelope,
     getCommandDivergenceTargetIds,
