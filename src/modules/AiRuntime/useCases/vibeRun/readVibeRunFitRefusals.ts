@@ -21,6 +21,8 @@ import { planMetricMeasurementUnits } from '../planMetricMeasurementUnits';
 import { readArrangementRange } from '../readArrangementRange';
 import { readMeasurementRenderedSeconds } from '../readMeasurementRenderedSeconds';
 
+import { describeOpposingVibeQuality } from './describeOpposingVibeQuality';
+import { readOpposingVibeQualities } from './readOpposingVibeQualities';
 import { type VibeBatchPair } from './readVibeBatchPairs';
 import { readVibeBatchRecipeGoals } from './readVibeBatchRecipeGoals';
 
@@ -232,8 +234,12 @@ export function readVibeRunFitRefusals(input: {
         }
         const goals = [...recipeGoals.goals, ...holds];
         if (hasContradictoryMetricGoals(goals)) {
+            const opposing = readOpposingVibeQualities([batch]).map(describeOpposingVibeQuality);
+            const position = String(batch.ordinal + BRIEF_POSITION);
             refusals.push(
-                `batch ${String(batch.ordinal + BRIEF_POSITION)} would be asked to move a metric one way and another, or to move one the request holds`
+                opposing.length > 0
+                    ? `batch ${position} would be asked to move a metric one way and another: ${opposing.join('; ')}`
+                    : `batch ${position} would be asked to move a metric one way and another, or to move one the request holds`
             );
         }
         batchGoals.set(batch.id, { pairs: recipeGoals.pairs, goals });
