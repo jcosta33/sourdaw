@@ -18,7 +18,11 @@ import {
     TRACK_FADER_LAW,
     VCA_LEVEL_LAW,
 } from '#/utils/audioLevelLaw';
-import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#/utils/midiNoteBatchLimits';
+import {
+    ADD_NOTES_MAX_NOTES_PER_COMMAND,
+    MIDI_NOTE_EDIT_MAX_OPERATIONS,
+    MIDI_NOTE_MIN_DURATION_BEATS,
+} from '#/utils/midiNoteBatchLimits';
 
 import { getAppActionExecutionPolicy } from '../getAppActionExecutionPolicy';
 import { getExecutableAppActionGroundingCatalog } from '../getExecutableAppActionGroundingCatalog';
@@ -38,6 +42,13 @@ function expectedCommand(...args: ExpectedCommandArgs) {
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+const NOTE_EDIT_FIELDS = {
+    pitch: { type: 'integer', minimum: 0, maximum: 127 },
+    startBeat: { type: 'number', minimum: 0 },
+    duration: { type: 'number', minimum: MIDI_NOTE_MIN_DURATION_BEATS },
+    velocity: { type: 'integer', minimum: 1, maximum: 127 },
+};
 
 const EXPECTED_COMMANDS = [
     expectedCommand(
@@ -583,6 +594,60 @@ const EXPECTED_COMMANDS = [
         ['clipId', 'notes'],
         'bounded-reversible',
         false
+    ),
+    expectedCommand(
+        'editMidiNotes',
+        'Edit selected stored notes in one MIDI clip after reading the required musical-content pages. Submit one structured list item with clip-relative beats and the read notes’ stable IDs for patch or delete. Inserts carry only musical values.',
+        {
+            clipId: { type: 'string' },
+            operations: {
+                type: 'array',
+                minItems: 1,
+                maxItems: MIDI_NOTE_EDIT_MAX_OPERATIONS,
+                items: {
+                    anyOf: [
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: {
+                                type: { type: 'string', enum: ['patch'] },
+                                noteId: { type: 'string' },
+                                patch: {
+                                    type: 'object',
+                                    additionalProperties: false,
+                                    properties: NOTE_EDIT_FIELDS,
+                                    minProperties: 1,
+                                },
+                            },
+                            required: ['type', 'noteId', 'patch'],
+                        },
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: { type: { type: 'string', enum: ['delete'] }, noteId: { type: 'string' } },
+                            required: ['type', 'noteId'],
+                        },
+                        {
+                            type: 'object',
+                            additionalProperties: false,
+                            properties: {
+                                type: { type: 'string', enum: ['insert'] },
+                                note: {
+                                    type: 'object',
+                                    additionalProperties: false,
+                                    properties: NOTE_EDIT_FIELDS,
+                                    required: ['pitch', 'startBeat', 'duration'],
+                                },
+                            },
+                            required: ['type', 'note'],
+                        },
+                    ],
+                },
+            },
+        },
+        ['clipId', 'operations'],
+        'destructive-reversible',
+        true
     ),
     expectedCommand(
         'quantizeNotes',
@@ -2155,6 +2220,12 @@ const EXPECTED_GROUNDING = [
         valueRules: [],
     },
     {
+        actionType: 'editMidiNotes',
+        intentPhrases: ['edit midi notes', 'rewrite midi phrase', 'reshape midi phrase'],
+        targetRules: [{ argument: 'clipId', capability: 'writable-midi-clip', allowBatchLocal: false }],
+        valueRules: [],
+    },
+    {
         actionType: 'quantizeNotes',
         intentPhrases: ['quantize notes', 'quantize midi', 'snap midi notes'],
         targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
@@ -2353,7 +2424,19 @@ const EXPECTED_GROUNDING = [
     {
         actionType: 'setTrackGain',
         intentPhrases: ['gain', 'volume', 'louder', 'quieter', 'raise', 'lower', 'turn up', 'turn down'],
-        levelIntentPhrases: ['put', 'bring up', 'bring down'],
+        levelIntentPhrases: [
+            'put',
+            'bring up',
+            'bring down',
+            'bump up',
+            'bump down',
+            'take up',
+            'take down',
+            'pull up',
+            'pull down',
+            'nudge up',
+            'nudge down',
+        ],
         targetRules: [{ argument: 'trackId', capability: 'track' }],
         valueRules: [
             { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },

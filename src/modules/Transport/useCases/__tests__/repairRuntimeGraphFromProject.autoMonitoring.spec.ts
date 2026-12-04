@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
-import { stopInputMonitoring, syncAutoInputMonitoring } from '#/modules/AudioEngine/useCases';
+import {
+    configureInputMonitoringProjectAccess,
+    stopInputMonitoring,
+    syncAutoInputMonitoring,
+} from '#/modules/AudioEngine/useCases';
 
 import { defaultTransportState, transportStore } from '../../stores/transportStore';
 import { repairRuntimeGraphFromProject } from '../repairRuntimeGraphFromProject';
@@ -99,6 +103,13 @@ describe('repairRuntimeGraphFromProject with an armed Auto audio track', () => {
     let unsubscribe: () => void;
 
     beforeEach(() => {
+        // Committed project truth holds none of the harness tracks.
+        configureInputMonitoringProjectAccess({
+            captureRootIdentity: () => 'root',
+            hasTrack: () => false,
+            readTrack: () => null,
+            subscribe: () => () => undefined,
+        });
         Object.defineProperty(globalThis.navigator, 'mediaDevices', {
             value: { getUserMedia: harness.getUserMedia },
             configurable: true,
