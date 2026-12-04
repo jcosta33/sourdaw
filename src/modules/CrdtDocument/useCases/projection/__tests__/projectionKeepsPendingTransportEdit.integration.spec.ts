@@ -14,6 +14,7 @@ import { getCrdtDoc } from '../../getCrdtDoc';
 import { registerCrdtStorageRuntime } from '../../registerCrdtStorageRuntime';
 import { removeCrdtDoc } from '../../removeCrdtDoc';
 import { replaceCrdtDocInLineage } from '../../replaceCrdtDocInLineage';
+import { agentProjectInspectionPort } from '../../agentProjectInspectionPort';
 import { setupProjectionBridge } from '../setupProjectionBridge';
 
 // The store projects the document, and a local durable edit that has not
@@ -84,6 +85,11 @@ describe('projecting the document into the transport store', () => {
         resetAutomergeStorageProjections('root');
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
+        agentProjectInspectionPort.setProvider(() => ({
+            audioGraphValid: true,
+            projectInvariantsValid: true,
+            targetFingerprints: {},
+        }));
         transportStore.set(defaultTransportState);
         flushAutomergeStorageWrites();
         unsubscribe_projection = setupProjectionBridge();
@@ -94,6 +100,7 @@ describe('projecting the document into the transport store', () => {
         unsubscribe_projection = null;
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
+        agentProjectInspectionPort.setProvider(null);
         removeCrdtDoc('root');
     });
 
