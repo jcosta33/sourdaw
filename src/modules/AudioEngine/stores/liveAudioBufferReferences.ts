@@ -18,27 +18,42 @@
  * storage before it applies.
  *
  * The references live in the arrangement, the undo history and the agent runs,
- * none of which this store imports, so the composition root injects the
- * readers. With no reader registered, nothing beyond the pinned and held sets
- * is protected.
+ * none of which this store imports, so the composition root
+ * (`#/app/initAudioBufferCacheAccess`) fills both readers before the first
+ * render. Reading one before it is filled throws rather than answering an
+ * empty set, which would let the LRU evict a buffer a clip still plays.
  */
 export type LiveAudioBufferReferenceReader = () => Iterable<string>;
 
 let liveReader: LiveAudioBufferReferenceReader | null = null;
 let historyReader: LiveAudioBufferReferenceReader | null = null;
 
-export function setLiveAudioBufferReferenceReader(next: LiveAudioBufferReferenceReader | null): void {
+function unregisteredReferencesError(reader: string, references: string): Error {
+    return new Error(
+        `${reader}: ${references} audio buffer references are not registered; call initAudioBufferCacheAccess() from #/app/initAudioBufferCacheAccess (main.tsx does this before the first render)`
+    );
+}
+
+/** Fills the live reader, replacing any earlier one. */
+export function setLiveAudioBufferReferenceReader(next: LiveAudioBufferReferenceReader): void {
     liveReader = next;
 }
 
-export function setHistoryAudioBufferReferenceReader(next: LiveAudioBufferReferenceReader | null): void {
+/** Fills the history reader, replacing any earlier one. */
+export function setHistoryAudioBufferReferenceReader(next: LiveAudioBufferReferenceReader): void {
     historyReader = next;
 }
 
 export function readLiveAudioBufferReferences(): ReadonlySet<string> {
-    return new Set(liveReader?.() ?? []);
+    if (liveReader === null) {
+        throw unregisteredReferencesError('readLiveAudioBufferReferences', 'live');
+    }
+    return new Set(liveReader());
 }
 
 export function readHistoryAudioBufferReferences(): ReadonlySet<string> {
-    return new Set(historyReader?.() ?? []);
+    if (historyReader === null) {
+        throw unregisteredReferencesError('readHistoryAudioBufferReferences', 'history');
+    }
+    return new Set(historyReader());
 }

@@ -190,4 +190,17 @@ describe('resolveLoopedOffsetBeats', () => {
         expect(resolveLoopedOffsetBeats({ ...input, offsetBeats: 6 })).toBe(2);
         expect(resolveLoopedOffsetBeats({ ...input, offsetBeats: -1 })).toBe(3);
     });
+
+    it('keeps a triplet figure already inside the loop exactly', () => {
+        expect(resolveLoopedOffsetBeats({ ...input, offsetBeats: 2 / 3 })).toBe(2 / 3);
+        expect(resolveLoopedOffsetBeats({ ...input, offsetBeats: 1 / 3 })).toBe(1 / 3);
+    });
+
+    it('wraps a triplet figure past the loop to its exact phase', () => {
+        expect(resolveLoopedOffsetBeats({ ...input, offsetBeats: 4 + 2 / 3 })).toBe((4 + 2 / 3) % 4);
+    });
+
+    it('stores a negative zero offset as zero', () => {
+        expect(Object.is(resolveLoopedOffsetBeats({ ...input, offsetBeats: -0 }), 0)).toBe(true);
+    });
 });

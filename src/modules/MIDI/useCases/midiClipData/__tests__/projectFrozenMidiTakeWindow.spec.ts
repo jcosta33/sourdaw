@@ -368,6 +368,33 @@ describe('frozen MIDI take window', () => {
         expect(projected?.absoluteOccurrenceIndex).toBe(1);
     });
 
+    it('plays a note at its stored beat when the fragment reads its source entry with no offset', () => {
+        const fromBeat = 0.03;
+        const storedBeat = 0.29;
+        expect(fromBeat + (storedBeat - fromBeat)).not.toBe(storedBeat);
+        const original = source();
+        const result = projectFrozenMidiTakeWindow({
+            source: {
+                ...original,
+                sourceEntryBeat: 0,
+                sourceEndBeat: 4,
+                rows: {
+                    ...original.rows,
+                    notes: {
+                        present: true,
+                        value: [{ id: 'off-grid', pitch: 60, startBeat: storedBeat, duration: 1, velocity: 100 }],
+                    },
+                },
+            },
+            fragment: { startBeat: 0, endBeat: 4 },
+            absoluteOccurrenceIndex: 0,
+            fromBeat,
+            toBeat: 4,
+        });
+
+        expect(result?.notes.map((note) => note.startBeat)).toEqual([storedBeat]);
+    });
+
     it('does not retrigger a held previous-pass note in the selected later pass', () => {
         const selected = {
             ...source(),

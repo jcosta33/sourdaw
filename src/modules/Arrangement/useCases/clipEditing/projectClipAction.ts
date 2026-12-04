@@ -1,6 +1,8 @@
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { hasUnprojectedAudioSourceWrite } from './hasUnprojectedAudioSourceWrite';
+import { movesLiveCapturedClipState } from './movesLiveCapturedClipState';
+import { projectClipFieldEdit } from './projectClipFieldEdit';
 import { projectClipRestore } from './projectClipRestore';
 import { projectDuplicate } from './projectDuplicate';
 import { projectPreparedSplit } from './projectPreparedSplit';
@@ -110,14 +112,14 @@ const projectClipActionByActionType: {
     duplicateClipToNextBar: keepState,
     duplicateTrack: keepState,
     removeClip: projectRemoval,
-    renameClip: keepState,
+    renameClip: projectClipFieldEdit,
     splitClip: projectPreparedSplit,
     restoreClipSplitState: projectSplitReplay,
-    trimClipStart: keepState,
-    trimClipEnd: keepState,
+    trimClipStart: projectClipFieldEdit,
+    trimClipEnd: projectClipFieldEdit,
     restoreAudioClipStartTrim: keepState,
     restoreAudioClipSlip: keepState,
-    slipClipContent: keepState,
+    slipClipContent: projectClipFieldEdit,
     drawClip: keepState,
     discardDrawnClip: keepState,
     restoreDrawnClip: keepState,
@@ -195,6 +197,7 @@ const projectClipActionByActionType: {
     addAutomationPoint: keepState,
     insertAutomationLanePoints: keepState,
     quantizeNotes: keepState,
+    editMidiNotes: keepState,
     removeShortMidiOverlaps: keepState,
     createDrumPreviewBranches: keepState,
     deleteDrumPreviewBranches: keepState,
@@ -214,7 +217,7 @@ const projectClipActionByActionType: {
     copyClip: keepState,
     cutClip: keepState,
     pasteClip: keepState,
-    setClipFade: keepState,
+    setClipFade: projectClipFieldEdit,
     importMidiFile: keepState,
     normalizeClip: keepState,
     relinkClipAudioSources: projectRelink,
@@ -225,12 +228,12 @@ const projectClipActionByActionType: {
     setCompRegion: keepState,
     removeCompRegion: keepState,
     restoreCompRegionInterval: keepState,
-    nudgeClip: keepState,
+    nudgeClip: projectClipFieldEdit,
     crossfadeClips: keepState,
     restoreCrossfadeClips: keepState,
     setClipGain: keepState,
-    setClipColor: keepState,
-    lockClip: keepState,
+    setClipColor: projectClipFieldEdit,
+    lockClip: projectClipFieldEdit,
     consolidateSelection: keepState,
     bounceSelection: keepState,
     seekPlayhead: keepState,
@@ -310,7 +313,7 @@ const projectClipActionByActionType: {
     audioToMidi: keepState,
     commitPitchEdit: keepState,
     restoreClipFileId: keepState,
-    muteClip: keepState,
+    muteClip: projectClipFieldEdit,
     clearSolos: keepState,
     restoreTrackSoloStates: keepState,
     setTrackNotes: keepState,
@@ -472,5 +475,9 @@ export function projectClipAction(
         state = { ...state, tracks: null };
     }
     state = { ...state, tracks: tracksWithProjectedClips(state) };
+    if (movesLiveCapturedClipState(action, state)) {
+        // The prefix carries no stored rows or clip lanes, so no later action may plan from the clip this leaves.
+        state = { ...state, tracks: null };
+    }
     return lookup(action, state, trackIds);
 }

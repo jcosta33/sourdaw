@@ -8,6 +8,7 @@ import {
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
 import { createProofChamberNode } from '../../engine/ProofChamberNode';
+import { LATENCY_REPORT_MESSAGE_TYPE, REPORT_LATENCY_MESSAGE_TYPE } from '../../models/OfflineLatencyReport';
 import { PROOF_CHAMBER_AUTOMATION_PARAM_IDS } from '../../models/ProofChamberAutomationParams';
 import { NativeDspDeviceStrategy } from '../../repositories/deviceStrategy/NativeDspDeviceStrategy';
 import { constantTempoProjector } from '../../repositories/offlineScheduler/__tests__/constantTempoProjector';
@@ -58,6 +59,8 @@ const paramByIdCalls: Array<{ id: number; value: number }> = [];
 const processCalls: number[] = [];
 const processInputs: Array<{ frames: number; leftFirst: number; rightFirst: number; rightLast: number }> = [];
 let processShouldThrow = false;
+// When true the engine's latency is derived from the parameters it has received.
+let latencyFollowsParams = false;
 // When non-null, initSync throws this value (covers String(error) + the
 // error-after-ready arm of the onmessage catch).
 let initShouldThrow: unknown = null;
@@ -91,7 +94,7 @@ class ProofChamberInstanceMock {
         return OUT_RIGHT_PTR;
     }
     get_latency(): number {
-        return 128;
+        return latencyFollowsParams ? 10 + paramCalls.length : 128;
     }
 }
 
@@ -131,6 +134,7 @@ function resetRecording(): void {
     processCalls.length = 0;
     processInputs.length = 0;
     processShouldThrow = false;
+    latencyFollowsParams = false;
     initShouldThrow = null;
 }
 
@@ -156,6 +160,54 @@ describe('ProofChamberProcessor message handling', () => {
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
         const errors = proc.port.postMessage.mock.calls.filter((c) => (c[0] as { type?: string }).type === 'error');
         expect(errors).toHaveLength(1);
+    });
+
+    it('answers a report-latency request with null before an engine exists', async () => {
+        const proc = await loadProcessor();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with null once the processor has faulted', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        send(proc, {
+            get type(): string {
+                throw new Error('wasm trap');
+            },
+        });
+        proc.port.postMessage.mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with the latency the earlier parameters left behind', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        resetRecording();
+        latencyFollowsParams = true;
+        send(proc, { type: 'param', name: 'decay', value: 3.5 });
+        send(proc, { type: 'param', name: 'mix', value: 0.5 });
+        proc.port.postMessage.mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(paramCalls).toHaveLength(2);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: 12,
+        });
     });
 
     it('forwards param name/value to the instance', async () => {
