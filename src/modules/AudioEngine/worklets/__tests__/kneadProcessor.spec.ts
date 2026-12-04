@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { LATENCY_REPORT_MESSAGE_TYPE, REPORT_LATENCY_MESSAGE_TYPE } from '../../models/OfflineLatencyReport';
+
 // --- Worklet global scope shims -------------------------------------------
 // The processor module runs in AudioWorklet global scope, which provides
 // AudioWorkletProcessor, registerProcessor and `sampleRate`. Provide them so
@@ -53,6 +55,8 @@ const formantPreserveCalls: boolean[] = [];
 /** Frame counts handed to the WASM instance — one entry per engine-fed quantum. */
 const processCalls: number[] = [];
 let legacyBinary = false;
+// When true the engine's latency is derived from the shifts it has received.
+let latencyFollowsShifts = false;
 const WASM_HEAP = new ArrayBuffer(8192);
 
 /** Fill the mock heap with a per-index ramp so every window has distinct content. */
@@ -96,7 +100,7 @@ class KneadInstanceMock {
         return 768;
     }
     get_latency_samples(): number {
-        return KNEAD_LATENCY_SAMPLES;
+        return latencyFollowsShifts ? 10 + shiftCalls.length : KNEAD_LATENCY_SAMPLES;
     }
 }
 
@@ -479,6 +483,45 @@ describe('KneadProcessor message handling & process guards', () => {
         processCalls.length = 0;
         postedMessages.length = 0;
         legacyBinary = false;
+        latencyFollowsShifts = false;
+    });
+
+    it('answers a report-latency request with null before an engine exists', async () => {
+        const proc = await loadProcessor();
+
+        sendMessage(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(postedMessages).toEqual([{ type: LATENCY_REPORT_MESSAGE_TYPE, latency: null }]);
+    });
+
+    it('answers a report-latency request with null once the processor has faulted', async () => {
+        const proc = await loadProcessor();
+        sendMessage(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        sendMessage(proc, {
+            get type(): string {
+                throw new Error('wasm trap');
+            },
+        });
+        postedMessages.length = 0;
+
+        sendMessage(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(postedMessages).toEqual([{ type: LATENCY_REPORT_MESSAGE_TYPE, latency: null }]);
+    });
+
+    it('answers a report-latency request with the latency the earlier params left behind', async () => {
+        const proc = await loadProcessor();
+        sendMessage(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        latencyFollowsShifts = true;
+        sendMessage(proc, { type: 'param', name: 'shift_semitones', value: 3 });
+        sendMessage(proc, { type: 'param', name: 'shift_semitones', value: -2 });
+        postedMessages.length = 0;
+
+        sendMessage(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(shiftCalls).toEqual([3, -2]);
+        expect(postedMessages).toEqual([{ type: LATENCY_REPORT_MESSAGE_TYPE, latency: 12 }]);
     });
 
     it('forwards shift_semitones param to the instance and ignores other param names before init', async () => {
