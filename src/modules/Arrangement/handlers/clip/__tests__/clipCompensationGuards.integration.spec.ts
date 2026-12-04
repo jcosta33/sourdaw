@@ -7,8 +7,8 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { automationStore } from '#/modules/Automation/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -620,7 +620,7 @@ describe('clip edit compensation guards', () => {
                 lanes: [
                     clipLane([
                         ...(automationStore.value?.lanes[0]?.points ?? []).map((point) => ({
-                            id: point.id,
+                            id: point.id ?? 'seeded-point',
                             beat: point.beat,
                         })),
                         { id: 'peer-point', beat: 3 },

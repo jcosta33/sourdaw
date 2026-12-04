@@ -1,7 +1,6 @@
 import { restoreClipAutomationMoveState, shiftClipAutomation } from '#/modules/Automation/useCases';
 
 import { type ClipAutomationLaneActionSnapshot } from '../../events/arrangementClipSnapshots';
-
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateClip } from '../../repositories/track/updateClip';
 import { findClipById } from '../../services/findClipById';
