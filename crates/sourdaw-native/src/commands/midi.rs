@@ -916,6 +916,51 @@ mod tests {
     }
 
     #[test]
+    fn same_named_alsa_ports_stay_distinct_after_their_addresses_are_dropped() {
+        let listed = [
+            ("24:0", "MPK Mini:MPK Mini MIDI 1 24:0"),
+            ("28:0", "MPK Mini:MPK Mini MIDI 1 28:0"),
+        ];
+        let ports: Vec<_> = listed
+            .iter()
+            .map(|(raw_id, name)| port(raw_id, &stable_port_name(raw_id, name)))
+            .collect();
+
+        assert_eq!(
+            assign_port_ids(&ports),
+            vec!["MPK Mini:MPK Mini MIDI 1 #0", "MPK Mini:MPK Mini MIDI 1 #1"]
+        );
+    }
+
+    #[test]
+    fn an_id_saved_with_the_alsa_address_matches_no_listed_port() {
+        // A build that kept the address saved "client:port N:M" as the id. That
+        // id already died on every replug, so it is not migrated: the next
+        // enumeration lists only the address-free id and the user selects once.
+        let saved_by_previous_build = "MPK Mini:MPK Mini MIDI 1 24:0";
+        let name = stable_port_name("24:0", "MPK Mini:MPK Mini MIDI 1 24:0");
+        let ids = assign_port_ids(&[port("24:0", &name)]);
+
+        assert_eq!(ids, vec!["MPK Mini:MPK Mini MIDI 1"]);
+        assert!(!ids.iter().any(|id| id == saved_by_previous_build));
+    }
+
+    #[test]
+    fn core_midi_and_winmm_names_and_ids_are_untouched() {
+        // CoreMIDI: a system-unique numeric id, the endpoint's own name — here
+        // one that happens to end with the same digits, which must stay.
+        let core_midi = ("7", "IAC Driver Bus 7");
+        // WinMM: the device-interface path as id, the product name.
+        let winmm = (r"\\?\USB#VID_0763&PID_0159#MIDI", "Launchkey MK3 0:1");
+        for (raw_id, name) in [core_midi, winmm] {
+            assert_eq!(stable_port_name(raw_id, name), name, "{raw_id}");
+        }
+        let ports = [port(core_midi.0, core_midi.1), port(winmm.0, winmm.1)];
+
+        assert_eq!(assign_port_ids(&ports), vec![core_midi.0, winmm.0]);
+    }
+
+    #[test]
     fn same_named_alsa_ports_are_qualified_by_ordinal() {
         let ports = vec![port("128:0", "MPK Mini"), port("130:0", "MPK Mini")];
 
