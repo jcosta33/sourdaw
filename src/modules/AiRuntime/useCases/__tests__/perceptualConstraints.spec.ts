@@ -4908,6 +4908,17 @@ describe('recording each protective list member, pronoun and gapped protection',
                 ),
             ],
         ],
+        // a later object that takes an unmeasured move names that move once
+        [
+            "don't make the drums punchier, nor the vocal",
+            [],
+            [
+                unread(
+                    "don't make the drums punchier, nor the vocal",
+                    'No measurement the application takes shows that “punchier” holds.'
+                ),
+            ],
+        ],
         [
             "make sure the vocal doesn't get louder or harsher and the drums don't get punchier",
             [vocalLouder("make sure the vocal doesn't get louder or harsher and the drums don't get punchier")],

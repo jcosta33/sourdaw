@@ -521,7 +521,8 @@ function readUnmeasuredMembers(
     if (terms.length === 0 || !(listsMoreThanOne || statesMeasuredMove)) {
         return null;
     }
-    return { reason: describeUnmeasuredTerms(terms), end: skipUnmeasuredMembers(masked, end) };
+    // A later object that takes the move before it repeats that move's term.
+    return { reason: describeUnmeasuredTerms([...new Set(terms)]), end: skipUnmeasuredMembers(masked, end) };
 }
 
 /**

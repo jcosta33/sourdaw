@@ -87,6 +87,30 @@ describe('resolveClauseActionIntent', () => {
         });
     });
 
+    it.each([
+        {
+            clause: 'from beat 0 to beat 8 set □□□□□□ to -6 dB',
+            index: 22,
+            referenceSlot: { start: 26, end: 32 },
+        },
+        {
+            clause: 'after i add a track set □□□□□□ to -6 dB',
+            index: 20,
+            referenceSlot: { start: 24, end: 30 },
+        },
+    ])(
+        'places the expected action after the lead-in of "$clause" where it stands in the whole clause',
+        ({ clause, index, referenceSlot }) => {
+            expect(resolveClauseActionIntent(clause, catalog)).toBeNull();
+            expect(resolveClauseActionIntent(clause, catalog, 'setTrackGain')).toEqual({
+                actionType: 'setTrackGain',
+                index,
+                phrase: 'set {reference} to',
+                referenceSlot,
+            });
+        }
+    );
+
     it('resolves no referenced level phrase when the clause states no figure the action can read', () => {
         const overflowingFigure = `1${'0'.repeat(400)}`;
 
