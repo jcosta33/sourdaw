@@ -1,6 +1,7 @@
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 import { handleAddNotes } from '../handlers/noteCrud/handleAddNotes';
+import { handleEditMidiNotes } from '../handlers/noteCrud/handleEditMidiNotes';
 import { handleReplaceOriginalMidiBaseRow } from '../handlers/noteCrud/handleReplaceOriginalMidiBaseRow';
 import { handleCopyMidiArticulations } from '../handlers/noteTransform/handleCopyMidiArticulations';
 import { handleHumanizeNotes } from '../handlers/noteTransform/handleHumanizeNotes';
@@ -20,6 +21,7 @@ import { type ChordTrackHandlersMap, getChordTrackHandlers } from './getChordTra
 type MidiNoteTransformAppAction =
     | Extract<AppAction, { type: 'addNotes' }>
     | Extract<AppAction, { type: 'copyMidiArticulations' }>
+    | Extract<AppAction, { type: 'editMidiNotes' }>
     | Extract<AppAction, { type: 'humanizeNotes' }>
     | Extract<AppAction, { type: 'invertNotes' }>
     | Extract<AppAction, { type: 'quantizeNoteLengths' }>
@@ -46,6 +48,7 @@ export type MidiNoteTransformHandlersMap = MidiNoteTransformOwnHandlersMap & Cho
 export function getMidiNoteTransformHandlers(): MidiNoteTransformHandlersMap {
     return {
         addNotes: handleAddNotes,
+        editMidiNotes: handleEditMidiNotes,
         copyMidiArticulations: handleCopyMidiArticulations,
         humanizeNotes: handleHumanizeNotes,
         invertNotes: handleInvertNotes,

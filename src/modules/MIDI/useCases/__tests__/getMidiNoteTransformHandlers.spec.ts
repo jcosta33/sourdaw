@@ -64,6 +64,7 @@ describe('getMidiNoteTransformHandlers', () => {
             'addNotes',
             'clearChordTrack',
             'copyMidiArticulations',
+            'editMidiNotes',
             'humanizeNotes',
             'invertNotes',
             'moveChordEvent',

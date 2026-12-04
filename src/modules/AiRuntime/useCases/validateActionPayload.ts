@@ -45,6 +45,7 @@ import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 import { MAX_TRANSPORT_BARS, MIN_TRANSPORT_BARS } from '#/utils/transportBarsLimits';
 
 import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAction';
+import { isMidiNoteEditProposal } from '../transformers/isMidiNoteEditProposal';
 import { normalizeSafeProjectName } from '../validators/normalizeSafeProjectName';
 
 type Extract2<ActionUnion, TypeString> = ActionUnion extends { type: TypeString } ? ActionUnion : never;
@@ -681,6 +682,7 @@ const validators = {
         isPositiveNumber(param.gridSize) &&
         param.gridSize <= 64 &&
         isOptionalOwn(param, 'noteIds', isNonEmptyStringArray),
+    editMidiNotes: isMidiNoteEditProposal,
     removeShortMidiOverlaps: (param): param is PayloadOf<'removeShortMidiOverlaps'> =>
         isObj(param) &&
         hasExactKeys(param, ['clipId', 'maximumOverlapMs']) &&

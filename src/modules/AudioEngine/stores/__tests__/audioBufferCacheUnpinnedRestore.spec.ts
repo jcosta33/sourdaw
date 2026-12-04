@@ -32,7 +32,6 @@ type AudioRealm = {
     publication: typeof import('../audioBufferCache').audioBufferCache.readRuntimeMaterialPublication;
     remove: typeof import('../audioBufferCache').audioBufferCache.remove;
     restoreUnpinned: typeof import('../../useCases/restoreUnpinnedAudioBuffersFromIdb').restoreUnpinnedAudioBuffersFromIdb;
-    setOwnershipProvider: typeof import('../durableAudioBufferOwnership').setDurableAudioBufferOwnershipProvider;
 };
 
 const CURRENT_STORES = [
@@ -80,6 +79,9 @@ async function loadRealm(): Promise<AudioRealm> {
         import('../durableAudioBufferOwnership'),
     ]);
     ownership.setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
+    const references = await import('../liveAudioBufferReferences');
+    references.setLiveAudioBufferReferenceReader(() => []);
+    references.setHistoryAudioBufferReferenceReader(() => []);
     const realm: AudioRealm = {
         cache: cache.cacheAudioBuffer,
         clearRuntime: store.clearRuntimeAudioBufferCache,
@@ -92,7 +94,6 @@ async function loadRealm(): Promise<AudioRealm> {
         publication: store.audioBufferCache.readRuntimeMaterialPublication,
         remove: store.audioBufferCache.remove,
         restoreUnpinned: restoreUnpinned.restoreUnpinnedAudioBuffersFromIdb,
-        setOwnershipProvider: ownership.setDurableAudioBufferOwnershipProvider,
     };
     realms.push(realm);
     return realm;
@@ -162,7 +163,6 @@ describe('restoring stored audio without pinning it', () => {
 
     afterEach(async () => {
         for (const realm of realms) {
-            realm.setOwnershipProvider(null);
             realm.clearRuntime();
         }
         await settleQueuedWrites();

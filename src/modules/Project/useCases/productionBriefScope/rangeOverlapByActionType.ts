@@ -156,6 +156,7 @@ export const rangeOverlapByActionType: {
     addAutomationPoint: rangeOverlapRules.none,
     insertAutomationLanePoints: rangeOverlapRules.insertedAutomationLanePoints,
     quantizeNotes: rangeOverlapRules.none,
+    editMidiNotes: rangeOverlapRules.none,
     removeShortMidiOverlaps: rangeOverlapRules.none,
     createDrumPreviewBranches: rangeOverlapRules.none,
     deleteDrumPreviewBranches: rangeOverlapRules.none,
