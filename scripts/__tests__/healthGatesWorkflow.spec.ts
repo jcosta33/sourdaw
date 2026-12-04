@@ -3280,8 +3280,26 @@ describe('health gates workflow contract', () => {
         const ANCESTRY_STEP = 'Require the measured commit on main';
         const MERGE_STEP = 'Merge the head into the measured main';
         const ANCESTRY_GUARD = 'if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then';
+        const HEAD_CHECK = `test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"`;
+        const MERGE_LINE = '  merge --no-ff --no-edit "$HEAD_INPUT"';
 
-        it.each<[string, string, (run: string) => string, string]>([
+        function lines(run: string): string[] {
+            return run.trimEnd().split('\n');
+        }
+
+        /** Wraps the lines from `from` through `through` (inclusive) of a body in `open` ... `close`. */
+        function wrap(run: string, from: string, through: string, open: string, close: string): string {
+            const body = lines(run);
+            const start = body.findIndex((line) => line.trim() === from.trim());
+            const end = body.findIndex((line, index) => index >= start && line.trim() === through.trim());
+            expect(start).toBeGreaterThanOrEqual(0);
+            expect(end).toBeGreaterThanOrEqual(start);
+            return [...body.slice(0, start), open, ...body.slice(start, end + 1), close, ...body.slice(end + 1)].join(
+                '\n'
+            );
+        }
+
+        it.each<[string, string, (run: string) => string]>([
             [
                 'a pair branch guard that admits refs/heads/main',
                 PAIR_STEP,
@@ -3290,13 +3308,11 @@ describe('health gates workflow contract', () => {
                         'expected="refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}"',
                         'expected="refs/heads/main"'
                     ),
-                'must run expected="refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}"',
             ],
             [
                 'a pair branch guard that admits any main of the head',
                 PAIR_STEP,
                 (run) => run.replace('/${GITHUB_SHA}"', '/"*'),
-                'must run expected="refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}"',
             ],
             [
                 'a pair branch refusal whose exit 1 became :',
@@ -3305,39 +3321,27 @@ describe('health gates workflow contract', () => {
                     const at = run.lastIndexOf('exit 1');
                     return `${run.slice(0, at)}:${run.slice(at + 'exit 1'.length)}`;
                 },
-                'pair-branch refusal must refuse with its own exit 1',
             ],
-            [
-                'a head verification whose exit 1 became :',
-                PAIR_STEP,
-                (run) => run.replace('exit 1', ':'),
-                'head verification must refuse with its own exit 1',
-            ],
+            ['a head verification whose exit 1 became :', PAIR_STEP, (run) => run.replace('exit 1', ':')],
             [
                 'a pair branch step without set -euo pipefail',
                 PAIR_STEP,
                 (run) => run.replace('set -euo pipefail\n', ''),
-                'must begin with set -euo pipefail',
             ],
             [
                 'a commented ancestor check',
                 ANCESTRY_STEP,
                 (run) =>
-                    run
-                        .split('\n')
-                        .map((line, index, lines) =>
-                            index >= lines.findIndex((text) => text.trim() === ANCESTRY_GUARD) && line.trim() !== ''
-                                ? `# ${line}`
-                                : line
+                    lines(run)
+                        .map((line, index, all) =>
+                            index >= all.findIndex((text) => text === ANCESTRY_GUARD) ? `# ${line}` : line
                         )
                         .join('\n'),
-                'main ancestry verification must refuse with its own exit 1',
             ],
             [
                 'an ancestor check nested in a branch that never runs',
                 ANCESTRY_STEP,
-                (run) => run.replace(ANCESTRY_GUARD, `if false; then\n${ANCESTRY_GUARD}`).concat('fi\n'),
-                'main ancestry verification must refuse with its own exit 1',
+                (run) => wrap(run, ANCESTRY_GUARD, 'fi', 'if false; then', 'fi'),
             ],
             [
                 'a main fetch that swallows its failure',
@@ -3347,17 +3351,11 @@ describe('health gates workflow contract', () => {
                         'git fetch --no-tags origin refs/heads/main',
                         'git fetch --no-tags origin refs/heads/main || :'
                     ),
-                'must not swallow a failure',
             ],
             [
                 'a merge that swallows its failure',
                 MERGE_STEP,
-                (run) =>
-                    run.replace(
-                        'merge --no-ff --no-edit "$HEAD_INPUT"',
-                        'merge --no-ff --no-edit "$HEAD_INPUT" || true'
-                    ),
-                'must not swallow a failure',
+                (run) => run.replace(MERGE_LINE, `${MERGE_LINE} || true`),
             ],
             [
                 'a head fetch followed by ; true',
@@ -3367,25 +3365,13 @@ describe('health gates workflow contract', () => {
                         'git fetch --no-tags origin "$HEAD_INPUT"',
                         'git fetch --no-tags origin "$HEAD_INPUT"; true'
                     ),
-                'must not swallow a failure',
             ],
-            [
-                'a commented rev-parse test',
-                MERGE_STEP,
-                (run) => run.replace(`test "$(git rev-parse --verify`, `# test "$(git rev-parse --verify`),
-                `must run test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"`,
-            ],
-            [
-                'a dropped head verification',
-                MERGE_STEP,
-                (run) => run.replace('FETCH_HEAD^{commit}', 'FETCH_HEAD'),
-                `must run test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"`,
-            ],
+            ['a commented rev-parse test', MERGE_STEP, (run) => run.replace(HEAD_CHECK, `# ${HEAD_CHECK}`)],
+            ['a dropped head verification', MERGE_STEP, (run) => run.replace('FETCH_HEAD^{commit}', 'FETCH_HEAD')],
             [
                 'a dropped origin/main pin',
                 MERGE_STEP,
                 (run) => run.replace('git update-ref refs/remotes/origin/main "$GITHUB_SHA"\n', ''),
-                'must run git update-ref refs/remotes/origin/main "$GITHUB_SHA"',
             ],
             [
                 'an early exit before the merge',
@@ -3395,10 +3381,90 @@ describe('health gates workflow contract', () => {
                         'git fetch --no-tags origin "$HEAD_INPUT"',
                         'exit 0\ngit fetch --no-tags origin "$HEAD_INPUT"'
                     ),
-                'must not end before its checks: exit 0',
             ],
-        ])('refuses %s', (label, step, mutate, message) => {
-            expect(() => assertLedgerMeasurementWorkflow(mutatedRun(label, step, mutate))).toThrow(message);
+            [
+                'a heredoc that swallows the head check through the merge',
+                MERGE_STEP,
+                (run) => wrap(run, HEAD_CHECK, MERGE_LINE, ": <<'DISABLED'", 'DISABLED'),
+            ],
+            [
+                'a function wrapper that is defined but never called',
+                MERGE_STEP,
+                (run) => wrap(run, HEAD_CHECK, MERGE_LINE, 'f() {', '}'),
+            ],
+            [
+                'an if false around the merge',
+                MERGE_STEP,
+                (run) =>
+                    wrap(
+                        run,
+                        'git -c user.name=ledger-measurement -c user.email=ledger-measurement@users.noreply.github.com \\',
+                        MERGE_LINE,
+                        'if false; then',
+                        'fi'
+                    ),
+            ],
+            [
+                'an eval of the merge',
+                MERGE_STEP,
+                (run) => run.replace(MERGE_LINE, `  eval true # ${MERGE_LINE.trim()}`),
+            ],
+            ['an enforcer that appends || true', 'Lint', (run) => `${run} || true`],
+            [
+                'an enforcer run through another command',
+                'Validate the dependency graph',
+                () => 'echo pnpm deps:validate',
+            ],
+            ['an install that drops --frozen-lockfile', 'Install dependencies', () => 'pnpm install'],
+        ])('refuses %s by naming the step', (label, step, mutate) => {
+            expect(() => assertLedgerMeasurementWorkflow(mutatedRun(label, step, mutate))).toThrow(
+                `ledger-measurement.yml step ${step} must run exactly its pinned body`
+            );
+        });
+
+        it('admits a body that differs only in trailing whitespace', () => {
+            const padded = mutatedRun('ledger measurement trailing whitespace', MERGE_STEP, (run) =>
+                lines(run)
+                    .map((line) => `${line}  `)
+                    .join('\n')
+                    .concat('\n\n')
+            );
+            expect(() => assertLedgerMeasurementWorkflow(padded)).not.toThrow();
+        });
+
+        it.each<[string, (set: WorkflowSet) => void, string]>([
+            [
+                'a BASH_ENV on a pinned step',
+                (set) => {
+                    recordAt(stepNamed(jobAt(set.ledgerMeasurement, 'measure'), MERGE_STEP), 'env').BASH_ENV = './x';
+                },
+                `step ${MERGE_STEP} must keep its pinned env exactly`,
+            ],
+            [
+                'a shell override on a pinned step',
+                (set) => {
+                    stepNamed(jobAt(set.ledgerMeasurement, 'measure'), ANCESTRY_STEP).shell = 'sh {0}';
+                },
+                `step ${ANCESTRY_STEP} must carry only name, run`,
+            ],
+            [
+                'a job-level default shell',
+                (set) => {
+                    jobAt(set.ledgerMeasurement, 'measure').defaults = { run: { shell: 'sh {0}' } };
+                },
+                'job measure must carry no env or defaults',
+            ],
+            [
+                'a workflow-level env',
+                (set) => {
+                    set.ledgerMeasurement.env = { BASH_ENV: './x' };
+                },
+                'must carry no workflow-level env or defaults',
+            ],
+        ])('refuses %s', (label, mutate, message) => {
+            const mutated = cloneWorkflows(label);
+            mutate(mutated);
+            expect(() => assertLedgerMeasurementWorkflow(mutated.ledgerMeasurement)).toThrow(message);
         });
 
         it('refuses a measurement that drops or reorders its ancestor step', () => {
@@ -3446,6 +3512,130 @@ describe('health gates workflow contract', () => {
             it('refuses a head that is not a full lower-case commit id even on its own pair branch', () => {
                 const upper = head.toUpperCase();
                 expect(runGuard(`refs/heads/ledger-measurement/${upper}/${main}`, upper)).toBe(1);
+            });
+        });
+
+        describe('main ancestry and head merge, executed against a fixture repository', () => {
+            type Fixture = {
+                root: string;
+                remote: string;
+                base: string;
+                main: string;
+                side: string;
+                head: string;
+                tag: string;
+            };
+            let fixture: Fixture | undefined;
+
+            afterAll(() => {
+                if (fixture !== undefined) {
+                    rmSync(fixture.root, { recursive: true, force: true });
+                }
+            });
+
+            function commit(directory: string, file: string): string {
+                writeFileSync(join(directory, file), `${file}\n`);
+                fixtureGit(directory, ['add', file]);
+                fixtureGit(directory, [
+                    '-c',
+                    'user.name=f',
+                    '-c',
+                    'user.email=f@example.com',
+                    'commit',
+                    '-q',
+                    '-m',
+                    file,
+                ]);
+                return fixtureGit(directory, ['rev-parse', 'HEAD']);
+            }
+
+            /** main is base -> main; side forks from base; head builds on main; tag is an annotated tag of head. */
+            function repository(): Fixture {
+                if (fixture !== undefined) {
+                    return fixture;
+                }
+                const root = mkdtempSync(join(tmpdir(), 'sourdaw-ledger-measurement-'));
+                const source = join(root, 'source');
+                const remote = join(root, 'remote.git');
+                mkdirSync(source);
+                fixtureGit(source, ['init', '-q', '-b', 'main']);
+                const base = commit(source, 'base.txt');
+                const main = commit(source, 'main.txt');
+                fixtureGit(source, ['checkout', '-q', '-b', 'side', base]);
+                const side = commit(source, 'side.txt');
+                fixtureGit(source, ['checkout', '-q', '-b', 'head', main]);
+                const head = commit(source, 'head.txt');
+                fixtureGit(source, [
+                    '-c',
+                    'user.name=f',
+                    '-c',
+                    'user.email=f@example.com',
+                    'tag',
+                    '-a',
+                    '-m',
+                    't',
+                    'measured',
+                    head,
+                ]);
+                const tag = fixtureGit(source, ['rev-parse', 'refs/tags/measured']);
+                fixtureGit(root, ['init', '-q', '--bare', '-b', 'main', remote]);
+                fixtureGit(remote, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+                fixtureGit(source, ['push', '-q', remote, 'main', 'side', 'head', 'refs/tags/measured']);
+                fixture = { root, remote, base, main, side, head, tag };
+                return fixture;
+            }
+
+            /** Runs one step's live body in a fresh clone checked out at `checkout`. */
+            function runStep(step: string, env: { GITHUB_SHA: string; HEAD_INPUT?: string }, checkout: string) {
+                const { root, remote } = repository();
+                const clone = mkdtempSync(join(root, 'run-'));
+                fixtureGit(root, ['clone', '-q', remote, clone]);
+                fixtureGit(clone, ['checkout', '-q', '--detach', checkout]);
+                const run = String(stepNamed(jobAt(ledgerMeasurement, 'measure'), step).run);
+                const result = spawnSync('bash', ['--noprofile', '--norc', '-c', run], {
+                    cwd: clone,
+                    encoding: 'utf8',
+                    env: {
+                        PATH: process.env.PATH ?? '',
+                        HOME: root,
+                        GIT_CONFIG_GLOBAL: '/dev/null',
+                        GIT_CONFIG_NOSYSTEM: '1',
+                        ...env,
+                    },
+                });
+                return { status: result.status, clone };
+            }
+
+            it('admits a measured commit main contains', () => {
+                const { main } = repository();
+                expect(runStep(ANCESTRY_STEP, { GITHUB_SHA: main }, main).status).toBe(0);
+            });
+
+            it('refuses a measured commit main does not contain', () => {
+                const { side } = repository();
+                expect(runStep(ANCESTRY_STEP, { GITHUB_SHA: side }, side).status).toBe(1);
+            });
+
+            it('merges the exact head into the measured commit and pins origin/main to it', () => {
+                const { main, head } = repository();
+                const { status, clone } = runStep(MERGE_STEP, { GITHUB_SHA: main, HEAD_INPUT: head }, main);
+                expect(status).toBe(0);
+                expect(fixtureGit(clone, ['rev-parse', 'HEAD^1', 'HEAD^2']).split('\n')).toEqual([main, head]);
+                expect(fixtureGit(clone, ['rev-parse', 'refs/remotes/origin/main'])).toBe(main);
+            });
+
+            it('refuses a head input that names a tag object, before merging', () => {
+                const { main, tag } = repository();
+                const { status, clone } = runStep(MERGE_STEP, { GITHUB_SHA: main, HEAD_INPUT: tag }, main);
+                expect(status).not.toBe(0);
+                expect(fixtureGit(clone, ['rev-parse', 'HEAD'])).toBe(main);
+            });
+
+            it('refuses a checkout that is not the measured commit, before fetching the head', () => {
+                const { base, main, head } = repository();
+                const { status, clone } = runStep(MERGE_STEP, { GITHUB_SHA: main, HEAD_INPUT: head }, base);
+                expect(status).not.toBe(0);
+                expect(fixtureGit(clone, ['rev-parse', 'HEAD'])).toBe(base);
             });
         });
 

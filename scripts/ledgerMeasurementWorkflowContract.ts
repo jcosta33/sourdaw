@@ -30,13 +30,6 @@ export const LEDGER_CONSISTENCY_SPECS = [
     'scripts/__tests__/eslintWarnLevels.spec.ts',
 ] as const;
 
-const MEASUREMENT_COMMANDS: ReadonlyArray<readonly [string, string]> = [
-    ['Lint', 'pnpm lint:full'],
-    ['Size baseline only shrinks', 'node scripts/checkSizeBaselineShrinks.ts'],
-    ['Validate the dependency graph', 'pnpm deps:validate'],
-    ['Ledger consistency specs', `pnpm test:run ${LEDGER_CONSISTENCY_SPECS.join(' ')} --maxWorkers=2`],
-];
-
 /** Workflows whose jobs decide the required `Gate`; none of them may wait on or read the measurement. */
 export const GATE_WORKFLOW_FILES = ['health-gates.yml', 'validation.yml', 'heavy-gates.yml'] as const;
 
@@ -110,111 +103,93 @@ const STEP_ORDER = [
     'Set up Node',
     'Merge the head into the measured main',
     'Install dependencies',
-    ...MEASUREMENT_COMMANDS.map(([name]) => name),
+    'Lint',
+    'Size baseline only shrinks',
+    'Validate the dependency graph',
+    'Ledger consistency specs',
 ] as const;
 
-/** One `if ...; then` guard: its refusing branch must end the step on its own `exit 1`. */
-type Guard = { readonly condition: string; readonly label: string };
-
-/** Exact executable lines, at the top level of the step, and the guards that must refuse in it. */
-type GuardedStep = { readonly name: string; readonly lines: readonly string[]; readonly guards: readonly Guard[] };
-
-const GUARDED_STEPS: readonly GuardedStep[] = [
+/**
+ * Every step that runs a command, pinned to its whole `run:` body and its whole `env`. A shell can
+ * stop a guard from running through constructs no line matcher models — a heredoc, a function that
+ * is never called, an `if false`, an `eval`, a sourced `BASH_ENV` — so the contract compares the
+ * text the runner executes, byte for byte after trailing whitespace, and nothing else is allowed.
+ */
+const PINNED_STEPS: ReadonlyArray<{ readonly name: string; readonly env?: UnknownRecord; readonly run: string }> = [
     {
         name: 'Require the pair branch',
-        lines: ['expected="refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}"'],
-        guards: [
-            {
-                condition: `if ! printf '%s' "$HEAD_INPUT" | grep -Eqx '[0-9a-f]{40}'; then`,
-                label: 'head verification',
-            },
-            { condition: 'if [ "$GITHUB_REF" != "$expected" ]; then', label: 'pair-branch refusal' },
-        ],
+        env: { HEAD_INPUT: '${{ inputs.head }}' },
+        run: [
+            'set -euo pipefail',
+            `if ! printf '%s' "$HEAD_INPUT" | grep -Eqx '[0-9a-f]{40}'; then`,
+            '  echo "head must be a full lower-case 40-hex commit SHA" >&2',
+            '  exit 1',
+            'fi',
+            'expected="refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}"',
+            'if [ "$GITHUB_REF" != "$expected" ]; then',
+            '  echo "ledger measurement runs only on $expected, not $GITHUB_REF" >&2',
+            '  exit 1',
+            'fi',
+        ].join('\n'),
     },
     {
         name: 'Require the measured commit on main',
-        lines: ['git fetch --no-tags origin refs/heads/main'],
-        guards: [
-            {
-                condition: 'if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then',
-                label: 'main ancestry verification',
-            },
-        ],
+        run: [
+            'set -euo pipefail',
+            'git fetch --no-tags origin refs/heads/main',
+            'if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then',
+            '  echo "measured commit $GITHUB_SHA is not on main" >&2',
+            '  exit 1',
+            'fi',
+        ].join('\n'),
     },
     {
         name: 'Merge the head into the measured main',
-        lines: [
+        env: { HEAD_INPUT: '${{ inputs.head }}' },
+        run: [
+            'set -euo pipefail',
             'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"',
             'git fetch --no-tags origin "$HEAD_INPUT"',
             `test "$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')" = "$HEAD_INPUT"`,
-            // checkSizeBaselineShrinks.ts measures against origin/main, which must stay the measured commit.
+            '# checkSizeBaselineShrinks.ts compares against origin/main.',
             'git update-ref refs/remotes/origin/main "$GITHUB_SHA"',
-            'git -c user.name=ledger-measurement -c user.email=ledger-measurement@users.noreply.github.com ' +
-                'merge --no-ff --no-edit "$HEAD_INPUT"',
-        ],
-        guards: [],
+            'git -c user.name=ledger-measurement -c user.email=ledger-measurement@users.noreply.github.com \\',
+            '  merge --no-ff --no-edit "$HEAD_INPUT"',
+        ].join('\n'),
+    },
+    { name: 'Install dependencies', run: 'pnpm install --frozen-lockfile' },
+    {
+        name: 'Lint',
+        env: { SOURDAW_LINT_CONCURRENCY: 'auto', SOURDAW_LINT_THREADS: '0' },
+        run: 'pnpm lint:full',
+    },
+    { name: 'Size baseline only shrinks', run: 'node scripts/checkSizeBaselineShrinks.ts' },
+    { name: 'Validate the dependency graph', run: 'pnpm deps:validate' },
+    {
+        name: 'Ledger consistency specs',
+        run: `pnpm test:run ${LEDGER_CONSISTENCY_SPECS.join(' ')} --maxWorkers=2`,
     },
 ];
 
-/** A failure-swallowing suffix or toggle anywhere in a guarded step voids `set -e`. */
-const SWALLOWS_FAILURE = /(\|\|\s*(true|:)\s*$)|(;\s*true\s*$)|(^set\s+\+[a-z]*e)/u;
-
-/** Lines that open or close a compound command; a line inside one may never run. */
-const OPENS_BLOCK = /(; then|; do|\{|^\(|^case .* in)$/u;
-const CLOSES_BLOCK = /^(fi|done|\}|\)|esac)$/u;
-
-/**
- * A run script as the shell executes it: backslash continuations joined, whitespace collapsed, and
- * blank and comment lines dropped, each line paired with how many compound commands enclose it.
- */
-function executableLines(run: string): Array<{ text: string; depth: number }> {
-    const joined = run.replaceAll(/\\\n\s*/gu, ' ');
-    const lines: Array<{ text: string; depth: number }> = [];
-    let depth = 0;
-    for (const raw of joined.split('\n')) {
-        const text = raw.trim().replaceAll(/\s+/gu, ' ');
-        if (text === '' || text.startsWith('#')) {
-            continue;
-        }
-        if (CLOSES_BLOCK.test(text)) {
-            depth -= 1;
-        }
-        lines.push({ text, depth });
-        if (OPENS_BLOCK.test(text)) {
-            depth += 1;
-        }
-    }
-    return lines;
+/** The body the runner executes, with trailing whitespace on each line and at the end dropped. */
+function normalizedRun(run: unknown): string | undefined {
+    return typeof run === 'string' ? run.replaceAll(/[ \t]+$/gmu, '').trimEnd() : undefined;
 }
 
-function assertGuardedStep(label: string, run: string, spec: GuardedStep): void {
-    const lines = executableLines(run);
-    if (lines[0]?.text !== 'set -euo pipefail') {
-        throw new Error(`${label} must begin with set -euo pipefail`);
+function assertPinnedStep(step: UnknownRecord | undefined, pin: (typeof PINNED_STEPS)[number]): void {
+    const label = `${LEDGER_MEASUREMENT_WORKFLOW_FILE} step ${pin.name}`;
+    if (step === undefined) {
+        throw new Error(`${label} is missing`);
     }
-    const swallowing = lines.find((line) => SWALLOWS_FAILURE.test(line.text));
-    if (swallowing !== undefined) {
-        throw new Error(`${label} must not swallow a failure: ${swallowing.text}`);
+    const keys = Object.keys(step).sort().join(',');
+    if (keys !== (pin.env === undefined ? 'name,run' : 'env,name,run')) {
+        throw new Error(`${label} must carry only name, run${pin.env === undefined ? '' : ' and env'}`);
     }
-    const early = lines.find((line) => line.depth === 0 && /^(exit|return)( 0)?$/u.test(line.text));
-    if (early !== undefined) {
-        throw new Error(`${label} must not end before its checks: ${early.text}`);
+    if (!sameJson(step.env, pin.env)) {
+        throw new Error(`${label} must keep its pinned env exactly`);
     }
-    for (const required of spec.lines) {
-        if (!lines.some((line) => line.depth === 0 && line.text === required)) {
-            throw new Error(`${label} must run ${required} as a top-level line`);
-        }
-    }
-    for (const guard of spec.guards) {
-        const start = lines.findIndex((line) => line.text === guard.condition);
-        const end = lines.findIndex((line, index) => index > start && line.depth === 0 && line.text === 'fi');
-        const branch = start === -1 || end === -1 ? [] : lines.slice(start + 1, end);
-        if (
-            !branch.some((line) => line.depth === 1 && line.text === 'exit 1') ||
-            branch.some((line) => line.text === 'else' || line.text.startsWith('elif '))
-        ) {
-            throw new Error(`${label} ${guard.label} must refuse with its own exit 1: ${guard.condition}`);
-        }
+    if (normalizedRun(step.run) !== pin.run) {
+        throw new Error(`${label} must run exactly its pinned body`);
     }
 }
 
@@ -243,12 +218,10 @@ function assertSteps(job: UnknownRecord): void {
                 'with only cache restores between them'
         );
     }
-    for (const spec of GUARDED_STEPS) {
-        const run = list.find((step) => step.name === spec.name)?.run;
-        assertGuardedStep(
-            `${LEDGER_MEASUREMENT_WORKFLOW_FILE} step ${spec.name}`,
-            typeof run === 'string' ? run : '',
-            spec
+    for (const pin of PINNED_STEPS) {
+        assertPinnedStep(
+            list.find((step) => step.name === pin.name),
+            pin
         );
     }
     const checkout = list.find((step) => step.name === 'Checkout the measured main');
@@ -258,11 +231,6 @@ function assertSteps(job: UnknownRecord): void {
         !sameJson(checkout.with, { ref: '${{ github.sha }}', 'fetch-depth': 0, 'persist-credentials': false })
     ) {
         throw new Error(`${LEDGER_MEASUREMENT_WORKFLOW_FILE} must check out the measured main without credentials`);
-    }
-    for (const [name, command] of MEASUREMENT_COMMANDS) {
-        if (list.find((step) => step.name === name)?.run !== command) {
-            throw new Error(`${LEDGER_MEASUREMENT_WORKFLOW_FILE} step ${name} must run exactly ${command}`);
-        }
     }
 }
 
@@ -293,6 +261,16 @@ export function assertSetupPnpmActionCacheFree(action: unknown): void {
     }
 }
 
+/** No workflow- or job-level `env` or `defaults`: either could change the shell every pinned body runs in. */
+function assertNoAmbientShell(workflow: UnknownRecord, job: UnknownRecord): void {
+    if (Object.keys(workflow).sort().join(',') !== 'concurrency,jobs,name,on,permissions,run-name') {
+        throw new Error(`${LEDGER_MEASUREMENT_WORKFLOW_FILE} must carry no workflow-level env or defaults`);
+    }
+    if (Object.keys(job).sort().join(',') !== 'name,runs-on,steps,timeout-minutes') {
+        throw new Error(`${LEDGER_MEASUREMENT_WORKFLOW_FILE} job measure must carry no env or defaults`);
+    }
+}
+
 export function assertLedgerMeasurementWorkflow(workflow: unknown): void {
     const parsed = record(workflow, LEDGER_MEASUREMENT_WORKFLOW_FILE);
     assertTrigger(parsed);
@@ -307,6 +285,7 @@ export function assertLedgerMeasurementWorkflow(workflow: unknown): void {
         );
     }
     assertAuthority(parsed, job);
+    assertNoAmbientShell(parsed, job);
     assertSteps(job);
 }
 

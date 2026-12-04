@@ -47,9 +47,10 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   waits on or reads it. Its merged tree is pull-request code, so it holds `contents: read`, reads no
   secret, checks out without persisted credentials and writes no cache; only
   `actions/cache/restore` may touch one, and the `setup-pnpm` composite keeps setup-node's
-  package-manager cache off. `scripts/ledgerMeasurementWorkflowContract.ts` pins every guard, the
-  merge and the commit verification as whole top-level lines under `set -euo pipefail`, each guard
-  refusing with its own `exit 1`.
+  package-manager cache off. `scripts/ledgerMeasurementWorkflowContract.ts` pins the whole `run:` body
+  and `env` of every command step (the guards, the merge, the install and every enforcer), equal
+  after trailing whitespace only, and refuses workflow- or job-level `env` or `defaults`, so no
+  heredoc, function, conditional, `eval` or shell override can stop a guard from running.
 
 No job outside `health-gates.yml` may be named `Gate`.
 
