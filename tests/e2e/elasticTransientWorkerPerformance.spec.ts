@@ -1255,6 +1255,13 @@ test('dense project Detect overlaps the named autosave and reopens with exact ma
     expect(seeded.preserved.lastMidiClipNotes).toHaveLength(64);
     expect(seeded.preserved.companionMarkers.map((markers) => markers.length)).toEqual(Array(8).fill(ATTACKS.length));
     expect(await readNamedSnapshot()).toBeNull();
+    await page.evaluate(
+        async ({ path, key }) => {
+            const dense: DenseElasticFixture = await import(path);
+            dense.observeNamedSnapshotCommits(key);
+        },
+        { path: DENSE_ELASTIC_FIXTURE_PATH, key: fixture.key }
+    );
 
     const panel = await openElasticPanel(page);
     // A toast disappears on its own, so record every one that mounts instead of looking at the end.
@@ -1317,7 +1324,11 @@ test('dense project Detect overlaps the named autosave and reopens with exact ma
         markers: detected.raw,
         trackName: 'History edit 2047',
     });
-    expect(await page.evaluate(() => performance.getEntriesByName('dense-elastic-named-autosave').length)).toBe(1);
+    // One save landed: the stale preparation retried instead of writing, and no later tick wrote again.
+    const committedSaves = await page.evaluate(
+        () => performance.getEntriesByName('dense-elastic-named-snapshot-commit').length
+    );
+    expect(committedSaves).toBe(1);
     const failedSaveNotices = await page.evaluate(() => {
         const shown: unknown = Reflect.get(window, 'notificationToastTexts');
         return Array.isArray(shown) ? shown.filter((text) => String(text).includes('Save failed')) : ['no recorder'];
