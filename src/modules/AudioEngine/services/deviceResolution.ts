@@ -218,7 +218,10 @@ const paramTargetMap: Record<string, readonly DeviceParamTargetDefinition[]> = {
     'builtin-stereo-widener:width-amount': [{ nodeName: 'sideGain', property: 'gain' }],
     'builtin-stereo-widener:width-mid': [{ nodeName: 'midGain', property: 'gain', convert: dbToGain }],
     'builtin-stereo-widener:width-side': [{ nodeName: 'sideLevel', property: 'gain', convert: dbToGain }],
-    'builtin-stereo-widener:width-mono-bass': [{ nodeName: 'monoBassFilter', property: 'frequency' }],
+    'builtin-stereo-widener:width-mono-bass': [
+        { nodeName: 'monoBassFilter', property: 'frequency' },
+        { nodeName: 'monoBassFilterSecondStage', property: 'frequency' },
+    ],
 };
 
 function isAudioParam(value: unknown): value is AudioParam {
