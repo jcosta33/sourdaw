@@ -9,10 +9,9 @@ import { type DeviceNodeEntry } from '../buildDeviceChain';
 import { getAudioContext } from '../engineAccess/getAudioContext';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { getSidechainKeyDelay } from '../latencyCompensation/compensation/getSidechainKeyDelay';
-import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 
-import { captureLiveLatencyInput } from './captureLiveLatencyInput';
-import { captureOfflineSubgraphInput, type OfflineSubgraphSource } from './captureOfflineSubgraphInput';
+import { type captureOfflineSubgraphInput, type OfflineSubgraphSource } from './captureOfflineSubgraphInput';
+import { captureSubgraphRenderInput } from './captureSubgraphRenderInput';
 import { collectDeviceRuntimeFailures } from './collectDeviceRuntimeFailures';
 import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
 import { composeOfflineStripLevel } from './composeOfflineStripLevel';
@@ -20,6 +19,7 @@ import { connectOfflineToasterPadRoutes } from './connectOfflineToasterPadRoutes
 import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './constants';
 import { createOfflineAdjustmentBusChain, type OfflineAdjustmentBus } from './createOfflineAdjustmentBusChain';
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
+import { createScheduleTally } from './createScheduleTally';
 import { cropHistoryFromRenderedBuffer } from './cropHistoryFromRenderedBuffer';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
@@ -31,7 +31,6 @@ import { renderInSegments } from './renderInSegments';
 import { resolveContributorVcaMultiplier } from './resolveContributorVcaMultiplier';
 import { resolveHistoryAwareRenderContext } from './resolveHistoryAwareRenderContext';
 import { resolveMuteHonoringTrackIds } from './resolveMuteHonoringTrackIds';
-import { resolveOfflineDeviceLatency } from './resolveOfflineDeviceLatency';
 import { resolvePrintReachability } from './resolvePrintReachability';
 import { scheduleOfflineAdjustmentCurves } from './scheduleOfflineAdjustmentCurves';
 import { schedulePendingSuspends } from './schedulePendingSuspends';
@@ -52,16 +51,6 @@ type CapturedAdjustmentLayers = Pick<NonNullable<ReturnType<typeof captureOfflin
 
 function readAdjustmentLayers(captured: CapturedAdjustmentLayers | null) {
     return captured?.adjustmentLayers ?? readOfflineAdjustmentLayerSnapshot();
-}
-
-function createScheduleTally(latency: LatencyCompensationInput, printedLatencySeconds: number): OfflineScheduleTally {
-    return {
-        scheduledNotes: 0,
-        scheduledBuffers: [],
-        withheldDeviceTypes: [],
-        compensationInput: latency,
-        printedLatencySeconds,
-    };
 }
 
 type RenderTrackSubgraphOfflineInput = {
@@ -184,12 +173,7 @@ export async function renderTrackSubgraphOffline({
         { durationBeats, startBeat, tailSeconds, sampleRate },
         source?.project
     );
-    const capturedInput = source === undefined ? null : captureOfflineSubgraphInput({ source, renderTracks });
-    const latency = await resolveOfflineDeviceLatency(
-        capturedInput?.scheduling.latency ?? captureLiveLatencyInput(),
-        sampleRate
-    );
-    const captured = capturedInput && { ...capturedInput, scheduling: { ...capturedInput.scheduling, latency } };
+    const { captured, latency } = await captureSubgraphRenderInput({ source, renderTracks, sampleRate });
     const {
         midi,
         defaultTempo,

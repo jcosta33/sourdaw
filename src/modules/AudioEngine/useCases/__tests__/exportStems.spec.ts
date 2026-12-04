@@ -1792,6 +1792,20 @@ describe('exportStems — option parsing, validation & control flow', () => {
                 }
             });
 
+            it('schedules every stem with the figures its devices resolve to, never the stale live reports', async () => {
+                await exportStems(region);
+
+                const scheduled = offlineRenderMocks.scheduleTrackClips.mock.calls.map(
+                    (call: unknown[]) =>
+                        (call[0] as { latency?: { deviceLatencyMs: ReadonlyMap<string, number> } }).latency
+                );
+                expect(scheduled).toHaveLength(2);
+                for (const latency of scheduled) {
+                    expect(latency?.deviceLatencyMs.get('deepest-device')).toBeCloseTo(250, 9);
+                    expect(latency?.deviceLatencyMs.get('bus-device')).toBeCloseTo(100, 9);
+                }
+            });
+
             it('crops a streamed stem by its own delay too', async () => {
                 const firstFrames = new Map<string, number>();
                 const onStem = vi.fn((trackId: string, source: Pick<AudioBuffer, 'length' | 'getChannelData'>) => {

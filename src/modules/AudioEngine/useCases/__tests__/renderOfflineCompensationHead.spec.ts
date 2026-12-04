@@ -49,8 +49,8 @@ const mocks = vi.hoisted(() => ({
     buffers: new Map<string, AudioBuffer>(),
     /** The renderer cap this render sees; `null` keeps the real one. */
     maxOfflineFrames: null as number | null,
-    /** What the latent device's own engine measures; `null` is the session depth. */
-    measuredLatencySeconds: null as number | null,
+    /** What a latent device's own engine measures, per type; a type not listed measures the session depth. */
+    measuredLatencySeconds: new Map<string, number>(),
 }));
 
 vi.mock('../../repositories/clampRenderFrameCount', async (importOriginal) => {
@@ -82,8 +82,8 @@ vi.mock('../offlineRender/createOfflineTrackStrip', () => ({
     createOfflineTrackStrip: mocks.createOfflineTrackStrip,
 }));
 vi.mock('../../repositories/deviceLatency/measureLatentDeviceLatency', () => ({
-    measureLatentDeviceLatency: (_deviceType: string, _parameters: unknown, sampleRate: number) =>
-        Promise.resolve((mocks.measuredLatencySeconds ?? LATENCY_SECONDS) * sampleRate),
+    measureLatentDeviceLatency: (deviceType: string, _parameters: unknown, sampleRate: number) =>
+        Promise.resolve((mocks.measuredLatencySeconds.get(deviceType) ?? LATENCY_SECONDS) * sampleRate),
 }));
 
 class SnapshotAudioBuffer {
@@ -367,7 +367,7 @@ describe('an export prints its latency compensation from the head', () => {
         const pcm = new AudioBuffer({ length: SAMPLE_RATE * 2, numberOfChannels: 1, sampleRate: SAMPLE_RATE });
         pcm.getChannelData(0).fill(CLIP_LEVEL);
         mocks.buffers.set('pcm', pcm);
-        mocks.measuredLatencySeconds = null;
+        mocks.measuredLatencySeconds.clear();
         // A stale live report, which no render reads.
         externalLatencyRegistry.set('latent-device', 40);
         mocks.resolveRenderContext.mockReturnValue(makeContext(fixtureTracks()));
@@ -397,6 +397,18 @@ describe('an export prints its latency compensation from the head', () => {
             first: CLIP_START_SECONDS * SAMPLE_RATE,
             last: CLIP_END_SECONDS * SAMPLE_RATE - 1,
         });
+    });
+
+    it('hands every strip the resolved figures, so a device answering another latency refuses the mixdown', async () => {
+        await renderOffline(exportOptions);
+
+        const stripLatencies = mocks.createOfflineTrackStrip.mock.calls.map(
+            (call: unknown[]) => (call[2] as { deviceLatencyMs?: ReadonlyMap<string, number> }).deviceLatencyMs
+        );
+        expect(stripLatencies).not.toHaveLength(0);
+        for (const deviceLatencyMs of stripLatencies) {
+            expect(deviceLatencyMs?.get('latent-device')).toBe(LATENCY_SECONDS * 1000);
+        }
     });
 
     it('cuts a head the renderer cap leaves no room for to the room left, warning, and keeps the file its length', async () => {
@@ -466,8 +478,48 @@ describe('an export prints its latency compensation from the head', () => {
         });
     });
 
+    describe('with a device the native engine compensates itself', () => {
+        const HOSTED_TYPE = 'bacteria';
+
+        function withHostedStrip(): void {
+            const hostedTrack = makeTrack({
+                id: 'hosted-track',
+                devices: [
+                    { id: 'hosted-device', name: 'Hosted', type: HOSTED_TYPE, bypassed: false, parameterValues: {} },
+                ],
+            });
+            mocks.resolveRenderContext.mockReturnValue(makeContext([...fixtureTracks(), hostedTrack]));
+        }
+
+        it.each([
+            { case: 'shallower than the programme strip', hostedSeconds: 0.1, programmeHeadSeconds: 0.15 },
+            { case: 'as deep as the programme strip', hostedSeconds: LATENCY_SECONDS, programmeHeadSeconds: 0 },
+            { case: 'deeper than the programme strip', hostedSeconds: 0.4, programmeHeadSeconds: 0 },
+        ])(
+            'asks the engine for the programme share alone when the hosted depth is $case',
+            async ({ hostedSeconds, programmeHeadSeconds }) => {
+                mocks.measuredLatencySeconds.set(HOSTED_TYPE, hostedSeconds);
+                withHostedStrip();
+                const requests: RenderGraphOfflineInput[] = [];
+                mocks.selectOfflineRenderEngine.mockResolvedValue({
+                    engine: 'native/offline',
+                    transport: printingNativeTransport(requests),
+                });
+
+                const rendered = await renderOffline(exportOptions);
+
+                expect(requests).toHaveLength(1);
+                expect(requests[0]).toMatchObject({
+                    frames: Math.round(programmeHeadSeconds * SAMPLE_RATE) + OUTPUT_FRAMES,
+                    printsCompensationHead: true,
+                });
+                expect(rendered.length).toBe(OUTPUT_FRAMES);
+            }
+        );
+    });
+
     it('lets the native engine trim its own depth when the programme adds none', async () => {
-        mocks.measuredLatencySeconds = 0;
+        mocks.measuredLatencySeconds.set('knead', 0);
         const requests: RenderGraphOfflineInput[] = [];
         mocks.selectOfflineRenderEngine.mockResolvedValue({
             engine: 'native/offline',
