@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 
 import { useStore } from '#/infra/store/useStore';
 import { defaultLevainState, levainStore } from '#/modules/Levain/stores';
+import { findLevainDevice } from '#/modules/Levain/useCases';
 
 import { type Track } from '../../../models/Track';
 
@@ -13,7 +14,7 @@ type Props = {
 
 export const LevainLoadingSpinner = ({ track }: Props): ReactElement | null => {
     // Only bother checking if this track actually has a levain device
-    const levainDevice = track.devices.find((d: { type: string; id: string }) => d.type === 'levain');
+    const levainDevice = findLevainDevice(track.devices);
     const isLevainTrack = !!levainDevice;
 
     // We only subscribe if it's a levain track to avoid unnecessary re-renders on pure audio tracks
