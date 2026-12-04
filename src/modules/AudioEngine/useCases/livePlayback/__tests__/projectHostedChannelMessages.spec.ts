@@ -20,9 +20,15 @@ import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { projectChannelBend, projectClipControllerEvents, shouldPlayMidiEvent } from '#/modules/MIDI/useCases';
 
 import { type AudioGraphScheduledMidiEvent } from '../../../models/AudioGraphBackend';
-import { type OfflineMidiEventProjector } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
+import {
+    type OfflineClipControllerProjector,
+    type OfflineMidiEventProjector,
+} from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type OfflinePpqEndpointProjector } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { type ResolvedClip } from '../../offlineRender/resolveTrackClipsWithComping';
 import { liveTempoTimeline } from '../liveTempoTimeline';
+import { mergeChannelMessages } from '../mergeChannelMessages';
+import { projectHostedChannelMessages } from '../projectHostedChannelMessages';
 import { projectLiveMidiProgramme } from '../projectLiveMidiProgramme';
 
 const SAMPLE_RATE = 48_000;
@@ -206,5 +212,72 @@ describe('projectLiveMidiProgramme — a hosted instrument’s stored controller
             { time: 2.5, note: 60, velocity: 100, channel: 0, isNoteOn: true },
             { time: 3, note: 60, velocity: 0, channel: 0, isNoteOn: false },
         ]);
+    });
+});
+
+describe('projectHostedChannelMessages — controller times never decrease (#7685)', () => {
+    const PEDAL = 64;
+    const identityBeatToSeconds = (beat: number): number => beat;
+
+    function move(value: number, beat: number, closesClip = false) {
+        return { id: `move-${value}`, controller: PEDAL, value, beat, channel: 0, closesClip };
+    }
+
+    /** The clip at `index` starts on beat `index`, which is how the stub projector finds its moves. */
+    function resolved(index: number): ResolvedClip {
+        return {
+            ...clip({ id: `clip-${index}`, startBeat: index, endBeat: 100 }),
+            regionStartBeat: index,
+            regionEndBeat: 100,
+            sourceStartBeat: 0,
+        };
+    }
+
+    function messagesFor(movesByClip: readonly (readonly ReturnType<typeof move>[])[]) {
+        const projectClipControllers: OfflineClipControllerProjector = ({ clip: playing }) =>
+            movesByClip[playing.startBeat] ?? [];
+        return projectHostedChannelMessages({
+            clips: movesByClip.map((_, index) => resolved(index)),
+            source: {
+                ccByClipId: {},
+                pitchBendByClipId: {},
+                projectClipControllers,
+                projectChannelBend: null,
+            },
+            projectBeatToSeconds: identityBeatToSeconds,
+            sampleRate: SAMPLE_RATE,
+            span: { startSeconds: 0, endSeconds: 10 },
+        });
+    }
+
+    const rows = [
+        {
+            name: 'a closing lift one ulp after the next clip press, on one frame, is emitted lift first at the press time',
+            moves: [[move(0, 4.000000000000001, true)], [move(127, 4)]],
+            values: [0, 127],
+            times: [4, 4],
+        },
+        {
+            name: 'three moves descending by one ulp inside one frame come out non-decreasing, in posted order',
+            moves: [[move(1, 4.000000000000002), move(2, 4.000000000000001), move(3, 4)]],
+            values: [1, 2, 3],
+            times: [4, 4, 4],
+        },
+        {
+            name: 'a neighbour on another frame keeps its time',
+            moves: [[move(1, 4.000000000000001), move(2, 4), move(3, 5)]],
+            values: [1, 2, 3],
+            times: [4, 4, 5],
+        },
+    ];
+
+    it.each(rows)('$name', ({ moves, values, times }) => {
+        const messages = messagesFor(moves);
+
+        expect(messages.map((event) => 'message' in event && 'value' in event.message && event.message.value)).toEqual(
+            values
+        );
+        expect(messages.map((event) => event.time)).toEqual(times);
+        expect(mergeChannelMessages([], messages)).toEqual(messages);
     });
 });

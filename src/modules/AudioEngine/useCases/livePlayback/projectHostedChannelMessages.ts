@@ -28,8 +28,6 @@ import {
 } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
-import { frameAt } from './frameAt';
-
 /** The unsigned wheel position a signed 14-bit bend delta of `0` sits on. */
 const PITCH_BEND_CENTRE = 8192;
 
@@ -60,6 +58,10 @@ function storedRowClips(clips: readonly ResolvedClip[]): readonly ResolvedClip[]
     return clips.filter((clip) => !clip.midiTakeSource);
 }
 
+function frameAt(time: number, sampleRate: number): number {
+    return Math.round(time * sampleRate);
+}
+
 function controllerMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiChannelEvent[] {
     const { projectClipControllers, ccByClipId } = input.source;
     if (!projectClipControllers) {
@@ -81,11 +83,34 @@ function controllerMessages(input: ProjectHostedChannelMessagesInput): AudioGrap
             frameAt(left.time, input.sampleRate) - frameAt(right.time, input.sampleRate) ||
             Number(right.move.closesClip) - Number(left.move.closesClip)
     );
-    return moves.map(({ move, time }) => ({
+    return withTimesNonDecreasing(moves, input.sampleRate).map(({ move, time }) => ({
         time,
         channel: move.channel,
         message: { kind: 'control-change', controller: move.controller, value: move.value },
     }));
+}
+
+/**
+ * Frame order can put a float-later move ahead of a float-earlier one on the
+ * same frame. A move is lowered to the time of the move after it on its frame,
+ * so the times never decrease and the chronological merge keeps this order.
+ * The move stays on its frame; a move on another frame is left alone.
+ */
+function withTimesNonDecreasing<Moved extends { time: number }>(moves: readonly Moved[], sampleRate: number): Moved[] {
+    const ordered = [...moves];
+    for (let index = ordered.length - 2; index >= 0; index -= 1) {
+        const current = ordered[index];
+        const next = ordered[index + 1];
+        if (
+            current &&
+            next &&
+            current.time > next.time &&
+            frameAt(current.time, sampleRate) === frameAt(next.time, sampleRate)
+        ) {
+            ordered[index] = { ...current, time: next.time };
+        }
+    }
+    return ordered;
 }
 
 function bendMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiChannelEvent[] {
