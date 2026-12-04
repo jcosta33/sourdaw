@@ -68,6 +68,32 @@ const repoRoot = resolve(import.meta.dirname, '../..');
 const CASE_TIMEOUT_MS = 30_000;
 const CHILD_TIMEOUT_MS = 20_000;
 
+// A synchronous spawn blocks the worker, so Vitest cannot interrupt it: bound the child below the case
+// timeout so a hung command fails the case instead of blocking the run.
+function runBoundedNode(
+    args: string[],
+    cwd: string,
+    timeoutMs: number
+): { status: number | null; stdout: string; stderr: string } {
+    const result = spawnSync(process.execPath, args, { cwd, encoding: 'utf8', timeout: timeoutMs });
+    const command = `node ${args.join(' ').slice(0, 80)}`;
+    if (result.error) {
+        throw new Error(`${command} did not finish within ${timeoutMs} ms: ${result.error.message}`);
+    }
+    if (result.signal) {
+        throw new Error(`${command} was killed by ${result.signal}`);
+    }
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+describe('bounded node child', () => {
+    it('should fail with the timeout message when the child outlives its limit', () => {
+        expect(() => runBoundedNode(['-e', 'setInterval(() => {}, 1000)'], repoRoot, 300)).toThrow(
+            'did not finish within 300 ms'
+        );
+    });
+});
+
 describe('eslint size-ceiling baseline', () => {
     it('should not be empty, so the checks below cannot pass vacuously', () => {
         expect(sizeBaselineFiles.length).toBeGreaterThan(0);
@@ -564,6 +590,7 @@ function evaluateInNode(absolutePath: string): Promise<unknown> {
     const script = 'import(process.argv[1]).then((m) => process.stdout.write(JSON.stringify(m)))';
     const output = execFileSync('node', ['--input-type=module', '-e', script, pathToFileURL(absolutePath).href], {
         encoding: 'utf8',
+        timeout: CHILD_TIMEOUT_MS,
     });
     return Promise.resolve(JSON.parse(output));
 }
@@ -606,11 +633,12 @@ describe('entry module detection', () => {
     });
 });
 
-describe('size baseline check against the merge base', () => {
+// Every case here runs git and node children against a temporary repository; the 5 s default cannot bound them under host load.
+describe('size baseline check against the merge base', { timeout: CASE_TIMEOUT_MS }, () => {
     let dir = '';
 
     function git(...args: string[]): string {
-        return execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+        return execFileSync('git', args, { cwd: dir, encoding: 'utf8', timeout: CHILD_TIMEOUT_MS });
     }
 
     function writeBaseline(files: string[], ceilings: Record<string, number>): void {
@@ -886,18 +914,8 @@ describe('size baseline check against the merge base', () => {
     });
 
     describe('as a command', () => {
-        // A synchronous spawn blocks the worker, so Vitest cannot interrupt it: bound the child below the case
-        // timeout so a hung command fails the case instead of blocking the run.
         function runNode(args: string[]): { status: number | null; stdout: string; stderr: string } {
-            const result = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8', timeout: CHILD_TIMEOUT_MS });
-            const command = `node ${args.join(' ').slice(0, 80)}`;
-            if (result.error) {
-                throw new Error(`${command} did not finish within ${CHILD_TIMEOUT_MS} ms: ${result.error.message}`);
-            }
-            if (result.signal) {
-                throw new Error(`${command} was killed by ${result.signal}`);
-            }
-            return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+            return runBoundedNode(args, dir, CHILD_TIMEOUT_MS);
         }
 
         function runCli(): { status: number; stdout: string; stderr: string } {
