@@ -181,7 +181,7 @@ function PianoRollNoteList({ triggerId, onDismiss, ...listbox }: NoteListProps):
                 editor. Escape closes.
             </p>
             <PianoRollNoteListbox {...listbox} />
-            <p role="status" aria-atomic="true" className="mt-1 truncate text-xs text-muted-foreground">
+            <p role="status" aria-atomic="true" className="mt-1 shrink-0 truncate text-xs text-muted-foreground">
                 {describeSelection(entries, selectedNoteIds)}
             </p>
         </div>

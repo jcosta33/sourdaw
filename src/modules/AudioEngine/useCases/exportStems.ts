@@ -17,6 +17,7 @@ import { makeOfflineFrameScheduler } from '../repositories/offlineScheduler/make
 import { type DeviceNodeEntry } from './buildDeviceChain';
 import { acceptsSidechainInput } from './deviceCapabilities/acceptsSidechainInput';
 import { hasPadOutputHost } from './deviceCapabilities/hasPadOutputHost';
+import { hostsPadOutputs } from './deviceCapabilities/hostsPadOutputs';
 import { getSidechainKeyDelay } from './latencyCompensation/compensation/getSidechainKeyDelay';
 import { acquireRenderLock } from './offlineRender/acquireRenderLock';
 import { acquireRenderLockFromAgentRender } from './offlineRender/acquireRenderLockFromAgentRender';
@@ -130,7 +131,7 @@ function planStemSidechain<TTrack extends StemSidechainTrack>({
             const sourceTrack = allTracks.find((candidate) => candidate.id === route.sourceTrackId);
             // A key whose source left the project (or cannot own a strip) is dropped
             // rather than rendered silent, matching the mixdown's route filter.
-            if (!sourceTrack || sourceTrack.disabled || !shouldCreateLiveTrackStrip(sourceTrack)) {
+            if (!sourceTrack || sourceTrack.disabled || !shouldCreateLiveTrackStrip(sourceTrack, hostsPadOutputs)) {
                 continue;
             }
 
@@ -230,7 +231,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                     (track) =>
                         !track.disabled &&
                         track.kind !== 'master' &&
-                        shouldCreateLiveTrackStrip(track) &&
+                        shouldCreateLiveTrackStrip(track, hostsPadOutputs) &&
                         hasPadOutputHost(track.devices)
                 )
                 .map((track) => track.id)
@@ -251,7 +252,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
             if (groupedPadIds.has(time.id)) {
                 return false;
             }
-            return time.kind !== 'master' && shouldCreateLiveTrackStrip(time);
+            return time.kind !== 'master' && shouldCreateLiveTrackStrip(time, hostsPadOutputs);
         });
         let done = 0;
 
@@ -292,7 +293,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                   })
                 : [];
             const groupedPads = boundPads.filter(
-                (candidate) => !candidate.disabled && shouldCreateLiveTrackStrip(candidate)
+                (candidate) => !candidate.disabled && shouldCreateLiveTrackStrip(candidate, hostsPadOutputs)
             );
             const groupedTracks = [track, ...groupedPads];
             const groupedTopology = [
