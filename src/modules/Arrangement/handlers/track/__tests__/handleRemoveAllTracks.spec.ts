@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
     createCrdtDoc,
     mutateCrdtDoc,
@@ -9,15 +10,22 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
 import { handleRemoveAllTracks } from '../handleRemoveAllTracks';
 
 const mocks = vi.hoisted(() => ({
+    unloadPluginCarryingLiveState: vi.fn<(instanceId: string) => Promise<void>>(),
     getTrackStoreState: vi.fn(),
     removeTrack: vi.fn(),
     captureTrackRemovalSnapshot: vi.fn(),
     publishTrackRemoved: vi.fn(),
     projectTrackToLiveStrip: vi.fn(),
     wireSidechainRoutes: vi.fn(),
+}));
+
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
+    unloadPluginCarryingLiveState: mocks.unloadPluginCarryingLiveState,
 }));
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({
@@ -148,6 +156,32 @@ describe('handleRemoveAllTracks', () => {
             await committed;
 
             expect(finalizeSecond).toHaveBeenCalledOnce();
+        });
+
+        it('unloads every removed track hosted instances through the action', async () => {
+            const actual = await vi.importActual<typeof import('../../../useCases/removeTrack')>(
+                '../../../useCases/removeTrack'
+            );
+            injectDependencies(actual.removeTrack, { eventBus: { emit: vi.fn() } });
+            mocks.removeTrack.mockImplementation(actual.removeTrack);
+            onTestFinished(() => mocks.removeTrack.mockReset());
+            mocks.unloadPluginCarryingLiveState.mockResolvedValue(undefined);
+            resetCrdtProjectAuthority('remove all tracks unload through the action');
+            removeCrdtDoc('root');
+            createCrdtDoc('root');
+            registerCrdtStorageRuntime();
+            onTestFinished(() => {
+                removeCrdtDoc('root');
+                trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+            });
+            const tracks = ['t1', 't2'].map((id) => TrackDummy.create({ id, devices: [hostedDevice(id)] }));
+            trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+            mocks.getTrackStoreState.mockReturnValue({ tracks, selectedTrackId: null });
+
+            const result = await handleRemoveAllTracks.execute({ type: 'removeAllTracks', payload: undefined });
+            await result?.afterCommit?.();
+
+            expect(mocks.unloadPluginCarryingLiveState.mock.calls).toEqual([['t1-instance'], ['t2-instance']]);
         });
 
         // #6557: the runtime removal, which releases a track's plugins, rechecks committed truth, so a

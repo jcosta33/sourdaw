@@ -3,10 +3,14 @@ import {
     addClip,
     addTrack,
     captureRetiredTakeLanes,
+    getTrackStoreState,
+    projectTrackToLiveStrip,
     removeClip,
     removeTrack,
     resolveBouncedClipEndBeat,
     restoreTakesForClip,
+    restoreTrackAtIndex,
+    setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
 import { cacheAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { pushUndoEntry, REDO_NOT_APPLIED } from '#/modules/Command/useCases';
@@ -55,6 +59,39 @@ function resolveClipEndBeat(input: RenderToClipInput): number {
     });
 }
 
+type CreatedTrackCapture = {
+    trackJson: string;
+    trackIndex: number;
+    wasSelected: boolean;
+};
+
+// The track as the undo found it, devices added since the render included: the redo puts this row back
+// rather than a bare one. The clip is already out of the row, because the redo re-creates it by id.
+function captureCreatedTrack(trackId: string): CreatedTrackCapture | null {
+    const state = getTrackStoreState();
+    const trackIndex = state?.tracks.findIndex((track) => track.id === trackId) ?? -1;
+    const track = state?.tracks[trackIndex];
+    if (!state || !track) {
+        return null;
+    }
+    return { trackJson: JSON.stringify(track), trackIndex, wasSelected: state.selectedTrackId === trackId };
+}
+
+function restoreCreatedTrack(trackId: string, name: string, capture: CreatedTrackCapture | null): void {
+    if (!capture) {
+        addTrack({ id: trackId, name, kind: 'audio' });
+        return;
+    }
+    if (!restoreTrackAtIndex({ trackJson: capture.trackJson, trackIndex: capture.trackIndex })) {
+        return;
+    }
+    const state = getTrackStoreState();
+    if (state && capture.wasSelected && state.selectedTrackId === null) {
+        setTrackStoreState({ ...state, selectedTrackId: trackId });
+    }
+    projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
+}
+
 export function renderToClip(input: RenderToClipInput): RenderToClipOutput | null {
     const audioBufferId = `rendered-${crypto.randomUUID()}`;
     cacheAudioBuffer({ buffer: input.buffer, bufferId: audioBufferId });
@@ -93,6 +130,7 @@ export function renderToClip(input: RenderToClipInput): RenderToClipOutput | nul
     // undo retires come back under the same clip identity. Only the undo knows what
     // the clip is carrying by the time it leaves, so it takes the capture.
     let retiredTakeLanes: readonly RetiredTakeLaneSnapshot[] = [];
+    let createdTrackCapture: CreatedTrackCapture | null = null;
 
     pushUndoEntry(
         'Render to clip',
@@ -100,12 +138,13 @@ export function renderToClip(input: RenderToClipInput): RenderToClipOutput | nul
             retiredTakeLanes = captureRetiredTakeLanes([clip.id]);
             removeClip(clip.id);
             if (createdNewTrack) {
+                createdTrackCapture = captureCreatedTrack(trackId);
                 removeTrack(trackId);
             }
         },
         () => {
             if (createdNewTrack) {
-                addTrack({ id: trackId, name: input.name, kind: 'audio' });
+                restoreCreatedTrack(trackId, input.name, createdTrackCapture);
             }
             const recreated = addClip({
                 id: clip.id,

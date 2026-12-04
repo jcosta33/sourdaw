@@ -24,17 +24,28 @@ import {
 import { renderToClip } from '../renderToClip';
 
 const mocks = vi.hoisted(() => ({
+    activateExternalPlugin: vi.fn(),
     unloadPluginCarryingLiveState: vi.fn<(instanceId: string) => Promise<void>>(),
 }));
 
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
+    activateExternalPlugin: mocks.activateExternalPlugin,
     unloadPluginCarryingLiveState: mocks.unloadPluginCarryingLiveState,
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     cacheAudioBuffer: vi.fn(),
+    // The redo projects the restored track onto a live strip, which jsdom's stubbed AudioContext
+    // cannot build; the subject is which plugin instances that projection activates.
+    initializeTrackStripFromSnapshot: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
+    updateDeviceParam: vi.fn(),
+    setTrackGain: vi.fn(),
+    setTrackPan: vi.fn(),
+    setTrackMute: vi.fn(),
+    setTrackSolo: vi.fn(),
+    setTrackSoloGate: vi.fn(),
 }));
 
 const noActionHistoryMetadataPort = {
@@ -73,6 +84,8 @@ function clipIdsNamedByLiveTakes(): string[] {
 
 describe('renderToClip take restore', () => {
     beforeEach(() => {
+        mocks.activateExternalPlugin.mockReset();
+        mocks.activateExternalPlugin.mockReturnValue(Promise.resolve({ status: 'active' }));
         mocks.unloadPluginCarryingLiveState.mockReset();
         mocks.unloadPluginCarryingLiveState.mockResolvedValue(undefined);
         configureAutomergeStoragePort(null);
@@ -174,6 +187,47 @@ describe('renderToClip take restore', () => {
         expect(trackStore.value?.tracks.some((track) => track.id === createdTrack.id)).toBe(false);
         await vi.waitFor(() => {
             expect(mocks.unloadPluginCarryingLiveState.mock.calls).toEqual([['render-plugin-instance']]);
+        });
+    });
+
+    it('puts the devices added to a rendered track back on redo and activates their plugins again', async () => {
+        const buffer = { length: 44100, numberOfChannels: 2, sampleRate: 44100 } as unknown as AudioBuffer;
+        const rendered = renderToClip({
+            targetTrackId: 'new',
+            startBeat: 4,
+            endBeat: 8,
+            tailSeconds: 0,
+            buffer,
+            name: 'Rendered',
+        });
+        if (!rendered) {
+            throw new Error('expected the rendered clip');
+        }
+        const state = trackStore.value;
+        if (!state) {
+            throw new Error('expected the track store');
+        }
+        setTrackStoreState({
+            ...state,
+            tracks: state.tracks.map((track) => withHostedPlugin(track, rendered.trackId)),
+        });
+        flushAutomergeStorageWrites();
+        const devicesBeforeUndo = trackStore.value?.tracks.find((track) => track.id === rendered.trackId)?.devices;
+        expect(devicesBeforeUndo?.map((device) => device.externalInstanceId)).toEqual(['render-plugin-instance']);
+
+        await undo();
+        expect(trackStore.value?.tracks.some((track) => track.id === rendered.trackId)).toBe(false);
+        mocks.activateExternalPlugin.mockClear();
+
+        await redo();
+
+        const redone = trackStore.value?.tracks.find((track) => track.id === rendered.trackId);
+        expect(redone?.devices).toEqual(devicesBeforeUndo);
+        expect(redone?.clips.map((clip) => clip.id)).toEqual([rendered.clipId]);
+        await vi.waitFor(() => {
+            expect(mocks.activateExternalPlugin.mock.calls.map(([input]) => input.instanceId)).toEqual([
+                'render-plugin-instance',
+            ]);
         });
     });
 
