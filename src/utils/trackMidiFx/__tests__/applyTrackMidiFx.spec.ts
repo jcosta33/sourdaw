@@ -80,6 +80,13 @@ describe('applyTrackMidiFx arpeggiator', () => {
         expect(first.every((step) => [60, 64, 67].includes(step.pitch))).toBe(true);
     });
 
+    it('draws a different order on the next pass of a loop', () => {
+        const midiFx = [device('arp', { rate: 0.125, mode: 3 })];
+        const first = applyTrackMidiFx({ midiFx, notes: CHORD, pass: PASS });
+        const next = applyTrackMidiFx({ midiFx, notes: CHORD, pass: { ...PASS, absoluteOccurrenceIndex: 1 } });
+        expect(next.map((step) => step.pitch)).not.toEqual(first.map((step) => step.pitch));
+    });
+
     it('arpeggiates each chord on its own start', () => {
         const result = applyTrackMidiFx({
             midiFx: [device('arp', { rate: 0.5, mode: 0 })],
