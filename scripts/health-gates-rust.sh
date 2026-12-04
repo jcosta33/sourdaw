@@ -17,8 +17,9 @@ fi
 # Rust workspace gate.
 #
 # Scope: `--workspace --exclude sourdaw-native` — the library crates under
-# `crates/`. `sourdaw-native` is covered by separate platform-specific native
-# jobs; its `whisper-rs` Metal feature is scoped to macOS.
+# `crates/`. `sourdaw-native` is linted and tested by the `native-macos` and
+# `native-linux` jobs in `validation.yml`, which build its Node addon feature
+# and its platform dependencies (whisper.cpp, the ALSA and CoreAudio backends).
 #
 # `--all-features` exists to compile daw-plugin-host's
 # `engine-owned-command-fixture` feature, which is otherwise only reachable
@@ -47,8 +48,10 @@ fi
 # not compile for wasm32). Code behind `cfg(windows)` is linted only for the
 # crates the `native-windows` job in `validation.yml` names (`daw-engine`,
 # `daw-plugin-host`, `sourdaw-harness-fx`); `sourdaw-native`'s Windows code is
-# linted nowhere, because it has no Windows build. `sourdaw-native` is excluded from
-# this leg and linted on its macOS host target by the `native-macos` job in
+# compiled in release only by the Windows desktop package smoke
+# (`desktop-package-smoke.yml`), and linted and tested nowhere.
+# `sourdaw-native` is excluded from this leg and linted and tested on its macOS
+# and Linux host targets by the `native-macos` and `native-linux` jobs in
 # `validation.yml`.
 #
 # `cargo fmt --check` runs first because it is the cheapest of the three and
