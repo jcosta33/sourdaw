@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createMockAudioContext, type MockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 
+import { configureAudioDeviceRuntimeSink } from '../../useCases/configureAudioDeviceRuntimeSink';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
 import { externalLatencyRegistry } from '../../useCases/latencyCompensation/compensation/externalLatencyRegistry';
 
@@ -89,6 +91,7 @@ describe('Knead state synced while its device is still loading', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         mockCtx = createMockAudioContext();
         vi.stubGlobal('AudioWorkletNode', FakeWorkletNode);
         engine = createAudioEngine(asAudioContext(mockCtx));
@@ -226,6 +229,7 @@ describe('Knead latency through the wired engine', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         externalLatencyRegistry.clear();
         mockCtx = createMockAudioContext();
         vi.stubGlobal('AudioWorkletNode', FakeWorkletNode);

@@ -34,6 +34,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 import { initLevainDeviceStateProjectAccess } from '#/app/initLevainDeviceStateProjectAccess';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -41,7 +42,11 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { persistDeviceParam, resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
+import {
+    audioEngine,
+    configureAudioDeviceRuntimeSink,
+    initEngineDeviceCollaborators,
+} from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
 import { registerCrdtStorageRuntime, removeCrdtDoc, resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
@@ -88,6 +93,7 @@ describe('two Levain patches across a named-project reopen', () => {
         });
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
         Container.clear();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         localStorage.clear();
         indexedDb = installTransactionalIndexedDb();
         configureAutomergeStoragePort(null);

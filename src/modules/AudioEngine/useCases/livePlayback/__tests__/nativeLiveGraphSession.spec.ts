@@ -18,6 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
@@ -41,6 +42,7 @@ import {
     type OfflinePpqEndpointProjector,
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
 import { masterGainState } from '../../engineAccess/masterGainState';
 import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
@@ -665,6 +667,7 @@ function attachReportedInstancesInStore(): void {
 }
 
 beforeEach(async () => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     disarmNativeLiveAutomationWriter();
     mocks.availability = { available: true, transport };
     mocks.onProbe.mockReset();

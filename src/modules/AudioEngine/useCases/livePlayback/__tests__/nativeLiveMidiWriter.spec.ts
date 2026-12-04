@@ -19,6 +19,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 
 import {
     type AudioGraphApplyResult,
@@ -30,6 +31,7 @@ import {
     type AudioGraphScheduleMidiCommand,
 } from '../../../models/AudioGraphBackend';
 import { type EngineTransportPosition } from '../../../models/EngineTransportPosition';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { armNativeLiveMidiWriter } from '../armNativeLiveMidiWriter';
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
 import { nativeEnginePlayheadFeed, pollNativeEnginePlayheadOnce } from '../nativeEnginePlayheadFeedState';
@@ -336,6 +338,7 @@ async function poll(positionSeconds: number): Promise<void> {
 }
 
 beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     mocks.apply.mockReset();
     mocks.apply.mockResolvedValue(APPLIED);
     mocks.readPosition.mockReset();

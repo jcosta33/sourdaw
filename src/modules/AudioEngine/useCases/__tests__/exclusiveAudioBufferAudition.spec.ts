@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioEngine } from '../../models/AudioEngineState';
@@ -9,6 +10,7 @@ import { stoppedEngineTransportPosition } from '../../models/EngineTransportPosi
 import { composeWebAudioEngine } from '../../repositories/createWebAudioEngine';
 import { getEngineTransportPosition } from '../../repositories/engineTransport/getEngineTransportPosition';
 import { type createNativeLiveGraphBackend } from '../../repositories/nativeGraph/createNativeLiveGraphBackend';
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { abandonNativeLiveGraphSession } from '../livePlayback/abandonNativeLiveGraphSession';
 import { nativeLiveGraphSessionOffered } from '../livePlayback/nativeLiveGraphSessionOffered';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from '../livePlayback/nativeLiveGraphSessionState';
@@ -226,6 +228,7 @@ function applied(fence: number): AudioGraphApplyResult {
 describe('exclusive retained buffer listening lifetime', () => {
     let driven: ReturnType<typeof contextFixture>;
     beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.mocked(nativeLiveGraphSessionOffered).mockReturnValue(false);
         vi.mocked(getEngineTransportPosition).mockReset();
         Object.assign(nativeLiveGraphSession, {

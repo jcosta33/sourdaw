@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { asAudioNode, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers, compileReorderDevicesAction } from '#/modules/Arrangement/useCases';
 
 import { resolveNoteReceivingInstrument } from '../../../models/NoteReceivingInstrument';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { armNativeLiveMidiWriter } from '../armNativeLiveMidiWriter';
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
@@ -133,6 +135,7 @@ function nativeTopologyRequests() {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     disarmNativeLiveMidiWriter();
     mocks.declineNativeChain = true;
     mocks.declineFirstNativeChain = false;

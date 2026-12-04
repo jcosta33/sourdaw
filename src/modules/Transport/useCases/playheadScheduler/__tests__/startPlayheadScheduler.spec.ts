@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
 import { type Store } from '#/infra/store/types';
 import { type Track, type Clip } from '#/modules/Arrangement/stores';
@@ -10,7 +11,7 @@ import {
     type startRecording,
     type stopRecording,
 } from '#/modules/Arrangement/useCases';
-import { type startAudioRecording } from '#/modules/AudioEngine/useCases';
+import { configureAudioDeviceRuntimeSink, type startAudioRecording } from '#/modules/AudioEngine/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 const nativeWire = vi.hoisted(() => ({
@@ -615,6 +616,7 @@ async function runSchedulerTick(worker: SchedulerWorkerHarness): Promise<void> {
 
 describe('startPlayheadScheduler', () => {
     beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         // Clear the relative-path mocks (resolved to shared spies) and reset
         // every holder spy individually — vi.clearAllMocks() does not reach the
         // holder-held fns behind the forwarder wrappers.

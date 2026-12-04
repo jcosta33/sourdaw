@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -16,7 +17,11 @@ import {
     setAutomationMode,
 } from '#/modules/Arrangement/useCases';
 import * as AudioEngine from '#/modules/AudioEngine/useCases';
-import { audioEngine, isDeviceCarriedByNativeSession } from '#/modules/AudioEngine/useCases';
+import {
+    audioEngine,
+    configureAudioDeviceRuntimeSink,
+    isDeviceCarriedByNativeSession,
+} from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import {
     createAutomationLane,
@@ -238,6 +243,7 @@ async function seedManualMix() {
 
 describe('device automation preserves real manual history', () => {
     beforeEach(async () => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         const transition = runProjectLoadTransaction();
         expect(await transition.prepare()).toBe(true);

@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 
 import type { ScoringNodeResult, TunerTelemetry } from '../ScoringNode';
@@ -241,6 +242,7 @@ beforeAll(async () => {
 }, 30_000);
 
 beforeEach(async () => {
+    runtime.audio.configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     latestTelemetry = undefined;
     frame = 0;
     workletHosts.length = 0;
