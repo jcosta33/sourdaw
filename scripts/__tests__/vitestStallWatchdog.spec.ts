@@ -58,6 +58,7 @@ if (process.env.FAKE_GRANDCHILD) {
     writeFileSync(join(root, 'grandchild'), String(grandchild.pid));
 }
 if (mode === 'stall') {
+    await new Promise((resolve) => setTimeout(resolve, Number(process.env.FAKE_BOOT_DELAY_MS ?? '0')));
     write('modules-in-flight.json', { event: 'modules-in-flight', modules: JSON.parse(process.env.FAKE_MODULES) });
     write('case-ready.json', { event: 'case-ready', detail: 'case X' });
     forever();
@@ -115,8 +116,32 @@ function alive(pid: number): boolean {
     }
 }
 
+/**
+ * Waits for a real-process condition on the real clock. While run()'s fake is installed, vi.waitFor
+ * and vi.waitUntil advance every installed fake clock (performance included) on each check, which
+ * would age the watchdog's silence while the fake Vitest is still starting. This has no budget of
+ * its own: the case's timeout bounds it.
+ */
+function untilReal(condition: () => boolean, intervalMs = 10): Promise<void> {
+    return new Promise((resolve, reject) => {
+        const check = (): void => {
+            try {
+                if (condition()) {
+                    resolve();
+                    return;
+                }
+            } catch (error) {
+                reject(error instanceof Error ? error : new Error(String(error)));
+                return;
+            }
+            setTimeout(check, intervalMs);
+        };
+        check();
+    });
+}
+
 async function untilGone(pid: number): Promise<void> {
-    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000 });
+    await untilReal(() => !alive(pid));
 }
 
 function readPid(root: string, name: string): number {
@@ -152,7 +177,8 @@ describe('Vitest stall watchdog', { timeout: 30_000 }, () => {
     /**
      * The watchdog measures silence on performance.now, which is faked and frozen here: silence cannot
      * accumulate while the real fake-Vitest is still starting, so a slow machine never stops it early.
-     * Real setInterval polling continues; a case that expects a stall advances the clock itself.
+     * Real setInterval polling continues; a case that expects a stall advances the clock itself, and
+     * waits for real processes only through untilReal, never vi.waitFor.
      */
     function run(
         env: Record<string, string>,
@@ -194,22 +220,19 @@ describe('Vitest stall watchdog', { timeout: 30_000 }, () => {
         const running = run({ ...stalled, ...env }, extra).finally(() => {
             ended = true;
         });
-        await vi.waitFor(
-            () => {
-                expect(existsSync(progressFile('modules-in-flight.json'))).toBe(true);
-                expect(existsSync(progressFile('case-ready.json'))).toBe(true);
-                expect(written()).toBe(true);
-            },
-            { timeout: 10_000 }
+        await untilReal(
+            () =>
+                existsSync(diagnostics) &&
+                readdirSync(diagnostics).length > 0 &&
+                existsSync(progressFile('modules-in-flight.json')) &&
+                existsSync(progressFile('case-ready.json')) &&
+                written()
         );
         // A poll that sees a write restarts the silence, so advance until a later poll sees none.
-        await vi.waitFor(
-            () => {
-                vi.advanceTimersByTime(1_000);
-                expect(ended).toBe(true);
-            },
-            { timeout: 10_000 }
-        );
+        await untilReal(() => {
+            vi.advanceTimersByTime(1_000);
+            return ended;
+        }, 20);
         return running;
     }
 
@@ -264,6 +287,14 @@ describe('Vitest stall watchdog', { timeout: 30_000 }, () => {
         await untilGone(readPid(root, 'pid'));
     });
 
+    it('does not stop a fake Vitest that starts slowly before its first write', async () => {
+        await runStalled({ FAKE_BOOT_DELAY_MS: '600' });
+
+        const text = errors.join('\n');
+        expect(text).toContain('/repo/a.spec.ts > case X');
+        expect(text).not.toContain('in unknown > unknown');
+    });
+
     it('names the module still in flight, not the one that ended', async () => {
         await runStalled({ FAKE_MODULES: JSON.stringify(['/repo/b.spec.ts']) });
 
@@ -279,24 +310,27 @@ describe('Vitest stall watchdog', { timeout: 30_000 }, () => {
         const running = run({ FAKE_MODE: 'steady' }, { stallTimeoutMs: 1_000 }).finally(() => {
             ended = true;
         });
+        const clockReads = vi.spyOn(performance, 'now');
         // Each new write moves the frozen clock on by a fifth of the bound: the ten writes add up to
         // twice the bound, so a watchdog that ignored the journal would stall, while one that restarts
-        // its silence on every write never sees more than a fifth of it.
+        // its silence on every write never sees more than a fifth of it. Only these explicit steps
+        // advance the clock.
         let lastWrite: string | undefined;
-        await vi.waitFor(
-            () => {
-                const write = readCaseWrite();
-                if (write !== undefined && write !== lastWrite) {
-                    lastWrite = write;
-                    vi.advanceTimersByTime(200);
-                }
-                expect(ended).toBe(true);
-            },
-            { timeout: 10_000, interval: 10 }
-        );
+        let readsAtFirstWrite: number | undefined;
+        await untilReal(() => {
+            const write = readCaseWrite();
+            if (write !== undefined && write !== lastWrite) {
+                lastWrite = write;
+                readsAtFirstWrite ??= clockReads.mock.calls.length;
+                vi.advanceTimersByTime(200);
+            }
+            return ended;
+        });
         const status = await running;
 
         expect(status).toBe(0);
+        // The watchdog kept polling after it saw the journal move, so the run did not pass unwatched.
+        expect(clockReads.mock.calls.length).toBeGreaterThan(readsAtFirstWrite ?? Number.POSITIVE_INFINITY);
         expect(errors.join('\n')).not.toContain('vitest stalled');
         const signals = kill.mock.calls.filter(([, signal]) => signal !== undefined && signal !== 0);
         expect(signals).toEqual([]);
@@ -359,7 +393,7 @@ describe('Vitest stall watchdog', { timeout: 30_000 }, () => {
     it('disables the watchdog once, without a kill, when the journal disappears during the run', async () => {
         const kill = vi.spyOn(process, 'kill');
         const running = run({ FAKE_MODE: 'slow' }, { stallTimeoutMs: 5_000 });
-        await vi.waitFor(() => expect(readdirSync(diagnostics)).toHaveLength(1), { timeout: 10_000 });
+        await untilReal(() => existsSync(diagnostics) && readdirSync(diagnostics).length === 1);
 
         rmSync(join(diagnostics, readdirSync(diagnostics)[0]!), { recursive: true, force: true });
 
@@ -495,11 +529,17 @@ describe('Vitest stall watchdog', { timeout: 30_000 }, () => {
         it('does not read a wall-clock jump past the bound, as after a machine suspend, as a stall', async () => {
             const child = new FakeChild(() => undefined);
             const wallNow = Date.now();
-            vi.spyOn(Date, 'now').mockImplementation(() => wallNow + 3_600_000);
+            let suspendedMs = 0;
+            vi.spyOn(Date, 'now').mockImplementation(() => wallNow + suspendedMs);
 
             vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
 
             const running = runWith(child, 10_000);
+            await vi.advanceTimersByTimeAsync(100);
+            // The journal now holds a write the watchdog has seen, so its silence is measured from here.
+            writeFileSync(join(diagnostics, readdirSync(diagnostics)[0]!, 'case-ready.json'), '{}');
+            await vi.advanceTimersByTimeAsync(100);
+            suspendedMs = 3_600_000;
             await vi.advanceTimersByTimeAsync(400);
 
             expect(child.signals).toEqual([]);
@@ -581,7 +621,7 @@ describe('Vitest stall watchdog', { timeout: 30_000 }, () => {
         }
 
         async function waitForTree(): Promise<void> {
-            await vi.waitFor(() => expect(existsSync(join(root, 'grandchild'))).toBe(true), { timeout: 10_000 });
+            await untilReal(() => existsSync(join(root, 'grandchild')));
         }
 
         it.each(['SIGTERM', 'SIGINT'] as const)(
