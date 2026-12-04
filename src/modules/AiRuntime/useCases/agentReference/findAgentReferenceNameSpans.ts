@@ -118,18 +118,13 @@ function getNameSeparators(name: string): string[] {
         .slice(1, -1);
 }
 
-/** A dash with space on a side, as a list is written ("Bass - Drums"), unlike the unspaced hyphen of "Lo-Fi". */
-const SPACED_DASH = /\p{Zs}-|-\p{Zs}/u;
-
 /**
- * Whether the folded joiner is a spaced dash or a tab the name's own separator there has none of: text
- * written so lists two names, where the name read across it would be an accident of the words.
+ * Whether the folded joiner is a tab the name's own separator there has none of: text written so lists
+ * two names, where the name read across it would be an accident of the words. A dash, spaced or not,
+ * joins a name's words as a space does ("Bass - Drums" states Bass Drums).
  */
 function separatesListedNames(joiner: string, nameSeparator: string): boolean {
-    return (
-        (joiner.includes('\t') && !nameSeparator.includes('\t')) ||
-        (SPACED_DASH.test(joiner) && !nameSeparator.includes('-'))
-    );
+    return joiner.includes('\t') && !nameSeparator.includes('\t');
 }
 
 /**

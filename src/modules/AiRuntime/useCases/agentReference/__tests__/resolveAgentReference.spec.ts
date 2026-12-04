@@ -1650,9 +1650,6 @@ describe('sibling names the prompt states as closely as each other', () => {
         'mute Bass/Drums',
         'mute Bass; Drums',
         'mute Bass.\nDrums',
-        'mute Bass - Drums',
-        'mute Bass – Drums',
-        'mute Bass — Drums',
         'mute Bass\tDrums',
     ])('never reads Bass Drums across the list punctuation of "%s"', (prompt) => {
         const project = tracksNamed(['Bass', 'Drums', 'Bass Drums']);
