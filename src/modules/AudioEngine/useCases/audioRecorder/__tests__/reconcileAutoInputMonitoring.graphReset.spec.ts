@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
 import { reconcileAutoInputMonitoring } from '../reconcileAutoInputMonitoring';
 import { stopInputMonitoring } from '../stopInputMonitoring';
 
@@ -103,6 +104,13 @@ async function settleOpen(index: number): Promise<void> {
 
 describe('reconcileAutoInputMonitoring across a graph reset', () => {
     beforeEach(() => {
+        // Committed project truth holds none of the harness tracks.
+        setInputMonitoringProjectAccess({
+            captureRootIdentity: () => 'root',
+            hasTrack: () => false,
+            readTrack: () => null,
+            subscribe: () => () => undefined,
+        });
         Object.defineProperty(globalThis.navigator, 'mediaDevices', {
             value: { getUserMedia: harness.getUserMedia },
             configurable: true,

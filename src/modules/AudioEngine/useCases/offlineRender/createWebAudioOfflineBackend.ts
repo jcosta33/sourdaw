@@ -58,7 +58,7 @@ function sendParameterKey(busId: string): string {
 
 export type WebAudioOfflineBackendDeps = Pick<
     BuildDeviceChainContext,
-    'instruments' | 'loadedExternalInstanceIds' | 'refuseFailedFaustDevices'
+    'instruments' | 'loadedExternalInstanceIds' | 'refuseFailedFaustDevices' | 'deviceLatencyMs'
 > & {
     /** The render's context. Every node this backend builds belongs to it. */
     context: OfflineAudioContext;
@@ -282,6 +282,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                         contributesAudio: command.contributesAudio,
                         cancellationSignal: deps.cancellationSignal,
                         refuseFailedFaustDevices: deps.refuseFailedFaustDevices,
+                        deviceLatencyMs: deps.deviceLatencyMs,
                     }
                 );
                 if (command.state.soloGated) {

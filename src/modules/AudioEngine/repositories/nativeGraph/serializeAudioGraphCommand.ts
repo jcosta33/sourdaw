@@ -45,12 +45,14 @@ import {
     type AudioGraphCorrelation,
     type AudioGraphDevice,
     type AudioGraphDeviceParameterTarget,
+    type AudioGraphMidiChannelEvent,
     type AudioGraphMidiNoteEvent,
     type AudioGraphParameterWrite,
     type AudioGraphReleaseGrandBoulePreviewCommand,
     type AudioGraphRouteTarget,
     type AudioGraphScheduleClipCommand,
     type AudioGraphScheduleMidiCommand,
+    type AudioGraphScheduledMidiEvent,
     type AudioGraphSendMidiControlCommand,
     type AudioGraphSendMidiNoteCommand,
     type AudioGraphSendTap,
@@ -112,6 +114,9 @@ export type NativeGraphWireMidiNote = Readonly<{
     absoluteOccurrenceIndex?: number;
     articulationId?: number;
 }>;
+
+/** `MidiChannelEventPayload` in `graph.rs`; the contract's own shape is already wire-safe. */
+export type NativeGraphWireMidiChannelEvent = AudioGraphMidiChannelEvent;
 
 /**
  * `GraphCommandPayload` in `graph.rs`. Everything the contract already states
@@ -182,7 +187,7 @@ export type NativeGraphWireCommand =
           trackId: string;
           deviceId: string;
           probabilitySeed: number;
-          notes: readonly NativeGraphWireMidiNote[];
+          notes: readonly (NativeGraphWireMidiNote | NativeGraphWireMidiChannelEvent)[];
       }>
     | Readonly<{
           kind: 'send-midi-note';
@@ -296,6 +301,16 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
     return { ...wire, passScope: playback.passScope };
 }
 
+/** A channel message carries a `message` and a note does not: the shape `graph.rs` tells them apart by. */
+function serializeScheduledMidiEvent(
+    event: AudioGraphScheduledMidiEvent
+): NativeGraphWireMidiNote | NativeGraphWireMidiChannelEvent {
+    if ('message' in event) {
+        return { time: event.time, channel: event.channel, message: event.message };
+    }
+    return serializeMidiNote(event);
+}
+
 function serializeMidiNote(note: AudioGraphMidiNoteEvent): NativeGraphWireMidiNote {
     return {
         time: note.time,
@@ -333,7 +348,7 @@ function serializeMidiCommand(
                 // A project value, stated once here and stamped onto every note
                 // by the mirror; the roll mixes it first, so it has no default.
                 probabilitySeed: command.probabilitySeed,
-                notes: command.notes.map(serializeMidiNote),
+                notes: command.notes.map(serializeScheduledMidiEvent),
             };
         case 'clear-midi':
             return {

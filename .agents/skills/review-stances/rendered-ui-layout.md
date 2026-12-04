@@ -159,3 +159,10 @@ src/modules/WorkspaceShell/presentations/views/__tests__/AgentWorkspace.spec.tsx
     accessible name or set the Remove mapping button's `tabIndex` to `-1` to fail the focused case. It checks
     initial focus on the name input and native child focus and tab stops. Chromium exercises actual Tab
     navigation followed by PageDown and measures scroll movement and reachability.
+15. **The piano-roll note selection summary needs a full rendered line (#3606).** Runs: orchestrator.
+    A focused listbox and a fully visible active option left the selection summary clipped. In Chromium, open
+    Note navigator on a clip with more notes than the mounted option window. Press Home, Space, End and Space.
+    Require the “2 notes selected” status to have its full computed line height inside the dialog at 1440 × 900
+    and after resizing to 980 × 580. Check focus, active option visibility and manual scrolling independently.
+    Removing `shrink-0` from the status in `PianoRollNoteNavigator.tsx` must fail the layout assertion in
+    `tests/e2e/pianoRollNoteViewportAcceptance.spec.ts`.

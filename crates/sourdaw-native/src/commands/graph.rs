@@ -175,7 +175,9 @@ use daw_dsp::proof::parameter_registry::{
 use daw_engine::midi::note_store::{MidiNoteStore, TimedMidiNote, MIDI_NOTE_STORE_CAPACITY};
 use daw_engine::midi_fx::{probability_percent_to_cutoff, PROBABILITY_CUTOFF_RANGE};
 use daw_engine::offline::OfflineRenderer;
-use daw_engine::plugin_slot::{MidiControlEvent, MidiNoteEvent};
+use daw_engine::plugin_slot::{
+    MidiChannelMessage, MidiControlEvent, MidiNoteEvent, PITCH_BEND_MAX,
+};
 use daw_engine::scheduler::{
     precedence_first, BuiltinEffectType, GrandBoulePreviewEvent, GraphCommand,
     GraphProgressSnapshot, PluginCore, ScoringReading, ScoringTelemetry,
@@ -250,6 +252,13 @@ const FIRST_GRAPH_EFFECT_ID: usize = 2_000_000;
 /// material it accepts, so an unbounded payload is an unbounded allocation
 /// twice over.
 pub(super) const MAX_OFFLINE_RENDER_FRAMES: usize = 48_000 * 600;
+
+/// The text a trimmed render starts with when its requested frames fit the
+/// ceiling but the master's compensation head rendered ahead of them does not.
+/// The caller cannot see that head, so it answers this one by rendering
+/// elsewhere (`isNativeOfflineRenderHeadPastCeiling.ts`). A seam contract —
+/// never reword one side alone.
+pub(super) const OFFLINE_RENDER_HEAD_PAST_CEILING: &str = "offline-render-head-past-ceiling";
 
 /// The sample rates an offline render accepts, in Hz. A plugin is activated at
 /// the export rate, so a rate no plugin supports is refused before any state is
@@ -616,7 +625,11 @@ pub enum GraphCommandPayload {
         /// other carrier, and one arrangement would voice one way in the
         /// browser and another way through this wire.
         probability_seed: u32,
-        notes: Vec<MidiNotePayload>,
+        /// Keys and channel messages, each at its own timeline position. A
+        /// channel message shares the store, the frame stamp and the order a
+        /// note has, so a pedal written on a note-on's frame reaches the
+        /// instrument where its producer put it.
+        notes: Vec<ScheduledMidiPayload>,
     },
     /// Play one note now at a device that sinks notes.
     ///
@@ -980,6 +993,41 @@ pub struct MidiNotePayload {
     /// one. Only an instrument with a per-note articulation surface reads it.
     #[serde(default)]
     pub articulation_id: Option<u16>,
+}
+
+/// One entry of a `schedule-midi` batch: a key, or a channel message.
+///
+/// Told apart by shape: a channel message carries a `message` and a key does
+/// not, so every batch written before channel messages existed reads as it
+/// always did.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum ScheduledMidiPayload {
+    Channel(MidiChannelEventPayload),
+    Note(MidiNotePayload),
+}
+
+/// One scheduled channel message, as the producer writes it. No frame offset,
+/// for the reason [`MidiNotePayload`] gives.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MidiChannelEventPayload {
+    /// Absolute timeline position, in seconds.
+    pub time: f64,
+    pub channel: u8,
+    pub message: MidiChannelMessagePayload,
+}
+
+/// The channel voice messages a producer may schedule beside its notes.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum MidiChannelMessagePayload {
+    /// Controller and value `0..=127`; sustain is controller 64.
+    ControlChange { controller: u8, value: u8 },
+    /// 14-bit `0..=16383`, centre 8192.
+    PitchBend { value: u16 },
+    /// `0..=127`.
+    ChannelPressure { value: u8 },
 }
 
 #[derive(Debug, Deserialize)]
@@ -2628,8 +2676,58 @@ fn map_midi_note(
             event_id_hash: note.event_id_hash.unwrap_or(0),
             absolute_occurrence_index: note.absolute_occurrence_index.unwrap_or(0),
             articulation_id: note.articulation_id,
+            message: MidiChannelMessage::Note,
         },
     })
+}
+
+/// Map one wire channel message onto the event the store holds.
+///
+/// A number MIDI has no room for is refused by name rather than masked, for
+/// the reason a note on no channel is: the instrument would read a different
+/// message from the one the producer wrote.
+fn map_midi_channel_message(
+    payload: &MidiChannelEventPayload,
+    sample_rate: f32,
+) -> Result<TimedMidiNote, GraphRefusal> {
+    let channel = i16::from(payload.channel);
+    check_channel_address(channel, "schedule-midi")?;
+    let message = match payload.message {
+        MidiChannelMessagePayload::ControlChange { controller, value } => {
+            check_seven_bit("controller", controller)?;
+            check_seven_bit("controller value", value)?;
+            MidiChannelMessage::ControlChange { controller, value }
+        }
+        MidiChannelMessagePayload::PitchBend { value } => {
+            if value > PITCH_BEND_MAX {
+                return Err(GraphRefusal::ChannelMessageOutOfRange {
+                    what: "pitch bend",
+                    value,
+                    max: PITCH_BEND_MAX,
+                });
+            }
+            MidiChannelMessage::PitchBend { value }
+        }
+        MidiChannelMessagePayload::ChannelPressure { value } => {
+            check_seven_bit("channel pressure", value)?;
+            MidiChannelMessage::ChannelPressure { value }
+        }
+    };
+    Ok(TimedMidiNote {
+        at_frame: seconds_to_frames(payload.time, sample_rate, "schedule-midi time")?,
+        event: MidiNoteEvent::channel_message(channel, message),
+    })
+}
+
+fn check_seven_bit(what: &'static str, value: u8) -> Result<(), GraphRefusal> {
+    if value > MAX_MIDI_CONTROLLER_VALUE {
+        return Err(GraphRefusal::ChannelMessageOutOfRange {
+            what,
+            value: u16::from(value),
+            max: u16::from(MAX_MIDI_CONTROLLER_VALUE),
+        });
+    }
+    Ok(())
 }
 
 fn frames_u32(frames: u64, what: &str) -> Result<u32, ValueRefusal> {
@@ -4983,7 +5081,14 @@ fn map_command(
             }
             let mut mapped = notes
                 .iter()
-                .map(|note| map_midi_note(note, *probability_seed, sample_rate))
+                .map(|entry| match entry {
+                    ScheduledMidiPayload::Note(note) => {
+                        map_midi_note(note, *probability_seed, sample_rate)
+                    }
+                    ScheduledMidiPayload::Channel(message) => {
+                        map_midi_channel_message(message, sample_rate)
+                    }
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             // The store refuses an unordered batch: sorting runs on the audio
             // thread only by allocating, so it belongs on this side of the ring
@@ -5038,6 +5143,7 @@ fn map_command(
                     event_id_hash: 0,
                     absolute_occurrence_index: 0,
                     articulation_id: None,
+                    message: MidiChannelMessage::Note,
                 },
             ));
             Ok(())
@@ -6104,14 +6210,17 @@ async fn apply_live_batch(
     // refuses to drain past until every command is visible — the engine
     // applies the batch whole or does not observe it at all. Only this
     // thread pushes onto the ring (the engine mutex is held).
-    // The attach below pushes one `AddHostedPlugin` per instance it takes,
-    // onto a ring this batch sizes to exactly itself and then fills, so the
-    // batch leaves exactly that many slots free. The count and the limit are the
-    // same number: an instance parked after the count is read is left dormant
-    // for the next batch rather than pushed onto a ring with no room, which is
-    // what keeps the reservation exact and a batch with nothing parked as small
-    // as it was before any of this existed.
-    match engine.send_graph_batch_with_headroom(mapped.ops, dormant_plugin_count) {
+    // The attach below pushes `ENGINE_COMMANDS_PER_ATTACH` commands per
+    // instance it takes, onto a ring this batch sizes to exactly itself and
+    // then fills, so the batch leaves exactly that much room free. The
+    // instance count is also the attach's limit: an instance parked after the
+    // count is read is left dormant for the next batch rather than pushed onto
+    // a ring with no room, which is what keeps the reservation exact and a
+    // batch with nothing parked as small as it was before any of this existed.
+    match engine.send_graph_batch_with_headroom(
+        mapped.ops,
+        crate::commands::plugins::attach_command_headroom(dormant_plugin_count),
+    ) {
         Ok(()) => {}
         Err(GraphBatchError::Refused(reason)) => {
             // Nothing of *this batch* was pushed: a refusal here is a clean
@@ -6706,6 +6815,31 @@ fn size_offline_note_stores(ops: &mut [GraphCommand]) -> Result<(), GraphRefusal
     Ok(())
 }
 
+/// Which engine frame an offline render's first returned frame is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OfflineRenderHead {
+    /// The engine's own frame zero. The master prints timeline frame zero as
+    /// late as the graph compensates its routes, so a caller measuring the
+    /// graph as it runs reads it here.
+    EngineFrameZero,
+    /// The master's compensation depth is rendered ahead of the requested
+    /// frames and dropped, so the first returned frame is the master's timeline
+    /// frame zero and the last compensation window is printed rather than cut.
+    /// The depth is the engine's own, hosted plugin latency included, which the
+    /// caller cannot derive.
+    MasterCompensationTrimmed,
+}
+
+impl OfflineRenderHead {
+    fn from_request(prints_compensation_head: Option<bool>) -> Self {
+        if prints_compensation_head == Some(true) {
+            Self::MasterCompensationTrimmed
+        } else {
+            Self::EngineFrameZero
+        }
+    }
+}
+
 /// Drive one mapped batch through the offline scheduler, refusing a render
 /// the engine did not take whole, one a hosted instance missed a block of, or
 /// one cancelled before its last block.
@@ -6714,9 +6848,15 @@ fn size_offline_note_stores(ops: &mut [GraphCommand]) -> Result<(), GraphRefusal
 /// scheduler's clone of every hosted slot — is gone before the caller's
 /// `plugins` releases the instances, on every path out, an unwinding panic
 /// included.
+///
+/// A trimmed head settles the graph before the first block, reads the master's
+/// compensation depth from it, renders that many frames more and drops them
+/// from the front, so the answer is always `frames` long. This runs on the
+/// calling worker, never on an audio callback.
 fn render_offline_ops(
     ops: Vec<GraphCommand>,
     frames: usize,
+    head: OfflineRenderHead,
     sample_rate: f32,
     plugins: Option<&OfflinePluginInstances<'_>>,
     render: &InFlightRender<'_>,
@@ -6742,16 +6882,33 @@ fn render_offline_ops(
     for op in ops {
         renderer.push(op).map_err(GraphRefusal::OfflineCommand)?;
     }
+    let head_frames = match head {
+        OfflineRenderHead::EngineFrameZero => 0,
+        OfflineRenderHead::MasterCompensationTrimmed => {
+            renderer.settle_graph();
+            renderer.master_summing_depth()
+        }
+    };
+    let rendered_frames = frames + head_frames;
+    if rendered_frames > MAX_OFFLINE_RENDER_FRAMES {
+        return Err(GraphRefusal::OfflineHeadPastCeiling {
+            frames,
+            head_frames,
+        });
+    }
 
     // This thread processes every block, so it is every instance's audio
     // thread, and the one that leaves their processing state — taken before
     // the first block so no way out of the loop can skip it.
     let leaving_processing = leaves_processing_on_drop(plugins);
-    let rendered = renderer.render_controlled(frames, render.control());
+    let rendered = renderer.render_controlled(rendered_frames, render.control());
     drop(leaving_processing);
-    let Ok(rendered) = rendered else {
+    let Ok((mut left, mut right)) = rendered else {
         return Err(GraphRefusal::OfflineRender(render.cancelled()));
     };
+    left.drain(..head_frames);
+    right.drain(..head_frames);
+    let rendered = (left, right);
     if let Some(plugins) = plugins {
         plugins
             .ensure_every_block_processed()
@@ -6814,6 +6971,7 @@ fn render_offline_batch(
     let (left, right) = render_offline_ops(
         ops,
         frames,
+        OfflineRenderHead::EngineFrameZero,
         sample_rate,
         None,
         &InFlightRender::uncancellable(),
@@ -6846,18 +7004,27 @@ fn render_offline_batch(
 /// `offline-render-limit-reached` before anything is mapped or built for it.
 /// It runs on the calling worker, never on `ui`, which is only ever asked to
 /// build and tear down instances.
+///
+/// `prints_compensation_head` set renders the master's compensation depth
+/// ahead of `frames` and drops it, so the answer's first frame is the
+/// master's timeline frame zero ([`OfflineRenderHead::MasterCompensationTrimmed`]);
+/// absent or false answers from the engine's own frame zero.
 pub async fn render_graph_offline(
     batch: Value,
     frames: u32,
     sample_rate: f64,
     render_id: Option<String>,
+    prints_compensation_head: Option<bool>,
     ui: &dyn UiThread,
     state: &AppState,
 ) -> Result<Vec<u8>, String> {
     render_graph_offline_with(
         batch,
-        frames,
-        sample_rate,
+        OfflineRenderRequest {
+            frames,
+            sample_rate,
+            head: OfflineRenderHead::from_request(prints_compensation_head),
+        },
         render_id,
         ui,
         state,
@@ -6867,16 +7034,29 @@ pub async fn render_graph_offline(
     .map_err(|refusal| refusal.to_string())
 }
 
+/// What one offline render prints: how many frames, at which rate, and from
+/// which engine frame the answer starts.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OfflineRenderRequest {
+    pub(crate) frames: u32,
+    pub(crate) sample_rate: f64,
+    pub(crate) head: OfflineRenderHead,
+}
+
 /// [`render_graph_offline`] over chosen plugin seams.
 pub(crate) async fn render_graph_offline_with(
     batch: Value,
-    frames: u32,
-    sample_rate: f64,
+    request: OfflineRenderRequest,
     render_id: Option<String>,
     ui: &dyn UiThread,
     state: &AppState,
     seams: &OfflinePluginSeams,
 ) -> Result<Vec<u8>, GraphRefusal> {
+    let OfflineRenderRequest {
+        frames,
+        sample_rate,
+        head,
+    } = request;
     let batch = parse_batch(batch)?;
     if !OFFLINE_RENDER_SAMPLE_RATES.contains(&sample_rate) {
         return Err(GraphRefusal::OfflineSampleRateOutOfRange { sample_rate });
@@ -6932,8 +7112,14 @@ pub(crate) async fn render_graph_offline_with(
     let plugins = build_offline_instances(&hosted.bound(), sample_rate, state, ui, seams, &render)
         .await
         .map_err(GraphRefusal::OfflineRender)?;
-    let (left, right) =
-        render_offline_ops(ops, frames, sample_rate as f32, Some(&plugins), &render)?;
+    let (left, right) = render_offline_ops(
+        ops,
+        frames,
+        head,
+        sample_rate as f32,
+        Some(&plugins),
+        &render,
+    )?;
     drop(plugins);
 
     // Interleave straight into the byte payload; the render's planar pair is
@@ -6948,6 +7134,8 @@ pub(crate) async fn render_graph_offline_with(
 
 #[cfg(test)]
 mod tests {
+    mod channel_messages;
+
     use super::*;
     use crate::block_on_test;
     use crate::commands::plugins::serialize_against_exclusive_gate_holds;
@@ -10515,6 +10703,7 @@ mod tests {
             json!({"schemaVersion":2,"commands":commands}),
             64,
             48_000.0,
+            None,
             None,
             &NoWindowHost,
             &state
@@ -19890,9 +20079,17 @@ mod tests {
         }
         let wire = json!({"schemaVersion": 1, "timelineLease": lease, "commands": commands});
         // Exercise the public production render body before holding a real mapped reader.
-        let output = render_graph_offline(wire.clone(), 200, 48000.0, None, &NoWindowHost, &state)
-            .await
-            .unwrap();
+        let output = render_graph_offline(
+            wire.clone(),
+            200,
+            48000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        )
+        .await
+        .unwrap();
         let decoded: Vec<_> = output
             .as_chunks::<4>()
             .0
@@ -19932,6 +20129,7 @@ mod tests {
             1,
             48000.0,
             None,
+            None,
             &NoWindowHost,
             &state
         )
@@ -19947,8 +20145,15 @@ mod tests {
             .unwrap_err()
             .contains("budget"));
         // These are the actual mapped clips, consumed by the existing scheduler.
-        let (left, right) =
-            render_offline_ops(ops, 200, 48000.0, None, &InFlightRender::uncancellable()).unwrap();
+        let (left, right) = render_offline_ops(
+            ops,
+            200,
+            OfflineRenderHead::EngineFrameZero,
+            48000.0,
+            None,
+            &InFlightRender::uncancellable(),
+        )
+        .unwrap();
         assert!(left.iter().chain(&right).all(|value| value.is_finite()));
         let complete =
             timeline_sample_lifecycle(json!({"action": "retire", "owner": owner}), &state)
@@ -20021,7 +20226,7 @@ mod tests {
             {"kind": "schedule-clip", "playback": {"trackId": "t1", "source": {"sourceId": "take", "materialVersion": "v2"},
                 "startTime": 4.0 / 48000.0, "sourceOffsetSeconds": 0, "durationSeconds": 4.0 / 48000.0, "playbackRate": 1, "gain": 1, "fade": {"microFadeSeconds": 0}}}
         ]});
-        let output = render_graph_offline(wire, 8, 48000.0, None, &NoWindowHost, &state)
+        let output = render_graph_offline(wire, 8, 48000.0, None, None, &NoWindowHost, &state)
             .await
             .unwrap();
         let first = f32::from_le_bytes(output[0..4].try_into().unwrap());

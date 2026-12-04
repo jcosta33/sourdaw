@@ -710,6 +710,34 @@ export type AudioGraphMidiNoteEvent = Readonly<{
 }>;
 
 /**
+ * A MIDI channel message a hosted instrument plays from the track's stored
+ * MIDI, in the units the MIDI 1.0 wire carries it: a control change and
+ * channel pressure as 7-bit values, a pitch bend as the unsigned 14-bit wheel
+ * position with its centre on `8192`.
+ */
+export type AudioGraphMidiChannelMessage =
+    | Readonly<{ kind: 'control-change'; controller: number; value: number }>
+    | Readonly<{ kind: 'pitch-bend'; value: number }>
+    | Readonly<{ kind: 'channel-pressure'; value: number }>;
+
+/**
+ * One channel message and the position on the backend's clock it plays at,
+ * placed in a device's note store beside its notes so it reaches the
+ * instrument on the frame it was written for. Like a note it names a
+ * position, not a block offset.
+ */
+export type AudioGraphMidiChannelEvent = Readonly<{
+    /** Absolute position on the backend's clock. */
+    time: number;
+    /** `0` through `15`. */
+    channel: number;
+    message: AudioGraphMidiChannelMessage;
+}>;
+
+/** What a `schedule-midi` writes into a note store: a note, or a channel message. */
+export type AudioGraphScheduledMidiEvent = AudioGraphMidiNoteEvent | AudioGraphMidiChannelEvent;
+
+/**
  * Write notes into the note store a device holds.
  *
  * A rewrite is an {@link AudioGraphClearMidiCommand} and this together, in one
@@ -738,7 +766,8 @@ export type AudioGraphScheduleMidiCommand = Readonly<{
      * backend that supplied its own.
      */
     probabilitySeed: number;
-    notes: readonly AudioGraphMidiNoteEvent[];
+    /** Ascending by time; a channel message rides only to a hosted instrument. */
+    notes: readonly AudioGraphScheduledMidiEvent[];
 }>;
 
 /**

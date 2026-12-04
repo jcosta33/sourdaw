@@ -168,6 +168,37 @@ describe('buildDeviceChain — teardown when a refusal aborts the rack', () => {
         }
     );
 
+    it('still refuses with the latency mismatch when the mismatching device throws on teardown', async () => {
+        const teardownFailure = new Error('slot already released');
+        const mismatching: AudioDeviceStrategy = {
+            ...meteredStrategy(),
+            offlineLatencySamples: 64,
+            destroy: vi.fn(() => {
+                throw teardownFailure;
+            }),
+        };
+        mocks.createDevice.mockResolvedValueOnce(mismatching);
+
+        const failure = await buildDeviceChain(
+            { sampleRate: 1000 } as BaseAudioContext,
+            [{ id: 'd-latent', name: 'Gluten', type: 'gluten', bypassed: false, parameterValues: {} }],
+            audioNode(),
+            audioNode(),
+            { trackName: 'Guitar', deviceLatencyMs: new Map([['d-latent', 0]]) }
+        ).catch((error: unknown) => error);
+
+        expect(failure).toMatchObject({
+            _tag: 'Export',
+            failureKind: 'offline-device-latency-mismatch',
+            compensatedFrames: 0,
+            reportedFrames: 64,
+        });
+        expect(mismatching.destroy).toHaveBeenCalledTimes(1);
+        expect(mocks.loggerWarn).toHaveBeenCalledWith(
+            `gluten threw during refused setup teardown: ${String(teardownFailure)}`
+        );
+    });
+
     it.each(['ordinary', 'noncontributing'] as const)('preserves degradation for %s failures', async (kind) => {
         let error: Error = new Error('WASM unavailable');
         if (kind === 'noncontributing') {

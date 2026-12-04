@@ -72,10 +72,26 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   bit per (channel, note), so the model admits at most one sounding note per key at a time, and the
   first-entry-decides rule above is sound by that construction alone; a producer that overlaps two
   notes on one key is answered with one release for both.
+- **A stop, a locate and a loop wrap lift the pedals the store pressed, never the player's**: a
+  sustain, sostenuto or soft pedal a scheduled channel message pressed is arrangement material, so
+  a stop, a locate or a loop wrap owes it a lift (value 0) after the stored notes' releases, exactly
+  as it owes a stored note its note-off; a lift the event buffer refuses stays owed. Each leaves
+  behind the frame the pedal's written lift was for, so without it a pedal pressed late in a loop,
+  with its lift past the loop end, would stay down through a pass where the arrangement has it up.
+  The wrap pays on the seam, as its note-offs are paid; a pass that presses the pedal again
+  presses it after the lift. A pedal played live is the player's foot and no trigger moves it.
+  Built-in bodies voice keys alone and pass every channel message by.
 - **A release the event buffer refuses leaves its note held**: the key is down whether or not the
   note-off found room, so the note stays in the sounding set and the next stop, locate, wrap or
   clear owes it again. Dropping the record along with the event turns one refused message into a
   key nothing can ever lift, which is worse than releasing late.
+- **A full MIDI buffer sheds channel messages, never a release**: every fixed buffer between the
+  store and a plugin (the block-local event buffer at every push site, the arpeggiator, the host
+  bridge's retention queue) applies `midi::channel_message_shedding`. Keys, pedal lifts (64, 66,
+  67 below 64) and channel mode messages (120 to 127) are never shed. Room comes first from a
+  controller, pressure or wheel value a later message on the same key replaces, then from the
+  oldest standing value, bends last. Every shed or refused event is counted. A buffer of held
+  events alone still refuses, and the refused release stays owed as above.
 
 ## Plugin Delay Compensation
 
