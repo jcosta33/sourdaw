@@ -56,7 +56,9 @@ export async function readGrandBouleNativeTiming(
     referenceTrackId: string
 ): Promise<ClockRead> {
     const object = (value: unknown): Record<string, unknown> | null =>
-        typeof value === 'object' && value !== null && !Array.isArray(value) ? value : null;
+        typeof value === 'object' && value !== null && !Array.isArray(value)
+            ? (value as Record<string, unknown>)
+            : null;
     const finite = (value: unknown): value is number =>
         typeof value === 'number' && Number.isFinite(value) && value >= 0;
     const count = (value: unknown): value is number => finite(value) && Number.isSafeInteger(value);
