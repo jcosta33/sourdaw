@@ -62,7 +62,7 @@ function closeInvalidAdmission(
     track: NonNullable<typeof trackStore.value>['tracks'][number],
     admission: Admission
 ): void {
-    const committed = readCommittedInputMonitoringTrack(track.id);
+    const committed = readCommittedInputMonitoringTrack(track.id, 'reconcileAutoInputMonitoring');
     if (
         admission.captureRetired &&
         committed &&
@@ -81,7 +81,7 @@ function closeInvalidAdmission(
 }
 
 function readCommittedMonitoringIntent(trackId: string): ReturnType<ReadIntent> {
-    const committed = readCommittedInputMonitoringTrack(trackId);
+    const committed = readCommittedInputMonitoringTrack(trackId, 'reconcileAutoInputMonitoring');
     if (!committed || !getTrackEligibility(committed.kind).acceptsMonitoring) {
         return null;
     }
@@ -180,7 +180,7 @@ function openAutoEdge(
     transport: TransportFlags,
     opensSuppressed: boolean
 ): void {
-    const committed = readCommittedInputMonitoringTrack(track.id);
+    const committed = readCommittedInputMonitoringTrack(track.id, 'reconcileAutoInputMonitoring');
     if (
         committed &&
         (committed.kind !== 'audio' ||
@@ -294,7 +294,7 @@ export function reconcileAutoInputMonitoring(): void {
             if (admission) {
                 const intent = admission.readIntent();
                 if (!intent) {
-                    const committed = readCommittedInputMonitoringTrack(trackId);
+                    const committed = readCommittedInputMonitoringTrack(trackId, 'reconcileAutoInputMonitoring');
                     if (committed && committed.inputMonitoring !== 'off') {
                         retireCapture(trackId, admission);
                     } else {
@@ -305,7 +305,7 @@ export function reconcileAutoInputMonitoring(): void {
                 }
                 return;
             }
-            const committed = readCommittedInputMonitoringTrack(trackId);
+            const committed = readCommittedInputMonitoringTrack(trackId, 'reconcileAutoInputMonitoring');
             if (committed && getTrackEligibility(committed.kind).acceptsMonitoring) {
                 if (committed.inputMonitoring === 'on') {
                     return;

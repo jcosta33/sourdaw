@@ -8,6 +8,11 @@
  * is. Notes keep that same offset to their strip's clips. The projection
  * is the real one: the window is decided there, from the span the reader hands
  * it, and a stand-in would only restate the reader's own contract.
+ *
+ * A hosted instrument's stored controllers (#7297) ride the same notes list to
+ * the engine, so they are moved and admitted by the same figure: a sustain
+ * pedal that kept its written time would land a quarter second ahead of the
+ * keys it holds.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,9 +21,13 @@ import { type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 
-import { type OfflineMidiEventProjector } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
+import {
+    type OfflineClipControllerProjector,
+    type OfflineMidiEventProjector,
+} from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { isMidiNoteEvent } from '../isMidiNoteEvent';
 import { readLiveMidiProgramme } from '../readLiveMidiProgramme';
 
 const SAMPLE_RATE = 48_000;
@@ -40,10 +49,26 @@ const projectMidiEvents: OfflineMidiEventProjector = (input) => {
     return input.events.map((event) => ({ ...event, startBeat: event.startBeat + input.clipStartBeat + shift }));
 };
 
+/** Every row on the beat it was written at: one clip pass from beat zero. */
+const projectClipControllers: OfflineClipControllerProjector = (input) =>
+    input.controlChanges.map((row) => ({ ...row, closesClip: false }));
+
+const HOSTED_INSTANCE_ID = 'hosted-instance';
+
 function strip(id: string, deviceType = 'fermenter'): Track {
+    const externalInstanceId = deviceType === 'external-plugin' ? HOSTED_INSTANCE_ID : undefined;
     return {
         ...createTrack({ id, name: id, kind: 'midi', withoutDefaultDevice: true }),
-        devices: [{ id: `${id}-instrument`, name: deviceType, type: deviceType, bypassed: false, parameterValues: {} }],
+        devices: [
+            {
+                id: `${id}-instrument`,
+                name: deviceType,
+                type: deviceType,
+                bypassed: false,
+                parameterValues: {},
+                externalInstanceId,
+            },
+        ],
         clips: [
             {
                 id: `${id}-clip`,
@@ -63,7 +88,8 @@ function strip(id: string, deviceType = 'fermenter'): Track {
     };
 }
 
-function writeNotes(trackId: string, onsets: readonly number[]): void {
+/** Notes at `onsets` and a sustain pedal move at each of `pedalBeats`. */
+function writeNotes(trackId: string, onsets: readonly number[], pedalBeats: readonly number[] = []): void {
     midiStore.set({
         probabilitySeed: 3,
         notesByClipId: {
@@ -75,7 +101,15 @@ function writeNotes(trackId: string, onsets: readonly number[]): void {
                 velocity: 100,
             })),
         },
-        ccByClipId: {},
+        ccByClipId: {
+            [`${trackId}-clip`]: pedalBeats.map((beat, index) => ({
+                id: `cc${index}`,
+                controller: 64,
+                value: index,
+                beat,
+                channel: 0,
+            })),
+        },
         pitchBendByClipId: {},
     });
 }
@@ -88,12 +122,13 @@ function onsetsOf(
     mocks.delayByStripId.set('lead', delay);
     const programme = readLiveMidiProgramme({
         stripTracks: [strip('lead', deviceType)],
-        attachedInstanceIds: new Set(),
+        attachedInstanceIds: new Set([HOSTED_INSTANCE_ID]),
         carriedStripIds: new Set(['lead']),
         sampleRate: SAMPLE_RATE,
         span,
     });
-    return (programme.targets[0]?.events ?? []).filter((event) => event.isNoteOn).map((event) => event.time);
+    const notes = (programme.targets[0]?.events ?? []).filter(isMidiNoteEvent);
+    return notes.filter((note) => note.isNoteOn).map((note) => note.time);
 }
 
 beforeEach(() => {
@@ -108,12 +143,14 @@ beforeEach(() => {
     });
     offlineMidiEventProjectorState.createProjector = () => projectMidiEvents;
     offlineMidiEventProjectorState.selectProbability = () => true;
+    offlineMidiEventProjectorState.projectClipControllers = projectClipControllers;
 });
 
 afterEach(() => {
     offlinePpqEndpointProjectorState.project = null;
     offlineMidiEventProjectorState.createProjector = null;
     offlineMidiEventProjectorState.selectProbability = null;
+    offlineMidiEventProjectorState.projectClipControllers = null;
 });
 
 describe('readLiveMidiProgramme over a looping pass', () => {
@@ -156,5 +193,27 @@ describe('readLiveMidiProgramme over a looping pass', () => {
         writeNotes('lead', [3.7, 3.9, 5, 7.9]);
 
         expect(onsetsOf(LOOP, DELAY_SECONDS, 'toaster')).toEqual([3.9 + DELAY_SECONDS, 5 + DELAY_SECONDS]);
+    });
+
+    it('moves and windows a hosted instrument’s stored controllers by the compensation its notes take', () => {
+        writeNotes('lead', [5], [3.7, 3.9, 5, 7.9]);
+        mocks.delayByStripId.set('lead', DELAY_SECONDS);
+
+        const programme = readLiveMidiProgramme({
+            stripTracks: [strip('lead', 'external-plugin')],
+            attachedInstanceIds: new Set([HOSTED_INSTANCE_ID]),
+            carriedStripIds: new Set(['lead']),
+            sampleRate: SAMPLE_RATE,
+            span: LOOP,
+        });
+
+        expect(
+            (programme.targets[0]?.events ?? []).map((event) => [isMidiNoteEvent(event) ? 'note' : 'cc', event.time])
+        ).toEqual([
+            ['cc', 3.9 + DELAY_SECONDS],
+            ['cc', 5 + DELAY_SECONDS],
+            ['note', 5 + DELAY_SECONDS],
+            ['note', 5.5 + DELAY_SECONDS],
+        ]);
     });
 });
