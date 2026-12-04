@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -106,6 +107,8 @@ const routes: ReadonlyArray<{ name: string; action: AppAction; removedTrackIds: 
 describe('track removal releases its hosted plugin instances', () => {
     beforeEach(() => {
         fillAudioEngineToken();
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         pluginHostMocks.activateExternalPlugin.mockReset();
         pluginHostMocks.unloadPluginCarryingLiveState.mockReset();
         pluginHostMocks.activateExternalPlugin.mockReturnValue(Promise.resolve({ status: 'active' }));

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -244,6 +245,8 @@ describe('setCompRegion command integration', () => {
     beforeEach(() => {
         Container.clear();
         fillAudioEngineToken();
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('set comp region integration');
         removeCrdtDoc('root');

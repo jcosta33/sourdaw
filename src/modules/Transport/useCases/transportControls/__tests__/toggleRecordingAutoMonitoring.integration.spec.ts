@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import {
+    configureInputMonitoringProjectAccess,
     reconcileAutoInputMonitoring,
     stopInputMonitoring,
     syncAutoInputMonitoring,
@@ -122,6 +123,13 @@ describe('Auto input monitoring retries a refused open at the Record gesture', (
 
     beforeEach(() => {
         fillAudioEngineToken();
+        // Committed project truth holds none of the harness tracks.
+        configureInputMonitoringProjectAccess({
+            captureRootIdentity: () => 'root',
+            hasTrack: () => false,
+            readTrack: () => null,
+            subscribe: () => () => undefined,
+        });
         Object.defineProperty(globalThis.navigator, 'mediaDevices', {
             value: { getUserMedia: mocks.getUserMedia },
             configurable: true,

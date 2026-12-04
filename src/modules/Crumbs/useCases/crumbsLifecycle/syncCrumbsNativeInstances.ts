@@ -24,7 +24,7 @@
  * the id a fresh instance assigns is its own counter's, not the saved one. So
  * the restore reads `CrumbsLoadResult` for its decode warnings and writes
  * nothing: `load_sample` already selects the sample it just decoded inside the
- * instance, which is the whole of what the engine needs, and every field the
+ * instance after the lifecycle configures its playback mode. Every field the
  * panel displays was hydrated from the document by
  * `ensureCrumbsInstanceFromProject` a moment earlier.
  *
@@ -44,12 +44,14 @@ import { createCrumbsInstance } from '../../repositories/crumbsBridge/createCrum
 import { destroyCrumbsInstance } from '../../repositories/crumbsBridge/destroyCrumbsInstance';
 import { isCrumbsNativeAvailable } from '../../repositories/crumbsBridge/isCrumbsNativeAvailable';
 import { loadSample } from '../../repositories/crumbsBridge/loadSample';
+import { setCrumbsMode } from '../../repositories/crumbsBridge/setCrumbsMode';
 import { markCrumbsInstanceAttached, markCrumbsInstanceDetached } from '../../stores/crumbsEngineAttachmentStore';
 import {
     forgetCrumbsInstanceLifecycle,
     markCrumbsInstanceBound,
     markCrumbsInstanceCreating,
     markCrumbsInstanceFailed,
+    markCrumbsInstanceRestoreFailed,
 } from '../../stores/crumbsNativeLifecycleStore';
 import { crumbsStore, removeInstance } from '../../stores/crumbsStore';
 import { ensurePadInstance, removePadInstance } from '../../stores/padStore';
@@ -82,6 +84,84 @@ function crumbsDeviceIds(state: TrackStoreState | null): ReadonlySet<string> {
     return ids;
 }
 
+async function restoreInstanceSample(deviceId: string): Promise<void> {
+    const filePath = crumbsStore.value?.[deviceId]?.activeSample?.filePath;
+    if (!filePath) {
+        return;
+    }
+    try {
+        const restored = await loadSample(deviceId, filePath);
+        if (restored.decodeWarningCount > 0) {
+            logger.warn(
+                `[Crumbs] restored "${filePath}" for ${deviceId} after skipping ` +
+                    `${String(restored.decodeWarningCount)} corrupt audio packet(s):`,
+                restored.decodeWarnings
+            );
+        }
+    } catch (error) {
+        // A missing asset does not make the correctly configured sampler unusable.
+        logger.warn(`[Crumbs] could not restore "${filePath}" for ${deviceId}: ${String(error)}`);
+    }
+}
+
+async function restoreInstancePlayback(deviceId: string, restoreSample: boolean): Promise<void> {
+    let mode = crumbsStore.value?.[deviceId]?.mode;
+    let modeRevision = 0;
+    const unsubscribe = crumbsStore.subscribe((instances) => {
+        const currentMode = instances?.[deviceId]?.mode;
+        if (currentMode !== mode) {
+            mode = currentMode;
+            modeRevision += 1;
+        }
+    });
+    let appliedRevision = -1;
+    let samplePending = restoreSample;
+    try {
+        // Mode changes can arrive during either native round trip, including
+        // a change away from the original mode and back while decoding.
+        while (appliedRevision !== modeRevision) {
+            if (mode === undefined) {
+                throw new Error('Sampler state disappeared during restore');
+            }
+            const applyingRevision = modeRevision;
+            try {
+                await setCrumbsMode(deviceId, mode);
+            } catch (error) {
+                if (applyingRevision !== modeRevision) {
+                    continue;
+                }
+                throw error;
+            }
+            appliedRevision = applyingRevision;
+            if (appliedRevision === modeRevision && samplePending) {
+                samplePending = false;
+                await restoreInstanceSample(deviceId);
+            }
+        }
+        markCrumbsInstanceBound(deviceId);
+    } catch (error) {
+        logger.warn(`[Crumbs] could not restore playback for ${deviceId}: ${String(error)}`);
+        markCrumbsInstanceRestoreFailed(deviceId);
+    } finally {
+        unsubscribe();
+    }
+}
+
+function observeNativeDefault(deviceId: string) {
+    const initialState = crumbsStore.value?.[deviceId];
+    let untouchedQuick = initialState?.mode === 'quick' && !initialState.activeSample;
+    // The native engine starts in Quick. A switch away and back still needs a write.
+    const stop = crumbsStore.subscribe((instances) => {
+        if (instances?.[deviceId]?.mode !== 'quick') {
+            untouchedQuick = false;
+        }
+    });
+    return {
+        isUntouched: () => untouchedQuick && !crumbsStore.value?.[deviceId]?.activeSample,
+        stop,
+    };
+}
+
 async function openInstance(deviceId: string): Promise<void> {
     // Recorded before the round trip so a panel opening while it is in flight
     // reads an undecided device rather than a failed one.
@@ -92,18 +172,21 @@ async function openInstance(deviceId: string): Promise<void> {
     ensurePadInstance(deviceId);
     ensureSliceInstance(deviceId);
 
+    const nativeDefault = observeNativeDefault(deviceId);
+
     try {
         const { attached } = await createCrumbsInstance(deviceId);
-        markCrumbsInstanceBound(deviceId);
         if (attached) {
             markCrumbsInstanceAttached(deviceId);
         }
     } catch (error) {
+        nativeDefault.stop();
         if (isDuplicateInstanceRefusal(error)) {
             // The id is bound, so the device has a sampler; which creator made
             // it does not change what a write reaches.
             logger.debug(`[Crumbs] instance ${deviceId} is already bound to the engine`);
-            markCrumbsInstanceBound(deviceId);
+            // A surviving instance already owns its sample pool.
+            await restoreInstancePlayback(deviceId, false);
             await syncCrumbsRecordingState(deviceId, 'attach');
             return;
         }
@@ -121,26 +204,16 @@ async function openInstance(deviceId: string): Promise<void> {
         return;
     }
 
-    await syncCrumbsRecordingState(deviceId, 'attach');
-
-    const filePath = crumbsStore.value?.[deviceId]?.activeSample?.filePath;
-    if (!filePath) {
+    try {
+        await syncCrumbsRecordingState(deviceId, 'attach');
+    } finally {
+        nativeDefault.stop();
+    }
+    if (nativeDefault.isUntouched()) {
+        markCrumbsInstanceBound(deviceId);
         return;
     }
-    try {
-        const restored = await loadSample(deviceId, filePath);
-        if (restored.decodeWarningCount > 0) {
-            logger.warn(
-                `[Crumbs] restored "${filePath}" for ${deviceId} after skipping ` +
-                    `${String(restored.decodeWarningCount)} corrupt audio packet(s):`,
-                restored.decodeWarnings
-            );
-        }
-    } catch (error) {
-        // A sample the musician moved or deleted since the save is a device
-        // that plays silence, exactly as it did before this restore existed.
-        logger.warn(`[Crumbs] could not restore "${filePath}" for ${deviceId}: ${String(error)}`);
-    }
+    await restoreInstancePlayback(deviceId, true);
 }
 
 async function closeInstance(deviceId: string): Promise<void> {

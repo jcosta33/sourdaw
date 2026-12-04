@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -191,6 +192,8 @@ describe('grouped undo replays mixed re-homing and destruction (#3814)', () => {
     beforeEach(() => {
         Container.clear();
         fillAudioEngineToken();
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];
         unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {

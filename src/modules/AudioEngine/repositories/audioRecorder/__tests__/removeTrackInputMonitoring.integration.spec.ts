@@ -21,7 +21,6 @@ import {
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
 import {
-    configureInputMonitoringProjectAccess,
     rearmCommittedTrackInputMonitoring,
     reconcileAutoInputMonitoring,
     startInputMonitoring,
@@ -257,7 +256,6 @@ describe('track deletion releases the input monitor at Command commit', () => {
         failAfterPublication = false;
         unsubscribe?.();
         unsubscribe = undefined;
-        configureInputMonitoringProjectAccess(null);
         stopInputMonitoring();
         clearUndoHistory();
         clearHandlerRegistry();

@@ -24,7 +24,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { Container } from '#/infra/di/Container';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    resetAutomergeStorageProjections,
+} from '#/infra/store/storage/createAutomergeStorage';
 import {
     defaultSoloModeState,
     soloModeStore,
@@ -183,6 +186,21 @@ function publishProjectChain(devices: readonly Device[]): void {
 
 function publishEngineChain(deviceIds: readonly string[]): void {
     nativeLiveGraphSession.nativeChainByStripId = new Map([[STRIP_ID, [...deviceIds]]]);
+}
+
+/**
+ * Replace the root document the way a project authority switch does: drop
+ * every store's projection of the outgoing document, with the writes it
+ * buffered. Otherwise a store keeps an earlier case's value as the base of its
+ * next write, and a write equal to that stale base carries no delta for the
+ * fresh document to receive.
+ */
+function installFreshRootDocument(): void {
+    configureAutomergeStoragePort(null);
+    removeCrdtDoc('root');
+    createCrdtDoc('root');
+    registerCrdtStorageRuntime();
+    resetAutomergeStorageProjections('root');
 }
 
 beforeEach(() => {
@@ -1398,10 +1416,7 @@ describe('live store edits on the existing writer pass', () => {
         async ({ control, application }) => {
             Container.clear();
             fillAudioEngineToken();
-            configureAutomergeStoragePort(null);
-            removeCrdtDoc('root');
-            createCrdtDoc('root');
-            registerCrdtStorageRuntime();
+            installFreshRootDocument();
             clearHandlerRegistry();
             registerHandlerMap(getArrangementHandlers());
             clearUndoHistory();
@@ -1622,10 +1637,7 @@ describe('live store edits on the existing writer pass', () => {
     it('replays raw gain after the owning typed VCA action with a gain lane, without one and with automation off', async () => {
         Container.clear();
         fillAudioEngineToken();
-        configureAutomergeStoragePort(null);
-        removeCrdtDoc('root');
-        createCrdtDoc('root');
-        registerCrdtStorageRuntime();
+        installFreshRootDocument();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
         clearUndoHistory();
