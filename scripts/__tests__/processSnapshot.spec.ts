@@ -1,9 +1,14 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { captureProcessGroupOfPid, captureProcessGroupSnapshot, parseProcessGroupSnapshot } from '../processSnapshot';
+import {
+    captureProcessGroupOfPid,
+    captureProcessGroupSnapshot,
+    parseProcessGroupSnapshot,
+    parseProcessListing,
+} from '../processSnapshot';
 
 it.skipIf(process.platform === 'win32')('captures a detached process group without command arguments', async () => {
     const child = spawn(
@@ -98,4 +103,27 @@ it.skipIf(process.platform === 'win32')('finds the caller in its own group witho
 
 it('reports an absent process unavailable', () => {
     expect(captureProcessGroupOfPid(2147483647)).toEqual({ status: 'unavailable' });
+});
+
+describe('parseProcessListing', () => {
+    const row = '  42     1 Fri Dec  4 09:25:06 2026    00:05 node';
+
+    it('counts one unparseable line as skipped and keeps the parsed row', () => {
+        const listing = parseProcessListing(`${row}\nnot a process row\n`);
+
+        expect(listing?.skipped).toBe(1);
+        expect(listing?.rows).toEqual([
+            {
+                pid: 42,
+                parentPid: 1,
+                startedAt: 'Fri Dec  4 09:25:06 2026',
+                elapsed: '00:05',
+                command: 'node',
+            },
+        ]);
+    });
+
+    it('reports no skipped lines for a clean table with a trailing newline', () => {
+        expect(parseProcessListing(`${row}\n${row}\n`)?.skipped).toBe(0);
+    });
 });
