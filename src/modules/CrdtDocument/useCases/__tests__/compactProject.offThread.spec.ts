@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+
 import {
     ControlledWorker,
     respondToCompactShadow,
@@ -102,6 +104,7 @@ describe('compactProject off-thread full save', () => {
     let persistence: TransactionalPersistence;
 
     beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         ControlledWorker.reset();
         persistence = new TransactionalPersistence();

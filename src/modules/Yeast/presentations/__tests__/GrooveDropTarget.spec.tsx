@@ -2,6 +2,7 @@ import { change, init } from '@automerge/automerge';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -82,6 +83,7 @@ describe('GrooveDropTarget', () => {
     let document = init<Record<string, unknown>>();
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         document = init<Record<string, unknown>>();
         configureAutomergeStoragePort({
             getDoc: () => document,

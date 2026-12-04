@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+
 import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
 import { type UndoEntry } from '../../models/UndoEntry';
 import { revertActionGroup } from '../revertActionGroup';
@@ -52,6 +54,10 @@ function actionEntry(id: string, groupId: string | undefined): Extract<UndoEntry
         inverseAction: { type: 'toggleRecording' },
     };
 }
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 describe('revertActionGroup', () => {
     beforeEach(() => {

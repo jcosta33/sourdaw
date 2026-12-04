@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -92,6 +93,7 @@ function callbackEntry(overrides: Partial<CallbackUndoEntry> = {}): CallbackUndo
 
 describe('redo', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         Container.clear();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];

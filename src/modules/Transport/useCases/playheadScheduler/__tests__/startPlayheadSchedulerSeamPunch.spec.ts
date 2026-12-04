@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { startRecording, stopRecording } from '#/modules/Arrangement/useCases';
 
 import { defaultTransportState } from '../../../models/TransportState';
@@ -418,6 +419,10 @@ function resetPunchHarness(): void {
         }
     );
 }
+
+beforeEach(() => {
+    fillTransportRegisteredPorts();
+});
 
 describe('startPlayheadScheduler punch across the loop seam', () => {
     beforeEach(() => {

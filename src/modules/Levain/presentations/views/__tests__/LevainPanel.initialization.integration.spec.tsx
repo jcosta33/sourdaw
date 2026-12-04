@@ -1,8 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
-import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { initDeviceStateReconciliation } from '#/app/initDeviceStateReconciliation';
 import { initLevainDeviceStateProjectAccess } from '#/app/initLevainDeviceStateProjectAccess';
 import { nativeSampleBankKey } from '#/app/nativeSampleBanks';
@@ -88,8 +87,7 @@ function projectState() {
 }
 
 beforeEach(async () => {
-    fillCommandRegisteredPorts();
-    fillCrdtDocumentRegisteredPorts();
+    fillActionDispatchRegisteredPorts();
     configureAutomergeStoragePort(null);
     setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
     const transition = runProjectLoadTransaction();
