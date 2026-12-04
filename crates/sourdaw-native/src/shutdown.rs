@@ -1262,6 +1262,13 @@ mod tests {
         assert_eq!(report.unreclaimed_retirements, 0);
     }
 
+    /// The name an input enumeration lists for the virtual source the cascade test opens: ALSA
+    /// prefixes the owning client's name, CoreMIDI lists the endpoint's own.
+    #[cfg(target_os = "linux")]
+    const CASCADE_SOURCE_LISTED_NAME: &str = "sourdaw-shutdown-fixture:sourdaw-cascade-open-input";
+    #[cfg(all(unix, not(target_os = "linux")))]
+    const CASCADE_SOURCE_LISTED_NAME: &str = "sourdaw-cascade-open-input";
+
     /// The MIDI step is the one place the open input device is ever released
     /// on the quit path, so removing it must be observable: with a connection
     /// held, the report has to say the step ran and the slot has to come out
@@ -1285,9 +1292,10 @@ mod tests {
             .ports()
             .into_iter()
             .find(|port| {
-                midi_in
-                    .port_name(port)
-                    .is_ok_and(|name| name == "sourdaw-cascade-open-input")
+                midi_in.port_name(port).is_ok_and(|name| {
+                    crate::commands::midi::stable_port_name(&port.id(), &name)
+                        == CASCADE_SOURCE_LISTED_NAME
+                })
             })
             .expect("the virtual source port must be visible to an input enumeration");
         let connection = midi_in
