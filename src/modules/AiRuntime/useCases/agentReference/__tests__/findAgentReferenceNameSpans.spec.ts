@@ -18,4 +18,13 @@ describe('findAgentReferenceNameSpans number forms', () => {
             { start: 9, end: 19, closeness: 'number-form' },
         ]);
     });
+
+    it('returns an indexed span and an unindexed span of one name in text order', () => {
+        const spans = findAgentReferenceNameSpans('rename Kick to 02 Kick', '02 Kick', 'with-number-forms', [
+            'Kick',
+            'Snare',
+        ]);
+
+        expect(spans.map((span) => span.start)).toEqual([7, 15]);
+    });
 });
