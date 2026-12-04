@@ -1006,8 +1006,8 @@ function mockBrowserReceiverTrace() {
     const trace = mockReceiverTrace();
     const newBrowserCDPSession = vi.fn().mockResolvedValue(trace.session);
     const context = () => ({ ...trace.context(), browser: () => ({ newBrowserCDPSession }) });
-    const rendererMs = 801.32;
-    const rendererMark = vi.fn(async (_evaluate: unknown, _name: string) => rendererMs);
+    const rendererMs = 801;
+    const rendererMark = vi.fn(async (_evaluate: (name: string) => number, _name: string) => rendererMs);
     const page = { context, evaluate: rendererMark } as unknown as Page;
     const batch = (...value: object[]) => trace.session.emit('Tracing.dataCollected', { value });
     const marker = (pid = 31) => ({
@@ -1189,15 +1189,29 @@ describe('Grand Boule receiver integrity trace', () => {
         expect(trace.session.eventNames()).toEqual([]);
     });
 
-    it('admits Chromium’s adjacent serialized value for the exact renderer mark', async () => {
+    it('supplies an explicit whole-millisecond start time from the renderer callback', async () => {
         const trace = mockBrowserReceiverTrace();
-        trace.rendererMark.mockResolvedValue(431.70000000298023);
+        const now = () => 801.32;
+        const mark = vi.fn((_name: string, options?: { startTime: number }) => ({
+            startTime: options?.startTime ?? now(),
+        }));
+        const clearMarks = vi.fn();
+        trace.rendererMark.mockImplementation(async (evaluate, markerName) => {
+            const result: unknown = runInNewContext(`(${evaluate.toString()})(markerName)`, {
+                markerName,
+                performance: { now, mark, clearMarks },
+            });
+            if (typeof result !== 'number') {
+                throw new TypeError('expected the renderer mark to return a timestamp');
+            }
+            return result;
+        });
         const report = vi.fn();
         await observeGrandBouleReceiverIntegrity(
             trace.page,
             async () => {
                 trace.batch(
-                    { ...trace.marker(), args: { data: { startTime: 431.7000000029802 } } },
+                    trace.marker(),
                     { ...receiverEvent('OnData'), pid: 31 },
                     { ...receiverEvent('ProvideInput'), pid: 31 }
                 );
@@ -1205,44 +1219,57 @@ describe('Grand Boule receiver integrity trace', () => {
             report
         );
 
+        const markerName = trace.rendererMark.mock.calls[0]?.[1];
+        expect(mark).toHaveBeenCalledExactlyOnceWith(markerName, { startTime: 801 });
+        expect(clearMarks).toHaveBeenCalledExactlyOnceWith(markerName);
         expect(report).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
                 status: 'complete',
                 onData: 1,
                 provideInput: 1,
                 upstream: expect.objectContaining({
-                    rendererClock: { pid: 31, tid: 41, traceUs: 2_500_000, rendererMs: 431.7000000029802 },
+                    rendererClock: { pid: 31, tid: 41, traceUs: 2_500_000, rendererMs: 801 },
                 }),
             })
         );
     });
 
-    it.each(['missing', 'duplicate', 'mismatched-clock', 'nearby-clock', 'nonfinite-clock', 'valid'] as const)(
-        'keeps foreign receiver callbacks out of proof with a %s renderer marker',
-        async (marker) => {
+    it.each([
+        { name: 'missing' },
+        { name: 'duplicate' },
+        { name: 'mismatched-clock', returnedMs: 801, traceMs: 800 },
+        { name: 'old adjacent clocks', returnedMs: 431.70000000298023, traceMs: 431.7000000029802 },
+        { name: 'old wider floating mismatch', returnedMs: 1036.5999999940395, traceMs: 1036.59999999404 },
+        { name: 'matching fractional clock', returnedMs: 801.32, traceMs: 801.32 },
+        { name: 'negative clock', returnedMs: -1, traceMs: -1 },
+        { name: 'unsafe clock', returnedMs: Number.MAX_SAFE_INTEGER + 1, traceMs: Number.MAX_SAFE_INTEGER + 1 },
+        { name: 'nonfinite-clock', returnedMs: 801, traceMs: Number.NaN },
+        { name: 'valid' },
+    ])(
+        'keeps foreign receiver callbacks out of proof with a $name renderer marker',
+        async ({ name, returnedMs, traceMs }) => {
             const trace = mockBrowserReceiverTrace();
+            if (returnedMs !== undefined) {
+                trace.rendererMark.mockResolvedValue(returnedMs);
+            }
             const report = vi.fn();
             await observeGrandBouleReceiverIntegrity(
                 trace.page,
                 async () => {
                     trace.batch({ ...receiverEvent('OnData'), pid: 32 }, { ...receiverEvent('ProvideInput'), pid: 32 });
-                    if (marker === 'valid') {
+                    if (name === 'valid') {
                         trace.batch(trace.marker());
-                    } else if (marker === 'duplicate') {
+                    } else if (name === 'duplicate') {
                         trace.batch(trace.marker(), trace.marker(32));
-                    } else if (marker === 'mismatched-clock') {
-                        trace.batch({ ...trace.marker(32), args: { data: { startTime: 8 } } });
-                    } else if (marker === 'nearby-clock') {
-                        trace.batch({ ...trace.marker(32), args: { data: { startTime: 801.3200000000003 } } });
-                    } else if (marker === 'nonfinite-clock') {
-                        trace.batch({ ...trace.marker(32), args: { data: { startTime: Number.NaN } } });
+                    } else if (traceMs !== undefined) {
+                        trace.batch({ ...trace.marker(32), args: { data: { startTime: traceMs } } });
                     }
                 },
                 report
             );
             expect(report).toHaveBeenCalledExactlyOnceWith(
                 expect.objectContaining({
-                    status: marker === 'valid' ? 'complete' : 'incomplete',
+                    status: name === 'valid' ? 'complete' : 'incomplete',
                     onData: 0,
                     provideInput: 0,
                     fifoFull: 0,

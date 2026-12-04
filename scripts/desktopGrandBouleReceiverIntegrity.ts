@@ -218,7 +218,8 @@ async function collectReceiverIntegrity(
             if (scope) {
                 const marked = await bounded(() =>
                     scope.page.evaluate((name) => {
-                        const { startTime } = performance.mark(name);
+                        // An explicit integer timestamp survives both Chromium serializers exactly.
+                        const { startTime } = performance.mark(name, { startTime: Math.floor(performance.now()) });
                         performance.clearMarks(name);
                         return startTime;
                     }, scope.markerName)

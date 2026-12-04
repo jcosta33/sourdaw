@@ -158,14 +158,12 @@ export function collectGrandBouleUpstreamTrace(markerName: string) {
         },
         finish(complete: boolean, markedRendererMs: number | undefined): UpstreamAudioTrace {
             const traceRendererMs = summary.rendererClock?.rendererMs;
-            // Chromium serializes a mark's trace value and page result independently.
-            // Allow one adjacent Float64 value without using a fixed time tolerance.
             if (
                 markers !== 1 ||
-                !nonnegativeFinite(traceRendererMs) ||
-                !nonnegativeFinite(markedRendererMs) ||
-                Math.abs(traceRendererMs - markedRendererMs) >
-                    Number.EPSILON * Math.min(traceRendererMs, markedRendererMs)
+                traceRendererMs === undefined ||
+                !Number.isSafeInteger(traceRendererMs) ||
+                traceRendererMs < 0 ||
+                traceRendererMs !== markedRendererMs
             ) {
                 summary.rendererClock = null;
             }
