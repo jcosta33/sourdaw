@@ -1077,8 +1077,8 @@ jobs:
       # kernel over the runner's own filesystem, so the test binary built
       # above runs unchanged against a kernel that has the ALSA sequencer.
       # The kernel is unpacked, never installed: the host keeps its own.
-      # linux-modules-extra comes along so whichever split of the generic
-      # modules the guest's virtio and filesystem drivers land in is present.
+      # linux-modules carries every module of the 7.0 generic kernel, snd-seq
+      # included; the archive publishes no linux-modules-extra for it.
       - name: Fetch a generic kernel with the ALSA sequencer
         shell: bash
         timeout-minutes: 15
@@ -1092,7 +1092,7 @@ jobs:
           fi
           guest_root="$RUNNER_TEMP/guest-kernel"
           mkdir -p "$guest_root/debs"
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- env --chdir="$guest_root/debs" apt-get download "linux-image-$kernel_version" "linux-modules-$kernel_version" "linux-modules-extra-$kernel_version"
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- env --chdir="$guest_root/debs" apt-get download "linux-image-$kernel_version" "linux-modules-$kernel_version"
           for package in "$guest_root"/debs/*.deb; do
             dpkg-deb -x "$package" "$guest_root"
           done
