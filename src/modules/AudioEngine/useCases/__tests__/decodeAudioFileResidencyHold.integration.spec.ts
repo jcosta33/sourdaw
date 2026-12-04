@@ -8,7 +8,10 @@ import {
 } from '#/infra/testing/installTransactionalIndexedDb';
 
 import { audioBufferCache } from '../../stores/audioBufferCache';
-import { setLiveAudioBufferReferenceReader } from '../../stores/liveAudioBufferReferences';
+import {
+    setHistoryAudioBufferReferenceReader,
+    setLiveAudioBufferReferenceReader,
+} from '../../stores/liveAudioBufferReferences';
 import { configureDurableAudioBufferOwnership } from '../configureDurableAudioBufferOwnership';
 import { decodeAudioFile } from '../decodeAudioFile';
 import { openCachedAudioBufferHold } from '../openCachedAudioBufferHold';
@@ -91,15 +94,15 @@ describe('decodeAudioFile residency hold (#6003)', () => {
 
     beforeEach(() => {
         decoding.decodeAudioFileBuffer.mockImplementation(() => Promise.resolve(createAudioBuffer()));
+        setLiveAudioBufferReferenceReader(() => []);
+        setHistoryAudioBufferReferenceReader(() => []);
     });
 
     afterEach(async () => {
-        setLiveAudioBufferReferenceReader(null);
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
         await settleAudioPersistence();
         audioBufferCache.clear();
         await settleAudioPersistence();
-        configureDurableAudioBufferOwnership(null);
     });
 
     it('keeps every held stem resident until the hold releases, then lets them go', async () => {
