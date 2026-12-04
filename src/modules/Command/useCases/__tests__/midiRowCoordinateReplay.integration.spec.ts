@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -31,7 +31,6 @@ import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/
 import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { AppActionCommittedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
 import { macroStore } from '../../stores/macroStore';
@@ -51,8 +50,7 @@ import { undo } from '../undo';
 import { rebuildTreeFromPast } from '../undoTree/rebuildTreeFromPast';
 
 beforeAll(() => {
-    fillCommandRegisteredPorts();
-    fillCrdtDocumentRegisteredPorts();
+    fillActionDispatchRegisteredPorts();
 });
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));

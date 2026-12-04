@@ -1,6 +1,7 @@
 import { Counter, ImmutableString } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction } from '#/modules/Command/useCases';
 import { type AgentProjectRepairState } from '#/modules/CrdtDocument/stores';
@@ -47,6 +48,7 @@ function setRepairState(candidates: AgentProjectRepairState['repairCandidates'])
 
 describe('handleRepairProjectData', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         mocks.rolling = false;
         mocks.agentProjectRepairStateStore.value = null;
