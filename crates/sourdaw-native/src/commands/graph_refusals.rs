@@ -333,6 +333,13 @@ pub(crate) enum GraphRefusal {
     ControllerValueOutOfRange {
         value: u8,
     },
+    /// A scheduled channel message carrying a number MIDI has no room for:
+    /// a controller or 7-bit value past 127, a bend past 16383.
+    ChannelMessageOutOfRange {
+        what: &'static str,
+        value: u16,
+        max: u16,
+    },
     ClearWindowInverted {
         from_frame: u64,
         to_frame: u64,
@@ -740,6 +747,9 @@ impl fmt::Display for GraphRefusal {
                 f,
                 "send-midi-control: value {value} is outside 0..={MAX_MIDI_CONTROLLER_VALUE}"
             ),
+            Self::ChannelMessageOutOfRange { what, value, max } => {
+                write!(f, "schedule-midi: {what} {value} is outside 0..={max}")
+            }
             Self::ClearWindowInverted {
                 from_frame,
                 to_frame,

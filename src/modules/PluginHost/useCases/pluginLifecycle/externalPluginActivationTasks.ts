@@ -1,3 +1,7 @@
+import { type PluginInstance } from '../../repositories/pluginBridge/types';
+
+import { type CarriedExternalPluginState } from './carriedExternalPluginStates';
+
 /**
  * `attachment: 'pending'` is an activation that succeeded against a host with
  * no engine running yet: the instance is loaded and holds its parameters, but
@@ -12,5 +16,28 @@ export type ExternalPluginActivationResult =
     | { status: 'failed'; stage: 'load' | 'attach' | 'restore'; reason: string };
 
 export const externalPluginActivationTasks = new Map<string, Promise<ExternalPluginActivationResult>>();
+/**
+ * What an activation a rebuild overtook left on its instance: a load it never published (the instance it
+ * loaded, or null when the load failed), a published instance it applied no state to, or a carry the
+ * plugin accepted, which is the plugin's state now.
+ */
+export type OvertakenExternalPluginActivation =
+    | Readonly<{ left: 'unpublished-load'; instance: PluginInstance | null }>
+    | Readonly<{ left: 'published' }>
+    | Readonly<{
+          left: 'accepted-carry';
+          carried: CarriedExternalPluginState;
+          attachment: ExternalPluginActivationResult;
+      }>;
+/**
+ * Tasks that answered superseded and stayed registered so a rebuild's read keeps preserving the stored
+ * chunk, with what each left on its instance. Only `clearLoadedExternalPlugins` removes them, so a
+ * rebuild whose unload rejected leaves one behind, and the next activation of its instance replaces it
+ * instead of answering with it.
+ */
+export const overtakenExternalPluginActivations = new WeakMap<
+    Promise<ExternalPluginActivationResult>,
+    OvertakenExternalPluginActivation
+>();
 export const externalPluginActivationOutcomes = new Map<string, ExternalPluginActivationResult>();
 export const externalPluginActivationEpoch = { current: 0 };
