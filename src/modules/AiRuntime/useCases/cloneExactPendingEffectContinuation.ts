@@ -6,7 +6,7 @@ export function cloneExactPendingEffectContinuation(
 ): AgentRunPendingEffectContinuation {
     const { batchId, effects, receiptIdentity, recovery, serializedBatch, authority, lastError, sourceRevision } =
         structuredClone(continuation);
-    return {
+    const exact: AgentRunPendingEffectContinuation = {
         batchId,
         effects,
         receiptIdentity,
@@ -14,6 +14,9 @@ export function cloneExactPendingEffectContinuation(
         serializedBatch,
         authority,
         lastError,
-        ...(sourceRevision === undefined ? {} : { sourceRevision }),
     };
+    if (sourceRevision !== undefined) {
+        exact.sourceRevision = sourceRevision;
+    }
+    return exact;
 }

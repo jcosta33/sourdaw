@@ -44,7 +44,6 @@ import { hasSamePreparedStemImportRecovery } from '../validators/hasSamePrepared
 import { type AgentRunPlanBoundRefusal } from '../validators/readAgentRunPlanBoundRefusal';
 
 import { admitRecoveredAgentRuns } from './admitRecoveredAgentRuns';
-import { cloneExactPendingEffectContinuation } from './cloneExactPendingEffectContinuation';
 import { normalizeAgentFailure } from './agentErrorAndSaga';
 import {
     type ClaimAgentRunWorkLeaseResult as ClaimWorkLeaseResult,
@@ -61,6 +60,7 @@ import {
     type SettleAgentRunWorkLeaseResult as SettleWorkLeaseResult,
     settleAgentRunWorkLease as settleWorkLease,
 } from './agentRequestOrchestration/settleAgentRunWorkLease';
+import { cloneExactPendingEffectContinuation } from './cloneExactPendingEffectContinuation';
 import { NO_AUDIBLE_CLAIM_REASON } from './deriveMeasuredAudibleImpact';
 import { derivePredictedAudibleImpact } from './derivePredictedAudibleImpact';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
