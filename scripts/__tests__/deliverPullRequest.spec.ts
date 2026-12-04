@@ -1890,6 +1890,29 @@ describe('pull-request delivery', () => {
             );
         });
 
+        it('refuses a rerun measurement of the exact pair without dispatching it again', () => {
+            const { port, calls, tracker, dispatches } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun({ runAttempt: 2 })]],
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                refusedExactPair('was rerun (attempt 2); a rerun never retires a measurement')
+            );
+            expect(dispatches).toEqual([]);
+            expectNoMerge(calls);
+        });
+
+        it('never admits a rerun measurement of an older ancestor main and dispatches for the current pair', () => {
+            const { port, calls, tracker, dispatches } = crossingDelivery({
+                ledgerMeasurementRunReads: [[measurementRun({ headSha: OLDER_MAIN, runAttempt: 2 })]],
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(dispatchedOnMeasuredMain);
+            expect(dispatches).toEqual([HEAD]);
+            expect(calls.some((call) => call.startsWith('crossing-since:'))).toBe(false);
+            expectNoMerge(calls);
+        });
+
         it('dispatches for current main when the newest run failed on an older main', () => {
             const { port, tracker, dispatches } = crossingDelivery({
                 ledgerMeasurementRunReads: [[measurementRun({ headSha: OLDER_MAIN, conclusion: 'failure' })]],

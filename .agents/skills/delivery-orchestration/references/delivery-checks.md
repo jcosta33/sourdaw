@@ -155,8 +155,10 @@ it. A run admits the pull request only when all of these hold:
 - its workflow path is exactly `.github/workflows/ledger-measurement.yml`, its event
   `workflow_dispatch` and its branch `main`; a display name alone identifies nothing;
 - its run-name parses to exactly the pull request's head SHA;
-- it is the newest completed run of that head, it concluded `success`, its check suite belongs to
-  GitHub Actions' immutable app, and its one `Measure the lint ledgers` job succeeded;
+- it is the newest completed run of that head, on its first attempt, it concluded `success`, its
+  check suite belongs to GitHub Actions' immutable app, and its one `Measure the lint ledgers` job
+  succeeded. Deliver never reruns a measurement, so a rerun attempt only retires an earlier verdict
+  and is never admitted;
 - every other run measuring the same head on the same `main` concluded the same way and has its own
   run number: a later run never retires an earlier failure;
 - its measured `main` (`head_sha`) is the `main` the crossing was computed against, or an ancestor
@@ -165,7 +167,7 @@ it. A run admits the pull request only when all of these hold:
 
 While any run of the head is queued or in progress, delivery refuses and names it. Otherwise, with
 no admitting run, delivery dispatches one for the head on `main` and refuses with its URL, except
-that a measured pair whose run did not succeed is never dispatched again: merge current `main` into
+that a measured pair whose run did not succeed or was rerun is never dispatched again: merge current `main` into
 the lane and publish. Rerun deliver after a dispatched or pending run completes. Dispatch needs the
 author App's Actions write, which the deliver mint requests. An empty crossing reads no
 measurement.

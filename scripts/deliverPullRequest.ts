@@ -588,6 +588,10 @@ function inadmissibleReason(
     main: string,
     port: DeliveryPort
 ): string | undefined {
+    if (run.runAttempt !== 1) {
+        // deliver never reruns a measurement, so a later attempt can only retire an earlier verdict.
+        return `was rerun (attempt ${run.runAttempt}); a rerun never retires a measurement`;
+    }
     if (run.conclusion !== 'success') {
         return `concluded ${run.conclusion ?? 'unconcluded'}`;
     }
