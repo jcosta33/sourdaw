@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { buildSemanticProjectDiff } from '../buildSemanticProjectDiff';
@@ -188,6 +189,10 @@ function chainBatch() {
     }
     return { ...compiled, envelope: parsed.envelope };
 }
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 describe('semantic project diff', () => {
     it('returns a versioned semantic diff with exact groups, consequences, protections, and audio impact', () => {

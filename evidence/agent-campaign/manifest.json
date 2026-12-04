@@ -234,7 +234,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/semanticProjectDiff.spec.ts",
-                    "digest": "a428971f17f8c00f55e29cf9f272fc51aa21edda295c70210291b26a220d60c5"
+                    "digest": "e9b61ee644f7eab49794f83a283b02ae7a06c546c9c112d6ffed1266147869a4"
                 }
             ]
         },

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -75,6 +76,7 @@ async function freezeFailingAfter(duringRender: () => Promise<void>): Promise<vo
 }
 
 beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
     vi.mocked(renderTrackOffline).mockReset();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('freeze after save test');

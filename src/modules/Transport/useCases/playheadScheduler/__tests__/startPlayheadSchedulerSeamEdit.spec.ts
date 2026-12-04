@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { logger } from '#/infra/logger/appLogger';
 import { activeRecordingRef, type Track } from '#/modules/Arrangement/stores';
 import { startRecording, stopRecording, stageRecordingTake } from '#/modules/Arrangement/useCases';
@@ -411,6 +412,10 @@ async function runTick(worker: SchedulerWorkerHarness, seconds = TICK_SECONDS): 
 function schedulerWorker(): SchedulerWorkerHarness {
     return schedulerSession.worker as unknown as SchedulerWorkerHarness;
 }
+
+beforeEach(() => {
+    fillTransportRegisteredPorts();
+});
 
 describe('startPlayheadScheduler seam vs mid-playback edit', () => {
     let scheduled: ScheduledNoteRecord[] = [];

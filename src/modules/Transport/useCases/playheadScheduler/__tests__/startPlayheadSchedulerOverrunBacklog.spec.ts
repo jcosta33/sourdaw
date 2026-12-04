@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
+
 import { defaultTransportState } from '../../../models/TransportState';
 import { applyAutomation } from '../../scheduling/applyAutomation/applyAutomation';
 import { disposePlayheadScheduler } from '../disposePlayheadScheduler';
@@ -367,6 +369,7 @@ function runOverrunningTick(): Promise<{ startedMs: number; settledMs: number }>
 
 describe('startPlayheadScheduler after a tick overruns the grain', () => {
     beforeEach(() => {
+        fillTransportRegisteredPorts();
         vi.clearAllMocks();
         tempoMapStoreState.value = { changes: [] };
         midiStoreState.value = null;
