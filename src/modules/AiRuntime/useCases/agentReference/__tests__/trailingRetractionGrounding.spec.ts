@@ -121,7 +121,7 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
         ]);
     });
 
-    it.each(['hello there', 'turn Vocals down 2 dB, only for now'])(
+    it.each(['hello there', 'hello, in the chorus', 'turn Vocals down 2 dB, only for now'])(
         'keeps the generic reason for "%s", which states no range',
         (prompt) => {
             const result = ground(prompt, ['track-vocals']);
@@ -188,6 +188,14 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
             expect(result.actions).toEqual([]);
             expect(result.rejections).toEqual([
                 { index: 0, name: 'setTrackGain', reason: describeRangeRefusal(`in ${name}`) },
+            ]);
+        });
+
+        it('keeps the generic reason when "in Kick-In" follows a clause that grounds no cut', () => {
+            const result = groundVocalsCut('hello, in Kick-In', kickInSection);
+
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
             ]);
         });
 

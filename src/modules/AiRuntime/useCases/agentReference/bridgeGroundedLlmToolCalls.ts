@@ -349,6 +349,7 @@ type ResolveActionPromptScopeInput = {
     context: ProjectContext;
     prompt: string;
     plannedActionNames: readonly string[];
+    ranges: string[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
     workflowCapabilityId?: WorkflowCapabilityId;
@@ -1701,6 +1702,7 @@ function resolveActionPromptScope({
     context,
     prompt,
     plannedActionNames,
+    ranges,
     sameActionAssertedArguments,
     sameActionCallCount,
     workflowCapabilityId,
@@ -1861,7 +1863,7 @@ function resolveActionPromptScope({
             takesContinuation = true;
             continue;
         }
-        popQualifiedLevelScope({ actionName, catalog, clause, context, continuesScope, scopes: matchingScopes });
+        popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)
@@ -4984,6 +4986,7 @@ function groundToolCall({
      * below have nothing left to protect for the parts it covers.
      */
     const admitsCreativeCall = creativeAdmission?.status === 'admitted';
+    const ranges: string[] = [];
     const resolvedActionScope = resolveActionPromptScope({
         actionName: call.name,
         actionOrdinal,
@@ -4995,6 +4998,7 @@ function groundToolCall({
         context,
         prompt,
         plannedActionNames,
+        ranges,
         sameActionAssertedArguments,
         sameActionCallCount,
         workflowCapabilityId,
@@ -5012,7 +5016,7 @@ function groundToolCall({
         resolvedActionScope ??
         (admitsPlanCreatedObject || admitsCreativeWholePrompt ? buildWholePromptActionScope(prompt, context) : null);
     if (!actionScope) {
-        return rejection(index, call.name, readUngroundedReason({ actionName: call.name, catalog, context, prompt }));
+        return rejection(index, call.name, readUngroundedReason(call.name, ranges));
     }
     const clipRenameCarrier = call.name === 'renameClip' ? getClipRenameCarrier(actionScope, context) : null;
     if (clipRenameCarrier?.kind === 'invalid') {
