@@ -178,6 +178,13 @@ Split out (a stance matching one carries that file, not this one): replay agains
     without persisting an A/B UI session. Keep pending M → N → Undo M → Redo N and stale queued refusal coherent
     under current owner fences. Raw-CRDT and fresh-hydration evidence alone establishes neither saved binary reopen,
     browser behavior nor audible output; run the corresponding acceptance route before making that claim.
+    Native Crumbs restore (#4306) loaded the saved WAV into a fresh instance but omitted the saved mode.
+    The visible sampler and binary snapshot said Drum while its native voice used the Quick pitch mapping.
+    In a cold binary reopen, use a non-default mode and compare its rendered pad pitch before and after
+    reopening on the native carrier. Bypassing the mode write must fail
+    `syncCrumbsNativeInstances.spec.ts`. The recorded #4306 acceptance covered graph attachment and
+    playback presence. It left the saved mode's effect on the native output untested.
+
 12. **A cold reopen reopens the project's own original before any library or peer (#5778).** Failure: resolving a
     missing asset reads an authorized mapped library or asks a peer although the project already durably owns the
     verified original, so revoking the grant or ending the session takes the source with it. Probe: save a mapped

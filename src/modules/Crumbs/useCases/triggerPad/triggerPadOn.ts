@@ -2,6 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { crumbsNoteOff } from '../../repositories/crumbsBridge/crumbsNoteOff';
 import { crumbsNoteOn } from '../../repositories/crumbsBridge/crumbsNoteOn';
+import { readCrumbsNativeLifecycle } from '../../stores/crumbsNativeLifecycleStore';
 import { padStore } from '../../stores/padStore';
 
 import { resolveCrumbsPadControls } from './resolveCrumbsPadControls';
@@ -16,6 +17,10 @@ function clampVelocity(velocity: number): number {
 
 /** Acquire both carriers and retain their original release targets. */
 export function triggerPadOn(instanceId: string, padIndex: number, velocity: number = 100): (() => void) | undefined {
+    const lifecycle = readCrumbsNativeLifecycle(instanceId);
+    if (lifecycle === 'creating' || lifecycle === 'restore-failed') {
+        return undefined;
+    }
     const pad = padStore.value?.[instanceId]?.pads[padIndex];
     if (!pad) {
         return undefined;

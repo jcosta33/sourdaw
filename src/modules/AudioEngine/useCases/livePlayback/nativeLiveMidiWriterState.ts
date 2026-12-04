@@ -44,7 +44,7 @@ import { type Track } from '#/modules/Arrangement/stores';
 import {
     type AudioGraphCommand,
     type AudioGraphDeviceTarget,
-    type AudioGraphMidiNoteEvent,
+    type AudioGraphScheduledMidiEvent,
 } from '../../models/AudioGraphBackend';
 import { type EngineLoopRegion } from '../../models/EngineTransportPosition';
 
@@ -73,7 +73,7 @@ export type LiveMidiWriterTarget = {
     deviceName: string;
     trackName: string;
     /** This target's events for its span, ascending by time. */
-    events: readonly AudioGraphMidiNoteEvent[];
+    events: readonly AudioGraphScheduledMidiEvent[];
     /** Prepared once on every arm; owned and invalidated with this programme. */
     loopFrameGroups?: readonly LiveMidiFrameGroup[];
     /** Real on/off partners after the programme's same-key normalization. */

@@ -55,10 +55,11 @@
 import { logger } from '#/infra/logger/appLogger';
 import { type Track } from '#/modules/Arrangement/stores';
 
-import { type AudioGraphDeviceTarget, type AudioGraphMidiNoteEvent } from '../../models/AudioGraphBackend';
+import { type AudioGraphDeviceTarget, type AudioGraphScheduledMidiEvent } from '../../models/AudioGraphBackend';
 
 import { applyMidiBatch } from './applyMidiBatch';
 import { type LoopPassScope } from './delayedLoopPassPlacement';
+import { isMidiNoteEvent } from './isMidiNoteEvent';
 import { loopMidiWindowBatch } from './loopMidiWindowBatch';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import {
@@ -104,7 +105,7 @@ type PassSpan = LiveMidiSpan & Readonly<{ looping: boolean }>;
 
 /** Prepare once per arm; every later tick visits only indexed windows and residents. */
 function indexLoopMidiFrames(
-    events: readonly AudioGraphMidiNoteEvent[],
+    events: readonly AudioGraphScheduledMidiEvent[],
     sampleRate: number
 ): readonly LiveMidiFrameGroup[] {
     const groups: { frame: number; firstEventIndex: number; endEventIndex: number }[] = [];
@@ -124,14 +125,18 @@ function indexLoopMidiFrames(
  * Projection resolves same-key overlaps before emitting this ordered programme.
  * Notes of different passes never sound together, so each pass scope pairs its
  * own: a wrapped note and an entry note can hold one key over the same frames.
+ * A channel message holds no key, so it has no partner.
  */
 function indexLoopMidiNotePartners(
-    events: readonly AudioGraphMidiNoteEvent[],
+    events: readonly AudioGraphScheduledMidiEvent[],
     passScopes: readonly LoopPassScope[] | undefined
 ): readonly (number | undefined)[] {
     const partners: (number | undefined)[] = Array.from({ length: events.length }, () => undefined);
     const open = new Map<string, number>();
     for (const [index, event] of events.entries()) {
+        if (!isMidiNoteEvent(event)) {
+            continue;
+        }
         const key = `${passScopes?.[index] ?? 'every-pass'}:${event.channel * 128 + event.note}`;
         if (event.isNoteOn) {
             open.set(key, index);
@@ -220,7 +225,7 @@ function openingBatch(pass: LiveMidiWriterPass, positionSeconds: number): MidiWr
 }
 
 function prepareLoopMidi(
-    events: readonly AudioGraphMidiNoteEvent[],
+    events: readonly AudioGraphScheduledMidiEvent[],
     passScopes: readonly LoopPassScope[] | undefined,
     positionSeconds: number,
     sampleRate: number
@@ -232,6 +237,7 @@ function prepareLoopMidi(
         const partner = partners[index];
         const onset = partner === undefined ? undefined : events[partner];
         if (
+            isMidiNoteEvent(event) &&
             !event.isNoteOn &&
             onset &&
             Math.round(event.time * sampleRate) >= position &&

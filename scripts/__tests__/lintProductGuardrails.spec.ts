@@ -310,3 +310,79 @@ export function finishGesture(record: () => boolean, commit: () => void) {
     },
     45_000
 );
+
+it('reports legacy own-property calls in product code and leaves the quality pass read-only', () => {
+    const legacy = 'Object.prototype.hasOwnProperty.call(scales, key)';
+    const modern = 'Object.hasOwn(scales, key)';
+    const source = `const scales = { dorian: [0, 2, 3] };
+
+export function isScale(key: string) {
+    return ${legacy};
+}
+
+export function hasScale(key: string) {
+    return ${modern};
+}
+
+export function hasLocalScale(Object: ObjectConstructor, key: string) {
+    return ${legacy};
+}
+`;
+    const productDirectory = mkdtempSync(join(root, 'src/lint-product-guardrails-'));
+    const scriptDirectory = mkdtempSync(join(root, 'scripts/lint-product-guardrails-'));
+    try {
+        const targets = [
+            ...writeFixtureProject(productDirectory, ['product.ts', 'product.tsx', 'product.spec.ts'], source),
+            ...writeFixtureProject(scriptDirectory, ['tooling.ts'], source),
+        ];
+        const productTargets = targets.slice(0, 2);
+        const oxlint = resolve(root, 'node_modules/.bin/oxlint');
+        const result = spawnSync(oxlint, buildQualityLintArgv(targets).slice(2), {
+            cwd: root,
+            encoding: 'utf8',
+            timeout: 30_000,
+        });
+        expect(result.error).toBeUndefined();
+        expect(result.status, result.stdout + result.stderr).toBe(1);
+        const report = parseQualityReport(result.stdout, root);
+        const rule = 'eslint/prefer-object-has-own';
+        expect(report.fileCount).toBe(targets.length);
+        expect(
+            report.diagnostics
+                .toSorted((a, b) => a.file.localeCompare(b.file))
+                .map(({ file, rule, line, severity }) => [file, rule, line, severity])
+        ).toEqual(productTargets.map((target) => [target, rule, 4, 'error']));
+        const budget = readQualityBudget(root);
+        expect([...budget.values()].some((rules) => rules.has(rule))).toBe(false);
+        expect(reconcileQualityBudget(report, budget, targets, root).failed).toBe(true);
+        expect(targets.map((target) => readFileSync(resolve(root, target), 'utf8'))).toEqual(targets.map(() => source));
+
+        const product = relative(root, join(productDirectory, 'product.ts'));
+        const fix = spawnSync(oxlint, [...buildQualityLintArgv([product]).slice(2), '--fix'], {
+            cwd: root,
+            encoding: 'utf8',
+            timeout: 30_000,
+        });
+        expect(fix.error).toBeUndefined();
+        expect(fix.status, fix.stdout + fix.stderr).toBe(0);
+        const fixed = readFileSync(resolve(root, product), 'utf8');
+        expect(fixed).toBe(source.replace(legacy, modern));
+        const cases = `\nconsole.log(JSON.stringify(['dorian', 'constructor', 'missing'].map(isScale)));`;
+        for (const membership of [source, fixed]) {
+            const runtime = spawnSync(
+                process.execPath,
+                ['--input-type=module-typescript', '--eval', membership + cases],
+                {
+                    encoding: 'utf8',
+                    timeout: 5_000,
+                }
+            );
+            expect(runtime.error).toBeUndefined();
+            expect(runtime.status, runtime.stderr).toBe(0);
+            expect(runtime.stdout.trim()).toBe('[true,false,false]');
+        }
+    } finally {
+        rmSync(productDirectory, { recursive: true, force: true });
+        rmSync(scriptDirectory, { recursive: true, force: true });
+    }
+}, 45_000);

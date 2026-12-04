@@ -10,6 +10,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
 import { type LoopPassScope } from './delayedLoopPassPlacement';
+import { isMidiNoteEvent } from './isMidiNoteEvent';
 import {
     MIDI_NOTE_STORE_CAPACITY,
     MIDI_TRAIL_SECONDS,
@@ -161,7 +162,7 @@ function groupWithReleases(
         }
         const event = slot.events[index];
         const partner = slot.loopNotePartners?.[index];
-        if (event?.isNoteOn && partner !== undefined && !retained.has(partner)) {
+        if (event && isMidiNoteEvent(event) && event.isNoteOn && partner !== undefined && !retained.has(partner)) {
             additions.add(partner);
         }
     }
@@ -239,20 +240,26 @@ function spanningReleaseIndices(
         }
     }
     for (const index of held) {
-        const event = slot.events[index];
-        const partner = slot.loopNotePartners?.[index];
-        const onset = partner === undefined ? undefined : slot.events[partner];
-        if (
-            event &&
-            !event.isNoteOn &&
-            onset &&
-            Math.round(onset.time * sampleRate) < position &&
-            Math.round(event.time * sampleRate) >= position
-        ) {
+        if (noteOffSpansPosition(slot, index, position, sampleRate)) {
             releases.add(index);
         }
     }
     return releases;
+}
+
+function noteOffSpansPosition(
+    slot: LiveMidiWriterTarget,
+    index: number,
+    position: number,
+    sampleRate: number
+): boolean {
+    const event = slot.events[index];
+    const partner = slot.loopNotePartners?.[index];
+    const onset = partner === undefined ? undefined : slot.events[partner];
+    if (!event || !isMidiNoteEvent(event) || event.isNoteOn || !onset) {
+        return false;
+    }
+    return Math.round(onset.time * sampleRate) < position && Math.round(event.time * sampleRate) >= position;
 }
 
 function retainTrail(

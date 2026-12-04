@@ -5,6 +5,7 @@ import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { runCleanup } from './cleanupLanes.ts';
+import { refreshCommitGraph, trustedDeliveryGitEnv } from './deliveryGit.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
@@ -4040,6 +4041,7 @@ export function shellPort(
             const fetchArgs = [
                 'fetch',
                 '--prune',
+                '--no-tags',
                 options.gitToken === undefined ? 'origin' : GITHUB_HTTPS_REMOTE,
                 '+refs/heads/*:refs/remotes/origin/*',
             ];
@@ -4289,13 +4291,6 @@ function deliveryLockGit(primaryRoot: string, args: string[], input?: string) {
         shell: false,
         ...(input === undefined ? {} : { input }),
     });
-}
-
-function trustedDeliveryGitEnv(parent: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-    return {
-        ...parent,
-        GIT_NO_REPLACE_OBJECTS: '1',
-    };
 }
 
 function deliveryObjectId(value: string, invalidMessage: string): string {
@@ -4801,6 +4796,7 @@ export { withPullRequestMutationLock as withPullRequestDeliveryLock };
 export type DeliveryCoordinatorDependencies = {
     cleanupAfterDelivery?: (primaryRoot: string, head: string) => Promise<void>;
     reportCleanupFailure?: (message: string) => void;
+    refreshCommitGraph?: (primaryRoot: string) => void;
     primaryRoot: () => string;
     serializeDelivery: DeliverySerialization;
     authenticateAuthor: (primaryRoot: string, permissions: MintPermissions) => Promise<DeliveryAuthentication>;
@@ -4829,6 +4825,7 @@ function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinato
             await runCleanup(primaryRoot, head);
         },
         reportCleanupFailure: (message) => console.error(message),
+        refreshCommitGraph,
         serializeDelivery: withPullRequestMutationLock,
         authenticateAuthor: (primaryRoot, permissions) =>
             authenticateRole({ primaryRoot, role: 'author', permissions }),
@@ -4895,8 +4892,7 @@ export async function coordinateDelivery(
     dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd())
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
-    let deliveredHead: string | undefined;
-    await dependencies.serializeDelivery(
+    const deliveredHead = await dependencies.serializeDelivery(
         primaryRoot,
         number,
         async ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) => {
@@ -4948,7 +4944,7 @@ export async function coordinateDelivery(
                     },
                     markRemoteMutationKnownAbsent
                 );
-                deliveredHead = mergeSnapshot.headRefOid;
+                return mergeSnapshot.headRefOid;
             } finally {
                 trackerAuth?.session.dispose();
                 authorAuth.session.dispose();
@@ -4956,13 +4952,22 @@ export async function coordinateDelivery(
         }
     );
     // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
-    if (deliveredHead !== undefined && dependencies.cleanupAfterDelivery !== undefined) {
+    if (dependencies.cleanupAfterDelivery !== undefined) {
         try {
             await dependencies.cleanupAfterDelivery(primaryRoot, deliveredHead);
         } catch {
             dependencies.reportCleanupFailure?.(
                 'Delivery completed; lane cleanup is pending. Inspect pnpm lane:cleanup --status and worker-error.log.'
             );
+        }
+    }
+    // Best-effort like cleanup: a busy commit-graph lock or an I/O error must not fail a completed merge.
+    if (dependencies.refreshCommitGraph !== undefined) {
+        try {
+            dependencies.refreshCommitGraph(primaryRoot);
+        } catch (error) {
+            const firstLine = (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
+            dependencies.reportCleanupFailure?.(`Delivery completed; the commit-graph refresh failed: ${firstLine}`);
         }
     }
 }

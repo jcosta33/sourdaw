@@ -5,9 +5,11 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     realpathSync,
     rmSync,
+    statSync,
     symlinkSync,
     writeFileSync,
 } from 'node:fs';
@@ -47,6 +49,7 @@ import {
     type GateProvenanceFacts,
     run,
 } from '../deliverPullRequest';
+import { refreshCommitGraph } from '../deliveryGit.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
@@ -10650,6 +10653,140 @@ describe('delivery author authentication', () => {
         },
         30_000
     );
+
+    async function coordinateWithGraphRefresh(options: {
+        deliveryFails: boolean;
+        refresh: (primary: string) => void;
+    }): Promise<{ root: string; events: string[]; outcome: PromiseSettledResult<void> }> {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-graph-'));
+        const events: string[] = [];
+        try {
+            const { baseSha, headSha } = commitRange(root, undefined);
+            const { dependencies } = classificationDependencies({
+                root,
+                baseSha,
+                headSha,
+                events,
+                authorMints: [],
+            });
+            dependencies.deliver = () => {
+                if (options.deliveryFails) {
+                    throw new Error('delivery refused');
+                }
+            };
+            dependencies.cleanupAfterDelivery = async () => {
+                events.push('cleanup');
+            };
+            dependencies.refreshCommitGraph = (primary) => {
+                events.push(`refresh:${primary}`);
+                options.refresh(primary);
+            };
+            dependencies.reportCleanupFailure = (message) => events.push(message);
+            const [outcome] = await Promise.allSettled([coordinateDelivery(PR_NUMBER, dependencies)]);
+            return { root, events, outcome };
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }
+
+    it('refreshes the commit-graph once, with the primary root, after cleanup', async () => {
+        const { root, events, outcome } = await coordinateWithGraphRefresh({
+            deliveryFails: false,
+            refresh: () => {},
+        });
+        expect(outcome.status).toBe('fulfilled');
+        expect(events.filter((event) => event === 'cleanup' || event.startsWith('refresh:'))).toEqual([
+            'cleanup',
+            `refresh:${root}`,
+        ]);
+    }, 30_000);
+
+    it('keeps a completed merge successful when the commit-graph refresh fails and reports the first error line', async () => {
+        const { events, outcome } = await coordinateWithGraphRefresh({
+            deliveryFails: false,
+            refresh: () => {
+                throw new Error('fatal: unable to create commit-graph-chain.lock\nsecond line');
+            },
+        });
+        expect(outcome.status).toBe('fulfilled');
+        expect(events.at(-1)).toBe(
+            'Delivery completed; the commit-graph refresh failed: fatal: unable to create commit-graph-chain.lock'
+        );
+    }, 30_000);
+
+    it('does not refresh the commit-graph when delivery did not merge', async () => {
+        const { events, outcome } = await coordinateWithGraphRefresh({
+            deliveryFails: true,
+            refresh: () => {},
+        });
+        expect(outcome.status).toBe('rejected');
+        expect(events.some((event) => event.startsWith('refresh:'))).toBe(false);
+    }, 30_000);
+
+    it('reports a commit-graph refresh that exceeds its bound as a refresh failure and still resolves', async () => {
+        const fakeBin = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-slow-git-'));
+        try {
+            const fakeGit = join(fakeBin, 'git');
+            const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+            writeFileSync(
+                fakeGit,
+                `#!/bin/sh\nif [ "$1" = commit-graph ]; then exec sleep 30; fi\nexec "${realGit}" "$@"\n`,
+                { mode: 0o755 }
+            );
+            vi.stubEnv('PATH', `${fakeBin}:${process.env.PATH ?? ''}`);
+            const { events, outcome } = await coordinateWithGraphRefresh({
+                deliveryFails: false,
+                refresh: (primary) => refreshCommitGraph(primary, 200),
+            });
+            expect(outcome.status).toBe('fulfilled');
+            expect(events.at(-1)).toMatch(/^Delivery completed; the commit-graph refresh failed: .*ETIMEDOUT/);
+        } finally {
+            vi.unstubAllEnvs();
+            rmSync(fakeBin, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    it('the default commit-graph refresh adds a split layer, keeps the graph valid and never deletes objects or packs', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-graph-real-'));
+        const git = (args: string[]): string => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+        const commitFile = (name: string): void => {
+            writeFileSync(join(root, name), `${name}\n`);
+            git(['add', name]);
+            git(['commit', '--no-gpg-sign', '-m', `feat: ${name}`]);
+        };
+        const objectsDir = join(root, '.git', 'objects');
+        const listStoreFiles = (): string[] => {
+            const entries = readdirSync(objectsDir, { recursive: true, encoding: 'utf8' });
+            const outsideGraphs = entries.filter((entry) => !entry.startsWith(join('info', 'commit-graphs')));
+            return outsideGraphs.filter((entry) => statSync(join(objectsDir, entry)).isFile()).sort();
+        };
+        try {
+            commitRange(root, 'one.txt');
+            // A commit otherwise starts detached auto-maintenance, whose lock races the store listing.
+            git(['config', 'maintenance.auto', 'false']);
+            for (const name of ['two.txt', 'three.txt', 'four.txt', 'five.txt']) {
+                commitFile(name);
+            }
+            const chain = join(objectsDir, 'info', 'commit-graphs', 'commit-graph-chain');
+            const chainLayers = (): string[] => readFileSync(chain, 'utf8').trim().split('\n');
+            expect(existsSync(chain)).toBe(false);
+            refreshCommitGraph(root);
+            const [baseLayer] = chainLayers();
+
+            commitFile('six.txt');
+            const storeBefore = listStoreFiles();
+            refreshCommitGraph(root);
+
+            expect(listStoreFiles()).toEqual(storeBefore);
+            // One new commit is below git's size ratio, so the split write adds a layer and keeps the base.
+            const layers = chainLayers();
+            expect(layers).toHaveLength(2);
+            expect(layers[0]).toBe(baseLayer);
+            expect(() => git(['commit-graph', 'verify'])).not.toThrow();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 30_000);
 });
 
 describe('delivery shell boundary', () => {
@@ -13383,6 +13520,10 @@ describe('delivery shell boundary', () => {
                 const head = git(local, ['rev-parse', 'HEAD']);
                 git(local, ['push', '--quiet', 'origin', `${head}:refs/heads/main`, `${head}:refs/heads/feature`]);
                 git(local, ['update-ref', 'refs/remotes/origin/stale', head]);
+                // The tagged commit is reachable from a fetched branch, so git's default auto-follow would fetch the tag.
+                git(local, ['tag', '-a', '-m', 'evidence', 'evidence-tag', head]);
+                git(local, ['push', '--quiet', 'origin', 'refs/tags/evidence-tag']);
+                git(local, ['tag', '-d', 'evidence-tag']);
                 if (metadata !== 'absent') {
                     git(local, ['notes', '--ref=ai', 'add', '-m', 'remote-only', head]);
                     git(local, ['push', '--quiet', 'origin', 'refs/notes/ai:refs/notes/ai']);
@@ -13427,6 +13568,7 @@ describe('delivery shell boundary', () => {
                 const fetchArgs = [
                     'fetch',
                     '--prune',
+                    '--no-tags',
                     authenticated ? GITHUB_HTTPS_REMOTE : 'origin',
                     '+refs/heads/*:refs/remotes/origin/*',
                 ];
@@ -13445,6 +13587,7 @@ describe('delivery shell boundary', () => {
                 expect(git(local, ['rev-parse', 'refs/remotes/origin/main'])).toBe(head);
                 expect(git(local, ['rev-parse', 'refs/remotes/origin/feature'])).toBe(head);
                 expect(git(local, ['for-each-ref', '--format=%(refname)', 'refs/remotes/origin/stale'])).toBe('');
+                expect(git(local, ['for-each-ref', 'refs/tags'])).toBe('');
                 expect(snapshot(local)).toBe(localBefore);
                 expect(snapshot(remote)).toBe(remoteBefore);
                 expect(Reflect.has(port, 'syncAuthorshipNotes')).toBe(false);
@@ -13469,6 +13612,7 @@ describe('delivery shell boundary', () => {
         expect(runs).toHaveBeenCalledExactlyOnceWith('git', [
             'fetch',
             '--prune',
+            '--no-tags',
             'origin',
             '+refs/heads/*:refs/remotes/origin/*',
         ]);

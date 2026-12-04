@@ -16,6 +16,7 @@ import { takeLaneStore, type Track } from '#/modules/Arrangement/stores';
 import { midiStore } from '#/modules/MIDI/stores';
 import { DEFAULT_TEMPO_BPM, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
+import { type AudioGraphMidiNoteEvent } from '../../models/AudioGraphBackend';
 import { offlineMidiEventProjectorState } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { audioBufferCache } from '../../stores/audioBufferCache';
@@ -24,6 +25,7 @@ import { getCompensationDelay } from '../latencyCompensation/compensation/getCom
 import { bakedStripIds } from './bakedStripIds';
 import { carriedEngineHostedStripIds } from './carriedEngineHostedStripIds';
 import { placeDelayedInLoopPass, type LoopPassRegion, type LoopPassScope } from './delayedLoopPassPlacement';
+import { isMidiNoteEvent } from './isMidiNoteEvent';
 import { liveTempoTimeline } from './liveTempoTimeline';
 import { projectLiveMidiProgramme, type LiveMidiProgramme, type LiveMidiSpan } from './projectLiveMidiProgramme';
 
@@ -91,8 +93,24 @@ function admissionSpan(span: LiveMidiSpan, delay: number, loop?: LoopPassRegion 
     };
 }
 
-function noteKey(event: LiveMidiEvent): number {
+type StrikePlacement = Readonly<{ shift: number; scope: LoopPassScope }>;
+type PlacedEvent = Readonly<{ event: LiveMidiEvent; scope: LoopPassScope }>;
+
+function noteKey(event: AudioGraphMidiNoteEvent): number {
     return event.channel * 128 + event.note;
+}
+
+/** Where an event sits on a shared time: releases, then channel messages, then strikes, as the projection merges them. */
+function rankOnTime(event: LiveMidiEvent): number {
+    if (!isMidiNoteEvent(event)) {
+        return 1;
+    }
+    return event.isNoteOn ? 2 : 0;
+}
+
+function placeOnOwnTime(event: LiveMidiEvent, delay: number, loop?: LoopPassRegion | null): PlacedEvent {
+    const placement = placeDelayedInLoopPass(event.time, delay, loop);
+    return { event: { ...event, time: placement.time }, scope: placement.scope };
 }
 
 /**
@@ -100,30 +118,33 @@ function noteKey(event: LiveMidiEvent): number {
  *
  * A release follows its strike: it takes the strike's scope and is moved by the
  * strike's own shift, so a wrapped note wraps whole and a note that only rings
- * past the seam keeps the release the seam already gives it. Every other event
- * is placed on its own written time.
+ * past the seam keeps the release the seam already gives it. Every other event,
+ * a channel message included, is placed on its own written time, so a
+ * controller the delay pushes past the loop end wraps as a strike does.
  */
 function placeTargetEvents(
     events: readonly LiveMidiEvent[],
     delay: number,
     loop?: LoopPassRegion | null
 ): Readonly<{ events: LiveMidiEvent[]; passScopes: LoopPassScope[] }> {
-    const strikes = new Map<number, Readonly<{ shift: number; scope: LoopPassScope }>>();
-    const placed = events.map((event) => {
+    const strikes = new Map<number, StrikePlacement>();
+    const placed = events.map((event): PlacedEvent => {
+        if (!isMidiNoteEvent(event)) {
+            return placeOnOwnTime(event, delay, loop);
+        }
         const strike = event.isNoteOn ? undefined : strikes.get(noteKey(event));
         if (strike) {
             strikes.delete(noteKey(event));
             return { event: { ...event, time: event.time + strike.shift }, scope: strike.scope };
         }
-        const placement = placeDelayedInLoopPass(event.time, delay, loop);
+        const entry = placeOnOwnTime(event, delay, loop);
         if (event.isNoteOn) {
-            strikes.set(noteKey(event), { shift: placement.time - event.time, scope: placement.scope });
+            strikes.set(noteKey(event), { shift: entry.event.time - event.time, scope: entry.scope });
         }
-        return { event: { ...event, time: placement.time }, scope: placement.scope };
+        return entry;
     });
     placed.sort(
-        (left, right) =>
-            left.event.time - right.event.time || Number(left.event.isNoteOn) - Number(right.event.isNoteOn)
+        (left, right) => left.event.time - right.event.time || rankOnTime(left.event) - rankOnTime(right.event)
     );
     return { events: placed.map((entry) => entry.event), passScopes: placed.map((entry) => entry.scope) };
 }
@@ -162,8 +183,14 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
     const midi = midiStore.value;
     const probabilitySeed = midi?.probabilitySeed ?? 0;
     const { project } = offlinePpqEndpointProjectorState;
-    const { createProjector, createChordPitchProjector, selectProbability, resolveArticulationId } =
-        offlineMidiEventProjectorState;
+    const {
+        createProjector,
+        createChordPitchProjector,
+        selectProbability,
+        resolveArticulationId,
+        projectClipControllers,
+        projectChannelBend,
+    } = offlineMidiEventProjectorState;
     if (!midi || !project || !createProjector || !selectProbability) {
         return { ...EMPTY_PROGRAMME, probabilitySeed };
     }
@@ -193,6 +220,12 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
         selectProbability,
         projectChordPitch: createChordPitchProjector?.() ?? null,
         resolveArticulationId,
+        hostedChannelMessages: {
+            ccByClipId: midi.ccByClipId,
+            pitchBendByClipId: midi.pitchBendByClipId,
+            projectClipControllers,
+            projectChannelBend,
+        },
         span: input.span,
         spanForStrip: (stripId) => admissionSpan(input.span, compensationDelaySeconds(stripId), input.loopRegion),
     });
