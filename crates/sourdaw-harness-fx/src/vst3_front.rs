@@ -75,6 +75,16 @@ pub const VST3_ALTERNATING_START_CLASS_ID: TUID =
     uid(0x5D0A_F0E5, 0x4A7C_4F1B, 0x9C3E_2B61, 0x7E0D_F4A9);
 const ALTERNATING_START_CLASS_NAME: &str = "Sourdaw Harness Fx Alternating Start";
 
+/// How many `setProcessing(1)` calls the slow-start class refuses before it
+/// accepts. Equal to the host's per-episode retry cap, so one refusal episode
+/// spends the whole budget without the plugin ever accepting inside it.
+pub const VST3_SLOW_START_REFUSALS: u32 = 8;
+/// The class id of the class that refuses its first
+/// [`VST3_SLOW_START_REFUSALS`] `setProcessing(1)` calls and accepts every
+/// later one.
+pub const VST3_SLOW_START_CLASS_ID: TUID = uid(0x5D0A_F0E5, 0x4A7C_4F1B, 0x9C3E_2B61, 0x7E0D_F4AA);
+const SLOW_START_CLASS_NAME: &str = "Sourdaw Harness Fx Slow Start";
+
 /// How one class departs from the plain effect.
 #[derive(Clone, Copy, Default)]
 struct Departures {
@@ -82,6 +92,7 @@ struct Departures {
     refuses_to_start_processing: bool,
     refuses_first_processing_start: bool,
     refuses_alternate_processing_starts: bool,
+    refused_processing_starts: u32,
     controller_defers_to_processor: bool,
     instrument: bool,
 }
@@ -100,6 +111,8 @@ struct Vst3Echo {
     /// have been asked so far.
     refuses_alternate_starts: bool,
     start_requests: AtomicU32,
+    /// How many more `setProcessing(1)` calls are to be refused.
+    start_refusals_left: AtomicU32,
     /// Whether the controller refuses host writes and answers every read from
     /// the processor's own value, with `setProcessing` left at the SDK default.
     controller_defers_to_processor: bool,
@@ -123,6 +136,7 @@ impl Vst3Echo {
             refusing_first_start: AtomicBool::new(departures.refuses_first_processing_start),
             refuses_alternate_starts: departures.refuses_alternate_processing_starts,
             start_requests: AtomicU32::new(0),
+            start_refusals_left: AtomicU32::new(departures.refused_processing_starts),
             controller_defers_to_processor: departures.controller_defers_to_processor,
             instrument: departures.instrument,
             voice: NoteVoice::new(),
@@ -345,6 +359,10 @@ impl IAudioProcessorTrait for Vst3Echo {
             return kResultFalse;
         }
         if state != 0 && self.refusing_first_start.swap(false, Ordering::Relaxed) {
+            return kResultFalse;
+        }
+        if state != 0 && self.start_refusals_left.load(Ordering::Relaxed) > 0 {
+            self.start_refusals_left.fetch_sub(1, Ordering::Relaxed);
             return kResultFalse;
         }
         if state != 0
@@ -776,6 +794,7 @@ fn class_entry(index: int32) -> Option<(TUID, &'static str)> {
             VST3_ALTERNATING_START_CLASS_ID,
             ALTERNATING_START_CLASS_NAME,
         )),
+        8 => Some((VST3_SLOW_START_CLASS_ID, SLOW_START_CLASS_NAME)),
         probe => crate::vst3_probe::class_at(probe - ECHO_CLASSES),
     }
 }
@@ -859,6 +878,11 @@ impl IPluginFactoryTrait for Factory {
                 refuses_alternate_processing_starts: true,
                 ..Departures::default()
             }
+        } else if requested == VST3_SLOW_START_CLASS_ID {
+            Departures {
+                refused_processing_starts: VST3_SLOW_START_REFUSALS,
+                ..Departures::default()
+            }
         } else if requested == VST3_INSTRUMENT_CLASS_ID {
             Departures {
                 instrument: true,
@@ -911,7 +935,7 @@ impl IPluginFactory2Trait for Factory {
 }
 
 /// The number of [`Vst3Echo`] classes the factory lists before the probes.
-const ECHO_CLASSES: int32 = 8;
+const ECHO_CLASSES: int32 = 9;
 
 /// Answer a `createInstance` with the interface `iid` names on `instance`.
 ///
