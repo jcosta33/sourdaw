@@ -140,8 +140,9 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
                 kind: 'insert',
                 deviceType: 'builtin-stereo-widener',
                 parameters: [
-                    { paramId: 'width-amount', minimum: 1.1, maximum: 1.4 },
-                    { paramId: 'width-mono-bass', minimum: 120, maximum: 180 },
+                    { paramId: 'width-mono-bass-steep', minimum: 1, maximum: 1 },
+                    { paramId: 'width-amount', minimum: 1.3, maximum: 1.4 },
+                    { paramId: 'width-mono-bass', minimum: 120, maximum: 140 },
                     { paramId: 'width-side', minimum: 0, maximum: 2 },
                 ],
             },
@@ -155,7 +156,7 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
             { metric: 'sideEnergyFraction', direction: 'increase' },
             { metric: 'stereoCorrelation', direction: 'decrease' },
         ],
-        source: 'Widening beyond about 1.4 starts to hollow the centre on mono fold-down, so the window stops short of it. Keeping everything under 180 Hz mono preserves the low end that width processing would otherwise decorrelate.',
+        source: 'Widening beyond about 1.4 starts to hollow the centre on mono fold-down, so the window stops short of it. Measured on the acceptance render law, on a struck stereo vocal and on the same take driven hot (the figures were identical on both): stereo correlation is 0.9243 before the recipe. Each figure below is keyed by the setting it was measured at, as stereo correlation then side energy fraction (0.0378 before the recipe): width 1.35, crossover 130 Hz, side level 1 (the window midpoint) 0.8897 and 0.0788; width 1.3, crossover 120 Hz, side level 0, 0.9147 and 0.0598; width 1.4, crossover 120 Hz, side level 0, 0.9012 and 0.0687; width 1.3, crossover 140 Hz, side level 0, 0.9226 and 0.0588; width 1.4, crossover 140 Hz, side level 0, 0.9102 and 0.0675; width 1.3, crossover 120 Hz, side level 2, 0.8653 and 0.0915; width 1.4, crossover 120 Hz, side level 2, 0.8441 and 0.1046; width 1.3, crossover 140 Hz, side level 2, 0.8770 and 0.0900; width 1.4, crossover 140 Hz, side level 2, 0.8573 and 0.1029.',
     },
     {
         id: 'vocal-intimate',

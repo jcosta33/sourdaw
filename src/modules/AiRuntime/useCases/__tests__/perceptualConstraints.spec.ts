@@ -514,6 +514,20 @@ describe('excluded dimensions', () => {
             reason: 'command 1 (setDeviceParameter rev-lowcut) edits the low end of “Verb Bus”',
         },
         {
+            label: 'a stereo widener steep mono-bass write under the low-end constraint',
+            prompt: "Open up the Verb Bus but don't touch the low end",
+            action: {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: 'bus-widener',
+                    paramId: 'width-mono-bass-steep',
+                    value: 0,
+                    expectedTrackId: 'verb-bus',
+                },
+            },
+            reason: 'command 1 (setDeviceParameter width-mono-bass-steep) edits the low end of “Verb Bus”',
+        },
+        {
             label: 'removing the low-end EQ',
             prompt: "Simplify the Bass chain but don't touch the low end",
             action: { type: 'removeDevice', payload: { deviceId: 'bass-eq' } },
