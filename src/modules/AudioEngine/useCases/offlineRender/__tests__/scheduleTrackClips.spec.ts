@@ -4337,3 +4337,72 @@ describe('scheduleTrackClips — track MIDI FX', () => {
         ]);
     });
 });
+
+describe('scheduleTrackClips — track MIDI FX on a frozen take', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.automationValue.value = null;
+        mocks.getCompensationDelay.mockReturnValue(0);
+        mocks.projection.startOffset = 0;
+        mocks.projection.velocity = null;
+        mocks.projection.yeastTranspose = 0;
+        mocks.evaluateAutomationValue.mockReturnValue(null);
+        mocks.shouldPlayMidiEvent.mockReturnValue(true);
+        mocks.takeLaneValue.value = {
+            lanes: [
+                {
+                    id: 'lane-midi',
+                    trackId: 'track-inst',
+                    takes: [
+                        {
+                            id: 'selected',
+                            clipId: 'clip-1',
+                            name: 'Selected',
+                            startBeat: 0,
+                            endBeat: 4,
+                            selected: true,
+                            sourceOffsetBeats: 5,
+                            recordingPassIndex: 1,
+                            midiSource: {
+                                sourceClipId: 'clip-1',
+                                sourceEntryBeat: 5,
+                                sourceEndBeat: 9,
+                                phaseHeadBeat: 0,
+                                passLengthBeats: 4,
+                                rows: {
+                                    notes: {
+                                        present: true,
+                                        value: [
+                                            {
+                                                id: 'selected-row',
+                                                pitch: 67,
+                                                startBeat: 5.5,
+                                                duration: 1,
+                                                velocity: 100,
+                                                recordingPassIndex: 1,
+                                            },
+                                        ],
+                                    },
+                                    controlChanges: { present: false, value: [] },
+                                    pitchBends: { present: false, value: [] },
+                                },
+                            },
+                        },
+                    ],
+                    activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'selected' }],
+                },
+            ],
+        };
+    });
+
+    it('applies the chain to the notes of the selected frozen source', async () => {
+        const midiFx: Track['midiFx'] = [
+            { id: 'fx-velocity', name: 'velocity', type: 'velocity', bypassed: false, parameterValues: { scale: 0.5 } },
+        ];
+
+        const events = await runSchedule({ midiFx });
+
+        const velocities = events.filter(isPendingNoteWorkletEvent).filter((event) => event.type === 'on');
+        expect(velocities.map((event) => [event.pitch, event.velocity])).toEqual([[67, 50]]);
+    });
+});

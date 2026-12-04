@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { type Clip, trackStore } from '#/modules/Arrangement/stores';
+import { type Clip, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
-import { ensureTrackStrip } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { midiStore } from '#/modules/MIDI/stores';
 import { projectClipMidiEvents, projectCommittedGroove } from '#/modules/MIDI/useCases';
@@ -120,7 +119,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getDefaultBendRangeSemitones: () => 48,
         getNoteExpressionDimensions: () => [],
         getCompensationDelay: vi.fn(() => 0),
-        ensureTrackStrip: vi.fn(() => ({ gainNode: {}, preFaderTap: { connect: vi.fn() } })),
+        ensureTrackStrip: vi.fn(() => ({ gainNode: {}, preFaderTap: { connect: vi.fn() }, deviceNodes: [] })),
         getTrackStrip: vi.fn(),
         getCurrentTime: vi.fn(() => 0),
         getDrumKitByIndex: vi.fn(() => null),
@@ -169,18 +168,44 @@ function projectedStartBeat(
     return input.iterationStartBeat + startBeat - input.midiOffsetBeats;
 }
 
-function midiTrack(overrides: Record<string, unknown> = {}) {
-    return {
-        id: 'track-1',
-        kind: 'midi',
-        muted: false,
-        parentId: null,
-        followChordTrack: false,
-        devices: [],
-        clips: [],
-        freezeState: { status: 'unfrozen' },
-        ...overrides,
-    } as never;
+// The Arrangement use-case barrel is doubled whole here, so its `createTrack` is not available: the track is spelled out.
+const MIDI_TRACK: Track = {
+    id: 'track-1',
+    name: 'Track 1',
+    kind: 'midi',
+    muted: false,
+    soloed: false,
+    armed: false,
+    gain: 0.8,
+    pan: 0,
+    color: '',
+    clips: [],
+    devices: [],
+    sends: [],
+    midiFx: [],
+    frozen: false,
+    freezeState: { status: 'unfrozen' },
+    parentId: null,
+    collapsed: false,
+    inputMonitoring: 'auto',
+    hidden: false,
+    disabled: false,
+    height: 80,
+    outputId: 'master',
+    automationMode: 'read',
+    groupId: null,
+    soloSafe: false,
+    notes: '',
+    inputId: null,
+    activeAlternativeId: 'alt-1',
+    alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+    vcaGroupId: null,
+    midiOutputTrackId: null,
+    followChordTrack: false,
+};
+
+function midiTrack(overrides: Partial<Track> = {}): Track {
+    return { ...MIDI_TRACK, ...overrides };
 }
 
 function midiClip(overrides: Record<string, unknown> = {}): Clip {
@@ -196,14 +221,15 @@ function midiClip(overrides: Record<string, unknown> = {}): Clip {
     } as Clip;
 }
 
-type FxCase = { name: string; midiFx: Record<string, unknown>[]; expected: number[][] };
+type MidiFx = Track['midiFx'][number];
+type FxCase = { name: string; midiFx: MidiFx[]; expected: number[][] };
 
 const CHORD = [
     { id: 'c4', pitch: 60, startBeat: 1, duration: 1, velocity: 100 },
     { id: 'e4', pitch: 64, startBeat: 1, duration: 1, velocity: 100 },
 ];
 
-function fx(type: string, parameterValues: Record<string, number>, overrides: Record<string, unknown> = {}) {
+function fx(type: MidiFx['type'], parameterValues: Record<string, number>, overrides: Partial<MidiFx> = {}): MidiFx {
     return { id: `fx-${type}`, name: type, type, bypassed: false, parameterValues, ...overrides };
 }
 
@@ -266,14 +292,13 @@ describe('scheduleMidiNotes — track MIDI FX', () => {
             input.events.map((event) => ({ ...event, startBeat: projectedStartBeat(input, event.startBeat) }))
         );
         vi.mocked(projectCommittedGroove).mockImplementation(({ events }) => events);
-        vi.mocked(ensureTrackStrip).mockImplementation(
-            () => ({ gainNode: {}, preFaderTap: { connect: vi.fn() }, deviceNodes: [] }) as never
-        );
         shouldPlayProbability.mockImplementation(({ probabilityPercent }) => probabilityPercent > 0);
     });
 
-    async function scheduledNotes(midiFx: Record<string, unknown>[]): Promise<number[][]> {
-        (trackStore as { value: unknown }).value = { tracks: [midiTrack({ clips: [midiClip()], midiFx })] };
+    async function scheduledNotes(midiFx: MidiFx[], clipOverrides: Record<string, unknown> = {}): Promise<number[][]> {
+        (trackStore as { value: unknown }).value = {
+            tracks: [midiTrack({ clips: [midiClip(clipOverrides)], midiFx })],
+        };
         (midiStore as { value: unknown }).value = { probabilitySeed: 7, notesByClipId: { 'clip-1': CHORD } };
 
         await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
@@ -287,5 +312,19 @@ describe('scheduleMidiNotes — track MIDI FX', () => {
 
     it.each(FX_CASES)('plays $name as the law says', async ({ midiFx, expected }) => {
         expect(await scheduledNotes(midiFx)).toEqual(expected);
+    });
+
+    it('applies the chain to every pass of a looping clip', async () => {
+        const played = await scheduledNotes([fx('velocity', { scale: 0.5, offset: 10 })], {
+            loopEnabled: true,
+            loopLength: 2,
+        });
+
+        expect(played).toEqual([
+            [60, 1, 1, 60],
+            [64, 1, 1, 60],
+            [60, 3, 1, 60],
+            [64, 3, 1, 60],
+        ]);
     });
 });
