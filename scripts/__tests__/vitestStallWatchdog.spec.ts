@@ -123,7 +123,9 @@ function readPid(root: string, name: string): number {
     return Number(readFileSync(join(root, name), 'utf8'));
 }
 
-describe('Vitest stall watchdog', () => {
+// A real stop lists the process table twice (each `ps` bounded at 5 s) around its grace and post-kill
+// wait, so a case that drives one on a loaded machine needs more than Vitest's 5 s default.
+describe('Vitest stall watchdog', { timeout: 30_000 }, () => {
     let root: string;
     let diagnostics: string;
     let bin: string;
