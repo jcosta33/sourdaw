@@ -8546,11 +8546,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/repositories/devices/modulation/applyStereoWidenerParams.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/repositories/devices/modulation/createPhaser.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1

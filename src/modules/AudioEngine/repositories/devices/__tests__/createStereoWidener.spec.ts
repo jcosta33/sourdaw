@@ -16,8 +16,8 @@ describe('createStereoWidener', () => {
         // Splitter + merger for the M/S matrix.
         expect(ctx.createChannelSplitter).toHaveBeenCalledTimes(1);
         expect(ctx.createChannelMerger).toHaveBeenCalledTimes(1);
-        // Exactly 12 nodes in the device graph.
-        expect(device.nodes).toHaveLength(12);
+        // Exactly 13 nodes in the device graph: the second mono-bass stage is appended last.
+        expect(device.nodes).toHaveLength(13);
     });
 
     it('creates exactly 9 gain nodes for the mid/side matrix', () => {
@@ -26,9 +26,39 @@ describe('createStereoWidener', () => {
         expect(ctx.createGain).toHaveBeenCalledTimes(9);
     });
 
-    it('creates one highpass biquad filter for the mono-bass side path', () => {
+    it('creates two highpass biquad stages for the mono-bass side path', () => {
         createStereoWidener(ctx as never);
-        expect(ctx.createBiquadFilter).toHaveBeenCalledTimes(1);
+        expect(ctx.createBiquadFilter).toHaveBeenCalledTimes(2);
+    });
+
+    it('cascades two Butterworth highpass stages into a Linkwitz-Riley mono-bass crossover', () => {
+        const device = createStereoWidener(ctx as never);
+        const namedNodes = device.namedNodes!;
+        type FilterLike = { type: string; frequency: { value: number }; Q: { value: number }; connectedTo: unknown[] };
+        const first = namedNodes.monoBassFilter as unknown as FilterLike;
+        const second = namedNodes.monoBassFilterSecondStage as unknown as FilterLike;
+        // Web Audio reads a highpass Q in decibels: Butterworth 1/sqrt(2) is about -3.01 dB.
+        const butterworthQDb = 20 * Math.log10(Math.SQRT1_2);
+        for (const stage of [first, second]) {
+            expect(stage.type).toBe('highpass');
+            expect(stage.frequency.value).toBe(200);
+            expect(stage.Q.value).toBeCloseTo(butterworthQDb, 12);
+        }
+        // sideSum -> first stage -> second stage -> sideGain.
+        expect((namedNodes.sideSum as unknown as FilterLike).connectedTo).toContain(first);
+        expect(first.connectedTo).toContain(second);
+        expect(second.connectedTo).toContain(namedNodes.sideGain);
+        expect(first.connectedTo).not.toContain(namedNodes.sideGain);
+    });
+
+    it('appends the second stage so earlier positional indexes do not shift', () => {
+        const device = createStereoWidener(ctx as never);
+        const namedNodes = device.namedNodes!;
+        expect(device.nodes[7]).toBe(namedNodes.midGain);
+        expect(device.nodes[8]).toBe(namedNodes.sideGain);
+        expect(device.nodes[9]).toBe(namedNodes.monoBassFilter);
+        expect(device.nodes[11]).toBe(namedNodes.sideLevel);
+        expect(device.nodes[12]).toBe(namedNodes.monoBassFilterSecondStage);
     });
 
     it('configures the M/S decode matrix gain signs and filter cutoff', () => {
@@ -55,6 +85,7 @@ describe('createStereoWidener', () => {
         expect(device.namedNodes).toHaveProperty('sideGain');
         expect(device.namedNodes).toHaveProperty('sideLevel');
         expect(device.namedNodes).toHaveProperty('monoBassFilter');
+        expect(device.namedNodes).toHaveProperty('monoBassFilterSecondStage');
         expect(device.namedNodes).toHaveProperty('input');
         expect(device.namedNodes).toHaveProperty('output');
     });
