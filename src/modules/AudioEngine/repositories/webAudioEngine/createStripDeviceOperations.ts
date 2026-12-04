@@ -180,7 +180,7 @@ export function createStripDeviceOperations(ports: StripDeviceOperationsPorts): 
     /** Runs a live-only write against the track's strip, if it has one. */
     function onLiveTrack<TResult>(trackId: string, write: (trackNode: TrackNode) => TResult): TResult | undefined {
         if (isFallback()) {
-            return;
+            return undefined;
         }
         const trackNode = trackNodes.get(trackId);
         return trackNode ? write(trackNode) : undefined;
