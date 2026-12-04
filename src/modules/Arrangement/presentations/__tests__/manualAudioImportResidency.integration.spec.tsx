@@ -18,6 +18,7 @@ import {
     cacheAudioBuffer,
     clearRuntimeCachedAudioBuffers,
     configureDurableAudioBufferOwnership,
+    configureHistoryAudioBufferReferences,
     configureLiveAudioBufferReferences,
     getAudioContext,
     getCachedAudioBuffer,
@@ -203,6 +204,7 @@ describe('manual timeline import residency through real placement', () => {
                 track.clips.flatMap((clip) => (clip.audioBufferId ? [clip.audioBufferId] : []))
             )
         );
+        configureHistoryAudioBufferReferences(() => []);
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
         await clearRuntimeCachedAudioBuffers();
         cacheWrites = vi.spyOn(audioBufferCache, 'set');
@@ -211,11 +213,9 @@ describe('manual timeline import residency through real placement', () => {
     afterEach(async () => {
         cleanup();
         vi.restoreAllMocks();
-        configureLiveAudioBufferReferences(null);
         await settleAudioPersistence();
         await clearRuntimeCachedAudioBuffers();
         await settleAudioPersistence();
-        configureDurableAudioBufferOwnership(null);
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
