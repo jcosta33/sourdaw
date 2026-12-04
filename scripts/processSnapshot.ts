@@ -36,7 +36,7 @@ function parseCensus(output: string): ProcessRow[] | undefined {
     const rows: ProcessRow[] = [];
     for (const line of output.trimEnd().split('\n')) {
         const match =
-            /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([A-Za-z+<>-]{1,16})\s+([A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s*$/u.exec(
+            /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([A-Za-z+<>?-]{1,16})\s+([A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s*$/u.exec(
                 line
             );
         if (match === null) {
@@ -113,7 +113,8 @@ export function captureProcessTreeSnapshot(rootPid: number): ProcessGroupSnapsho
     if (!Number.isSafeInteger(rootPid) || rootPid <= 1) {
         return { status: 'unavailable' };
     }
-    const rows = readCensusRows();
+    const output = processCensus();
+    const rows = output === undefined ? undefined : parseCensus(output);
     const root = rows?.find((row) => row.pid === rootPid);
     if (rows === undefined || root === undefined) {
         return { status: 'unavailable' };
@@ -122,24 +123,13 @@ export function captureProcessTreeSnapshot(rootPid: number): ProcessGroupSnapsho
     return { status: 'available', rows: tree.slice(0, 32), truncated: tree.length > 32 };
 }
 
-/**
- * A single census read fails (timeout or parse) about 1 time in 40 on an idle machine (measured),
- * so the tree readers retry with a long timeout.
- */
-function readCensusRows(): ProcessRow[] | undefined {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-        const output = processCensus(5_000);
-        const rows = output === undefined ? undefined : parseCensus(output);
-        if (rows !== undefined) {
-            return rows;
-        }
-    }
-    return undefined;
-}
+/** A loaded CI runner can take over a second to list processes, so the kill-target census waits longer. */
+const KILL_CENSUS_TIMEOUT_MS = 5_000;
 
 /** Pids of the process and its descendants, for signalling. */
 export function listProcessTreePids(rootPid: number): number[] {
-    const rows = readCensusRows();
+    const output = processCensus(KILL_CENSUS_TIMEOUT_MS);
+    const rows = output === undefined ? undefined : parseCensus(output);
     if (rows === undefined) {
         return [rootPid];
     }
