@@ -116,7 +116,7 @@ const removeProcessor = (processorId: string): AppAction => ({
         expectedIndex: order().indexOf(processorId),
     },
 });
-const selectTrack = (): AppAction => ({
+const addTrack = (): AppAction => ({
     type: 'addTrack',
     payload: { id: 'extra-track', kind: 'midi', select: false },
 });
@@ -250,22 +250,22 @@ const REFUSED_BATCH_ROWS: Row[] = [
         name: 'the order after the addition of a processor',
         batch: () => [addProcessor('arp-4'), reorder('arp-1', 2, PROCESSOR_IDS)],
     },
-    // A track selection is rack-wide and is no Yeast edit, so only the edit's own admission call can refuse these.
+    // A track addition is rack-wide and is no Yeast edit, so only the edit's own admission call can refuse these.
     {
-        name: 'a parameter beside a track selection',
-        batch: () => [setParam('arp-1', 'gate', 0.5), selectTrack()],
+        name: 'a parameter beside a track addition',
+        batch: () => [setParam('arp-1', 'gate', 0.5), addTrack()],
     },
     {
-        name: 'the bypass beside a track selection',
-        batch: () => [setBypass('arp-1', true), selectTrack()],
+        name: 'the bypass beside a track addition',
+        batch: () => [setBypass('arp-1', true), addTrack()],
     },
     {
-        name: 'the order beside a track selection',
-        batch: () => [reorder('arp-1', 2, PROCESSOR_IDS), selectTrack()],
+        name: 'the order beside a track addition',
+        batch: () => [reorder('arp-1', 2, PROCESSOR_IDS), addTrack()],
     },
     {
-        name: 'the arp pattern beside a track selection',
-        batch: () => [setPattern('arp-1', 40), selectTrack()],
+        name: 'the arp pattern beside a track addition',
+        batch: () => [setPattern('arp-1', 40), addTrack()],
     },
     {
         name: 'a parameter the processor never held',
