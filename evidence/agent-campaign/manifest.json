@@ -7,7 +7,7 @@
     },
     "capabilityInventory": {
         "source": "src/app/getAgentProtocolManifest.ts",
-        "digest": "fd03b959ee468c2a1df4ee50ce321b5d2831603304227fcf6d91110291f5f318"
+        "digest": "18fff9e5367919c56e3ff239ff42d10bb58f1a7c38e075bfe08582ef77a9ee49"
     },
     "census": {
         "digest": "77571eb6a8a8fc4ab35ed5c174abe4a3c3b05ab931a40ea0df045fe55a559db2"
