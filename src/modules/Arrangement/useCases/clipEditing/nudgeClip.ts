@@ -1,4 +1,6 @@
-import { shiftClipAutomation } from '#/modules/Automation/useCases';
+import { restoreClipAutomationMoveState, shiftClipAutomation } from '#/modules/Automation/useCases';
+
+import { type ClipAutomationLaneActionSnapshot } from '../../events/arrangementClipSnapshots';
 
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateClip } from '../../repositories/track/updateClip';
@@ -8,7 +10,17 @@ import { assignClipLoopAnchors } from './assignClipLoopAnchors';
 import { planClipNudge } from './planClipNudge';
 import { type ClipPlacement } from './readClipPlacement';
 
-export function nudgeClip(clipId: string, beats: number, placement?: ClipPlacement): boolean {
+/**
+ * Nudges a clip. A recorded leg passes the exact clip-scoped lanes it writes, so the points land where the
+ * recording says whatever the float rounding or beat-0 clamp of a relative shift; without them the lanes
+ * shift by the applied delta.
+ */
+export function nudgeClip(
+    clipId: string,
+    beats: number,
+    placement?: ClipPlacement,
+    automationLanes?: readonly ClipAutomationLaneActionSnapshot[]
+): boolean {
     if (!Number.isFinite(beats)) {
         return false;
     }
@@ -44,6 +56,9 @@ export function nudgeClip(clipId: string, beats: number, placement?: ClipPlaceme
     // follow the rectangle. MIDI notes are stored clip-relative and follow
     // automatically — shifting them here double-moved every note (same
     // re-validation finding as moveClip, ledger M-025 family).
+    if (didWrite && automationLanes) {
+        return restoreClipAutomationMoveState(clipId, automationLanes);
+    }
     if (didWrite && appliedDelta !== 0) {
         shiftClipAutomation(clipId, appliedDelta);
     }
