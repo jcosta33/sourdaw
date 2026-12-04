@@ -12,7 +12,6 @@ import { sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores'
 import { createTrack, getArrangementHandlers, restoreTrackSnapshot } from '#/modules/Arrangement/useCases';
 import {
     audioEngine,
-    configureInputMonitoringProjectAccess,
     startInputMonitoring,
     stopInputMonitoring,
     syncAutoInputMonitoring,
@@ -202,7 +201,6 @@ describe('same-project graph repair during a real aborted version restore', () =
 
     afterEach(() => {
         unsubscribe();
-        configureInputMonitoringProjectAccess(null);
         stopInputMonitoring();
         audioEngine.resetGraph();
         clearHandlerRegistry();

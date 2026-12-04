@@ -14,8 +14,8 @@ mod support;
 use daw_plugin_host::output_notes::{OutputNoteQueue, OUTPUT_NOTE_CAPACITY};
 use daw_plugin_host::traits::MAX_MIDI_EVENTS_PER_BLOCK;
 use daw_plugin_host::{
-    take_pending_parameter_flush_signal, AudioPlugin, HostMidiEvent, HostParameterUpdate,
-    HostedPluginRuntime, PluginParameterEvent, ProcessMode, Vst3Wrapper,
+    take_pending_parameter_flush_signal, AudioPlugin, HostMidiEvent, HostMidiMessage,
+    HostParameterUpdate, HostedPluginRuntime, PluginParameterEvent, ProcessMode, Vst3Wrapper,
 };
 use sourdaw_harness_fx::{
     held_as_f32, DRIVE_CEILING, DRIVE_MARKER_PITCH, DRIVE_PARAM_ID, EMITTED_DELAY_FRAMES,
@@ -96,6 +96,7 @@ fn note(note: u8, is_note_on: bool, frame_offset: u32) -> HostMidiEvent {
         channel: 0,
         is_note_on,
         frame_offset,
+        message: HostMidiMessage::Note,
     }
 }
 

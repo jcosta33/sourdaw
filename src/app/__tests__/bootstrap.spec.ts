@@ -1008,7 +1008,14 @@ describe('bootstrap', () => {
             registerProductionCommandHandlersMock.mock.invocationCallOrder[0]!
         );
     });
-    it('binds committed project access during bootstrap', () => {
+    /**
+     * `useAppInitialization` subscribes Auto input monitoring once the
+     * identity-transition gate opens, and that subscription reads this port.
+     * Both run inside the one synchronous `bootstrapApplication()` call above,
+     * so the port is filled before any continuation of the gate can run.
+     */
+    it('binds committed project access in the same bootstrap call that opens the identity-transition gate', () => {
+        expect(setProjectIdentityTransitionDependenciesMock).toHaveBeenCalledOnce();
         expect(initInputMonitoringProjectAccessMock).toHaveBeenCalledExactlyOnceWith();
     });
     it('routes published history and root replacement to the Command replay authority callbacks', () => {

@@ -165,7 +165,7 @@
         "@webgpu/types": "^0.1.74",
         "babel-plugin-react-compiler": "^1.0.0",
         "dependency-cruiser": "^18.7.2",
-        "electron": "45.3.2",
+        "electron": "45.6.1",
         "electron-builder": "^26.18.1",
         "esbuild": "0.28.2",
         "eslint": "^10.15.0",
