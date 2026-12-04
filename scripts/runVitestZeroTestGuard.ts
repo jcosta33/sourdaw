@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { captureProcessTreeSnapshot, listProcessTreePids } from './processSnapshot.ts';
+import { captureProcessTreeSnapshot } from './processSnapshot.ts';
 import {
     createVitestProgress,
     recordVitestProgressAt,
@@ -19,6 +19,7 @@ import {
     summarizeVitestProgress,
     VITEST_PROGRESS_ENV,
 } from './vitestProgressDiagnostics.ts';
+import { createStallKillHost, terminateVitestTree } from './vitestStallKill.ts';
 import { appendUnitShardExclusions } from './vitestUnitShardExclusions.ts';
 import {
     formatSilentZeroCollectionFailure,
@@ -36,7 +37,6 @@ const productionVitestBin = join(repoRoot, 'node_modules', '.bin', 'vitest');
 export const VITEST_STALL_TIMEOUT_MS = 600_000;
 const STALL_POLL_MS = 2_000;
 const KILL_GRACE_MS = 5_000;
-const TREE_EXIT_POLL_MS = 50;
 
 export type ZeroTestGuardOptions = {
     vitestBin: string;
@@ -80,17 +80,44 @@ function readJournalRecord(progress: string, event: string): { detail?: string; 
     }
 }
 
-/** An unreadable journal counts as fresh progress, so a diagnostics fault never kills a run. */
-function newestProgressWriteMs(progress: string): number {
-    try {
-        const times = readdirSync(progress).map((name) => statSync(join(progress, name)).mtimeMs);
-        if (times.length === 0) {
-            return Date.now();
-        }
-        return Math.max(...times);
-    } catch {
-        return Date.now();
+type ProgressScan = { newestMs: number } | { unreadable: string };
+
+function errorCode(error: unknown): string {
+    if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
+        return error.code;
     }
+    return 'unknown error';
+}
+
+/** A file renamed away mid-scan is skipped; any other read fault means the journal cannot be watched. */
+function statMtimeMs(path: string): number | 'gone' | { unreadable: string } {
+    try {
+        return statSync(path).mtimeMs;
+    } catch (error) {
+        return errorCode(error) === 'ENOENT' ? 'gone' : { unreadable: errorCode(error) };
+    }
+}
+
+/** An empty journal counts as fresh progress: the watchdog only judges silence it has seen. */
+function scanProgress(progress: string): ProgressScan {
+    let names: string[];
+    try {
+        names = readdirSync(progress);
+    } catch (error) {
+        return { unreadable: errorCode(error) };
+    }
+    const mtimes: number[] = [];
+    for (const name of names) {
+        const mtime = statMtimeMs(join(progress, name));
+        if (mtime === 'gone') {
+            continue;
+        }
+        if (typeof mtime !== 'number') {
+            return mtime;
+        }
+        mtimes.push(mtime);
+    }
+    return { newestMs: mtimes.length === 0 ? Date.now() : Math.max(...mtimes) };
 }
 
 function stallMessage(watch: StallWatch): string {
@@ -98,41 +125,6 @@ function stallMessage(watch: StallWatch): string {
     const file = modules.length === 0 ? 'unknown' : modules.join(', ');
     const testCase = readJournalRecord(watch.progress, 'case-ready').detail || 'unknown';
     return `vitest stalled: no progress for ${Math.round(watch.timeoutMs / 1000)} s in ${file} > ${testCase}`;
-}
-
-function signalPid(pid: number, signal: NodeJS.Signals | 0): boolean {
-    try {
-        process.kill(pid, signal);
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-/** Signals each pid on its own: Vitest shares this wrapper's process group, which must never be signalled. */
-function signalTree(rootPid: number, signal: NodeJS.Signals): number[] {
-    const pids = listProcessTreePids(rootPid);
-    for (const pid of pids.toReversed()) {
-        signalPid(pid, signal);
-    }
-    return pids;
-}
-
-async function terminateTree(rootPid: number, signal: NodeJS.Signals, graceMs: number): Promise<void> {
-    const seen = new Set(signalTree(rootPid, signal));
-    const deadline = Date.now() + graceMs;
-    const anyAlive = (): boolean => [...seen].some((pid) => signalPid(pid, 0));
-    while (anyAlive() && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, TREE_EXIT_POLL_MS));
-    }
-    for (const pid of signalTree(rootPid, 'SIGKILL')) {
-        seen.add(pid);
-    }
-    for (const pid of seen) {
-        if (pid !== process.pid) {
-            signalPid(pid, 'SIGKILL');
-        }
-    }
 }
 
 function reportStall(rootPid: number, watch: StallWatch, message: string): void {
@@ -148,11 +140,18 @@ function startStallPoll(
     if (watch === undefined) {
         return undefined;
     }
-    return setInterval(() => {
-        if (Date.now() - newestProgressWriteMs(watch.progress) >= watch.timeoutMs) {
+    const timer = setInterval(() => {
+        const scan = scanProgress(watch.progress);
+        if ('unreadable' in scan) {
+            clearInterval(timer);
+            console.error(`vitest watchdog disabled: progress journal unreadable (${scan.unreadable})`);
+            return;
+        }
+        if (Date.now() - scan.newestMs >= watch.timeoutMs) {
             onStall(watch);
         }
     }, watch.pollMs);
+    return timer;
 }
 
 type RunOptions = { cwd: string; stdio: 'inherit' | 'pipe'; env: NodeJS.ProcessEnv; graceMs: number };
@@ -176,9 +175,11 @@ function runVitest(
         let stalled: string | undefined;
         let interrupted = false;
         let terminating: Promise<void> | undefined;
+        let exited = false;
+        const host = createStallKillHost(() => exited);
         const onSignal = (signal: NodeJS.Signals): void => {
             interrupted = true;
-            terminating ??= terminateTree(pid, signal, graceMs);
+            terminating ??= terminateVitestTree(pid, signal, graceMs, host);
         };
         const onInterrupt = (): void => onSignal('SIGINT');
         const onTerminate = (): void => onSignal('SIGTERM');
@@ -190,10 +191,11 @@ function runVitest(
             }
             stalled = stallMessage(stalledWatch);
             reportStall(pid, stalledWatch, stalled);
-            terminating = terminateTree(pid, 'SIGTERM', graceMs);
+            terminating = terminateVitestTree(pid, 'SIGTERM', graceMs, host);
         });
         child.once('error', () => resolve({ status: 1, stalled, interrupted }));
         child.once('exit', (code) => {
+            exited = true;
             clearInterval(poll);
             void Promise.resolve(terminating).then(() => {
                 process.off('SIGINT', onInterrupt);
@@ -224,6 +226,8 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
         env[VITEST_PROGRESS_ENV] = progress;
         recordVitestProgressAt(progress, 'wrapper-entry');
         console.error(`vitest progress: ${progress}`);
+    } else {
+        console.error('vitest watchdog disabled: no progress directory could be created');
     }
     let succeeded = false;
     try {

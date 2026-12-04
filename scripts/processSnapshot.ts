@@ -126,12 +126,25 @@ export function captureProcessTreeSnapshot(rootPid: number): ProcessGroupSnapsho
 /** A loaded CI runner can take over a second to list processes, so the kill-target census waits longer. */
 const KILL_CENSUS_TIMEOUT_MS = 5_000;
 
-/** Pids of the process and its descendants, for signalling. */
-export function listProcessTreePids(rootPid: number): number[] {
+/** Every process with its parent, or undefined when the table cannot be read. Never a guess. */
+export function readProcessParents(): Array<{ pid: number; parentPid: number }> | undefined {
     const output = processCensus(KILL_CENSUS_TIMEOUT_MS);
     const rows = output === undefined ? undefined : parseCensus(output);
-    if (rows === undefined) {
-        return [rootPid];
+    return rows?.map((row) => ({ pid: row.pid, parentPid: row.parentPid }));
+}
+
+/** The start time `ps` prints for one pid: the identity half of "pid plus start time". */
+export function readProcessStartedAt(pid: number): string | undefined {
+    if (process.platform === 'win32') {
+        return undefined;
     }
-    return [rootPid, ...descendantRows(rows, rootPid).map((row) => row.pid)];
+    const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+        encoding: 'utf8',
+        timeout: KILL_CENSUS_TIMEOUT_MS,
+        env: { PATH: process.env.PATH, LC_ALL: 'C' },
+    });
+    if (result.status !== 0 || result.error !== undefined) {
+        return undefined;
+    }
+    return result.stdout.trim() || undefined;
 }

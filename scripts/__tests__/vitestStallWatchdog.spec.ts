@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,7 @@ const forever = () => setInterval(() => {}, 1000);
 writeFileSync(join(root, 'pid'), String(process.pid));
 writeFileSync(join(root, 'token'), process.env.SOURDAW_PROCESS_SESSION ?? '');
 if (process.env.FAKE_IGNORE_SIGTERM) process.on('SIGTERM', () => {});
+if (process.env.FAKE_EXIT_ZERO_ON_SIGTERM) process.on('SIGTERM', () => process.exit(0));
 if (process.env.FAKE_GRANDCHILD) {
     const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
     writeFileSync(join(root, 'grandchild'), String(grandchild.pid));
@@ -59,6 +60,11 @@ if (mode === 'stall') {
     }, 100);
 } else if (mode === 'sleep') {
     forever();
+} else if (mode === 'slow') {
+    setTimeout(() => {
+        writeFileSync(jsonPath, process.env.FAKE_JSON);
+        process.exit(0);
+    }, 800);
 } else if (mode === 'streams') {
     const pause = () => new Promise((resolve) => setTimeout(resolve, 100));
     process.stdout.write('out-1\n');
@@ -220,6 +226,44 @@ describe('Vitest stall watchdog', () => {
         await run({ FAKE_MODE: 'exit', [GUARD_SESSION_ENV]: 'token-7666' });
 
         expect(readFileSync(join(root, 'token'), 'utf8')).toBe('token-7666');
+    });
+
+    it('still fails a stalled run whose fake exits 0 on SIGTERM', async () => {
+        const status = await run({ ...stalled, FAKE_EXIT_ZERO_ON_SIGTERM: '1' });
+
+        expect(status).not.toBe(0);
+        expect(errors.join('\n')).toContain('vitest stalled: no progress for');
+    });
+
+    it('prints no watchdog-disabled line for a healthy run', async () => {
+        await run({ FAKE_MODE: 'exit' });
+
+        expect(errors.join('\n')).not.toContain('watchdog disabled');
+    });
+
+    it('disables the watchdog with one line, and keeps the run result, when no journal can be created', async () => {
+        const blocker = join(root, 'regular-file');
+        writeFileSync(blocker, 'not a directory');
+
+        const status = await run({ FAKE_MODE: 'exit', SOURDAW_VITEST_DIAGNOSTICS_DIR: join(blocker, 'journals') });
+
+        expect(status).toBe(0);
+        const text = errors.join('\n');
+        expect(text.match(/watchdog disabled/g)).toHaveLength(1);
+        expect(text).not.toContain('vitest stalled');
+    });
+
+    it('disables the watchdog once, without a kill, when the journal disappears during the run', async () => {
+        const kill = vi.spyOn(process, 'kill');
+        const running = run({ FAKE_MODE: 'slow' }, { stallTimeoutMs: 5_000 });
+        await vi.waitFor(() => expect(readdirSync(diagnostics)).toHaveLength(1), { timeout: 10_000 });
+
+        rmSync(join(diagnostics, readdirSync(diagnostics)[0]!), { recursive: true, force: true });
+
+        expect(await running).toBe(0);
+        const text = errors.join('\n');
+        expect(text.match(/watchdog disabled/g)).toHaveLength(1);
+        expect(kill.mock.calls.filter(([, signal]) => signal !== undefined && signal !== 0)).toEqual([]);
     });
 
     it('pins the production bound', () => {
