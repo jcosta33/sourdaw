@@ -114,15 +114,24 @@ export type ProcessListingRow = {
     parentPid: number;
     startedAt: string;
     elapsed: string;
-    /** The executable name only; arguments are never read. */
+    /**
+     * What `comm=` prints, never the arguments: the bare name on Linux (at most 15 characters) but
+     * the full executable path on macOS (`/sbin/launchd`).
+     */
     command: string;
+};
+
+export type ProcessListing = {
+    rows: ProcessListingRow[];
+    /** Lines of the process table that did not match the row pattern and are absent from `rows`. */
+    skipped: number;
 };
 
 const LISTING_ROW =
     /^\s*(\d+)\s+(\d+)\s+([A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(\S+)\s+(.*?)\s*$/u;
 
 /** Every process for a diagnostic listing, or undefined when the table cannot be read. Signals nothing. */
-export function readProcessListing(): ProcessListingRow[] | undefined {
+export function readProcessListing(): ProcessListing | undefined {
     if (process.platform === 'win32') {
         return undefined;
     }
@@ -136,17 +145,23 @@ export function readProcessListing(): ProcessListingRow[] | undefined {
         return undefined;
     }
     const rows: ProcessListingRow[] = [];
+    let skipped = 0;
     for (const line of result.stdout.split('\n')) {
-        const match = LISTING_ROW.exec(line);
-        if (match !== null) {
-            rows.push({
-                pid: Number(match[1]),
-                parentPid: Number(match[2]),
-                startedAt: match[3]!,
-                elapsed: match[4]!,
-                command: match[5]!,
-            });
+        if (line.trim() === '') {
+            continue;
         }
+        const match = LISTING_ROW.exec(line);
+        if (match === null) {
+            skipped += 1;
+            continue;
+        }
+        rows.push({
+            pid: Number(match[1]),
+            parentPid: Number(match[2]),
+            startedAt: match[3]!,
+            elapsed: match[4]!,
+            command: match[5]!,
+        });
     }
-    return rows.length === 0 ? undefined : rows;
+    return rows.length === 0 ? undefined : { rows, skipped };
 }
