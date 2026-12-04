@@ -120,3 +120,26 @@ describe('projectMidiClipWindow rows on a window head that is not a dyadic fract
         ]);
     });
 });
+
+describe('projectMidiClipWindow in a window that does not move its content', () => {
+    const gapStart = 0.03;
+    const storedBeat = 0.29;
+    const window = { beatOffset: 0, timelineStartBeat: gapStart, visibleStartBeat: gapStart, visibleEndBeat: 4 };
+
+    it('starts from a stored beat that the shift arithmetic would move', () => {
+        expect(gapStart + (storedBeat - gapStart)).not.toBe(storedBeat);
+    });
+
+    it('returns a note and a controller at their stored beats exactly', () => {
+        const note: MidiNote = { id: 'n', pitch: 60, startBeat: storedBeat, duration: 1, velocity: 90 };
+        const projected = projectMidiClipWindow({
+            notes: [note],
+            controlChanges: [controller('cc', storedBeat, 64)],
+            pitchBends: [],
+            window,
+        });
+
+        expect(projected.notes[0]?.startBeat).toBe(storedBeat);
+        expect(projected.controlChanges[0]?.beat).toBe(storedBeat);
+    });
+});

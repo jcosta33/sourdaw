@@ -84,6 +84,10 @@ function lastOwnBendBeatAt(note: MidiNote, sourceBeat: number): number | undefin
 }
 
 function placeOnTimeline(beat: number, window: MidiClipWindow): number {
+    // A window that does not move its content returns stored beats exactly.
+    if (window.timelineStartBeat === window.visibleStartBeat) {
+        return beat;
+    }
     return window.timelineStartBeat + (beat - window.visibleStartBeat);
 }
 

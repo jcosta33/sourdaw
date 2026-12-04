@@ -988,6 +988,15 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
         }
     );
 
+    it('places a row at its stored beat when the clip start equals its content offset', () => {
+        const start = 0.03;
+        const stored = 0.29;
+        expect(start + (stored - start)).not.toBe(stored);
+        const clip: Clip = { startBeat: start, endBeat: start + 3, midiOffsetBeats: start };
+
+        expect(beatsOf(clip, [controller('mid', stored, 64)])).toEqual([stored]);
+    });
+
     it('A3: a row carried onto the clip head lands exactly on the clip start', () => {
         const clip: Clip = { startBeat: 0.9, endBeat: 3.9, midiOffsetBeats: 0.2 };
 
