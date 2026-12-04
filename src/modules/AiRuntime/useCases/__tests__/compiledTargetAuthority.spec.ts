@@ -2013,6 +2013,39 @@ describe('a leading clause naming a track without an instruction ties to the nex
         expect(targetsOf(result)).toEqual([mixKeys.id]);
     });
 
+    // An instruction that names its own track takes no other track from its sentence's lead.
+    it.each([
+        {
+            prompt: 'For Vocals, set the volume to 75% and mute Keys.',
+            items: [
+                trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+                trackItem('muteTrack', mixKeys, { muted: true }),
+            ],
+            expected: [
+                ['setTrackGain', mixVocals.id],
+                ['muteTrack', mixKeys.id],
+            ],
+        },
+        {
+            prompt: 'For Keys, mute and set the volume of Vocals to 75%.',
+            items: [
+                trackItem('muteTrack', mixKeys, { muted: true }),
+                trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            ],
+            expected: [
+                ['muteTrack', mixKeys.id],
+                ['setTrackGain', mixVocals.id],
+            ],
+        },
+    ])('grounds each call of "$prompt" on the track its own instruction names', ({ prompt, items, expected }) => {
+        const result = compileLeadingClause(prompt, items);
+
+        expect(result.rejections).toEqual([]);
+        expect(
+            result.actions.map((action) => [action.type, (action.payload as Record<string, unknown>).trackId])
+        ).toEqual(expected);
+    });
+
     it('still refuses the Vocals mute the first clause never gave', () => {
         const result = compileLeadingClause('For Keys, mute. For Vocals, set the volume to 75%.', [
             trackItem('muteTrack', mixVocals, { muted: true }),

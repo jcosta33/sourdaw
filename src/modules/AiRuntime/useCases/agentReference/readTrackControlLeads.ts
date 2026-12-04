@@ -38,11 +38,13 @@ export function readTrackControlLeads({
 }): TrackControlLeads {
     const maskedClauses = getPromptClauses(prompt, maskQuotedLabels(maskProjectReferences(prompt, context)));
     const leads = findSentenceLeads(prompt, maskedClauses, catalog, (text) => namesTrackByName(text, context));
-    const instructionStart = clauses[instructionIndex]?.start ?? 0;
-    const own = leads.find((lead) => lead.end <= instructionStart && isInLeadSentence(lead, instructionStart));
+    const leadStarts = new Set(leads.map((lead) => lead.start));
+    const instruction = clauses[instructionIndex];
+    // An instruction that names its own track ("and mute Keys") takes no track from its sentence's lead.
+    if (!instruction || namesTrackByName(instruction.text, context)) {
+        return { firstClauseIndex: instructionIndex, leadStarts };
+    }
+    const own = leads.find((lead) => lead.end <= instruction.start && isInLeadSentence(lead, instruction.start));
     const leadIndex = clauses.findIndex((clause) => clause.start === own?.start);
-    return {
-        firstClauseIndex: leadIndex < 0 ? instructionIndex : leadIndex,
-        leadStarts: new Set(leads.map((lead) => lead.start)),
-    };
+    return { firstClauseIndex: leadIndex < 0 ? instructionIndex : leadIndex, leadStarts };
 }
