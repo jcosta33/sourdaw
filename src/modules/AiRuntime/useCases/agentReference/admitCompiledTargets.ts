@@ -9,6 +9,7 @@ import {
     type AgentReferenceNameForms,
     type AgentReferenceTextRange,
 } from './findAgentReferenceNameSpans';
+import { findSentenceLeads } from './findSentenceLeads';
 import { getAgentReferenceCandidates } from './getAgentReferenceCandidates';
 import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
 import { getBestAgentReferenceNameRanges, type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
@@ -18,6 +19,7 @@ import { maskProjectReferences } from './groundingStrategies/maskProjectReferenc
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { hasExplicitTrackSelection } from './hasExplicitTrackSelection';
+import { isInLeadSentence } from './isInLeadSentence';
 import { listAgentReferenceCandidateNames } from './listAgentReferenceCandidateNames';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { readExplicitProtections } from './readExplicitProtections';
@@ -96,6 +98,8 @@ export type CompiledTargetCallTerms = {
     /** The target argument the targets are compiled for. */
     argument: string;
     capability: Capability;
+    /** Where the instruction clause the call answers starts in the request, when one grounds it. */
+    clauseStart?: number | undefined;
     context: ProjectContext;
     dependencyId?: string;
     /**
@@ -467,8 +471,25 @@ function getEvidenceText(
     request: MaskedRequest,
     restrictionRanges: readonly AgentReferenceTextRange[]
 ): string {
-    const unrestricted = restrictionRanges.reduce(blankRange, request.prompt);
+    const unrestricted = [...restrictionRanges, ...getForeignLeadRanges(input, request)].reduce(
+        blankRange,
+        request.prompt
+    );
     return maskWrittenValues(unrestricted, input.valueTexts, input.context);
+}
+
+/**
+ * The opening clauses of other sentences that only name a track ("For Keys,"): each belongs to the
+ * instructions after it in its own sentence, so it is no evidence for a call of another sentence.
+ */
+function getForeignLeadRanges(input: RequestReadingInput, request: MaskedRequest): AgentReferenceTextRange[] {
+    const { clauseStart } = input;
+    if (clauseStart === undefined) {
+        return [];
+    }
+    return findSentenceLeads(request.prompt, request.clauses, input.catalog, (text) =>
+        namesObjectByName(text, 'track', input.context)
+    ).filter((lead) => !isInLeadSentence(lead, clauseStart));
 }
 
 /** The whole names, name fragments and owner tracks a selector picks its targets by. */
@@ -700,6 +721,7 @@ function readsAlike(left: CompiledTargetCallTerms, right: CompiledTargetCallTerm
         left.selectorTerms === right.selectorTerms &&
         left.argument === right.argument &&
         left.capability === right.capability &&
+        left.clauseStart === right.clauseStart &&
         left.dependencyId === right.dependencyId
     );
 }

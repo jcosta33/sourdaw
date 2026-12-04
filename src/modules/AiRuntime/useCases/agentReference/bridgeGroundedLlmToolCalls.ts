@@ -91,6 +91,7 @@ import {
     SPENT_CREATION_BUDGET_PREFIX,
 } from './creativeAuthorityReasons';
 import { type CoordinatedTrackList, findCoordinatedTrackLists } from './findCoordinatedTrackLists';
+import { findSentenceLeads } from './findSentenceLeads';
 import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
 import { getArticulationTransferPromptScope } from './getArticulationTransferPromptScope';
 import {
@@ -172,11 +173,14 @@ import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutRefe
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
 import { isBatchLocalDeviceParameterTarget } from './isBatchLocalDeviceParameterTarget';
+import { isInLeadSentence } from './isInLeadSentence';
+import { namesTrackByName } from './namesTrackByName';
 import { projectBatchLocalCreation } from './projectBatchLocalCreation';
 import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
+import { readSectionNameSlots, type SectionNameSlots } from './readSectionNameSlots';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
@@ -2292,18 +2296,26 @@ function getTrackControlTargetPrompt(
     prompt: string,
     actionScope: ActionPromptScope,
     catalog: GroundingCatalog,
-    tracks: readonly { id: string; name: string }[]
+    context: ProjectContext
 ): string {
+    const tracks = context.tracks;
     const clauses = getPromptClauses(prompt, prompt);
     const startIndex = clauses.findIndex((clause) => clause.text === actionScope.text);
     if (startIndex < 0) {
         return stripTrackControlProtectionSpans(prompt, tracks);
     }
+    const instructionStart = clauses[startIndex]?.start ?? 0;
+    const maskedClauses = getPromptClauses(prompt, maskQuotedLabels(maskProjectReferences(prompt, context)));
+    const leads = findSentenceLeads(prompt, maskedClauses, catalog, (text) => namesTrackByName(text, context));
+    const lead = leads.find(
+        (candidate) => candidate.end <= instructionStart && isInLeadSentence(candidate, instructionStart)
+    );
     let endIndex = startIndex;
     for (let index = startIndex + 1; index < clauses.length; index += 1) {
         const clause = clauses[index];
         if (
             !clause ||
+            leads.some((candidate) => candidate.start === clause.start) ||
             resolveClauseActionIntent(clause.masked, catalog) !== null ||
             collectClearSolosRestrictionClauses(`clear all solos ${clause.text}`).length > 0
         ) {
@@ -2331,7 +2343,7 @@ function getTrackControlTargetPrompt(
         ranges.push({ start, end: start + clause.text.length });
         searchFrom = start + clause.text.length;
     }
-    const start = ranges[startIndex]?.start;
+    const start = lead?.start ?? ranges[startIndex]?.start;
     const end = ranges[endIndex]?.end;
     if (start === undefined || end === undefined || end < start) {
         return stripTrackControlProtectionSpans(actionScope.text, tracks);
@@ -2915,9 +2927,15 @@ function getNamedReferenceSpans(
     return spans;
 }
 
+function namesSeveralSections(name: string, sections: readonly { name: string }[]): boolean {
+    const stated = normalizePromptText(name);
+    return sections.filter((section) => normalizePromptText(section.name) === stated).length > 1;
+}
+
 /**
  * The name of the one existing section a section request states, whole, between its section intent
- * and its beat range ("remove the section Chorus Two from beat 16 to beat 32"); null when that text is
+ * and its beat range ("remove the section Chorus Two from beat 16 to beat 32") or after a range-first
+ * intent ("From beat 16 to beat 32 remove the section Chorus Two"); null when that text is
  * no section's whole name or a name several sections share. The text and each name are normalized
  * alike and compared whole, never searched for a name inside it, so a request naming a section the
  * project lacks never names a shorter one its name contains.
@@ -3271,17 +3289,13 @@ function parseExplicitSectionName(value: string): string | null {
     return trimmed.replace(/[,:;.?!]+$/u, '').trim() || null;
 }
 
-/**
- * The text after the first section intent in the clause, up to the beat range; null when the range
- * comes before that intent.
- */
-function getSectionNameSlot(promptText: string): string | null {
-    const intent = /\b(?:add|create|remove|delete|rename)(?:\s+the|\s+a)?\s+section\b/iu.exec(promptText);
+function readSectionRequestSlots(promptText: string): SectionNameSlots | null {
     const range = getSectionRangeFromPrompt(promptText);
-    if (!intent || !range || range.startIndex <= intent.index + intent[0].length) {
-        return null;
-    }
-    return promptText.slice(intent.index + intent[0].length, range.startIndex).trim();
+    return range ? readSectionNameSlots(promptText, range) : null;
+}
+
+function getSectionNameSlot(promptText: string): string | null {
+    return readSectionRequestSlots(promptText)?.nameSlot ?? null;
 }
 
 /** The text after a leading "named" or "called" label in a section name slot, or null without one. */
@@ -3309,16 +3323,10 @@ function getSectionNewNameFromPrompt(promptText: string): string | null {
     if (!/\brename(?:\s+the)?\s+section\b/iu.test(promptText)) {
         return null;
     }
-    const range = getSectionRangeFromPrompt(promptText);
-    if (!range) {
+    const rawName = readSectionRequestSlots(promptText)?.newNameText;
+    if (rawName === null || rawName === undefined) {
         return null;
     }
-    const suffix = promptText.slice(range.endIndex);
-    const replacement = /^\s+(?:to|as)\s+(.+?)\s*$/iu.exec(suffix);
-    if (!replacement) {
-        return null;
-    }
-    const rawName = replacement[1] ?? '';
     const rationale = /\s+(?=(?:because|since|so|for|which|when|where)\b)/iu.exec(rawName);
     return parseExplicitSectionName(rawName.slice(0, rationale?.index ?? rawName.length));
 }
@@ -4121,6 +4129,13 @@ function validateGroundedValue(
         case 'section-name':
         case 'section-reference': {
             let expectedValue = getSectionNameFromPrompt(actionScope.text);
+            if (
+                expectedValue !== null &&
+                valueRule.kind === 'section-reference' &&
+                namesSeveralSections(expectedValue, context.sections ?? [])
+            ) {
+                return getValueMismatchReason(valueRule.argument);
+            }
             if (expectedValue === null && valueRule.kind === 'section-reference') {
                 expectedValue = getWholeSectionReferenceName(actionScope.text, context.sections ?? []);
             }
@@ -5059,7 +5074,7 @@ function groundToolCall({
         } else if (call.name === 'removeTrack' || targetRule.capability === 'removable-track') {
             targetPrompt = prompt;
         } else if (call.name === 'muteTrack' || call.name === 'soloTrack') {
-            targetPrompt = getTrackControlTargetPrompt(prompt, actionScope, catalog, context.tracks);
+            targetPrompt = getTrackControlTargetPrompt(prompt, actionScope, catalog, context);
         }
         if (targetRule.promptRole === undefined && typeof assertedValue === 'string') {
             const member = actionScope.coordinatedTargets?.references.find(
@@ -5181,6 +5196,7 @@ function groundToolCall({
                 compiledTargetAdmission({
                     argument: targetRule.argument,
                     capability: targetRule.capability,
+                    clauseStart: resolvedActionScope?.start,
                     context,
                     referenceResolved: false,
                     selectorTerms: compiledSelectorTerms,
@@ -5311,6 +5327,7 @@ function groundToolCall({
                 ? {
                       argument: targetRule.argument,
                       capability: targetRule.capability,
+                      clauseStart: resolvedActionScope?.start,
                       context,
                       dependencyId: typeof dependencyValue === 'string' ? dependencyValue : undefined,
                       referenceResolved: false,

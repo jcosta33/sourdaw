@@ -1968,6 +1968,63 @@ describe('a selection reference stands for no track once the request names one',
     });
 });
 
+// #7542: a clause that names a track and gives no instruction belongs to the instruction after it,
+// so its track is that instruction's alone and no other instruction's call may take it.
+describe('a leading clause naming a track without an instruction ties to the next instruction', () => {
+    const vocalsSelectedMix: ProjectContext = { ...mixContext, selectedTrackId: mixVocals.id };
+
+    function compileLeadingClause(prompt: string, items: CompiledItem[]) {
+        return compileAndBridge(prompt, items, [], vocalsSelectedMix);
+    }
+
+    it('admits the Keys mute and refuses the Keys gain', () => {
+        const result = compileLeadingClause('For Keys, mute. For Vocals, set the volume to 75%.', [
+            trackItem('muteTrack', mixKeys, { muted: true }),
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixKeys, { gain: 0.75 }),
+        ]);
+
+        expect(
+            result.actions.map((action) => [action.type, (action.payload as Record<string, unknown>).trackId])
+        ).toEqual([
+            ['muteTrack', mixKeys.id],
+            ['setTrackGain', mixVocals.id],
+        ]);
+        expect(result.rejections).toEqual([{ index: 2, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+    });
+
+    // The same evidence text feeds the name-fragment reading, so a lead names no fragment for another
+    // sentence's call, and still does for the sentence it opens.
+    it('refuses a Keys fragment pick in a sentence the "For Keys," lead does not open', () => {
+        const result = compileLeadingClause('For Keys, mute. Turn down the vocals by 3 dB.', [
+            nameFragmentItem('key', 1),
+        ]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toContainEqual({ index: 0, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK });
+    });
+
+    it('grounds a Keys fragment pick in the sentence the "For the keys," lead opens', () => {
+        const result = compileLeadingClause('For the keys, turn down by 3 dB. Mute Vocals.', [
+            nameFragmentItem('key', 1),
+        ]);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixKeys.id]);
+    });
+
+    it('still refuses the Vocals mute the first clause never gave', () => {
+        const result = compileLeadingClause('For Keys, mute. For Vocals, set the volume to 75%.', [
+            trackItem('muteTrack', mixVocals, { muted: true }),
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+        ]);
+
+        expect(result.actions.map((action) => action.type)).toEqual(['setTrackGain']);
+        expect(result.rejections).toHaveLength(1);
+        expect(result.rejections[0]).toMatchObject({ index: 0, name: 'muteTrack' });
+    });
+});
+
 const fragmentDrumBus = createTrack({ id: 'track-fragment-drum-bus', name: 'Drum Bus', kind: 'bus' });
 const fragmentFxBus = createTrack({ id: 'track-fragment-fx-bus', name: 'FX Bus', kind: 'bus' });
 const fragmentKeys = createTrack({ id: 'track-fragment-keys', name: 'Keys', kind: 'midi' });

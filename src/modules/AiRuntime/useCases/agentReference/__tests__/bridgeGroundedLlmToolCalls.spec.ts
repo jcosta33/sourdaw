@@ -1386,6 +1386,139 @@ describe('section references beside a section whose name the other contains', ()
         });
     });
 
+    // #7489: the clause may open with its range or an earlier clause's section intent, so the name
+    // slot is the one the command's own intent, nearest the range, opens.
+    it.each([
+        {
+            prompt: 'From beat 16 to beat 32 remove the section Chorus',
+            call: { name: 'removeSection', arguments: { startBeat: 16, endBeat: 32, name: 'Chorus' } },
+            action: { type: 'removeSection', payload: { sectionId: 'section-chorus' } },
+        },
+        {
+            prompt: 'After I add a section Intro remove the section Chorus from beat 16 to beat 32',
+            call: { name: 'removeSection', arguments: { startBeat: 16, endBeat: 32, name: 'Chorus' } },
+            action: { type: 'removeSection', payload: { sectionId: 'section-chorus' } },
+        },
+        {
+            prompt: 'From beat 16 to beat 32 rename the section Chorus to Outro',
+            call: {
+                name: 'renameSection',
+                arguments: { startBeat: 16, endBeat: 32, name: 'Chorus', newName: 'Outro' },
+            },
+            action: { type: 'renameSection', payload: { sectionId: 'section-chorus', name: 'Outro' } },
+        },
+        {
+            prompt: 'After I add a section Intro rename the section Chorus from beat 16 to beat 32 to Outro',
+            call: {
+                name: 'renameSection',
+                arguments: { startBeat: 16, endBeat: 32, name: 'Chorus', newName: 'Outro' },
+            },
+            action: { type: 'renameSection', payload: { sectionId: 'section-chorus', name: 'Outro' } },
+        },
+    ])('grounds "$prompt" on the section its own command names', ({ prompt, call, action }) => {
+        expect(groundSectionCall(call, prompt, [CHORUS, VERSE])).toEqual({ actions: [action], rejections: [] });
+    });
+
+    it.each([
+        {
+            case: 'a section the project lacks',
+            prompt: 'From beat 16 to beat 32 remove the section Bridge',
+            sections: [CHORUS, VERSE],
+        },
+        {
+            case: 'a name two sections share',
+            prompt: 'From beat 16 to beat 32 remove the section Chorus',
+            sections: [CHORUS, { ...CHORUS, id: 'section-chorus-again', startBeat: 48, endBeat: 64 }],
+        },
+        {
+            case: 'a section the project lacks after another clause adds one',
+            prompt: 'After I add a section Intro remove the section Bridge from beat 16 to beat 32',
+            sections: [CHORUS, VERSE],
+        },
+        {
+            case: 'a shorter name its longer name contains',
+            prompt: 'From beat 16 to beat 32 remove the section Chorus Two',
+            sections: [CHORUS, VERSE],
+        },
+    ])('refuses a range-first removal naming $case', ({ prompt, sections }) => {
+        const call = { name: 'removeSection', arguments: { startBeat: 16, endBeat: 32, name: 'Chorus' } };
+
+        expect(groundSectionCall(call, prompt, sections)).toEqual({
+            actions: [],
+            rejections: [
+                { index: 0, name: 'removeSection', reason: 'Provider value name does not match the user request' },
+            ],
+        });
+    });
+
+    // #7494: a "named" or "called" label after the range names the section whole, as one before it does.
+    it.each([
+        {
+            prompt: 'remove the section from beat 16 to beat 32 called Chorus',
+            call: { name: 'removeSection', arguments: { startBeat: 16, endBeat: 32, name: 'Chorus' } },
+            action: { type: 'removeSection', payload: { sectionId: 'section-chorus' } },
+        },
+        {
+            prompt: 'remove the section from beat 16 to beat 32 named Chorus.',
+            call: { name: 'removeSection', arguments: { startBeat: 16, endBeat: 32, name: 'Chorus' } },
+            action: { type: 'removeSection', payload: { sectionId: 'section-chorus' } },
+        },
+        {
+            prompt: 'rename the section from beat 16 to beat 32 called Chorus to Outro',
+            call: {
+                name: 'renameSection',
+                arguments: { startBeat: 16, endBeat: 32, name: 'Chorus', newName: 'Outro' },
+            },
+            action: { type: 'renameSection', payload: { sectionId: 'section-chorus', name: 'Outro' } },
+        },
+    ])('grounds "$prompt" on the section its trailing label names whole', ({ prompt, call, action }) => {
+        expect(groundSectionCall(call, prompt, [CHORUS, VERSE])).toEqual({ actions: [action], rejections: [] });
+    });
+
+    it.each([
+        {
+            case: 'a labelled name matching no section',
+            prompt: 'remove the section from beat 16 to beat 32 called Bridge',
+            sections: [CHORUS, VERSE],
+        },
+        {
+            case: 'a shorter name its labelled longer name contains',
+            prompt: 'remove the section from beat 16 to beat 32 called Chorus Two',
+            sections: [CHORUS, VERSE],
+        },
+        {
+            case: 'a labelled name two sections share',
+            prompt: 'remove the section from beat 16 to beat 32 called Chorus',
+            sections: [CHORUS, { ...CHORUS, id: 'section-chorus-again', startBeat: 48, endBeat: 64 }],
+        },
+    ])('refuses a removal with a trailing label naming $case', ({ prompt, sections }) => {
+        const call = { name: 'removeSection', arguments: { startBeat: 16, endBeat: 32, name: 'Chorus' } };
+
+        expect(groundSectionCall(call, prompt, sections)).toEqual({
+            actions: [],
+            rejections: [
+                { index: 0, name: 'removeSection', reason: 'Provider value name does not match the user request' },
+            ],
+        });
+    });
+
+    // The new name after the range is no label of the old one: "to Outro" names no existing section.
+    it('refuses a rename whose only name after the range is its new one', () => {
+        const call = {
+            name: 'renameSection',
+            arguments: { startBeat: 16, endBeat: 32, name: 'Chorus', newName: 'Outro' },
+        };
+
+        expect(groundSectionCall(call, 'rename the section from beat 16 to beat 32 to Outro', [CHORUS, VERSE])).toEqual(
+            {
+                actions: [],
+                rejections: [
+                    { index: 0, name: 'renameSection', reason: 'Provider value name does not match the user request' },
+                ],
+            }
+        );
+    });
+
     // A section whose name normalizes to nothing is no name a request can state whole.
     it('refuses a removal of a section whose name normalizes to nothing', () => {
         const bang = { ...CHORUS, id: 'section-bang', name: '!!!' };

@@ -3,6 +3,7 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 import { findGappedIntentPhrase, type IntentPhraseGaps } from './findGappedIntentPhrase';
 import { findReferencedIntentPhrase } from './findReferencedIntentPhrase';
 import { getClauseIntentVocabulary, type CreationProposal } from './getClauseIntentVocabulary';
+import { getCommandLeadInEnds } from './getCommandLeadInEnds';
 import { getIntentPhraseIndex } from './getIntentPhraseIndex';
 import { getStatedDecibelLevelForms } from './getStatedDecibelLevelForms';
 import { isExplicitCommandClause } from './isExplicitCommandClause';
@@ -42,11 +43,11 @@ function getCreationProposal(
     return { actionType: expectedActionType, proposedNames };
 }
 
-export function resolveClauseActionIntent(
+function resolveOpeningClauseActionIntent(
     maskedText: string,
     catalog: GroundingCatalog,
-    expectedActionType?: string,
-    proposedNames: readonly string[] = []
+    expectedActionType: string | undefined,
+    proposedNames: readonly string[]
 ): ClauseActionIntent | null {
     const creationProposal = getCreationProposal(expectedActionType, proposedNames);
     if (!isExplicitCommandClause(maskedText, catalog, creationProposal)) {
@@ -111,4 +112,44 @@ export function resolveClauseActionIntent(
         return null;
     }
     return first;
+}
+
+function shiftIntent(intent: ClauseActionIntent, offset: number): ClauseActionIntent {
+    return {
+        ...intent,
+        index: intent.index + offset,
+        referenceSlot: intent.referenceSlot && {
+            start: intent.referenceSlot.start + offset,
+            end: intent.referenceSlot.end + offset,
+        },
+    };
+}
+
+/**
+ * The action a clause commands. A clause that opens on its range or on the subordinate clause of
+ * another action ("From beat 16 to beat 32 remove ...", "After I add a section Intro remove ...")
+ * commands the expected action from where that lead-in ends.
+ */
+export function resolveClauseActionIntent(
+    maskedText: string,
+    catalog: GroundingCatalog,
+    expectedActionType?: string,
+    proposedNames: readonly string[] = []
+): ClauseActionIntent | null {
+    const opening = resolveOpeningClauseActionIntent(maskedText, catalog, expectedActionType, proposedNames);
+    if (opening || expectedActionType === undefined) {
+        return opening;
+    }
+    for (const offset of getCommandLeadInEnds(maskedText)) {
+        const intent = resolveOpeningClauseActionIntent(
+            maskedText.slice(offset),
+            catalog,
+            expectedActionType,
+            proposedNames
+        );
+        if (intent?.actionType === expectedActionType) {
+            return shiftIntent(intent, offset);
+        }
+    }
+    return null;
 }
