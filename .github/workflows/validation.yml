@@ -1072,6 +1072,7 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
 
+<<<<<<< HEAD
   native-windows-crate:
     name: Native crate (Windows)
     needs: decide
@@ -1138,6 +1139,8 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --package sourdaw-native --features napi-addon
 
+=======
+>>>>>>> 00695dc741c92def5a2b58c197741ff07cf80a4f
   native-parity:
     name: Native parity (macOS)
     needs: decide
@@ -1419,7 +1422,10 @@ jobs:
       - native-macos
       - native-windows
       - native-linux
+<<<<<<< HEAD
       - native-windows-crate
+=======
+>>>>>>> 00695dc741c92def5a2b58c197741ff07cf80a4f
       - native-parity
       - dependency-review
       - pr-secrets
@@ -1438,7 +1444,11 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
+<<<<<<< HEAD
             (keys | sort) == (["decide", "static", "lint", "boundaries", "unit", "unit-coverage", "tooling-unit", "smoke", "build", "rust", "native-macos", "native-windows", "native-linux", "native-windows-crate", "native-parity", "dependency-review", "pr-secrets"] | sort) and
+=======
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "unit", "unit-coverage", "tooling-unit", "smoke", "build", "rust", "native-macos", "native-windows", "native-linux", "native-parity", "dependency-review", "pr-secrets"] | sort) and
+>>>>>>> 00695dc741c92def5a2b58c197741ff07cf80a4f
             .decide.result == "success" and .static.result == "success" and
             (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
@@ -1451,7 +1461,10 @@ jobs:
             .["native-macos"].result == selected(.decide.outputs.rust) and
             .["native-windows"].result == selected(.decide.outputs.rust) and
             .["native-linux"].result == selected(.decide.outputs.rust) and
+<<<<<<< HEAD
             .["native-windows-crate"].result == selected(.decide.outputs.rust) and
+=======
+>>>>>>> 00695dc741c92def5a2b58c197741ff07cf80a4f
             .["native-parity"].result == selected(if .decide.outputs.rust == "true" or .decide.outputs.web == "true" then "true" else "false" end) and
             .smoke.result == (if $pr == "true" then selected(.decide.outputs.e2e) elif $pr == "false" then "skipped" else error("missing PR verdict") end) and
             .["dependency-review"].result == selected($pr) and

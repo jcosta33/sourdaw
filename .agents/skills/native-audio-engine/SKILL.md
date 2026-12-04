@@ -108,7 +108,11 @@ Never add `--release`: it compiles every allocation guard away. Read the `runnin
 
 **Why:** a green run that executed no guard proves nothing.
 
+<<<<<<< HEAD
 **Enforced by:** `scripts/health-gates-rust.sh` and the `native-macos`, `native-linux` and `native-windows-crate` jobs in `.github/workflows/validation.yml` (PR CI, debug profile).
+=======
+**Enforced by:** `scripts/health-gates-rust.sh` and the `native-macos` and `native-linux` jobs in `.github/workflows/validation.yml` (PR CI, debug profile).
+>>>>>>> 00695dc741c92def5a2b58c197741ff07cf80a4f
 
 ## References
 

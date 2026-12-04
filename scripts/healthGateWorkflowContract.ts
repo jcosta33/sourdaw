@@ -107,6 +107,7 @@ const NATIVE_LINUX_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+<<<<<<< HEAD
 // The seed and the required Windows native-crate leg run the same ordered
 // steps, for the reason the Linux pair above records.
 const NATIVE_WINDOWS_CRATE_STEPS = [
@@ -117,6 +118,8 @@ const NATIVE_WINDOWS_CRATE_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+=======
+>>>>>>> 00695dc741c92def5a2b58c197741ff07cf80a4f
 const STATIC_SUITE_STEPS = [
     'Artifact freshness',
     'App types',
@@ -184,7 +187,10 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
         'native-macos': NATIVE_MACOS_STEPS,
         'native-linux': NATIVE_LINUX_STEPS,
+<<<<<<< HEAD
         'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
+=======
+>>>>>>> 00695dc741c92def5a2b58c197741ff07cf80a4f
     },
     'quantum-measurements.yml': {
         measure: [
@@ -265,7 +271,10 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Test scanning canonical Windows paths',
         ],
         'native-linux': NATIVE_LINUX_STEPS,
+<<<<<<< HEAD
         'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
+=======
+>>>>>>> 00695dc741c92def5a2b58c197741ff07cf80a4f
         'native-parity': [
             'Checkout',
             'Install the pinned Rust toolchain',

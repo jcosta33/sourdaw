@@ -1,3 +1,4 @@
+import { inject } from '#/infra/di/inject';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { audioEngine } from '#/modules/AudioEngine/useCases';
 import { readSecondsAtBeat, readTempoAtBeat, tempoMapStore, transportStore } from '#/modules/Transport/stores';
@@ -30,7 +31,7 @@ type EngineKneadState = KneadClipState & { startBeat: number; endBeat: number; s
  * hosts a Knead device. Reads both the knead and track stores at call time, so
  * it produces correct engine state regardless of which store last mutated.
  */
-function pushKneadStateToEngine(): void {
+function pushKneadStateToEngine(engine: Pick<typeof audioEngine, 'syncKneadState'>): void {
     const state = kneadStore.value;
     if (!state) {
         return;
@@ -61,7 +62,7 @@ function pushKneadStateToEngine(): void {
                 }
             }
 
-            audioEngine.syncKneadState(track.id, trackClipsState);
+            engine.syncKneadState(track.id, trackClipsState);
         }
     }
 }
@@ -80,29 +81,32 @@ function pushKneadStateToEngine(): void {
  * stale anchor puts the engine back on a clip time the scheduler is not
  * playing.
  */
-export function syncKneadToEngine(): () => void {
-    const unsubscribeKnead = kneadStore.subscribe(() => pushKneadStateToEngine());
-    const unsubscribeTracks = trackStore.subscribe(() => pushKneadStateToEngine());
-    const unsubscribeTempoMap = tempoMapStore.subscribe(() => pushKneadStateToEngine());
-    // The transport store carries the playhead, the play flag and the record
-    // flag as well as the base tempo, and only the base tempo moves an anchor —
-    // and only for a project with no tempo map, where it is the whole map.
-    // Pushing on every transport write would re-send every blob on each
-    // transport toggle.
-    let lastBaseTempo = transportStore.value?.tempo;
-    const unsubscribeTransport = transportStore.subscribe(() => {
-        const baseTempo = transportStore.value?.tempo;
-        if (baseTempo === lastBaseTempo) {
-            return;
-        }
-        lastBaseTempo = baseTempo;
-        pushKneadStateToEngine();
-    });
+export const syncKneadToEngine = inject({ audioEngine })(
+    ({ audioEngine }) =>
+        function syncKneadToEngine(): () => void {
+            const unsubscribeKnead = kneadStore.subscribe(() => pushKneadStateToEngine(audioEngine));
+            const unsubscribeTracks = trackStore.subscribe(() => pushKneadStateToEngine(audioEngine));
+            const unsubscribeTempoMap = tempoMapStore.subscribe(() => pushKneadStateToEngine(audioEngine));
+            // The transport store carries the playhead, the play flag and the record
+            // flag as well as the base tempo, and only the base tempo moves an anchor —
+            // and only for a project with no tempo map, where it is the whole map.
+            // Pushing on every transport write would re-send every blob on each
+            // transport toggle.
+            let lastBaseTempo = transportStore.value?.tempo;
+            const unsubscribeTransport = transportStore.subscribe(() => {
+                const baseTempo = transportStore.value?.tempo;
+                if (baseTempo === lastBaseTempo) {
+                    return;
+                }
+                lastBaseTempo = baseTempo;
+                pushKneadStateToEngine(audioEngine);
+            });
 
-    return () => {
-        unsubscribeKnead();
-        unsubscribeTracks();
-        unsubscribeTempoMap();
-        unsubscribeTransport();
-    };
-}
+            return () => {
+                unsubscribeKnead();
+                unsubscribeTracks();
+                unsubscribeTempoMap();
+                unsubscribeTransport();
+            };
+        }
+);

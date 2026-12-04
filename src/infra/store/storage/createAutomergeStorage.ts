@@ -7,6 +7,7 @@ import {
     type CanonicalStorageSlotMutation,
 } from './applyCanonicalStorageSlotMutation';
 import { projectPendingFlush } from './projectPendingFlush';
+import { rebaseDurableFields } from './rebaseDurableFields';
 import { reconcileCrdtSlot, type CrdtEntityIdentityByField, type CrdtSlotPresence } from './reconcileCrdtSlot';
 import { type StorageAdapter, type StorageHydrateOptions } from './types';
 
@@ -2005,16 +2006,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     /**
-     * A pending write's visible value rebased over fresh document authority,
-     * field by field, three ways against the base the write was derived from.
-     * Per durable field: a document value equal to the base means nobody else
-     * touched it, so the write's value stands (a nested edit included); else a
-     * field the write did not change takes the document; else both changed it,
-     * and a scalar keeps the write's value while a nested value takes the
-     * document, because merging rows needs the identity-aware `rebasePending` a
-     * store supplies (issue 5521). Runtime fields are not durable, so the
-     * document owns them. Without a trusted base nothing is known about the
-     * write's own edits and the document wins whole.
+     * A pending write's visible value rebased over fresh document authority:
+     * the durable fields follow `rebaseDurableFields`, and runtime fields are
+     * not durable, so the document owns them. Without a trusted base nothing
+     * is known about the write's own edits and the document wins whole.
      *
      * The rebase of the pending writes behind a refused write follows this
      * rule, and so does a toCrdt slot's hydrate whose flush `projectPendingFlush`
@@ -2034,16 +2029,16 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (trustedBaseValue === null) {
             return { ...pendingValue, ...authorityValue };
         }
-        const durableBase = new Map(Object.entries(toDurable(trustedBaseValue)));
-        const durableAuthority = new Map(Object.entries(toDurable(authorityValue)));
-        const keptFromWrite = Object.entries(toDurable(pendingValue)).filter(([field, pendingField]) => {
-            const baseField = durableBase.get(field);
-            if (!durableAuthority.has(field) || sameDurableValue(durableAuthority.get(field), baseField)) {
-                return true;
-            }
-            return isScalar(pendingField) && !sameDurableValue(pendingField, baseField);
-        });
-        return { ...pendingValue, ...authorityValue, ...Object.fromEntries(keptFromWrite) };
+        return {
+            ...pendingValue,
+            ...authorityValue,
+            ...rebaseDurableFields({
+                base: toDurable(trustedBaseValue),
+                pending: toDurable(pendingValue),
+                authority: toDurable(authorityValue),
+                sameValue: sameDurableValue,
+            }),
+        };
     };
 
     const keepLocalRuntimeState = (
