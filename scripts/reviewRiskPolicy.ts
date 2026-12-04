@@ -152,6 +152,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/confirmReviewRepairs.ts',
     'scripts/cutRelease.ts',
     'scripts/deliverPullRequest.ts',
+    'scripts/deliveryGit.ts',
     'scripts/deliveryLockLegacyIncidents.ts',
     'scripts/deliveryRemoteInspection.ts',
     'scripts/e2eServerIdentity.ts',

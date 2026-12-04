@@ -18,8 +18,25 @@ function measureActiveOption(listbox: Locator) {
     });
 }
 
-test('piano-roll notes keep the active option in view when the list viewport shrinks', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 720 });
+function measureClippedSummaryPixels(dialog: Locator) {
+    return dialog.getByRole('status').evaluate((status) => {
+        const dialog = status.closest('[role="dialog"]');
+        if (!dialog) {
+            throw new Error('The piano-roll selection summary is missing its dialog');
+        }
+
+        const summary = status.getBoundingClientRect();
+        const bounds = dialog.getBoundingClientRect();
+        const lineHeight = Number.parseFloat(getComputedStyle(status).lineHeight);
+        const visibleHeight = Math.min(summary.bottom, bounds.bottom) - Math.max(summary.top, bounds.top);
+        return Math.max(lineHeight - visibleHeight, 0);
+    });
+}
+
+test('piano-roll notes keep the active option and selection summary in view when the list viewport shrinks', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     await setupWorkspace(page);
     await launch_new_project(page);
 
@@ -54,9 +71,15 @@ test('piano-roll notes keep the active option in view when the list viewport shr
     await expect(page.getByLabel(/^16 notes in /)).toBeVisible();
 
     await page.getByRole('button', { name: 'Note navigator' }).press('Enter');
-    const listbox = page.getByRole('listbox', { name: 'Piano roll notes' });
+    const dialog = page.getByRole('dialog', { name: 'Note navigator' });
+    const listbox = dialog.getByRole('listbox', { name: 'Piano roll notes' });
     await expect(listbox).toBeFocused();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Space');
     await page.keyboard.press('End');
+    await page.keyboard.press('Space');
+    await expect(dialog.getByRole('status')).toHaveText('2 notes selected');
+    await expect.poll(() => measureClippedSummaryPixels(dialog)).toBeLessThanOrEqual(1);
     const last = listbox.getByRole('option', { name: /starts at clip beat 3\.75,/ });
     await expect(last).toHaveAttribute('aria-posinset', '16');
     await expect(last).toHaveAttribute('aria-setsize', '16');
@@ -73,6 +96,8 @@ test('piano-roll notes keep the active option in view when the list viewport shr
     await expect(listbox).toBeFocused();
     await expect(listbox).toHaveAttribute('aria-activedescendant', lastId);
     await expect.poll(async () => (await measureActiveOption(listbox)).clippedPixels).toBeLessThanOrEqual(1);
+    await expect(dialog.getByRole('status')).toHaveText('2 notes selected');
+    await expect.poll(() => measureClippedSummaryPixels(dialog)).toBeLessThanOrEqual(1);
 
     await listbox.hover();
     await page.mouse.wheel(0, -64);
