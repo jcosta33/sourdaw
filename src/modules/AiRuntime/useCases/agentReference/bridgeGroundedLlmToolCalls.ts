@@ -91,7 +91,6 @@ import {
     SPENT_CREATION_BUDGET_PREFIX,
 } from './creativeAuthorityReasons';
 import { type CoordinatedTrackList, findCoordinatedTrackLists } from './findCoordinatedTrackLists';
-import { findSentenceLeads } from './findSentenceLeads';
 import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
 import { getArticulationTransferPromptScope } from './getArticulationTransferPromptScope';
 import {
@@ -173,8 +172,6 @@ import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutRefe
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
 import { isBatchLocalDeviceParameterTarget } from './isBatchLocalDeviceParameterTarget';
-import { isInLeadSentence } from './isInLeadSentence';
-import { namesTrackByName } from './namesTrackByName';
 import { projectBatchLocalCreation } from './projectBatchLocalCreation';
 import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
@@ -182,6 +179,7 @@ import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectFo
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
 import { readSectionNameSlots, type SectionNameSlots } from './readSectionNameSlots';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
+import { readTrackControlLeads } from './readTrackControlLeads';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
 import { refinementCourtesy } from './refinementCourtesy';
@@ -2304,19 +2302,21 @@ function getTrackControlTargetPrompt(
     if (startIndex < 0) {
         return stripTrackControlProtectionSpans(prompt, tracks);
     }
-    const instructionStart = clauses[startIndex]?.start ?? 0;
-    const maskedClauses = getPromptClauses(prompt, maskQuotedLabels(maskProjectReferences(prompt, context)));
-    const leads = findSentenceLeads(prompt, maskedClauses, catalog, (text) => namesTrackByName(text, context));
-    const lead = leads.find(
-        (candidate) => candidate.end <= instructionStart && isInLeadSentence(candidate, instructionStart)
-    );
+    const { firstClauseIndex, leadStarts } = readTrackControlLeads({
+        catalog,
+        clauses,
+        context,
+        instructionIndex: startIndex,
+        prompt,
+    });
+    const endsInstruction = (clause: { masked: string; start: number }) =>
+        leadStarts.has(clause.start) || resolveClauseActionIntent(clause.masked, catalog) !== null;
     let endIndex = startIndex;
     for (let index = startIndex + 1; index < clauses.length; index += 1) {
         const clause = clauses[index];
         if (
             !clause ||
-            leads.some((candidate) => candidate.start === clause.start) ||
-            resolveClauseActionIntent(clause.masked, catalog) !== null ||
+            endsInstruction(clause) ||
             collectClearSolosRestrictionClauses(`clear all solos ${clause.text}`).length > 0
         ) {
             break;
@@ -2343,7 +2343,7 @@ function getTrackControlTargetPrompt(
         ranges.push({ start, end: start + clause.text.length });
         searchFrom = start + clause.text.length;
     }
-    const start = lead?.start ?? ranges[startIndex]?.start;
+    const start = ranges[firstClauseIndex]?.start;
     const end = ranges[endIndex]?.end;
     if (start === undefined || end === undefined || end < start) {
         return stripTrackControlProtectionSpans(actionScope.text, tracks);
@@ -4046,6 +4046,39 @@ function validateCreativeValue(
     return 'defer';
 }
 
+/** A labelled name two sections share names neither, and a reference with no label reads its slot whole. */
+function validateSectionNameValue(
+    valueRule: Extract<GroundingValueRule, { kind: 'section-name' | 'section-reference' }>,
+    assertedValue: unknown,
+    promptText: string,
+    context: ProjectContext
+): string | null {
+    const sections = context.sections ?? [];
+    let expectedValue = getSectionNameFromPrompt(promptText);
+    if (
+        expectedValue !== null &&
+        valueRule.kind === 'section-reference' &&
+        namesSeveralSections(expectedValue, sections)
+    ) {
+        return getValueMismatchReason(valueRule.argument);
+    }
+    if (expectedValue === null && valueRule.kind === 'section-reference') {
+        expectedValue = getWholeSectionReferenceName(promptText, sections);
+    }
+    if (
+        expectedValue === null ||
+        typeof assertedValue !== 'string' ||
+        normalizePromptText(assertedValue) !== normalizePromptText(expectedValue)
+    ) {
+        return getValueMismatchReason(valueRule.argument);
+    }
+    return null;
+}
+
+function getScopeStart(scope: { start?: number | undefined } | null): number | undefined {
+    return scope?.start;
+}
+
 function validateGroundedValue(
     valueRule: GroundingValueRule,
     assertedValue: unknown,
@@ -4127,27 +4160,8 @@ function validateGroundedValue(
             return null;
         }
         case 'section-name':
-        case 'section-reference': {
-            let expectedValue = getSectionNameFromPrompt(actionScope.text);
-            if (
-                expectedValue !== null &&
-                valueRule.kind === 'section-reference' &&
-                namesSeveralSections(expectedValue, context.sections ?? [])
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            if (expectedValue === null && valueRule.kind === 'section-reference') {
-                expectedValue = getWholeSectionReferenceName(actionScope.text, context.sections ?? []);
-            }
-            if (
-                expectedValue === null ||
-                typeof assertedValue !== 'string' ||
-                normalizePromptText(assertedValue) !== normalizePromptText(expectedValue)
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            return null;
-        }
+        case 'section-reference':
+            return validateSectionNameValue(valueRule, assertedValue, actionScope.text, context);
         case 'section-new-name': {
             const expectedValue = getSectionNewNameFromPrompt(actionScope.text);
             if (
@@ -5196,7 +5210,7 @@ function groundToolCall({
                 compiledTargetAdmission({
                     argument: targetRule.argument,
                     capability: targetRule.capability,
-                    clauseStart: resolvedActionScope?.start,
+                    clauseStart: getScopeStart(resolvedActionScope),
                     context,
                     referenceResolved: false,
                     selectorTerms: compiledSelectorTerms,
@@ -5327,7 +5341,7 @@ function groundToolCall({
                 ? {
                       argument: targetRule.argument,
                       capability: targetRule.capability,
-                      clauseStart: resolvedActionScope?.start,
+                      clauseStart: getScopeStart(resolvedActionScope),
                       context,
                       dependencyId: typeof dependencyValue === 'string' ? dependencyValue : undefined,
                       referenceResolved: false,
