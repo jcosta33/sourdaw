@@ -178,11 +178,12 @@ describe('selectTake admission and replay', () => {
             throw new Error('Expected take lane state');
         }
         takeLaneStore.set({
-            lanes: current.lanes.map((lane) =>
-                lane.trackId === 'track'
-                    ? { ...lane, takes: lane.takes.map((item) => ({ ...item, selected: item.id === takeId })) }
-                    : lane
-            ),
+            lanes: current.lanes.map((lane) => {
+                if (lane.trackId !== 'track') {
+                    return lane;
+                }
+                return { ...lane, takes: lane.takes.map((item) => ({ ...item, selected: item.id === takeId })) };
+            }),
         });
     }
 

@@ -88,9 +88,13 @@ const order = () => readYeastRack(DEVICE_ID).processors.map((entry) => entry.id)
 const snapshotRack = () => structuredClone(readYeastRack(DEVICE_ID));
 const pastLength = () => undoHistoryStore.value?.past.length ?? 0;
 
-const setParam = (processorId: string, paramId: string, value: number, expectedValue?: number): AppAction => ({
+const setParam = (processorId: string, paramId: string, value: number): AppAction => ({
     type: 'setYeastProcessorParam',
-    payload: { processorId, paramId, value, ...(expectedValue === undefined ? {} : { expectedValue }) },
+    payload: { processorId, paramId, value },
+});
+const setGuardedParam = (processorId: string, paramId: string, value: number, expectedValue: number): AppAction => ({
+    type: 'setYeastProcessorParam',
+    payload: { processorId, paramId, value, expectedValue },
 });
 const setBypass = (processorId: string, bypassed: boolean): AppAction => ({
     type: 'setYeastProcessorBypass',
@@ -260,7 +264,7 @@ const REFUSED_BATCH_ROWS: Row[] = [
     },
     {
         name: 'a parameter guard a peer already invalidated',
-        batch: () => [setParam('arp-1', 'gate', 0.5, 0.123), setParam('arp-2', 'gate', 0.5)],
+        batch: () => [setGuardedParam('arp-1', 'gate', 0.5, 0.123), setParam('arp-2', 'gate', 0.5)],
     },
 ];
 
