@@ -1429,7 +1429,7 @@ describe('bootstrap', () => {
      * one it imports, and the composition root is the only place that can hand
      * it AudioEngine's Worker-backed `buildLevainZoneTables`. Pinned by
      * reference: dropping the registration leaves every bank load rejecting
-     * with "builder is not configured".
+     * with the builder's not-registered error.
      */
     it("wires the Levain zone table builder to AudioEngine's off-render-thread build", () => {
         expect(configureLevainZoneTableBuilderMock).toHaveBeenCalledExactlyOnceWith(buildLevainZoneTablesMock);

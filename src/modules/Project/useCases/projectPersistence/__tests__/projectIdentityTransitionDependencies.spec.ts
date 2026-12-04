@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { failProjectIdentityTransitionDependencies } from '../failProjectIdentityTransitionDependencies';
-import { setProjectIdentityTransitionDependencies } from '../projectIdentityTransitionDependencies';
+import {
+    readProjectIdentityTransitionDependencies,
+    setProjectIdentityTransitionDependencies,
+} from '../projectIdentityTransitionDependencies';
 import { resetProjectIdentityTransitionDependencies } from '../resetProjectIdentityTransitionDependencies';
 import { whenProjectIdentityTransitionDependenciesConfigured } from '../whenProjectIdentityTransitionDependenciesConfigured';
 
@@ -21,6 +24,19 @@ describe('projectIdentityTransitionDependencies', () => {
         });
         await whenProjectIdentityTransitionDependenciesConfigured();
         expect(ready).toBe(true);
+    });
+
+    it('returns the dependencies to unfilled on reset, so a read names the registrar again', () => {
+        setProjectIdentityTransitionDependencies({
+            leaveCollaborationSession: () => Promise.resolve(),
+        });
+        expect(() => readProjectIdentityTransitionDependencies()).not.toThrow();
+
+        resetProjectIdentityTransitionDependencies();
+
+        expect(() => readProjectIdentityTransitionDependencies()).toThrow(
+            'call setProjectIdentityTransitionDependencies() from configureProjectTimeAndIdentity() in src/app/bootstrap.ts'
+        );
     });
 
     it('rejects waiters when identity-transition configuration fails closed', async () => {

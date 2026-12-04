@@ -43,12 +43,20 @@ describe('registerProjectSlotProjections', () => {
 
     it('fills the drum preview source with the live track and MIDI reads and the MIDI candidate projector', () => {
         const { crdtDocument, midi, arrangementStores, midiStores, app } = modules;
+        const { tracks } = arrangementStores.sanitizeTrackSnapshot({
+            tracks: [{ id: 'drum-track', name: 'Drums', kind: 'midi' }],
+        });
+        const notesByClipId = { 'drum-clip': [] };
 
         app.registerProjectSlotProjections();
         const reader = crdtDocument.drumPreviewSourcePort.requireReader();
+        // Seeded after registration, so only reads that reach the live stores return these values.
+        arrangementStores.trackStore.set({ ...arrangementStores.defaultTrackState, tracks });
+        midiStores.midiStore.set({ ...midiStores.defaultMidiStoreState, notesByClipId });
 
+        expect(tracks.map((track) => track.id)).toEqual(['drum-track']);
         expect(reader.projectCandidateNotes).toBe(midi.projectDrumPreviewCandidateNotes);
-        expect(reader.readTracks()).toEqual(arrangementStores.trackStore.value?.tracks ?? []);
-        expect(reader.readMidiState()).toBe(midiStores.midiStore.value);
+        expect(reader.readTracks()).toEqual(tracks);
+        expect(reader.readMidiState()?.notesByClipId).toEqual(notesByClipId);
     });
 });

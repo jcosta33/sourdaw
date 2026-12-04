@@ -59,6 +59,7 @@ export const projectIdentityTransitionConfiguration = {
         configuredBarrier.reject(reason);
     },
     reset(): void {
+        dependencies = null;
         isConfigured = false;
         isFailed = false;
         configuredBarrier = createConfiguredBarrier();
