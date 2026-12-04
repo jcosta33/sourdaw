@@ -16,6 +16,7 @@ const liveMidi = vi.hoisted(() => {
     return { input, inputs: access.inputs };
 });
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -23,7 +24,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { builtinSynthVoice, registerAudioEngine } from '#/modules/AudioEngine/useCases';
+import { builtinSynthVoice } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -106,7 +107,7 @@ const noActionHistoryMetadataPort = {
  */
 describe('recorded controller take commit', () => {
     beforeEach(() => {
-        registerAudioEngine();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('recorded controller take integration');
         removeCrdtDoc('root');
@@ -1067,7 +1068,7 @@ describe('recorded controller take commit', () => {
             it('keeps a held pedal when the already-armed track is selected again', async () => {
                 injectDependencies(selectTrack, { eventBus: { emit: () => Promise.resolve() } });
                 // injectDependencies clears the container, engine token included.
-                registerAudioEngine();
+                fillAudioEngineToken();
                 setWebMidiRuntimeEventBus({ eventBus: { emit: () => Promise.resolve(), on: () => () => {} } });
                 await initWebMidi();
                 setMidiInputTrack(TRACK_ID);

@@ -6,6 +6,7 @@ import {
 } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -305,6 +306,17 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => {
             }),
             setTransportInfo: vi.fn(),
         },
+        readAudioEngine: () => ({
+            ...real.audioEngine,
+            ensureTrackStrip: real.audioEngine.ensureTrackStrip.bind(real.audioEngine),
+            getTrackStrip: real.audioEngine.getTrackStrip.bind(real.audioEngine),
+            beginAudioPreviewIntent: () => ({
+                signal: new AbortController().signal,
+                isCurrent: () => true,
+                release: vi.fn(),
+            }),
+            setTransportInfo: vi.fn(),
+        }),
         stopAllScheduled: vi.fn(),
         refreshSidechainAlignment: vi.fn(),
         scheduleAdjustmentLayers: vi.fn(),
@@ -572,6 +584,7 @@ function reloadSavedRecordingGeometryWithLiveHistory(): void {
 
 describe('punch audio capture loop placement', () => {
     beforeEach(async () => {
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('punch audio capture loop placement');
         removeCrdtDoc('root');

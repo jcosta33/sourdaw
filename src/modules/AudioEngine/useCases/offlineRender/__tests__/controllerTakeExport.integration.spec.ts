@@ -15,6 +15,7 @@ const liveMidi = vi.hoisted(() => {
     return { input };
 });
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import {
@@ -104,6 +105,7 @@ const noActionHistoryMetadataPort = {
  */
 describe('a recorded controller-only take, rendered by the offline export scheduler', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('controller take export integration');
         removeCrdtDoc('root');

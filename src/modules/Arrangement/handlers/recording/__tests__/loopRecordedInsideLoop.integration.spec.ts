@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -181,6 +182,7 @@ function heardPitches(fromBeat: number, toBeat: number): (number | null)[] {
 
 describe('MIDI loop recordings', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         transportStore.set(defaultTransportState);
         playheadWrapCountRef.current = 0;
         configureAutomergeStoragePort(null);
