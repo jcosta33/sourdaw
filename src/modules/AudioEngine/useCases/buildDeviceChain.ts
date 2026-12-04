@@ -12,6 +12,7 @@ import { getAudioDeviceRuntimeSink, type CapturedOfflineInstrument } from '../en
 import { isPluginRequiresIsolationError } from '../engine/pluginHostingErrors';
 import { createExportError } from '../errors/ExportError';
 import { createFaustDeviceExportError } from '../errors/FaustDeviceExportError';
+import { isOfflineDeviceLatencyMismatchError } from '../errors/OfflineDeviceLatencyMismatchError';
 import { isOfflineGrinderSetupError } from '../errors/OfflineGrinderSetupError';
 import { type Device } from '../models/TrackViewTypes';
 import { type OfflineDeviceNode } from '../repositories/devices/types';
@@ -30,6 +31,7 @@ import { isUnsupportedDeviceTypeError } from '../repositories/deviceStrategy/uns
 import { createFaustDevice } from '../repositories/faustDeviceFactory';
 
 import { readLoadedExternalInstanceIds } from './livePlayback/readLoadedExternalInstanceIds';
+import { assertCompensatedDeviceLatency } from './offlineRender/assertCompensatedDeviceLatency';
 import { isOfflineInstrumentDevice } from './offlineRender/isOfflineInstrumentDevice';
 
 export type DeviceNodeEntry = {
@@ -259,6 +261,12 @@ export type BuildDeviceChainContext = {
      * nothing keep the degrade-to-silent contract unchanged.
      */
     cancellationSignal?: AbortSignal;
+    /**
+     * The render's resolved compensation figures, which its strips are delayed
+     * by. A latent device whose own instance reports another latency refuses
+     * the render instead of printing tracks out of line.
+     */
+    deviceLatencyMs?: ReadonlyMap<string, number>;
 };
 
 /**
@@ -501,6 +509,13 @@ export const buildDeviceChain = inject({ logger })(
                                 refuseFailure: refuseFaustFailure,
                             });
                         }
+                        assertCompensatedDeviceLatency({
+                            device,
+                            strategy,
+                            sampleRate: ctx.sampleRate,
+                            deviceLatencyMs: context.deviceLatencyMs,
+                            trackLabel,
+                        });
                     } catch (error) {
                         // Cancellation unwinds the build (#4440): the catch below
                         // degrades and continues, which is exactly wrong for a
@@ -528,12 +543,17 @@ export const buildDeviceChain = inject({ logger })(
                             }
                             throw exportCancelled();
                         }
-                        if (device.type === 'grinder' && contributesAudio && isOfflineGrinderSetupError(error)) {
+                        if (
+                            isOfflineDeviceLatencyMismatchError(error) ||
+                            (device.type === 'grinder' && contributesAudio && isOfflineGrinderSetupError(error))
+                        ) {
                             releaseBuiltStrategies(entries, logger);
                             try {
                                 strategy?.destroy?.();
                             } catch (teardownError) {
-                                logger.warn(`Grinder threw during refused setup teardown: ${String(teardownError)}`);
+                                logger.warn(
+                                    `${device.type} threw during refused setup teardown: ${String(teardownError)}`
+                                );
                             }
                             throw error;
                         }

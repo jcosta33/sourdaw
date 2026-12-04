@@ -4,9 +4,9 @@ import { externalPluginParameterStore } from '#/modules/PluginHost/stores';
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { audioBufferCache } from '../../stores/audioBufferCache';
 import { capturesNativeCalibration } from '../deviceCapabilities/capturesNativeCalibration';
-import { getDeviceLatencyMs } from '../latencyCompensation/compensation/getDeviceLatencyMs';
 import { readLoadedExternalInstanceIds } from '../livePlayback/readLoadedExternalInstanceIds';
 
+import { captureFixedDeviceLatencyMs } from './captureFixedDeviceLatencyMs';
 import { type OfflineRenderRuntimeSource } from './OfflineRenderSource';
 
 type CaptureOfflineRenderRuntimeOptions = {
@@ -25,11 +25,10 @@ export function captureOfflineRenderRuntimeInput(
     { projectOnly = false }: CaptureOfflineRenderRuntimeOptions = {}
 ): OfflineRenderRuntimeSource {
     const sink = getAudioDeviceRuntimeSink();
-    const deviceLatencyMs = new Map<string, number>();
+    const deviceLatencyMs = captureFixedDeviceLatencyMs(tracks, sampleRate);
     const calibrationByDevice = new Map<string, Readonly<Record<string, number>> | null>();
     for (const track of tracks) {
         for (const device of track.devices) {
-            deviceLatencyMs.set(device.id, getDeviceLatencyMs(device.id, device.type, sampleRate));
             if (capturesNativeCalibration(device.type)) {
                 calibrationByDevice.set(
                     device.id,

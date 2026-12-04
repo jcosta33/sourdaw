@@ -105,7 +105,7 @@ export async function createPopSongTemplate(): Promise<void> {
     });
     const reverbShort = createBus({
         name: 'Reverb Short (Plate)',
-        devices: [{ type: 'faust-zita-rev1-reverb', name: 'Plate', params: { dry_wet: 1, fb1: 0.45, fb2: 0.4 } }],
+        devices: [{ type: 'faust-zita-rev1-reverb', name: 'Plate', params: { dry_wet: 1 } }],
     });
     const reverbLong = createBus({
         name: 'Reverb Long (Hall)',

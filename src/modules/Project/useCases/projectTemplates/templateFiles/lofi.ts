@@ -48,7 +48,7 @@ export async function createLofiTemplate(): Promise<void> {
             {
                 type: 'builtin-bitcrusher',
                 name: 'Crush',
-                params: { 'bitcrusher-bits': 10, 'bitcrusher-rate': 0.5, 'bitcrusher-mix': 0.25 },
+                params: { 'crush-bits': 10, 'crush-rate': 2, 'crush-mix': 0.25 },
             },
             {
                 type: 'builtin-eq',

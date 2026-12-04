@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { logger } from '#/infra/logger/appLogger';
 import {
     createCrdtDoc,
     mutateCrdtDoc,
@@ -151,6 +152,21 @@ describe('removeTrack', () => {
             await vi.waitFor(() => {
                 expect(ownerUseCases.unloadPluginCarryingLiveState.mock.calls).toEqual([['inst-a'], ['inst-b']]);
             });
+        });
+
+        it('logs the failed teardown of a direct removal, naming the track', async () => {
+            const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            const track = hostedTrack('t1', ['inst-a']);
+            stageRemoval(track);
+            ownerUseCases.unloadPluginCarryingLiveState.mockRejectedValueOnce(new Error('host gone'));
+
+            removeTrack('t1');
+
+            await vi.waitFor(() => {
+                expect(warn).toHaveBeenCalledWith(expect.stringContaining('removed track t1 failed'));
+            });
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('instance inst-a: host gone'));
+            warn.mockRestore();
         });
 
         it('releases nothing for a track that has no hosted plugin', async () => {
