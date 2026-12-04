@@ -71,11 +71,12 @@ describe('createStripDeviceOperations', () => {
         const { operations } = createOperations(new Map([['selected', fakeTrackNode([], { applyGrinderPreset })]]));
 
         const applying = operations.applyGrinderPreset('selected', 'grinder', grinderPreset);
-        const rejection = expect(applying).rejects.toBe(rejected);
-        // Keep the test's deferred promise handled if the operation stops returning it.
-        void installed.promise.catch(() => {});
+        const rejections = Promise.all([
+            expect(installed.promise).rejects.toBe(rejected),
+            expect(applying).rejects.toBe(rejected),
+        ]);
         installed.reject(rejected);
-        await rejection;
+        await rejections;
     });
 
     it('resolves a Grinder preset write on the fallback graph or for a missing strip without applying it', async () => {
