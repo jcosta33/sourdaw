@@ -61,6 +61,21 @@ function resolveRange(
     return ports.resolveRange(stated, context);
 }
 
+const SINGLE_POINT_RANGE_REASON =
+    'Expected one bar stated as startBar equal to endBar, or a section whose start it opens at';
+
+/** A single-point edit names one bar or a bare section; any spanned range would silently lose its end. */
+function isSinglePointRange(range: unknown): boolean {
+    const stated = readStatedRange(range);
+    if (stated === null) {
+        return true;
+    }
+    if ('section' in stated) {
+        return !('barsBefore' in stated);
+    }
+    return 'startBar' in stated && stated.startBar === stated.endBar;
+}
+
 function transformRangeEdit(
     type: 'deleteTime' | 'duplicateTimeRange',
     { call, context, index, timelineEditPorts }: TimelineEditStrategyInput
@@ -95,6 +110,9 @@ function transformInsertTime({
             `Expected one insertion bar and a whole number of bars from 1 through ${String(MAX_INSERTED_BARS)}`
         );
     }
+    if (!isSinglePointRange(call.arguments.range)) {
+        return rejection(index, call.name, SINGLE_POINT_RANGE_REASON);
+    }
     const beats = resolveRange(call.arguments.range, context, timelineEditPorts);
     if (typeof beats === 'string') {
         return rejection(index, call.name, beats);
@@ -128,6 +146,9 @@ function transformAddTimeSignatureChange({
             'Expected a bar, a numerator from 1 through 32 and a denominator of 2, 4, 8 or 16'
         );
     }
+    if (!isSinglePointRange(call.arguments.range)) {
+        return rejection(index, call.name, SINGLE_POINT_RANGE_REASON);
+    }
     const beats = resolveRange(call.arguments.range, context, timelineEditPorts);
     if (typeof beats === 'string') {
         return rejection(index, call.name, beats);
@@ -143,6 +164,9 @@ function transformRemoveTimeSignatureChange({
 }: TimelineEditStrategyInput): TimelineEditResult {
     if (!hasExactKeys(call.arguments, ['range'])) {
         return rejection(index, call.name, 'Expected exactly one bar');
+    }
+    if (!isSinglePointRange(call.arguments.range)) {
+        return rejection(index, call.name, SINGLE_POINT_RANGE_REASON);
     }
     const beats = resolveRange(call.arguments.range, context, timelineEditPorts);
     if (typeof beats === 'string') {

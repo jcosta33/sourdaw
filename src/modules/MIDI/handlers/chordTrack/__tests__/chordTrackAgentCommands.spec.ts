@@ -131,6 +131,19 @@ describe('addChordEvent as an agent command', () => {
         expect(handleAddChordEvent.validate?.(first, { actions: [first, second], actionIndex: 0 })).toBe(true);
         expect(handleAddChordEvent.validate?.(second, { actions: [first, second], actionIndex: 1 })).toBe(false);
     });
+
+    it('refuses a chord at a negative beat with the reason, though the track exists', () => {
+        const action: AppAction = {
+            type: 'addChordEvent',
+            payload: { beat: -1, root: 0, quality: 'major', eventId: 'c-9' },
+        };
+        const context = { actions: [action], actionIndex: 0 };
+
+        expect(handleAddChordEvent.validate?.(action, context)).toBe(false);
+        expect(handleAddChordEvent.validationRefusalReason?.(action, context)).toBe(
+            'Chord beat must be a finite number of at least 0, got -1'
+        );
+    });
 });
 
 describe('toggleChordTrack as an agent command', () => {

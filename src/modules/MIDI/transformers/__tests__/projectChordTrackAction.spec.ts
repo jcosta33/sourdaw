@@ -8,6 +8,17 @@ const HELD_BEAT: ChordTrackState = {
     events: [{ id: 'chord-m', beat: 4, root: 0, quality: 'major', duration: 4 }],
 };
 
+describe('projectChordTrackAction refusals', () => {
+    it('projects a refused add to the track it was refused against', () => {
+        const projected = projectChordTrackAction(HELD_BEAT, {
+            type: 'addChordEvent',
+            payload: { beat: -1, root: 7, quality: 'major', duration: 4, eventId: 'chord-a' },
+        });
+
+        expect(projected).toEqual(HELD_BEAT);
+    });
+});
+
 describe('projectChordTrackAction ordering', () => {
     it('orders a chord added on a held beat by id, as a reload does, not by arrival', () => {
         const projected = projectChordTrackAction(HELD_BEAT, {

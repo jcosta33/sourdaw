@@ -116,6 +116,39 @@ describe('time signature change undo and refusal', () => {
         expect(secondDescription.inverseAction.payload.expected).toHaveLength(2);
     });
 
+    it('refuses a saved edit whose redo expects the very list it replaces, since an edit that changed nothing records no restore', () => {
+        const list = [{ id: 'ts-16', beat: 16, numerator: 3, denominator: 4 }];
+        const restore: AppAction = {
+            type: 'restoreTimeSignatureChanges',
+            payload: { expected: list, replacement: list },
+        };
+
+        expect(
+            isTimeSignatureChangeSessionEntry({ action: add(16, 3, 4), inverseAction: restore, redoAction: restore })
+        ).toBe(false);
+    });
+
+    it.each([
+        ['a negative beat, numerator and denominator outside the law', add(-1, 99, 3)],
+        ['a negative beat alone', add(-1, 3, 4)],
+        ['a numerator of 33', add(16, 33, 4)],
+        ['a fractional numerator', add(16, 3.5, 4)],
+        ['a denominator of 3', add(16, 3, 3)],
+        ['a change at the project start', add(0, 3, 4)],
+        ['a non-finite beat', add(Number.NaN, 3, 4)],
+        ['a removal at a negative beat', remove(-4)],
+        ['a removal at the project start', remove(0)],
+    ])('refuses a saved edit with no undo that carries %s', (_name, action) => {
+        expect(isTimeSignatureChangeSessionEntry({ action, inverseAction: null })).toBe(false);
+    });
+
+    it.each([
+        ['an addition', add(16, 3, 4)],
+        ['a removal', remove(16)],
+    ])('admits a saved %s with no undo when its payload is one the handler admits', (_name, action) => {
+        expect(isTimeSignatureChangeSessionEntry({ action, inverseAction: null })).toBe(true);
+    });
+
     it('validates a saved entry only when its undo and redo are the two directions of this edit', () => {
         const forward = add(16, 3, 4);
         const { inverseAction, redoAction } = handleAddTimeSignatureChange.describe(forward, {

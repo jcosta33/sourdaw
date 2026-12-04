@@ -5,6 +5,7 @@ import {
 import { getHandlerByType } from '../stores/handlerRegistry';
 
 import { validateTransportBarsSessionEntry } from './validateTransportBarsSessionEntry';
+import { validateTransportToggleSessionEntry } from './validateTransportToggleSessionEntry';
 import { validateVersionedCommandArguments } from './versionedCommandArgumentKeys';
 
 import type { SessionActionContract } from '../stores/undoSessionMirror';
@@ -93,6 +94,20 @@ function createTransportBarsReplayContracts(): readonly SessionActionContract[] 
     return [createTransportBarsReplayContract('setCountInBars'), createTransportBarsReplayContract('setPreRollBars')];
 }
 
+function createTransportToggleReplayContract(actionType: 'toggleCountIn' | 'togglePreRoll'): SessionActionContract {
+    return {
+        actionType,
+        operationVersion: 1,
+        role: 'forward',
+        validateArguments: (payload: unknown) => validateVersionedCommandArguments(actionType, payload),
+        validateEntry: (entry) => validateTransportToggleSessionEntry(actionType, entry),
+    };
+}
+
+function createTransportToggleReplayContracts(): readonly SessionActionContract[] {
+    return [createTransportToggleReplayContract('toggleCountIn'), createTransportToggleReplayContract('togglePreRoll')];
+}
+
 /**
  * Not an agent command, but a person's vertical zoom is undoable and its undo survives a reload. The
  * inverse restores the heights the zoom clamped from, and the zoom's own entry validator binds it.
@@ -146,6 +161,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         },
         ...createVerticalZoomReplayContracts(),
         ...createTransportBarsReplayContracts(),
+        ...createTransportToggleReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),
         createInternalReplayContract('discardDuplicatedClip'),
         createInternalReplayContract('discardDrawnClip'),

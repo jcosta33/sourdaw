@@ -1,9 +1,13 @@
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
+import { BEAT_EPSILON } from '../../models/TempoMap';
 import {
     addTimeSignatureChangeTo,
+    MAX_TIME_SIGNATURE_NUMERATOR,
+    MIN_TIME_SIGNATURE_NUMERATOR,
     removeTimeSignatureChangeFrom,
+    TIME_SIGNATURE_DENOMINATORS,
     timeSignatureChangesEqual,
 } from '../../models/TimeSignatureChangeEdits';
 import { type TimeSignatureChange } from '../../models/TimeSignatureMap';
@@ -60,6 +64,29 @@ function applyEdit(action: AppAction, changes: readonly TimeSignatureChange[]): 
 }
 
 /**
+ * The payload rules a meter-change handler refuses on without the live list: the same numerator,
+ * denominator and beat bounds `findAddRefusal` and `findRemoveRefusal` hold, as far as the saved
+ * action alone can show them. A meter change never sits at the project start.
+ */
+function isReplayableMeterEdit(action: AppAction): boolean {
+    if (action.type === 'removeTimeSignatureChange') {
+        return Number.isFinite(action.payload.beat) && action.payload.beat > BEAT_EPSILON;
+    }
+    if (action.type !== 'addTimeSignatureChange') {
+        return false;
+    }
+    const { beat, numerator, denominator } = action.payload;
+    return (
+        Number.isFinite(beat) &&
+        beat > BEAT_EPSILON &&
+        Number.isInteger(numerator) &&
+        numerator >= MIN_TIME_SIGNATURE_NUMERATOR &&
+        numerator <= MAX_TIME_SIGNATURE_NUMERATOR &&
+        TIME_SIGNATURE_DENOMINATORS.some((allowed) => allowed === denominator)
+    );
+}
+
+/**
  * A saved meter-change edit is replayable only when its undo and redo are the two directions of one
  * restore, and the redo's replacement is exactly what this edit makes of the list the redo expects.
  * An edit that changed nothing records neither.
@@ -67,7 +94,7 @@ function applyEdit(action: AppAction, changes: readonly TimeSignatureChange[]): 
 export function isTimeSignatureChangeSessionEntry(entry: HandlerSessionActionEntry): boolean {
     const { action, inverseAction, redoAction } = entry;
     if (inverseAction === null) {
-        return redoAction === undefined && applyEdit(action, []) !== null;
+        return redoAction === undefined && isReplayableMeterEdit(action);
     }
     if (inverseAction.type !== 'restoreTimeSignatureChanges' || redoAction?.type !== 'restoreTimeSignatureChanges') {
         return false;
