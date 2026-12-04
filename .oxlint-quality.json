@@ -75,6 +75,7 @@
                     "error",
                     { "ignore": ["ForOfStatement", "ForInStatement", "DoWhileStatement"] }
                 ],
+                "eslint/prefer-object-has-own": "error",
                 "sourdaw-craft/no-positional-boolean-flags": "error",
                 "typescript/no-non-null-assertion": "error",
                 "unicorn/no-invalid-remove-event-listener": "error"

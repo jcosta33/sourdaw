@@ -3167,7 +3167,7 @@ async function withAdmittedCreativeReading(
     }
 }
 
-describe('agent acceptance corpora', () => {
+describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
     beforeEach(() => fixtureLifetime.drain());
     it.each([
         ['A small vintage receiver', 'commit'],

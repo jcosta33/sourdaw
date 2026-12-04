@@ -65,6 +65,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
         isMidiTransformDevice: actual.isMidiTransformDevice,
+        hostsPadOutputs: actual.hostsPadOutputs,
         builtinSynthVoice: { read: vi.fn() },
         startFaustNote: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),
