@@ -10,12 +10,14 @@ import {
     CaptureReadError,
     measureEarlyPreview,
     measurePreviewCoverage,
+    measureReferencePhase,
     measureSignalWindow,
     type AuditionObservations,
     type AuditionOperationFailure,
     type AuditionTrial,
 } from './desktopGrandBouleAuditionEvidence.ts';
-import { captureAdmissionFailure, captureBlackHole, captureReadFailure } from './desktopGrandBouleCapture.ts';
+import { captureAdmissionFailure, captureGrandBouleBlackHole, captureReadFailure } from './desktopGrandBouleCapture.ts';
+import { observeGrandBouleReceiverIntegrity } from './desktopGrandBouleReceiverIntegrity.ts';
 import { STEP_TIMEOUT_MS, step } from './packagedAppSession.ts';
 
 const DEVICE = 'BlackHole 2ch';
@@ -143,7 +145,7 @@ async function fixture(page: Page, observations: AuditionObservations): Promise<
     return card;
 }
 
-type Capture = Awaited<ReturnType<typeof captureBlackHole>>;
+type Capture = Awaited<ReturnType<typeof captureGrandBouleBlackHole>>;
 
 function auditionErrorClass(error: unknown): AuditionOperationFailure['error'] {
     if (error instanceof CaptureReadError) {
@@ -307,7 +309,7 @@ async function observeTrialWindows(
             const late = measureSignalWindow(latePcm);
             const early = measureEarlyPreview(latePcm, actionFrame);
             const coverage = measurePreviewCoverage(latePcm);
-            return { positive, late, early, coverage, actionFrame };
+            return { positive, late, early, coverage, latePcm, actionFrame };
         } finally {
             await lateHandle.dispose();
         }
@@ -323,7 +325,7 @@ async function heldTrial(
     kind: AuditionTrial['kind'],
     sentinel: AuditionTrial['scheduled'],
     trace: AuditionTrace
-): Promise<AuditionTrial> {
+) {
     const editor = deviceEditor(page, 'Grand Boule');
     const beat = async () => renderedPlayheadBeat((await page.getByTestId('transport-playhead').textContent()) ?? '');
     const piano = editor.getByLabel('Grand Boule interactive piano', { exact: true });
@@ -359,7 +361,7 @@ async function heldTrial(
         trace.mark('read-playhead');
         const before = await beat();
 
-        const { positive, late, early, coverage, actionFrame } = await observeTrialWindows(
+        const { positive, late, early, coverage, latePcm, actionFrame } = await observeTrialWindows(
             page,
             editor,
             observer,
@@ -391,7 +393,7 @@ async function heldTrial(
             nativeCarrier,
             advancing: before !== null && after !== null && after > before,
         };
-        return trial;
+        return { trial, latePcm };
     } catch (error) {
         trace.recordFirst(error);
         throw error;
@@ -522,7 +524,8 @@ async function observeTrials(
         const sentinelThreshold = Math.max(0.00001, quiet.rms * 10);
         trace.mark('check-scheduled-a3', { measured: sentinel.sentinel, threshold: sentinelThreshold });
         assert(sentinel.sentinel > sentinelThreshold, 'no positive scheduled A3 sentinel');
-        observations.trials.push(await heldTrial(page, observer, observations, kind, sentinel, trace));
+        const { trial, latePcm } = await heldTrial(page, observer, observations, kind, sentinel, trace);
+        observations.trials.push({ ...trial, referencePhase: measureReferencePhase(latePcm) });
         trace.mark('track-identity');
         assert.equal(await selected.getAttribute('data-track-id'), observations.trackId);
     }
@@ -549,7 +552,7 @@ export async function driveDesktopGrandBouleAudition(
     }
     const trace = createAuditionTrace(observations);
     let app: Awaited<ReturnType<typeof launchEditorSession>> | undefined;
-    let capture: Awaited<ReturnType<typeof captureBlackHole>> | undefined;
+    let capture: Awaited<ReturnType<typeof captureGrandBouleBlackHole>> | undefined;
     try {
         app = await launchEditorSession(binary);
         const { page } = app;
@@ -574,7 +577,7 @@ export async function driveDesktopGrandBouleAudition(
         try {
             capture = await step(
                 'admit BlackHole media capture',
-                () => captureBlackHole(page, allowHiddenDefault),
+                () => captureGrandBouleBlackHole(page, allowHiddenDefault),
                 STEP_TIMEOUT_MS
             );
         } catch (error) {
@@ -589,7 +592,13 @@ export async function driveDesktopGrandBouleAudition(
             () => fixture(page, observations),
             8 * STEP_TIMEOUT_MS
         );
-        await observeTrials(page, observer, observations, trace);
+        await observeGrandBouleReceiverIntegrity(
+            page,
+            () => observeTrials(page, observer, observations, trace),
+            (integrity) => {
+                observations.receiverIntegrity = integrity;
+            }
+        );
         trace.mark('final-card');
         await card.waitFor({ state: 'visible' });
     } catch (error) {

@@ -146,14 +146,18 @@ function admissionError(stage: 'input' | 'worklet' | 'graph', error: unknown): C
     return new CaptureAdmissionError(code, { cause: error });
 }
 
+type BlackHoleInputOptions = {
+    device: string;
+    allowHiddenDefault?: boolean;
+    grandBouleAudition?: true;
+};
+
 /** Runs in the packaged app renderer. The caller verifies the OS input before the request. */
 export async function openBlackHoleMedia({
     device,
     allowHiddenDefault = false,
-}: {
-    device: string;
-    allowHiddenDefault?: boolean;
-}) {
+    grandBouleAudition,
+}: BlackHoleInputOptions) {
     const runtimeNavigator: { mediaDevices?: MediaDevices } = navigator;
     const media = runtimeNavigator.mediaDevices;
     if (!media) {
@@ -226,7 +230,13 @@ export async function openBlackHoleMedia({
         }
         let context: AudioContext;
         try {
-            context = new AudioContext();
+            // Chromium sizes its media FIFO from the render buffer. This hint kept both
+            // audition gesture windows usable during a controlled receiver stall.
+            if (grandBouleAudition) {
+                context = new AudioContext({ latencyHint: 0.04 });
+            } else {
+                context = new AudioContext();
+            }
         } catch (error) {
             throw new Error('capture-context-creation-failed', { cause: error });
         }
@@ -239,13 +249,19 @@ export async function openBlackHoleMedia({
     }
 }
 
+export function captureBlackHole(page: Pick<Page, 'evaluateHandle'>, allowHiddenDefault = false) {
+    return captureBlackHoleInput(page, { device: BLACKHOLE_INPUT, allowHiddenDefault });
+}
+
+export function captureGrandBouleBlackHole(page: Pick<Page, 'evaluateHandle'>, allowHiddenDefault = false) {
+    return captureBlackHoleInput(page, { device: BLACKHOLE_INPUT, allowHiddenDefault, grandBouleAudition: true });
+}
+
 /** Isolated receive-only graph. It never connects to any audible destination. */
-export async function captureBlackHole(page: Pick<Page, 'evaluateHandle'>, allowHiddenDefault = false) {
-    const media = await page
-        .evaluateHandle(openBlackHoleMedia, { device: BLACKHOLE_INPUT, allowHiddenDefault })
-        .catch((error: unknown) => {
-            throw admissionError('input', error);
-        });
+async function captureBlackHoleInput(page: Pick<Page, 'evaluateHandle'>, options: BlackHoleInputOptions) {
+    const media = await page.evaluateHandle(openBlackHoleMedia, options).catch((error: unknown) => {
+        throw admissionError('input', error);
+    });
     let stage: 'worklet' | 'graph' = 'worklet';
     try {
         await media.evaluate(async (receiver, source) => {

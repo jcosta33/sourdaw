@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
 
 import { errors, type Page } from 'playwright';
@@ -16,9 +17,11 @@ import {
     freshAuditionObservations,
     measureEarlyPreview,
     measurePreviewCoverage,
+    measureReferencePhase,
     measureSignalWindow,
     validWindow,
     type AuditionObservations,
+    type AuditionReceiverIntegrity,
     type SignalWindow,
 } from '../desktopGrandBouleAuditionEvidence.ts';
 import {
@@ -28,6 +31,7 @@ import {
     openBlackHoleMedia,
     RECEIVE_WORKLET,
 } from '../desktopGrandBouleCapture.ts';
+import { observeGrandBouleReceiverIntegrity } from '../desktopGrandBouleReceiverIntegrity.ts';
 
 const appBoundary = vi.hoisted(() => ({
     launchEditorSession: vi.fn(),
@@ -74,6 +78,14 @@ function auditionPcm(firstFrame: number, frames: number, previewEnd = frames, pr
 function undampedTail(firstFrame: number, frames: number): SignalWindow {
     return measureSignalWindow(auditionPcm(firstFrame, frames));
 }
+const completeReceiverIntegrity = {
+    status: 'complete',
+    onData: 786,
+    provideInput: 2940,
+    fifoFull: 0,
+    underruns: 0,
+} as const;
+
 function complete(): AuditionObservations {
     const o = freshAuditionObservations();
     return {
@@ -85,6 +97,7 @@ function complete(): AuditionObservations {
         deviceId: 'piano',
         appQuit: true,
         quiet: signal(0, 32768, 0, 0),
+        receiverIntegrity: completeReceiverIntegrity,
         trials: (['held', 'release', 'close'] as const).map((kind) => {
             const actionFrame = 70144;
             const late = auditionPcm(69632, 98304, kind === 'held' ? 98304 : 0);
@@ -96,6 +109,7 @@ function complete(): AuditionObservations {
                 late: measureSignalWindow(late),
                 early: measureEarlyPreview(late, actionFrame),
                 coverage: measurePreviewCoverage(late),
+                referencePhase: measureReferencePhase(late),
                 actionFrame,
                 nativeCarrier: true,
                 advancing: true,
@@ -117,6 +131,7 @@ describe('Grand Boule packaged output evidence', () => {
             const trial = o.trials.find((candidate) => candidate.kind === kind)!;
             const late = auditionPcm(69632, 98304, 98304, 65536);
             trial.late = measureSignalWindow(late);
+            trial.referencePhase = measureReferencePhase(late);
             expect(trial.early?.preview).toBeLessThan(0.0002);
             expect(auditionFailure(o)).toBe('preview-did-not-release');
         }
@@ -128,6 +143,7 @@ describe('Grand Boule packaged output evidence', () => {
         trial.late = measureSignalWindow(late);
         trial.early = measureEarlyPreview(late, trial.actionFrame);
         trial.coverage = measurePreviewCoverage(late);
+        trial.referencePhase = measureReferencePhase(late);
         expect(trial.early?.preview).toBeGreaterThan(0.005);
         expect(trial.late.preview).toBeLessThan(0.00001);
         expect(trial.late.minimumSentinel).toBeGreaterThan(0.01);
@@ -140,6 +156,7 @@ describe('Grand Boule packaged output evidence', () => {
         trial.late = measureSignalWindow(late);
         trial.early = measureEarlyPreview(late, trial.actionFrame);
         trial.coverage = measurePreviewCoverage(late);
+        trial.referencePhase = measureReferencePhase(late);
         expect(trial.early?.preview).toBeLessThan(0.0002);
         expect(trial.late.preview).toBeLessThan(0.00001);
         expect(trial.late.minimumSentinel).toBeGreaterThan(0.01);
@@ -197,6 +214,196 @@ describe('Grand Boule packaged output evidence', () => {
         expect(coverage.windows[1]).toMatchObject({ firstFrame: 74432, endFrame: 84032, frames: 9600 });
         expect(coverage.windows.at(-1)).toMatchObject({ firstFrame: 158336, endFrame: 167936, frames: 9600 });
         expect(measurePreviewCoverage({ ...late, values: late.values.slice(0, -1) })).toBeNull();
+    });
+    it.each([44107, 48000])('keeps continuous 220 Hz phase anchored to the late interval at %s Hz', (sampleRate) => {
+        const firstFrame = 69632;
+        const phase = -2.8;
+        const values = Array.from(
+            { length: 98304 },
+            (_, i) => 0.046875 * Math.sin((2 * Math.PI * 220 * i) / sampleRate + phase)
+        );
+        const endFrame = firstFrame + values.length;
+        const witness = measureReferencePhase({ firstFrame, endFrame, sampleRate, values })!;
+        const width = Math.floor(sampleRate * 0.05);
+        expect(witness.sampleRate).toBe(sampleRate);
+        expect(witness.windows).toHaveLength(Math.ceil(values.length / width));
+        for (const [index, window] of witness.windows.entries()) {
+            const start = Math.min(firstFrame + index * width, endFrame - width);
+            expect(window.firstFrame).toBe(start);
+            expect(window.endFrame).toBe(start + width);
+            expect(window.amplitude).toBeCloseTo(0.046875, 10);
+            expect(window.phaseRadians).toBeCloseTo(phase, 10);
+            expect(window.residualRms).toBeLessThan(1e-8);
+        }
+    });
+    it('sees the expected persistent phase step after replaying 128 reference frames', () => {
+        const late = auditionPcm(69632, 98304, 0);
+        const replayStart = 56832;
+        const repeated = 128;
+        const slipped = {
+            ...late,
+            values: late.values.map((value, index) => (index < replayStart ? value : late.values[index - repeated]!)),
+        };
+        const witness = measureReferencePhase(slipped)!;
+        const edge = late.firstFrame + replayStart;
+        const straddling = witness.windows.find((window) => window.firstFrame < edge && edge < window.endFrame)!;
+        expect(straddling).toMatchObject({ firstFrame: 124832, endFrame: 127232 });
+        expect(straddling.residualRms).toBeGreaterThan(0.005);
+        const expectedShift = (-2 * Math.PI * 220 * repeated) / late.sampleRate;
+        for (const window of witness.windows) {
+            if (window === straddling) {
+                continue;
+            }
+            const shift = window.endFrame <= edge ? 0 : expectedShift;
+            expect(Math.cos(window.phaseRadians)).toBeCloseTo(Math.cos(shift), 10);
+            expect(Math.sin(window.phaseRadians)).toBeCloseTo(Math.sin(shift), 10);
+            expect(window.amplitude).toBeCloseTo(0.02, 10);
+        }
+        expect(measurePreviewCoverage(slipped)!.windows.some((window) => window.preview > 0.0003)).toBe(true);
+    });
+    it.each(['held', 'release', 'close'] as const)(
+        'rejects an exact late %s interval with a 128-frame reference slip',
+        (kind) => {
+            const observations = complete();
+            const trial = observations.trials.find((candidate) => candidate.kind === kind)!;
+            const late = auditionPcm(69632, 98304, kind === 'held' ? 98304 : 0);
+            const continuousReference = auditionPcm(69632, 98304, 0).values;
+            for (let i = 56832; i < late.values.length; i++) {
+                late.values[i] = late.values[i]! - continuousReference[i]! + continuousReference[i - 128]!;
+            }
+            trial.late = measureSignalWindow(late);
+            trial.early = measureEarlyPreview(late, trial.actionFrame);
+            trial.coverage = measurePreviewCoverage(late);
+            trial.referencePhase = measureReferencePhase(late);
+            expect(trial.late.minimumSentinel).toBeGreaterThan(0.01);
+            expect(auditionFailure(observations)).toBe('reference-continuity-invalid');
+        }
+    );
+    it('refuses incomplete, shifted, malformed and weak reference phase evidence', () => {
+        const observations = complete();
+        const close = observations.trials[2]!;
+        const measured = close.referencePhase!;
+        const [first, ...rest] = measured.windows;
+        const patchFirst = (change: Partial<NonNullable<typeof first>>) => ({
+            ...measured,
+            windows: [{ ...first!, ...change }, ...rest],
+        });
+        for (const invalid of [
+            null,
+            { ...measured, sampleRate: 44100 },
+            { ...measured, windows: measured.windows.slice(0, -1) },
+            { ...measured, windows: measured.windows.toReversed() },
+            patchFirst({ endFrame: first!.endFrame - 1 }),
+            patchFirst({ phaseRadians: NaN }),
+            patchFirst({ phaseRadians: 3.2 }),
+            patchFirst({ amplitude: Infinity }),
+            patchFirst({ amplitude: 0.0099 }),
+            patchFirst({ residualRms: -1 }),
+        ]) {
+            close.referencePhase = invalid;
+            expect(auditionFailure(observations)).toBe('reference-continuity-invalid');
+        }
+        Reflect.deleteProperty(close, 'referencePhase');
+        expect(auditionFailure(observations)).toBe('reference-continuity-invalid');
+    });
+    it('accepts a small reference phase step across the wrapped angle boundary', () => {
+        const observations = complete();
+        const phase = observations.trials[2]!.referencePhase!;
+        for (const window of phase.windows) {
+            window.phaseRadians = -Math.PI + 0.02;
+        }
+        phase.windows[0]!.phaseRadians = Math.PI - 0.02;
+
+        expect(auditionFailure(observations)).toBeNull();
+    });
+    it('rejects FIFO loss even when a 2400-frame replay preserves the 220 Hz waveform', () => {
+        const observations = complete();
+        const close = observations.trials[2]!;
+        const late = auditionPcm(69632, 98304, 0);
+        const original = late.values.slice();
+        for (let i = 56832; i < late.values.length; i++) {
+            late.values[i] = original[i - 5 * 480]!;
+        }
+        expect(Math.max(...late.values.map((sample, index) => Math.abs(sample - original[index]!)))).toBeLessThan(
+            1e-14
+        );
+        close.late = measureSignalWindow(late);
+        close.early = measureEarlyPreview(late, close.actionFrame);
+        close.coverage = measurePreviewCoverage(late);
+        close.referencePhase = measureReferencePhase(late);
+        expect(auditionFailure(observations)).toBeNull();
+
+        observations.receiverIntegrity = { ...completeReceiverIntegrity, fifoFull: 5 };
+        expect(auditionFailure(observations)).toBe('receiver-integrity-invalid');
+    });
+    it('refuses proof without complete receiver tracing and both callback witnesses', () => {
+        const observations = complete();
+        for (const invalid of [
+            null,
+            { ...completeReceiverIntegrity, status: 'unavailable' as const },
+            { ...completeReceiverIntegrity, status: 'incomplete' as const },
+            { ...completeReceiverIntegrity, status: 'data-loss' as const },
+            { ...completeReceiverIntegrity, onData: 0 },
+            { ...completeReceiverIntegrity, provideInput: 0 },
+            { ...completeReceiverIntegrity, underruns: 1 },
+            { ...completeReceiverIntegrity, onData: Infinity },
+        ]) {
+            observations.receiverIntegrity = invalid;
+            expect(auditionFailure(observations)).toBe('receiver-integrity-invalid');
+        }
+        Reflect.deleteProperty(observations, 'receiverIntegrity');
+        expect(auditionFailure(observations)).toBe('receiver-integrity-invalid');
+    });
+    it('retains a real C4 recurrence without the persistent reference phase shift', () => {
+        const observations = complete();
+        const close = observations.trials[2]!;
+        const start = 56832;
+        const length = 3600;
+        const late = auditionPcm(69632, 98304, 0);
+        for (let i = 0; i < length; i++) {
+            const envelope = Math.sin((Math.PI * i) / length) ** 2;
+            const c4 = 0.03 * envelope * Math.sin((2 * Math.PI * 261.625565 * i) / late.sampleRate);
+            late.values[start + i] = late.values[start + i]! + c4;
+        }
+        close.late = measureSignalWindow(late);
+        close.early = measureEarlyPreview(late, close.actionFrame);
+        close.coverage = measurePreviewCoverage(late);
+        close.referencePhase = measureReferencePhase(late);
+        expect(close.early?.preview).toBeLessThan(0.0002);
+        expect(close.late.preview).toBeLessThan(0.00001);
+        expect(auditionFailure(observations)).toBe('preview-did-not-release');
+        const witness = close.referencePhase!;
+        expect(Math.max(...witness.windows.map((window) => window.residualRms))).toBeGreaterThan(0.01);
+        const burstStart = late.firstFrame + start;
+        const burstEnd = burstStart + length;
+        const before = witness.windows.filter((window) => window.endFrame <= burstStart);
+        const after = witness.windows.filter((window) => window.firstFrame >= burstEnd);
+        expect(before.length).toBeGreaterThan(0);
+        expect(after.length).toBeGreaterThan(0);
+        for (const window of [...before, ...after]) {
+            expect(window.phaseRadians).toBeCloseTo(0, 10);
+        }
+    });
+    it('omits reference phase for malformed or incomplete late PCM', () => {
+        const late = auditionPcm(69632, 98304, 0);
+        for (const invalid of [
+            { ...late, firstFrame: -1 },
+            { ...late, endFrame: late.endFrame + 1 },
+            { ...late, sampleRate: Infinity },
+            { ...late, values: late.values.slice(0, -1) },
+            { ...late, values: [...late.values, 0] },
+        ]) {
+            expect(measureReferencePhase(invalid)).toBeNull();
+        }
+        const gap = 49091;
+        const nonFinite = [...late.values];
+        nonFinite[gap] = NaN;
+        expect(measureReferencePhase({ ...late, values: nonFinite })).toBeNull();
+
+        const sparse = late.values.slice(0, gap).concat(Array<number>(1), late.values.slice(gap + 1));
+        expect(sparse).toHaveLength(late.values.length);
+        expect(gap in sparse).toBe(false);
+        expect(measureReferencePhase({ ...late, values: sparse })).toBeNull();
     });
     it('refuses missing, shifted, truncated or invalid C4 coverage', () => {
         const o = complete();
@@ -613,6 +820,203 @@ describe('read-only BlackHole input admission', () => {
     });
 });
 
+const mediaStreamCategory = 'disabled-by-default-mediastream';
+function receiverEvent(name: string, args?: object) {
+    return { name: `WebAudioMediaStreamAudioSink::${name}`, cat: mediaStreamCategory, args };
+}
+
+function mockReceiverTrace() {
+    const session = new EventEmitter();
+    const dispatch = async (method: string, _options?: object) => {
+        if (method === 'Tracing.end') {
+            session.emit('Tracing.dataCollected', { value: [receiverEvent('OnData'), receiverEvent('ProvideInput')] });
+            session.emit('Tracing.tracingComplete', { dataLossOccurred: false });
+        }
+    };
+    const send = vi.fn(dispatch);
+    const detach = vi.fn();
+    const newCDPSession = vi.fn().mockResolvedValue(Object.assign(session, { send, detach }));
+    const context = () => ({ newCDPSession });
+    const page = { context } as unknown as Page;
+    return { page, context, newCDPSession, session, send, detach, dispatch };
+}
+
+describe('Grand Boule receiver integrity trace', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('counts exact FIFO events and callback witnesses without retaining any raw trace data', async () => {
+        const trace = mockReceiverTrace();
+        const observe = vi.fn(async () => {
+            trace.session.emit('Tracing.dataCollected', {
+                value: [
+                    receiverEvent('OnData', { frames: 480, private: 'device detail' }),
+                    receiverEvent('OnData under lock'),
+                    { ...receiverEvent('OnData FIFO full'), cat: 'audio' },
+                    ...Array.from({ length: 5 }, () => receiverEvent('OnData FIFO full')),
+                    receiverEvent('ProvideInput underrun'),
+                ],
+            });
+        });
+        const report = vi.fn<(integrity: AuditionReceiverIntegrity) => void>();
+        await observeGrandBouleReceiverIntegrity(trace.page, observe, report);
+        expect(trace.newCDPSession).toHaveBeenCalledExactlyOnceWith(trace.page);
+        expect(trace.send.mock.calls).toEqual([
+            [
+                'Tracing.start',
+                {
+                    transferMode: 'ReportEvents',
+                    bufferUsageReportingInterval: 1000,
+                    traceConfig: {
+                        recordMode: 'recordUntilFull',
+                        traceBufferSizeInKb: 8192,
+                        includedCategories: [mediaStreamCategory],
+                        excludedCategories: ['*'],
+                    },
+                },
+            ],
+            ['Tracing.end'],
+        ]);
+        expect(trace.send.mock.invocationCallOrder[0]).toBeLessThan(observe.mock.invocationCallOrder[0]!);
+        expect(observe.mock.invocationCallOrder[0]).toBeLessThan(trace.send.mock.invocationCallOrder[1]!);
+        expect(report).toHaveBeenCalledExactlyOnceWith({
+            status: 'complete',
+            onData: 2,
+            provideInput: 1,
+            fifoFull: 5,
+            underruns: 1,
+        });
+        expect(trace.detach).toHaveBeenCalledExactlyOnceWith();
+        expect(trace.session.eventNames()).toEqual([]);
+    });
+
+    it.each([
+        { payload: { dataLossOccurred: true }, expected: 'data-loss' },
+        { payload: {}, expected: 'incomplete' },
+        { payload: { dataLossOccurred: false, stream: 'unexpected' }, expected: 'incomplete' },
+    ])('refuses a malformed or lossy trace completion $payload', async ({ payload, expected }) => {
+        const trace = mockReceiverTrace();
+        trace.send.mockImplementation(async (method) => {
+            if (method === 'Tracing.end') {
+                trace.session.emit('Tracing.tracingComplete', payload);
+            }
+        });
+        const report = vi.fn();
+
+        await observeGrandBouleReceiverIntegrity(trace.page, vi.fn(), report);
+
+        expect(report).toHaveBeenCalledExactlyOnceWith({
+            status: expected,
+            onData: 0,
+            provideInput: 0,
+            fifoFull: 0,
+            underruns: 0,
+        });
+        expect(trace.detach).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it.each([
+        { event: 'Tracing.dataCollected', payload: null, status: 'incomplete' },
+        { event: 'Tracing.bufferUsage', payload: { percentFull: 1 }, status: 'data-loss' },
+    ])('refuses a partial trace after $event', async ({ event, payload, status }) => {
+        const trace = mockReceiverTrace();
+        const report = vi.fn();
+        await observeGrandBouleReceiverIntegrity(
+            trace.page,
+            async () => {
+                trace.session.emit(event, payload);
+            },
+            report
+        );
+
+        expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status }));
+        expect(trace.detach).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('preserves the action failure and detaches when the trace command is unsupported', async () => {
+        const trace = mockReceiverTrace();
+        const actionFailure = new Error('first action failure');
+        trace.send.mockRejectedValueOnce(new Error('Tracing.start is unsupported'));
+        const report = vi.fn();
+        const observe = vi.fn().mockRejectedValue(actionFailure);
+
+        await expect(observeGrandBouleReceiverIntegrity(trace.page, observe, report)).rejects.toBe(actionFailure);
+
+        expect(trace.send).toHaveBeenCalledOnce();
+        expect(trace.detach.mock.invocationCallOrder[0]).toBeLessThan(observe.mock.invocationCallOrder[0]!);
+        expect(report).toHaveBeenCalledExactlyOnceWith({
+            status: 'unavailable',
+            onData: 0,
+            provideInput: 0,
+            fifoFull: 0,
+            underruns: 0,
+        });
+    });
+
+    it('retains the first action error when Chromium never flushes the trace', async () => {
+        vi.useFakeTimers();
+        const trace = mockReceiverTrace();
+        const actionFailure = new Error('first action failure');
+        const ended = Promise.withResolvers<void>();
+        trace.send.mockImplementation(async (method) => {
+            if (method === 'Tracing.end') {
+                ended.resolve();
+            }
+        });
+        const report = vi.fn();
+        const outcome = observeGrandBouleReceiverIntegrity(
+            trace.page,
+            vi.fn().mockRejectedValue(actionFailure),
+            report
+        ).catch((error: unknown) => error);
+
+        await ended.promise;
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(await outcome).toBe(actionFailure);
+        expect(trace.detach).toHaveBeenCalledExactlyOnceWith();
+        expect(report).toHaveBeenCalledExactlyOnceWith({
+            status: 'incomplete',
+            onData: 0,
+            provideInput: 0,
+            fifoFull: 0,
+            underruns: 0,
+        });
+    });
+
+    it('ends the trace once at its duration limit and refuses the partial trace', async () => {
+        vi.useFakeTimers();
+        const trace = mockReceiverTrace();
+        const observed = Promise.withResolvers<void>();
+        const started = Promise.withResolvers<void>();
+        const report = vi.fn();
+        const outcome = observeGrandBouleReceiverIntegrity(
+            trace.page,
+            async () => {
+                started.resolve();
+                await observed.promise;
+            },
+            report
+        );
+
+        await started.promise;
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(trace.send).toHaveBeenCalledTimes(2);
+        expect(trace.send).toHaveBeenLastCalledWith('Tracing.end');
+        expect(trace.detach).toHaveBeenCalledExactlyOnceWith();
+        observed.resolve();
+        await outcome;
+
+        expect(trace.send).toHaveBeenCalledTimes(2);
+        expect(trace.detach).toHaveBeenCalledExactlyOnceWith();
+        expect(report).toHaveBeenCalledExactlyOnceWith({
+            status: 'incomplete',
+            onData: 1,
+            provideInput: 1,
+            fifoFull: 0,
+            underruns: 0,
+        });
+    });
+});
+
 describe('packaged audition capture admission', () => {
     const device = 'BlackHole 2ch';
 
@@ -621,6 +1025,81 @@ describe('packaged audition capture admission', () => {
         vi.unstubAllGlobals();
         vi.resetAllMocks();
     });
+
+    it.each([
+        { route: 'general', contextArguments: [] },
+        { route: 'audition', contextArguments: [{ latencyHint: 0.04 }] },
+    ] as const)(
+        'constructs the $route receiver with its own latency through the page evaluation',
+        async ({ route, contextArguments }) => {
+            vi.stubEnv('RUNNER_ENVIRONMENT', undefined);
+            execFileSync.mockReturnValue(`${device}\n`);
+            const stop = vi.fn();
+            const contextOpened = vi.fn();
+            const contextClosed = vi.fn();
+            const addModule = vi.fn().mockRejectedValue(new Error('controlled worklet initialization failure'));
+            const track = { label: device, stop, getSettings: () => ({ deviceId: 'virtual-id' }) };
+            const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [track], getAudioTracks: () => [track] });
+            vi.stubGlobal('navigator', {
+                mediaDevices: {
+                    enumerateDevices: vi
+                        .fn()
+                        .mockResolvedValue([{ kind: 'audioinput', deviceId: 'virtual-id', label: device }]),
+                    getUserMedia,
+                },
+            });
+            vi.stubGlobal(
+                'AudioContext',
+                class {
+                    audioWorklet = { addModule };
+                    close = contextClosed;
+                    constructor(...options: [AudioContextOptions?]) {
+                        contextOpened(...options);
+                    }
+                }
+            );
+            const page = {
+                setDefaultTimeout: vi.fn(),
+                getByRole: vi.fn(),
+                evaluateHandle: vi.fn(
+                    async (evaluate: typeof openBlackHoleMedia, options: Parameters<typeof openBlackHoleMedia>[0]) => {
+                        const opened = await evaluate(options);
+                        return {
+                            evaluate: (read: (media: typeof opened, source?: string) => unknown, source?: string) =>
+                                read(opened, source),
+                            dispose: vi.fn(),
+                        };
+                    }
+                ),
+            };
+            const app = { page };
+            appBoundary.launchEditorSession.mockResolvedValue(app);
+            const observations = freshAuditionObservations();
+            const drivers = {
+                general: async () =>
+                    captureBlackHole(page as unknown as Pick<Page, 'evaluateHandle'>).catch(captureAdmissionFailure),
+                audition: async () => {
+                    await driveDesktopGrandBouleAudition('packaged-binary', observations);
+                    return observations.unavailable;
+                },
+            };
+
+            expect(await drivers[route]()).toBe('capture-worklet-failed');
+            expect(contextOpened).toHaveBeenCalledExactlyOnceWith(...contextArguments);
+            expect(getUserMedia).toHaveBeenCalledExactlyOnceWith({
+                audio: {
+                    deviceId: { exact: 'virtual-id' },
+                    echoCancellation: { exact: false },
+                    noiseSuppression: { exact: false },
+                    autoGainControl: { exact: false },
+                },
+                video: false,
+            });
+            expect(addModule).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('blob:'));
+            expect(stop).toHaveBeenCalledExactlyOnceWith();
+            expect(contextClosed).toHaveBeenCalledExactlyOnceWith();
+        }
+    );
 
     it.each([
         { kind: 'unexpected', error: new Error('unexpected decoder failure'), unavailable: null },
@@ -710,7 +1189,7 @@ describe('packaged audition capture admission', () => {
         const mouse = { move: vi.fn(), down: vi.fn(), up: vi.fn() };
         const keyboard = { press: vi.fn() };
         const gesture = {
-            pressFrame: () => (mouse.down.mock.calls.length === 1 ? 32768 : null),
+            pressFrame: (): number | null => (mouse.down.mock.calls.length === 1 ? 32768 : null),
             actionFrame: () => 70144,
             cleanup: vi.fn(),
         };
@@ -723,6 +1202,7 @@ describe('packaged audition capture admission', () => {
                 dispose: vi.fn(),
             }),
         };
+        const closeEditor = { focus: vi.fn(), evaluate: vi.fn().mockResolvedValue(true), press: vi.fn() };
         const locator = {
             getByRole: (_role: string, query?: { name: unknown }) => {
                 if (query?.name === 'Stop') {
@@ -733,6 +1213,9 @@ describe('packaged audition capture admission', () => {
                 }
                 if (query?.name === 'Pause') {
                     return { waitFor: pause };
+                }
+                if (query?.name === 'Close Grand Boule') {
+                    return closeEditor;
                 }
                 return locator;
             },
@@ -761,9 +1244,11 @@ describe('packaged audition capture admission', () => {
                 return 'false';
             },
         };
+        const transportTrace = mockReceiverTrace();
         const app = {
             page: {
                 ...locator,
+                context: transportTrace.context,
                 mouse,
                 keyboard,
                 setDefaultTimeout: vi.fn(),
@@ -778,8 +1263,68 @@ describe('packaged audition capture admission', () => {
         };
         vi.stubGlobal('window', { sourdaw: { invoke: readNative } });
         appBoundary.launchEditorSession.mockResolvedValue(app);
-        return { app, stop, play, pause, readout, readNative, setFiles, close, sample, piano, gesture };
+        return { app, stop, play, pause, readout, readNative, setFiles, close, sample, piano, gesture, transportTrace };
     }
+
+    it('traces all three exact audition arms after fixture import and before capture teardown', async () => {
+        const { app, stop, play, readout, sample, setFiles, close, gesture, transportTrace } = mockAuditionApp();
+        let playing = false;
+        let beat = 1;
+        const pressFrame = () => 32768 + (play.mock.calls.length - 1) * 262144;
+        play.mockImplementation(async () => {
+            playing = true;
+            beat = 1;
+        });
+        stop.mockImplementation(async () => {
+            playing = false;
+        });
+        readout.mockImplementation(async () => {
+            if (!playing) {
+                return 'Bars 1.1.0';
+            }
+            beat++;
+            return `Bars 1.${beat}.0`;
+        });
+        gesture.pressFrame = pressFrame;
+        gesture.actionFrame = () => pressFrame() + 36864 + 512;
+        sample.mockImplementation(async (start, count) => {
+            if (start === 0 && !playing) {
+                return { firstFrame: 0, endFrame: count, sampleRate: 48000, values: Array<number>(count).fill(0) };
+            }
+            if (start === 0) {
+                return auditionPcm(pressFrame() - 32768, count, 0);
+            }
+            const preview = count === 32768 || play.mock.calls.length === 1;
+            const pcm = auditionPcm(start - (pressFrame() - 32768), count, preview ? count : 0);
+            return { ...pcm, firstFrame: start, endFrame: start + count };
+        });
+        const observations = freshAuditionObservations();
+
+        await driveDesktopGrandBouleAudition('packaged-binary', observations);
+
+        expect(observations.trials.map((trial) => trial.kind)).toEqual(['held', 'release', 'close']);
+        expect(auditionFailure(observations)).toBeNull();
+        expect(sample.mock.calls.filter(([, count]) => count === 98304)).toEqual([
+            [69632, 98304],
+            [331776, 98304],
+            [593920, 98304],
+        ]);
+        expect(transportTrace.newCDPSession).toHaveBeenCalledExactlyOnceWith(app.page);
+        expect(transportTrace.send).toHaveBeenCalledTimes(2);
+        expect(transportTrace.send).toHaveBeenLastCalledWith('Tracing.end');
+        const [traceStarted, traceEnded] = transportTrace.send.mock.invocationCallOrder;
+        expect(setFiles.mock.invocationCallOrder[0]).toBeLessThan(traceStarted!);
+        expect(traceStarted).toBeLessThan(stop.mock.invocationCallOrder[0]!);
+        expect(sample.mock.invocationCallOrder.at(-1)).toBeLessThan(traceEnded!);
+        expect(traceEnded).toBeLessThan(close.mock.invocationCallOrder[0]!);
+        expect(observations.receiverIntegrity).toEqual({
+            status: 'complete',
+            onData: 1,
+            provideInput: 1,
+            fifoFull: 0,
+            underruns: 0,
+        });
+    });
 
     it('retains a first-trial Stop timeout even when capture cleanup also fails', async () => {
         const { app, stop, play, setFiles, close } = mockAuditionApp();
@@ -863,7 +1408,8 @@ describe('packaged audition capture admission', () => {
 
     it('attributes a second-roll playhead stall to release after completing the held arm', async () => {
         vi.useFakeTimers();
-        const { app, stop, play, pause, readout, readNative, sample, piano, gesture } = mockAuditionApp();
+        const { app, stop, play, pause, readout, readNative, sample, piano, gesture, setFiles, close, transportTrace } =
+            mockAuditionApp();
         const quiet = await sample(0, 32768);
         sample
             .mockClear()
@@ -908,6 +1454,21 @@ describe('packaged audition capture admission', () => {
         expect(app.page.mouse.up).toHaveBeenCalledExactlyOnceWith();
         expect(gesture.cleanup).toHaveBeenCalledExactlyOnceWith();
         expect(app.page.keyboard.press).not.toHaveBeenCalled();
+        expect(transportTrace.newCDPSession).toHaveBeenCalledExactlyOnceWith(app.page);
+        expect(transportTrace.send).toHaveBeenCalledTimes(2);
+        expect(transportTrace.send).toHaveBeenLastCalledWith('Tracing.end');
+        const [traceStarted, traceEnded] = transportTrace.send.mock.invocationCallOrder;
+        expect(setFiles.mock.invocationCallOrder[0]).toBeLessThan(traceStarted!);
+        expect(traceStarted).toBeLessThan(stop.mock.invocationCallOrder[0]!);
+        expect(readNative.mock.invocationCallOrder.at(-1)).toBeLessThan(traceEnded!);
+        expect(traceEnded).toBeLessThan(close.mock.invocationCallOrder[0]!);
+        expect(observations.receiverIntegrity).toEqual({
+            status: 'complete',
+            onData: 1,
+            provideInput: 1,
+            fifoFull: 0,
+            underruns: 0,
+        });
         expect(observations.trials).toEqual([
             expect.objectContaining({
                 kind: 'held',
@@ -916,8 +1477,20 @@ describe('packaged audition capture admission', () => {
                 nativeCarrier: true,
                 advancing: true,
                 early: expect.objectContaining({ preview: expect.closeTo(0.0084, 4) }),
+                referencePhase: {
+                    sampleRate: 48000,
+                    windows: expect.arrayContaining([
+                        expect.objectContaining({
+                            firstFrame: 69632,
+                            endFrame: 72032,
+                            amplitude: expect.closeTo(0.02, 3),
+                        }),
+                        expect.objectContaining({ firstFrame: 165536, endFrame: 167936 }),
+                    ]),
+                },
             }),
         ]);
+        expect(JSON.stringify(observations.trials)).not.toContain('"values"');
         expect(observations.operationFailure).toEqual({
             operation: 'advance-playhead',
             trial: 'release',
@@ -995,6 +1568,7 @@ describe('packaged audition capture admission', () => {
             expect(page.evaluateHandle).toHaveBeenCalledExactlyOnceWith(openBlackHoleMedia, {
                 device,
                 allowHiddenDefault: allowed,
+                grandBouleAudition: true,
             });
             expect(appBoundary.quitEditorSession).toHaveBeenCalledExactlyOnceWith(app);
             expect(observations.appQuit).toBe(true);

@@ -1,3 +1,5 @@
+const REFERENCE_HZ = 220;
+const REFERENCE_PHASE_STEP_LIMIT = 0.25;
 const PREVIEW_HZ = 261.625565;
 const RELEASE_RATIO_LIMIT = 0.35;
 const POST_ACTION_FRAMES = 98304;
@@ -6,6 +8,14 @@ type FrameSpan = { firstFrame: number; endFrame: number };
 type RawSignalWindow = FrameSpan & { sampleRate: number; values: number[] };
 type PreviewWindow = FrameSpan & { frames: number; preview: number };
 type PreviewCoverage = { sampleRate: number; windows: PreviewWindow[] };
+type ReferencePhaseWindow = FrameSpan & {
+    amplitude: number;
+    /** Radians in a sine basis anchored to late.firstFrame; interpret with amplitude. */
+    phaseRadians: number;
+    /** Hann-weighted RMS remaining after fitting the reference. */
+    residualRms: number;
+};
+type ReferencePhase = { sampleRate: number; windows: ReferencePhaseWindow[] };
 
 export type SignalWindow = {
     firstFrame: number;
@@ -26,6 +36,7 @@ export type AuditionTrial = {
     late: SignalWindow;
     early: PreviewWindow | null;
     coverage: PreviewCoverage | null;
+    referencePhase?: ReferencePhase | null;
     actionFrame: number;
     nativeCarrier: boolean;
     advancing: boolean;
@@ -64,6 +75,15 @@ export type AuditionOperationFailure = {
     restartClock?:
         'advancing' | 'playing-motion-unobserved' | 'transport-stopped' | 'engine-not-rendering' | 'unavailable';
 };
+export const MAX_RECEIVER_TRACE_EVENTS = 200_000;
+export type AuditionReceiverIntegrity = {
+    status: 'complete' | 'unavailable' | 'incomplete' | 'data-loss';
+    onData: number;
+    provideInput: number;
+    fifoFull: number;
+    underruns: number;
+};
+
 export type AuditionObservations = {
     input: string | null;
     output: string | null;
@@ -73,6 +93,7 @@ export type AuditionObservations = {
     quiet: SignalWindow | null;
     trials: AuditionTrial[];
     operationFailure: AuditionOperationFailure | null;
+    receiverIntegrity?: AuditionReceiverIntegrity | null;
     unavailable: string | null;
     appQuit: boolean;
 };
@@ -89,6 +110,7 @@ export function freshAuditionObservations(): AuditionObservations {
         quiet: null,
         trials: [],
         operationFailure: null,
+        receiverIntegrity: null,
         unavailable: null,
         appQuit: false,
     };
@@ -144,8 +166,25 @@ export function auditionFailure(observations: AuditionObservations) {
         if (!trialSignalValid(t, floor)) {
             return 'positive-or-sentinel-lost';
         }
+        if (!referenceContinuityValid(t, floor)) {
+            return 'reference-continuity-invalid';
+        }
+    }
+    if (!receiverIntegrityValid(observations.receiverIntegrity)) {
+        return 'receiver-integrity-invalid';
     }
     return previewReleaseFailure(observations.trials, floor);
+}
+
+function receiverIntegrityValid(integrity: AuditionObservations['receiverIntegrity']): boolean {
+    return (
+        integrity?.status === 'complete' &&
+        [integrity.onData, integrity.provideInput].every(
+            (count) => Number.isSafeInteger(count) && count > 0 && count <= MAX_RECEIVER_TRACE_EVENTS
+        ) &&
+        integrity.fifoFull === 0 &&
+        integrity.underruns === 0
+    );
 }
 
 function previewReleaseFailure(trials: AuditionTrial[], floor: number) {
@@ -248,6 +287,46 @@ function trialSignalValid(trial: AuditionTrial, floor: number): boolean {
     );
 }
 
+function referenceContinuityValid({ late, scheduled, referencePhase }: AuditionTrial, floor: number): boolean {
+    if (!referencePhase || referencePhase.sampleRate !== late.sampleRate || !Array.isArray(referencePhase.windows)) {
+        return false;
+    }
+    const spans = referencePhaseSpans(late);
+    if (referencePhase.windows.length !== spans.length) {
+        return false;
+    }
+    const minimumAmplitude = Math.max(floor, scheduled.sentinel * 0.5);
+    let previousPhase: number | null = null;
+    for (const [index, span] of spans.entries()) {
+        const window = referencePhase.windows[index];
+        if (
+            !window ||
+            window.firstFrame !== span.firstFrame ||
+            window.endFrame !== span.endFrame ||
+            !Number.isFinite(window.amplitude) ||
+            window.amplitude < minimumAmplitude ||
+            window.amplitude > 2 ||
+            !Number.isFinite(window.phaseRadians) ||
+            Math.abs(window.phaseRadians) > Math.PI ||
+            !Number.isFinite(window.residualRms) ||
+            window.residualRms < 0 ||
+            window.residualRms > 2
+        ) {
+            return false;
+        }
+        if (previousPhase !== null) {
+            const step = window.phaseRadians - previousPhase;
+            const wrappedStep = Math.atan2(Math.sin(step), Math.cos(step));
+            // Release grading needs a coherent reference even when the capture clock hid a FIFO loss.
+            if (Math.abs(wrappedStep) > REFERENCE_PHASE_STEP_LIMIT) {
+                return false;
+            }
+        }
+        previousPhase = window.phaseRadians;
+    }
+    return true;
+}
+
 function trialClockValid(trial: AuditionTrial, sampleRate: number): boolean {
     const { positive, late, scheduled, pressFrame, actionFrame } = trial;
     const windowsValid = [positive, late, scheduled].every(
@@ -314,15 +393,19 @@ export function measureEarlyPreview(raw: RawSignalWindow, actionFrame: number): 
     return measurePreviewWindow(raw, earlyFrameRange(actionFrame, raw.sampleRate));
 }
 
+function hasExactLateFrames(raw: RawSignalWindow): boolean {
+    return (
+        validSampleRate(raw.sampleRate) &&
+        Number.isSafeInteger(raw.firstFrame) &&
+        raw.firstFrame >= 0 &&
+        Number.isSafeInteger(raw.endFrame) &&
+        raw.endFrame - raw.firstFrame === POST_ACTION_FRAMES &&
+        raw.values.length === POST_ACTION_FRAMES
+    );
+}
+
 export function measurePreviewCoverage(raw: RawSignalWindow): PreviewCoverage | null {
-    if (
-        !validSampleRate(raw.sampleRate) ||
-        !Number.isSafeInteger(raw.firstFrame) ||
-        raw.firstFrame < 0 ||
-        !Number.isSafeInteger(raw.endFrame) ||
-        raw.endFrame - raw.firstFrame !== POST_ACTION_FRAMES ||
-        raw.values.length !== POST_ACTION_FRAMES
-    ) {
+    if (!hasExactLateFrames(raw)) {
         return null;
     }
     const windows: PreviewWindow[] = [];
@@ -336,11 +419,85 @@ export function measurePreviewCoverage(raw: RawSignalWindow): PreviewCoverage | 
     return { sampleRate: raw.sampleRate, windows };
 }
 
+function referencePhaseSpans({ firstFrame, endFrame, sampleRate }: FrameSpan & { sampleRate: number }): FrameSpan[] {
+    const width = Math.floor(sampleRate * 0.05);
+    const lastStart = endFrame - width;
+    const windows: FrameSpan[] = [];
+    for (let start = firstFrame; start < lastStart; start += width) {
+        windows.push({ firstFrame: start, endFrame: start + width });
+    }
+    windows.push({ firstFrame: lastStart, endFrame });
+    return windows;
+}
+
+function fitReferencePhase(raw: RawSignalWindow, span: FrameSpan): ReferencePhaseWindow | null {
+    const offset = span.firstFrame - raw.firstFrame;
+    const width = span.endFrame - span.firstFrame;
+    const radiansPerFrame = (2 * Math.PI * REFERENCE_HZ) / raw.sampleRate;
+    let sineSquared = 0;
+    let cosineSquared = 0;
+    let sineCosine = 0;
+    let signalSine = 0;
+    let signalCosine = 0;
+    let signalSquared = 0;
+    let totalWeight = 0;
+    for (let i = 0; i < width; i++) {
+        const sample = raw.values[offset + i]!;
+        if (!Number.isFinite(sample)) {
+            return null;
+        }
+        const weight = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (width - 1));
+        const phase = radiansPerFrame * (offset + i);
+        const sine = Math.sin(phase);
+        const cosine = Math.cos(phase);
+        sineSquared += weight * sine * sine;
+        cosineSquared += weight * cosine * cosine;
+        sineCosine += weight * sine * cosine;
+        signalSine += weight * sample * sine;
+        signalCosine += weight * sample * cosine;
+        signalSquared += weight * sample * sample;
+        totalWeight += weight;
+    }
+    if (!Number.isFinite(signalSquared)) {
+        return null;
+    }
+    // Solve both weighted quadratures together so rounded frame spans need not contain whole cycles.
+    const determinant = sineSquared * cosineSquared - sineCosine * sineCosine;
+    const sine = (signalSine * cosineSquared - signalCosine * sineCosine) / determinant;
+    const cosine = (signalCosine * sineSquared - signalSine * sineCosine) / determinant;
+    const residualSquared = (signalSquared - sine * signalSine - cosine * signalCosine) / totalWeight;
+    return {
+        ...span,
+        amplitude: Math.hypot(sine, cosine),
+        phaseRadians: Math.atan2(cosine, sine),
+        residualRms: Math.sqrt(Math.max(0, residualSquared)),
+    };
+}
+
+/** Adjacent 50 ms reference fits, with a full-width final fit pinned to the interval end. */
+export function measureReferencePhase(raw: RawSignalWindow): ReferencePhase | null {
+    if (!hasExactLateFrames(raw)) {
+        return null;
+    }
+    const windows: ReferencePhaseWindow[] = [];
+    for (const span of referencePhaseSpans(raw)) {
+        const window = fitReferencePhase(raw, span);
+        if (!window) {
+            return null;
+        }
+        windows.push(window);
+    }
+    return { sampleRate: raw.sampleRate, windows };
+}
+
 export function measureSignalWindow(raw: RawSignalWindow): SignalWindow {
     const tail = raw.values.slice(-32768);
     let minimumSentinel = Infinity;
     for (let i = 0; i < raw.values.length; i += 8192) {
-        minimumSentinel = Math.min(minimumSentinel, magnitude(raw.values.slice(i, i + 8192), 220, raw.sampleRate));
+        minimumSentinel = Math.min(
+            minimumSentinel,
+            magnitude(raw.values.slice(i, i + 8192), REFERENCE_HZ, raw.sampleRate)
+        );
     }
     return {
         firstFrame: raw.firstFrame,
@@ -348,7 +505,7 @@ export function measureSignalWindow(raw: RawSignalWindow): SignalWindow {
         sampleRate: raw.sampleRate,
         frames: raw.values.length,
         rms: Math.sqrt(tail.reduce((sum, v) => sum + v * v, 0) / tail.length),
-        sentinel: magnitude(tail, 220, raw.sampleRate),
+        sentinel: magnitude(tail, REFERENCE_HZ, raw.sampleRate),
         preview: magnitude(tail, PREVIEW_HZ, raw.sampleRate),
         minimumSentinel,
     };
