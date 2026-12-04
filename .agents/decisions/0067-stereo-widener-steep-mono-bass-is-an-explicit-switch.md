@@ -52,6 +52,11 @@ track that printed it.
    graph: the mix recipes' insert steps, the project templates and the Nebula Drift demo. A recipe
    step that retunes an existing widener sets it to 1, because the recipe's claims are measured on
    the steep law. A plain device add starts on from the descriptor default.
+6. **The adjustment bus's width layer keeps the legacy filter.** `AdjustmentBusNode` builds a
+   widener for a `stereo-width` adjustment layer from the layer's own settings, which never stored the
+   switch, so a stored width layer would otherwise change sound with this decision. Its construction
+   site hands the device `width-mono-bass-steep: 0` before the layer's translated parameters, and no
+   other adjustment effect is touched.
 
 ## Alternatives considered
 

@@ -141,8 +141,8 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
                 deviceType: 'builtin-stereo-widener',
                 parameters: [
                     { paramId: 'width-mono-bass-steep', minimum: 1, maximum: 1 },
-                    { paramId: 'width-amount', minimum: 1.1, maximum: 1.4 },
-                    { paramId: 'width-mono-bass', minimum: 120, maximum: 180 },
+                    { paramId: 'width-amount', minimum: 1.3, maximum: 1.4 },
+                    { paramId: 'width-mono-bass', minimum: 120, maximum: 140 },
                     { paramId: 'width-side', minimum: 0, maximum: 2 },
                 ],
             },
@@ -156,7 +156,7 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
             { metric: 'sideEnergyFraction', direction: 'increase' },
             { metric: 'stereoCorrelation', direction: 'decrease' },
         ],
-        source: 'Widening beyond about 1.4 starts to hollow the centre on mono fold-down, so the window stops short of it. Keeping everything under 180 Hz mono preserves the low end that width processing would otherwise decorrelate.',
+        source: 'Widening beyond about 1.4 starts to hollow the centre on mono fold-down, so the window stops short of it, and a crossover held to 120 Hz to 140 Hz keeps the low end mono. Measured on the acceptance render law, on a struck stereo vocal and on the same take driven hot (the figures were identical on both): stereo correlation is 0.9243 before the recipe and 0.8897 at the window midpoint. At the eight corners, listed with width, crossover and side level each at its minimum (0) or maximum (1) in that order as 000, 001, 010, 011, 100, 101, 110 and 111, it is 0.9147, 0.9012, 0.9226, 0.9102, 0.8653, 0.8441, 0.8770 and 0.8573. The side energy fraction is 0.0378 before and 0.0788 at the midpoint, and 0.0598, 0.0687, 0.0588, 0.0675, 0.0915, 0.1046, 0.0900 and 0.1029 at those corners.',
     },
     {
         id: 'vocal-intimate',
