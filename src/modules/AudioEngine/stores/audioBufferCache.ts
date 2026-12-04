@@ -2276,8 +2276,9 @@ function ensureDurableAudioBuffers(
 }
 
 /** The durable owned-id set is fetched before any deletion decision in every
- * collection run (issue #3777). A missing or rejected provider leaves the
- * owned set unknown, so no entry can be proven unowned and nothing is deleted. */
+ * collection run (issue #3777). A rejected provider leaves the owned set
+ * unknown, so no entry can be proven unowned and nothing is deleted. An
+ * unfilled provider port throws, so the collection rejects before deleting. */
 type AudioBufferOwnershipCensus = {
     ids: ReadonlySet<string>;
     isCurrent: () => boolean;
@@ -2310,10 +2311,6 @@ function requireCurrentAudioOwnership(census: AudioBufferOwnershipCensus, transa
 
 async function readDurableOwnedIdsOrAbort(): Promise<AudioBufferOwnershipCensus | null> {
     const pending = fetchDurableOwnedAudioBufferIds();
-    if (pending === null) {
-        logger.warn('[audioBufferCache] Durable ownership provider is unavailable; deletion refused');
-        return null;
-    }
     try {
         const value = await pending;
         const snapshot = isOwnershipSnapshot(value);

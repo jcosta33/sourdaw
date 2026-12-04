@@ -174,11 +174,9 @@ describe('collectDurableOwnedAudioBufferIds storage integration', () => {
     let installation: TransactionalIndexedDbInstallation;
     let modules: SubjectModules;
     let getProjectDatabase: () => IDBDatabase | undefined;
-    let resetAudioOwnership: (() => void) | undefined;
 
     beforeEach(async () => {
         vi.resetModules();
-        resetAudioOwnership = undefined;
         window.localStorage.clear();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         installation = installTransactionalIndexedDb();
@@ -195,7 +193,6 @@ describe('collectDurableOwnedAudioBufferIds storage integration', () => {
     }, 30_000);
 
     afterEach(async () => {
-        resetAudioOwnership?.();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
         await installation.dispose();
@@ -239,7 +236,6 @@ describe('collectDurableOwnedAudioBufferIds storage integration', () => {
             import('#/modules/AudioEngine/stores'),
         ]);
         audio.configureDurableAudioBufferOwnership(modules.collectDurableOwnedAudioBufferIds);
-        resetAudioOwnership = () => audio.configureDurableAudioBufferOwnership(null);
         audioBufferCache.set(bufferId, makeAudioBuffer(0.5));
         const before = await audioBufferCache.ensureDurable([bufferId]);
         expect(before.status).toBe('durable');

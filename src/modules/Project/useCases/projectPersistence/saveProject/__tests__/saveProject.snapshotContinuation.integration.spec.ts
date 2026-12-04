@@ -353,18 +353,11 @@ describe('saveProject snapshot continuation', () => {
 
     afterEach(async () => {
         await settleNativePreparationWorkers();
-        const [
-            { configureDurableAudioBufferOwnership },
-            { stopActiveAutoSave },
-            { clearHandlerRegistry },
-            { Container },
-        ] = await Promise.all([
-            import('#/modules/AudioEngine/useCases'),
+        const [{ stopActiveAutoSave }, { clearHandlerRegistry }, { Container }] = await Promise.all([
             import('../../helpers/stopActiveAutoSave'),
             import('#/modules/Command/stores'),
             import('#/infra/di/Container'),
         ]);
-        configureDurableAudioBufferOwnership(null);
         stopActiveAutoSave();
         clearHandlerRegistry();
         Container.clear();
