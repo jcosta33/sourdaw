@@ -17,12 +17,24 @@ import { describe, expect, it } from 'vitest';
 
 import { takeLaneStore, type Device, type Track } from '#/modules/Arrangement/stores';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
-import { projectChannelBend, projectClipControllerEvents, shouldPlayMidiEvent } from '#/modules/MIDI/useCases';
+import {
+    createGrooveMidiEventProjector,
+    projectChannelBend,
+    projectClipControllerEvents,
+    shouldPlayMidiEvent,
+} from '#/modules/MIDI/useCases';
+import { projectPpqEndpoints as projectTempoMapEndpoints } from '#/modules/Transport/useCases';
 
 import { type AudioGraphScheduledMidiEvent } from '../../../models/AudioGraphBackend';
-import { type OfflineMidiEventProjector } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
+import {
+    type OfflineClipControllerProjector,
+    type OfflineMidiEventProjector,
+} from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type OfflinePpqEndpointProjector } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { type ResolvedClip } from '../../offlineRender/resolveTrackClipsWithComping';
 import { liveTempoTimeline } from '../liveTempoTimeline';
+import { mergeChannelMessages } from '../mergeChannelMessages';
+import { projectHostedChannelMessages } from '../projectHostedChannelMessages';
 import { projectLiveMidiProgramme } from '../projectLiveMidiProgramme';
 
 const SAMPLE_RATE = 48_000;
@@ -206,5 +218,266 @@ describe('projectLiveMidiProgramme — a hosted instrument’s stored controller
             { time: 2.5, note: 60, velocity: 100, channel: 0, isNoteOn: true },
             { time: 3, note: 60, velocity: 0, channel: 0, isNoteOn: false },
         ]);
+    });
+});
+
+describe('projectHostedChannelMessages — messages merged with the notes (#7685)', () => {
+    const PEDAL = 64;
+    const identityBeatToSeconds = (beat: number): number => beat;
+
+    function move(value: number, beat: number, closesClip = false) {
+        return { id: `move-${value}`, controller: PEDAL, value, beat, channel: 0, closesClip };
+    }
+
+    /** The clip at `index` starts on beat `index`, which is how the stub projector finds its moves. */
+    function resolved(index: number): ResolvedClip {
+        return {
+            ...clip({ id: `clip-${index}`, startBeat: index, endBeat: 100 }),
+            regionStartBeat: index,
+            regionEndBeat: 100,
+            sourceStartBeat: 0,
+        };
+    }
+
+    function messagesFor(movesByClip: readonly (readonly ReturnType<typeof move>[])[]) {
+        const projectClipControllers: OfflineClipControllerProjector = ({ clip: playing }) =>
+            movesByClip[playing.startBeat] ?? [];
+        return projectHostedChannelMessages({
+            clips: movesByClip.map((_, index) => resolved(index)),
+            source: {
+                ccByClipId: {},
+                pitchBendByClipId: {},
+                projectClipControllers,
+                projectChannelBend: null,
+            },
+            projectBeatToSeconds: identityBeatToSeconds,
+            sampleRate: SAMPLE_RATE,
+            span: { startSeconds: 0, endSeconds: 10 },
+        });
+    }
+
+    it('B4: two moves ascending by one ulp inside one frame keep their written times', () => {
+        const messages = messagesFor([[move(1, 4), move(2, 4.000000000000001)]]);
+
+        expect(messages.map((event) => event.time)).toEqual([4, 4.000000000000001]);
+        expect(mergeChannelMessages([], messages)).toEqual(messages);
+    });
+});
+
+/**
+ * Real clips through the live projection and the real controller, groove and tempo projectors.
+ *
+ * A beat becomes a time by rounding to a sample, so two beats one ulp apart share a time unless a
+ * sample boundary falls between them. Each pair below straddles one: found by searching, from the
+ * sample count a head start rounds to, for the neighbouring floats the rounding splits, then an
+ * offset whose `offset + (start - offset)` misses the start onto the other side. Each row asserts
+ * that split first, so a change to the clock fails the row instead of leaving it blind.
+ */
+describe('a clip head and the clip before it, through the live projection (#7685)', () => {
+    type TempoChanges = Parameters<typeof projectTempoMapEndpoints>[0]['changes'];
+    type Fixture = Readonly<{
+        name: string;
+        tempo: number;
+        changes: TempoChanges;
+        offset: number;
+        start: number;
+    }>;
+
+    const projectMidiEventsReal = createGrooveMidiEventProjector(null);
+    const CLIP_BEATS = 3;
+
+    const undershoots: readonly Fixture[] = [
+        { name: '120 bpm', tempo: 120, changes: [], offset: 1.1, start: 5.100104166666667 },
+        { name: '140 bpm', tempo: 140, changes: [], offset: 1.1, start: 5.833357638888889 },
+        { name: '150 bpm', tempo: 150, changes: [], offset: 1.1, start: 6.250026041666666 },
+        {
+            name: 'a tempo change before the boundary',
+            tempo: 120,
+            changes: [{ id: 'slower', beat: 2, tempo: 90, curve: 'instant' }],
+            offset: 1.3,
+            start: 3.750015625,
+        },
+    ];
+    const overshoots: readonly Fixture[] = [
+        { name: '140 bpm', tempo: 140, changes: [], offset: 1.4, start: 5.83345486111111 },
+        { name: '150 bpm', tempo: 150, changes: [], offset: 1.4, start: 6.250078124999999 },
+        {
+            name: 'a tempo change before the boundary',
+            tempo: 120,
+            changes: [{ id: 'slower', beat: 2, tempo: 90, curve: 'instant' }],
+            offset: 0.7,
+            start: 3.7500781249999995,
+        },
+    ];
+
+    function secondsOf({ tempo, changes }: Fixture, beat: number): number {
+        return projectTempoMapEndpoints({
+            startPpq: beat,
+            endPpq: beat,
+            defaultTempo: tempo,
+            sampleRate: SAMPLE_RATE,
+            changes,
+        }).startSeconds;
+    }
+
+    function hostedEvents(
+        fixture: Fixture,
+        clips: Track['clips'],
+        stored: {
+            notes?: MidiStoreState['notesByClipId'];
+            controllers: MidiStoreState['ccByClipId'];
+        },
+        span = { startSeconds: 0, endSeconds: 1000 }
+    ): readonly AudioGraphScheduledMidiEvent[] {
+        const strip = track(hostedInstrument, clips);
+        const programme = projectLiveMidiProgramme({
+            stripTracks: [strip],
+            attachedInstanceIds: new Set(['i1']),
+            bakedStripIds: new Set(),
+            carriedStripIds: new Set([strip.id]),
+            notesByClipId: stored.notes ?? {},
+            takeLanes: takeLaneStore.value,
+            tempoTimeline: liveTempoTimeline,
+            probabilitySeed: 1,
+            defaultTempo: fixture.tempo,
+            sampleRate: SAMPLE_RATE,
+            changes: fixture.changes,
+            projectPpqEndpoints: projectTempoMapEndpoints,
+            projectMidiEvents: projectMidiEventsReal,
+            selectProbability: shouldPlayMidiEvent,
+            projectChordPitch: null,
+            resolveArticulationId: null,
+            hostedChannelMessages: {
+                ccByClipId: stored.controllers,
+                pitchBendByClipId: {},
+                projectClipControllers: projectClipControllerEvents,
+                projectChannelBend,
+            },
+            span,
+        });
+        return programme.targets.flatMap((target) => target.events);
+    }
+
+    const sustain = (id: string, beat: number, value: number) => ({
+        id,
+        controller: 64,
+        value,
+        beat,
+        channel: 0,
+    });
+
+    /** Clip A ends where clip B begins at `start`; B enters its material at `offset`. */
+    function abutting(fixture: Fixture) {
+        const { start, offset } = fixture;
+        const first = clip({ id: 'clip-a', startBeat: start - CLIP_BEATS, endBeat: start });
+        const second = clip({ id: 'clip-b', startBeat: start, endBeat: start + CLIP_BEATS, midiOffsetBeats: offset });
+        return { clips: [first, second] };
+    }
+
+    function label(event: AudioGraphScheduledMidiEvent): string {
+        if ('message' in event) {
+            return event.message.kind === 'control-change'
+                ? `cc${event.message.controller}:${event.message.value}`
+                : event.message.kind;
+        }
+        return event.isNoteOn ? `on${event.note}` : `off${event.note}`;
+    }
+
+    it.each(undershoots)(
+        'B1/B3: the lift of the clip before and the press of the clip after, $name, share one instant, lift first',
+        (fixture) => {
+            const { start, offset } = fixture;
+            // The row's premise: the rebased head lands a float under the start, on the sample before it.
+            expect(offset + (start - offset)).toBeLessThan(start);
+            expect(secondsOf(fixture, offset + (start - offset))).toBeLessThan(secondsOf(fixture, start));
+            const { clips } = abutting(fixture);
+
+            const events = hostedEvents(fixture, clips, {
+                controllers: {
+                    'clip-a': [sustain('a-down', 0, 127), sustain('a-up', CLIP_BEATS, 0)],
+                    'clip-b': [sustain('b-down', offset, 127)],
+                },
+            });
+
+            expect(events.map(label)).toEqual(['cc64:127', 'cc64:0', 'cc64:127']);
+            expect(events.map((event) => event.time)).toEqual([
+                secondsOf(fixture, start - CLIP_BEATS),
+                secondsOf(fixture, start),
+                secondsOf(fixture, start),
+            ]);
+        }
+    );
+
+    it.each(overshoots)(
+        'B2: a head controller and a head strike, $name, share one instant, controller first',
+        (fixture) => {
+            const { start, offset } = fixture;
+            // The row's premise: the rebased head lands a float over the start, on the sample after it.
+            expect(offset + (start - offset)).toBeGreaterThan(start);
+            expect(secondsOf(fixture, offset + (start - offset))).toBeGreaterThan(secondsOf(fixture, start));
+            const head = clip({ id: 'clip-b', startBeat: start, endBeat: start + CLIP_BEATS, midiOffsetBeats: offset });
+
+            const events = hostedEvents(fixture, [head], {
+                notes: { 'clip-b': [{ id: 'n', pitch: 60, startBeat: offset, duration: 1, velocity: 100 }] },
+                controllers: { 'clip-b': [{ id: 'mod', controller: 1, value: 64, beat: offset, channel: 0 }] },
+            });
+
+            expect(events.map(label)).toEqual(['cc1:64', 'on60', 'off60']);
+            expect(events[0]?.time).toBe(secondsOf(fixture, start));
+            expect(events[1]?.time).toBe(secondsOf(fixture, start));
+        }
+    );
+
+    describe('with the clip before holding a note that ends on the boundary', () => {
+        const fixture = undershoots[0]!;
+        const { start, offset } = fixture;
+        const { clips } = abutting(fixture);
+        const stored = {
+            notes: { 'clip-a': [{ id: 'held', pitch: 60, startBeat: 0, duration: CLIP_BEATS, velocity: 100 }] },
+            controllers: {
+                'clip-a': [sustain('a-down', 0, 127), sustain('a-up', CLIP_BEATS, 0)],
+                'clip-b': [sustain('b-down', offset, 127)],
+            },
+        };
+
+        it('B4: the release of the note stays ahead of the lift and the press', () => {
+            expect(hostedEvents(fixture, clips, stored).map(label)).toEqual([
+                'cc64:127',
+                'on60',
+                'off60',
+                'cc64:0',
+                'cc64:127',
+            ]);
+        });
+
+        it('B4: a span opening on the boundary keeps the lift and the press it holds', () => {
+            const events = hostedEvents(fixture, clips, stored, {
+                startSeconds: secondsOf(fixture, start),
+                endSeconds: 1000,
+            });
+
+            expect(events.filter((event) => 'message' in event).map(label)).toEqual(['cc64:0', 'cc64:127']);
+        });
+    });
+
+    it('places a controller and a note on one content beat of a later loop pass at one instant, controller first', () => {
+        const fixture: Fixture = { name: 'looped', tempo: 120, changes: [], offset: 0.2, start: 0.9 };
+        const looped = clip({
+            id: 'clip-b',
+            startBeat: fixture.start,
+            endBeat: fixture.start + 4,
+            midiOffsetBeats: fixture.offset,
+            loopEnabled: true,
+            loopLength: 2,
+        });
+
+        const events = hostedEvents(fixture, [looped], {
+            notes: { 'clip-b': [{ id: 'n', pitch: 60, startBeat: 1.3, duration: 0.25, velocity: 100 }] },
+            controllers: { 'clip-b': [{ id: 'mod', controller: 1, value: 64, beat: 1.3, channel: 0 }] },
+        });
+
+        expect(events.map(label)).toEqual(['cc1:64', 'on60', 'off60', 'cc1:64', 'on60', 'off60']);
+        expect(events[3]?.time).toBe(events[4]?.time);
+        expect(events[0]?.time).toBe(events[1]?.time);
     });
 });
