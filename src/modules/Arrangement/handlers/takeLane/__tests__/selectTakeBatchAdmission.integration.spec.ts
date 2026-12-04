@@ -326,10 +326,11 @@ describe('selectTake admission and replay', () => {
         it.each(MODES)('commits the $mode batch when the selection is of another lane', async (mode) => {
             const result = await executeAppActionBatch([select('y', 'other'), rewrite()], mode.options);
 
-            expect({ status: result.status, regions: compedLane()?.activeCompRegions }).toEqual({
-                status: 'committed',
-                regions: [],
-            });
+            expect({
+                status: result.status,
+                regions: compedLane()?.activeCompRegions,
+                otherSelected: selectedTakeId('other'),
+            }).toEqual({ status: 'committed', regions: [], otherSelected: 'y' });
         });
 
         it.each(MODES)('refuses the $mode batch with the lane unchanged and no undo entry', async (mode) => {

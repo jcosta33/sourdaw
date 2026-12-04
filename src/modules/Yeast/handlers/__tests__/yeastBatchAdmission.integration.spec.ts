@@ -275,6 +275,9 @@ type PeerCase = {
     read: () => unknown;
     peer: () => Promise<unknown>;
     peerValue: unknown;
+    /** The peer edit after the undo, when the value that differs from the redo's expected state is not `peer`'s. */
+    redoPeer?: () => Promise<unknown>;
+    redoPeerValue?: unknown;
     /** The undo leg's payload key that carries its expected state. */
     expectedKey: 'expectedValue' | 'expectedBypassed' | 'expectedOrder' | 'expectedSteps';
     type: 'setYeastProcessorParam' | 'setYeastProcessorBypass' | 'reorderYeastProcessor' | 'setYeastArpPattern';
@@ -306,6 +309,8 @@ const PEER_CASES: PeerCase[] = [
         read: order,
         peer: async () => reorderYeastProcessor(1, 0),
         peerValue: ['arp-3', 'arp-2', 'arp-1'],
+        // The same peer move after the undo has restored the rack to its seed order.
+        redoPeerValue: ['arp-2', 'arp-1', 'arp-3'],
         expectedKey: 'expectedOrder',
     },
     {
@@ -315,6 +320,9 @@ const PEER_CASES: PeerCase[] = [
         read: () => processor('arp-1').bypassed,
         peer: async () => setYeastProcessorBypass('arp-1', false),
         peerValue: false,
+        // After the undo the flag is false, so only a peer writing true makes the redo stale.
+        redoPeer: async () => setYeastProcessorBypass('arp-1', true),
+        redoPeerValue: true,
         expectedKey: 'expectedBypassed',
     },
 ];
@@ -492,24 +500,22 @@ describe('Yeast processor edit admission and replay', () => {
                 expect(undoHistoryStore.value?.future).toHaveLength(0);
             });
 
-            // A peer edit of a two-valued flag after the undo can only restore the flag's post-undo value,
-            // which the redo's expected state matches, so no peer edit makes a bypass redo stale.
-            it.runIf(guard.type !== 'setYeastProcessorBypass')(
-                'refuses the redo and keeps the peer value',
-                async () => {
-                    await seed();
-                    await executeAppActionBatch([guard.action()], ATOMIC_OPTIONS);
-                    await undo();
-                    await guard.peer();
-                    const peerState = guard.read();
-                    const futureBefore = undoHistoryStore.value?.future.length;
+            it('refuses the redo and keeps the peer value', async () => {
+                await seed();
+                await executeAppActionBatch([guard.action()], ATOMIC_OPTIONS);
+                await undo();
+                await (guard.redoPeer ?? guard.peer)();
+                const peerState = guard.read();
+                expect(peerState).toEqual(guard.redoPeerValue ?? guard.peerValue);
+                const pastBefore = pastLength();
+                const futureBefore = undoHistoryStore.value?.future.length;
 
-                    await redo();
+                await redo();
 
-                    expect(guard.read()).toEqual(peerState);
-                    expect(undoHistoryStore.value?.future).toHaveLength(futureBefore ?? 0);
-                }
-            );
+                expect(guard.read()).toEqual(peerState);
+                expect(pastLength()).toBe(pastBefore);
+                expect(undoHistoryStore.value?.future).toHaveLength(futureBefore ?? 0);
+            });
 
             it('stays refused in an atomic batch when the recorded inverse carries no expected state', async () => {
                 await seed({ type: guard.type, key: guard.expectedKey });
