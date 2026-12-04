@@ -43,11 +43,6 @@ registerDeviceEnginePorts();
 const TRACK_ID = 'wide-track';
 const DEVICE_ID = 'widener-1';
 const STORED_RECORD = { 'width-amount': 1.2, 'width-mid': 0, 'width-side': 0, 'width-mono-bass': 150 };
-
-/** A record the store may keep and write to, so the expected one stays untouched. */
-function storedRecord(): Record<string, number> {
-    return { 'width-amount': 1.2, 'width-mid': 0, 'width-side': 0, 'width-mono-bass': 150 };
-}
 const SWITCH = 'width-mono-bass-steep';
 
 type RootDocument = { tracks?: { tracks: Track[] } };
@@ -96,7 +91,8 @@ beforeEach(() => {
                         name: 'Widener',
                         type: 'builtin-stereo-widener',
                         bypassed: false,
-                        parameterValues: storedRecord(),
+                        // A copy the store may write to, so the expected record stays untouched.
+                        parameterValues: structuredClone(STORED_RECORD),
                     },
                 ],
             },

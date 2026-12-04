@@ -28,7 +28,11 @@ const SOURCE_CACHE_BYTES = 64 * 1024 * 1024;
 /** One partial in each analysis band from bass to air, so every spectral figure has something to move. */
 const PARTIAL_HZ = [110, 330, 1000, 3000, 6000, 12_000] as const;
 
-/** Butterworth Q (1/sqrt 2) in the decibels Web Audio's `highpass` reads Q in; the widener's mono-bass stages use it. */
+/**
+ * Butterworth Q (1/sqrt 2) in the decibels Web Audio's `highpass` reads Q in; the widener's mono-bass stages use it.
+ * Stated here, not imported from the engine, so the law stays an independent model of the node: the engine's
+ * own constant is held to the 1.122 and 0.5 responses by the real-render spec createStereoWidenerMonoBass.spec.ts.
+ */
 const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
 /** A Web Audio filter node's default Q, which `highpass` reads in decibels: the legacy mono-bass stage's. */
 const LEGACY_HIGH_PASS_Q_DB = 1;

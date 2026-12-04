@@ -48,9 +48,8 @@ import { COMPRESSOR_AUTO_MAKEUP_LEGACY_VALUE } from '#/utils/dynamicsCompressorM
  * (`width-mono-bass-steep`) runs the other way: a new widener starts on, and a
  * record without the key reads as off, the old resonant filter (ADR 0067). A
  * record that carries the key, either value, is the user's setting and is never
- * touched. The fill is idempotent the
- * same way the rescale is: once filled the key is present, and a present key
- * never fires it again.
+ * touched. The fill is idempotent the same way the rescale is: once filled the
+ * key is present, and a present key never fires it again.
  *
  * ## Stored encoding of a fill
  *
