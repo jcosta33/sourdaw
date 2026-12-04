@@ -438,10 +438,12 @@ const PREMIUM_EDITOR_UPLOAD = 'Upload the premium editor proof record';
 const EDITOR_WORKSPACE_PROOF = 'Prove premium editor workspace in the packaged app';
 const EDITOR_WORKSPACE_UPLOAD = 'Upload the premium editor workspace proof record';
 // The first filter attempt defers to the retry; Resolve scope fails when neither
-// attempt produced verdicts, so the softened step does not hide a failure.
+// attempt produced verdicts, so the softened step does not hide a failure. The
+// static job's closing process listing is a diagnostic that proves nothing.
 type SoftenedStepPin = Readonly<{ workflow: string; job: string; step: string }>;
 const CONTINUE_ON_ERROR_STEP_PINS: readonly SoftenedStepPin[] = [
     { workflow: 'validation.yml', job: 'decide', step: PATHS_FILTER_FIRST_ATTEMPT_STEP },
+    { workflow: 'validation.yml', job: 'static', step: 'List surviving processes' },
     ...[
         FERMENTER_CAPTURE,
         FERMENTER_PROOF,
@@ -4293,6 +4295,21 @@ describe('health gates workflow contract', () => {
         const softened = cloneWorkflows('softened hosted installer proof');
         stepNamed(jobAt(softened.validation, 'static'), 'Hosted installer systemd proof')['continue-on-error'] = true;
         expect(() => assertNoContinueOnError(softened)).toThrow();
+    });
+
+    // The listing names whatever outlives the static job's steps (#7656). It
+    // runs last whatever the earlier steps concluded, prints command names
+    // without arguments or environments, and cannot fail the job.
+    it('closes the static job with a softened listing of surviving processes', () => {
+        const steps = jobSteps('validation.yml', 'static', jobAt(validationWorkflow, 'static'));
+        const listing = steps.at(-1);
+        expect(listing).toEqual({
+            name: 'List surviving processes',
+            if: '${{ always() }}',
+            'continue-on-error': true,
+            'timeout-minutes': 1,
+            run: 'ps -A -o pid,ppid,pgid,etimes,comm --sort=pgid,pid',
+        });
     });
 
     it('requires campaign fixture freshness for Rust-only changes', () => {

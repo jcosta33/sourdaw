@@ -7,8 +7,12 @@
  * Effect processor: reads from inputs[0] (main) and inputs[1] (sidechain), writes to outputs[0].
  */
 
-import { GLUTEN_DSP_PARAM_NAMES } from '../models/GlutenDspParamNames';
-import { GLUTEN_RUNTIME_PARAMETER_COUNT, isGlutenRuntimeParameterId } from '../models/GlutenRuntimeControl';
+import {
+    applyGlutenParam,
+    GLUTEN_RUNTIME_PARAMETER_COUNT,
+    isGlutenRuntimeParameterId,
+} from '../models/GlutenRuntimeControl';
+import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, GlutenInstance } from '../wasm/daw_dsp.js';
@@ -96,6 +100,8 @@ class GlutenProcessor extends AudioWorkletProcessor {
                 ) {
                     this._sabView = new Float32Array(msg.sab, msg.byteOffset, 32);
                     this._sabSeqView = new Int32Array(msg.sab, msg.byteOffset, 32);
+                } else if (isLatencyReportRequest(msg)) {
+                    this._reportLatency();
                 } else if (this._initializeFallbackControl(msg)) {
                     return;
                 } else {
@@ -190,14 +196,19 @@ class GlutenProcessor extends AudioWorkletProcessor {
             return;
         }
         const oldLatency = this._instance.get_latency_samples();
-        this._instance.set_param(
-            GLUTEN_DSP_PARAM_NAMES[message.target.parameterId] ?? message.target.parameterId,
-            message.value
-        );
+        applyGlutenParam(this._instance, message.target.parameterId, message.value);
         const newLatency = this._instance.get_latency_samples();
         if (newLatency !== oldLatency) {
             this.port.postMessage({ type: LATENCY_CHANGED_MESSAGE_TYPE, latency: newLatency });
         }
+    }
+
+    _reportLatency(): void {
+        if (!this._instance || this._faulted) {
+            this.port.postMessage(createLatencyReport(null));
+            return;
+        }
+        this.port.postMessage(createLatencyReport(this._instance.get_latency_samples()));
     }
 
     _initWasm(wasmModule: WebAssembly.Module): void {
