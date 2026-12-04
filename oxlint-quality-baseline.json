@@ -2231,7 +2231,7 @@
     },
     "src/modules/AiRuntime/stores/agentRunStore.ts": {
         "eslint/complexity": {
-            "count": 23
+            "count": 22
         },
         "eslint/max-depth": {
             "count": 1
@@ -4187,7 +4187,7 @@
             "count": 3
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 4
+            "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 29
