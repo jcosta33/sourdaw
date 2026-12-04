@@ -1,5 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import {
+    hostsPadOutputs,
     removeBusStrip,
     removeTrackStrip,
     setTrackOutput,
@@ -119,7 +120,7 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
                 }
                 const effects: Array<() => void> = [...deferredSidechainRuntimeEffects];
                 effects.push(() => stopTrackInputMonitoring(trackId));
-                if (shouldCreateLiveTrackStrip(removedTrack)) {
+                if (shouldCreateLiveTrackStrip(removedTrack, hostsPadOutputs)) {
                     effects.push(() => removeTrackStrip(trackId));
                 }
                 if (removedTrack.kind === 'bus') {

@@ -1,3 +1,4 @@
+import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 import { batchStoreUpdates } from '#/infra/store/createStore';
 import { audioEngine, stopAllScheduled, stopNativeLiveGraphSession } from '#/modules/AudioEngine/useCases';
@@ -24,7 +25,7 @@ function captureTeardown(teardown: () => void | Promise<void>): Promise<void> {
     }
 }
 
-function haltTransport(): Promise<void> {
+function haltTransport(engine: Pick<typeof audioEngine, 'setTransportInfo'>): Promise<void> {
     // Runtime recording can still be flushing after transport state turns false,
     // and this also cancels a pending count-in.
     const recordingFlush = captureTeardown(stopActiveRecording);
@@ -67,7 +68,7 @@ function haltTransport(): Promise<void> {
     });
 
     const tempo = getTempoAtBeat(changes, playheadPosition, state.tempo);
-    audioEngine.setTransportInfo(
+    engine.setTransportInfo(
         playheadPosition,
         positionSeconds,
         tempo,
@@ -93,7 +94,10 @@ function haltTransport(): Promise<void> {
  * close and reopen its monitor edge. Notifications are held to the end of the
  * synchronous teardown and each store notifies once with its final value.
  */
-export function stopPlayback(): Promise<void> {
-    audioEngine.beginAudioPreviewIntent().release();
-    return batchStoreUpdates(haltTransport);
-}
+export const stopPlayback = inject({ audioEngine })(
+    ({ audioEngine }) =>
+        function stopPlayback(): Promise<void> {
+            audioEngine.beginAudioPreviewIntent().release();
+            return batchStoreUpdates(() => haltTransport(audioEngine));
+        }
+);
