@@ -604,13 +604,18 @@ mod tests {
     /// authorization never looked at.
     #[test]
     fn authorization_answers_with_the_path_it_resolved() {
-        let policy = PluginScanPolicy::with_allowed_roots(vec![PathBuf::from("/plugins/VST3")]);
+        // Absolute on every host: a path with no drive is relative on Windows.
+        #[cfg(windows)]
+        let root = PathBuf::from(r"C:\plugins\VST3");
+        #[cfg(not(windows))]
+        let root = PathBuf::from("/plugins/VST3");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![root.clone()]);
 
         let authorized = policy
-            .authorize_scan_root(Path::new("/plugins/VST3/Vendor/../Vendor"))
+            .authorize_scan_root(&root.join("Vendor").join("..").join("Vendor"))
             .expect("a descendant of an allowed root");
 
-        assert_eq!(authorized, PathBuf::from("/plugins/VST3/Vendor"));
+        assert_eq!(authorized, root.join("Vendor"));
     }
 
     /// The ranking is what decides which copy of a twice-installed plugin the
