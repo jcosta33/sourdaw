@@ -18,6 +18,7 @@ const expectedByFlag = {
         'stripSilence',
         'drawClip',
         'duplicateClipAt',
+        'createPatternInstance',
         'addNotes',
         'arpeggiate',
         'extractGroove',
