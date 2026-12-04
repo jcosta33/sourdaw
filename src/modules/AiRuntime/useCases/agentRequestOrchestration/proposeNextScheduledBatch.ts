@@ -24,6 +24,7 @@ import { buildVibeBatchValueRequest } from '../vibeRun/buildVibeBatchValueReques
 import { chooseVibeBatchValues } from '../vibeRun/chooseVibeBatchValues';
 import { composeVibeBatchCardContent } from '../vibeRun/composeVibeBatchCardContent';
 
+import { admitBatchPreviewEvidence } from './admitBatchPreviewEvidence';
 import { describeAppliedBatches } from './describeAppliedBatches';
 import { describeBatchPreviewProgress } from './describeBatchPreviewProgress';
 import { executeImmediatePromptCommand } from './executeImmediatePromptCommand';
@@ -34,7 +35,6 @@ import { persistPromptActionConfirmation } from './persistPromptActionConfirmati
 import { postVibeRunSummary } from './postVibeRunSummary';
 import { preflightVibeRunBatch } from './preflightVibeRunBatch';
 import { readSkippedVibeBatchPositions } from './readSkippedVibeBatchPositions';
-import { recordBatchPreviewEvidence } from './recordBatchPreviewEvidence';
 import { settleStoppedBatchPreparation } from './settleStoppedBatchPreparation';
 
 import type { getProjectContext } from '../getProjectContext';
@@ -154,12 +154,11 @@ async function proposeMeasuredVibeBatch(input: {
     } catch (error) {
         updateChatMessage(input.assistantMessageId, { stoppableRunId: undefined });
         const current = agentRunLifecycle.get(run.runId);
+        // A run still live goes on to refuse this batch in a message of its own; this one keeps no progress line.
+        settleStoppedBatchPreparation(input.assistantMessageId, position, schedule.total, current);
         if (current === null || AGENT_RUN_TERMINAL_PHASES.has(current.phase)) {
-            settleStoppedBatchPreparation(input.assistantMessageId, position, schedule.total, current);
             return { status: 'stopped' };
         }
-        // The run goes on to refuse this batch in a message of its own; this one keeps no progress line.
-        settleStoppedBatchPreparation(input.assistantMessageId, position, schedule.total, current);
         agentRunLifecycle.updateBatchStatus({ runId: run.runId, batchId, status: 'failed' });
         return { status: 'rejected', reason: error instanceof Error ? error.message : String(error) };
     }
@@ -175,14 +174,11 @@ async function proposeMeasuredVibeBatch(input: {
         requireExplicitApproval: true,
         metricGoalState: JSON.stringify(proof.state),
     });
-    const refusal = recordBatchPreviewEvidence(liveRun, grounded.revision, approval.metricGoalState, proof.receipts, {
-        commandBatch,
-        envelope: parsedCommandBatch.envelope,
-    });
+    const refusal = admitBatchPreviewEvidence(liveRun, grounded.revision, approval.metricGoalState, proof.receipts);
     if (refusal !== null) {
         return refuseUnkeptPreviewEvidence({ ...input, liveRun, batchId, refusal });
     }
-    persistPromptActionConfirmation({
+    const confirmationId = persistPromptActionConfirmation({
         runId: run.runId,
         prompt: run.request,
         assistantMessageId: input.assistantMessageId,
@@ -196,6 +192,7 @@ async function proposeMeasuredVibeBatch(input: {
         protectedUnchanged: input.description.protectedUnchanged,
         protectionFacts: grounded.result.protectionFacts,
         adoptedRecipes: grounded.result.adoptedRecipes,
+        previewReceipts: proof.receipts,
         batchPosition: { index: position, total: schedule.total },
         executionMode: grounded.result.executionMode,
         group: commandGroup,
@@ -212,6 +209,17 @@ async function proposeMeasuredVibeBatch(input: {
             valueChoice: input.valueChoice,
         }),
     });
+    return outcomeOfStoredCard(confirmationId);
+}
+
+/**
+ * A batch waits for approval only on a card the store holds. The store's refusal has already settled
+ * the batch and its message as failed, so the run ends here with the earlier batches kept.
+ */
+function outcomeOfStoredCard(confirmationId: string | null): ScheduledBatchOutcome {
+    if (confirmationId === null) {
+        return { status: 'rejected', reason: 'its card could not be retained for approval' };
+    }
     return { status: 'awaiting-approval' };
 }
 
@@ -296,7 +304,7 @@ async function dispatchScheduledBatch(
         });
     }
     if (compiledActionExecution.requiresConfirmation) {
-        persistPromptActionConfirmation({
+        const confirmationId = persistPromptActionConfirmation({
             runId: run.runId,
             prompt: run.request,
             assistantMessageId,
@@ -317,7 +325,7 @@ async function dispatchScheduledBatch(
             parsedCommandBatch,
             content: description.content,
         });
-        return { status: 'awaiting-approval' };
+        return outcomeOfStoredCard(confirmationId);
     }
     await executeImmediatePromptCommand({
         runId: run.runId,

@@ -56,6 +56,7 @@ import { measureAdoptedRecipeProposal } from './measureAdoptedRecipeProposal';
 import { persistPromptActionConfirmation } from './persistPromptActionConfirmation';
 import { proposeNextScheduledBatch } from './proposeNextScheduledBatch';
 import { readAdoptedRecipeMetricState } from './readAdoptedRecipeMetricState';
+import { readConfirmationMeasurement } from './readConfirmationMeasurement';
 import { recordApplicationToolOnlyPlan } from './recordApplicationToolOnlyPlan';
 import { recordFailedToolLoopEvidence } from './recordFailedToolLoopEvidence';
 import { revertThreadCommit } from './revertThreadCommit';
@@ -808,7 +809,6 @@ async function dispatchPromptPlan(input: {
             ) {
                 return undefined;
             }
-            const measured = measurement?.status === 'measured' ? measurement : null;
             const confirmationId = persistPromptActionConfirmation({
                 runId: admission.runId,
                 prompt: request.userText,
@@ -817,13 +817,12 @@ async function dispatchPromptPlan(input: {
                 actionLabels: confirmationDescription.actionLabels,
                 commandEnvelopes,
                 commandBatch,
-                agentApproval: measured?.agentApproval ?? compiledActionExecution.agentApproval,
+                ...readConfirmationMeasurement(measurement, compiledActionExecution),
                 affectedIds: confirmationDescription.affectedIds,
                 protectedUnchanged: confirmationDescription.protectedUnchanged,
                 matchSelectorPredicates: result.matchSelectorPredicates,
                 adoptedRecipes: result.adoptedRecipes,
                 measuredPreview: result.measuredPreview,
-                metricGoalState: measured?.metricGoalState ?? compiledActionExecution.metricGoalState,
                 batchPosition: getBatchPosition(result.batchSchedule),
                 groundingBasis,
                 protectionFacts,
