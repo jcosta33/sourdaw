@@ -957,6 +957,22 @@ describe('the live automation writer', () => {
             ).toEqual([step(2.25, 0.3)]);
         });
 
+        it('re-states the loop start value once the delay has passed when no point sits at the loop start', async () => {
+            loopCompensatedBy(0.5);
+            // Authored at 2.5 and 3.75, heard half a second late; the lane holds
+            // 0.55 from before the loop until 2.5.
+            mocks.curve = [{ target: FADER, opensAt: 0.55, writes: [step(3, 0.8), step(4.25, 0.3)] }];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                step(2.25, 0.3),
+                step(2.5, 0.55),
+                step(3, 0.8),
+            ]);
+        });
+
         it('carries a write the delay moved in from before the loop start on the entry pass only', async () => {
             loopCompensatedBy(0.5);
             // Authored at 1.75 and heard at 2.25, inside the loop.

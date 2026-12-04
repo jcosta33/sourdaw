@@ -144,17 +144,44 @@ function shiftWrite(write: AudioGraphParameterWrite, bySeconds: number): AudioGr
 }
 
 /**
+ * The span's writes with its undelayed opening value moved to where the delay
+ * puts the loop start's material, unless a point written on the loop start is
+ * already heard there.
+ */
+function delayOpeningValue(
+    writes: readonly AudioGraphParameterWrite[],
+    heardFromFrame: number,
+    delaySeconds: number,
+    sampleRate: number
+): readonly AudioGraphParameterWrite[] {
+    const startsBefore = (write: AudioGraphParameterWrite): boolean =>
+        secondsToFrames(writeStartSeconds(write), sampleRate) < heardFromFrame;
+    const opening = writes.findLast(startsBefore);
+    const heard = writes.filter((write) => !startsBefore(write));
+    const loopStartWritten = heard.some(
+        (write) => secondsToFrames(writeStartSeconds(write), sampleRate) === heardFromFrame
+    );
+    if (!opening || loopStartWritten) {
+        return heard;
+    }
+    return [shiftWrite(opening, delaySeconds), ...heard];
+}
+
+/**
  * A compensated strip's loop span as every pass after a wrap hears it: the
  * region's material, delayed by `delaySeconds`, rotated onto the region.
  *
  * The region's own writes start `delaySeconds` in, and the stretch the delay
  * pushes past the loop end lands that far past the loop start instead — taken
  * modulo the loop length, so a delay of a loop or more lands each write on the
- * pass position the delay names. Two writes are dropped, both by frame: the
- * span's undelayed opening value, which would hold the region's first value
- * over the stretch the wrapped tail now owns (the value the previous pass ended
- * on is the one that continues there), and the stamp of the region end itself,
- * which is material at the loop end and never plays while looping.
+ * pass position the delay names. The span's opening value is the only write the
+ * producer leaves undelayed (it compiles the region from its start, so nothing
+ * else is stamped before the delay): it is delayed like the rest, so the lane's
+ * value at the loop start is heard where that material is, and the value the
+ * previous pass ended on holds the stretch before it. A point written on the
+ * loop start itself already says that value there and supersedes it. The stamp
+ * of the region end itself is dropped by frame: it is material at the loop end
+ * and never plays while looping.
  */
 function wrapDelayedOverhang(
     writes: readonly AudioGraphParameterWrite[],
@@ -170,7 +197,7 @@ function wrapDelayedOverhang(
     }
     const heardFromFrame = secondsToFrames(span.startSeconds + delaySeconds, sampleRate);
     const heardUntilFrame = secondsToFrames(span.endSeconds + delaySeconds, sampleRate);
-    return writes.flatMap((write) => {
+    return delayOpeningValue(writes, heardFromFrame, delaySeconds, sampleRate).flatMap((write) => {
         const startFrame = secondsToFrames(writeStartSeconds(write), sampleRate);
         if (startFrame < heardFromFrame || startFrame >= heardUntilFrame) {
             return [];
