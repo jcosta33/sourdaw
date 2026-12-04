@@ -12,14 +12,14 @@ type ProcessRow = {
 export type ProcessGroupSnapshot =
     { status: 'unavailable' } | { status: 'available'; rows: ProcessRow[]; truncated: boolean };
 
-function processCensus(): string | undefined {
+function processCensus(timeoutMs = 1_000): string | undefined {
     if (process.platform === 'win32') {
         return undefined;
     }
     try {
         const result = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid=,uid=,stat=,lstart='], {
             encoding: 'utf8',
-            timeout: 1_000,
+            timeout: timeoutMs,
             maxBuffer: 1024 * 1024,
             env: { PATH: process.env.PATH, LC_ALL: 'C' },
         });
@@ -89,4 +89,51 @@ export function captureProcessGroupOfPid(pid: number): ProcessGroupSnapshot {
     }
     const peers = rows.filter((row) => row.pid !== pid && row.processGroupId === processRow.processGroupId);
     return { status: 'available', rows: [processRow, ...peers.slice(0, 31)], truncated: peers.length > 31 };
+}
+
+function descendantRows(rows: ProcessRow[], rootPid: number): ProcessRow[] {
+    const reached = new Set([rootPid]);
+    const found: ProcessRow[] = [];
+    let grew = true;
+    while (grew) {
+        grew = false;
+        for (const row of rows) {
+            if (!reached.has(row.pid) && reached.has(row.parentPid)) {
+                reached.add(row.pid);
+                found.push(row);
+                grew = true;
+            }
+        }
+    }
+    return found;
+}
+
+/** The process and every descendant found by parent pid; a diagnostic and a signal target list, not proof of ownership. */
+export function captureProcessTreeSnapshot(rootPid: number): ProcessGroupSnapshot {
+    if (!Number.isSafeInteger(rootPid) || rootPid <= 1) {
+        return { status: 'unavailable' };
+    }
+    const output = processCensus();
+    const rows = output === undefined ? undefined : parseCensus(output);
+    const root = rows?.find((row) => row.pid === rootPid);
+    if (rows === undefined || root === undefined) {
+        return { status: 'unavailable' };
+    }
+    const tree = [root, ...descendantRows(rows, rootPid)];
+    return { status: 'available', rows: tree.slice(0, 32), truncated: tree.length > 32 };
+}
+
+/**
+ * Pids of the process and its descendants, for signalling. The census gets a long timeout and
+ * is retried because a loaded machine would otherwise leave descendants unsignalled.
+ */
+export function listProcessTreePids(rootPid: number): number[] {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+        const output = processCensus(5_000);
+        const rows = output === undefined ? undefined : parseCensus(output);
+        if (rows !== undefined) {
+            return [rootPid, ...descendantRows(rows, rootPid).map((row) => row.pid)];
+        }
+    }
+    return [rootPid];
 }
