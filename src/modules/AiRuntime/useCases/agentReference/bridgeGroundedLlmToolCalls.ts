@@ -178,13 +178,10 @@ import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
-import {
-    getLabeledSectionName,
-    getSectionNameSlot,
-    getSectionNewNameFromPrompt,
-    getSectionRangeFromPrompt,
-    parseExplicitSectionName,
-} from './readSectionNameSlots';
+import { getSectionNewNameFromPrompt } from './getSectionNewNameFromPrompt';
+import { getSectionRangeFromPrompt } from './getSectionRangeFromPrompt';
+import { parseExplicitSectionName } from './parseExplicitSectionName';
+import { readSectionRequestSlots } from './readSectionRequestSlots';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readTrackControlLeads } from './readTrackControlLeads';
 import { refinementCardCommands } from './refinementCardCommands';
@@ -3251,6 +3248,15 @@ function getMarkerBeatReference(promptText: string): MarkerBeatReference | null 
 
 function getMarkerBeatFromPrompt(promptText: string): number | null {
     return getMarkerBeatReference(promptText)?.beat ?? null;
+}
+
+function getSectionNameSlot(promptText: string): string | null {
+    return readSectionRequestSlots(promptText)?.nameSlot ?? null;
+}
+
+/** The text after a leading "named" or "called" label in a section name slot, or null without one. */
+function getLabeledSectionName(slot: string): string | null {
+    return /^(?:named|called)\s+(.+)$/iu.exec(slot)?.[1] ?? null;
 }
 
 function getSectionNameFromPrompt(promptText: string): string | null {
