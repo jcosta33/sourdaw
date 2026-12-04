@@ -164,6 +164,14 @@ const CARGO_DEPENDENCY_KEY =
 // read as an exact hit while missing them and fail the offline build.
 const NATIVE_LINUX_DEPENDENCY_KEY =
     "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
+// The validation leg runs the sequencer-bound tests the hosted kernel cannot,
+// under a generic kernel in a guest; the seed only builds, so it stops before.
+const NATIVE_LINUX_GUEST_TEST_STEP = 'Test the ALSA sequencer paths under the generic kernel';
+const NATIVE_LINUX_GUEST_STEPS = [
+    'Fetch a generic kernel with the ALSA sequencer',
+    'Enable KVM for the sequencer guest',
+    NATIVE_LINUX_GUEST_TEST_STEP,
+];
 const CARGO_INDEX_KEY =
     "cargo-index-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
 const CARGO_INDEX_RESTORE = 'cargo-index-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-\n';
@@ -1637,7 +1645,8 @@ function assertNativeTransportMutationProof(candidate: UnknownRecord): void {
 function assertNativeLinuxDependencySeed(seed: UnknownRecord, consumer: UnknownRecord): void {
     expect(consumer['runs-on']).toBe('ubuntu-latest');
     const stepNames = (job: UnknownRecord) => arrayAt(job, 'steps').map((step) => asRecord(step, 'step').name);
-    expect(stepNames(seed)).toEqual(stepNames(consumer));
+    const seedNames = stepNames(seed);
+    expect(stepNames(consumer)).toEqual([...seedNames, ...NATIVE_LINUX_GUEST_STEPS]);
     for (const job of [seed, consumer]) {
         const cache = stepNamed(job, 'Cache Cargo dependencies');
         expect(cache.id).toBe('cargo-deps');
@@ -1656,11 +1665,23 @@ function assertNativeLinuxDependencySeed(seed: UnknownRecord, consumer: UnknownR
     expect(stepNamed(seed, 'Install ALSA development headers').run).toBe(
         stepNamed(consumer, 'Install ALSA development headers').run
     );
-    for (const name of ['Lint the native crate', 'Test the native crate']) {
+    for (const name of ['Lint the native crate', 'Test the native crate', NATIVE_LINUX_GUEST_TEST_STEP]) {
         expect(recordAt(stepNamed(consumer, name), 'env')).toEqual({
             CARGO_HTTP_MULTIPLEXING: 'false',
             CARGO_NET_OFFLINE: CARGO_OFFLINE_EXACT,
         });
+    }
+    // Every test the host run skips must be required, by exact name, to have
+    // passed under the guest kernel; a skip without that requirement is the
+    // silent gap this leg exists to close.
+    const skipped = Array.from(
+        String(stepNamed(consumer, 'Test the native crate').run).matchAll(/--skip (\S+)/gu),
+        (match) => match[1]
+    );
+    expect(skipped).toHaveLength(2);
+    const guestRun = String(stepNamed(consumer, NATIVE_LINUX_GUEST_TEST_STEP).run);
+    for (const name of skipped) {
+        expect(guestRun).toContain(`grep -Fx 'test ${name} ... ok'`);
     }
 }
 

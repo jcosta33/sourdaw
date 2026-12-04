@@ -472,6 +472,11 @@ function findUnindexedSpans(
         }));
 }
 
+/** Earlier start first. The sort is stable, so of two spans starting together the indexed one, the longer, stays first. */
+function compareSpansInTextOrder(left: AgentReferenceTextRange, right: AgentReferenceTextRange): number {
+    return left.start - right.start;
+}
+
 /**
  * Every range of the text that states the name: its words folded as normalizeAgentReferenceText folds
  * them, final sigma aside, in order, the final word in either grammatical number when the forms allow
@@ -491,7 +496,7 @@ function findUnindexedSpans(
  * composed and with every dash as the hyphen, reads as typed and reaches as far as the typed name does,
  * short of the punctuation closing it, wherever the text goes on: "Kick (In)" reads Kick (In) more
  * closely than Kick In, "Hi–Hat" reads Hi-Hat more closely than Hi Hat, and "Lead?" in "mute Lead?!"
- * reads no further than Lead does.
+ * reads no further than Lead does. The ranges come in text order, by start.
  */
 export function findAgentReferenceNameSpans(
     text: string,
@@ -533,5 +538,5 @@ export function findAgentReferenceNameSpans(
         }
         return { start, end, closeness: match.at(-1) === finalToken ? 'folded' : 'number-form' };
     });
-    return [...spans, ...findUnindexedSpans(reading, tokens, separators)];
+    return [...spans, ...findUnindexedSpans(reading, tokens, separators)].toSorted(compareSpansInTextOrder);
 }

@@ -2086,6 +2086,11 @@ function isAdmittedAgentRun(value: unknown): value is AgentRun {
     return isRecord(value) && admittedAgentRuns.has(value);
 }
 
+/** The run as the next launch reads it back from storage; `null` when the reader drops it whole. */
+export function readRestoredAgentRun(run: AgentRun): AgentRun | null {
+    return readAgentRun(run);
+}
+
 function readAdmittedAgentRun(candidate: unknown): AgentRun | null {
     if (isAdmittedAgentRun(candidate)) {
         return candidate;
@@ -2332,11 +2337,19 @@ export function applyAgentRunRetention(state: AgentRunState, now: number): Agent
     return { ...state, runs };
 }
 
-export function persistAgentRunState(state: AgentRunState, now: number = Date.now()): void {
-    const requestedPreparedStemRecoveries = state.preparedStemImportRecoveryLedger ?? [];
-    if (requestedPreparedStemRecoveries.length > MAX_PREPARED_STEM_IMPORT_RECOVERIES) {
+/** Refuses a write whose recovery ledgers hold more entries than storage keeps. */
+function assertRecoveryLedgersFit(state: AgentRunState): void {
+    if ((state.pendingEffectRecoveryLedger ?? []).length > MAX_PENDING_EFFECT_RECOVERIES) {
+        throw new Error('Agent run pending-effect recovery ledger reached its persistent capacity');
+    }
+    if ((state.preparedStemImportRecoveryLedger ?? []).length > MAX_PREPARED_STEM_IMPORT_RECOVERIES) {
         throw new Error('Agent run prepared-stem recovery ledger reached its persistent capacity');
     }
+}
+
+export function persistAgentRunState(state: AgentRunState, now: number = Date.now()): void {
+    assertRecoveryLedgersFit(state);
+    const requestedPreparedStemRecoveries = state.preparedStemImportRecoveryLedger ?? [];
     const retainedState = applyAgentRunRetention(state, now);
     const boundedState = {
         ...retainedState,

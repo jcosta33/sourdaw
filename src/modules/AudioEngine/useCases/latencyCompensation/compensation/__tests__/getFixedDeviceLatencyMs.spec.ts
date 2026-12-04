@@ -1,6 +1,6 @@
 /**
- * The fixed latency of a device type depends on the type and the sample rate
- * alone: it reads no `externalLatencyRegistry` entry (#7639).
+ * The fixed latency of a device type depends on the type alone: it reads no
+ * `externalLatencyRegistry` entry (#7639).
  */
 
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -20,31 +20,19 @@ describe('getFixedDeviceLatencyMs', () => {
     });
 
     it.each([
-        { branch: 'hosted plugin', type: 'external-plugin', sampleRate: 48_000, expected: 0 },
+        { branch: 'hosted plugin', type: 'external-plugin', expected: 0 },
+        { branch: 'Faust module with a delay line', type: 'faust-brick-wall-limiter', expected: 10 },
+        { branch: 'Faust module without one', type: 'faust-zita-rev1-reverb', expected: 0 },
         {
-            branch: 'Faust module with a delay line',
-            type: 'faust-brick-wall-limiter',
-            sampleRate: 48_000,
-            expected: 10,
-        },
-        { branch: 'Faust module without one', type: 'faust-zita-rev1-reverb', sampleRate: 48_000, expected: 0 },
-        {
-            branch: 'sidechain compressor at 44.1 kHz',
+            branch: 'sidechain compressor, whose worklet adds no delay',
             type: 'builtin-sidechain-compressor',
-            sampleRate: 44_100,
-            expected: (128 / 44_100) * 1000,
+            expected: 0,
         },
-        {
-            branch: 'sidechain compressor at 96 kHz',
-            type: 'builtin-sidechain-compressor',
-            sampleRate: 96_000,
-            expected: (128 / 96_000) * 1000,
-        },
-        { branch: 'Web Audio built-in with lookahead', type: 'builtin-compressor', sampleRate: 48_000, expected: 6 },
-        { branch: 'Web Audio built-in without lookahead', type: 'builtin-eq', sampleRate: 48_000, expected: 0 },
-        { branch: 'type with no entry', type: 'Drum Comp', sampleRate: 48_000, expected: 0 },
-    ])('$branch: $type reads $expected ms', ({ type, sampleRate, expected }) => {
-        expect(getFixedDeviceLatencyMs(type, sampleRate)).toBe(expected);
+        { branch: 'Web Audio built-in with lookahead', type: 'builtin-compressor', expected: 6 },
+        { branch: 'Web Audio built-in without lookahead', type: 'builtin-eq', expected: 0 },
+        { branch: 'type with no entry', type: 'Drum Comp', expected: 0 },
+    ])('$branch: $type reads $expected ms', ({ type, expected }) => {
+        expect(getFixedDeviceLatencyMs(type)).toBe(expected);
     });
 
     it('ignores a registry entry for any device', () => {
@@ -53,9 +41,9 @@ describe('getFixedDeviceLatencyMs', () => {
         externalLatencyRegistry.set('builtin-eq', 25);
 
         expect([
-            getFixedDeviceLatencyMs('faust-brick-wall-limiter', 48_000),
-            getFixedDeviceLatencyMs('builtin-sidechain-compressor', 48_000),
-            getFixedDeviceLatencyMs('builtin-eq', 48_000),
-        ]).toEqual([10, (128 / 48_000) * 1000, 0]);
+            getFixedDeviceLatencyMs('faust-brick-wall-limiter'),
+            getFixedDeviceLatencyMs('builtin-sidechain-compressor'),
+            getFixedDeviceLatencyMs('builtin-eq'),
+        ]).toEqual([10, 0, 0]);
     });
 });
