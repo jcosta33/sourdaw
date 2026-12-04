@@ -282,7 +282,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/CrdtDocument/useCases/__tests__/agentConcurrencyAndCompensation.spec.ts",
-                    "digest": "f25adf9a085c313a4f04f53c4976831e067dd15fbb0e4087e11ea3d5d53cbd9c"
+                    "digest": "9b9234c0dd0b8d443a7717f0d1b143650b5bb20a26df7ada2e66958c6bd1215c"
                 }
             ]
         },

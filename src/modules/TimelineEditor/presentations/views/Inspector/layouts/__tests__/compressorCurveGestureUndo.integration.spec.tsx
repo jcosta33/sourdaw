@@ -447,13 +447,8 @@ describe('actual registered Compressor curve through real project and history', 
                 expect(settlePendingProjectWritesAndCaptureRevision()).toBe(revision);
                 expectThresholdValue(type, sample);
             }
-            expect(marker).toHaveBeenLastCalledWith(
-                37,
-                expect.closeTo(type === 'builtin-sidechain-compressor' ? 103 : 104.2375, 10),
-                5,
-                0,
-                Math.PI * 2
-            );
+            // The knee starts at the threshold, so the threshold marker sits on the unity line with or without one.
+            expect(marker).toHaveBeenLastCalledWith(37, expect.closeTo(103, 10), 5, 0, Math.PI * 2);
             end(canvas);
             fireEvent.lostPointerCapture(canvas, { pointerId: 5 });
             end(canvas);

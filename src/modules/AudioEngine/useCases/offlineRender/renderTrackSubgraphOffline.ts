@@ -1,5 +1,4 @@
 import { getVcaGroupsState, trackStore, type Track } from '#/modules/Arrangement/stores';
-import { sidechainStore } from '#/modules/Routing/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
@@ -10,7 +9,9 @@ import { type DeviceNodeEntry } from '../buildDeviceChain';
 import { getAudioContext } from '../engineAccess/getAudioContext';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { getSidechainKeyDelay } from '../latencyCompensation/compensation/getSidechainKeyDelay';
+import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 
+import { captureLiveLatencyInput } from './captureLiveLatencyInput';
 import { captureOfflineSubgraphInput, type OfflineSubgraphSource } from './captureOfflineSubgraphInput';
 import { collectDeviceRuntimeFailures } from './collectDeviceRuntimeFailures';
 import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
@@ -29,6 +30,7 @@ import { renderInSegments } from './renderInSegments';
 import { resolveContributorVcaMultiplier } from './resolveContributorVcaMultiplier';
 import { resolveHistoryAwareRenderContext } from './resolveHistoryAwareRenderContext';
 import { resolveMuteHonoringTrackIds } from './resolveMuteHonoringTrackIds';
+import { resolveOfflineDeviceLatency } from './resolveOfflineDeviceLatency';
 import { resolvePrintReachability } from './resolvePrintReachability';
 import { scheduleOfflineAdjustmentCurves } from './scheduleOfflineAdjustmentCurves';
 import { schedulePendingSuspends } from './schedulePendingSuspends';
@@ -45,23 +47,14 @@ const EMPTY_MIDI_STATE = {
     pitchBendByClipId: {},
 } as const;
 
-type CapturedSubgraphInput = ReturnType<typeof captureOfflineSubgraphInput> | null;
+type CapturedAdjustmentLayers = Pick<NonNullable<ReturnType<typeof captureOfflineSubgraphInput>>, 'adjustmentLayers'>;
 
-function readAdjustmentLayers(captured: CapturedSubgraphInput) {
+function readAdjustmentLayers(captured: CapturedAdjustmentLayers | null) {
     return captured?.adjustmentLayers ?? readOfflineAdjustmentLayerSnapshot();
 }
 
-function createScheduleTally(captured: CapturedSubgraphInput): OfflineScheduleTally {
-    const tally: OfflineScheduleTally = { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [] };
-    if (!captured) {
-        return tally;
-    }
-    return { ...tally, compensationInput: captured.scheduling.latency };
-}
-
-/** A track's delay under the captured device latencies, or the live ones when nothing was captured. */
-function readCompensationDelay(trackId: string, captured: CapturedSubgraphInput): number {
-    return getCompensationDelay(trackId, undefined, undefined, captured?.scheduling.latency);
+function createScheduleTally(latency: LatencyCompensationInput): OfflineScheduleTally {
+    return { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [], compensationInput: latency };
 }
 
 type RenderTrackSubgraphOfflineInput = {
@@ -171,7 +164,13 @@ export async function renderTrackSubgraphOffline({
         { durationBeats, startBeat, tailSeconds, sampleRate },
         source?.project
     );
-    const captured = source === undefined ? null : captureOfflineSubgraphInput({ source, renderTracks, sampleRate });
+    const capturedInput =
+        source === undefined ? null : captureOfflineSubgraphInput({ source, renderTracks, sampleRate });
+    const latency = await resolveOfflineDeviceLatency(
+        capturedInput?.scheduling.latency ?? captureLiveLatencyInput(sampleRate),
+        sampleRate
+    );
+    const captured = capturedInput && { ...capturedInput, scheduling: { ...capturedInput.scheduling, latency } };
     const { midi, defaultTempo, changes, durationSeconds, startBeat: renderStartBeat, ...projections } = renderContext;
     const {
         projectMidiEvents,
@@ -205,7 +204,7 @@ export async function renderTrackSubgraphOffline({
     // devices share it rather than racing a second suspend for the same frame.
     const scheduleFrame = makeOfflineFrameScheduler(offlineCtx);
 
-    const sidechainRoutes = captured?.scheduling.latency.routes ?? sidechainStore.value?.routes ?? [];
+    const sidechainRoutes = latency.routes;
 
     // Before any strip exists. Both out-of-band devices build their worklet node
     // synchronously inside `createOfflineTrackStrip`, so a module registered
@@ -367,6 +366,7 @@ export async function renderTrackSubgraphOffline({
                     onWarning,
                     instruments: captured?.instruments,
                     loadedExternalInstanceIds: captured?.loadedExternalInstanceIds,
+                    deviceLatencyMs: latency.deviceLatencyMs,
                 }
             );
             trackStripsById.set(track.id, strip);
@@ -380,7 +380,7 @@ export async function renderTrackSubgraphOffline({
             routes: sidechainRoutes,
             trackStripsById,
             deviceEntriesByTrack,
-            keyDelaySecFor: (route) => getSidechainKeyDelay(route, captured?.scheduling.latency),
+            keyDelaySecFor: (route) => getSidechainKeyDelay(route, latency),
         });
 
         for (const track of renderTracks) {
@@ -462,7 +462,7 @@ export async function renderTrackSubgraphOffline({
                 regionStartBeat: renderStartBeat,
                 tickSeconds: adjustmentTickSeconds,
                 projectSecondsToBeat,
-                compensationDelaySec: readCompensationDelay(track.id, captured),
+                compensationDelaySec: getCompensationDelay(track.id, undefined, undefined, latency),
             });
         }
 
@@ -470,7 +470,7 @@ export async function renderTrackSubgraphOffline({
         // scheduler only reads note tables, so an empty one is the honest input.
         const midiState = midi ?? EMPTY_MIDI_STATE;
         const pendingWorkletEvents: PendingWorkletEvent[] = [];
-        const tally = createScheduleTally(captured);
+        const tally = createScheduleTally(latency);
         for (const track of renderTracks) {
             const strip = trackStripsById.get(track.id);
             if (!strip) {
@@ -479,6 +479,7 @@ export async function renderTrackSubgraphOffline({
 
             await scheduleTrackClips({
                 captured: captured?.scheduling,
+                latency,
                 offlineCtx,
                 track,
                 midi: midiState,
