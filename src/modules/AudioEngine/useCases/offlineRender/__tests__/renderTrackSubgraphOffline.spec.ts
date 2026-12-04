@@ -1090,6 +1090,7 @@ describe('renderTrackSubgraphOffline', () => {
                 scheduledNotes: 1,
                 scheduledBuffers: [],
                 withheldDeviceTypes: [],
+                compensationInput: expect.objectContaining({ deviceLatencyMs: expect.any(Map) }),
             });
         });
 
@@ -1130,6 +1131,7 @@ describe('renderTrackSubgraphOffline', () => {
                 scheduledNotes: 0,
                 scheduledBuffers: [],
                 withheldDeviceTypes: [],
+                compensationInput: expect.objectContaining({ deviceLatencyMs: expect.any(Map) }),
             });
         });
 
@@ -1164,6 +1166,7 @@ describe('renderTrackSubgraphOffline', () => {
                 scheduledNotes: 0,
                 scheduledBuffers: [],
                 withheldDeviceTypes: [],
+                compensationInput: expect.objectContaining({ deviceLatencyMs: expect.any(Map) }),
             });
         });
 
@@ -1196,6 +1199,7 @@ describe('renderTrackSubgraphOffline', () => {
                 scheduledNotes: 0,
                 scheduledBuffers: [sourceBuffer],
                 withheldDeviceTypes: [],
+                compensationInput: expect.objectContaining({ deviceLatencyMs: expect.any(Map) }),
             });
         });
 
@@ -1234,6 +1238,7 @@ describe('renderTrackSubgraphOffline', () => {
                 scheduledNotes: 0,
                 scheduledBuffers: [frozenBuffer],
                 withheldDeviceTypes: [],
+                compensationInput: expect.objectContaining({ deviceLatencyMs: expect.any(Map) }),
             });
         });
 
@@ -1257,6 +1262,7 @@ describe('renderTrackSubgraphOffline', () => {
                 scheduledNotes: 0,
                 scheduledBuffers: [],
                 withheldDeviceTypes: [],
+                compensationInput: expect.objectContaining({ deviceLatencyMs: expect.any(Map) }),
             });
         });
     });

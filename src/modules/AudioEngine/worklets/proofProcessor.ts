@@ -9,7 +9,9 @@
  * Writes metering data (LUFS, GR, correlation, tap levels) into a shared telemetry slot.
  */
 
+import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import {
+    applyProofParam,
     isProofRuntimeParameterId,
     normalizeProofParameter,
     PROOF_RUNTIME_PARAMETER_COUNT,
@@ -172,6 +174,8 @@ class ProofProcessor extends AudioWorkletProcessor {
                     wasmModule = null;
                 } else if (msg.type === INIT_SAB_MESSAGE_TYPE) {
                     this._initTelemetrySlot(msg.sab, msg.byteOffset);
+                } else if (isLatencyReportRequest(msg)) {
+                    this._reportLatency();
                 } else if (this._initializeFallbackControl(msg)) {
                     return;
                 } else if (this._instance !== null && !this._faulted) {
@@ -191,6 +195,14 @@ class ProofProcessor extends AudioWorkletProcessor {
                 });
             }
         };
+    }
+
+    _reportLatency(): void {
+        if (this._instance === null || this._faulted) {
+            this.port.postMessage(createLatencyReport(null));
+            return;
+        }
+        this.port.postMessage(createLatencyReport(this._instance.get_latency_samples()));
     }
 
     _initWasm(wasmModule: WebAssembly.Module): void {
@@ -339,11 +351,7 @@ class ProofProcessor extends AudioWorkletProcessor {
             }
             this._lastFallbackControlSequence = msg.correlation.controlSequence;
             const oldLatency = inst.get_latency_samples();
-            const value = normalizeProofParameter(msg.target.parameterId, msg.value, 'live');
-            if (value === null) {
-                return;
-            }
-            inst.set_param(msg.target.parameterId, value);
+            applyProofParam(inst, msg.target.parameterId, msg.value, 'live');
             const newLatency = inst.get_latency_samples();
             if (newLatency !== oldLatency) {
                 this.port.postMessage({ type: LATENCY_CHANGED_MESSAGE_TYPE, latency: newLatency });
@@ -358,10 +366,8 @@ class ProofProcessor extends AudioWorkletProcessor {
             case 'init':
                 break;
             case 'param': {
-                const name = msg.name;
-                const value = typeof name === 'string' ? normalizeProofParameter(name, msg.value) : null;
-                if (boundedId(name) && value !== null) {
-                    inst.set_param(name, value);
+                if (boundedId(msg.name)) {
+                    applyProofParam(inst, msg.name, msg.value);
                 }
                 break;
             }

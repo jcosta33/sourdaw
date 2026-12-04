@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { LATENCY_REPORT_MESSAGE_TYPE, REPORT_LATENCY_MESSAGE_TYPE } from '../../models/OfflineLatencyReport';
 import { createProofRuntimeParameterIds } from '../../models/ProofRuntimeControl';
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../');
@@ -194,6 +195,9 @@ class ProofInstanceMock {
         return 4096;
     }
     get_latency_samples(): number {
+        if (proofLatencyFollowsParams) {
+            return 10 + proofParamCalls.length;
+        }
         // Returns queued values so the latency-change branch can be exercised.
         return proofLatencyQueue.length > 1 ? (proofLatencyQueue.shift() as number) : (proofLatencyQueue[0] ?? 256);
     }
@@ -249,6 +253,8 @@ let proofReorderCalls: number[][] = [];
 let proofResetCalls = 0;
 let proofLatencyQueue: number[] = [256];
 let proofProcessShouldThrow = false;
+// When true the engine's latency is derived from the parameters it has received.
+let proofLatencyFollowsParams = false;
 // When true, make initSync throw a non-Error value so the catch falls into the
 // String(error) arm (proofProcessor.ts:67).
 let proofInitShouldThrow: unknown = null;
@@ -485,8 +491,56 @@ describe('ProofProcessor message handling & process guards', () => {
         proofReorderCalls = [];
         proofResetCalls = 0;
         proofLatencyQueue = [256];
+        proofLatencyFollowsParams = false;
         proofProcessShouldThrow = false;
         proofInitShouldThrow = null;
+    });
+
+    it('answers a report-latency request with null before an engine exists', async () => {
+        const proc = await loadProcessor();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with null once the processor has faulted', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        send(proc, {
+            get type(): string {
+                throw new Error('wasm trap');
+            },
+        });
+        vi.mocked(proc.port.postMessage).mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with the latency the earlier parameters left behind', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        proofLatencyFollowsParams = true;
+        send(proc, { type: 'param', name: 'input_gain', value: -6 });
+        send(proc, { type: 'param', name: 'lim_ceiling', value: -1 });
+        vi.mocked(proc.port.postMessage).mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proofParamCalls).toHaveLength(2);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: 12,
+        });
     });
 
     it('ignores a second init once ready', async () => {

@@ -164,6 +164,14 @@ const CARGO_DEPENDENCY_KEY =
 // read as an exact hit while missing them and fail the offline build.
 const NATIVE_LINUX_DEPENDENCY_KEY =
     "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
+// The validation leg runs the sequencer-bound tests the hosted kernel cannot,
+// under a generic kernel in a guest; the seed only builds, so it stops before.
+const NATIVE_LINUX_GUEST_TEST_STEP = 'Test the ALSA sequencer paths under the generic kernel';
+const NATIVE_LINUX_GUEST_STEPS = [
+    'Fetch a generic kernel with the ALSA sequencer',
+    'Enable KVM for the sequencer guest',
+    NATIVE_LINUX_GUEST_TEST_STEP,
+];
 const CARGO_INDEX_KEY =
     "cargo-index-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
 const CARGO_INDEX_RESTORE = 'cargo-index-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-\n';
@@ -438,10 +446,12 @@ const PREMIUM_EDITOR_UPLOAD = 'Upload the premium editor proof record';
 const EDITOR_WORKSPACE_PROOF = 'Prove premium editor workspace in the packaged app';
 const EDITOR_WORKSPACE_UPLOAD = 'Upload the premium editor workspace proof record';
 // The first filter attempt defers to the retry; Resolve scope fails when neither
-// attempt produced verdicts, so the softened step does not hide a failure.
+// attempt produced verdicts, so the softened step does not hide a failure. The
+// static job's closing process listing is a diagnostic that proves nothing.
 type SoftenedStepPin = Readonly<{ workflow: string; job: string; step: string }>;
 const CONTINUE_ON_ERROR_STEP_PINS: readonly SoftenedStepPin[] = [
     { workflow: 'validation.yml', job: 'decide', step: PATHS_FILTER_FIRST_ATTEMPT_STEP },
+    { workflow: 'validation.yml', job: 'static', step: 'List surviving processes' },
     ...[
         FERMENTER_CAPTURE,
         FERMENTER_PROOF,
@@ -1635,7 +1645,8 @@ function assertNativeTransportMutationProof(candidate: UnknownRecord): void {
 function assertNativeLinuxDependencySeed(seed: UnknownRecord, consumer: UnknownRecord): void {
     expect(consumer['runs-on']).toBe('ubuntu-latest');
     const stepNames = (job: UnknownRecord) => arrayAt(job, 'steps').map((step) => asRecord(step, 'step').name);
-    expect(stepNames(seed)).toEqual(stepNames(consumer));
+    const seedNames = stepNames(seed);
+    expect(stepNames(consumer)).toEqual([...seedNames, ...NATIVE_LINUX_GUEST_STEPS]);
     for (const job of [seed, consumer]) {
         const cache = stepNamed(job, 'Cache Cargo dependencies');
         expect(cache.id).toBe('cargo-deps');
@@ -1654,11 +1665,23 @@ function assertNativeLinuxDependencySeed(seed: UnknownRecord, consumer: UnknownR
     expect(stepNamed(seed, 'Install ALSA development headers').run).toBe(
         stepNamed(consumer, 'Install ALSA development headers').run
     );
-    for (const name of ['Lint the native crate', 'Test the native crate']) {
+    for (const name of ['Lint the native crate', 'Test the native crate', NATIVE_LINUX_GUEST_TEST_STEP]) {
         expect(recordAt(stepNamed(consumer, name), 'env')).toEqual({
             CARGO_HTTP_MULTIPLEXING: 'false',
             CARGO_NET_OFFLINE: CARGO_OFFLINE_EXACT,
         });
+    }
+    // Every test the host run skips must be required, by exact name, to have
+    // passed under the guest kernel; a skip without that requirement is the
+    // silent gap this leg exists to close.
+    const skipped = Array.from(
+        String(stepNamed(consumer, 'Test the native crate').run).matchAll(/--skip (\S+)/gu),
+        (match) => match[1]
+    );
+    expect(skipped).toHaveLength(2);
+    const guestRun = String(stepNamed(consumer, NATIVE_LINUX_GUEST_TEST_STEP).run);
+    for (const name of skipped) {
+        expect(guestRun).toContain(`grep -Fx 'test ${name} ... ok'`);
     }
 }
 
@@ -4293,6 +4316,21 @@ describe('health gates workflow contract', () => {
         const softened = cloneWorkflows('softened hosted installer proof');
         stepNamed(jobAt(softened.validation, 'static'), 'Hosted installer systemd proof')['continue-on-error'] = true;
         expect(() => assertNoContinueOnError(softened)).toThrow();
+    });
+
+    // The listing names whatever outlives the static job's steps (#7656). It
+    // runs last whatever the earlier steps concluded, prints command names
+    // without arguments or environments, and cannot fail the job.
+    it('closes the static job with a softened listing of surviving processes', () => {
+        const steps = jobSteps('validation.yml', 'static', jobAt(validationWorkflow, 'static'));
+        const listing = steps.at(-1);
+        expect(listing).toEqual({
+            name: 'List surviving processes',
+            if: '${{ always() }}',
+            'continue-on-error': true,
+            'timeout-minutes': 1,
+            run: 'ps -A -o pid,ppid,pgid,etimes,comm --sort=pgid,pid',
+        });
     });
 
     it('requires campaign fixture freshness for Rust-only changes', () => {
