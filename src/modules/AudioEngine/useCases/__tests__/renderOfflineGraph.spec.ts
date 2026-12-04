@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     type Track,
     type TrackStoreState,
@@ -382,6 +383,7 @@ const TEMPO_MAP_CASES: readonly {
 
 describe('renderOffline — graph construction and lifecycle', () => {
     beforeEach(() => {
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.clearAllMocks();
         createdContexts.length = 0;
         sources.length = 0;
@@ -1138,6 +1140,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
         );
         const rows = [{ sourceId: 0, targetParam: 1, amount: 0.9 }];
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             nativeModAssignments: ({ deviceType, deviceState }) => {
                 expect(deviceType).toBe('bacteria');
                 expect(deviceState).toEqual({ version: 1, data: {} });
@@ -1148,7 +1151,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
             const captured = captureOfflineRenderInput({ durationBeats: 1, sampleRate: 48_000 });
             expect(captured.nativeDevices.get('device-a')).toEqual(expect.objectContaining({ modAssignments: rows }));
         } finally {
-            setAudioDeviceRuntimeSink({});
+            setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         }
     });
 

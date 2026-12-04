@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -8,6 +9,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -85,6 +87,7 @@ function gainDrag() {
 
 describe('Crust numeric gestures through real Command and CRDT', () => {
     beforeEach(async () => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         const bus = createEventBus<{
             'ui.notify': NotifyPayload;
             'ui.confirm': ConfirmPayload;

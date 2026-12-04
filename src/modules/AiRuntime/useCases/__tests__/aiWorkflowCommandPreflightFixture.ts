@@ -1,7 +1,9 @@
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { runtimeGraphTopology } from '#/modules/Arrangement/useCases';
 import {
+    configureAudioDeviceRuntimeSink,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
 } from '#/modules/AudioEngine/useCases';
@@ -58,6 +60,7 @@ function captureFixturePreflightState({
 export function configureAiWorkflowCommandPreflightFixture(projectId?: string): void {
     fixtureProjectId = projectId;
     fillAudioEngineToken();
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     configureAiWorkflowCommandCheckpointRuntime();
     configureRuntimeGraphProjectRevisionValidator(
         (expectedProjectRevision) => captureProjectRevision() === expectedProjectRevision

@@ -1,12 +1,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     createCrdtDoc,
@@ -30,6 +32,7 @@ async function selectTier(name: string): Promise<void> {
 
 describe('Dutch Oven cumulative disclosure through the real project action', () => {
     beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('Dutch Oven disclosure view');
         removeCrdtDoc('root');

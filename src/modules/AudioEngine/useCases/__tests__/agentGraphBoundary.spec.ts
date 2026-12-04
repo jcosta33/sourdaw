@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track } from '#/modules/Arrangement/stores';
 import { BACTERIA_BAND_PARAMETER_IDS } from '#/utils/bacteriaParameterReplay';
 
@@ -11,6 +12,7 @@ import {
 } from '../../repositories/__tests__/createAudioEngineTopologyTestHarness';
 import { cachePreviewAudioBuffer } from '../cachePreviewAudioBuffer';
 import { compileRuntimeGraphDelta } from '../compileRuntimeGraphDelta';
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { playCachedAudioBufferPreview } from '../playCachedAudioBufferPreview';
 import { renderOffline } from '../renderOffline';
 
@@ -570,6 +572,7 @@ describe('agent runtime graph boundary — live engine rejection', () => {
     let originalAudioWorkletNode: typeof AudioWorkletNode;
 
     beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         workletNodeCallCount = 0;
         originalAudioWorkletNode = globalThis.AudioWorkletNode;
         globalThis.AudioWorkletNode = new Proxy(originalAudioWorkletNode, {

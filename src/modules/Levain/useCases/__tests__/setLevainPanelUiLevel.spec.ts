@@ -2,6 +2,7 @@ import { load, save } from '@automerge/automerge';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { batchStoreUpdates } from '#/infra/store/createStore';
 import {
     configureAutomergeStoragePort,
@@ -10,6 +11,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, persistDeviceParam, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
@@ -236,6 +238,7 @@ function editDevice(
 const committedMembershipEvents: boolean[] = [];
 
 beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     committedMembershipEvents.length = 0;
     configureLevainDeviceStateProjectAccess({
         hasDevice: (ownerId, deviceId) => {

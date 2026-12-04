@@ -4,6 +4,7 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     countPendingAutomergeStorageWrites,
@@ -13,6 +14,7 @@ import { installTransactionalIndexedDb } from '#/infra/testing/installTransactio
 import { type DeviceStateChunkSnapshot } from '#/modules/Arrangement/events';
 import { defaultTrackState, trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import {
     captureDurableDocumentWitness,
@@ -194,6 +196,7 @@ describe('Toaster factory kit history through production Command and document st
     });
     beforeEach(async () => {
         fillAudioEngineToken();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         clearUndoHistory();
         sessionStorage.removeItem(SESSION_KEY);
         await activateProject();

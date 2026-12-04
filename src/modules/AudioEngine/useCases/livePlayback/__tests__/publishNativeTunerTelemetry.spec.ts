@@ -11,6 +11,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
 import {
     stoppedEngineTransportPosition,
@@ -53,12 +55,12 @@ function sessionHolds(input: {
 describe('publishNativeTunerTelemetry', () => {
     beforeEach(() => {
         updateNativeTunerTelemetry.mockReset();
-        setAudioDeviceRuntimeSink({ updateNativeTunerTelemetry });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), updateNativeTunerTelemetry });
         sessionHolds({ audible: true, carried: ['track-1'], chains: { 'track-1': ['d-tuner'] } });
     });
 
     afterEach(() => {
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         sessionHolds({ audible: false, carried: [], chains: {} });
     });
 

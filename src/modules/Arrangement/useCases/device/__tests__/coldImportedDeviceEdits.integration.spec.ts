@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import {
     audioEngine,
+    configureAudioDeviceRuntimeSink,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
@@ -77,6 +79,7 @@ function importedTrack() {
 beforeEach(async () => {
     fillAudioEngineToken();
     vi.clearAllMocks();
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     vi.stubGlobal('AudioContext', createMockAudioContext);
     vi.stubGlobal('AudioWorkletNode', MeterWorklet);
     configureAutomergeStoragePort(null);

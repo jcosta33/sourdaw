@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createMockAudioContext, type MockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 
 import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 
@@ -166,12 +167,12 @@ describe('Toaster removed while its device is still loading', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.stubGlobal('AudioWorkletNode', FakeWorkletNode);
-        setAudioDeviceRuntimeSink({ emitDeviceLoaded, emitDeviceRemoved });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceLoaded, emitDeviceRemoved });
         engine = createAudioEngine(asAudioContext(createMockAudioContext()));
     });
 
     afterEach(() => {
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.unstubAllGlobals();
     });
 
@@ -340,12 +341,12 @@ describe('device removal announcements at strip teardown', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.stubGlobal('AudioWorkletNode', FakeWorkletNode);
-        setAudioDeviceRuntimeSink({ emitDeviceLoaded, emitDeviceRemoved });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceLoaded, emitDeviceRemoved });
         engine = createAudioEngine(asAudioContext(createMockAudioContext()));
     });
 
     afterEach(() => {
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.unstubAllGlobals();
     });
 

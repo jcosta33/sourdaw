@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureOfflineDeviceSetup, prepareOfflineDeviceSetup } from '#/app/prepareOfflineDeviceSetup';
 import { projectNativeDeviceState } from '#/app/projectNativeDeviceState';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -162,6 +163,7 @@ function seedYeastSlot(slot: Record<string, unknown>): void {
 /** The offline device wiring `src/app/bootstrap.ts` installs, so device setup runs as it does in the app. */
 function installAppDeviceSink(): void {
     configureAudioDeviceRuntimeSink({
+        ...createNoopAudioDeviceRuntimeSink(),
         captureOfflineInstrument: (device, source) => {
             const captured = captureOfflineDeviceSetup(device, source);
             return ({ port, signal }) =>
@@ -311,7 +313,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    configureAudioDeviceRuntimeSink({});
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     resetGrandBouleStores();
     clearAgentMeasurementArtifacts();
     configureAutomergeStoragePort(null);
