@@ -109,6 +109,26 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
         expect(ground(`${CUTS}, ${qualifier}`, BOTH).actions).toEqual([]);
     });
 
+    // The masking turns a section named like a track into a reference, so only the range reader, which reads the
+    // unmasked text, sees that "in Snare" names a stretch of the song.
+    it('grounds nothing for a range in the section named like the track Snare', () => {
+        const name = 'Snare';
+        const sectionContext: ProjectContext = {
+            ...context,
+            sections: [{ id: 'section-probe', name, startBeat: 32, endBeat: 48 }],
+        };
+
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+            prompt: `turn Vocals down 2 dB, in ${name}`,
+            context: sectionContext,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
+    });
+
     it.each(['thanks', 'please', 'because it is too loud', 'leave Snare alone'])(
         'still grounds the cut when a clause cut off after it is %j',
         (clause) => {
