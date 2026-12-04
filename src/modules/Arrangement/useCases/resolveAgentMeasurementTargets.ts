@@ -1,4 +1,4 @@
-import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
+import { acceptsSidechainInput, hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
 
 import { type Track } from '../models/Track';
@@ -48,7 +48,7 @@ function readLiveAudibility(tracks: Track[]): EffectiveAudibility {
             .filter(
                 (track) =>
                     !track.disabled &&
-                    shouldCreateLiveTrackStrip(track) &&
+                    shouldCreateLiveTrackStrip(track, hostsPadOutputs) &&
                     tracks.filter((candidate) => candidate.id === track.id).length === 1
             )
             .map((track) => track.id)
@@ -87,7 +87,7 @@ function matchesScopeKind(track: Track, kind: 'tracks' | 'buses'): boolean {
         track.kind !== 'master' &&
         eligibility.acceptsRoutingEndpoint &&
         !eligibility.rendersTrackContent &&
-        shouldCreateLiveTrackStrip(track)
+        shouldCreateLiveTrackStrip(track, hostsPadOutputs)
     );
 }
 
