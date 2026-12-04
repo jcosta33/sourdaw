@@ -1270,12 +1270,14 @@ function dropQualifiedLevelScope(input: {
     clause: PromptClause;
     context: ProjectContext;
     follows: boolean;
+    previous: PromptClauseScope | undefined;
     scopes: PromptClauseScope[];
 }): void {
     const { actionName, catalog, clause, context } = input;
     const entry = catalog.find((candidate) => candidate.actionType === actionName);
     const qualifies =
         input.follows &&
+        input.previous !== undefined &&
         actionName === 'setTrackGain' &&
         entry !== undefined &&
         levelClauseQualifier.states({ clause, context, entry });
@@ -1879,7 +1881,8 @@ function resolveActionPromptScope({
             catalog,
             clause,
             context,
-            follows: continuesScope && previousScope !== undefined,
+            follows: continuesScope,
+            previous: previousScope,
             scopes: matchingScopes,
         });
         const directionalIntentPhrase =
