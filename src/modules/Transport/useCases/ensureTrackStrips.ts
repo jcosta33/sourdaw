@@ -9,6 +9,7 @@
 
 import { shouldCreateLiveTrackStrip, trackStore } from '#/modules/Arrangement/stores';
 import { applySoloLogic, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
+import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { ensureBusStrip, wireSidechainRoutes } from '#/modules/Routing/useCases';
 
 function hasAmbiguousBusOwner(tracks: NonNullable<typeof trackStore.value>['tracks']): boolean {
@@ -70,7 +71,7 @@ export function ensureTrackStrips(input?: { collectExternalPluginActivations?: b
         return { status: 'failed', reason: 'The project has an ambiguous bus owner' };
     }
     const busTracks = tracks.filter((track) => track.kind === 'bus');
-    const liveTracks = tracks.filter(shouldCreateLiveTrackStrip);
+    const liveTracks = tracks.filter((track) => shouldCreateLiveTrackStrip(track, hostsPadOutputs));
 
     const externalPluginActivations: ExternalPluginActivation[] = [];
     for (const track of orderLiveTracksForInitialization(liveTracks)) {
