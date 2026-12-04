@@ -365,8 +365,6 @@ export type AgentRuntimeActionAccountingRecord =
           actionTypes: readonly string[];
       };
 
-const RUNTIME_ACTION_PACKET = '#6473';
-
 /**
  * The accounting for every AI runtime action type (`RUNTIME_ACTION_TYPES`) that no executable
  * descriptor publishes. A runtime action type is covered exactly once: by a descriptor or by one
