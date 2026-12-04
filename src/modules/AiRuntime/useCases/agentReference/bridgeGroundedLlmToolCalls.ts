@@ -3351,9 +3351,10 @@ function getSectionNewNameFromPrompt(promptText: string): string | null {
 }
 
 function getRangeStatementForAction(actionName: string, statement: string): string {
-    return timelineEditActionNames.some((name) => name === actionName)
-        ? withoutCarriedTimelineEditFigures(statement)
-        : statement;
+    if (timelineEditActionNames.some((name) => name === actionName)) {
+        return withoutCarriedTimelineEditFigures(statement);
+    }
+    return statement;
 }
 
 function getValueMismatchReason(argument: string): string {
