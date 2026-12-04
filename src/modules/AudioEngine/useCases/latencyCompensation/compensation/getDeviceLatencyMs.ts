@@ -1,20 +1,5 @@
-import { getAudioContext } from '../../engineAccess/getAudioContext';
-
 import { externalLatencyRegistry } from './externalLatencyRegistry';
-import {
-    EXTERNAL_PLUGIN_DEVICE_TYPE,
-    getFixedDeviceLatencyMs,
-    SIDECHAIN_COMPRESSOR_DEVICE_TYPE,
-} from './getFixedDeviceLatencyMs';
-
-type AudioContextLatencyShape = {
-    sampleRate?: number;
-};
-
-function engineSampleRate(): number {
-    const context: AudioContextLatencyShape = getAudioContext();
-    return context.sampleRate ?? 48000;
-}
+import { EXTERNAL_PLUGIN_DEVICE_TYPE, getFixedDeviceLatencyMs } from './getFixedDeviceLatencyMs';
 
 /**
  * What one device costs the Web Audio graph, in milliseconds, as the live
@@ -34,7 +19,7 @@ function engineSampleRate(): number {
  * of the device's own clock. Reporting it here as well would compensate it
  * twice.
  */
-export function getDeviceLatencyMs(deviceId: string, deviceType: string, sampleRate?: number): number {
+export function getDeviceLatencyMs(deviceId: string, deviceType: string): number {
     if (deviceType === EXTERNAL_PLUGIN_DEVICE_TYPE) {
         return 0;
     }
@@ -44,7 +29,5 @@ export function getDeviceLatencyMs(deviceId: string, deviceType: string, sampleR
         return reported;
     }
 
-    // The engine's rate is only worth asking for when the figure depends on it.
-    const rate = sampleRate ?? (deviceType === SIDECHAIN_COMPRESSOR_DEVICE_TYPE ? engineSampleRate() : 0);
-    return getFixedDeviceLatencyMs(deviceType, rate);
+    return getFixedDeviceLatencyMs(deviceType);
 }

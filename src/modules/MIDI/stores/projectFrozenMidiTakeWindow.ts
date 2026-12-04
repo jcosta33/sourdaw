@@ -40,6 +40,7 @@ type ProjectFrozenMidiTakeWindowInput = {
 
 type SourceWindow = {
     beatOffset: number;
+    timelineStartBeat: number;
     visibleStartBeat: number;
     visibleEndBeat: number;
     closingLineBeat?: number;
@@ -97,7 +98,7 @@ function sourceWindowAt(
     if (visibleStartBeat >= visibleEndBeat) {
         return null;
     }
-    return { beatOffset, visibleStartBeat, visibleEndBeat };
+    return { beatOffset, timelineStartBeat: visibleStartBeat + beatOffset, visibleStartBeat, visibleEndBeat };
 }
 
 function projectWindowNotes(notes: readonly MidiNote[], window: SourceWindow): MidiNoteWindowRow[] {

@@ -123,6 +123,35 @@ describe('AdjustmentBusNode', () => {
         expect(deviceGain.connect).toHaveBeenCalled();
     });
 
+    // A stored width layer holds no Steep Mono Bass setting, so it must sound as it did before the
+    // switch existed (ADR 0067): one high-pass at the default 1 dB Q, then an exact identity stage.
+    // The real-render spec createStereoWidenerMonoBass.spec.ts measures that graph at 1.122 at the
+    // crossover, the response main rendered.
+    it('builds a stored width layer with the legacy mono-bass filter, before and after a width change', () => {
+        const bus = new AdjustmentBusNode({
+            context: asBaseAudioContext(ctx),
+            effectType: 'stereo-width',
+            parameters: { Width: 120, Center: 0 },
+            builtinDevices: engineDeviceCollaborators,
+        });
+        const stages = () =>
+            vi.mocked(ctx.createBiquadFilter).mock.results.map((result) => ({
+                type: result.value.type,
+                qDb: result.value.Q.value,
+                gainDb: result.value.gain.value,
+            }));
+        const legacy = [
+            { type: 'highpass', qDb: 1, gainDb: 0 },
+            { type: 'peaking', qDb: 1, gainDb: 0 },
+        ];
+
+        expect(stages()).toEqual(legacy);
+
+        bus.setParams({ Width: 150, Center: 2 });
+
+        expect(stages()).toEqual(legacy);
+    });
+
     it('disconnects nodes on dispose', () => {
         const bus = new AdjustmentBusNode({
             context: asBaseAudioContext(ctx),

@@ -1,4 +1,4 @@
-import { protectionObjectForms } from './protectionObjectForms';
+import { protectionObjectForms, SKIP_VERBS } from './protectionObjectForms';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** Where an explicit protection clause sits in a request: the references it protects and how it was closed. */
@@ -6,6 +6,12 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 /** The one definition of a protection verb, shared with the clip reader so the two cannot drift apart. */
 export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)`;
 const INSTRUCTION_VERBS = String.raw`(?:turn|set|make|raise|lower|boost|cut|reduce|increase|decrease|add|create|remove|delete|rename|insert|copy|duplicate|trim|split|quantize|transpose|normalize|bring|apply|load|import|export|bounce|render)`;
+
+/**
+ * A negation directly before a verb, with at most one adverb between ("do not ever", "don't even"): `not`, `never`,
+ * `no`, `without`, `cannot` and the `n't` family, its apostrophe straight, curly or left out ("dont", "shouldnt").
+ */
+const NEGATION_BEFORE_VERB = String.raw`\b(?:not|never|no|without|cannot|\p{L}+n['’]t|(?:do|does|did|wo|ca|should|would|could|must|need|is|are|was|were|has|have|had)nt)\s+(?:(?:ever|even|just)\s+)?`;
 
 const startPatterns: ReadonlyArray<{ kind: StartKind; pattern: RegExp }> = [
     { kind: 'verb', pattern: new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'giu') },
@@ -17,10 +23,19 @@ const startPatterns: ReadonlyArray<{ kind: StartKind; pattern: RegExp }> = [
     { kind: 'prohibition', pattern: /\b(?:keep\s+(?:your\s+)?)?hands\s+off\b/giu },
     { kind: 'prohibition', pattern: /\bwithout\s+(?:touching|changing|altering|moving|editing)\b/giu },
     { kind: 'prohibition', pattern: /\bno\s+changes?\s+to\b/giu },
+    // A skip verb a negation governs ("don't skip Keys", "without skipping Keys") includes what it names.
+    {
+        kind: 'prohibition',
+        pattern: new RegExp(String.raw`(?<!${NEGATION_BEFORE_VERB})\b(?:${SKIP_VERBS.join('|')})\b`, 'giu'),
+    },
     {
         kind: 'carve-out',
         pattern: /\b(?:except(?:\s+for)?|excluding|but\s+not|apart\s+from|other\s+than|besides)\b/giu,
     },
+    // A "not" opening a coordinated part, after a comma, "and" or "or", sets its member apart as "but not"
+    // does ("..., not the vocals", "and not Keys"). "not including" is the track-control restriction's own
+    // phrase, which the grounding routes read there.
+    { kind: 'carve-out', pattern: /(?<=(?:,|\b(?:and|or))\s*)\bnot\b(?!\s+including\b)/giu },
 ];
 const instructionPattern = new RegExp(String.raw`\b${INSTRUCTION_VERBS}\b`, 'giu');
 const instructionStartPattern = new RegExp(String.raw`^\s+${INSTRUCTION_VERBS}\b`, 'iu');
@@ -209,6 +224,26 @@ function continuesProtectionOwner(masked: string, event: Event, lead: Piece['lea
     return protectionObjectForms.readObjectForm(tokens, false, []) !== null;
 }
 
+/**
+ * A coordinated "not" carves its member out only of a change instruction ("turn Drums down 3 dB, not Keys"). After a
+ * protection it belongs to that protection's own member list ("keep Keys, not Bass, unchanged", "do not change Keys,
+ * not Bass or Drums"), which the protection reads whole, so it opens no carve-out there.
+ */
+function insideOpenProtection(masked: string, event: Event, lead: Piece['lead']): boolean {
+    if (event.kind !== 'carve-out' || masked.slice(event.index, event.end).toLowerCase() !== 'not') {
+        return false;
+    }
+    return lead?.kind === 'verb' || lead?.kind === 'prohibition';
+}
+
+/** Whether an instruction verb or a coordinated "not" belongs to the protection still open before it. */
+function continuesOpenProtection(masked: string, event: Event, lead: Piece['lead']): boolean {
+    if (event.kind === 'instruction') {
+        return continuesProtectionOwner(masked, event, lead);
+    }
+    return insideOpenProtection(masked, event, lead);
+}
+
 /** The text cut at boundaries, instruction verbs and conjunctions, and before every protection start. */
 function splitPieces(masked: string, names: readonly Range[]): Piece[] {
     const pieces: Piece[] = [];
@@ -219,7 +254,7 @@ function splitPieces(masked: string, names: readonly Range[]): Piece[] {
         if (event.index < cursor) {
             continue;
         }
-        if (event.kind === 'instruction' && continuesProtectionOwner(masked, event, lead)) {
+        if (continuesOpenProtection(masked, event, lead)) {
             continue;
         }
         if (

@@ -516,6 +516,26 @@ describe('handleReorderYeastProcessor', () => {
         ).toBe(false);
     });
 
+    it('refuses at validate a destination outside the rack or a processor it lacks, and admits a valid move', () => {
+        seedRack(rack());
+        const context = { actions: [], actionIndex: 0 };
+        const validateMove = (processorId: string, toIndex: number): boolean | undefined =>
+            handleReorderYeastProcessor.validate!(
+                {
+                    type: 'reorderYeastProcessor',
+                    payload: { processorId, toIndex, expectedOrder: ['arp-1', 'filter-1'] },
+                },
+                context
+            );
+
+        expect({
+            belowStart: validateMove('arp-1', -1),
+            pastEnd: validateMove('arp-1', 2),
+            ghostProcessor: validateMove('ghost', 1),
+            lastSlot: validateMove('arp-1', 1),
+        }).toEqual({ belowStart: false, pastEnd: false, ghostProcessor: false, lastSlot: true });
+    });
+
     it('is undoable and declares conflict capability', () => {
         expect(handleReorderYeastProcessor.undoable).toBe(true);
         expect(handleReorderYeastProcessor.canReportConflict).toBe(true);

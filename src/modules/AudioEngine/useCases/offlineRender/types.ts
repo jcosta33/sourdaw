@@ -125,6 +125,11 @@ export type OfflineScheduleTally = {
      * their own parameters, so a caller that pins compensation for its print reads the same figures.
      */
     compensationInput?: LatencyCompensationInput;
+    /**
+     * The delay a subgraph render's print carries, in seconds, that it rendered as extra frames
+     * (`cropPrintedLatency` or `extendByPrintedLatency`), from the same figures; 0 when it rendered none.
+     */
+    printedLatencySeconds?: number;
 };
 
 export type OfflineTrackStrip = {
