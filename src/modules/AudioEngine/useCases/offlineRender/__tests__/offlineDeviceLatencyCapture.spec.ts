@@ -86,7 +86,7 @@ function engineLatencyMs(parameterValues: Record<string, number>, sampleRate: nu
 
 /** A render's capture, then the resolution every render awaits before it reads a figure. */
 function captureLatency(tracks: readonly Track[], sampleRate: number): Promise<LatencyCompensationInput> {
-    const runtime = captureOfflineRenderRuntimeInput(tracks, sampleRate);
+    const runtime = captureOfflineRenderRuntimeInput(tracks);
     return resolveOfflineDeviceLatency({ tracks, routes: [], deviceLatencyMs: runtime.deviceLatencyMs }, sampleRate);
 }
 
@@ -154,7 +154,7 @@ describe('offline capture takes device latency from the captured parameters (#76
         const unresolved = {
             tracks,
             routes: [],
-            deviceLatencyMs: captureOfflineRenderRuntimeInput(tracks, 48_000).deviceLatencyMs,
+            deviceLatencyMs: captureOfflineRenderRuntimeInput(tracks).deviceLatencyMs,
         };
         expect(() => getCompensationDelay('drums', undefined, undefined, unresolved)).toThrow(
             'Offline render read the latency of device "grinder-1" (grinder) before resolving it'
