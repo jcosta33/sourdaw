@@ -9,9 +9,9 @@ import { type ActionPromptScope } from './promptScope';
 /**
  * The figures a scope gives the call's own track. In a scope that took in continuation clauses each
  * clause states its own track's figures, wherever they stand in it ("set the volume to 75% on Vocals,
- * Drums to 60%"), so the anchor reads the figures up to the end of the one clause naming it. Figures of
- * an earlier clause stay readable here: a continuation clause states its figure after its own track,
- * so the figures bound to the nearest track before them already keep that track to its own.
+ * Drums to 60%"), so the anchor keeps every figure up to the end of the one clause naming it and loses
+ * the later clauses' figures. An earlier clause's figure stays in the scope: the value reading binds
+ * the figure after the last connector, which is then the anchor clause's own ("to 60%" for Drums).
  * Otherwise a figure binds to the nearest track named before it.
  */
 function getAnchorNumbers<Figure extends { index: number }>(
@@ -41,8 +41,9 @@ function getAnchorNumbers<Figure extends { index: number }>(
 
 /**
  * The scope a call's values are read from: where the scope names several tracks and gives the call's
- * own track a figure, the figures it gives the others are blanked, so in "set Vocals volume to 75%,
- * Drums to 60%" the Drums call reads 60% and never the 75% the request gives Vocals.
+ * own track a figure, the figures the anchor does not keep are blanked. In "set Vocals volume to 75%,
+ * Drums to 60%" the Vocals call never reads the 60% the request gives Drums; the Drums call keeps
+ * both figures and reads 60%, the one its own clause binds after the last connector.
  */
 export function getAnchorValueScope(
     actionScope: ActionPromptScope,

@@ -7,6 +7,12 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)`;
 const INSTRUCTION_VERBS = String.raw`(?:turn|set|make|raise|lower|boost|cut|reduce|increase|decrease|add|create|remove|delete|rename|insert|copy|duplicate|trim|split|quantize|transpose|normalize|bring|apply|load|import|export|bounce|render)`;
 
+/**
+ * A negation directly before a verb, with at most one adverb between ("do not ever", "don't even"): `not`, `never`,
+ * `no`, `without`, `cannot` and the `n't` family, its apostrophe straight, curly or left out ("dont", "shouldnt").
+ */
+const NEGATION_BEFORE_VERB = String.raw`\b(?:not|never|no|without|cannot|\p{L}+n['’]t|(?:do|does|did|wo|ca|should|would|could|must|need|is|are|was|were|has|have|had)nt)\s+(?:(?:ever|even|just)\s+)?`;
+
 const startPatterns: ReadonlyArray<{ kind: StartKind; pattern: RegExp }> = [
     { kind: 'verb', pattern: new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'giu') },
     {
@@ -19,7 +25,11 @@ const startPatterns: ReadonlyArray<{ kind: StartKind; pattern: RegExp }> = [
     { kind: 'prohibition', pattern: /\b(?:keep\s+(?:your\s+)?)?hands\s+off\b/giu },
     { kind: 'prohibition', pattern: /\bwithout\s+(?:touching|changing|altering|moving|editing)\b/giu },
     { kind: 'prohibition', pattern: /\bno\s+changes?\s+to\b/giu },
-    { kind: 'prohibition', pattern: new RegExp(String.raw`\b(?:${SKIP_VERBS.join('|')})\b`, 'giu') },
+    // A skip verb a negation governs ("don't skip Keys", "without skipping Keys") includes what it names.
+    {
+        kind: 'prohibition',
+        pattern: new RegExp(String.raw`(?<!${NEGATION_BEFORE_VERB})\b(?:${SKIP_VERBS.join('|')})\b`, 'giu'),
+    },
     {
         kind: 'carve-out',
         pattern: /\b(?:except(?:\s+for)?|excluding|but\s+not|apart\s+from|other\s+than|besides)\b/giu,
@@ -411,4 +421,8 @@ function readSlots(masked: string, names: readonly Range[] = []): Slot[] {
     return slots;
 }
 
-export const protectionSlots = { read: readSlots, startRanges: readProtectionStartRanges } as const;
+export const protectionSlots = {
+    read: readSlots,
+    startRanges: readProtectionStartRanges,
+    startsInstruction: (text: string) => instructionStartPattern.test(` ${text.trimStart()}`),
+} as const;

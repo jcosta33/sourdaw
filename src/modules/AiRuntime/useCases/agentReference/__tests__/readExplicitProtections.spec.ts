@@ -452,6 +452,36 @@ describe('readExplicitProtections', () => {
         });
 
         it.each([
+            ['Lower everything by 3 dB, skip Keys', [keys.id]],
+            ["Lower everything by 3 dB, and don't skip Keys", []],
+            ['Lower everything by 3 dB, and don’t skip Keys', []],
+            ['Lower everything by 3 dB, and dont skip Keys', []],
+            ['Lower everything by 3 dB, and do not skip Keys', []],
+            ['Lower everything by 3 dB, and do not ever skip Keys', []],
+            ['Lower everything by 3 dB, and never skip Keys', []],
+            ['Lower everything by 3 dB, and cannot skip Keys', []],
+            ["Lower everything by 3 dB, and won't skip Keys", []],
+            ['Lower everything by 3 dB, and wont skip Keys', []],
+            ["Lower everything by 3 dB, and shouldn't skip Keys", []],
+            ['Lower everything by 3 dB, and shouldnt skip Keys', []],
+            ['Lower everything by 3 dB, and just skip Keys', [keys.id]],
+            ['Lower everything by 3 dB, skipping Keys', [keys.id]],
+            ['Lower everything by 3 dB. Not skipping Keys.', []],
+            ['Lower everything by 3 dB without skipping Keys', []],
+            ['Lower everything by 3 dB, no skipping Keys', []],
+            ['Lower everything by 3 dB, ignore the Bass', [bass.id]],
+            ["Lower everything by 3 dB, and can't ignore the Bass", []],
+            ['Lower everything by 3 dB, and cant ignore the Bass', []],
+            ["Lower everything by 3 dB, and don't even ignore the Bass", []],
+            ['Lower everything by 3 dB, and do not just ignore the Bass', []],
+            ['Lower everything by 3 dB, ignoring the Bass', [bass.id]],
+            ['Lower everything by 3 dB without ignoring the Bass', []],
+            ["Lower everything by 3 dB, don't touch Drums, skip Keys", [drums.id, keys.id]],
+        ])('reads a skip verb a negation governs as an inclusion in "%s"', (prompt, protectedTrackIds) => {
+            expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual(protectedTrackIds);
+        });
+
+        it.each([
             ['Do not change Keys, not Bass or Drums.', [keys.id, drums.id]],
             ['Do not change Keys, not Bass, Drums.', [keys.id, drums.id]],
             ['Do not change Keys and not Bass.', [keys.id]],
