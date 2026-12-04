@@ -22,10 +22,10 @@ describe('handleAddChordEvent', () => {
         expect(mocks.addChordEvent).toHaveBeenCalledWith(4, 0, 'minor', 8, 'chord-test');
     });
 
-    it('falls back to default quality if invalid', () => {
+    it.each(['garbage', 'constructor'])('falls back to major for invalid quality %j', (quality) => {
         void handleAddChordEvent.execute({
             type: 'addChordEvent',
-            payload: { beat: 0, root: 2, quality: 'garbage', eventId: 'chord-test' },
+            payload: { beat: 0, root: 2, quality, eventId: 'chord-test' },
         });
 
         expect(mocks.addChordEvent).toHaveBeenCalledWith(0, 2, 'major', 4, 'chord-test');

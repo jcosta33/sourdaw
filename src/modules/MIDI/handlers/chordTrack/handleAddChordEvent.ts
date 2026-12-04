@@ -6,7 +6,7 @@ import { addChordEvent } from '../../useCases/chordTrack/addChordEvent';
 import { describeChordTrackMutation } from './handleRestoreChordTrackState';
 
 function isChordType(value: string): value is ChordType {
-    return Object.prototype.hasOwnProperty.call(CHORD_TYPES, value);
+    return Object.hasOwn(CHORD_TYPES, value);
 }
 
 type AddChordEventAction = { payload: { eventId?: string } };

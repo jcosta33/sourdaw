@@ -1,5 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import {
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -14,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { parseDocument } from 'yaml';
 
 import {
@@ -41,6 +42,25 @@ import { assertHostedWasmWorkflow } from '../hostedWasmWorkflowContract';
 import { parsePnpmLock } from '../pnpmLock';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract';
 import { assertJobLevelPermissions, assertWorkflowSecuritySurface } from '../workflowSecuritySurfaceContract';
+
+import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
+
+/**
+ * Ceiling for one child process tree. A guard that hangs fails within this
+ * bound with an error naming its command. A spawn-heavy case sets its own
+ * timeout to its spawn count times this ceiling (a comment on the case states
+ * both), so a loaded machine slows the case without failing it. Tree kill and
+ * pipe handling: ./helpers/boundedProcessTree.ts.
+ */
+const SPAWN_CEILING_MS = 10_000;
+
+function spawnSync(
+    command: string,
+    args: readonly string[],
+    options: SpawnSyncOptionsWithStringEncoding
+): SpawnSyncReturns<string> {
+    return spawnBoundedSync(command, args, options, SPAWN_CEILING_MS);
+}
 
 type UnknownRecord = Record<string, unknown>;
 type JobResult = 'cancelled' | 'failure' | 'skipped' | 'success';
@@ -1042,9 +1062,28 @@ function fixtureGit(directory: string, args: string[]): string {
     return result.stdout.trim();
 }
 
-function withPrSecretHistory(
-    run: (fixture: { root: string; source: string; remote: string; base: string; head: string }) => void
-): void {
+type PrSecretHistoryFixture = { root: string; source: string; remote: string; base: string; head: string };
+
+/**
+ * Building the fixture repository costs about forty-five git processes, so the
+ * cases that only read it share one build per file run. Each acquisition clones
+ * into its own directory under the fixture root and never writes to the source
+ * or the remote.
+ */
+let sharedPrSecretHistory: PrSecretHistoryFixture | undefined;
+
+afterAll(() => {
+    if (sharedPrSecretHistory) {
+        rmSync(sharedPrSecretHistory.root, { recursive: true, force: true });
+    }
+});
+
+function withPrSecretHistory(run: (fixture: PrSecretHistoryFixture) => void): void {
+    sharedPrSecretHistory ??= buildPrSecretHistory();
+    run(sharedPrSecretHistory);
+}
+
+function buildPrSecretHistory(): PrSecretHistoryFixture {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-pr-secret-history-'));
     const source = join(root, 'source');
     mkdirSync(source);
@@ -1115,9 +1154,10 @@ function withPrSecretHistory(
         git('tag', 'unrelated-tag');
         const remote = join(root, 'remote.git');
         git('clone', '--bare', source, remote);
-        run({ root, source, remote, base, head });
-    } finally {
+        return { root, source, remote, base, head };
+    } catch (error) {
         rmSync(root, { recursive: true, force: true });
+        throw error;
     }
 }
 
@@ -3639,6 +3679,7 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    // Timeout: 7 spawns x SPAWN_CEILING_MS.
     it('retries a transient changed-paths API failure and refuses to resolve an empty verdict', () => {
         expect(() => assertDecideFilterRetryContract(validationWorkflow)).not.toThrow();
 
@@ -3707,7 +3748,7 @@ describe('health gates workflow contract', () => {
         expect(() => assertDecideFilterRetryContract(firstAttemptOnlyEnv)).toThrow(
             'the RUST verdict must coalesce the retry attempt before the first attempt'
         );
-    });
+    }, 70_000);
 
     it('uses the locked preinstalled runtime and rejects browser acquisition in every Linux browser job', () => {
         for (const [label, workflow, job] of [
@@ -3813,6 +3854,7 @@ describe('health gates workflow contract', () => {
         expect(job['timeout-minutes']).toBe(10);
     });
 
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
     it('acquires the exact complete pinned commit and merge-parent patch set despite moved and unrelated refs', () => {
         withPrSecretHistory((fixture) => {
             const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow);
@@ -3831,16 +3873,22 @@ describe('health gates workflow contract', () => {
             expect(fixtureGit(directory, ['for-each-ref', '--format=%(refname)'])).toBe('');
             expect(fixtureGit(directory, ['rev-parse', 'HEAD'])).toBe(fixture.head);
         });
-    });
+    }, 510_000);
 
-    it.each(['base', 'head'] as const)('refuses a missing pinned %s before the scan', (endpoint) => {
-        withPrSecretHistory((fixture) => {
-            const { result } = acquirePrSecretHistory(fixture, validationWorkflow, { [endpoint]: 'f'.repeat(40) });
-            expect(result.error).toBeUndefined();
-            expect(result.status).not.toBe(0);
-        });
-    });
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it.each(['base', 'head'] as const)(
+        'refuses a missing pinned %s before the scan',
+        (endpoint) => {
+            withPrSecretHistory((fixture) => {
+                const { result } = acquirePrSecretHistory(fixture, validationWorkflow, { [endpoint]: 'f'.repeat(40) });
+                expect(result.error).toBeUndefined();
+                expect(result.status).not.toBe(0);
+            });
+        },
+        510_000
+    );
 
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
     it('refuses a remaining shallow boundary if history acquisition is omitted', () => {
         withPrSecretHistory((fixture) => {
             const script = stringAt(
@@ -3854,7 +3902,7 @@ describe('health gates workflow contract', () => {
             expect(result.error).toBeUndefined();
             expect(result.status).not.toBe(0);
         });
-    });
+    }, 510_000);
 
     it('gives every pull request an offline smoke set and a diff secret scan', () => {
         expect(() => assertOfflineSmokeJob(validationWorkflow)).not.toThrow();
@@ -3941,6 +3989,7 @@ describe('health gates workflow contract', () => {
         expect(stepNamed(shard, 'Run shard').run).toBe('node scripts/prValidationScope.ts run');
     });
 
+    // Timeout: 10 spawns x SPAWN_CEILING_MS.
     it('requires the selected shared build in the parent Gate', () => {
         const script = assertGateContract(workflow, 'gate', 'Gate', GATE_CONDITION);
         const selected = JSON.stringify({ include: [{ id: 1, specs: ['tests/e2e/export.spec.ts'] }] });
@@ -4014,7 +4063,7 @@ describe('health gates workflow contract', () => {
                 })
             ).not.toBe(0);
         }
-    });
+    }, 100_000);
 
     it('makes selected validation, E2E and CodeQL decisive for the required Gate', () => {
         expect(() => assertJobGraph(workflowSet())).not.toThrow();
@@ -5195,6 +5244,7 @@ describe('health gates workflow contract', () => {
         }
     });
 
+    // Timeout: 7 spawns x SPAWN_CEILING_MS.
     it('gates the dedicated Browser AI WebGPU and admitted-presentation proofs on a standard macOS runner', async () => {
         expect(() => assertBrowserAiWebGpuJob(heavyWorkflow)).not.toThrow();
         expect(() => assertNightlyBrowserAiWebGpuJob(nightly)).not.toThrow();
@@ -5464,7 +5514,7 @@ exec "$NODE_BINARY" --input-type=module -e '
         expect(() => requireBrowserWebGpuHardware({ status: 'unavailable', reason: 'fallback-adapter' })).toThrow(
             'This Browser AI proof requires hardware WebGPU (fallback-adapter)'
         );
-    });
+    }, 70_000);
 
     it('reports a sole nightly E2E report failure on scheduled runs', () => {
         const report = jobAt(nightly, 'nightly-report');
@@ -5555,6 +5605,7 @@ exec "$NODE_BINARY" --input-type=module -e '
         expect(updateCall[6]).toContain('https://github.com/owner/repository/actions/runs/1');
     });
 
+    // Timeout: 32 spawns x SPAWN_CEILING_MS.
     it('requires selected PR and browser checks to succeed, including after cancellation', () => {
         const gateScript = assertGateContract(workflow, 'gate', 'Gate', GATE_CONDITION);
         const selectedMatrix = JSON.stringify({ include: [{ id: 1, specs: ['tests/e2e/export.spec.ts'] }] });
@@ -5697,8 +5748,9 @@ exec "$NODE_BINARY" --input-type=module -e '
         expect(() =>
             assertGateContract(conditionalHeavyGateGuard, 'heavy-gate', 'HeavyGate', HEAVY_GATE_CONDITION)
         ).toThrow('the heavy-gate guard step must run after cancellation');
-    });
+    }, 320_000);
 
+    // Timeout: 37 spawns x SPAWN_CEILING_MS.
     it('makes the selected tooling unit job mandatory in the validation result', () => {
         const gate = jobAt(validationWorkflow, 'validation-gate');
         expect(gate.if).toBe(GATE_CONDITION);
@@ -5761,7 +5813,7 @@ exec "$NODE_BINARY" --input-type=module -e '
         expect(() => assertJobGraph(wrongRequiredMode)).toThrow(
             'required browser smoke must consume the affected scope'
         );
-    });
+    }, 370_000);
 
     it('runs a trusted, credentialless scanner over the untrusted target history', () => {
         expect(() => assertCredentiallessScanner(nightly)).not.toThrow();
@@ -5843,6 +5895,7 @@ exec "$NODE_BINARY" --input-type=module -e '
         );
     });
 
+    // Timeout: 7 spawns x SPAWN_CEILING_MS.
     it('promotes the validated revision daily, only with a credential and only when it changed', () => {
         expect(() => assertGitDeploymentsDisabled(vercelConfig)).not.toThrow();
         expect(() => assertCrossOriginIsolationHeaders(vercelConfig)).not.toThrow();
@@ -6198,5 +6251,53 @@ exec "$NODE_BINARY" --input-type=module -e '
         expect(() => assertDeployOutsideSummaries(gatingTrain)).toThrow(
             'the daily deploy train must stay outside the heavy summary'
         );
+    }, 70_000);
+    describe('bounded child process trees', () => {
+        const isAlive = (pid: number): boolean => {
+            try {
+                process.kill(pid, 0);
+                return true;
+            } catch {
+                return false;
+            }
+        };
+        const withPidFile = async (run: (pidFile: string) => Promise<void> | void): Promise<void> => {
+            const directory = mkdtempSync(join(tmpdir(), 'sourdaw-bounded-tree-'));
+            const pidFile = join(directory, 'grandchild.pid');
+            try {
+                await run(pidFile);
+            } finally {
+                const leftover = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0;
+                if (leftover > 0 && isAlive(leftover)) {
+                    process.kill(leftover, 'SIGKILL');
+                }
+                rmSync(directory, { recursive: true, force: true });
+            }
+        };
+
+        it('fails within its bound, names the command and kills a grandchild that holds the output', async () => {
+            await withPidFile(async (pidFile) => {
+                const bound = 1500;
+                const script = `sleep 600 & echo $! > "${pidFile}"; sleep 600`;
+                const started = Date.now();
+                expect(() => spawnBoundedSync('bash', ['-c', script], { encoding: 'utf8' }, bound)).toThrow(
+                    `\`bash -c ${script}\` did not complete within ${String(bound)} ms`
+                );
+                expect(Date.now() - started).toBeLessThan(bound + 2500);
+                const grandchild = Number(readFileSync(pidFile, 'utf8'));
+                await vi.waitFor(() => expect(isAlive(grandchild)).toBe(false), { timeout: 3000 });
+            });
+        });
+
+        it('kills a background process that outlives a child which exited normally', async () => {
+            await withPidFile(async (pidFile) => {
+                const script = `sleep 600 & echo $! > "${pidFile}"; echo done`;
+                const result = spawnBoundedSync('bash', ['-c', script], { encoding: 'utf8' }, 5000);
+                expect(result.status).toBe(0);
+                expect(result.stdout).toBe('done\n');
+                const grandchild = Number(readFileSync(pidFile, 'utf8'));
+                await vi.waitFor(() => expect(isAlive(grandchild)).toBe(false), { timeout: 3000 });
+            });
+        });
     });
 });
