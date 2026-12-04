@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -191,6 +192,8 @@ describe('relinkClipAudioSource', () => {
         removeCrdtDoc('root');
     });
     beforeEach(async () => {
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         setNotificationEventBus(createEventBus<NotificationEventMap>());
         setArrangementEventBus(createEventBus());
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });

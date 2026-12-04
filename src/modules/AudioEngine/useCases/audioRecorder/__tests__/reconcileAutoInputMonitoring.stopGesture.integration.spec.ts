@@ -5,6 +5,7 @@ import { activeRecordingRef, trackStore, type Track } from '#/modules/Arrangemen
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { stopPlayback, togglePlayback, toggleRecording } from '#/modules/Transport/useCases';
 
+import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
 import { reconcileAutoInputMonitoring } from '../reconcileAutoInputMonitoring';
 import { syncAutoInputMonitoring } from '../syncAutoInputMonitoring';
 
@@ -109,6 +110,13 @@ describe('Auto input monitoring across the Stop gestures', () => {
     let unsubscribe: () => void;
 
     beforeEach(() => {
+        // Committed project truth holds none of the harness tracks.
+        setInputMonitoringProjectAccess({
+            captureRootIdentity: () => 'root',
+            hasTrack: () => false,
+            readTrack: () => null,
+            subscribe: () => () => undefined,
+        });
         activeRecordingRef.current = [];
         harness.monitored.clear();
         harness.startInputMonitoring.mockReset();

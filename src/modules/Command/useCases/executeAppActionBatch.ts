@@ -967,7 +967,13 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
 
             const validationActions = preparedActions.map((prepared) => prepared.action);
             for (const [actionIndex, prepared] of preparedActions.entries()) {
-                const validationContext = { actions: validationActions, actionIndex, signal: options?.signal };
+                const validationContext: HandlerValidationContext = {
+                    actions: validationActions,
+                    actionIndex,
+                    signal: options?.signal,
+                    // Only the undo and redo replays pass the history identities of the steps they replay.
+                    replaysRecordedHistory: options?.undoEntryIds !== undefined,
+                };
                 if (prepared.handler.validate && !prepared.handler.validate(prepared.action, validationContext)) {
                     return {
                         status: 'conflicted',
