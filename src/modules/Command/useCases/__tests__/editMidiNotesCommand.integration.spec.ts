@@ -28,14 +28,14 @@ import { defaultTransportState, transportStore } from '#/modules/Transport/store
 import { type AppAction } from '#/utils/handlerContract';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
-import { undoStore } from '../../stores/undoStore';
 import {
     fillCommandDeviceVersionsPort,
     fillCommandTrackDefaultsPort,
     fillProductionBriefAdmissionPort,
     fillUndoReplayPreparationPort,
 } from '../../__tests__/fillRegisteredPorts';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { undoStore } from '../../stores/undoStore';
 import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
 import { captureCommandTargetFingerprints } from '../captureCommandTargetFingerprints';
 import { clearUndoHistory } from '../clearUndoHistory';
