@@ -9,10 +9,11 @@
  * stops contributing its ids, and an id shared by several projects stays owned
  * while any one of them remains.
  *
- * AudioEngine must not import Project, so the composition root injects the
- * provider here. An unset or rejecting provider means durable ownership is
- * unknown, so destructive storage operations refuse primary deletion because
- * no buffer can be proven unowned.
+ * AudioEngine must not import Project, so the composition root
+ * (`#/app/initAudioBufferCacheAccess`) fills this port before the first render.
+ * A rejecting provider means durable ownership is unknown, so destructive
+ * storage operations refuse primary deletion because no buffer can be proven
+ * unowned.
  */
 export type DurableAudioBufferOwnershipSnapshot = {
     ids: readonly string[];
@@ -27,12 +28,22 @@ export type DurableAudioBufferOwnershipProvider = () => Promise<
 
 let provider: DurableAudioBufferOwnershipProvider | null = null;
 
-export function setDurableAudioBufferOwnershipProvider(next: DurableAudioBufferOwnershipProvider | null): void {
+/** Fills the port, replacing any earlier provider. */
+export function setDurableAudioBufferOwnershipProvider(next: DurableAudioBufferOwnershipProvider): void {
     provider = next;
 }
 
-/** Resolves the durable owned-id set, or `null` when no provider is
- * registered. A provider rejection propagates to the caller. */
-export function fetchDurableOwnedAudioBufferIds(): ReturnType<DurableAudioBufferOwnershipProvider> | null {
-    return provider?.() ?? null;
+/**
+ * Resolves the durable owned-id set. A provider rejection propagates to the
+ * caller. Reading before the port is filled throws rather than answering
+ * "unknown": that would quietly refuse every collection and hide the wiring
+ * fault.
+ */
+export function fetchDurableOwnedAudioBufferIds(): ReturnType<DurableAudioBufferOwnershipProvider> {
+    if (provider === null) {
+        throw new Error(
+            'fetchDurableOwnedAudioBufferIds: durable audio buffer ownership is not registered; call initAudioBufferCacheAccess() from #/app/initAudioBufferCacheAccess (main.tsx does this before the first render)'
+        );
+    }
+    return provider();
 }

@@ -302,7 +302,6 @@ describe('unsaved flattened audio collection', () => {
     });
 
     afterEach(async () => {
-        modules.audio.configureDurableAudioBufferOwnership(null);
         modules.command.clearUndoHistory();
         modules.commandStores.clearHandlerRegistry();
         configureAutomergeStoragePort(null);
