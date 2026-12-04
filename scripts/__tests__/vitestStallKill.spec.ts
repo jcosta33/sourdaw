@@ -64,10 +64,8 @@ describe('terminateVitestTree', () => {
     it('sends SIGTERM first and never SIGKILL to a root that exits on it', async () => {
         const w = world(tree());
         w.state.onKill = (pid) => {
-            if (pid === ROOT) {
-                w.table.delete(ROOT);
-                w.state.exited = true;
-            }
+            w.table.delete(pid);
+            w.state.exited = w.state.exited || pid === ROOT;
         };
 
         await terminateVitestTree(ROOT, 'SIGTERM', 200, w.host);
@@ -108,7 +106,7 @@ describe('terminateVitestTree', () => {
 
         expect(signalsTo(w.kills, ROOT, 'SIGKILL')).toEqual([]);
         expect(w.kills.filter((kill) => kill.pid === 500)).toEqual([]);
-        expect(signalsTo(w.kills, 11, 'SIGKILL')).toEqual([]);
+        expect(signalsTo(w.kills, 11, 'SIGKILL')).toHaveLength(1);
     });
 
     it('never signals an unrelated process that reuses a descendant pid', async () => {
@@ -119,8 +117,8 @@ describe('terminateVitestTree', () => {
 
         await terminateVitestTree(ROOT, 'SIGTERM', 200, w.host);
 
-        expect(signalsTo(w.kills, 11, 'SIGKILL')).toEqual([]);
-        expect(signalsTo(w.kills, 12, 'SIGKILL')).toEqual([]);
+        expect(w.kills.filter((kill) => kill.pid === 11 && kill.at >= 200)).toEqual([]);
+        expect(signalsTo(w.kills, 12, 'SIGKILL')).toHaveLength(1);
         expect(signalsTo(w.kills, ROOT, 'SIGKILL')).toHaveLength(1);
     });
 
@@ -137,19 +135,57 @@ describe('terminateVitestTree', () => {
         expect(w.kills.filter((kill) => kill.pid === 11)).toEqual([]);
     });
 
-    it('signals nothing derived from a root that was reaped, even if its children survive re-parented', async () => {
-        const w = world(tree());
-        w.state.onKill = (pid) => {
-            if (pid === ROOT) {
+    /** The root exits on SIGTERM; descendant 11 ignores it and is re-parented to pid 1; 12 exits. */
+    function rootExitsChildIgnoresTerm(w: ReturnType<typeof world>): void {
+        w.state.onKill = (pid, signal) => {
+            if (signal === 'SIGKILL') {
+                w.table.delete(pid);
+            }
+            if (signal === 'SIGTERM' && pid === ROOT) {
                 w.table.delete(ROOT);
                 w.table.set(11, { parentPid: 1, start: 'a-start' });
                 w.state.exited = true;
             }
+            if (signal === 'SIGTERM' && pid === 12) {
+                w.table.delete(12);
+            }
+        };
+    }
+
+    it('kills an admitted descendant that ignores SIGTERM and outlives the root, but not the root', async () => {
+        const w = world(tree());
+        rootExitsChildIgnoresTerm(w);
+
+        await terminateVitestTree(ROOT, 'SIGTERM', 200, w.host);
+
+        const term = signalsTo(w.kills, 11, 'SIGTERM')[0]!;
+        const kill = signalsTo(w.kills, 11, 'SIGKILL')[0]!;
+        expect(kill.at - term.at).toBeGreaterThanOrEqual(200);
+        expect(signalsTo(w.kills, ROOT, 'SIGKILL')).toEqual([]);
+    });
+
+    it('never signals a process that first appears re-parented after the root exited', async () => {
+        const w = world(tree());
+        rootExitsChildIgnoresTerm(w);
+        w.state.afterSleep = () => {
+            w.table.set(77, { parentPid: 1, start: 'late-start' });
         };
 
         await terminateVitestTree(ROOT, 'SIGTERM', 200, w.host);
 
-        expect(w.kills.filter((kill) => kill.signal === 'SIGKILL')).toEqual([]);
+        expect(w.kills.filter((kill) => kill.pid === 77)).toEqual([]);
+    });
+
+    it('never signals a stranger that reuses an admitted descendant pid after the root exited', async () => {
+        const w = world(tree());
+        rootExitsChildIgnoresTerm(w);
+        w.state.afterSleep = () => {
+            w.table.set(11, { parentPid: 1, start: 'stranger-start' });
+        };
+
+        await terminateVitestTree(ROOT, 'SIGTERM', 200, w.host);
+
+        expect(signalsTo(w.kills, 11, 'SIGKILL')).toEqual([]);
     });
 
     it('admits a descendant forked during the grace only through a proven parent chain', async () => {

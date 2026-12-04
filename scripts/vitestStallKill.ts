@@ -66,21 +66,10 @@ function admitChild(row: TreeRow, proven: Set<number>, identities: Identities, h
     return isProven(row.pid, identities, host);
 }
 
-/**
- * The root and every descendant reachable through a chain of re-proven links, root first.
- * Empty when the root was reaped or no longer matches. 'unavailable' when the table cannot be read.
- * A descendant re-parented away from a dead root is out of reach by design.
- */
-function provenTree(rootPid: number, identities: Identities, host: StallKillHost): number[] | 'unavailable' {
-    if (host.rootExited()) {
-        return [];
-    }
-    const rows = host.readTree();
-    if (rows === undefined) {
-        return 'unavailable';
-    }
-    if (!rows.some((row) => row.pid === rootPid) || !admitRoot(rootPid, identities, host)) {
-        return [];
+/** New pids join only through a chain of proven links from a live, unreaped root. */
+function admitTree(rootPid: number, rows: TreeRow[], identities: Identities, host: StallKillHost): void {
+    if (host.rootExited() || !rows.some((row) => row.pid === rootPid) || !admitRoot(rootPid, identities, host)) {
+        return;
     }
     const proven = new Set([rootPid]);
     let grew = true;
@@ -93,7 +82,20 @@ function provenTree(rootPid: number, identities: Identities, host: StallKillHost
             }
         }
     }
-    return [...proven];
+}
+
+/**
+ * Every admitted pid whose pid and start time still match, in admission order (root first). A pid
+ * stays signalable after its parent dies or it is re-parented: identity alone proves it is ours.
+ * 'unavailable' when the table cannot be read.
+ */
+function liveAdmitted(rootPid: number, identities: Identities, host: StallKillHost): number[] | 'unavailable' {
+    const rows = host.readTree();
+    if (rows === undefined) {
+        return 'unavailable';
+    }
+    admitTree(rootPid, rows, identities, host);
+    return Array.from(identities.keys()).filter((pid) => isProven(pid, identities, host));
 }
 
 function signalProven(pids: number[], signal: NodeJS.Signals, identities: Identities, host: StallKillHost): void {
@@ -129,7 +131,7 @@ export async function terminateVitestTree(
     host: StallKillHost
 ): Promise<void> {
     const identities: Identities = new Map();
-    const first = provenTree(rootPid, identities, host);
+    const first = liveAdmitted(rootPid, identities, host);
     if (first === 'unavailable') {
         reportUnavailable(host);
         return;
@@ -138,7 +140,7 @@ export async function terminateVitestTree(
     const deadline = host.now() + graceMs;
     while (host.now() < deadline) {
         await host.sleep(TREE_POLL_MS);
-        const alive = provenTree(rootPid, identities, host);
+        const alive = liveAdmitted(rootPid, identities, host);
         if (alive === 'unavailable') {
             reportUnavailable(host);
             return;
@@ -147,7 +149,7 @@ export async function terminateVitestTree(
             return;
         }
     }
-    const survivors = provenTree(rootPid, identities, host);
+    const survivors = liveAdmitted(rootPid, identities, host);
     if (survivors === 'unavailable') {
         reportUnavailable(host);
         return;
