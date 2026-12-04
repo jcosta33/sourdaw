@@ -87,8 +87,7 @@ function withoutClosingWord(text: string): string {
 /** The index of a clause's first word that is no opening word: its verb, or the end when it has none. */
 function findVerbIndex(tokens: readonly string[]): number {
     let index = 0;
-    while (index < tokens.length) {
-        const word = tokens[index]!;
+    for (let word = tokens[index]; word !== undefined; word = tokens[index]) {
         if (CLAUSE_OPENING_WORDS.has(word)) {
             index += 1;
         } else if (POLITE_OPENING_FIRST_WORDS.has(word) && tokens[index + 1] === 'you') {

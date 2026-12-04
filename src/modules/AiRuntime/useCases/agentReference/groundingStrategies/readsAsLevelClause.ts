@@ -23,7 +23,6 @@ import {
 import { protectionSlots } from '../readProtectionSlots';
 import { refinementActionWords } from '../refinementActionWords';
 import { refinementCourtesy } from '../refinementCourtesy';
-import { refinementRequestReading } from '../refinementRequestReading';
 
 import { AMOUNT_QUALIFIER_PHRASES } from './amountQualifierWords';
 import {
@@ -47,7 +46,6 @@ import { findPromptNumbers } from './findPromptNumbers';
 import { BAR_WORD, BEAT_WORD, findRangePhrases } from './findRangePhrases';
 import { REFERENCE_PLACEHOLDER } from './findReferencedIntentPhrase';
 import { findTrailingRangePhrase } from './findTrailingRangePhrase';
-import { getRetractionCues } from './getRetractionCues';
 import { getClauseIntentVocabulary } from './getClauseIntentVocabulary';
 import { getPoliteCommandPrefixLength } from './getPoliteCommandPrefixLength';
 import { getStatedDecibelLevelForms } from './getStatedDecibelLevelForms';
@@ -64,6 +62,7 @@ import { LEVEL_DESTINATION_NOUNS } from './levelDestinationNouns';
 import { MASKED_REFERENCE_PATTERN } from './maskProjectReferences';
 import { namesOnlyNonTrackObject } from './namesOnlyNonTrackObject';
 import { normalizePromptText } from './normalizePromptText';
+import { readCutOffRemark } from './readCutOffRemark';
 import { CAUSE_OPENER_WORDS, REASON_OPENER_WORDS, SUBJECT_PURPOSE_OPENER_WORDS } from './reasonOpenerWords';
 
 type GroundingCatalogEntry = ReturnType<typeof getExecutableAppActionGroundingCatalog>[number];
@@ -846,12 +845,9 @@ function statesLevelQualifier(input: {
     entry: GroundingCatalogEntry;
 }): boolean {
     const { clause, context, entry } = input;
-    const words = normalizePromptText(clause.masked);
-    if (getRetractionCues(clause.masked.toLocaleLowerCase()).length > 0) {
-        return true;
-    }
-    if (refinementRequestReading.statesNegation(clause) || refinementActionWords.protectionClosingWords.test(words)) {
-        return false;
+    const remark = readCutOffRemark(clause);
+    if (remark !== 'other') {
+        return remark === 'retracts';
     }
     const stretchWords = getStretchWords(context);
     const levelWords = getLevelClauseWords(entry, clause.masked);
@@ -859,7 +855,7 @@ function statesLevelQualifier(input: {
         MUSICAL_TIME_PATTERN.test(clause.masked) ||
         findRangePhrases(clause.text, context).length > 0 ||
         namesStretchOfSong(readTokens(clause, 0, clause.masked.length, context), stretchWords, levelWords) ||
-        refinementActionWords.levelRestrictionWords.test(words)
+        refinementActionWords.levelRestrictionWords.test(normalizePromptText(clause.masked))
     );
 }
 
