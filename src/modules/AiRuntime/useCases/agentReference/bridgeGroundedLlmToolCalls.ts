@@ -1390,14 +1390,18 @@ function getSendSetScope(input: {
 /**
  * Whether the list, read with its members as one, is a level clause in the shape a single target's is,
  * so "lower the volume of the Drums and the Bass by 3 dB" reads as "lower the volume of the Drums by 3 dB".
+ * The level reading counts decibel figures alone, so a second percent figure is counted here: in "set the
+ * volume to 75% on Vocals, Drums to 60%" Drums states its own level and is no member of a list.
  */
 function readsAsCollapsedLevelClause(
     list: CoordinatedTrackList,
     input: { actionName: string; catalog: GroundingCatalog; context: ProjectContext }
 ): boolean {
     const entry = input.catalog.find((candidate) => candidate.actionType === input.actionName);
+    const percentFigures = findPromptNumbers(list.collapsedMasked).filter((number) => number.raw.endsWith('%'));
     return (
         entry !== undefined &&
+        percentFigures.length < 2 &&
         readsAsLevelClause({
             clause: { masked: list.collapsedMasked, text: list.collapsedText },
             closesOnRange: declaresRange(input.actionName),

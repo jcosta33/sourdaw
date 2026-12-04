@@ -394,6 +394,16 @@ describe('one level change stated for a coordinated list of named tracks', () =>
         ]);
     });
 
+    it('reads no list where the later member states its own percent level', () => {
+        const result = bridge(
+            [gainCall(vocals.id, { gain: 0.75 }), gainCall(drums.id, { gain: 0.6 })],
+            'set the volume to 75% on Vocals, Drums to 60%'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 }), gainAction(drums.id, { gain: 0.6 })]);
+    });
+
     it('grounds the list through a compiled command list', () => {
         const prompt = 'turn the Drums and the Bass down 3 dB';
         const result = bridgeCompiledGainList(prompt, [drums, bass]);
