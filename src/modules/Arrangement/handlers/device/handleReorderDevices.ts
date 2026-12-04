@@ -1,3 +1,4 @@
+import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerCommitValidation, type HandlerValidationContext } from '#/utils/handlerContract';
@@ -158,7 +159,7 @@ export const handleReorderDevices = createHandler<'reorderDevices'>({
         delete action.payload.expectedProjectRevision;
         reorderDevicesInProject(before.id, after.devices);
 
-        if (!shouldCreateLiveTrackStrip(before)) {
+        if (!shouldCreateLiveTrackStrip(before, hostsPadOutputs)) {
             return { status: 'written' as const, commitValidation };
         }
 

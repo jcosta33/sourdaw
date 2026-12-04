@@ -523,10 +523,34 @@ describe('serializeAudioGraphCommandBatch', () => {
         if (scheduled?.kind !== 'schedule-midi') {
             throw new Error('the batch must serialize as schedule-midi');
         }
-        expect(scheduled.notes[0]?.articulationId).toBe(10);
+        expect(scheduled.notes[0]).toHaveProperty('articulationId', 10);
         // The key itself: the mapper reads an absent articulation as the
         // device's own current one, which a stated `undefined` is not.
         expect(scheduled.notes[1]).not.toHaveProperty('articulationId');
+    });
+
+    it('carries a channel message onto the wire as its time, channel and message alone (#7297)', () => {
+        const message = { kind: 'pitch-bend', value: 12_288 } as const;
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'schedule-midi',
+                    target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                    probabilitySeed: 0xdecafbad,
+                    notes: [{ time: 0.25, channel: 3, message }],
+                },
+            ],
+        });
+
+        const scheduled = wire.commands[0];
+        if (scheduled?.kind !== 'schedule-midi') {
+            throw new Error('the batch must serialize as schedule-midi');
+        }
+        // `graph.rs` tells a channel message from a note by shape and refuses
+        // unknown fields on it, so no note field may ride along.
+        expect(scheduled.notes).toEqual([{ time: 0.25, channel: 3, message }]);
+        expect(Object.keys(scheduled.notes[0] ?? {})).toEqual(['time', 'channel', 'message']);
     });
 
     it('carries a clear-midi window onto the wire with an open end left null', () => {

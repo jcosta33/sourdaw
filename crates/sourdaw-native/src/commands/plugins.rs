@@ -4448,6 +4448,7 @@ fn send_note_to_engine_plugin(
                 absolute_occurrence_index: 0,
                 frame_offset: 0,
                 articulation_id: None,
+                message: daw_engine::plugin_slot::MidiChannelMessage::Note,
             },
         )
         .map_err(PluginCommandError::Engine)
