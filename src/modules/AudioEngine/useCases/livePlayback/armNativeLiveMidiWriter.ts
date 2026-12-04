@@ -55,9 +55,11 @@
 import { logger } from '#/infra/logger/appLogger';
 import { type Track } from '#/modules/Arrangement/stores';
 
-import { type AudioGraphDeviceTarget, type AudioGraphMidiNoteEvent } from '../../models/AudioGraphBackend';
+import { type AudioGraphDeviceTarget, type AudioGraphScheduledMidiEvent } from '../../models/AudioGraphBackend';
 
 import { applyMidiBatch } from './applyMidiBatch';
+import { type LoopPassScope } from './delayedLoopPassPlacement';
+import { isMidiNoteEvent } from './isMidiNoteEvent';
 import { loopMidiWindowBatch } from './loopMidiWindowBatch';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import {
@@ -103,7 +105,7 @@ type PassSpan = LiveMidiSpan & Readonly<{ looping: boolean }>;
 
 /** Prepare once per arm; every later tick visits only indexed windows and residents. */
 function indexLoopMidiFrames(
-    events: readonly AudioGraphMidiNoteEvent[],
+    events: readonly AudioGraphScheduledMidiEvent[],
     sampleRate: number
 ): readonly LiveMidiFrameGroup[] {
     const groups: { frame: number; firstEventIndex: number; endEventIndex: number }[] = [];
@@ -119,12 +121,23 @@ function indexLoopMidiFrames(
     return groups;
 }
 
-/** Projection resolves same-key overlaps before emitting this ordered programme. */
-function indexLoopMidiNotePartners(events: readonly AudioGraphMidiNoteEvent[]): readonly (number | undefined)[] {
+/**
+ * Projection resolves same-key overlaps before emitting this ordered programme.
+ * Notes of different passes never sound together, so each pass scope pairs its
+ * own: a wrapped note and an entry note can hold one key over the same frames.
+ * A channel message holds no key, so it has no partner.
+ */
+function indexLoopMidiNotePartners(
+    events: readonly AudioGraphScheduledMidiEvent[],
+    passScopes: readonly LoopPassScope[] | undefined
+): readonly (number | undefined)[] {
     const partners: (number | undefined)[] = Array.from({ length: events.length }, () => undefined);
-    const open = new Map<number, number>();
+    const open = new Map<string, number>();
     for (const [index, event] of events.entries()) {
-        const key = event.channel * 128 + event.note;
+        if (!isMidiNoteEvent(event)) {
+            continue;
+        }
+        const key = `${passScopes?.[index] ?? 'every-pass'}:${event.channel * 128 + event.note}`;
         if (event.isNoteOn) {
             open.set(key, index);
             continue;
@@ -212,17 +225,19 @@ function openingBatch(pass: LiveMidiWriterPass, positionSeconds: number): MidiWr
 }
 
 function prepareLoopMidi(
-    events: readonly AudioGraphMidiNoteEvent[],
+    events: readonly AudioGraphScheduledMidiEvent[],
+    passScopes: readonly LoopPassScope[] | undefined,
     positionSeconds: number,
     sampleRate: number
-): Pick<LiveMidiWriterTarget, 'loopFrameGroups' | 'loopNotePartners' | 'loopOpeningNoteOffIndices'> {
-    const partners = indexLoopMidiNotePartners(events);
+): Pick<LiveMidiWriterTarget, 'loopFrameGroups' | 'loopNotePartners' | 'loopOpeningNoteOffIndices' | 'loopPassScopes'> {
+    const partners = indexLoopMidiNotePartners(events, passScopes);
     const position = Math.round(positionSeconds * sampleRate);
     const spanningOffs: number[] = [];
     for (const [index, event] of events.entries()) {
         const partner = partners[index];
         const onset = partner === undefined ? undefined : events[partner];
         if (
+            isMidiNoteEvent(event) &&
             !event.isNoteOn &&
             onset &&
             Math.round(event.time * sampleRate) >= position &&
@@ -235,17 +250,20 @@ function prepareLoopMidi(
         loopFrameGroups: indexLoopMidiFrames(events, sampleRate),
         loopNotePartners: partners,
         loopOpeningNoteOffIndices: spanningOffs,
+        loopPassScopes: passScopes,
     };
 }
 
 export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInput): Promise<void> {
     const span = passSpan(input);
+    const loopRegion = span.looping ? nativeLiveGraphSession.loopRegion : null;
     const programme = readLiveMidiProgramme({
         stripTracks: input.stripTracks,
         attachedInstanceIds: input.attachedInstanceIds,
         carriedStripIds: input.carriedStripIds,
         sampleRate: input.sampleRate,
         span,
+        loopRegion,
         compensationDelaysByStripId: nativeLiveGraphSession.compensationDelaysByStripId,
     });
     reportExclusions(programme.exclusions);
@@ -267,8 +285,9 @@ export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInpu
         probabilitySeed: programme.probabilitySeed,
         entrySeconds: input.positionSeconds,
         looping: span.looping,
-        loopRegion: span.looping ? nativeLiveGraphSession.loopRegion : null,
+        loopRegion,
         lastLoopWraps: null,
+        entryLoopWraps: null,
         // The opening batch wipes each store whole, so the trail starts at the
         // head of the timeline and walks forward from there.
         lastClearedBeforeSeconds: 0,
@@ -283,7 +302,7 @@ export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInpu
                 deviceName: device?.name ?? entry.target.deviceId,
                 trackName: trackNameById.get(entry.target.trackId) ?? entry.target.trackId,
                 events: entry.events,
-                ...prepareLoopMidi(entry.events, input.positionSeconds, input.sampleRate),
+                ...prepareLoopMidi(entry.events, entry.passScopes, input.positionSeconds, input.sampleRate),
                 cursor: 0,
                 held: 0,
                 heldEventIndices: [],

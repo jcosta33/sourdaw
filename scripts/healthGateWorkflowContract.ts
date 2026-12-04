@@ -95,6 +95,18 @@ const NATIVE_MACOS_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+// The seed and the required Linux native leg run the same ordered steps, so
+// the seed archives exactly the dependency graph the leg consumes offline.
+const NATIVE_LINUX_STEPS = [
+    'Checkout',
+    'Install ALSA development headers',
+    'Restore pinned Rust toolchain',
+    'Install the pinned Rust toolchain',
+    'Cache cargo build',
+    'Cache Cargo dependencies',
+    'Lint the native crate',
+    'Test the native crate',
+] as const;
 const STATIC_SUITE_STEPS = [
     'Artifact freshness',
     'App types',
@@ -162,6 +174,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Rust workspace health gates',
         ],
         'native-macos': NATIVE_MACOS_STEPS,
+        'native-linux': NATIVE_LINUX_STEPS,
     },
     'quantum-measurements.yml': {
         measure: [
@@ -241,6 +254,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Test the audio crates',
             'Test scanning canonical Windows paths',
         ],
+        'native-linux': NATIVE_LINUX_STEPS,
         'native-parity': [
             'Checkout',
             'Install the pinned Rust toolchain',

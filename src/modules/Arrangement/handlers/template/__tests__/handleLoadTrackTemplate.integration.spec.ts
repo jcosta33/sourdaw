@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -78,6 +79,8 @@ const noActionHistoryMetadataPort = {
 
 describe('loadTrackTemplate undo/redo integration', () => {
     beforeEach(() => {
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         notifyUserMock.mockClear();
         pluginHostMocks.activateExternalPlugin.mockClear();
         pluginHostMocks.unloadPlugin.mockClear();

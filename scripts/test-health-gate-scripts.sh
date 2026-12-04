@@ -444,6 +444,7 @@ const expectedValidationJobs = [
     'rust',
     'native-macos',
     'native-windows',
+    'native-linux',
     'native-parity',
     'dependency-review',
     'pr-secrets',
@@ -713,6 +714,10 @@ expect(
 expect(
     validationWorkflow.jobs?.['native-windows']?.if === "(needs.decide.outputs.rust == 'true')",
     'the native Windows leg must answer to the Rust scope alone'
+);
+expect(
+    validationWorkflow.jobs?.['native-linux']?.if === "(needs.decide.outputs.rust == 'true')",
+    'the native Linux leg must answer to the Rust scope alone'
 );
 const deviceWriteBoundaryCensusRun =
     'pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts';
