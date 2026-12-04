@@ -5,6 +5,7 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 import { type ArpStep, decodeArpPatternParams } from '../models/ArpPattern';
 import { setYeastArpPattern } from '../useCases/setYeastArpPattern';
 
+import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import { findLiveProcessor, isSameSnapshot } from './rackState';
 
 /** The pattern as the batch's preceding same-processor actions leave it. A
@@ -35,6 +36,9 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
     validate: (action, context) => {
         const processor = findLiveProcessor(action.payload.processorId);
         if (processor?.type !== 'arpeggiator') {
+            return false;
+        }
+        if (!admitsBatchYeastEdit(action, context)) {
             return false;
         }
         const { expectedSteps } = action.payload;
@@ -75,9 +79,11 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         }
         return isSameSnapshot(decodeArpPatternParams(processor.params), action.payload.steps);
     },
-    describe: (action) => {
+    canReapplyAfterDivergence: (action) => action.payload.expectedSteps !== undefined,
+    describe: (action, context) => {
         const processor = findLiveProcessor(action.payload.processorId);
-        const previousSteps = processor ? decodeArpPatternParams(processor.params) : [];
+        const liveSteps = processor ? decodeArpPatternParams(processor.params) : [];
+        const previousSteps = context ? plannedSteps(liveSteps, context, action.payload.processorId) : liveSteps;
         return {
             label: 'Set arp pattern',
             inverseAction: isSameSnapshot(previousSteps, action.payload.steps)
