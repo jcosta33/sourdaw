@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type MidiCC, type MidiPitchBend } from '../../../models/MidiNote';
+import { type MidiCC, type MidiNote, type MidiPitchBend } from '../../../models/MidiNote';
 import { projectMidiClipWindow } from '../../../services/projectMidiClipWindow';
 
 function controller(id: string, beat: number, value: number): MidiCC {
@@ -90,5 +90,33 @@ describe('projectMidiClipWindow registered-parameter rows before the window star
         });
 
         expect(projected.controlChanges.map((row) => row.id)).toEqual(['pedal', 'inside']);
+    });
+});
+
+describe('projectMidiClipWindow rows on a window head that is not a dyadic fraction', () => {
+    // Offset 0.2 placed at 0.9: adding the difference, 0.2 + 0.7, gives 0.8999999999999999.
+    const window = { beatOffset: 0.9 - 0.2, timelineStartBeat: 0.9, visibleStartBeat: 0.2, visibleEndBeat: 4 };
+
+    function note(id: string, duration: number): MidiNote {
+        return { id, pitch: 60, startBeat: 0.2, duration, velocity: 100 };
+    }
+
+    it('starts from an offset sum that misses the head, which the case below pins', () => {
+        expect(window.visibleStartBeat + window.beatOffset).not.toBe(window.timelineStartBeat);
+    });
+
+    it('places a controller, a note and a zero-length note on the head on exactly the head', () => {
+        const projected = projectMidiClipWindow({
+            notes: [note('note', 1), note('point', 0)],
+            controlChanges: [controller('pedal', 0.2, 127)],
+            pitchBends: [],
+            window,
+        });
+
+        expect(projected.controlChanges.map((row) => [row.id, row.beat])).toEqual([['pedal', 0.9]]);
+        expect(projected.notes.map((row) => [row.id, row.startBeat])).toEqual([
+            ['note', 0.9],
+            ['point', 0.9],
+        ]);
     });
 });
