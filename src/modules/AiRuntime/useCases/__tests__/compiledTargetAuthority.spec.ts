@@ -3494,7 +3494,46 @@ describe('a name inside a negation protects rather than states its track', () =>
     });
 });
 
-describe('a negated state verb protects the track it names', () => {
+describe('a negated state verb protects only the state it names', () => {
+    const keysGain = trackItem('setTrackGain', mixKeys, { gain: 0.75 });
+    const mute = (track: ProjectTrack) => trackItem('muteTrack', track, { muted: true });
+    const solo = (track: ProjectTrack) => trackItem('soloTrack', track, { soloed: true });
+
+    it.each([
+        ["set Keys volume to 75% and don't mute Keys", 'the Keys gain', true, keysGain],
+        ["set Keys volume to 75% and don't mute Keys", 'the Keys mute', false, mute(mixKeys)],
+        ["set Keys volume to 75% and don't solo Keys", 'the Keys gain', true, keysGain],
+        ["set Keys volume to 75% and don't solo Keys", 'the Keys solo', false, solo(mixKeys)],
+        ["set Keys volume to 75% and don't arm Keys", 'the Keys gain', true, keysGain],
+        [
+            "set Keys volume to 75% and don't arm Keys",
+            'the Keys arm',
+            false,
+            trackItem('armTrack', mixKeys, { armed: true }),
+        ],
+        ["set Keys volume to 75% and don't bypass Keys", 'the Keys gain', true, keysGain],
+        [
+            "set Keys volume to 75% and don't bypass Keys",
+            'the Keys EQ bypass',
+            false,
+            bypassItem(mixKeysEq, mixKeys.id),
+        ],
+        ["Don't mute Keys, mute Drums", 'the Keys mute', false, mute(mixKeys)],
+        ["Don't mute Keys, mute Drums", 'the Drums mute', true, mute(mixDrums)],
+        ["don't solo Keys, solo Bass", 'the Keys solo', false, solo(mixKeys)],
+        ["don't solo Keys, solo Bass", 'the Bass solo', true, solo(mixBass)],
+        ['do not change Keys, mute Drums', 'the Drums mute', true, mute(mixDrums)],
+        ['do not mute Keys or Drums', 'the Keys mute', false, mute(mixKeys)],
+        ['do not mute Keys or Drums', 'the Drums mute', false, mute(mixDrums)],
+    ])('"%s" with %s admitted: %s', (prompt, _label, admitted, item) => {
+        const result = compileMix(prompt, [item]);
+
+        expect({ actions: result.actions.length, refused: result.rejections.length > 0 }).toEqual({
+            actions: admitted ? 1 : 0,
+            refused: !admitted,
+        });
+    });
+
     it.each(["set Vocals volume to 75% and don't mute Keys", 'set Vocals volume to 75% and do not mute Keys'])(
         'refuses the Keys gain in "%s"',
         (prompt) => {
@@ -4117,5 +4156,17 @@ describe('punctuation the name lacks breaks it only into a list of two or more s
             expect(refused.actions).toEqual([]);
             expect(refused.rejections).toContainEqual({ index: 0, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK });
         }
+    });
+});
+
+describe('a figure stated before every track of a coordinated pair is read for each', () => {
+    it('grounds both gains for "set the volume to 75% on Vocals and Drums"', () => {
+        const result = compileMix('set the volume to 75% on Vocals and Drums', [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
+        ]);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixDrums.id]);
     });
 });

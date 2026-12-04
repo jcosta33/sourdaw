@@ -1028,6 +1028,36 @@ describe('readExplicitProtections', () => {
         });
     });
 
+    describe('a negated state verb protects only the state it names', () => {
+        it.each([
+            ["set Keys volume to 75% and don't mute Keys", [{ trackId: keys.id, actionTypes: ['muteTrack'] }]],
+            ["don't unmute Keys", [{ trackId: keys.id, actionTypes: ['muteTrack'] }]],
+            ["don't solo Keys", [{ trackId: keys.id, actionTypes: ['soloTrack'] }]],
+            ['do not arm Keys', [{ trackId: keys.id, actionTypes: ['armTrack'] }]],
+            ['never bypass Keys', [{ trackId: keys.id, actionTypes: ['bypassDevice'] }]],
+            ["don't lock Keys", [{ trackId: keys.id, actionTypes: ['lockClip'] }]],
+            [
+                'do not mute Keys or Drums',
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: drums.id, actionTypes: ['muteTrack'] },
+                ],
+            ],
+            ["Don't mute Keys, mute Drums", [{ trackId: keys.id, actionTypes: ['muteTrack'] }]],
+            ["don't solo Keys, solo Bass", [{ trackId: keys.id, actionTypes: ['soloTrack'] }]],
+        ])('keeps only the named state in "%s"', (prompt, protectedControls) => {
+            expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, protectedControls });
+        });
+
+        it('ends a prohibition at a member that states its own instruction: "do not change Keys, mute Drums"', () => {
+            expect(readExplicitProtections('do not change Keys, mute Drums', context)).toEqual({
+                ...NOTHING,
+                protectedTrackIds: [keys.id],
+                namedTrackIds: [keys.id],
+            });
+        });
+    });
+
     describe('every control a protection lists binds its owner', () => {
         it.each([
             ['leave the fader and pan of the selected track alone', ['setTrackGain', 'setTrackPan']],

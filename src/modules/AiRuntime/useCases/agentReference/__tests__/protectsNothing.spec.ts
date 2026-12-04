@@ -22,6 +22,7 @@ function slot(overrides: Partial<Slot> = {}): Slot {
         closer: null,
         exempts: false,
         otherwise: false,
+        stateVerb: null,
         ...overrides,
     };
 }

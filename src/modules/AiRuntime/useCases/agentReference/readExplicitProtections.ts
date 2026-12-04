@@ -1,7 +1,5 @@
 import { type ProjectContext } from '../../models/ProjectContext';
-import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
 
-import { blankRanges } from './blankRanges';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionCandidates } from './protectionCandidates';
 import {
@@ -11,12 +9,14 @@ import {
     REST_OF_MIX,
     SEND_ACTIONS,
     CONTROL_WORDS,
+    STATE_TOGGLE_ACTIONS,
     TRACK_KIND_NOUNS,
     protectionObjectForms,
     type ProtectableObjectName,
     type Token,
 } from './protectionObjectForms';
 import { protectsNothing } from './protectsNothing';
+import { readProtectionPromptMasks } from './readProtectionPromptMasks';
 import { PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
@@ -396,7 +396,18 @@ function readSlotMembers(input: {
         reading.complete = false;
     }
     reading.controls.push(...state.pendingControls);
+    keepOnlyStateVerb(reading, slot.stateVerb);
     return reading;
+}
+
+/** A negated state verb ("don't mute Keys") keeps that state of each owner it names, never the whole owner. */
+function keepOnlyStateVerb(reading: SlotReading, stateVerb: string | null): void {
+    if (stateVerb === null) {
+        return;
+    }
+    for (const owner of [...reading.bound, ...reading.selection]) {
+        owner.controls.push(stateVerb);
+    }
 }
 
 /** The project references a slot states that name something other than tracks and VCA groups with members. */
@@ -447,8 +458,14 @@ function createAccumulator(): Accumulator {
     };
 }
 
-/** The action types a control word names, or undefined when it names none, which makes it the whole track. */
+/**
+ * The action types a control word or a negated state verb names, or undefined when it names none, which makes it the
+ * whole track.
+ */
 function readControlActions(control: string): readonly string[] | undefined {
+    if (Object.hasOwn(STATE_TOGGLE_ACTIONS, control)) {
+        return STATE_TOGGLE_ACTIONS[control];
+    }
     const singular = CONTROL_WORDS.has(control) ? control : control.replace(/s$/u, '');
     if (singular === 'send') {
         return SEND_ACTIONS;
@@ -593,34 +610,20 @@ export const inertProtectionClauses = {
     read: (prompt: string, context: ProjectContext): Range[] => readProtectionClauses(prompt, context, {}).inertClauses,
 } as const;
 
+/**
+ * The whole clauses a negated state verb opens ("don't mute Keys"): a name there keeps one state of its owner, so it
+ * states no target for any other change.
+ */
+export const stateProtectionClauses = {
+    read: (prompt: string, context: ProjectContext): Range[] => readProtectionClauses(prompt, context, {}).stateClauses,
+} as const;
+
 function readProtectionClauses(
     prompt: string,
     context: ProjectContext,
     options: { requireUniqueTrackOwners?: boolean }
-): { reading: ProtectionReading; inertClauses: Range[] } {
-    const candidates = [
-        ...refinementRequestReading.candidates(context),
-        ...protectionCandidates.extraCandidates(context),
-    ];
-    const scanned = scanPromptQuotedText(prompt).maskedText;
-    const reservedSelections = Array.from(scanned.matchAll(RESERVED_SELECTION), (match) => ({
-        start: match.index,
-        end: match.index + match[0].length,
-    }));
-    const references = refinementRequestReading
-        .references(prompt, candidates)
-        .filter(
-            (reference) =>
-                !reservedSelections.some(
-                    (selection) => reference.start < selection.end && reference.end > selection.start
-                )
-        );
-    const blanked = blankRanges(prompt, references);
-    // Every scanner span and string slice uses UTF16 offsets, including the two units of an astral character.
-    const masked = blanked
-        .split('')
-        .map((character, index) => (scanned[index] === prompt[index] ? character : ' '))
-        .join('');
+): { reading: ProtectionReading; inertClauses: Range[]; stateClauses: Range[] } {
+    const { blanked, masked, references, scanned } = readProtectionPromptMasks(prompt, context, RESERVED_SELECTION);
     const vcaGroups = new Map((context.vcaGroups ?? []).map((group) => [group.id, group.trackIds]));
     // Keep each protection separate until its own carve-out is read, so it cannot relax an earlier clause.
     const readings: Accumulator[] = [];
@@ -661,8 +664,9 @@ function readProtectionClauses(
             if (slot.strict) {
                 // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
                 protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
+                const stateControls = slot.stateVerb === null ? [] : [slot.stateVerb];
                 for (const trackId of readVcaMemberTracks(references, slot, vcaGroups, reading.unreadContinuations)) {
-                    found.wholeTrackIds.add(trackId);
+                    protectControls(found, trackId, stateControls);
                 }
                 wholeBeforeCarveOut = [...found.wholeTrackIds];
             }
@@ -692,5 +696,6 @@ function readProtectionClauses(
             ...reading.complements,
         ]),
     };
-    return { reading: protections, inertClauses };
+    const stateClauses = slots.filter((slot) => slot.stateVerb !== null).map((slot) => slot.clause);
+    return { reading: protections, inertClauses, stateClauses };
 }

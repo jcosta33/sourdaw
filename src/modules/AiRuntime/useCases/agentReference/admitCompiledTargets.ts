@@ -23,7 +23,7 @@ import { hasExplicitTrackSelection } from './hasExplicitTrackSelection';
 import { holdsFragmentAtWordStart } from './holdsFragmentAtWordStart';
 import { namesTrackSelectorForm } from './namesTrackSelectorForm';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
-import { readExplicitProtections } from './readExplicitProtections';
+import { readExplicitProtections, stateProtectionClauses } from './readExplicitProtections';
 import { readFamilyStatement, type FamilyStatement } from './readFamilyStatement';
 import { readOnce } from './readOnce';
 import { readStatedNaming, STATED_NAME_FORMS } from './readStatedNaming';
@@ -478,13 +478,16 @@ function listActedDeviceNames(input: RequestReadingInput): string[] {
         .map((type) => type.name);
 }
 
-/** The whole request with its restrictions and the values the batch writes blanked. */
+/**
+ * The whole request with its restrictions, its negated state verb clauses and the values the batch writes blanked.
+ */
 function getRequestText(
     input: RequestReadingInput,
     request: MaskedRequest,
     restrictionRanges: readonly AgentReferenceTextRange[]
 ): string {
-    const unrestricted = blankRanges(request.prompt, restrictionRanges, ' ');
+    const stateClauses = stateProtectionClauses.read(input.prompt, input.context);
+    const unrestricted = blankRanges(request.prompt, [...restrictionRanges, ...stateClauses], ' ');
     return maskWrittenValues(unrestricted, input.valueTexts, input.context);
 }
 
