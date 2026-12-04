@@ -1,5 +1,6 @@
 import { type BuiltinLufsMeterReading } from '../../models/BuiltinLufsMeterReader';
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+
+import { readAudioEngine } from './readAudioEngine';
 
 /**
  * Current loudness reading of the loaded builtin LUFS meter, or `null` while
@@ -7,5 +8,5 @@ import { audioEngine } from '../../repositories/createWebAudioEngine';
  * animation rate, never pushed through React state per tick.
  */
 export function getBuiltinLufsMeterReading(deviceId: string): BuiltinLufsMeterReading | null {
-    return audioEngine.findLufsMeterReading(deviceId);
+    return readAudioEngine().findLufsMeterReading(deviceId);
 }

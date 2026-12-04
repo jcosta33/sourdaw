@@ -10,6 +10,7 @@ import {
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
+    registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
@@ -74,6 +75,7 @@ function importedTrack() {
 }
 
 beforeEach(async () => {
+    registerAudioEngine();
     vi.clearAllMocks();
     vi.stubGlobal('AudioContext', createMockAudioContext);
     vi.stubGlobal('AudioWorkletNode', MeterWorklet);

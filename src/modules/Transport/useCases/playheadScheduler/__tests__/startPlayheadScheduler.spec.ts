@@ -394,6 +394,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
             setTransportInfo: (...args: unknown[]) =>
                 (audioEngineMocks.audioEngine.setTransportInfo as (...a: unknown[]) => unknown)(...args),
         },
+        readAudioEngine: () => ({
+            get context() {
+                return audioEngineMocks.getAudioContext();
+            },
+            setTransportInfo: (...args: unknown[]) =>
+                (audioEngineMocks.audioEngine.setTransportInfo as (...a: unknown[]) => unknown)(...args),
+        }),
         stopAllScheduled: (...args: unknown[]) =>
             (audioEngineMocks.stopAllScheduled as (...a: unknown[]) => unknown)(...args),
         startAudioRecording: (...args: unknown[]) =>

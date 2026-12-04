@@ -8,11 +8,13 @@ vi.mock('../../livePlayback/readNativeEngineStripPeak', () => ({
 }));
 
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
+import { registerAudioEngine } from '../../engineAccess/audioEngineToken';
 import { readNativeEngineStripPeak } from '../../livePlayback/readNativeEngineStripPeak';
 import { getTrackPeakLevel } from '../getTrackPeakLevel';
 
 describe('getTrackPeakLevel', () => {
     beforeEach(() => {
+        registerAudioEngine();
         vi.mocked(audioEngine.getTrackPeakLevel).mockReset();
         vi.mocked(readNativeEngineStripPeak).mockReset();
     });

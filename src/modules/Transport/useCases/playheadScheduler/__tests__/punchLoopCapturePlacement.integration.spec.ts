@@ -37,6 +37,7 @@ import {
     builtinSynthVoice,
     configureOfflineMidiEventProjection,
     configureOfflinePpqEndpointProjection,
+    registerAudioEngine,
     renderTrackSubgraphOffline,
     type startAudioRecording,
 } from '#/modules/AudioEngine/useCases';
@@ -305,6 +306,17 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => {
             }),
             setTransportInfo: vi.fn(),
         },
+        readAudioEngine: () => ({
+            ...real.audioEngine,
+            ensureTrackStrip: real.audioEngine.ensureTrackStrip.bind(real.audioEngine),
+            getTrackStrip: real.audioEngine.getTrackStrip.bind(real.audioEngine),
+            beginAudioPreviewIntent: () => ({
+                signal: new AbortController().signal,
+                isCurrent: () => true,
+                release: vi.fn(),
+            }),
+            setTransportInfo: vi.fn(),
+        }),
         stopAllScheduled: vi.fn(),
         refreshSidechainAlignment: vi.fn(),
         scheduleAdjustmentLayers: vi.fn(),
@@ -572,6 +584,7 @@ function reloadSavedRecordingGeometryWithLiveHistory(): void {
 
 describe('punch audio capture loop placement', () => {
     beforeEach(async () => {
+        registerAudioEngine();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('punch audio capture loop placement');
         removeCrdtDoc('root');

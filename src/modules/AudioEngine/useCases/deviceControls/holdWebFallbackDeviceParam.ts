@@ -1,6 +1,6 @@
 import { clampDeviceParamWrite } from '#/modules/Arrangement/stores';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 import { nativeBuiltinBody } from '../livePlayback/nativeBuiltinBodies';
 
 import { deviceTypeOnStrip } from './deviceTypeOnStrip';
@@ -31,6 +31,11 @@ export function holdWebFallbackDeviceParam(trackId: string, deviceId: string, pa
         return;
     }
     withDeviceParameterRuntimeWriteOwner(trackId, deviceId, paramId, undefined, () => {
-        audioEngine.updateDeviceParam(trackId, deviceId, paramId, clampDeviceParamWrite({ deviceId, paramId, value }));
+        readAudioEngine().updateDeviceParam(
+            trackId,
+            deviceId,
+            paramId,
+            clampDeviceParamWrite({ deviceId, paramId, value })
+        );
     });
 }

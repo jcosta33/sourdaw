@@ -14,6 +14,7 @@ import {
     audioEngine,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
+    registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -73,6 +74,7 @@ const BUS_ID = 'bus-ai-00000000-0000-4000-8000-000000000001';
 
 describe('compound bus AppAction batch', () => {
     beforeEach(() => {
+        registerAudioEngine();
         vi.clearAllMocks();
         audioEngine.resetGraph();
         configureRuntimeGraphProjectRevisionValidator(

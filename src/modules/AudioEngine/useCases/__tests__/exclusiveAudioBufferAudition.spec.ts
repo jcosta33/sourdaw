@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { Container } from '#/infra/di/Container';
 import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioEngine } from '../../models/AudioEngineState';
@@ -9,6 +10,7 @@ import { stoppedEngineTransportPosition } from '../../models/EngineTransportPosi
 import { composeWebAudioEngine } from '../../repositories/createWebAudioEngine';
 import { getEngineTransportPosition } from '../../repositories/engineTransport/getEngineTransportPosition';
 import { type createNativeLiveGraphBackend } from '../../repositories/nativeGraph/createNativeLiveGraphBackend';
+import { AudioEngineToken } from '../engineAccess/audioEngineToken';
 import { abandonNativeLiveGraphSession } from '../livePlayback/abandonNativeLiveGraphSession';
 import { nativeLiveGraphSessionOffered } from '../livePlayback/nativeLiveGraphSessionOffered';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from '../livePlayback/nativeLiveGraphSessionState';
@@ -51,6 +53,7 @@ vi.mock('../../repositories/createWebAudioEngine', async (importOriginal) => {
 
 function installEngine(engine: AudioEngine): void {
     fixture.engine = engine;
+    Container.set(AudioEngineToken, engine);
 }
 
 function uninstallEngine(): void {

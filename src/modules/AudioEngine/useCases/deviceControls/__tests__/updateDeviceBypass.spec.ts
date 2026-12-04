@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
+import { registerAudioEngine } from '../../engineAccess/audioEngineToken';
 import { isDeviceCarriedByNativeSession } from '../../livePlayback/isDeviceCarriedByNativeSession';
 import { sendNativeDeviceBypass } from '../../livePlayback/sendNativeDeviceBypass';
 import { updateDeviceBypass } from '../updateDeviceBypass';
@@ -36,6 +37,7 @@ function projectHolding(device: Device): void {
 
 describe('updateDeviceBypass', () => {
     beforeEach(() => {
+        registerAudioEngine();
         vi.mocked(audioEngine.updateDeviceBypass).mockClear();
         vi.mocked(sendNativeDeviceBypass).mockClear();
         vi.mocked(isDeviceCarriedByNativeSession).mockReset();

@@ -135,6 +135,7 @@ let mockContext: ReturnType<typeof webAudio.freshNodes>;
 
 describe('usePreviewAudio', () => {
     beforeEach(() => {
+        engineApi.registerAudioEngine();
         vi.restoreAllMocks();
         // Retire the actual ordinary/exclusive lifetime before fresh node evidence is installed.
         engineApi.audioEngine.resetGraph();

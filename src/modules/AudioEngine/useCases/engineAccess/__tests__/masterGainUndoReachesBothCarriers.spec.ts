@@ -25,6 +25,7 @@ import {
     type AudioGraphCommandBatch,
 } from '../../../models/AudioGraphBackend';
 import { nativeLiveGraphSession } from '../../livePlayback/nativeLiveGraphSessionState';
+import { registerAudioEngine } from '../audioEngineToken';
 import { masterGainState } from '../masterGainState';
 
 const mocks = vi.hoisted(() => ({
@@ -55,6 +56,7 @@ const MOVED_TO_PERCENT = 65;
 const UNDONE_TO_PERCENT = 80;
 
 beforeEach(() => {
+    registerAudioEngine();
     mocks.setMasterGain.mockReset();
     apply.mockReset();
     apply.mockResolvedValue(APPLIED);

@@ -1,7 +1,7 @@
 import { inject } from '#/infra/di/inject';
 import { registerBuiltinFaustDSP } from '#/modules/PluginHost/useCases';
 
-import { audioEngine } from '../repositories/createWebAudioEngine';
+import { AudioEngineToken } from './engineAccess/audioEngineToken';
 
 /**
  * Initializes the audio engine singleton. Cross-module side effects that
@@ -9,7 +9,7 @@ import { audioEngine } from '../repositories/createWebAudioEngine';
  * (`useAppInitialization`), so this module does not import other modules'
  * use-case barrels that in turn depend on the audio engine.
  */
-export const initializeAudioEngine = inject({ audioEngine })(
+export const initializeAudioEngine = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         async function initializeAudioEngine(): Promise<void> {
             await audioEngine.initialize();

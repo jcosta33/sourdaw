@@ -145,6 +145,11 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
         beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
         setTransportInfo: mockSetTransportInfo,
     },
+    readAudioEngine: () => ({
+        beginAudioPreviewIntent: previewIntents.beginOrdinary,
+        beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
+        setTransportInfo: mockSetTransportInfo,
+    }),
     cacheAudioBuffer: vi.fn(() => 'recorded-audio-buffer'),
     openCachedAudioBufferHold: () => ({ retain: vi.fn(), release: vi.fn() }),
     scheduleClick: vi.fn(),

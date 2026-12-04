@@ -2,12 +2,12 @@ import { inject } from '#/infra/di/inject';
 import { trackStore } from '#/modules/Arrangement/stores';
 
 import { type TrackLatency, type LatencyReport } from '../../../models/LatencyCompensationTypes';
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
+import { AudioEngineToken } from '../../engineAccess/audioEngineToken';
 
 import { getMaxTrackLatency } from './getMaxTrackLatency';
 import { getTrackLatency } from './getTrackLatency';
 
-export const getLatencyReport = inject({ audioEngine })(
+export const getLatencyReport = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function getLatencyReport(): LatencyReport {
             const state = trackStore.value;

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { registerAudioEngine } from '../audioEngineToken';
 import { resumeEngine } from '../resumeEngine';
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +15,7 @@ vi.mock('../../../repositories/createWebAudioEngine', () => ({
 
 describe('resumeEngine', () => {
     beforeEach(() => {
+        registerAudioEngine();
         vi.clearAllMocks();
     });
 

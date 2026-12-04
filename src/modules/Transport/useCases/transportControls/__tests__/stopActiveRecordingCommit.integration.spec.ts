@@ -29,7 +29,7 @@ import {
     recordingMidiSourceBeatAt,
     isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine, builtinSynthVoice } from '#/modules/AudioEngine/useCases';
+import { audioEngine, builtinSynthVoice, registerAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -320,6 +320,7 @@ async function startAudioRecordingGesture(): Promise<void> {
  */
 describe('stopActiveRecording commit ordering (issue #4439)', () => {
     beforeEach(async () => {
+        registerAudioEngine();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('stop active recording commit ordering');
         removeCrdtDoc('root');

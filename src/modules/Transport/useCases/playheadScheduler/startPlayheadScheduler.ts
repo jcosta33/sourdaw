@@ -16,7 +16,7 @@ import {
     getAudioContext,
     createNativeRecordingCaptureClock,
     getCompensationDelay,
-    audioEngine,
+    readAudioEngine,
     scheduleAdjustmentLayers,
     cacheAudioBuffer,
     refreshSidechainAlignment,
@@ -1207,7 +1207,7 @@ export function startPlayheadScheduler(
             // the beat and the tempo in force leaves every seconds-domain reader
             // dividing one by the other, which is the flat conversion that drifts
             // across a tempo change.
-            audioEngine.setTransportInfo(
+            readAudioEngine().setTransportInfo(
                 publishedBeat,
                 secondsBetweenBeats(changes, 0, publishedBeat, current.tempo),
                 currentTempo,

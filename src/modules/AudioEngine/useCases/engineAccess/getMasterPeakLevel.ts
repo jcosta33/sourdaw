@@ -1,10 +1,10 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
 import { readNativeEngineMasterPeak } from '../livePlayback/readNativeEngineMasterPeak';
 
 import { createMeterFrameReader } from './createMeterFrameReader';
+import { readAudioEngine } from './readAudioEngine';
 
 const readFrame = createMeterFrameReader(() => {
-    const web = audioEngine.getMasterPeakLevel();
+    const web = readAudioEngine().getMasterPeakLevel();
     const native = readNativeEngineMasterPeak();
     if (native === null) {
         return web;

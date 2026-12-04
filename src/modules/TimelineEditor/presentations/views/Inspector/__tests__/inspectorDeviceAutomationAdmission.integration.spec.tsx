@@ -11,7 +11,7 @@ import {
 import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, markerStore, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getAutomationParameterRange, setTrackStoreState } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
+import { audioEngine, initEngineDeviceCollaborators, registerAudioEngine } from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
 import { setAutomationParameterRangeResolver } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
@@ -58,6 +58,7 @@ describe('Inspector device automation target admission', () => {
     const scrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
 
     beforeEach(async () => {
+        registerAudioEngine();
         Object.assign(audioEngine.context, createMockAudioContext());
         initEngineDeviceCollaborators();
         setAutomationParameterRangeResolver(getAutomationParameterRange);

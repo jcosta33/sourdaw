@@ -8,7 +8,12 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators, updateDeviceParam } from '#/modules/AudioEngine/useCases';
+import {
+    audioEngine,
+    initEngineDeviceCollaborators,
+    registerAudioEngine,
+    updateDeviceParam,
+} from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -211,6 +216,7 @@ function queueKeyboardThenRelease(knob: HTMLElement): void {
 
 describe('Bacteria Play Input gain', () => {
     beforeEach(async () => {
+        registerAudioEngine();
         engineWrites.mockClear();
         notices.mockClear();
         const bus = createEventBus<{

@@ -23,6 +23,7 @@ import {
     configureInputMonitoringProjectAccess,
     rearmCommittedTrackInputMonitoring,
     reconcileAutoInputMonitoring,
+    registerAudioEngine,
     startInputMonitoring,
     stopInputMonitoring,
     syncAutoInputMonitoring,
@@ -163,6 +164,7 @@ describe('track deletion releases the input monitor at Command commit', () => {
     }
 
     beforeEach(() => {
+        registerAudioEngine();
         configureAutomergeStoragePort(null);
         stopInputMonitoring();
         vi.clearAllMocks();

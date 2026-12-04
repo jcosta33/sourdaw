@@ -16,6 +16,7 @@ import {
     audioEngine,
     getAudioContext,
     initEngineDeviceCollaborators,
+    registerAudioEngine,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
@@ -453,6 +454,7 @@ describe('actual registered Synth envelope through real project and history', ()
     beforeEach(async () => {
         vi.clearAllMocks();
         engineWrites.length = 0;
+        registerAudioEngine();
         Object.assign(audioEngine.context, createMockAudioContext());
         initEngineDeviceCollaborators();
         configureAutomergeStoragePort(null);

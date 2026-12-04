@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { asAudioNode, createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 
@@ -7,6 +7,7 @@ import { captureDeviceParameterRuntimeWriteReceipt } from '../deviceControls/cap
 import { applyParams } from '../deviceResolvers/applyParams';
 import { createBuiltinDeviceNode } from '../deviceResolvers/createBuiltinDeviceNode';
 import { createFaustDeviceNode } from '../deviceResolvers/createFaustDeviceNode';
+import { registerAudioEngine } from '../engineAccess/audioEngineToken';
 import { engineDeviceCollaborators } from '../engineDeviceCollaborators';
 import { initEngineDeviceCollaborators } from '../initEngineDeviceCollaborators';
 import { clearReportedLatency } from '../latencyCompensation/compensation/clearReportedLatency';
@@ -28,6 +29,10 @@ function engineWithOneControlledDevice() {
 }
 
 describe('engine device collaborators', () => {
+    beforeEach(() => {
+        registerAudioEngine();
+    });
+
     afterEach(() => {
         vi.restoreAllMocks();
     });

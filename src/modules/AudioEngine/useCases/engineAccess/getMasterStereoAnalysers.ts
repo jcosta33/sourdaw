@@ -1,4 +1,4 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from './readAudioEngine';
 
 export type MasterStereoAnalysers = {
     left: AnalyserNode;
@@ -13,5 +13,6 @@ export type MasterStereoAnalysers = {
  * "are these channels in phase".
  */
 export function getMasterStereoAnalysers(): MasterStereoAnalysers {
-    return { left: audioEngine.masterAnalyserLeft, right: audioEngine.masterAnalyserRight };
+    const engine = readAudioEngine();
+    return { left: engine.masterAnalyserLeft, right: engine.masterAnalyserRight };
 }

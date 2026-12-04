@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { AudioEngineToken } from '../engineAccess/audioEngineToken';
 
 /**
  * FX-8 — apply solo-in-place gating to a track's strip.
@@ -10,7 +10,7 @@ import { audioEngine } from '../../repositories/createWebAudioEngine';
  * feeding their buses. Solo gating has to stop the track everywhere, so it acts
  * on the pre-fader tap instead.
  */
-export const setTrackSoloGate = inject({ audioEngine })(
+export const setTrackSoloGate = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function setTrackSoloGate(trackId: string, gated: boolean): void {
             audioEngine.setTrackSoloGate(trackId, gated);

@@ -41,7 +41,7 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { persistDeviceParam, resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
+import { audioEngine, initEngineDeviceCollaborators, registerAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
 import { registerCrdtStorageRuntime, removeCrdtDoc, resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
@@ -78,6 +78,7 @@ describe('two Levain patches across a named-project reopen', () => {
     let frameCallbacks: FrameRequestCallback[];
 
     beforeEach(async () => {
+        registerAudioEngine();
         audioEngine.resetGraph();
         initEngineDeviceCollaborators();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
@@ -109,6 +110,7 @@ describe('two Levain patches across a named-project reopen', () => {
             writeNativeBuiltinParameters: vi.fn(),
             sendNativeLiveMidiControl: vi.fn(() => Promise.resolve(true)),
         });
+        registerAudioEngine();
         setArrangementEventBus({ emit: () => Promise.resolve() });
         expect(await newProject('Two Levain instruments')).toBe(true);
         initLevainDeviceStateProjectAccess();

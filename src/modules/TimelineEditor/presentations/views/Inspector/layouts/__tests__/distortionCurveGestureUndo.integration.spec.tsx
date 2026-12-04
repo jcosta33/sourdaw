@@ -13,7 +13,12 @@ import { useStore } from '#/infra/store/useStore';
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getPluginById, setDeviceParameter } from '#/modules/Arrangement/useCases';
-import { audioEngine, initEngineDeviceCollaborators, updateDeviceParam } from '#/modules/AudioEngine/useCases';
+import {
+    audioEngine,
+    initEngineDeviceCollaborators,
+    registerAudioEngine,
+    updateDeviceParam,
+} from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import * as automationUseCases from '#/modules/Automation/useCases';
 import { setAutomationRecordingDependencies, stopAutomationRecording } from '#/modules/Automation/useCases';
@@ -293,6 +298,7 @@ describe('actual registered Distortion curve through real project and history', 
     beforeEach(async () => {
         vi.clearAllMocks();
         engineWrites.length = 0;
+        registerAudioEngine();
         Object.assign(audioEngine.context, createMockAudioContext());
         initEngineDeviceCollaborators();
         configureAutomergeStoragePort(null);

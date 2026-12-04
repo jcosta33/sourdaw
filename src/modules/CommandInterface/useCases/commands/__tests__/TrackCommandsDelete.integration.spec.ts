@@ -10,6 +10,7 @@ import { createTrack, getArrangementHandlers, setArrangementEventBus } from '#/m
 import {
     audioEngine,
     configureInputMonitoringProjectAccess,
+    registerAudioEngine,
     startInputMonitoring,
     stopInputMonitoring,
     syncAutoInputMonitoring,
@@ -95,6 +96,7 @@ describe('palette Delete Track commits capture ownership through the registered 
     }
 
     beforeEach(() => {
+        registerAudioEngine();
         actionHarness.opens.length = 0;
         configureAutomergeStoragePort(null);
         stopInputMonitoring();

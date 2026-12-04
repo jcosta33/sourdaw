@@ -5,6 +5,7 @@ import { startInputMonitoring } from '../../../repositories/audioRecorder/inputM
 import { inputMonitoringSession } from '../../../repositories/audioRecorder/inputMonitoringSession';
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { externalLatencyRegistry } from '../../latencyCompensation/compensation/externalLatencyRegistry';
+import { registerAudioEngine } from '../audioEngineToken';
 import { resetAudioGraph } from '../resetAudioGraph';
 
 import type { TrackChannelStrip } from '../../../models/AudioEngineState';
@@ -39,6 +40,7 @@ describe('resetAudioGraph monitor teardown (project-switch path)', () => {
     let stripGain: object;
 
     beforeEach(() => {
+        registerAudioEngine();
         Object.defineProperty(globalThis.navigator, 'mediaDevices', {
             value: { getUserMedia },
             configurable: true,

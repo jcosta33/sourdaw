@@ -1,9 +1,9 @@
 import { clampFaderGain } from '#/utils/audioLevelLaw';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
 import { forwardMasterGainToNativeLiveGraphSession } from '../livePlayback/forwardMasterGainToNativeLiveGraphSession';
 
 import { effectiveMasterGain, masterGainState } from './masterGainState';
+import { readAudioEngine } from './readAudioEngine';
 
 /**
  * Move the master fader on every engine that is currently carrying a strip.
@@ -22,6 +22,6 @@ import { effectiveMasterGain, masterGainState } from './masterGainState';
  */
 export function setMasterGainValue(value: number): void {
     masterGainState.gain = clampFaderGain(value);
-    audioEngine.setMasterGain(effectiveMasterGain());
+    readAudioEngine().setMasterGain(effectiveMasterGain());
     forwardMasterGainToNativeLiveGraphSession();
 }

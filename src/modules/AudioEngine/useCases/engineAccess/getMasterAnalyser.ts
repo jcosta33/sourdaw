@@ -1,5 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from './readAudioEngine';
 
 export function getMasterAnalyser(): AnalyserNode {
-    return audioEngine.masterAnalyser;
+    return readAudioEngine().masterAnalyser;
 }

@@ -40,7 +40,7 @@ import {
     recordingMidiSourceBeatAt,
     isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { audioEngine, registerAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -104,6 +104,7 @@ const noActionHistoryMetadataPort = {
  */
 describe('a recorded controller-only take, rendered by the offline export scheduler', () => {
     beforeEach(() => {
+        registerAudioEngine();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('controller take export integration');
         removeCrdtDoc('root');

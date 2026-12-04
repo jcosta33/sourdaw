@@ -14,6 +14,7 @@ import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
 import { createHandler } from '#/utils/createHandler';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
+import { registerAudioEngine } from '../../useCases/engineAccess/audioEngineToken';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
 import { createDeviceReadinessDiagnostics } from '../deviceReadinessDiagnostics';
 import { TrackNode, type TrackNodeDeps } from '../TrackNode';
@@ -407,6 +408,7 @@ describe('Crumbs panel edits reach the node in the track strip', () => {
     let strip: StripHarness;
 
     beforeEach(() => {
+        registerAudioEngine();
         Element.prototype.setPointerCapture = vi.fn();
         Element.prototype.releasePointerCapture = vi.fn();
         seedTrackWithDevice(CRUMBS_DEVICE_ID, 'builtin-crumbs');

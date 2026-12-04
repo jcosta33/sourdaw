@@ -12,6 +12,7 @@ import { dbToGain } from '#/utils/audioLevelLaw';
 import { createAudioPreviewIntents } from '../../services/audioPreview/createAudioPreviewIntents';
 import { getDrumKitByIndex as getDrumKitByIndexReal } from '../audioEngineQueries/getDrumKitByIndex';
 import { playAuditionNote } from '../audition';
+import { registerAudioEngine } from '../engineAccess/audioEngineToken';
 import { startFaustNote as startFaustNoteReal } from '../faustScheduler/startFaustNote';
 import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
 
@@ -171,6 +172,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
 
 describe('playAuditionNote', () => {
     beforeEach(() => {
+        registerAudioEngine();
         mocks.previewIntents.current?.dispose();
         mocks.previewIntents.current = createAudioPreviewIntents();
         mocks.previewReady.current = undefined;
@@ -386,6 +388,7 @@ describe('playAuditionNote device dispatch', () => {
     }
 
     beforeEach(() => {
+        registerAudioEngine();
         mocks.trackStoreValue = null;
         mocks.trackStrips.clear();
         mocks.ensureTrackStrip.mockClear();
@@ -873,6 +876,7 @@ describe('playAuditionNote resolves every declared drum kit selection (issue #37
     }
 
     beforeEach(() => {
+        registerAudioEngine();
         mocks.trackStoreValue = null;
         mocks.trackStrips.clear();
         mocks.ensureTrackStrip.mockClear();

@@ -1,9 +1,9 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
 import { createMeterFrameReader } from '../engineAccess/createMeterFrameReader';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 import { readNativeEngineStripPeak } from '../livePlayback/readNativeEngineStripPeak';
 
 const readFrame = createMeterFrameReader(
-    (trackId: string) => readNativeEngineStripPeak(trackId) ?? audioEngine.getTrackPeakLevel(trackId)
+    (trackId: string) => readNativeEngineStripPeak(trackId) ?? readAudioEngine().getTrackPeakLevel(trackId)
 );
 
 /**

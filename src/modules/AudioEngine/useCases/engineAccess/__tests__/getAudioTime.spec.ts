@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { registerAudioEngine } from '../audioEngineToken';
 import { getAudioTime } from '../getAudioTime';
 
 const engine_context = vi.hoisted(() => ({ value: null as BaseAudioContext | null }));
@@ -14,6 +15,7 @@ vi.mock('../../../repositories/createWebAudioEngine', () => ({
 
 describe('getAudioTime', () => {
     beforeEach(() => {
+        registerAudioEngine();
         engine_context.value = { currentTime: 1.5 } as BaseAudioContext;
     });
 

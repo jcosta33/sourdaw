@@ -6,6 +6,7 @@ import {
     readLatchedLiveMidiControls,
 } from '../../../services/liveMidiControlLatch';
 import { externalLatencyRegistry } from '../../latencyCompensation/compensation/externalLatencyRegistry';
+import { registerAudioEngine } from '../audioEngineToken';
 import { resetAudioGraph } from '../resetAudioGraph';
 
 const resetGraphMock = vi.hoisted(() => vi.fn());
@@ -18,6 +19,7 @@ vi.mock('../../../repositories/createWebAudioEngine', () => ({
 
 describe('resetAudioGraph', () => {
     beforeEach(() => {
+        registerAudioEngine();
         externalLatencyRegistry.clear();
         forgetLatchedLiveMidiControls();
         resetGraphMock.mockClear();

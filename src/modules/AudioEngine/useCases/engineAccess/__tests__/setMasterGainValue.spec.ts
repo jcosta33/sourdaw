@@ -17,6 +17,7 @@ import {
     type AudioGraphCommandBatch,
 } from '../../../models/AudioGraphBackend';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from '../../livePlayback/nativeLiveGraphSessionState';
+import { registerAudioEngine } from '../audioEngineToken';
 import { masterGainState } from '../masterGainState';
 import { setMasterGainValue } from '../setMasterGainValue';
 
@@ -50,6 +51,7 @@ function appliedBatches(): AudioGraphCommandBatch[] {
 }
 
 beforeEach(() => {
+    registerAudioEngine();
     mocks.setMasterGain.mockReset();
     apply.mockReset();
     apply.mockResolvedValue(APPLIED);

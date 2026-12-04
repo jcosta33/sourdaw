@@ -12,6 +12,7 @@ import {
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
     mirrorDeviceChainDelta,
+    registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
@@ -154,6 +155,7 @@ function warmProject(instrumentType = 'builtin-synth'): { track: Track; bus: Tra
 }
 
 beforeEach(async () => {
+    registerAudioEngine();
     vi.clearAllMocks();
     vi.stubGlobal('AudioWorkletNode', audio.MeterWorklet);
     configureAutomergeStoragePort(null);

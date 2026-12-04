@@ -18,6 +18,7 @@ import {
     type AudioGraphCommandBatch,
 } from '../../../models/AudioGraphBackend';
 import { nativeLiveGraphSession } from '../../livePlayback/nativeLiveGraphSessionState';
+import { registerAudioEngine } from '../audioEngineToken';
 import { masterGainState } from '../masterGainState';
 import { setMasterComparisonTrimDb } from '../setMasterComparisonTrimDb';
 import { setMasterGainValue } from '../setMasterGainValue';
@@ -53,6 +54,7 @@ function engineLevel(): number {
 }
 
 beforeEach(() => {
+    registerAudioEngine();
     mocks.setMasterGain.mockReset();
     apply.mockReset();
     apply.mockResolvedValue(APPLIED);

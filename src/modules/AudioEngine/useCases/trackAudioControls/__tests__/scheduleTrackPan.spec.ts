@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
+import { registerAudioEngine } from '../../engineAccess/audioEngineToken';
 import { scheduleTrackPan } from '../scheduleTrackPan';
 
 vi.mock('../../../repositories/createWebAudioEngine', () => ({
@@ -9,6 +10,7 @@ vi.mock('../../../repositories/createWebAudioEngine', () => ({
 
 describe('scheduleTrackPan', () => {
     beforeEach(() => {
+        registerAudioEngine();
         vi.clearAllMocks();
     });
 

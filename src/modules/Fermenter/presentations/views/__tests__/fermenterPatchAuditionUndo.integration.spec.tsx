@@ -24,7 +24,7 @@ import {
     persistDevicePatch,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { audioEngine, registerAudioEngine } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import {
     clearHandlerRegistry,
@@ -211,6 +211,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     let otherPatch: FermenterPatch;
 
     beforeEach(async () => {
+        registerAudioEngine();
         notices = [];
         const bus = createEventBus<{
             'ui.notify': NotifyPayload;

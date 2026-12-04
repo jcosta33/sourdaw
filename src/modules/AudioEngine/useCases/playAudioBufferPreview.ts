@@ -3,7 +3,8 @@ import { runAllEffects } from '#/utils/runEffects';
 
 import { type AudioPreviewIntent } from '../models/AudioPreviewIntent';
 
-import { audioEngine, getAudioContext } from './engineAccess/getAudioContext';
+import { getAudioContext } from './engineAccess/getAudioContext';
+import { readAudioEngine } from './engineAccess/readAudioEngine';
 import { createBufferSource } from './scheduling/createBufferSource';
 
 type BufferPreviewInput = {
@@ -40,7 +41,7 @@ export function playAudioBufferPreview(input: BufferPreviewInput): { stop: () =>
     if (input.gain !== undefined && (!Number.isFinite(input.gain) || input.gain < 0 || input.gain > 1)) {
         throw new RangeError('An audition gain must be finite and between zero and one.');
     }
-    const intent = input.intent ?? audioEngine.beginAudioPreviewIntent();
+    const intent = input.intent ?? readAudioEngine().beginAudioPreviewIntent();
     if (!intent.isCurrent()) {
         return null;
     }

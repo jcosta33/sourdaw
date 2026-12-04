@@ -33,6 +33,11 @@ vi.mock('../engineAccess/getAudioContext', async () => {
         audioEngine: { beginAudioPreviewIntent: () => intents.beginOrdinary() },
     };
 });
+vi.mock('../engineAccess/readAudioEngine', async () => {
+    const { createAudioPreviewIntents } = await import('../../services/audioPreview/createAudioPreviewIntents');
+    const intents = createAudioPreviewIntents();
+    return { readAudioEngine: () => ({ beginAudioPreviewIntent: () => intents.beginOrdinary() }) };
+});
 vi.mock('../scheduling/createBufferSource', () => ({
     createBufferSource: previewSeamMocks.createBufferSource,
 }));

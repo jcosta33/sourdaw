@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
+import { registerAudioEngine } from '../engineAccess/audioEngineToken';
 import { initializeAudioEngine } from '../initializeAudioEngine';
 
 const { mocks } = vi.hoisted(() => {
@@ -27,6 +28,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
 
 describe('initializeAudioEngine', () => {
     beforeEach(() => {
+        registerAudioEngine();
         vi.clearAllMocks();
         mocks.initialize.mockResolvedValue(undefined);
     });

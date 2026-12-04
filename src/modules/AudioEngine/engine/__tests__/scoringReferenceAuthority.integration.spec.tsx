@@ -236,6 +236,7 @@ beforeAll(async () => {
     await import('../../worklets/meteringProcessor');
     await import('../../worklets/scoringProcessor');
     runtime.projections.registerProjectSlotProjections();
+    runtime.audio.registerAudioEngine();
     runtime.audio.initEngineDeviceCollaborators();
     setupComplete = true;
 }, 30_000);

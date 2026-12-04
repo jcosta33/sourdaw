@@ -16,6 +16,7 @@ import {
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
+    registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import {
     captureProjectRevision,
@@ -102,6 +103,7 @@ describe('project strip initialization before bus facade and send publication', 
     }
 
     beforeEach(() => {
+        registerAudioEngine();
         configureAutomergeStoragePort(null);
         audioEngine.resetGraph();
         const WorkletNode = globalThis.AudioWorkletNode;
