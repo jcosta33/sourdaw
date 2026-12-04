@@ -277,6 +277,69 @@ describe('stored built-in limiter reads Auto Makeup as on when the record predat
     });
 });
 
+const LEGACY_WIDENER_VALUES = { 'width-amount': 1.2, 'width-mid': 0, 'width-side': 0, 'width-mono-bass': 150 };
+
+describe('stored stereo widener reads Steep Mono Bass as off when the record predates it (ADR 0067)', () => {
+    it('loads a widener stored without the key with the switch off and every other value as stored', () => {
+        const [values] = loadedDevices(
+            storedProjectWithDevices([{ type: 'builtin-stereo-widener', parameterValues: LEGACY_WIDENER_VALUES }])
+        );
+        expect(values).toEqual({ ...LEGACY_WIDENER_VALUES, 'width-mono-bass-steep': 0 });
+    });
+
+    it('keeps a stored switch of 1', () => {
+        const [values] = loadedDevices(
+            storedProjectWithDevices([
+                {
+                    type: 'builtin-stereo-widener',
+                    parameterValues: { ...LEGACY_WIDENER_VALUES, 'width-mono-bass-steep': 1 },
+                },
+            ])
+        );
+        expect(values?.['width-mono-bass-steep']).toBe(1);
+    });
+
+    it('fills no other device with the switch', () => {
+        const [compressor, eq] = loadedDevices(
+            storedProjectWithDevices([
+                { type: 'builtin-compressor', parameterValues: LEGACY_COMPRESSOR_VALUES },
+                { type: 'builtin-eq', parameterValues: { 'eq-low-gain': 1 } },
+            ])
+        );
+        expect(compressor?.['width-mono-bass-steep']).toBeUndefined();
+        expect(eq).toEqual({ 'eq-low-gain': 1 });
+    });
+
+    it('declares the switch as a bool defaulting on, and a placed widener stores 1', () => {
+        const plugin = getPluginById('builtin-stereo-widener');
+        expect(plugin?.parameters.find((candidate) => candidate.id === 'width-mono-bass-steep')).toMatchObject({
+            name: 'Steep Mono Bass',
+            type: 'bool',
+            value: 1,
+            defaultValue: 1,
+            minValue: 0,
+            maxValue: 1,
+            automatable: false,
+        });
+        const added = composeAddedDeviceParameterValues(plugin);
+        expect(added['width-mono-bass-steep']).toBe(1);
+        const [values] = loadedDevices(
+            storedProjectWithDevices([{ type: 'builtin-stereo-widener', parameterValues: added }])
+        );
+        expect(values?.['width-mono-bass-steep']).toBe(1);
+    });
+
+    it('round trips: the fill encodes back to absence, an explicit 1 stays 1', () => {
+        const filled = migrateStoredDeviceParameterValues('builtin-stereo-widener', LEGACY_WIDENER_VALUES);
+        expect(filled['width-mono-bass-steep']).toBe(0);
+        expect(encodeStoredDeviceParameterValues('builtin-stereo-widener', filled)).toEqual(LEGACY_WIDENER_VALUES);
+
+        const steep = { ...LEGACY_WIDENER_VALUES, 'width-mono-bass-steep': 1 };
+        expect(migrateStoredDeviceParameterValues('builtin-stereo-widener', steep)).toBe(steep);
+        expect(encodeStoredDeviceParameterValues('builtin-stereo-widener', steep)).toBe(steep);
+    });
+});
+
 /**
  * The fill runs on the CRDT projection, and the store writes its projected
  * value back through the reconciler. Without a stored encoding symmetric with
@@ -413,5 +476,68 @@ describe('the document stores Auto Makeup on as absence, symmetric with the fill
                 'comp-auto-makeup': 1,
             })
         ).toEqual(LEGACY_COMPRESSOR_VALUES);
+    });
+});
+
+describe('the document stores a legacy widener without the Steep Mono Bass key, symmetric with the fill', () => {
+    function widenerDocument(): Doc<RootDocument> {
+        const track = createTrack({ id: 'track-1', name: 'Wide', kind: 'audio' });
+        return from<RootDocument>({
+            tracks: {
+                tracks: [
+                    {
+                        ...track,
+                        devices: [
+                            {
+                                id: 'dev-wide',
+                                name: 'Widener',
+                                type: 'builtin-stereo-widener',
+                                bypassed: false,
+                                parameterValues: LEGACY_WIDENER_VALUES,
+                            },
+                        ],
+                    },
+                ],
+            },
+        });
+    }
+
+    function projectedSteep(): number | undefined {
+        return trackStore.value?.tracks[0]?.devices[0]?.parameterValues['width-mono-bass-steep'];
+    }
+
+    function setSteep(value: number): void {
+        editTracks((track) => ({
+            ...track,
+            devices: track.devices.map((device) => ({
+                ...device,
+                parameterValues: { ...device.parameterValues, 'width-mono-bass-steep': value },
+            })),
+        }));
+    }
+
+    it('leaves a legacy widener without the key when an unrelated track write lands', () => {
+        const document = attachDocument(widenerDocument());
+        expect(projectedSteep()).toBe(0);
+
+        editTracks((track) => ({ ...track, gain: 0.5 }));
+
+        expect(storedValues(document.read(), 'dev-wide')).toEqual(LEGACY_WIDENER_VALUES);
+        expect(projectedSteep()).toBe(0);
+    });
+
+    it('stores 1 when the switch is set on, and removes the key when it is set off again', () => {
+        const document = attachDocument(widenerDocument());
+
+        setSteep(1);
+        expect(storedValues(document.read(), 'dev-wide')).toEqual({
+            ...LEGACY_WIDENER_VALUES,
+            'width-mono-bass-steep': 1,
+        });
+        expect(projectedSteep()).toBe(1);
+
+        setSteep(0);
+        expect(storedValues(document.read(), 'dev-wide')).toEqual(LEGACY_WIDENER_VALUES);
+        expect(projectedSteep()).toBe(0);
     });
 });

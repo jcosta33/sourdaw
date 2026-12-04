@@ -167,7 +167,9 @@ export class AdjustmentBusNode {
         }
 
         const translated = translateParams(this.effectType, parameters);
-        this.builtinDevices.applyParams(deviceNode, deviceType, translated);
+        // A stored width layer has no Steep Mono Bass setting and keeps the legacy mono-bass filter (ADR 0067).
+        const legacyDefaults = this.effectType === 'stereo-width' ? { 'width-mono-bass-steep': 0 } : {};
+        this.builtinDevices.applyParams(deviceNode, deviceType, { ...legacyDefaults, ...translated });
 
         this.inputNode.connect(deviceNode.inputNode);
         deviceNode.outputNode.connect(this.wetGain);

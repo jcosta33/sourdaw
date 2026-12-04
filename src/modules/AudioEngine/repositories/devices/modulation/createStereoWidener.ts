@@ -5,7 +5,7 @@ import { type OfflineDeviceNode } from '../types';
 // ── Stereo Widener ───────────────────────────────────────────────────────
 
 // Web Audio reads a highpass filter's Q in decibels, so Butterworth's 1/√2 is -3.01 dB.
-const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
+export const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
 
 export function createStereoWidener(ctx: BaseAudioContext): OfflineDeviceNode {
     const input = ctx.createGain();

@@ -128,6 +128,7 @@ export const busMixRecipes: readonly MixRecipe[] = [
                 kind: 'insert',
                 deviceType: 'builtin-stereo-widener',
                 parameters: [
+                    { paramId: 'width-mono-bass-steep', minimum: 1, maximum: 1 },
                     { paramId: 'width-amount', minimum: 1.15, maximum: 1.4 },
                     { paramId: 'width-mono-bass', minimum: 100, maximum: 120 },
                     { paramId: 'width-mid', minimum: -1, maximum: 1 },

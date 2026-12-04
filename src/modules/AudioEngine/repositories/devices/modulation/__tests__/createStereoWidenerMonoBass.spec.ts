@@ -26,6 +26,7 @@ const CROSSOVER_HZ = 110;
 type PageWidener = {
     createStereoWidener: (ctx: BaseAudioContext) => { inputNode: AudioNode; outputNode: AudioNode };
     applyStereoWidenerParams: (device: object, params: Record<string, number>) => void;
+    migrateStoredDeviceParameterValues: (deviceType: string, params: Record<string, number>) => Record<string, number>;
 };
 
 type ToneRender = { left: number[]; right: number[] };
@@ -44,15 +45,17 @@ function bundleCommand(): { file: string; args: string[] } {
     const modulationRoot = ['src', 'modules', 'AudioEngine', 'repositories', 'devices', 'modulation'];
     const factoryEntry = fromRoot(...modulationRoot, 'createStereoWidener.ts');
     const paramsEntry = fromRoot(...modulationRoot, 'applyStereoWidenerParams.ts');
+    const migrationEntry = fromRoot('src', 'modules', 'Arrangement', 'models', 'StoredDeviceParameterMigration.ts');
     const srcRoot = fromRoot('src');
     const script = `
         const { build } = await import('esbuild');
-        const [factoryEntry, paramsEntry, aliasRoot] = process.argv.slice(1);
+        const [factoryEntry, paramsEntry, migrationEntry, aliasRoot] = process.argv.slice(1);
         const bundled = await build({
             stdin: {
                 contents:
                     'export { createStereoWidener } from ' + JSON.stringify(factoryEntry) + ';\\n' +
-                    'export { applyStereoWidenerParams } from ' + JSON.stringify(paramsEntry) + ';',
+                    'export { applyStereoWidenerParams } from ' + JSON.stringify(paramsEntry) + ';\\n' +
+                    'export { migrateStoredDeviceParameterValues } from ' + JSON.stringify(migrationEntry) + ';',
                 resolveDir: aliasRoot,
                 loader: 'ts',
             },
@@ -68,7 +71,7 @@ function bundleCommand(): { file: string; args: string[] } {
     `;
     return {
         file: process.execPath,
-        args: ['--input-type=module', '--eval', script, factoryEntry, paramsEntry, srcRoot],
+        args: ['--input-type=module', '--eval', script, factoryEntry, paramsEntry, migrationEntry, srcRoot],
     };
 }
 
@@ -130,19 +133,28 @@ function pageOnce(): Promise<Page | null> {
 
 /**
  * Render the real widener for a stereo tone: a side tone is L = +s, R = −s,
- * a mid tone is L = R = s.
+ * a mid tone is L = R = s. `stored` reads the params as a saved project's record,
+ * through the same migration the track store applies, before the device is handed them.
  */
-async function renderWidener(phase: StereoPhase, toneHz: number, params: Record<string, number>): Promise<ToneRender> {
+async function renderWidener(
+    phase: StereoPhase,
+    toneHz: number,
+    params: Record<string, number>,
+    stored = false
+): Promise<ToneRender> {
     const page = await pageOnce();
     if (!page) {
         throw new Error(launchFailure ?? 'Chromium page unavailable');
     }
     return page.evaluate(
-        async ({ phase, toneHz, params, amplitude, sampleRate, frames }) => {
+        async ({ phase, toneHz, params, stored, amplitude, sampleRate, frames }) => {
             const widener = (globalThis as unknown as { __sourdawStereoWidener: PageWidener }).__sourdawStereoWidener;
             const ctx = new OfflineAudioContext(2, frames, sampleRate);
             const device = widener.createStereoWidener(ctx);
-            widener.applyStereoWidenerParams(device, params);
+            widener.applyStereoWidenerParams(
+                device,
+                stored ? widener.migrateStoredDeviceParameterValues('builtin-stereo-widener', params) : params
+            );
             const source = ctx.createOscillator();
             source.type = 'sine';
             source.frequency.value = toneHz;
@@ -164,7 +176,7 @@ async function renderWidener(phase: StereoPhase, toneHz: number, params: Record<
                 right: Array.from(rendered.getChannelData(1)),
             };
         },
-        { phase, toneHz, params, amplitude: SIDE_AMPLITUDE, sampleRate: SAMPLE_RATE, frames: FRAMES }
+        { phase, toneHz, params, stored, amplitude: SIDE_AMPLITUDE, sampleRate: SAMPLE_RATE, frames: FRAMES }
     );
 }
 
@@ -190,8 +202,8 @@ function midOf(render: ToneRender): number[] {
 }
 
 /** Output side level relative to the input side amplitude, as a linear gain. */
-async function sideGainAt(toneHz: number, params: Record<string, number>): Promise<number> {
-    const render = await renderWidener('side', toneHz, params);
+async function sideGainAt(toneHz: number, params: Record<string, number>, stored = false): Promise<number> {
+    const render = await renderWidener('side', toneHz, params, stored);
     return binMagnitude(sideOf(render), toneHz) / SIDE_AMPLITUDE;
 }
 
@@ -204,8 +216,9 @@ describe('createStereoWidener mono-bass crossover on a real render (#7555)', () 
         await pageOnce();
     }, SETUP_BUDGET_MS);
 
-    // Width 1, side 0 dB, mid 0 dB, mono-bass at the crossover.
+    // Width 1, side 0 dB, mid 0 dB, mono-bass at the crossover, Steep Mono Bass on as a new device starts.
     const baseParams = {
+        'width-mono-bass-steep': 1,
         'width-amount': 1,
         'width-mid': 0,
         'width-side': 0,
@@ -259,6 +272,52 @@ describe('createStereoWidener mono-bass crossover on a real render (#7555)', () 
             }
             const gain = await sideGainAt(110, { ...baseParams, 'width-amount': 1.35, 'width-mono-bass': 120 });
             expect(gain).toBeLessThan(1);
+        },
+        RENDER_BUDGET_MS
+    );
+
+    // A saved widener has no Steep Mono Bass key: the track store reads it as off, the filter main always had.
+    const storedParams = {
+        'width-amount': 1,
+        'width-mid': 0,
+        'width-side': 0,
+        'width-mono-bass': CROSSOVER_HZ,
+    };
+
+    it(
+        'renders a saved widener without the switch as main did: 1.122 at the crossover',
+        async (ctx) => {
+            if (!(await pageOnce())) {
+                skipWithoutRender(ctx);
+            }
+            const gain = await sideGainAt(CROSSOVER_HZ, storedParams, true);
+            expect(gain).toBeCloseTo(1.122, 2);
+        },
+        RENDER_BUDGET_MS
+    );
+
+    it(
+        'renders a saved widener without the switch as main did: -10.86 dB an octave below',
+        async (ctx) => {
+            if (!(await pageOnce())) {
+                skipWithoutRender(ctx);
+            }
+            const gain = await sideGainAt(CROSSOVER_HZ / 2, storedParams, true);
+            expect(Math.abs(gainToDb(gain) - -10.86)).toBeLessThanOrEqual(0.1);
+        },
+        RENDER_BUDGET_MS
+    );
+
+    it(
+        'renders the legacy sound again when the switch is written off, and the steep one when written on',
+        async (ctx) => {
+            if (!(await pageOnce())) {
+                skipWithoutRender(ctx);
+            }
+            const legacy = await sideGainAt(CROSSOVER_HZ, { ...baseParams, 'width-mono-bass-steep': 0 });
+            const steep = await sideGainAt(CROSSOVER_HZ, baseParams);
+            expect(legacy).toBeCloseTo(1.122, 2);
+            expect(steep).toBeLessThanOrEqual(0.5 + GAIN_TOLERANCE);
         },
         RENDER_BUDGET_MS
     );
