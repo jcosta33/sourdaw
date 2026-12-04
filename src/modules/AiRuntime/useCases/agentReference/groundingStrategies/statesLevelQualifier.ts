@@ -3,15 +3,10 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { refinementActionWords } from '../refinementActionWords';
 
-import { findRangePhrases } from './findRangePhrases';
-import { getLevelClauseWords } from './getLevelClauseWords';
-import { getStretchWords } from './getStretchWords';
 import { type LevelClause } from './levelClauseTypes';
-import { MUSICAL_TIME_PATTERN } from './musicalTimePattern';
-import { namesStretchOfSong } from './namesStretchOfSong';
 import { normalizePromptText } from './normalizePromptText';
 import { readCutOffRemark } from './readCutOffRemark';
-import { readTokens } from './readTokens';
+import { statesLevelRange } from './statesLevelRange';
 
 type GroundingCatalogEntry = ReturnType<typeof getExecutableAppActionGroundingCatalog>[number];
 
@@ -34,12 +29,8 @@ export function statesLevelQualifier(input: {
     if (remark !== 'other') {
         return remark === 'retracts';
     }
-    const stretchWords = getStretchWords(context);
-    const levelWords = getLevelClauseWords(entry, clause.masked);
     return (
-        MUSICAL_TIME_PATTERN.test(clause.masked) ||
-        findRangePhrases(clause.text, context).length > 0 ||
-        namesStretchOfSong(readTokens(clause, 0, clause.masked.length, context), stretchWords, levelWords) ||
+        statesLevelRange({ clause, context, entry }) ||
         refinementActionWords.levelRestrictionWords.test(normalizePromptText(clause.masked))
     );
 }

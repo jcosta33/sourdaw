@@ -16,13 +16,13 @@ export function popQualifiedLevelScope(input: {
     catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>;
     clause: PromptClause;
     context: ProjectContext;
-    follows: boolean;
+    continuesScope: boolean;
     scopes: object[];
 }): void {
     const { actionName, catalog, clause, context } = input;
     const entry = catalog.find((candidate) => candidate.actionType === actionName);
     const qualifies =
-        input.follows &&
+        input.continuesScope &&
         input.scopes.length > 0 &&
         actionName === 'setTrackGain' &&
         entry !== undefined &&

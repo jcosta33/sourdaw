@@ -183,6 +183,7 @@ import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectFo
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
 import { readStatedName } from './readStatedName';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
+import { readUngroundedReason } from './readUngroundedReason';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
 import { refinementCourtesy } from './refinementCourtesy';
@@ -1860,14 +1861,7 @@ function resolveActionPromptScope({
             takesContinuation = true;
             continue;
         }
-        popQualifiedLevelScope({
-            actionName,
-            catalog,
-            clause,
-            context,
-            follows: continuesScope,
-            scopes: matchingScopes,
-        });
+        popQualifiedLevelScope({ actionName, catalog, clause, context, continuesScope, scopes: matchingScopes });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)
@@ -5018,7 +5012,7 @@ function groundToolCall({
         resolvedActionScope ??
         (admitsPlanCreatedObject || admitsCreativeWholePrompt ? buildWholePromptActionScope(prompt, context) : null);
     if (!actionScope) {
-        return rejection(index, call.name, 'Provider action is not grounded in the user request');
+        return rejection(index, call.name, readUngroundedReason({ actionName: call.name, catalog, context, prompt }));
     }
     const clipRenameCarrier = call.name === 'renameClip' ? getClipRenameCarrier(actionScope, context) : null;
     if (clipRenameCarrier?.kind === 'invalid') {

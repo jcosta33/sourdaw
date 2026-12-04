@@ -64,6 +64,10 @@ function ground(prompt: string, trackIds: readonly string[]) {
 }
 
 const BOTH = ['track-vocals', 'track-snare'];
+
+function describeRangeRefusal(qualifier: string): string {
+    return `setTrackGain changes the level for the whole song; "${qualifier}" limits it to part of the song. Drop that range, or ask for volume automation over that section.`;
+}
 const CUTS = 'turn Vocals down 2 dB and turn Snare down 2 dB';
 
 describe('a retraction or qualifier trailing a clause the splitter does not cut', () => {
@@ -108,6 +112,25 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
         expect(ground(`turn Vocals down 2 dB, ${qualifier}`, ['track-vocals']).actions).toEqual([]);
         expect(ground(`${CUTS}, ${qualifier}`, BOTH).actions).toEqual([]);
     });
+
+    it.each(['in the chorus', 'over 4 bars'])('names the range %j when it refuses the cut', (qualifier) => {
+        const result = ground(`turn Vocals down 2 dB, ${qualifier}`, ['track-vocals']);
+
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: describeRangeRefusal(qualifier) },
+        ]);
+    });
+
+    it.each(['hello there', 'turn Vocals down 2 dB, only for now'])(
+        'keeps the generic reason for "%s", which states no range',
+        (prompt) => {
+            const result = ground(prompt, ['track-vocals']);
+
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+            ]);
+        }
+    );
 
     // The masking turns a section named like a track into a reference, so only the range reader, which reads the
     // unmasked text, sees that "in Snare" names a stretch of the song.
@@ -156,12 +179,15 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
             }
         );
 
-        it('refuses the cut for "in Kick-In" once a section carries that name', () => {
-            const result = groundVocalsCut('turn Vocals down 2 dB, in Kick-In', kickInSection);
+        it.each(['Kick-In', 'Kick - In'])('refuses the cut for "in %s" once a section carries that name', (name) => {
+            const result = groundVocalsCut(`turn Vocals down 2 dB, in ${name}`, {
+                ...context,
+                sections: [{ id: 'section-kick-in', name, startBeat: 32, endBeat: 48 }],
+            });
 
             expect(result.actions).toEqual([]);
             expect(result.rejections).toEqual([
-                { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+                { index: 0, name: 'setTrackGain', reason: describeRangeRefusal(`in ${name}`) },
             ]);
         });
 
