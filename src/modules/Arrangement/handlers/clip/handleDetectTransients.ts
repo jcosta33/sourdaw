@@ -6,7 +6,13 @@ import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { detectTransientsForClip } from '#/modules/ElasticAudio/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences } from '#/modules/Preferences/useCases';
-import { readTempoAtBeat, sanitize_tempo_map_state, sanitize_transport_snapshot } from '#/modules/Transport/stores';
+import {
+    DEFAULT_TEMPO_BPM,
+    readTempoAtBeat,
+    sanitize_tempo_map_state,
+    sanitize_transport_snapshot,
+    transportStore,
+} from '#/modules/Transport/stores';
 import { canonicalJson, digest } from '#/utils/canonicalDigest';
 import { createHandler } from '#/utils/createHandler';
 import { type HandlerExecutionResult } from '#/utils/handlerContract';
@@ -122,6 +128,9 @@ function findDocumentClipStartBeat(
     return typeof startBeat === 'number' ? startBeat : undefined;
 }
 
+/** Which tempo Detect stamped, and so which one the commit must still find unchanged. */
+type TempoSource = { kind: 'clip-start' | 'base'; tempo: number };
+
 /**
  * The tempo playback reads at the clip's start: the tempo-map and transport
  * stores, which sanitize the document slots. Undefined when the clip cannot be
@@ -133,20 +142,27 @@ function readPlaybackClipStartTempo(trackId: string, clipId: string): number | u
     return beat === undefined ? undefined : readTempoAtBeat({ beat });
 }
 
-/** The same tempo, derived from a raw document through the stores' own sanitizers. */
-function readDocumentClipStartTempo(
+/** The project base tempo markers without a stored reference tempo are read at (the warp map's fallback). */
+function readPlaybackBaseTempo(): number {
+    return transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM;
+}
+
+/** The tempo of one source, derived from a raw document through the stores' own sanitizers. */
+function readDocumentTempo(
     document: Record<string, unknown>,
     trackId: string,
-    clipId: string
+    clipId: string,
+    kind: TempoSource['kind']
 ): number | undefined {
+    const baseTempo = sanitize_transport_snapshot(document.transport).tempo;
+    if (kind === 'base') {
+        return baseTempo;
+    }
     const beat = findDocumentClipStartBeat(document, trackId, clipId);
     if (beat === undefined) {
         return undefined;
     }
-    const clock = {
-        tempo: sanitize_transport_snapshot(document.transport).tempo,
-        changes: sanitize_tempo_map_state(document.tempoMap).changes,
-    };
+    const clock = { tempo: baseTempo, changes: sanitize_tempo_map_state(document.tempoMap).changes };
     return readTempoAtBeat({ beat, clock });
 }
 
@@ -159,15 +175,19 @@ function replacementIsStored(clipId: string, replacement: TransientRows['replace
     return replacement.markers.length === 0 && transientStateMatches(getWarpState(clipId), replacement);
 }
 
+function preservedMarkers(existing: ReturnType<typeof getWarpState>) {
+    return existing.markers.filter(
+        (marker) => marker.locked === true || (marker.origin ?? 'user') !== 'transient-auto'
+    );
+}
+
 function planTransientRows(
     result: DetectedSource,
     existing: ReturnType<typeof getWarpState>,
     referenceTempo: number,
-    clipStartTempo: number | null
+    tempoSource: TempoSource | null
 ) {
-    const preserved = existing.markers.filter(
-        (marker) => marker.locked === true || (marker.origin ?? 'user') !== 'transient-auto'
-    );
+    const preserved = preservedMarkers(existing);
     const added = result.hits.flatMap((hit) => {
         const beat = ((hit.sampleOffset / result.identity.sampleRate) * referenceTempo) / 60;
         if (preserved.some((marker) => Math.abs(marker.originalBeat - beat) < 1e-3)) {
@@ -179,25 +199,31 @@ function planTransientRows(
     // A markerless result has no beats to anchor, so it stamps no tempo: the stored
     // one stays, and a clip with none stays a default state.
     const originalTempo = markers.length > 0 ? referenceTempo : existing.originalTempo;
-    return { preserved, added, clipStartTempo, replacement: { ...existing, originalTempo, markers } };
+    return { preserved, added, tempoSource, replacement: { ...existing, originalTempo, markers } };
 }
 
 /**
  * A marker's originalBeat counts source beats at the reference tempo, so it stays
  * the source position when the project tempo changes later. A stored tempo is
- * kept and the clip-start tempo is not read; a first stamp takes the tempo
- * playback reads at the clip's start. Undefined when that tempo cannot be read.
+ * kept and no tempo is read. A first stamp over kept markers takes the project
+ * base tempo, which is what the warp map already reads those markers at; a first
+ * stamp with none takes the tempo playback reads at the clip's start. Undefined
+ * when that clip-start tempo cannot be read.
  */
 function planDetectRows(trackId: string, clipId: string, result: DetectedSource) {
     const existing = getWarpState(clipId);
     if (typeof existing.originalTempo === 'number') {
         return planTransientRows(result, existing, existing.originalTempo, null);
     }
-    const clipStartTempo = readPlaybackClipStartTempo(trackId, clipId);
-    if (clipStartTempo === undefined) {
+    if (preservedMarkers(existing).length > 0) {
+        const tempo = readPlaybackBaseTempo();
+        return planTransientRows(result, existing, tempo, { kind: 'base', tempo });
+    }
+    const tempo = readPlaybackClipStartTempo(trackId, clipId);
+    if (tempo === undefined) {
         return undefined;
     }
-    return planTransientRows(result, existing, clipStartTempo, clipStartTempo);
+    return planTransientRows(result, existing, tempo, { kind: 'clip-start', tempo });
 }
 
 /** Keep committed history rendering ahead of success feedback without waiting for a visible frame. */
@@ -254,7 +280,7 @@ function createTransientWriteResult(
     preserved: TransientRows['preserved'],
     added: TransientRows['added'],
     replacement: TransientRows['replacement'],
-    clipStartTempo: number | null,
+    tempoSource: TempoSource | null,
     commitStarted: number
 ): HandlerExecutionResult {
     let storageCommitStarted: number | undefined;
@@ -309,8 +335,8 @@ function createTransientWriteResult(
                     record(clip)?.type === 'audio' &&
                     typeof bufferId === 'string' &&
                     digest(bufferId) === result.identity.bufferId &&
-                    (clipStartTempo === null ||
-                        readDocumentClipStartTempo(document, trackId, clipId) === clipStartTempo) &&
+                    (tempoSource === null ||
+                        readDocumentTempo(document, trackId, clipId, tempoSource.kind) === tempoSource.tempo) &&
                     transientStateMatches(states?.[clipId], expectedState)
                         ? null
                         : 'Transient detection authority changed inside commit');
@@ -343,7 +369,7 @@ function completeUnchangedDetection(
         rows.preserved,
         rows.added,
         rows.replacement,
-        rows.clipStartTempo,
+        rows.tempoSource,
         commitStarted
     ).commitValidation;
     const document = getCrdtDoc<Record<string, unknown>>('root');
@@ -413,7 +439,7 @@ function commitTransientRows(
         preserved,
         added,
         replacement,
-        rows.clipStartTempo,
+        rows.tempoSource,
         commitStarted
     );
 }

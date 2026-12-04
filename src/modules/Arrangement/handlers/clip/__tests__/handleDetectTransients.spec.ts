@@ -383,6 +383,73 @@ describe('Arrangement Detect admits private Worker preparations against current 
         });
     });
 
+    describe('a clip with no stored tempo that keeps a marker', () => {
+        const keptMarker = { id: 'kept', originalBeat: 1, warpedBeat: 1, origin: 'user' as const, locked: false };
+
+        // Base tempo 120, a slower tempo-map row (90) before the clip at beat 8.
+        function placeClipAfterTempoChange(): void {
+            mutateCrdtDoc<{
+                tempoMap: { changes: unknown[] };
+                tracks: { tracks: { clips: { startBeat: number }[] }[] };
+            }>({
+                id: 'root',
+                changeFn: (document) => {
+                    document.tempoMap = {
+                        changes: [
+                            { id: 'base', beat: 0, tempo: 120, curve: 'instant' },
+                            { id: 'slow', beat: 4, tempo: 90, curve: 'instant' },
+                        ],
+                    };
+                    const clip = document.tracks.tracks[0]?.clips[0];
+                    if (clip) {
+                        clip.startBeat = 8;
+                    }
+                },
+            });
+            hydrateTempoProjections();
+            setWarpState('clip-1', {
+                enabled: true,
+                stretchMode: 'repitch',
+                originalTempo: null,
+                markers: [keptMarker],
+            });
+        }
+
+        it('stamps the project base tempo its markers are read at and encodes a hit at it', async () => {
+            placeClipAfterTempoChange();
+            await detectAndCommit({ tempo: 120, hits: [{ sampleOffset: 48000, confidence: 0.5 }] });
+            const state = storedWarpState() as {
+                originalTempo: number;
+                markers: { id: string; originalBeat: number }[];
+            };
+            expect(state.originalTempo).toBe(120);
+            expect(state.markers.map(({ id, originalBeat }) => [id, originalBeat])).toEqual([
+                ['kept', 1],
+                [expect.any(String), 2],
+            ]);
+        });
+
+        it('refuses the commit when the project base tempo changes after planning', async () => {
+            placeClipAfterTempoChange();
+            installProspectiveWorker();
+            const { transaction } = startDetection();
+            try {
+                const result = await transaction.value;
+                expect(result?.status).toBe('written');
+                const validation = result?.commitValidation;
+                if (!validation) {
+                    throw new Error('Expected the Detect document validator');
+                }
+                setTransportTempo(100);
+                transaction.validateDocument(validation.documentId, validation.validateDocument);
+                expect(() => transaction.commit()).toThrow('Transient detection authority changed inside commit');
+            } finally {
+                transaction.abort();
+            }
+            expect(storedWarpState()).toMatchObject({ originalTempo: null, markers: [keptMarker] });
+        });
+    });
+
     it('refuses the commit when the clip-start tempo changes after planning', async () => {
         setWarpState('clip-1', { enabled: true, stretchMode: 'repitch', originalTempo: null, markers: [] });
         installProspectiveWorker();
