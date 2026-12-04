@@ -16,8 +16,8 @@ import { mergeChannelMessages } from '../mergeChannelMessages';
 
 const SAMPLE_RATE = 48_000;
 
-function note(label: string, time: number, isNoteOn: boolean): AudioGraphMidiNoteEvent & { label: string } {
-    return { label, time, note: 60, velocity: 100, channel: 0, isNoteOn };
+function note(label: string, time: number, isNoteOn: boolean, key = 60): AudioGraphMidiNoteEvent & { label: string } {
+    return { label, time, note: key, velocity: 100, channel: 0, isNoteOn };
 }
 
 function pedal(label: string, time: number, value: number): AudioGraphMidiChannelEvent & { label: string } {
@@ -37,14 +37,26 @@ describe('mergeChannelMessages', () => {
             expected: ['lift', 'press'],
         },
         {
-            name: 'on one frame a release, then a message, then a strike, whatever their sub-frame times',
-            notes: [note('strike', 1, true), note('release', 1.0000001, false)],
+            name: 'on one frame a release of another note, then a message, then a strike, whatever their sub-frame times',
+            notes: [note('strike', 1, true, 60), note('release', 1.0000001, false, 62)],
             messages: [pedal('message', 1.00000005, 64)],
             expected: ['release', 'message', 'strike'],
         },
         {
+            name: 'a note shorter than a frame keeps its strike ahead of its own release',
+            notes: [note('strike', 2, true), note('own release', 2 + 5e-7, false)],
+            messages: [],
+            expected: ['strike', 'own release'],
+        },
+        {
+            name: 'a same-key re-strike on the frame the old note ends follows that old release',
+            notes: [note('old strike', 1, true), note('old release', 2, false), note('new strike', 2.0000001, true)],
+            messages: [],
+            expected: ['old strike', 'old release', 'new strike'],
+        },
+        {
             name: 'events on different frames ascend by frame, whatever their rank',
-            notes: [note('late release', 3, false), note('early strike', 1, true)],
+            notes: [note('early strike', 1, true), note('late release', 3, false, 62)],
             messages: [pedal('middle message', 2, 64)],
             expected: ['early strike', 'middle message', 'late release'],
         },
