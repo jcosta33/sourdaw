@@ -322,7 +322,8 @@ describe('createStereoWidener mono-bass crossover on a real render (#7555)', () 
         RENDER_BUDGET_MS
     );
 
-    it.each([60, 110, 1000, 8000])(
+    // `it.for` hands the test context as the second argument; `it.each` would pass none.
+    it.for([60, 110, 1000, 8000])(
         'passes a %i Hz mid tone unchanged at width 1',
         async (toneHz, ctx) => {
             if (!(await pageOnce())) {

@@ -19,13 +19,27 @@ function applyMonoBassSteepSwitch(first: BiquadFilterNode, second: BiquadFilterN
     second.gain.value = 0;
 }
 
+/** The mono-bass crossover: its frequency on both stages, and the steep switch when the write carries it. */
+function applyMonoBassParams(dn: OfflineDeviceNode, params: Record<string, number>): void {
+    const nn = dn.namedNodes;
+    const first = (nn?.monoBassFilter ?? dn.nodes[9]) as BiquadFilterNode;
+    const second = (nn?.monoBassFilterSecondStage ?? dn.nodes[12]) as BiquadFilterNode;
+    const frequency = params['width-mono-bass'];
+    if (frequency !== undefined) {
+        first.frequency.value = frequency;
+        second.frequency.value = frequency;
+    }
+    const steep = params['width-mono-bass-steep'];
+    if (steep !== undefined) {
+        applyMonoBassSteepSwitch(first, second, steep !== 0);
+    }
+}
+
 export function applyStereoWidenerParams(dn: OfflineDeviceNode, params: Record<string, number>): void {
     const nn = dn.namedNodes;
     const midGain = (nn?.midGain ?? dn.nodes[7]) as GainNode;
     const sideGain = (nn?.sideGain ?? dn.nodes[8]) as GainNode;
-    const monoBass = (nn?.monoBassFilter ?? dn.nodes[9]) as BiquadFilterNode;
     const sideLevel = (nn?.sideLevel ?? dn.nodes[11]) as GainNode;
-    const monoBassSecondStage = (nn?.monoBassFilterSecondStage ?? dn.nodes[12]) as BiquadFilterNode;
 
     if (params['width-amount'] !== undefined) {
         sideGain.gain.value = params['width-amount'];
@@ -39,11 +53,5 @@ export function applyStereoWidenerParams(dn: OfflineDeviceNode, params: Record<s
     if (params['width-side'] !== undefined) {
         sideLevel.gain.value = 10 ** (params['width-side'] / 20);
     }
-    if (params['width-mono-bass'] !== undefined) {
-        monoBass.frequency.value = params['width-mono-bass'];
-        monoBassSecondStage.frequency.value = params['width-mono-bass'];
-    }
-    if (params['width-mono-bass-steep'] !== undefined) {
-        applyMonoBassSteepSwitch(monoBass, monoBassSecondStage, params['width-mono-bass-steep'] !== 0);
-    }
+    applyMonoBassParams(dn, params);
 }
