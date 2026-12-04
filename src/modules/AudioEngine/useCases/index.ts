@@ -71,6 +71,8 @@ export { prepareCachedAudioBuffersFromIdb } from './prepareCachedAudioBuffersFro
 export { cachePreviewAudioBuffer } from './cachePreviewAudioBuffer';
 export { playCachedAudioBufferPreview } from './playCachedAudioBufferPreview';
 export { playAudioBufferPreview } from './playAudioBufferPreview';
+export { beginAudioPreviewIntent } from './beginAudioPreviewIntent';
+export { playAudioPreviewTone } from './playAudioPreviewTone';
 export { playExclusiveAudioBufferPreview } from './playExclusiveAudioBufferPreview';
 export { persistPreparedAudioBuffer } from './persistPreparedAudioBuffer';
 export { reclaimPreparedAudioBufferOrphans } from './reclaimPreparedAudioBufferOrphans';
@@ -202,7 +204,6 @@ export { updateNativeLiveGraphSessionTransportMaps } from './livePlayback/update
 
 export { getTrackLatency } from './latencyCompensation/compensation/getTrackLatency';
 export { getCompensationDelay } from './latencyCompensation/compensation/getCompensationDelay';
-export { getPrintedLatencyShift } from './latencyCompensation/compensation/getPrintedLatencyShift';
 export { getSidechainKeyDelay } from './latencyCompensation/compensation/getSidechainKeyDelay';
 export { getLatencyReport } from './latencyCompensation/compensation/getLatencyReport';
 export { reportLatency } from './latencyCompensation/compensation/reportLatency';

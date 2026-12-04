@@ -1,10 +1,10 @@
 import { externalLatencyRegistry } from './externalLatencyRegistry';
-import { deviceLatencyMap } from './helpers';
-
-const EXTERNAL_PLUGIN_DEVICE_TYPE = 'external-plugin';
+import { EXTERNAL_PLUGIN_DEVICE_TYPE, getFixedDeviceLatencyMs } from './getFixedDeviceLatencyMs';
 
 /**
- * What one device costs the Web Audio graph, in milliseconds.
+ * What one device costs the Web Audio graph, in milliseconds, as the live
+ * session sees it: the device's last report first, then its fixed figure
+ * (`getFixedDeviceLatencyMs`). An offline render reads only the fixed figure.
  *
  * An `external-plugin` device costs nothing (#3564). The native engine hosts
  * and sounds the plugin; what stands in its place in the Web Audio chain is a
@@ -29,5 +29,5 @@ export function getDeviceLatencyMs(deviceId: string, deviceType: string): number
         return reported;
     }
 
-    return deviceLatencyMap[deviceType] ?? 0;
+    return getFixedDeviceLatencyMs(deviceType);
 }

@@ -1,43 +1,44 @@
 import { type Track } from '#/modules/Arrangement/stores';
 
-import { type captureOfflineSubgraphInput } from './captureOfflineSubgraphInput';
+import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
+
 import { planPrintedLatencyFrames } from './planPrintedLatencyFrames';
 import { unprintedDeviceTypes } from './unprintedDeviceTypes';
 
 type PlanSubgraphPrintedLatencyInput = Readonly<{
-    cropPrintedLatency: boolean | undefined;
+    /** Whether the caller renders the delay its print carries, cropped from the head or past the end. */
+    printsLatency: boolean;
     targetTrackId: string;
     renderTracks: readonly Track[];
     includeInserts: boolean;
-    /** The render's captured inputs; absent reads the live latencies. */
-    captured: ReturnType<typeof captureOfflineSubgraphInput> | null;
+    /** The device latencies the render aligns its strips by, latent built-ins resolved. */
+    latency: LatencyCompensationInput;
     sampleRate: number;
     baseFrameCount: number;
     onWarning?: (message: string) => void;
 }>;
 
 /**
- * The frames a subgraph render adds and crops from its head so its print lands on the timeline:
- * none unless the caller asks for the crop, else the target's printed shift, which leaves out the
- * devices the print does not carry.
+ * The frames a subgraph render adds for the delay its print carries: none unless the caller asks,
+ * else the target's printed shift, which leaves out the devices the print does not carry.
  */
 export function planSubgraphPrintedLatency({
-    cropPrintedLatency,
+    printsLatency,
     targetTrackId,
     renderTracks,
     includeInserts,
-    captured,
+    latency,
     sampleRate,
     baseFrameCount,
     onWarning,
 }: PlanSubgraphPrintedLatencyInput): number {
-    if (cropPrintedLatency !== true) {
+    if (!printsLatency) {
         return 0;
     }
     const targetDevices = renderTracks.find((track) => track.id === targetTrackId)?.devices ?? [];
     return planPrintedLatencyFrames({
         trackId: targetTrackId,
-        latency: captured?.scheduling.latency,
+        latency,
         unprintedDeviceTypes: unprintedDeviceTypes(targetDevices, includeInserts),
         sampleRate,
         baseFrameCount,

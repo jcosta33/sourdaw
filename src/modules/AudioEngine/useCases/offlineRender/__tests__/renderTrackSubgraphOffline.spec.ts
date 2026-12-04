@@ -299,9 +299,15 @@ const mocks = vi.hoisted(() => ({
     builtFaderGains: new Map<string, number>(),
     /** The full strip the real builder produced, per track id, for wiring reads. */
     builtStripsById: new Map<string, HarnessStrip>(),
+    /** What a latent built-in's throwaway engine measures, per device type, in seconds. */
+    measuredLatencySeconds: new Map<string, number>(),
 }));
 
 vi.mock('../../buildDeviceChain', () => ({ buildDeviceChain: mocks.buildDeviceChain }));
+vi.mock('../../../repositories/deviceLatency/measureLatentDeviceLatency', () => ({
+    measureLatentDeviceLatency: (deviceType: string, _parameters: unknown, sampleRate: number) =>
+        Promise.resolve((mocks.measuredLatencySeconds.get(deviceType) ?? 0) * sampleRate),
+}));
 vi.mock('../../engineAccess/getAudioContext', () => ({ getAudioContext: mocks.getAudioContext }));
 vi.mock('../../../repositories/deviceStrategy/isDesktopExternalPluginRuntime', () => ({
     isDesktopExternalPluginRuntime: mocks.isDesktopRuntime,
@@ -808,8 +814,10 @@ describe('renderTrackSubgraphOffline', () => {
         });
 
         beforeEach(async () => {
-            // Another strip reports 250 ms, so the target is held back by that much to meet it.
-            reportLatency('deepest-device', LATENCY_SECONDS * 1000);
+            // Another strip's device measures 250 ms, so the target is held back by that much to meet it.
+            // Its live report is stale, and no render reads it.
+            mocks.measuredLatencySeconds.set('knead', LATENCY_SECONDS);
+            reportLatency('deepest-device', 40);
             const deepest = TrackDummy.create({
                 id: 'deepest',
                 devices: [
@@ -831,6 +839,7 @@ describe('renderTrackSubgraphOffline', () => {
 
         afterEach(() => {
             clearAllReportedLatency();
+            mocks.measuredLatencySeconds.clear();
         });
 
         function soundingFrames(buffer: AudioBuffer): { first: number; last: number } {
@@ -874,15 +883,20 @@ describe('renderTrackSubgraphOffline', () => {
             expect(soundingFrames(buffer!)).toEqual({ first: -1, last: -1 });
         });
 
-        it('keeps the printed delay at the head when the caller widens the span itself, as freeze does', async () => {
+        it('keeps the printed delay at the head and runs that much longer when asked to extend, as freeze does', async () => {
+            const onScheduled = vi.fn();
             const buffer = await renderTrackSubgraphOffline({
                 targetTrackId: target.id,
                 renderTracks: [target],
                 startBeat: 0,
                 endBeat: 4,
-                tailSeconds: LATENCY_SECONDS,
+                extendByPrintedLatency: true,
+                onScheduled,
             });
 
+            expect(onScheduled).toHaveBeenCalledWith(
+                expect.objectContaining({ printedLatencySeconds: SHIFT_FRAMES / SAMPLE_RATE })
+            );
             expect(buffer!.length).toBe(REGION_FRAMES + SHIFT_FRAMES);
             expect(soundingFrames(buffer!)).toEqual({
                 first: NOTE_START_FRAME + SHIFT_FRAMES,
@@ -891,18 +905,18 @@ describe('renderTrackSubgraphOffline', () => {
         });
 
         it('crops a bounce without inserts by the compensation alone, since the withheld insert prints no latency', async () => {
-            // The insert reports 100 ms, so compensation holds this strip back 150 ms to meet the 250 ms
+            // The insert measures 100 ms, so compensation holds this strip back 150 ms to meet the 250 ms
             // strip. A bounce without inserts prints that 150 ms and not the insert's own 100 ms.
             const INSERT_SECONDS = 0.1;
             const COMPENSATION_FRAMES = Math.round((LATENCY_SECONDS - INSERT_SECONDS) * SAMPLE_RATE);
             // Beat 0 at 120 bpm, half a beat long: frames 0 to 0.25 s on the timeline.
             const NOTE_FRAMES = Math.round(0.25 * SAMPLE_RATE);
-            reportLatency('insert-1', INSERT_SECONDS * 1000);
+            mocks.measuredLatencySeconds.set('grinder', INSERT_SECONDS);
             const withInsert = TrackDummy.create({
                 ...target,
                 devices: [
                     ...target.devices,
-                    { id: 'insert-1', name: 'Insert', type: 'knead', bypassed: false, parameterValues: {} },
+                    { id: 'insert-1', name: 'Insert', type: 'grinder', bypassed: false, parameterValues: {} },
                 ],
             });
             const deepest = trackStore.value!.tracks.find((track) => track.id === 'deepest')!;
@@ -1251,6 +1265,8 @@ describe('renderTrackSubgraphOffline', () => {
                 scheduledNotes: 1,
                 scheduledBuffers: [],
                 withheldDeviceTypes: [],
+                compensationInput: expect.objectContaining({ deviceLatencyMs: expect.any(Map) }),
+                printedLatencySeconds: 0,
             });
         });
 
@@ -1291,6 +1307,8 @@ describe('renderTrackSubgraphOffline', () => {
                 scheduledNotes: 0,
                 scheduledBuffers: [],
                 withheldDeviceTypes: [],
+                compensationInput: expect.objectContaining({ deviceLatencyMs: expect.any(Map) }),
+                printedLatencySeconds: 0,
             });
         });
 
@@ -1325,6 +1343,8 @@ describe('renderTrackSubgraphOffline', () => {
                 scheduledNotes: 0,
                 scheduledBuffers: [],
                 withheldDeviceTypes: [],
+                compensationInput: expect.objectContaining({ deviceLatencyMs: expect.any(Map) }),
+                printedLatencySeconds: 0,
             });
         });
 
@@ -1357,6 +1377,8 @@ describe('renderTrackSubgraphOffline', () => {
                 scheduledNotes: 0,
                 scheduledBuffers: [sourceBuffer],
                 withheldDeviceTypes: [],
+                compensationInput: expect.objectContaining({ deviceLatencyMs: expect.any(Map) }),
+                printedLatencySeconds: 0,
             });
         });
 
@@ -1395,6 +1417,8 @@ describe('renderTrackSubgraphOffline', () => {
                 scheduledNotes: 0,
                 scheduledBuffers: [frozenBuffer],
                 withheldDeviceTypes: [],
+                compensationInput: expect.objectContaining({ deviceLatencyMs: expect.any(Map) }),
+                printedLatencySeconds: 0,
             });
         });
 
@@ -1418,6 +1442,8 @@ describe('renderTrackSubgraphOffline', () => {
                 scheduledNotes: 0,
                 scheduledBuffers: [],
                 withheldDeviceTypes: [],
+                compensationInput: expect.objectContaining({ deviceLatencyMs: expect.any(Map) }),
+                printedLatencySeconds: 0,
             });
         });
     });

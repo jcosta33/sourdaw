@@ -121,10 +121,15 @@ export type OfflineScheduleTally = {
      */
     withheldDeviceTypes: string[];
     /**
-     * The device latencies a render from a supplied document aligned its strips by, so a caller
-     * that pins compensation for its print reads the same figures; absent when it read them live.
+     * The device latencies a subgraph render aligned its strips by, latent built-ins resolved from
+     * their own parameters, so a caller that pins compensation for its print reads the same figures.
      */
     compensationInput?: LatencyCompensationInput;
+    /**
+     * The delay a subgraph render's print carries, in seconds, that it rendered as extra frames
+     * (`cropPrintedLatency` or `extendByPrintedLatency`), from the same figures; 0 when it rendered none.
+     */
+    printedLatencySeconds?: number;
 };
 
 export type OfflineTrackStrip = {

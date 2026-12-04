@@ -12,8 +12,9 @@ import { type ToolCallResult } from '../transformers/toolCallParser';
 import { agentRunLifecycle } from './agentRunLifecycle';
 import { compilePerceptualConstraints } from './perceptualConstraints/compilePerceptualConstraints';
 import { type CatalogBriefMixAlternative, readBriefMixIntentWithAlternatives } from './readBriefMixAlternatives';
-import { readBriefMixIntent } from './readBriefMixIntent';
+import { type CatalogBriefMixIntent, readBriefMixIntent } from './readBriefMixIntent';
 import { prepareVibeRunSchedule } from './vibeRun/prepareVibeRunSchedule';
+import { readOpposingBriefAlternatives } from './vibeRun/readOpposingBriefAlternatives';
 import { readVibeTrackName } from './vibeRun/readVibeTrackName';
 
 type BriefUpdate = Parameters<typeof composeProductionBriefUpdate>[0]['update'];
@@ -234,6 +235,41 @@ function prepareReadings(input: {
     return { status: 'prepared', alternatives: planned };
 }
 
+/**
+ * The readings a request retains: the provider's own, or, for one selection whose characters oppose
+ * and so could never run as one batch, the ones the application derives, used only when each plans.
+ * Otherwise the run refuses at its card naming the opposing pair.
+ */
+function chooseReadings(input: {
+    alternatives: readonly CatalogBriefMixAlternative[];
+    mixIntent: CatalogBriefMixIntent;
+    prompt: string;
+    context: ProjectContext;
+    reading: PerceptualConstraintReading;
+    brief: ProjectContextProductionBrief;
+    sourceRunId: string | null;
+}): { readings: ReadingPreparation; retainedIntent: CatalogBriefMixIntent } {
+    const { alternatives, mixIntent, ...preparation } = input;
+    const provided = prepareReadings({ ...preparation, catalogId: mixIntent.catalogId, alternatives });
+    if (alternatives.length > 0) {
+        return { readings: provided, retainedIntent: mixIntent };
+    }
+    const derived = prepareReadings({
+        ...preparation,
+        catalogId: mixIntent.catalogId,
+        alternatives: readOpposingBriefAlternatives({
+            prompt: input.prompt,
+            context: input.context,
+            brief: input.brief,
+            mixIntent,
+        }),
+    });
+    if (derived.status === 'prepared' && derived.alternatives.length > 0) {
+        return { readings: derived, retainedIntent: { ...mixIntent, requestedDescriptors: [] } };
+    }
+    return { readings: provided, retainedIntent: mixIntent };
+}
+
 /** The lines describing what the composed brief changes, naming tracks and sections as the context does. */
 function describeBriefChange(
     before: ProjectContextProductionBrief,
@@ -357,9 +393,9 @@ export function executeBriefCompile(input: {
     if (composed.status === 'refused') {
         return failure('invalid-tool-arguments', `${composed.field}: ${composed.reason}`, true);
     }
-    const readings = prepareReadings({
+    const { readings, retainedIntent } = chooseReadings({
         alternatives,
-        catalogId: mixIntent.catalogId,
+        mixIntent,
         prompt: input.prompt,
         context: input.context,
         reading: constraintReading,
@@ -378,7 +414,7 @@ export function executeBriefCompile(input: {
         commands: [command],
         briefChangeLines: changeLines,
         composedBrief: composed.brief,
-        mixIntent,
+        mixIntent: retainedIntent,
         receipt: {
             schema: 'sourdaw.application-tool-receipt',
             schemaVersion: 1,
@@ -393,7 +429,7 @@ export function executeBriefCompile(input: {
             error: null,
         },
     };
-    if (alternatives.length > 0) {
+    if (readings.alternatives.length > 0) {
         result.mixAlternatives = readings.alternatives;
     }
     return result;

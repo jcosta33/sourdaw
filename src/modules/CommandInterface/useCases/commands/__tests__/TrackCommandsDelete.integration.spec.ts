@@ -9,7 +9,6 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
     audioEngine,
-    configureInputMonitoringProjectAccess,
     startInputMonitoring,
     stopInputMonitoring,
     syncAutoInputMonitoring,
@@ -162,7 +161,6 @@ describe('palette Delete Track commits capture ownership through the registered 
     afterEach(() => {
         refuseCommit = false;
         unsubscribe();
-        configureInputMonitoringProjectAccess(null);
         stopInputMonitoring();
         audioEngine.removeTrackStrip('a');
         audioEngine.removeTrackStrip('b');

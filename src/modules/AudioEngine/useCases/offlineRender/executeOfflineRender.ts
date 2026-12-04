@@ -12,6 +12,7 @@ import { createOfflineRenderBackend } from './createOfflineRenderBackend';
 import { type WebAudioOfflineBackend } from './createWebAudioOfflineBackend';
 import { cropHistoryFromRenderedBuffer } from './cropHistoryFromRenderedBuffer';
 import { endExportCancellationScope } from './endExportCancellationScope';
+import { resolveCapturedRenderLatency } from './resolveCapturedRenderLatency';
 import { resolveOfflineMixPlan } from './resolveOfflineMixPlan';
 import { scheduleOfflineMix } from './scheduleOfflineMix';
 import { type NativeOfflineRender, tryNativeOfflineRender } from './tryNativeOfflineRender';
@@ -79,7 +80,7 @@ export async function executeOfflineRender(
         const scopeSignal = holder === 'musician-export' ? beginExportCancellationScope() : undefined;
         // Instrument setup stops at an export cancel or at this render's own stop, whichever comes first.
         const cancellationSignal = combineSignals(scopeSignal, abortSignal);
-        const input = capture();
+        const input = await resolveCapturedRenderLatency(capture());
         const { sampleRate, historyFrameCount, outputFrameCount } = input;
         // A musician's export is the file they hear, so it prints the compensation every strip is held
         // by from the head and keeps its length (#7312). An agent render keeps the base span it measures.
@@ -104,6 +105,7 @@ export async function executeOfflineRender(
                 loadedExternalInstanceIds: input.loadedExternalInstanceIds,
                 cancellationSignal,
                 refuseFailedFaustDevices: holder === 'musician-export',
+                deviceLatencyMs: input.scheduling.latency.deviceLatencyMs,
             });
             const graph = await buildOfflineWebAudioGraph({
                 input,

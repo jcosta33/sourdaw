@@ -64,6 +64,11 @@ export type RenderOfflineOptions = {
      */
     cropPrintedLatency?: boolean;
     /**
+     * Keeps that delay at the head and renders as far past the end, so the content it pushes late
+     * is printed whole; the tally reports the figure. Freeze sets it.
+     */
+    extendByPrintedLatency?: boolean;
+    /**
      * Where a dropped-device warning from the offline chain goes. Defaults to
      * the user-facing notification channel, and that default is the point.
      *
@@ -145,6 +150,7 @@ export async function renderTrackOffline(
         tailSeconds: options.autoTail ? AUTO_TAIL_SECONDS : (options.tailSeconds ?? 0),
         targetMixer: options.targetMixer ?? 'bake',
         cropPrintedLatency: options.cropPrintedLatency,
+        extendByPrintedLatency: options.extendByPrintedLatency,
         includeInserts: options.includeInserts ?? true,
         includeAutomation: options.includeAutomation ?? true,
         includeSends: options.includeSends ?? true,

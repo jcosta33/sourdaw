@@ -94,6 +94,11 @@ export type HandlerValidationContext = {
     readonly actionIndex: number;
     /** Original history identity when a producer refreshes a saved capture. */
     readonly undoEntryId?: string;
+    /**
+     * The batch replays recorded undo or redo steps rather than a fresh request. Only the history replay
+     * executors set it, never a command payload, so a fresh batch is always validated as one.
+     */
+    readonly replaysRecordedHistory?: boolean;
     /** Command-owned pending history identity, never an action argument or persisted capability. */
     readonly recordedRedo?: {
         readonly inverseAction: AppAction | null;

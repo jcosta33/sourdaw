@@ -164,6 +164,14 @@ vi.mock('../offlineRender/scheduleTrackClips', () => ({
     scheduleTrackClips: offlineRenderMocks.scheduleTrackClips,
 }));
 
+/** What a latent built-in's throwaway engine measures, per device type, in seconds. */
+const measuredLatencySeconds = vi.hoisted(() => new Map<string, number>());
+
+vi.mock('../../repositories/deviceLatency/measureLatentDeviceLatency', () => ({
+    measureLatentDeviceLatency: (deviceType: string, _parameters: unknown, sampleRate: number) =>
+        Promise.resolve((measuredLatencySeconds.get(deviceType) ?? 0) * sampleRate),
+}));
+
 /** The channel bend projection the composition root hands the render; a stem must pass it on to its track's schedule. */
 const channelBendProjector = () => [];
 
@@ -422,12 +430,14 @@ describe('exportStems', () => {
             vcaMultiplier: 1,
             cancellationSignal: expect.any(AbortSignal),
             refuseFailedFaustDevices: true,
+            deviceLatencyMs: expect.any(Map),
         });
         expect(offlineRenderMocks.createOfflineTrackStrip).toHaveBeenCalledWith(expect.anything(), padChild, {
             honorMuted: false,
             vcaMultiplier: 1,
             cancellationSignal: expect.any(AbortSignal),
             refuseFailedFaustDevices: true,
+            deviceLatencyMs: expect.any(Map),
         });
         expect(offlineRenderMocks.connectOfflineToasterPadRoutes).toHaveBeenCalledWith(
             expect.objectContaining({ tracks: groupedTracks })
@@ -482,6 +492,7 @@ describe('exportStems', () => {
             vcaMultiplier: 1,
             cancellationSignal: expect.any(AbortSignal),
             refuseFailedFaustDevices: true,
+            deviceLatencyMs: expect.any(Map),
         });
         expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -633,6 +644,7 @@ describe('exportStems', () => {
             vcaMultiplier: 1,
             cancellationSignal: expect.any(AbortSignal),
             refuseFailedFaustDevices: true,
+            deviceLatencyMs: expect.any(Map),
         });
         expect(offlineRenderMocks.connectOfflineToasterPadRoutes).toHaveBeenCalledWith(
             expect.objectContaining({ tracks: topology })
@@ -874,19 +886,22 @@ describe('exportStems', () => {
             expect(keyStrip.outputNode.connect).not.toHaveBeenCalled();
         });
 
-        it('aligns the stem key with the same delay resolver the mixdown uses', async () => {
-            offlineRenderMocks.sidechainStore.value = {
-                routes: [{ sourceTrackId: 'kick', targetTrackId: 'bass', targetDeviceId: 'comp-1' }],
-            };
+        it('aligns the stem key with the same delay resolver the mixdown uses, over the resolved figures', async () => {
+            const route = { sourceTrackId: 'kick', targetTrackId: 'bass', targetDeviceId: 'comp-1' };
+            offlineRenderMocks.sidechainStore.value = { routes: [route] };
             offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(keyedPair()));
             primeStemRender();
 
             await exportStems(4);
 
             const call = offlineRenderMocks.connectOfflineSidechainRoutes.mock.calls
-                .map((entry) => entry[0] as { keyDelaySecFor: unknown })
+                .map((entry) => entry[0] as { keyDelaySecFor: (keyed: typeof route) => number })
                 .at(0);
-            expect(call?.keyDelaySecFor).toBe(offlineRenderMocks.getSidechainKeyDelay);
+            call?.keyDelaySecFor(route);
+            expect(offlineRenderMocks.getSidechainKeyDelay).toHaveBeenCalledWith(
+                route,
+                expect.objectContaining({ deviceLatencyMs: expect.any(Map) })
+            );
         });
 
         it('does the key wiring only for the stem that owns the compressor, not for the source track’s own stem', async () => {
@@ -1677,7 +1692,7 @@ describe('exportStems — option parsing, validation & control flow', () => {
         });
 
         describe('with latency compensation', () => {
-            // A strip that reports 250 ms sets the session depth. `keys` plays straight to the output,
+            // A strip whose device measures 250 ms sets the session depth. `keys` plays straight to the output,
             // so it is held back 250 ms; `bassline` feeds a bus that adds 100 ms, so it is held back 150.
             const bassline = { ...stemTrack, id: 'bassline' };
             // Field-identical replica of Arrangement's track fixture: foreign fixtures have no compliant
@@ -1716,23 +1731,26 @@ describe('exportStems — option parsing, validation & control flow', () => {
                 followChordTrack: false,
                 midiFx: [],
             });
-            const latentDevice = (id: string): Device => ({
+            const latentDevice = (id: string, type: string): Device => ({
                 id,
                 name: id,
-                type: 'knead',
+                type,
                 bypassed: false,
                 parameterValues: {},
             });
 
             beforeEach(() => {
-                reportLatency('deepest-device', 250);
-                reportLatency('bus-device', 100);
+                measuredLatencySeconds.set('knead', 0.25);
+                measuredLatencySeconds.set('grinder', 0.1);
+                // Stale live reports, which no render reads.
+                reportLatency('deepest-device', 40);
+                reportLatency('bus-device', 40);
                 trackStore.set({
                     tracks: [
                         storeTrack('keys', 'hw_out', []),
                         storeTrack('bassline', 'bus', []),
-                        storeTrack('bus', 'hw_out', [latentDevice('bus-device')]),
-                        storeTrack('deepest', 'hw_out', [latentDevice('deepest-device')]),
+                        storeTrack('bus', 'hw_out', [latentDevice('bus-device', 'grinder')]),
+                        storeTrack('deepest', 'hw_out', [latentDevice('deepest-device', 'knead')]),
                     ],
                     selectedTrackId: null,
                     ghostClips: [],
@@ -1746,6 +1764,7 @@ describe('exportStems — option parsing, validation & control flow', () => {
 
             afterEach(() => {
                 clearAllReportedLatency();
+                measuredLatencySeconds.clear();
                 trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
             });
 

@@ -49,6 +49,8 @@ const mocks = vi.hoisted(() => ({
     buffers: new Map<string, AudioBuffer>(),
     /** The renderer cap this render sees; `null` keeps the real one. */
     maxOfflineFrames: null as number | null,
+    /** What the latent device's own engine measures; `null` is the session depth. */
+    measuredLatencySeconds: null as number | null,
 }));
 
 vi.mock('../../repositories/clampRenderFrameCount', async (importOriginal) => {
@@ -78,6 +80,10 @@ vi.mock('../offlineRender/resolveRenderContext', () => ({
 }));
 vi.mock('../offlineRender/createOfflineTrackStrip', () => ({
     createOfflineTrackStrip: mocks.createOfflineTrackStrip,
+}));
+vi.mock('../../repositories/deviceLatency/measureLatentDeviceLatency', () => ({
+    measureLatentDeviceLatency: (_deviceType: string, _parameters: unknown, sampleRate: number) =>
+        Promise.resolve((mocks.measuredLatencySeconds ?? LATENCY_SECONDS) * sampleRate),
 }));
 
 class SnapshotAudioBuffer {
@@ -361,7 +367,9 @@ describe('an export prints its latency compensation from the head', () => {
         const pcm = new AudioBuffer({ length: SAMPLE_RATE * 2, numberOfChannels: 1, sampleRate: SAMPLE_RATE });
         pcm.getChannelData(0).fill(CLIP_LEVEL);
         mocks.buffers.set('pcm', pcm);
-        externalLatencyRegistry.set('latent-device', LATENCY_SECONDS * 1000);
+        mocks.measuredLatencySeconds = null;
+        // A stale live report, which no render reads.
+        externalLatencyRegistry.set('latent-device', 40);
         mocks.resolveRenderContext.mockReturnValue(makeContext(fixtureTracks()));
         mocks.createOfflineTrackStrip.mockImplementation((_context: OfflineAudioContext, track: { id: string }) =>
             Promise.resolve(makeStrip(track.id))
@@ -459,7 +467,7 @@ describe('an export prints its latency compensation from the head', () => {
     });
 
     it('lets the native engine trim its own depth when the programme adds none', async () => {
-        externalLatencyRegistry.delete('latent-device');
+        mocks.measuredLatencySeconds = 0;
         const requests: RenderGraphOfflineInput[] = [];
         mocks.selectOfflineRenderEngine.mockResolvedValue({
             engine: 'native/offline',

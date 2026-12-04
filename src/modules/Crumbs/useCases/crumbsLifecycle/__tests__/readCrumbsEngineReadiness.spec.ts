@@ -57,9 +57,19 @@ describe('readCrumbsEngineReadiness on a native build', () => {
         ).toBeNull();
     });
 
-    // An instance the engine reports rendering outranks every other witness:
-    // whatever this process last recorded about the create, the sampler is
-    // audible now.
+    it('withholds Ready for an attached sampler whose playback restore is pending or failed', () => {
+        expect(
+            readCrumbsEngineReadiness({ attachedNatively: true, hasInstanceState: true, nativeLifecycle: 'creating' })
+        ).toBeNull();
+        expect(
+            readCrumbsEngineReadiness({
+                attachedNatively: true,
+                hasInstanceState: true,
+                nativeLifecycle: 'restore-failed',
+            })
+        ).toBe(false);
+    });
+
     it('lets the attachment mirror settle it', () => {
         expect(
             readCrumbsEngineReadiness({ attachedNatively: true, hasInstanceState: false, nativeLifecycle: 'failed' })

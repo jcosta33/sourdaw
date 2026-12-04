@@ -23,7 +23,7 @@ type CreateOfflineTrackStripTrackInput = {
 
 type CreateOfflineTrackStripOptions = Pick<
     BuildDeviceChainContext,
-    'instruments' | 'loadedExternalInstanceIds' | 'refuseFailedFaustDevices'
+    'instruments' | 'loadedExternalInstanceIds' | 'refuseFailedFaustDevices' | 'deviceLatencyMs'
 > & {
     /**
      * Stem exports pass false: stems of muted tracks must carry the track's
@@ -108,6 +108,7 @@ export async function createOfflineTrackStrip(
         contributesAudio: options.contributesAudio,
         cancellationSignal: options.cancellationSignal,
         refuseFailedFaustDevices: options.refuseFailedFaustDevices,
+        deviceLatencyMs: options.deviceLatencyMs,
     });
 
     preFaderTap.connect(faderNode);

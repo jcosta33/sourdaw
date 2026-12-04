@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { captureCommandBatchPreflightState } from '#/app/captureCommandBatchPreflightState';
+import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, vcaGroupStore, type Track } from '#/modules/Arrangement/stores';
@@ -453,6 +454,8 @@ function setProviderPlan(plan: readonly ProviderCall[]): void {
 describe('delete muted empty tracks prompt workflow', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
+        // Restoring a removed track rearms its committed input monitoring.
+        initInputMonitoringProjectAccess();
         runtimeMocks.initializeTrackStripFromSnapshot.mockReturnValue({
             acceptance: 'accepted',
             application: 'applied',

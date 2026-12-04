@@ -5,8 +5,8 @@ import { type LatencyCompensationInput } from '../latencyCompensation/compensati
 type PlanPrintedLatencyFramesInput = {
     /** The strip whose output the render prints. */
     trackId: string;
-    /** The device latencies the render aligned its strips by; absent reads the live ones. */
-    latency?: LatencyCompensationInput;
+    /** The device latencies the render aligns its strips by, latent built-ins resolved. */
+    latency: LatencyCompensationInput;
     /** Device types on the strip the render leaves out of its print (`unprintedDeviceTypes`). */
     unprintedDeviceTypes?: readonly string[];
     sampleRate: number;

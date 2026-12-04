@@ -15,7 +15,7 @@ import { type LatencyCompensationInput } from './LatencyCompensationInput';
  */
 export function getPrintedLatencyShift(
     trackId: string,
-    input?: LatencyCompensationInput,
+    input: LatencyCompensationInput,
     unprintedDeviceTypes?: readonly string[]
 ): number {
     const compensationSeconds = getCompensationDelay(trackId, undefined, undefined, input);
