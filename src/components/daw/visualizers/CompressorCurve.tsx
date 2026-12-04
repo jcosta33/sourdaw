@@ -11,6 +11,8 @@ import { type ReactElement, useRef, useEffect, useLayoutEffect } from 'react';
 
 import { resolveToken } from '#/utils/UI/resolveToken';
 
+import { compressorOutputDb } from './compressorTransferCurve';
+
 type CompressorCurveProps = {
     threshold: number; // dB, e.g. -20
     ratio: number; // e.g. 4 (meaning 4:1)
@@ -36,21 +38,7 @@ type CurveGesture = {
 const DB_MIN = -60;
 const DB_MAX = 0;
 
-/** Compute output dB given input dB, with soft knee */
-const computeOutput = (inputDb: number, threshold: number, ratio: number, kneeWidth: number): number => {
-    const halfKnee = kneeWidth / 2;
-    if (inputDb <= threshold - halfKnee) {
-        // Below knee — unity
-        return inputDb;
-    } else if (inputDb >= threshold + halfKnee) {
-        // Above knee — full compression
-        return threshold + (inputDb - threshold) / ratio;
-    } else {
-        // In the knee — quadratic interpolation
-        const xPos = inputDb - threshold + halfKnee;
-        return inputDb + ((1 / ratio - 1) * xPos * xPos) / (2 * kneeWidth);
-    }
-};
+const computeOutput = compressorOutputDb;
 
 function finishGesture(gestureRef: { current: CurveGesture | null }, commit: boolean): void {
     const gesture = gestureRef.current;

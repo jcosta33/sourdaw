@@ -560,6 +560,25 @@ fn is_usable_port_id(raw_id: &str) -> bool {
     !raw_id.is_empty() && raw_id != DEGENERATE_PORT_ID && !is_session_scoped_backend_id(raw_id)
 }
 
+/// A port's name without the session-scoped address midir's ALSA backend
+/// appends to it.
+///
+/// midir names an ALSA port `"{client name}:{port name} {client}:{port}"`, so
+/// the name carries the same replug-scoped `client:port` its id does. Left in,
+/// the name-scheme fallback would persist that address after all, and the
+/// saved selection would die on every replug. Names from other backends, and
+/// any name that does not end with its own session-scoped id, are kept whole.
+pub(crate) fn stable_port_name(raw_id: &str, name: &str) -> String {
+    if !is_session_scoped_backend_id(raw_id) {
+        return name.to_owned();
+    }
+    name.strip_suffix(raw_id)
+        .and_then(|rest| rest.strip_suffix(' '))
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(name)
+        .to_owned()
+}
+
 /// The persisted-selection id for every port of one enumeration, in order.
 ///
 /// A port whose midir id is usable keeps it. Per backend: macOS CoreMIDI
@@ -614,10 +633,12 @@ pub fn list_midi_inputs() -> Result<Vec<MidiDeviceInfo>, String> {
         .iter()
         .enumerate()
         .map(|(i, port)| {
+            let raw_id = port.id();
             let name = midi_in
                 .port_name(port)
+                .map(|name| stable_port_name(&raw_id, &name))
                 .unwrap_or_else(|_| format!("Port {i}"));
-            (port.id(), name)
+            (raw_id, name)
         })
         .collect();
     let ids = assign_port_ids(&named);
@@ -848,6 +869,98 @@ mod tests {
     }
 
     #[test]
+    fn an_alsa_port_name_drops_its_session_scoped_address() {
+        // midir's ALSA backend names a port "{client}:{port} {client id}:{port id}".
+        assert_eq!(
+            stable_port_name("24:0", "MPK Mini:MPK Mini MIDI 1 24:0"),
+            "MPK Mini:MPK Mini MIDI 1"
+        );
+        assert_eq!(
+            stable_port_name("128:0", "sourdaw-out:virtual 128:0"),
+            "sourdaw-out:virtual"
+        );
+    }
+
+    #[test]
+    fn a_port_name_is_kept_whole_unless_it_ends_with_its_own_session_address() {
+        let rows = [
+            (
+                "24:0",
+                "MPK Mini:MPK Mini MIDI 1 24:1",
+                "MPK Mini:MPK Mini MIDI 1 24:1",
+            ),
+            (
+                "24:0",
+                "MPK Mini:MPK Mini MIDI 124:0",
+                "MPK Mini:MPK Mini MIDI 124:0",
+            ),
+            ("24:0", "24:0", "24:0"),
+            ("24:0", " 24:0", " 24:0"),
+            ("254", "Launchkey 254", "Launchkey 254"),
+            ("", "Solo Controller", "Solo Controller"),
+        ];
+        for (raw_id, name, expected) in rows {
+            assert_eq!(stable_port_name(raw_id, name), expected, "{raw_id} {name}");
+        }
+    }
+
+    #[test]
+    fn an_alsa_device_keeps_its_fallback_id_across_a_replug() {
+        let name_before = stable_port_name("24:0", "MPK Mini:MPK Mini MIDI 1 24:0");
+        let name_after = stable_port_name("28:0", "MPK Mini:MPK Mini MIDI 1 28:0");
+        let before = assign_port_ids(&[port("24:0", &name_before)]);
+        let after = assign_port_ids(&[port("28:0", &name_after)]);
+
+        assert_eq!(before, after);
+        assert_eq!(before, vec!["MPK Mini:MPK Mini MIDI 1"]);
+    }
+
+    #[test]
+    fn same_named_alsa_ports_stay_distinct_after_their_addresses_are_dropped() {
+        let listed = [
+            ("24:0", "MPK Mini:MPK Mini MIDI 1 24:0"),
+            ("28:0", "MPK Mini:MPK Mini MIDI 1 28:0"),
+        ];
+        let ports: Vec<_> = listed
+            .iter()
+            .map(|(raw_id, name)| port(raw_id, &stable_port_name(raw_id, name)))
+            .collect();
+
+        assert_eq!(
+            assign_port_ids(&ports),
+            vec!["MPK Mini:MPK Mini MIDI 1 #0", "MPK Mini:MPK Mini MIDI 1 #1"]
+        );
+    }
+
+    #[test]
+    fn an_id_saved_with_the_alsa_address_matches_no_listed_port() {
+        // A build that kept the address saved "client:port N:M" as the id. That
+        // id already died on every replug, so it is not migrated: the next
+        // enumeration lists only the address-free id and the user selects once.
+        let saved_by_previous_build = "MPK Mini:MPK Mini MIDI 1 24:0";
+        let name = stable_port_name("24:0", "MPK Mini:MPK Mini MIDI 1 24:0");
+        let ids = assign_port_ids(&[port("24:0", &name)]);
+
+        assert_eq!(ids, vec!["MPK Mini:MPK Mini MIDI 1"]);
+        assert!(!ids.iter().any(|id| id == saved_by_previous_build));
+    }
+
+    #[test]
+    fn core_midi_and_winmm_names_and_ids_are_untouched() {
+        // CoreMIDI: a system-unique numeric id, the endpoint's own name — here
+        // one that happens to end with the same digits, which must stay.
+        let core_midi = ("7", "IAC Driver Bus 7");
+        // WinMM: the device-interface path as id, the product name.
+        let winmm = (r"\\?\USB#VID_0763&PID_0159#MIDI", "Launchkey MK3 0:1");
+        for (raw_id, name) in [core_midi, winmm] {
+            assert_eq!(stable_port_name(raw_id, name), name, "{raw_id}");
+        }
+        let ports = [port(core_midi.0, core_midi.1), port(winmm.0, winmm.1)];
+
+        assert_eq!(assign_port_ids(&ports), vec![core_midi.0, winmm.0]);
+    }
+
+    #[test]
     fn same_named_alsa_ports_are_qualified_by_ordinal() {
         let ports = vec![port("128:0", "MPK Mini"), port("130:0", "MPK Mini")];
 
@@ -886,7 +999,7 @@ mod tests {
         let find = |devices: &[MidiDeviceInfo]| {
             devices
                 .iter()
-                .find(|device| device.name == "sourdaw-virtual-id-test")
+                .find(|device| device.name == VIRTUAL_PORT_LISTED_NAME)
                 .expect("the virtual port must be visible to a fresh enumeration")
                 .id
                 .clone()
@@ -899,5 +1012,17 @@ mod tests {
             first, second,
             "the same physical port must not change identity between enumerations"
         );
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            first, VIRTUAL_PORT_LISTED_NAME,
+            "an ALSA port's id must not carry its session-scoped client:port"
+        );
     }
+
+    /// The name an enumeration lists for the virtual port above: ALSA prefixes
+    /// the owning client's name, CoreMIDI lists the endpoint's own.
+    #[cfg(target_os = "linux")]
+    const VIRTUAL_PORT_LISTED_NAME: &str = "sourdaw-id-stability-server:sourdaw-virtual-id-test";
+    #[cfg(all(unix, not(target_os = "linux")))]
+    const VIRTUAL_PORT_LISTED_NAME: &str = "sourdaw-virtual-id-test";
 }

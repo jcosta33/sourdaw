@@ -1029,7 +1029,7 @@ jobs:
       # aws-lc-sys with cmake and a C compiler, all on the hosted image;
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
       # only when pkg-config finds it. The desktop package smoke builds this
-      # crate on Ubuntu with libasound2-dev alone.
+      # crate on ubuntu-22.04 with libasound2-dev as its only build package.
       - name: Install ALSA development headers
         shell: bash
         timeout-minutes: 30
@@ -1073,15 +1073,85 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
 
-      # Both skipped tests open an ALSA sequencer virtual port. The hosted
-      # runner's Azure kernel has no snd-seq module and no installable
-      # modules-extra package for it. The native-macos leg runs both tests.
+      # Both skipped tests open an ALSA sequencer virtual port, which the
+      # hosted runner's kernel cannot provide: Ubuntu builds its Azure flavour
+      # with CONFIG_SOUND=n, so no module package for it carries snd-seq. The
+      # steps after this one run both tests under a generic Ubuntu kernel.
       # --exact keeps each skip matching only that one test.
       - name: Test the native crate
         env:
           CARGO_HTTP_MULTIPLEXING: 'false'
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
+
+      # The guest is a virtme-ng VM that boots the archive's current generic
+      # kernel over the runner's own filesystem, so the test binary built
+      # above runs unchanged against a kernel that has the ALSA sequencer.
+      # The kernel is unpacked, never installed: the host keeps its own.
+      # linux-modules carries every module of the 7.0 generic kernel, snd-seq
+      # included; the archive publishes no linux-modules-extra for it.
+      - name: Fetch a generic kernel with the ALSA sequencer
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static
+          kernel_version=$(apt-cache depends linux-image-virtual | sed -n 's/^ *Depends: linux-image-\([0-9][^ ]*-generic\)$/\1/p')
+          if [ -z "$kernel_version" ] || [ "$(printf '%s\n' "$kernel_version" | wc -l)" -ne 1 ]; then
+            echo "::error::linux-image-virtual must depend on exactly one generic kernel image, got: ${kernel_version:-none}"
+            exit 1
+          fi
+          guest_root="$RUNNER_TEMP/guest-kernel"
+          mkdir -p "$guest_root/debs"
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- env --chdir="$guest_root/debs" apt-get download "linux-image-$kernel_version" "linux-modules-$kernel_version"
+          for package in "$guest_root"/debs/*.deb; do
+            dpkg-deb -x "$package" "$guest_root"
+          done
+          # vng reads a kernel's modules from <root>/lib/modules beside its image
+          # and boots without any when that is absent; the packages ship them
+          # under usr/lib, and the guest's 9p and virtiofs drivers are modules.
+          ln -s usr/lib "$guest_root/lib"
+          depmod -b "$guest_root" "$kernel_version"
+          test -r "$guest_root/boot/vmlinuz-$kernel_version"
+          if [ -z "$(find "$guest_root" -path '*/sound/core/seq/snd-seq.ko*' -print -quit)" ]; then
+            echo "::error::the generic kernel $kernel_version ships no snd-seq module"
+            exit 1
+          fi
+          echo "GUEST_KERNEL=$guest_root/boot/vmlinuz-$kernel_version" >> "$GITHUB_ENV"
+
+      # The rule GitHub documents for hosted Linux runners. Without it QEMU
+      # falls back to emulation, which is slower but runs the same tests.
+      - name: Enable KVM for the sequencer guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The guest writes its log and exit status to a shared directory, and
+      # the host requires both tests by exact name to have passed: a missing
+      # /dev/snd/seq, a renamed test or a guest that never ran fails the step.
+      - name: Test the ALSA sequencer paths under the generic kernel
+        shell: bash
+        timeout-minutes: 15
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          test_binary=$(cargo test --package sourdaw-native --features napi-addon --lib --no-run --message-format=json | jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          if [ -z "$test_binary" ] || [ "$(printf '%s\n' "$test_binary" | wc -l)" -ne 1 ]; then
+            echo "::error::expected exactly one sourdaw-native library test binary, got: ${test_binary:-none}"
+            exit 1
+          fi
+          guest_out="$RUNNER_TEMP/sequencer-guest"
+          mkdir -p "$guest_out"
+          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
+          cat "$guest_out/tests.log"
+          test "$(cat "$guest_out/status")" = 0
+          grep -Fx 'test commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
+          grep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' "$guest_out/tests.log"
 
   native-windows-crate:
     name: Native crate (Windows)
@@ -1139,10 +1209,10 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
 
-      # No skips: the two ALSA-sequencer tests `native-linux` skips are
-      # `cfg(unix)` and do not compile here, and every device lookup the
-      # remaining tests reach falls back when the runner has no audio or MIDI
-      # device.
+      # No skips: the two ALSA-sequencer tests `native-linux` runs in its
+      # guest are `cfg(unix)` and do not compile here, and every device lookup
+      # the remaining tests reach falls back when the runner has no audio or
+      # MIDI device.
       - name: Test the native crate
         env:
           CARGO_HTTP_MULTIPLEXING: 'false'
