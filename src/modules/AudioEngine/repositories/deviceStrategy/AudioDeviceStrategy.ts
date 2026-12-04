@@ -157,6 +157,12 @@ export type AudioDeviceStrategy = {
      * affected, which is why a bounce could disagree with the session.
      */
     readonly acceptsNotes: boolean;
+    /**
+     * A latent built-in device's latency in frames, answered by its own offline
+     * instance once every replayed parameter and its setup landed. Absent on
+     * every other device.
+     */
+    readonly offlineLatencySamples?: number;
     setParam(name: string, value: number): void;
     /**
      * Resolve how offline automation of `parameterId` reaches this device, or

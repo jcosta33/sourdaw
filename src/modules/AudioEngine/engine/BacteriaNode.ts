@@ -17,6 +17,7 @@ import { compileRuntimeDeviceControl } from '../services/compileRuntimeDeviceCon
 import bacteriaProcessorUrl from '../worklets/bacteriaProcessor.ts?worker&url';
 
 import { requireSharedArrayBuffer } from './pluginHostingErrors';
+import { requestLatencyReport } from './requestLatencyReport';
 import {
     telemetryAllocator,
     createTelemetryReader,
@@ -119,6 +120,8 @@ export type BacteriaNodeResult = {
     disconnect: () => void;
     destroy: () => void;
     ready: Promise<Record<string, unknown>>;
+    /** The engine's latency in frames after every parameter already posted. */
+    requestLatencySamples?: () => Promise<number>;
 };
 
 const CONTROL_DEADLINE_FRAMES = 128;
@@ -364,5 +367,6 @@ export async function createBacteriaNode(
             node.port.close();
         },
         ready: readyPromise,
+        requestLatencySamples: () => requestLatencyReport(node.port, 'bacteria'),
     };
 }
