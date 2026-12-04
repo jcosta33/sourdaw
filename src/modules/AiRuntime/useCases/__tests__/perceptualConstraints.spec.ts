@@ -4880,6 +4880,93 @@ describe('reading plural pronouns as naming no single scope', () => {
     ])('reads "%s"', readsAs);
 });
 
+describe('recording each protective list member, pronoun and gapped protection', () => {
+    const them = (object: string) => `“${object}” names no track or mix whose loudness can be measured.`;
+    const reverb = '“the vocal and the reverb” names no track or mix whose loudness can be measured.';
+    const vocalLouder = (clause: string) => measured('loudness-not-raised-v1', clause, onTracks('vocal'));
+    it.each<ReadingRow>([
+        // a pronoun with no track named before it is the mix
+        ["don't turn it up", [measured('loudness-not-raised-v1', "don't turn it up", MIX)], []],
+        ["don't make them louder", [], [unread("don't make them louder", them('them'))]],
+        [
+            'keep the level of the vocal and the reverb',
+            [],
+            [unread('keep the level of the vocal and the reverb', reverb)],
+        ],
+        [
+            "don't touch the vocal or the reverb level",
+            [],
+            [unread("don't touch the vocal or the reverb level", reverb.replace('and', 'or'))],
+        ],
+        [
+            "don't make the drums punchier, harsher, or muddier",
+            [],
+            [
+                unread(
+                    "don't make the drums punchier, harsher, or muddier",
+                    'No measurement the application takes shows that “punchier” and “harsher” and “muddier” holds.'
+                ),
+            ],
+        ],
+        [
+            "make sure the vocal doesn't get louder or harsher and the drums don't get punchier",
+            [vocalLouder("make sure the vocal doesn't get louder or harsher and the drums don't get punchier")],
+            [
+                unread(
+                    "make sure the vocal doesn't get louder or harsher and the drums don't get punchier",
+                    'No measurement the application takes shows that “harsher” and “punchier” holds.'
+                ),
+            ],
+        ],
+        [
+            "make sure the vocal doesn't get louder and the drums don't get louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "make sure the vocal doesn't get louder and the drums don't get louder",
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    "make sure the vocal doesn't get louder and the drums don't get louder",
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+        [
+            "don't make the vocal louder (or the drums punchier)",
+            [vocalLouder("don't make the vocal louder")],
+            [unread("don't make the vocal louder (or the drums punchier", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the drums punchier or the vocal louder",
+            [vocalLouder("don't make the drums punchier or the vocal louder")],
+            [unread("don't make the drums punchier or the vocal louder", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the drums punchier, the vocal louder or the bass boomier",
+            [vocalLouder("don't make the drums punchier, the vocal louder")],
+            [
+                unread(
+                    "don't make the drums punchier, the vocal louder or the bass boomier",
+                    'No measurement the application takes shows that “punchier” and “boomier” holds.'
+                ),
+            ],
+        ],
+        [
+            "I don't want the vocal louder, the bass boomier, or the keys thinner",
+            [vocalLouder("don't want the vocal louder")],
+            [
+                unread(
+                    "don't want the vocal louder, the bass boomier, or the keys thinner",
+                    'No measurement the application takes shows that “boomier” and “thinner” holds.'
+                ),
+            ],
+        ],
+    ])('reads "%s"', readsAs);
+});
+
 describe('reading exemptions, time limits and releases after a protection', () => {
     it.each([
         ['keep everything from getting wider, the vocal is exempt', 'the vocal is exempt'],

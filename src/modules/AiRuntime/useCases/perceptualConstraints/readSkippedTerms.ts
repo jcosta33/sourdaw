@@ -2,7 +2,7 @@ import { CLAUSE_STOP, LIST_JOIN, OBJECT_MEMBERS } from './constraintClauseWords'
 import { UNMEASURED_COMPARATIVE } from './constraintDirections';
 
 /** A member that names no measured quality, its own object before it or not: "or harsher", "the drums punchier". */
-const UNMEASURED_MEMBER = String.raw`${LIST_JOIN}(?:${OBJECT_MEMBERS}\s+)?`;
+export const UNMEASURED_MEMBER = String.raw`${LIST_JOIN}(?:${OBJECT_MEMBERS}\s+)?`;
 /**
  * The list members naming no measured quality that end a direction list, after the directions it
  * bounds: the "or harsher" of "without making it louder or harsher", which bounds nothing measured, and
@@ -12,10 +12,10 @@ const UNMEASURED_MEMBER = String.raw`${LIST_JOIN}(?:${OBJECT_MEMBERS}\s+)?`;
 export const UNMEASURED_MEMBERS = String.raw`(?:${UNMEASURED_MEMBER}${UNMEASURED_COMPARATIVE})+(?=${CLAUSE_STOP})`;
 /** The same members, captured as `skipped` where a keep's move list ends on them: "from getting louder or harsher". */
 export const UNMEASURED_MEMBER_TAIL = String.raw`(?<skipped>${UNMEASURED_MEMBERS})`;
-const SKIPPED_TERM = new RegExp(String.raw`${UNMEASURED_MEMBER}(${UNMEASURED_COMPARATIVE})`, 'giu');
+/** The move a clause opens on when no measurement reads it: the "punchier" of "don't make the drums punchier". */
+export const UNMEASURED_OPENING_MOVE = String.raw`(?<unmeasured>${UNMEASURED_COMPARATIVE})`;
 
-/** Why the unmeasured members a list ended on hold nothing: "or harsher" names "harsher", which nothing measures. */
-export function describeSkippedMembers(tail: string): string {
-    const terms = Array.from(tail.matchAll(SKIPPED_TERM), (term) => `“${term[1] ?? ''}”`);
-    return `No measurement the application takes shows that ${terms.join(' and ')} holds.`;
+/** Why the unmeasured terms hold nothing, whichever members of a list named them: "harsher" is one nothing measures. */
+export function describeUnmeasuredTerms(terms: readonly string[]): string {
+    return `No measurement the application takes shows that ${terms.map((term) => `“${term}”`).join(' and ')} holds.`;
 }
