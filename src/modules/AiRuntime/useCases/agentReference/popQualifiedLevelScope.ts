@@ -17,14 +17,13 @@ export function popQualifiedLevelScope(input: {
     clause: PromptClause;
     context: ProjectContext;
     follows: boolean;
-    previous: object | undefined;
     scopes: object[];
 }): void {
     const { actionName, catalog, clause, context } = input;
     const entry = catalog.find((candidate) => candidate.actionType === actionName);
     const qualifies =
         input.follows &&
-        input.previous !== undefined &&
+        input.scopes.length > 0 &&
         actionName === 'setTrackGain' &&
         entry !== undefined &&
         levelClauseQualifier.states({ clause, context, entry });

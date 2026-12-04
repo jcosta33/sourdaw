@@ -3,13 +3,13 @@ import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCas
 import { type ProjectContext } from '../../models/ProjectContext';
 import { readStoredCommandObjects, type ReadCommandRemoval } from '../../validators/admitProposalRefinement';
 
-import { readStatedName } from './getStatedNames';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { getRetractionCues } from './groundingStrategies/getRetractionCues';
-import { maskStatedNames } from './groundingStrategies/maskObjectNames';
+import { maskStatedNames } from './groundingStrategies/maskStatedNames';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { proposalCommandShape } from './proposalCommandShape';
+import { readStatedName } from './readStatedName';
 import { refinementCourtesy } from './refinementCourtesy';
 import { refinementProtectionForms } from './refinementProtectionForms';
 import { refinementRemovalReading } from './refinementRemovalReading';
