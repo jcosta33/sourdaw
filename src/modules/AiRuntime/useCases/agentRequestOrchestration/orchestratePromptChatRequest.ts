@@ -162,6 +162,25 @@ function settleUnpersistedAdoptedMeasurement(input: {
     return false;
 }
 
+/** The approval, metric goal and preview receipts a confirmation card carries: the measured preview's when there is one, otherwise the compiled batch's. */
+function readConfirmationMeasurement(
+    measurement: Awaited<ReturnType<typeof measureAdoptedRecipeProposal>> | null,
+    compiled: Parameters<typeof measureAdoptedRecipeProposal>[0]['compiled']
+) {
+    if (measurement?.status !== 'measured') {
+        return {
+            agentApproval: compiled.agentApproval,
+            metricGoalState: compiled.metricGoalState,
+            previewReceipts: undefined,
+        };
+    }
+    return {
+        agentApproval: measurement.agentApproval,
+        metricGoalState: measurement.metricGoalState,
+        previewReceipts: measurement.receipts,
+    };
+}
+
 function admitPromptRequest(input: PromptChatRequestInput): PromptRequestAdmissionResult {
     const runId = `agent-run-${crypto.randomUUID()}`;
     const created = agentRunLifecycle.create({
@@ -808,7 +827,6 @@ async function dispatchPromptPlan(input: {
             ) {
                 return undefined;
             }
-            const measured = measurement?.status === 'measured' ? measurement : null;
             const confirmationId = persistPromptActionConfirmation({
                 runId: admission.runId,
                 prompt: request.userText,
@@ -817,14 +835,12 @@ async function dispatchPromptPlan(input: {
                 actionLabels: confirmationDescription.actionLabels,
                 commandEnvelopes,
                 commandBatch,
-                agentApproval: measured?.agentApproval ?? compiledActionExecution.agentApproval,
+                ...readConfirmationMeasurement(measurement, compiledActionExecution),
                 affectedIds: confirmationDescription.affectedIds,
                 protectedUnchanged: confirmationDescription.protectedUnchanged,
                 matchSelectorPredicates: result.matchSelectorPredicates,
                 adoptedRecipes: result.adoptedRecipes,
                 measuredPreview: result.measuredPreview,
-                previewReceipts: measured?.receipts,
-                metricGoalState: measured?.metricGoalState ?? compiledActionExecution.metricGoalState,
                 batchPosition: getBatchPosition(result.batchSchedule),
                 groundingBasis,
                 protectionFacts,
