@@ -14,14 +14,12 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     fixture.engine = actual.audioEngine;
     return {
         playAuditionNote: fixture.play,
-        audioEngine: {
-            beginAudioPreviewIntent: () => {
-                if (fixture.engine === null) {
-                    throw new Error('Missing real clip intent registry.');
-                }
-                const intent = fixture.engine.beginAudioPreviewIntent();
-                return fixture.restoration === undefined ? intent : { ...intent, ready: fixture.restoration };
-            },
+        beginAudioPreviewIntent: () => {
+            if (fixture.engine === null) {
+                throw new Error('Missing real clip intent registry.');
+            }
+            const intent = fixture.engine.beginAudioPreviewIntent();
+            return fixture.restoration === undefined ? intent : { ...intent, ready: fixture.restoration };
         },
     };
 });

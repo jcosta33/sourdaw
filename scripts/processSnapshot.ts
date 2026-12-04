@@ -12,14 +12,14 @@ type ProcessRow = {
 export type ProcessGroupSnapshot =
     { status: 'unavailable' } | { status: 'available'; rows: ProcessRow[]; truncated: boolean };
 
-function processCensus(): string | undefined {
+function processCensus(timeoutMs = 1_000): string | undefined {
     if (process.platform === 'win32') {
         return undefined;
     }
     try {
         const result = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid=,uid=,stat=,lstart='], {
             encoding: 'utf8',
-            timeout: 1_000,
+            timeout: timeoutMs,
             maxBuffer: 1024 * 1024,
             env: { PATH: process.env.PATH, LC_ALL: 'C' },
         });
@@ -36,7 +36,7 @@ function parseCensus(output: string): ProcessRow[] | undefined {
     const rows: ProcessRow[] = [];
     for (const line of output.trimEnd().split('\n')) {
         const match =
-            /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([A-Za-z+<>-]{1,16})\s+([A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s*$/u.exec(
+            /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([A-Za-z+<>?-]{1,16})\s+([A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s*$/u.exec(
                 line
             );
         if (match === null) {
@@ -89,4 +89,64 @@ export function captureProcessGroupOfPid(pid: number): ProcessGroupSnapshot {
     }
     const peers = rows.filter((row) => row.pid !== pid && row.processGroupId === processRow.processGroupId);
     return { status: 'available', rows: [processRow, ...peers.slice(0, 31)], truncated: peers.length > 31 };
+}
+
+/** Rows whose parent chain reaches rootPid, by parent pid alone. A diagnostic: never proof of ownership. */
+export function descendantsOf<Row extends { pid: number; parentPid: number }>(rows: Row[], rootPid: number): Row[] {
+    const reached = new Set([rootPid]);
+    const found: Row[] = [];
+    let grew = true;
+    while (grew) {
+        grew = false;
+        for (const row of rows) {
+            if (!reached.has(row.pid) && reached.has(row.parentPid)) {
+                reached.add(row.pid);
+                found.push(row);
+                grew = true;
+            }
+        }
+    }
+    return found;
+}
+
+export type ProcessListingRow = {
+    pid: number;
+    parentPid: number;
+    startedAt: string;
+    elapsed: string;
+    /** The executable name only; arguments are never read. */
+    command: string;
+};
+
+const LISTING_ROW =
+    /^\s*(\d+)\s+(\d+)\s+([A-Za-z]{3}\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(\S+)\s+(.*?)\s*$/u;
+
+/** Every process for a diagnostic listing, or undefined when the table cannot be read. Signals nothing. */
+export function readProcessListing(): ProcessListingRow[] | undefined {
+    if (process.platform === 'win32') {
+        return undefined;
+    }
+    const result = spawnSync('ps', ['-axo', 'pid=,ppid=,lstart=,etime=,comm='], {
+        encoding: 'utf8',
+        timeout: 5_000,
+        maxBuffer: 4 * 1024 * 1024,
+        env: { PATH: process.env.PATH, LC_ALL: 'C' },
+    });
+    if (result.status !== 0 || result.error !== undefined) {
+        return undefined;
+    }
+    const rows: ProcessListingRow[] = [];
+    for (const line of result.stdout.split('\n')) {
+        const match = LISTING_ROW.exec(line);
+        if (match !== null) {
+            rows.push({
+                pid: Number(match[1]),
+                parentPid: Number(match[2]),
+                startedAt: match[3]!,
+                elapsed: match[4]!,
+                command: match[5]!,
+            });
+        }
+    }
+    return rows.length === 0 ? undefined : rows;
 }
