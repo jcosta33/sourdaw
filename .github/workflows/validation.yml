@@ -402,6 +402,17 @@ jobs:
       - name: Health gate infrastructure
         run: pnpm test:health-gates
 
+      # The runner's post-job orphan-process cleanup has stalled this job after
+      # every step passed (#7656). Listing what is still alive names the
+      # survivor in the log. It prints ids, elapsed seconds and the command
+      # name only, never arguments or environments, and is softened so it can
+      # never change the job's result.
+      - name: List surviving processes
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        run: ps -A -o pid,ppid,pgid,etimes,comm --sort=pgid,pid
+
   lint:
     name: Lint
     needs: decide

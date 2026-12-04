@@ -118,6 +118,7 @@ const VALIDATION_STATIC_SUITE_STEPS = [
     'Campaign fixture freshness',
     'Size baseline only shrinks',
     ...STATIC_SUITE_STEPS.slice(1),
+    'List surviving processes',
 ] as const;
 const NIGHTLY_STATIC_SUITE_STEPS = STATIC_SUITE_STEPS;
 
@@ -430,6 +431,7 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
         "${{ !cancelled() && steps.build-packages.outcome == 'success' }}"
     ),
     pin('validation.yml', 'native-macos', 'Upload native transport mutation evidence', ALWAYS_EXPRESSION),
+    pin('validation.yml', 'static', 'List surviving processes', ALWAYS_EXPRESSION),
     pin('health-gates.yml', 'gate', 'Require selected checks to succeed', ALWAYS_EXPRESSION),
     pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', ALWAYS_EXPRESSION),
     pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', ALWAYS_EXPRESSION),
