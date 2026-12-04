@@ -3956,6 +3956,77 @@ mod tests {
         );
     }
 
+    /// A waiter's registration ends when it leaves the wait, not only when it
+    /// takes the gate. A registration that outlived a waiter which gave up would
+    /// hold the text pass aside for the rest of its budget.
+    #[test]
+    fn a_waiter_that_leaves_without_taking_the_gate_releases_the_text_pass() {
+        const PARAMETERS: usize = 10;
+        let (read_started, first_read_started) = std::sync::mpsc::channel::<()>();
+        let (let_first_read_finish, first_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let read_started = Mutex::new(read_started);
+        let first_read_may_finish = Mutex::new(first_read_may_finish);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counting = Arc::clone(&reads);
+        // The text pass is itself the holder: its first read keeps the gate
+        // until the waiter has come and gone.
+        let (shared, mut parameters) = instance_with_observed_text(PARAMETERS as u32, move || {
+            if counting.fetch_add(1, Ordering::SeqCst) == 0 {
+                let _ = read_started.lock().expect("sender lock").send(());
+                let _ = first_read_may_finish.lock().expect("receiver lock").recv();
+            }
+        });
+        let filling = Arc::clone(&shared);
+        let (pass_done, pass_answered) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            filling.fill_parameter_text(&mut parameters, Duration::from_secs(30));
+            let _ = pass_done.send(parameters);
+        });
+        first_read_started
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the text pass never started its first read");
+
+        let abandoned = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let giving_up = Arc::clone(&abandoned);
+        let waiting = Arc::clone(&shared);
+        let (waiter_left, waiter_answered) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let outcome = waiting
+                .lock_non_rt_control_unless(&|| giving_up.load(Ordering::SeqCst))
+                .map(drop);
+            let _ = waiter_left.send(outcome);
+        });
+        let queued_deadline = Instant::now() + Duration::from_secs(5);
+        while shared.control_gate_waiters.load(Ordering::Acquire) == 0 {
+            assert!(
+                Instant::now() < queued_deadline,
+                "the waiter never queued on the gate"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+        abandoned.store(true, Ordering::SeqCst);
+        let waiter_outcome = waiter_answered
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the waiter never left the wait");
+        assert!(
+            matches!(waiter_outcome, Err(PluginControlRefusal::GateBusy { .. })),
+            "the waiter left without the gate: {waiter_outcome:?}"
+        );
+        let _ = let_first_read_finish.send(());
+
+        // The watchdog only stops a hang; the observation is the text below.
+        let parameters = pass_answered
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the text pass stood aside for a waiter that had already left");
+        assert!(
+            parameters
+                .iter()
+                .all(|parameter| parameter.display_text.as_deref()
+                    == Some(format!("text {}", parameter.id)).as_deref()),
+            "every parameter carries its text once the waiter has left"
+        );
+    }
+
     #[test]
     fn a_text_pass_stops_starting_reads_once_its_budget_is_spent() {
         let budget = Duration::from_millis(300);
