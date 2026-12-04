@@ -20,11 +20,16 @@ use daw_dsp::crumbs::types::{CrumbsCommand, CrumbsMode, RecordState};
 ///
 /// RT-safety: all scratch buffers are preallocated. No heap allocation occurs
 /// in any `NativePlugin` method.
-use daw_engine::plugin_slot::{CaptureInputBlock, MidiNoteEvent, NativePlugin, TransportState};
+use daw_engine::midi::channel_message_shedding::push_keeping_held_events;
+use daw_engine::midi_fx::MidiEventBuffer;
+use daw_engine::plugin_slot::{
+    CaptureInputBlock, MidiChannelMessage, MidiNoteEvent, NativePlugin, TransportState,
+};
 use daw_engine::{CaptureFirstInput, CapturePeriodObservation};
 use daw_plugin_host::{
-    signal_pending_process_refusal, HostMidiEvent, HostParameterUpdate, HostTransport,
-    HostedPluginRuntime, HostedRuntime, PluginError, PluginParameter, ProcessingGate,
+    signal_pending_process_refusal, HostMidiEvent, HostMidiMessage, HostParameterUpdate,
+    HostTransport, HostedPluginRuntime, HostedRuntime, PluginError, PluginParameter,
+    ProcessingGate,
 };
 use rtrb::Consumer;
 use std::cell::UnsafeCell;
@@ -122,22 +127,29 @@ pub const PARAMETER_TEXT_BUDGET: Duration = Duration::from_millis(500);
 /// (`src/modules/PluginHost/useCases/pluginLifecycle/isPluginUnresponsiveFailure.ts`).
 const PLUGIN_UNRESPONSIVE_MARKER: &str = "plugin-unresponsive:";
 
-/// The retention queue's filler value. `MidiNoteEvent` has no `Default`, so the
-/// inert note-off stands in; its fields are never read past
-/// `retained_event_count`.
-const EMPTY_RETAINED_EVENT: MidiNoteEvent = MidiNoteEvent {
-    note: 0,
-    velocity: 0,
-    channel: 0,
-    is_note_on: false,
-    probability_cutoff: 0,
-    project_probability_seed: 0,
-    clip_id_hash: 0,
-    event_id_hash: 0,
-    absolute_occurrence_index: 0,
-    frame_offset: 0,
-    articulation_id: None,
-};
+/// The event a hosted plugin is handed for one the engine delivered: its key
+/// or channel message, its channel, and the sample it applies at.
+fn host_midi_event(event: &MidiNoteEvent) -> HostMidiEvent {
+    HostMidiEvent {
+        note: event.note,
+        velocity: event.velocity,
+        channel: event.channel,
+        is_note_on: event.is_note_on,
+        frame_offset: event.frame_offset,
+        message: host_midi_message(event.message),
+    }
+}
+
+fn host_midi_message(message: MidiChannelMessage) -> HostMidiMessage {
+    match message {
+        MidiChannelMessage::Note => HostMidiMessage::Note,
+        MidiChannelMessage::ControlChange { controller, value } => {
+            HostMidiMessage::ControlChange { controller, value }
+        }
+        MidiChannelMessage::PitchBend { value } => HostMidiMessage::PitchBend { value },
+        MidiChannelMessage::ChannelPressure { value } => HostMidiMessage::ChannelPressure { value },
+    }
+}
 
 /// Run one of the non-RT control path's blocking bodies — lock acquisition,
 /// seam wait, or the plugin operation itself — without parking an async worker
@@ -2262,7 +2274,7 @@ pub struct HostedPluginSlot<Runtime = HostedRuntime> {
     /// Preallocated pending parameter drain scratch.
     pending_parameter_scratch: [PendingParameterUpdate; PENDING_PARAMETER_CAPACITY],
     /// Events accepted for this plugin but not yet delivered to it, oldest
-    /// first, with their count.
+    /// first.
     ///
     /// The scheduler clears the buffer it hands over the moment the dispatch
     /// returns, so this slot is the only place an unconsumed event can survive
@@ -2272,8 +2284,7 @@ pub struct HostedPluginSlot<Runtime = HostedRuntime> {
     /// scratch. Both drain at the head of the first block the plugin actually
     /// receives — the note-off a stuck key is waiting for is the event this
     /// exists for.
-    retained_events: [MidiNoteEvent; MAX_MIDI_EVENTS],
-    retained_event_count: usize,
+    retained_events: MidiEventBuffer,
 }
 
 impl<Runtime: HostedPluginRuntime> HostedPluginSlot<Runtime> {
@@ -2286,8 +2297,7 @@ impl<Runtime: HostedPluginRuntime> HostedPluginSlot<Runtime> {
             out_l_scratch: Box::new([0.0f32; MAX_BUFFER]),
             out_r_scratch: Box::new([0.0f32; MAX_BUFFER]),
             pending_parameter_scratch,
-            retained_events: [EMPTY_RETAINED_EVENT; MAX_MIDI_EVENTS],
-            retained_event_count: 0,
+            retained_events: MidiEventBuffer::new(),
         }
     }
 
@@ -2299,25 +2309,21 @@ impl<Runtime: HostedPluginRuntime> HostedPluginSlot<Runtime> {
     /// exists, and the plugin is entitled to reject an event past its frame
     /// count. The queue is exactly one engine buffer deep, which is everything
     /// one dispatch can hand over declined. A second declined block arriving
-    /// while it is still full has nowhere to go: those events are counted on
-    /// the plugin as dropped, because growing the queue would allocate here.
+    /// while it is still full sheds by the engine's one overflow rule —
+    /// superseded channel values first, then the oldest standing ones, never a
+    /// key or a pedal lift — and what it sheds or still cannot hold is counted
+    /// on the plugin as dropped, because growing the queue would allocate here.
     fn retain_events(&mut self, events: &[MidiNoteEvent]) {
-        let room = MAX_MIDI_EVENTS - self.retained_event_count;
-        let kept = events.len().min(room);
-        for (slot, event) in self.retained_events[self.retained_event_count..]
-            .iter_mut()
-            .zip(events)
-            .take(kept)
-        {
-            *slot = MidiNoteEvent {
+        let mut dropped = 0;
+        for event in events {
+            let late = MidiNoteEvent {
                 frame_offset: 0,
                 ..*event
             };
+            dropped += push_keeping_held_events(&mut self.retained_events, late).lost();
         }
-        self.retained_event_count += kept;
-        let dropped = events.len() - kept;
         if dropped > 0 {
-            self.plugin.record_dropped_note_events(dropped);
+            self.plugin.record_dropped_note_events(dropped as usize);
         }
     }
 }
@@ -2385,33 +2391,20 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
         // per-event frame offset travels with the note: dropping it here would
         // collapse a block's timing onto its first frame, whatever the wrapper
         // below does with it.
-        let retained_count = self.retained_event_count;
+        let retained_count = self.retained_events.len();
         let fresh_capacity = MAX_MIDI_EVENTS - retained_count;
         let fresh_staged_count = midi_events.len().min(fresh_capacity);
 
         let mut event_buf = [HostMidiEvent::default(); MAX_MIDI_EVENTS];
-        for (index, slot) in event_buf.iter_mut().enumerate().take(retained_count) {
-            let event = &self.retained_events[index];
-            *slot = HostMidiEvent {
-                note: event.note,
-                velocity: event.velocity,
-                channel: event.channel,
-                is_note_on: event.is_note_on,
-                frame_offset: event.frame_offset,
-            };
+        for (slot, event) in event_buf.iter_mut().zip(self.retained_events.iter()) {
+            *slot = host_midi_event(event);
         }
         for (slot, event) in event_buf[retained_count..]
             .iter_mut()
             .zip(midi_events)
             .take(fresh_staged_count)
         {
-            *slot = HostMidiEvent {
-                note: event.note,
-                velocity: event.velocity,
-                channel: event.channel,
-                is_note_on: event.is_note_on,
-                frame_offset: event.frame_offset,
-            };
+            *slot = host_midi_event(event);
         }
         let count = retained_count + fresh_staged_count;
 
@@ -2446,7 +2439,7 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
                 // Everything staged was delivered. What was staged over is the
                 // tail of a dispatch longer than one block's delivery scratch,
                 // and it drains the same way: at the head of the next block.
-                self.retained_event_count = 0;
+                self.retained_events.clear();
                 self.retain_events(&midi_events[fresh_staged_count..]);
             }
             None => {
@@ -5122,6 +5115,42 @@ mod tests {
         }
     }
 
+    /// A channel message the engine delivers reaches the plugin as that same
+    /// message, on its channel and at its sample, never as a key.
+    #[test]
+    fn a_delivered_channel_message_reaches_the_plugin_as_that_message() {
+        for (engine, host) in [
+            (
+                MidiChannelMessage::ControlChange {
+                    controller: 64,
+                    value: 127,
+                },
+                HostMidiMessage::ControlChange {
+                    controller: 64,
+                    value: 127,
+                },
+            ),
+            (
+                MidiChannelMessage::PitchBend { value: 9000 },
+                HostMidiMessage::PitchBend { value: 9000 },
+            ),
+            (
+                MidiChannelMessage::ChannelPressure { value: 41 },
+                HostMidiMessage::ChannelPressure { value: 41 },
+            ),
+        ] {
+            let mut event = MidiNoteEvent::channel_message(5, engine);
+            event.frame_offset = 23;
+
+            let handed = host_midi_event(&event);
+
+            assert_eq!(
+                (handed.channel, handed.frame_offset, handed.message),
+                (5, 23, host)
+            );
+        }
+    }
+
     /// One note as the engine stamps it for a block. Every field the bridge
     /// copies takes a value of its own, so a packing that read one field into
     /// another shows up as a wrong figure rather than as a note that happens
@@ -5145,6 +5174,7 @@ mod tests {
             event_id_hash: 0,
             absolute_occurrence_index: 0,
             articulation_id: None,
+            message: MidiChannelMessage::Note,
         }
     }
 
@@ -5827,6 +5857,9 @@ mod tests {
         drop(guard);
         assert_eq!(shared.unserved_blocks(), 2);
     }
+
+    mod crumbs_channel_messages;
+    mod retention_shedding;
 }
 
 /// Crumbs plugin slot — adapts CrumbsEngine for the native audio thread.
@@ -6371,8 +6404,12 @@ impl CrumbsPluginSlot {
             .store(peak_right.to_bits(), Ordering::Relaxed);
     }
 
-    /// Hand one engine event to the sampler as the command it names.
+    /// Hand one engine event to the sampler as the command it names. The
+    /// sampler voices keys only, so a channel message names none.
     fn dispatch_note(&mut self, event: &MidiNoteEvent) {
+        if !event.is_note() {
+            return;
+        }
         if event.is_note_on {
             self.engine.handle_command(CrumbsCommand::NoteOn {
                 note: event.note,

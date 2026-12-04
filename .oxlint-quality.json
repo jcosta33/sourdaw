@@ -71,10 +71,12 @@
                 ],
                 "max-params": ["error", { "max": 4 }],
                 "no-new-wrappers": "error",
+                "eslint/no-sequences": ["error", { "allowInParentheses": true }],
                 "eslint/no-unreachable-loop": [
                     "error",
                     { "ignore": ["ForOfStatement", "ForInStatement", "DoWhileStatement"] }
                 ],
+                "eslint/prefer-object-has-own": "error",
                 "sourdaw-craft/no-positional-boolean-flags": "error",
                 "typescript/no-non-null-assertion": "error",
                 "unicorn/no-invalid-remove-event-listener": "error"

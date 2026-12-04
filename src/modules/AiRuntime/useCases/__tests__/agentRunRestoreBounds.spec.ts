@@ -1,107 +1,55 @@
-import { parse } from 'superjson';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import {
     type AgentRunBatchSchedule,
     type AgentRunBulkSetBatchSchedule,
-    type AgentRunGrants,
     type AgentRunPlan,
     type AgentRunScope,
-    type AgentRunState,
 } from '../../models/AgentRun';
-import { MAX_COLLECTION_LENGTH } from '../../models/AgentRunPlanBounds';
-import { APPLICATION_TOOL_RECEIPT_MAX_BYTES } from '../../models/ApplicationOwnedTool';
+import {
+    MAX_COLLECTION_LENGTH,
+    MAX_PLAN_APPLICATION_TOOL_RECEIPTS,
+    MAX_PLAN_CAPABILITIES,
+} from '../../models/AgentRunPlanBounds';
+import { APPLICATION_TOOL_RECEIPT_MAX_BYTES, type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
 import { MAX_METRIC_GOAL_STATE_BYTES } from '../../models/MetricGoalAdmission';
-import { sanitizeAgentRunState } from '../../stores/agentRunStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 
-const RUN_ID = 'restore-bound-run';
+import {
+    RUN_ID,
+    budgets,
+    createRun,
+    decodeReloadedRun,
+    grants,
+    ids,
+    liveRun,
+    planRecord,
+    scope,
+} from './agentRunBoundsFixture';
+
 const STORAGE_KEY = 'sourdaw-agent-runs';
-const BOUND = MAX_COLLECTION_LENGTH;
 
-const scope: AgentRunScope = {
-    targetIds: ['track-1'],
-    targetRanges: [],
-    protectedTargetIds: [],
-    protectedRanges: [],
-};
-const grants: AgentRunGrants = {
-    allowedOperationPrefixes: [],
-    create: false,
-    delete: false,
-    routing: false,
-    tempo: false,
-    master: false,
-    file: false,
-    audioUpload: false,
-    remoteGeneration: false,
-    autoCommit: false,
-};
-const budgets = { limits: {}, consumed: {} };
-
-function createRun(): void {
-    agentRunLifecycle.create({
-        runId: RUN_ID,
-        request: 'Brighten the vocal.',
-        mode: 'plan',
-        createdRevision: 'revision-1',
-    });
-    agentRunLifecycle.recordPlan({
-        runId: RUN_ID,
-        summary: 'Brighten the vocal.',
-        commandIds: [],
-        serializedBatchIdentity: null,
-        revision: 'revision-1',
-        scope,
-        grants,
-        budgets,
-    });
-}
-
-function liveRun() {
-    const run = agentRunLifecycle.get(RUN_ID);
-    if (run?.plan === null || run?.plan === undefined) {
-        throw new Error('Expected the recorded run plan.');
+function storedRunSnapshot(): Record<string, string | null> {
+    const storage = window.localStorage;
+    const keys = [STORAGE_KEY];
+    for (let index = 0; index < storage.length; index++) {
+        const key = storage.key(index);
+        if (key?.startsWith(`${STORAGE_KEY}:`)) {
+            keys.push(key);
+        }
     }
-    return { run, plan: run.plan };
+    const snapshot = Object.fromEntries(keys.map((key) => [key, storage.getItem(key)]));
+    expect(snapshot[`${STORAGE_KEY}:index`]).toBeTruthy();
+    expect(snapshot[`${STORAGE_KEY}:run:${RUN_ID}`]).toBeTruthy();
+    return snapshot;
 }
 
-function storedText(): string | null {
-    return window.localStorage.getItem(STORAGE_KEY);
-}
-
-/** What the next session reads: the stored text, decoded and sanitized exactly as the store loads it. */
 function reloadedRun() {
-    const raw = storedText();
-    if (raw === null) {
-        throw new Error('Expected persisted agent run state.');
-    }
-    const state: AgentRunState = sanitizeAgentRunState(parse<unknown>(raw));
-    const run = state.runs.find((candidate) => candidate.runId === RUN_ID);
-    if (run === undefined) {
-        throw new Error('The run did not survive the reload.');
-    }
-    return run;
+    return decodeReloadedRun(readPersistedAgentRunText());
 }
 
-function planRecord(plan: AgentRunPlan, overrides: Partial<{ scope: AgentRunScope; grants: AgentRunGrants }> = {}) {
-    return {
-        runId: RUN_ID,
-        summary: plan.summary,
-        commandIds: plan.commandIds,
-        serializedBatchIdentity: plan.serializedBatchIdentity,
-        revision: 'revision-2',
-        scope,
-        grants,
-        budgets,
-        plan,
-        ...overrides,
-    };
-}
-
-function ids(prefix: string, count: number): string[] {
-    return Array.from({ length: count }, (_, index) => `${prefix}-${String(index)}`);
-}
+const BOUND = MAX_COLLECTION_LENGTH;
 
 function schedule(
     sliceCount: number,
@@ -201,6 +149,147 @@ const collectionRows: Array<PlanWithRow & { bound: number }> = [
     },
 ];
 
+function planWith(next: (count: number) => Partial<AgentRunPlan>): PlanWithRow['plan'] {
+    return (count) => ({ ...liveRun().plan, ...next(count) });
+}
+
+function planScopeWith(next: (count: number) => Partial<AgentRunScope>): PlanWithRow['plan'] {
+    return planWith((count) => ({ scope: { ...liveRun().plan.scope, ...next(count) } }));
+}
+
+function beatRanges(count: number): AgentRunScope['targetRanges'] {
+    return Array.from({ length: count }, (_, index) => ({ startBeat: index, endBeat: index + 1 }));
+}
+
+function receipt(index: number): ApplicationToolReceipt {
+    return {
+        schema: 'sourdaw.application-tool-receipt',
+        schemaVersion: 1,
+        callId: `call-${String(index)}`,
+        toolName: 'project.query',
+        turn: 1,
+        status: 'success',
+        revision: null,
+        data: null,
+        summary: 'Read the project.',
+        warnings: [],
+        error: null,
+    };
+}
+
+const planCollectionRows: Array<PlanWithRow & { bound: number }> = [
+    {
+        field: 'commandIds',
+        bound: BOUND,
+        plan: planWith((count) => ({ commandIds: ids('command', count) })),
+        kept: (plan) => plan?.commandIds.length,
+    },
+    {
+        field: 'applicationToolReceipts',
+        bound: MAX_PLAN_APPLICATION_TOOL_RECEIPTS,
+        plan: planWith((count) => ({
+            applicationToolReceipts: Array.from({ length: count }, (_, index) => receipt(index)),
+        })),
+        kept: (plan) => plan?.applicationToolReceipts?.length,
+    },
+    {
+        field: 'interpretedConstraints',
+        bound: BOUND,
+        plan: planWith((count) => ({ interpretedConstraints: ids('constraint', count) })),
+        kept: (plan) => plan?.interpretedConstraints.length,
+    },
+    {
+        field: 'scope.targetIds',
+        bound: BOUND,
+        plan: planScopeWith((count) => ({ targetIds: ids('track', count) })),
+        kept: (plan) => plan?.scope.targetIds.length,
+    },
+    {
+        field: 'scope.targetRanges',
+        bound: BOUND,
+        plan: planScopeWith((count) => ({ targetRanges: beatRanges(count) })),
+        kept: (plan) => plan?.scope.targetRanges.length,
+    },
+    {
+        field: 'scope.protectedTargetIds',
+        bound: BOUND,
+        plan: planScopeWith((count) => ({ protectedTargetIds: ids('track', count) })),
+        kept: (plan) => plan?.scope.protectedTargetIds.length,
+    },
+    {
+        field: 'scope.protectedRanges',
+        bound: BOUND,
+        plan: planScopeWith((count) => ({ protectedRanges: beatRanges(count) })),
+        kept: (plan) => plan?.scope.protectedRanges.length,
+    },
+    {
+        field: 'steps',
+        bound: BOUND,
+        plan: planWith((count) => ({
+            steps: ids('step', count).map((id, index) => ({ order: index + 1, actionType: id, description: id })),
+        })),
+        kept: (plan) => plan?.steps.length,
+    },
+    {
+        field: 'expectedImpact.project',
+        bound: BOUND,
+        plan: planWith((count) => ({
+            expectedImpact: { ...liveRun().plan.expectedImpact, project: ids('impact', count) },
+        })),
+        kept: (plan) => plan?.expectedImpact.project.length,
+    },
+    {
+        field: 'capabilities',
+        bound: MAX_PLAN_CAPABILITIES,
+        plan: planWith((count) => ({
+            capabilities: ids('capability', count).map((id) => ({
+                id,
+                prerequisite: id,
+                source: 'action-catalog' as const,
+                status: 'available' as const,
+            })),
+        })),
+        kept: (plan) => plan?.capabilities.length,
+    },
+    {
+        field: 'risks',
+        bound: BOUND,
+        plan: planWith((count) => ({ risks: ids('risk', count) })),
+        kept: (plan) => plan?.risks.length,
+    },
+    {
+        field: 'approvalPoints',
+        bound: BOUND,
+        plan: planWith((count) => ({
+            approvalPoints: ids('approval', count).map((reason) => ({
+                kind: 'command-confirmation' as const,
+                reason,
+            })),
+        })),
+        kept: (plan) => plan?.approvalPoints.length,
+    },
+    {
+        field: 'validationStrategy',
+        bound: BOUND,
+        plan: planWith((count) => ({ validationStrategy: ids('validation', count) })),
+        kept: (plan) => plan?.validationStrategy.length,
+    },
+    {
+        field: 'stoppingConditions',
+        bound: BOUND,
+        plan: planWith((count) => ({ stoppingConditions: ids('stop', count) })),
+        kept: (plan) => plan?.stoppingConditions.length,
+    },
+    {
+        field: 'alternatives',
+        bound: BOUND,
+        plan: planWith((count) => ({
+            alternatives: ids('alternative', count).map((id) => ({ id, label: id, changesAuthority: false })),
+        })),
+        kept: (plan) => plan?.alternatives.length,
+    },
+];
+
 /** A string of exactly `bytes` UTF-8 bytes made of two-byte characters, so a character count cannot stand in for it. */
 function textOfBytes(bytes: number): string {
     return 'é'.repeat(bytes / 2);
@@ -239,9 +328,9 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
         createRun();
     });
 
-    describe.each(collectionRows)('plan $field', ({ field, bound, plan, kept }) => {
+    describe.each([...collectionRows, ...planCollectionRows])('plan $field', ({ field, bound, plan, kept }) => {
         it('refuses one entry past the bound and keeps a run written at it across a reload', () => {
-            const storedBefore = storedText();
+            const storedBefore = storedRunSnapshot();
             const overfull = planRecord(plan(bound + 1));
 
             expect(agentRunLifecycle.admitPlan(overfull)).toEqual({
@@ -253,7 +342,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
             expect(() => agentRunLifecycle.recordPlan(overfull)).toThrow(
                 `the run's plan cannot hold more than ${String(bound)} entries in ${field}`
             );
-            expect(storedText()).toBe(storedBefore);
+            expect(storedRunSnapshot()).toEqual(storedBefore);
 
             const atBound = planRecord(plan(bound));
             expect(agentRunLifecycle.admitPlan(atBound)).toBeNull();
@@ -265,7 +354,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
 
     describe.each(byteRows)('plan $field', ({ field, bound, write, kept }) => {
         it('refuses a value past its byte bound and keeps one written at it across a reload', () => {
-            const storedBefore = storedText();
+            const storedBefore = storedRunSnapshot();
             const oversized = planRecord(write(bound + 2));
 
             expect(agentRunLifecycle.admitPlan(oversized)).toEqual({
@@ -277,7 +366,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
             expect(() => agentRunLifecycle.recordPlan(oversized)).toThrow(
                 `the run's plan cannot keep ${field} larger than ${String(bound)} bytes`
             );
-            expect(storedText()).toBe(storedBefore);
+            expect(storedRunSnapshot()).toEqual(storedBefore);
 
             const atBound = planRecord(write(bound));
             expect(agentRunLifecycle.admitPlan(atBound)).toBeNull();
@@ -313,7 +402,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
         ] as const;
 
         it.each(scopeRows)('refuses run.scope.%s past the bound and keeps it at the bound', (name, build) => {
-            const storedBefore = storedText();
+            const storedBefore = storedRunSnapshot();
             const { plan } = liveRun();
             const overfull = planRecord(plan, { scope: build(BOUND + 1) });
 
@@ -326,14 +415,14 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
             expect(() => agentRunLifecycle.recordPlan(overfull)).toThrow(
                 `the run cannot hold more than ${String(BOUND)} entries in run.scope.${name}`
             );
-            expect(storedText()).toBe(storedBefore);
+            expect(storedRunSnapshot()).toEqual(storedBefore);
 
             agentRunLifecycle.recordPlan(planRecord(plan, { scope: build(BOUND) }));
             expect(reloadedRun().scope[name]).toHaveLength(BOUND);
         });
 
         it('refuses run.grants.allowedOperationPrefixes past the bound and keeps it at the bound', () => {
-            const storedBefore = storedText();
+            const storedBefore = storedRunSnapshot();
             const { plan } = liveRun();
             const overfull = planRecord(plan, {
                 grants: { ...grants, allowedOperationPrefixes: ids('project.', BOUND + 1) },
@@ -348,7 +437,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
             expect(() => agentRunLifecycle.recordPlan(overfull)).toThrow(
                 `the run cannot hold more than ${String(BOUND)} entries in run.grants.allowedOperationPrefixes`
             );
-            expect(storedText()).toBe(storedBefore);
+            expect(storedRunSnapshot()).toEqual(storedBefore);
 
             agentRunLifecycle.recordPlan(
                 planRecord(plan, { grants: { ...grants, allowedOperationPrefixes: ids('project.', BOUND) } })
@@ -359,7 +448,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
         it.each(['limits', 'consumed'] as const)(
             'refuses run.budgets.%s past the bound on its keys and keeps it at the bound',
             (name) => {
-                const storedBefore = storedText();
+                const storedBefore = storedRunSnapshot();
                 const { plan, run } = liveRun();
                 const held = Object.keys(run.budgets[name]).length;
                 const keys = (count: number) =>
@@ -378,7 +467,7 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
                 expect(() => agentRunLifecycle.recordPlan(record(BOUND + 1))).toThrow(
                     `the run cannot hold more than ${String(BOUND)} entries in run.budgets.${name}`
                 );
-                expect(storedText()).toBe(storedBefore);
+                expect(storedRunSnapshot()).toEqual(storedBefore);
 
                 agentRunLifecycle.recordPlan(record(BOUND));
                 expect(Object.keys(reloadedRun().budgets[name])).toHaveLength(BOUND);
@@ -397,25 +486,25 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
         }
 
         it('refuses a reservation that would hold more attempts than the run reads back', () => {
-            const storedBefore = storedText();
+            const storedBefore = storedRunSnapshot();
 
             expect(agentRunLifecycle.reserveBudgetBatch({ runId: RUN_ID, attempts: attempts(BOUND + 1) })).toEqual({
                 status: 'hard-limit-reached',
                 reason: 'budgetAttempts',
             });
-            expect(storedText()).toBe(storedBefore);
+            expect(storedRunSnapshot()).toEqual(storedBefore);
 
             expect(agentRunLifecycle.reserveBudgetBatch({ runId: RUN_ID, attempts: attempts(BOUND) })).toEqual({
                 status: 'reserved',
             });
             expect(reloadedRun().budgetAttempts).toHaveLength(BOUND);
 
-            const storedFull = storedText();
+            const storedFull = storedRunSnapshot();
             expect(agentRunLifecycle.reserveBudgetBatch({ runId: RUN_ID, attempts: attempts(1, BOUND) })).toEqual({
                 status: 'hard-limit-reached',
                 reason: 'budgetAttempts',
             });
-            expect(storedText()).toBe(storedFull);
+            expect(storedRunSnapshot()).toEqual(storedFull);
         });
     });
 
@@ -441,12 +530,12 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
         }
 
         it('refuses alternatives past the bound and keeps a decision written at it across a reload', () => {
-            const storedBefore = storedText();
+            const storedBefore = storedRunSnapshot();
 
             expect(() => agentRunLifecycle.recordDecision({ runId: RUN_ID, decision: decision(BOUND + 1) })).toThrow(
                 `the run cannot hold more than ${String(BOUND)} entries in run.decision.alternatives`
             );
-            expect(storedText()).toBe(storedBefore);
+            expect(storedRunSnapshot()).toEqual(storedBefore);
 
             agentRunLifecycle.recordDecision({ runId: RUN_ID, decision: decision(BOUND) });
             expect(reloadedRun().decision?.alternatives).toHaveLength(BOUND);
@@ -477,13 +566,13 @@ describe('restore-only bounds on agent run fields are checked when the run is wr
         }
 
         it('refuses a run created with a scope past the bound and persists nothing', () => {
-            const storedBefore = storedText();
+            const storedBefore = storedRunSnapshot();
 
             expect(create(BOUND + 1)).toThrow(
                 `the run cannot hold more than ${String(BOUND)} entries in run.scope.targetIds`
             );
             expect(agentRunLifecycle.get(CREATED_RUN_ID)).toBeNull();
-            expect(storedText()).toBe(storedBefore);
+            expect(storedRunSnapshot()).toEqual(storedBefore);
             expect(agentRunLifecycle.get(RUN_ID)?.runId).toBe(RUN_ID);
         });
 

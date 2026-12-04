@@ -275,15 +275,15 @@ describe('selectAgentRunPendingEffectRecoveries', () => {
         };
 
         // The store admits `sourceRevision` only on continuations whose every effect is a
-        // render-project-sections external effect; the sanitizer drops the whole run rather
-        // than persist a binding it cannot honor, and the write-time capacity guard turns
-        // that drop into a hard failure instead of a silently truncated run list.
+        // render-project-sections external effect; the restore reader drops the whole run rather
+        // than read back a binding it cannot honor, so the write is refused before it persists.
         expect(() =>
             createPendingEffectRecovery({
                 effects: [runtimeGraphEffect],
                 bindSourceRevision: true,
                 lastError: null,
             })
-        ).toThrow('Agent run state contains data outside the persistent schema bounds');
+        ).toThrow('the run cannot be written because reading it back would drop it');
+        expect(agentRunLifecycle.get(RUN_ID)?.pendingEffectContinuations).toEqual([]);
     });
 });

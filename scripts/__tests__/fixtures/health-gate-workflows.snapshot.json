@@ -772,6 +772,13 @@
           {
             "name": "Health gate infrastructure",
             "run": "pnpm test:health-gates"
+          },
+          {
+            "name": "List surviving processes",
+            "if": "${{ always() }}",
+            "continue-on-error": true,
+            "timeout-minutes": 1,
+            "run": "ps -A -o pid,ppid,pgid,etimes,comm --sort=pgid,pid"
           }
         ]
       },
@@ -1366,6 +1373,91 @@
           }
         ]
       },
+      "native-linux": {
+        "name": "Native crate (Linux)",
+        "needs": "decide",
+        "if": "(needs.decide.outputs.rust == 'true')",
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 60,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Install ALSA development headers",
+            "shell": "bash",
+            "timeout-minutes": 30,
+            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'\n"
+          },
+          {
+            "name": "Restore pinned Rust toolchain",
+            "id": "pinned-toolchain",
+            "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            "with": {
+              "path": "~/.rustup/toolchains",
+              "key": "pinned-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}"
+            }
+          },
+          {
+            "name": "Install the pinned Rust toolchain",
+            "run": "bash scripts/ensurePinnedRustToolchain.sh \"${{ steps.pinned-toolchain.outputs.cache-hit }}\""
+          },
+          {
+            "name": "Cache cargo build",
+            "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
+          },
+          {
+            "name": "Cache Cargo dependencies",
+            "id": "cargo-deps",
+            "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            "with": {
+              "path": "~/.cargo/registry\n~/.cargo/git\n",
+              "key": "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}"
+            }
+          },
+          {
+            "name": "Lint the native crate",
+            "env": {
+              "CARGO_HTTP_MULTIPLEXING": "false",
+              "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
+            },
+            "run": "cargo clippy --package sourdaw-native --all-targets --features napi-addon"
+          },
+          {
+            "name": "Test the native crate",
+            "env": {
+              "CARGO_HTTP_MULTIPLEXING": "false",
+              "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
+            },
+            "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
+          },
+          {
+            "name": "Fetch a generic kernel with the ALSA sequencer",
+            "shell": "bash",
+            "timeout-minutes": 15,
+            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static\nkernel_version=$(apt-cache depends linux-image-virtual | sed -n 's/^ *Depends: linux-image-\\([0-9][^ ]*-generic\\)$/\\1/p')\nif [ -z \"$kernel_version\" ] || [ \"$(printf '%s\\n' \"$kernel_version\" | wc -l)\" -ne 1 ]; then\n  echo \"::error::linux-image-virtual must depend on exactly one generic kernel image, got: ${kernel_version:-none}\"\n  exit 1\nfi\nguest_root=\"$RUNNER_TEMP/guest-kernel\"\nmkdir -p \"$guest_root/debs\"\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- env --chdir=\"$guest_root/debs\" apt-get download \"linux-image-$kernel_version\" \"linux-modules-$kernel_version\"\nfor package in \"$guest_root\"/debs/*.deb; do\n  dpkg-deb -x \"$package\" \"$guest_root\"\ndone\n# vng reads a kernel's modules from <root>/lib/modules beside its image\n# and boots without any when that is absent; the packages ship them\n# under usr/lib, and the guest's 9p and virtiofs drivers are modules.\nln -s usr/lib \"$guest_root/lib\"\ndepmod -b \"$guest_root\" \"$kernel_version\"\ntest -r \"$guest_root/boot/vmlinuz-$kernel_version\"\nif [ -z \"$(find \"$guest_root\" -path '*/sound/core/seq/snd-seq.ko*' -print -quit)\" ]; then\n  echo \"::error::the generic kernel $kernel_version ships no snd-seq module\"\n  exit 1\nfi\necho \"GUEST_KERNEL=$guest_root/boot/vmlinuz-$kernel_version\" >> \"$GITHUB_ENV\"\n"
+          },
+          {
+            "name": "Enable KVM for the sequencer guest",
+            "shell": "bash",
+            "run": "set -euo pipefail\necho 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules\nsudo udevadm control --reload-rules\nsudo udevadm trigger --name-match=kvm\n"
+          },
+          {
+            "name": "Test the ALSA sequencer paths under the generic kernel",
+            "shell": "bash",
+            "timeout-minutes": 15,
+            "env": {
+              "CARGO_HTTP_MULTIPLEXING": "false",
+              "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
+            },
+            "run": "set -euo pipefail\ntest_binary=$(cargo test --package sourdaw-native --features napi-addon --lib --no-run --message-format=json | jq -r 'select(.reason == \"compiler-artifact\" and .profile.test and .executable != null) | .executable')\nif [ -z \"$test_binary\" ] || [ \"$(printf '%s\\n' \"$test_binary\" | wc -l)\" -ne 1 ]; then\n  echo \"::error::expected exactly one sourdaw-native library test binary, got: ${test_binary:-none}\"\n  exit 1\nfi\nguest_out=\"$RUNNER_TEMP/sequencer-guest\"\nmkdir -p \"$guest_out\"\nvng --verbose --run \"$GUEST_KERNEL\" --user root --rwdir \"$guest_out\" --exec \"modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \\$? > '$guest_out/status'\"\ncat \"$guest_out/tests.log\"\ntest \"$(cat \"$guest_out/status\")\" = 0\ngrep -Fx 'test commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' \"$guest_out/tests.log\"\ngrep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' \"$guest_out/tests.log\"\n"
+          }
+        ]
+      },
       "native-parity": {
         "name": "Native parity (macOS)",
         "needs": "decide",
@@ -1527,6 +1619,7 @@
           "rust",
           "native-macos",
           "native-windows",
+          "native-linux",
           "native-parity",
           "dependency-review",
           "pr-secrets"
@@ -1541,7 +1634,7 @@
               "RESULTS": "${{ toJSON(needs) }}",
               "PULL_REQUEST": "${{ github.event.pull_request != null }}"
             },
-            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"unit\", \"unit-coverage\", \"tooling-unit\", \"smoke\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-parity\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .unit.result == selected(.decide.outputs.web) and\n  .[\"unit-coverage\"].result == selected(.decide.outputs.web) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-parity\"].result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.web == \"true\" then \"true\" else \"false\" end) and\n  .smoke.result == (if $pr == \"true\" then selected(.decide.outputs.e2e) elif $pr == \"false\" then \"skipped\" else error(\"missing PR verdict\") end) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
+            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"unit\", \"unit-coverage\", \"tooling-unit\", \"smoke\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-parity\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .unit.result == selected(.decide.outputs.web) and\n  .[\"unit-coverage\"].result == selected(.decide.outputs.web) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-parity\"].result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.web == \"true\" then \"true\" else \"false\" end) and\n  .smoke.result == (if $pr == \"true\" then selected(.decide.outputs.e2e) elif $pr == \"false\" then \"skipped\" else error(\"missing PR verdict\") end) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
           }
         ]
       }
@@ -3386,6 +3479,58 @@
           {
             "name": "Test the native crate",
             "run": "cargo test --package sourdaw-native --features napi-addon"
+          }
+        ]
+      },
+      "native-linux": {
+        "name": "Seed Linux native dependencies",
+        "if": "github.ref == 'refs/heads/main'",
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 60,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+          },
+          {
+            "name": "Install ALSA development headers",
+            "shell": "bash",
+            "timeout-minutes": 30,
+            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'\n"
+          },
+          {
+            "name": "Restore pinned Rust toolchain",
+            "id": "pinned-toolchain",
+            "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            "with": {
+              "path": "~/.rustup/toolchains",
+              "key": "pinned-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}"
+            }
+          },
+          {
+            "name": "Install the pinned Rust toolchain",
+            "run": "bash scripts/ensurePinnedRustToolchain.sh \"${{ steps.pinned-toolchain.outputs.cache-hit }}\""
+          },
+          {
+            "name": "Cache cargo build",
+            "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
+          },
+          {
+            "name": "Cache Cargo dependencies",
+            "id": "cargo-deps",
+            "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            "with": {
+              "path": "~/.cargo/registry\n~/.cargo/git\n",
+              "key": "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}"
+            }
+          },
+          {
+            "name": "Lint the native crate",
+            "run": "cargo clippy --package sourdaw-native --all-targets --features napi-addon"
+          },
+          {
+            "name": "Test the native crate",
+            "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
           }
         ]
       }

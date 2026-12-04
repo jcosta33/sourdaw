@@ -51,6 +51,7 @@ const MAX_RUNTIME_AUDIO_CHANNELS: u32 = 256;
 const MAX_LATENCY_REQUERY_PASSES: u32 = 4;
 
 use crate::clap_host::{create_host_descriptor, HostCallbackState, LatencyChangeNotifier};
+use crate::clap_midi_events::{fill_midi_scratch, ClapInputMidiEvent};
 #[cfg(unix)]
 use crate::editor_run_loop::{register_editor_run_loop, EditorRunLoopRegistration};
 use crate::parameter_events::{
@@ -69,11 +70,10 @@ use crate::traits::{
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::entry::clap_plugin_entry;
 use clap_sys::events::{
-    clap_event_header, clap_event_note, clap_event_param_gesture, clap_event_param_value,
-    clap_event_transport, clap_input_events, clap_output_events, CLAP_CORE_EVENT_SPACE_ID,
-    CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_GESTURE_BEGIN,
-    CLAP_EVENT_PARAM_GESTURE_END, CLAP_EVENT_PARAM_VALUE, CLAP_EVENT_TRANSPORT,
-    CLAP_TRANSPORT_HAS_BEATS_TIMELINE, CLAP_TRANSPORT_HAS_SECONDS_TIMELINE,
+    clap_event_header, clap_event_param_gesture, clap_event_param_value, clap_event_transport,
+    clap_input_events, clap_output_events, CLAP_CORE_EVENT_SPACE_ID,
+    CLAP_EVENT_PARAM_GESTURE_BEGIN, CLAP_EVENT_PARAM_GESTURE_END, CLAP_EVENT_PARAM_VALUE,
+    CLAP_EVENT_TRANSPORT, CLAP_TRANSPORT_HAS_BEATS_TIMELINE, CLAP_TRANSPORT_HAS_SECONDS_TIMELINE,
     CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE, CLAP_TRANSPORT_IS_PLAYING,
 };
 use clap_sys::ext::audio_ports::{
@@ -200,6 +200,12 @@ pub struct ClapWrapper {
     /// still passed through: only a caller that needs every block processed
     /// (an offline print) refuses on it.
     processing_start_refused: bool,
+    /// Whether the refusal standing now has already raised the service hint.
+    /// Cleared when the start succeeds, or when the host stops wanting processing
+    /// (which raises the hint so the control path retracts the refusal), so each
+    /// refusal episode raises it once; `processing_start_refused` is the
+    /// sticky record that one ever happened. Audio thread plain write.
+    start_refusal_signalled: bool,
     /// Whether that refusal has already been reported. A plugin that fails every
     /// block would otherwise print once per control visit for the rest of the
     /// session.
@@ -223,7 +229,7 @@ pub struct ClapWrapper {
     /// default when none was stated before the editor opened.
     editor_content_scale: f64,
     /// Preallocated MIDI event scratch list. Cleared + refilled each block, never reallocated.
-    midi_scratch: Vec<clap_event_note>,
+    midi_scratch: Vec<ClapInputMidiEvent>,
     /// Preallocated parameter event scratch list. Cleared + refilled each block, never reallocated.
     parameter_scratch: Vec<clap_event_param_value>,
     /// Host writes from blocks the plugin refused to process, carried to the
@@ -1533,6 +1539,7 @@ impl ClapWrapper {
             tail_mode_reported: false,
             process_refused: false,
             processing_start_refused: false,
+            start_refusal_signalled: false,
             process_refusal_reported: false,
             published_out_of_service: None,
             audio,
@@ -1587,6 +1594,7 @@ impl ClapWrapper {
             tail_mode_reported: false,
             process_refused: false,
             processing_start_refused: false,
+            start_refusal_signalled: false,
             process_refusal_reported: false,
             published_out_of_service: None,
             audio: AudioBusLayout::portless(),
@@ -1803,7 +1811,8 @@ impl ClapWrapper {
         // in it, so the gate is left in exactly that state.
         self.processing.request_start();
         self.processing.mark_stopped();
-        if !self.processing_start_refused {
+        if !self.start_refusal_signalled {
+            self.start_refusal_signalled = true;
             self.processing_start_refused = true;
             signal_pending_service_change();
         }
@@ -2843,7 +2852,7 @@ impl ClapWrapper {
             return;
         }
 
-        fill_note_scratch(&mut self.midi_scratch, midi_events);
+        fill_midi_scratch(&mut self.midi_scratch, midi_events);
         self.parameter_scratch.clear();
         let block_writes = &parameter_updates[..parameter_updates.len().min(MAX_PARAMETER_EVENTS)];
         self.held_host_writes.discard_superseded(block_writes);
@@ -2864,14 +2873,14 @@ impl ClapWrapper {
 
         // Raw pointer into the scratch vec — safe because process_audio_internal
         // does not touch event scratch (it only uses input_scratch/output_scratch/plugin).
-        let midi_events_ptr: *const clap_event_note = self.midi_scratch.as_ptr();
+        let midi_events_ptr: *const ClapInputMidiEvent = self.midi_scratch.as_ptr();
         let midi_events_count = self.midi_scratch.len() as u32;
         let parameter_events_ptr: *const clap_event_param_value = self.parameter_scratch.as_ptr();
         let parameter_events_count = self.parameter_scratch.len() as u32;
         let event_order_ptr: *const u32 = self.event_order_scratch.as_ptr();
 
         struct EventListCtx {
-            midi_events: *const clap_event_note,
+            midi_events: *const ClapInputMidiEvent,
             midi_count: u32,
             parameter_events: *const clap_event_param_value,
             parameter_count: u32,
@@ -2937,7 +2946,7 @@ impl ClapWrapper {
             let event = unsafe { midi_events.add(midi_index as usize) };
             // SAFETY: `event` points at an initialised element of `midi_scratch`,
             // untouched while `process` runs.
-            unsafe { &(*event).header as *const clap_event_header }
+            unsafe { (*event).header() }
         }
 
         let mut ctx = EventListCtx {
@@ -3001,9 +3010,10 @@ impl ClapWrapper {
             };
             if started {
                 self.processing.mark_started();
-                if self.processing_start_refused {
+                if self.start_refusal_signalled {
                     // A refused start has now succeeded: the slot is served
                     // again, and the control path publishes it.
+                    self.start_refusal_signalled = false;
                     signal_pending_service_change();
                 }
             }
@@ -3092,7 +3102,15 @@ impl ClapWrapper {
         if !self.processing.is_processing() {
             // Either the plugin refused to start, or a stop has been requested
             // and performed. Either way it must not be handed a block.
-            if self.processing.wants_processing() && !self.processing_start_refused {
+            if !self.processing.wants_processing() {
+                if self.start_refusal_signalled {
+                    // The host stopped what the plugin refused to start: the
+                    // control path retracts the out-of-service line.
+                    self.start_refusal_signalled = false;
+                    signal_pending_service_change();
+                }
+            } else if !self.start_refusal_signalled {
+                self.start_refusal_signalled = true;
                 self.processing_start_refused = true;
                 signal_pending_service_change();
             }
@@ -3553,68 +3571,37 @@ fn empty_transport_event() -> clap_event_transport {
 }
 
 /// Refill `order` with the block's input list in non-decreasing time: a stable
-/// merge of the parameter values and the notes, each already in time order,
-/// naming an event by its unmerged index — parameter `i` as `i`, note `j` as
-/// `parameters.len() + j`. At one time the parameter value goes first, so a
-/// note sounds with the value written for its own sample. `order` was reserved
-/// at both lists' capacities together, so the pushes never reallocate.
+/// merge of the parameter values and the MIDI events (keys and channel
+/// messages), each already in time order, naming an event by its unmerged
+/// index — parameter `i` as `i`, MIDI event `j` as `parameters.len() + j`. At
+/// one time the parameter value goes first, so a key or a controller acts with
+/// the value written for its own sample. `order` was reserved at both lists'
+/// capacities together, so the pushes never reallocate.
 fn merge_event_order(
     order: &mut Vec<u32>,
     parameters: &[clap_event_param_value],
-    notes: &[clap_event_note],
+    midi: &[ClapInputMidiEvent],
 ) {
     order.clear();
-    let (mut parameter, mut note) = (0, 0);
-    while parameter < parameters.len() || note < notes.len() {
-        let parameter_first = note == notes.len()
+    let (mut parameter, mut event) = (0, 0);
+    while parameter < parameters.len() || event < midi.len() {
+        let parameter_first = event == midi.len()
             || (parameter < parameters.len()
-                && parameters[parameter].header.time <= notes[note].header.time);
+                && parameters[parameter].header.time <= midi[event].time());
         if parameter_first {
             order.push(parameter as u32);
             parameter += 1;
         } else {
-            order.push((parameters.len() + note) as u32);
-            note += 1;
+            order.push((parameters.len() + event) as u32);
+            event += 1;
         }
     }
 }
 
 /// An empty merge-order scratch reserved for a full block of parameter values
-/// and notes, so `merge_event_order` never grows it on the audio thread.
+/// and MIDI events, so `merge_event_order` never grows it on the audio thread.
 fn event_order_scratch() -> Vec<u32> {
     Vec::with_capacity(MAX_PARAMETER_EVENTS + MAX_MIDI_EVENTS_PER_BLOCK)
-}
-
-/// Refill the block's note scratch from the host's events.
-///
-/// Each event's `frame_offset` becomes the CLAP header's `time`, which is what
-/// makes an instrument sound a note on the sample it was written on rather than
-/// at the head of whichever block carried it. The scratch was reserved once at
-/// [`MAX_MIDI_EVENTS_PER_BLOCK`], the most the seam hands over in one call, so
-/// the `take` never cuts a caller's events: it only stops a caller breaking
-/// that contract from growing the scratch on the audio thread.
-fn fill_note_scratch(scratch: &mut Vec<clap_event_note>, midi_events: &[HostMidiEvent]) {
-    scratch.clear();
-    for event in midi_events.iter().take(MAX_MIDI_EVENTS_PER_BLOCK) {
-        scratch.push(clap_event_note {
-            header: clap_event_header {
-                size: mem::size_of::<clap_event_note>() as u32,
-                time: event.frame_offset,
-                space_id: CLAP_CORE_EVENT_SPACE_ID,
-                type_: if event.is_note_on {
-                    CLAP_EVENT_NOTE_ON
-                } else {
-                    CLAP_EVENT_NOTE_OFF
-                },
-                flags: 0,
-            },
-            note_id: -1,
-            port_index: 0,
-            channel: event.channel,
-            key: i16::from(event.note),
-            velocity: f64::from(event.velocity) / 127.0,
-        });
-    }
 }
 
 /// Refill a preallocated transport event from the host timeline.
@@ -4411,7 +4398,7 @@ impl HostedPluginRuntime for ClapWrapper {
     }
 
     fn take_service_change(&mut self) -> Option<ServiceChange> {
-        // The latch never resets, so "out of service now" is the refusal still
+        // The latch is sticky, so "out of service now" is the refusal still
         // standing: the host wants processing and the plugin is not in it. A
         // requested stop is not a refusal.
         let refused_now = self.processing_start_refused
@@ -4420,10 +4407,7 @@ impl HostedPluginRuntime for ClapWrapper {
         let current = refused_now.then(|| {
             // The refused-start path always hands the engine's input back
             // (`copy_inputs_to_outputs`), instrument or not.
-            format!(
-                "'{}' refused to start processing; its blocks pass through unprocessed",
-                self.name
-            )
+            "it refused to start processing; its blocks pass through unprocessed".to_string()
         });
         let change = ServiceChange::between(&self.published_out_of_service, &current)?;
         self.published_out_of_service = current;
@@ -4505,6 +4489,10 @@ impl Drop for ClapWrapper {
 mod tests {
     use super::*;
     use crate::clap_host::RESIZE_SIGNAL_TEST_LOCK;
+    use crate::traits::HostMidiMessage;
+    use clap_sys::events::{
+        clap_event_note, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON,
+    };
 
     // ── Note events ─────────────────────────────────────────────────────
 
@@ -4521,6 +4509,7 @@ mod tests {
             channel,
             is_note_on,
             frame_offset,
+            message: HostMidiMessage::Note,
         }
     }
 
@@ -4532,7 +4521,7 @@ mod tests {
     fn a_notes_frame_offset_becomes_the_event_headers_time() {
         let mut scratch = Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK);
 
-        fill_note_scratch(
+        fill_midi_scratch(
             &mut scratch,
             &[
                 host_note(60, 100, 1, true, 0),
@@ -4543,7 +4532,12 @@ mod tests {
 
         let stamps: Vec<(u32, u16, i16)> = scratch
             .iter()
-            .map(|event| (event.header.time, event.header.type_, event.key))
+            .map(|event| {
+                // SAFETY: every slot here was written as a key, headed by
+                // the header `header` points at.
+                let note = unsafe { *event.header().cast::<clap_event_note>() };
+                (note.header.time, note.header.type_, note.key)
+            })
             .collect();
         assert_eq!(
             stamps,
@@ -4564,7 +4558,7 @@ mod tests {
             .map(|index| host_note(60, 100, 0, true, index as u32))
             .collect();
 
-        fill_note_scratch(&mut scratch, &notes);
+        fill_midi_scratch(&mut scratch, &notes);
 
         assert_eq!(scratch.len(), MAX_MIDI_EVENTS_PER_BLOCK);
         assert_eq!(scratch.capacity(), MAX_MIDI_EVENTS_PER_BLOCK);
@@ -4774,6 +4768,52 @@ mod tests {
         );
     }
 
+    /// A channel message joins the same time-ordered merge as a key: it lands
+    /// between parameter values by its own sample, and at one time it is read
+    /// after the parameter value written there.
+    #[test]
+    fn channel_messages_reach_the_plugin_merged_in_time_order_with_parameters() {
+        let _guard = event_read_test_guard();
+        let mut wrapper = event_reading_wrapper();
+        let messages = [
+            HostMidiEvent {
+                message: HostMidiMessage::ControlChange {
+                    controller: 64,
+                    value: 127,
+                },
+                ..host_note(0, 0, 0, false, 10)
+            },
+            HostMidiEvent {
+                message: HostMidiMessage::PitchBend { value: 12_000 },
+                ..host_note(0, 0, 0, false, 120)
+            },
+        ];
+        let updates = [
+            HostParameterUpdate {
+                param_id: 4,
+                value: 0.2,
+                sample_offset: 10,
+            },
+            HostParameterUpdate {
+                param_id: 4,
+                value: 0.8,
+                sample_offset: 200,
+            },
+        ];
+
+        process_events(&mut wrapper, &messages, &updates);
+
+        assert_eq!(
+            *read_events(),
+            vec![
+                (CLAP_EVENT_PARAM_VALUE, 10, 4),
+                (CLAP_EVENT_MIDI, 10, u32::MAX),
+                (CLAP_EVENT_MIDI, 120, u32::MAX),
+                (CLAP_EVENT_PARAM_VALUE, 200, 4),
+            ]
+        );
+    }
+
     /// Merging a full block of parameter values and notes into one time-ordered
     /// list fills the order scratch to its bound, and it was reserved when the
     /// wrapper was built: the block allocates nothing. Measured with the
@@ -4971,6 +5011,7 @@ mod tests {
             tail_mode_reported: false,
             process_refused: false,
             processing_start_refused: false,
+            start_refusal_signalled: false,
             process_refusal_reported: false,
             published_out_of_service: None,
             audio,
@@ -6535,6 +6576,108 @@ mod tests {
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
     }
 
+    /// Each refusal episode is published once: a refusal, its recovery, a stop
+    /// and a second refused start raise the hint and publish out of service
+    /// again, and the blocks inside either episode add nothing.
+    #[test]
+    fn a_second_refusal_after_a_recovery_is_published_once_more() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: as above.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+        assert!(crate::traits::take_pending_service_change_signal());
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+
+        STUB_START_ACCEPTS.store(true, Ordering::Relaxed);
+        process_one_block(&mut wrapper);
+        assert_eq!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::BackInService)
+        );
+        crate::traits::take_pending_service_change_signal();
+
+        wrapper.processing_gate().request_stop();
+        process_one_block(&mut wrapper);
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        wrapper.processing_gate().request_start();
+        process_one_block(&mut wrapper);
+        process_one_block(&mut wrapper);
+
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "a refusal after a recovery raises the service hint again"
+        );
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+        assert_eq!(wrapper.take_service_change(), None);
+        assert!(
+            !crate::traits::take_pending_service_change_signal(),
+            "the blocks inside one episode raise the hint once"
+        );
+    }
+
+    /// A stop the host requests after a refusal retracts the out-of-service
+    /// line: the stop raises the hint, so the later start the plugin accepts has
+    /// nothing left to publish.
+    #[test]
+    fn a_stop_after_a_refusal_publishes_the_recovery() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: as above.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+        let refused_hint = crate::traits::take_pending_service_change_signal();
+        let refused_change = wrapper.take_service_change();
+
+        wrapper.processing_gate().request_stop();
+        process_one_block(&mut wrapper);
+        STUB_START_ACCEPTS.store(true, Ordering::Relaxed);
+        wrapper.processing_gate().request_start();
+        process_one_block(&mut wrapper);
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+
+        assert!(refused_hint);
+        assert!(matches!(
+            refused_change,
+            Some(ServiceChange::OutOfService { .. })
+        ));
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "the stop after a refusal raises the service hint"
+        );
+        assert_eq!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::BackInService)
+        );
+        assert_eq!(wrapper.take_service_change(), None);
+    }
+
     /// A stop requested after a refusal leaves the plugin unprocessed, which is
     /// not the host taking it out of service.
     #[test]
@@ -6599,9 +6742,9 @@ mod tests {
         let Some(ServiceChange::OutOfService { reason }) = wrapper.take_service_change() else {
             panic!("a refused start is published as out of service");
         };
-        assert!(
-            reason.ends_with("refused to start processing; its blocks pass through unprocessed"),
-            "{reason}"
+        assert_eq!(
+            reason,
+            "it refused to start processing; its blocks pass through unprocessed"
         );
         assert_eq!(wrapper.take_service_change(), None);
     }
@@ -9621,9 +9764,9 @@ mod tests {
         let Some(ServiceChange::OutOfService { reason }) = wrapper.take_service_change() else {
             panic!("a refused start is published as out of service");
         };
-        assert!(
-            reason.ends_with("refused to start processing; its blocks pass through unprocessed"),
-            "{reason}"
+        assert_eq!(
+            reason,
+            "it refused to start processing; its blocks pass through unprocessed"
         );
         assert_eq!(wrapper.take_service_change(), None);
     }

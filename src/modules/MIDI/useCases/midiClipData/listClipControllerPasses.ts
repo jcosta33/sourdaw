@@ -21,6 +21,12 @@ export type ControllerProjectionClip = {
 /** One loop pass a controller-style lane is projected through, in the arguments `projectMidiClipWindow` takes. */
 export type ClipControllerPass = {
     beatOffset: number;
+    /**
+     * Where the window's head plays: the iteration start for the entry window, and for the wrapped window the
+     * beat after the entry segment. Rows are placed from it, never by adding `beatOffset`, so a row on the head
+     * is on that beat bit for bit, and so is the closing lift of a clip that ends there.
+     */
+    timelineStartBeat: number;
     visibleStartBeat: number;
     visibleEndBeat: number;
     /** Set on the last window of the last pass only: the clip end, where a closing-line row plays. */
@@ -129,6 +135,7 @@ export function listClipControllerPasses(
         const hasWrappedSegment = regionEntryBeats > 0 && passSpanBeats > headSegmentEndBeats;
         const entryWindow: ClipControllerPass = {
             beatOffset: iterationStartBeat - (regionStartBeat + regionEntryBeats),
+            timelineStartBeat: iterationStartBeat,
             visibleStartBeat: regionStartBeat + regionEntryBeats,
             visibleEndBeat: regionStartBeat + regionEntryBeats + headSegmentEndBeats,
             closingLineBeat: isClosingPass && !hasWrappedSegment ? clip.endBeat : undefined,
@@ -143,6 +150,7 @@ export function listClipControllerPasses(
         if (hasWrappedSegment) {
             passes.push({
                 beatOffset: iterationStartBeat + headSegmentEndBeats - regionStartBeat,
+                timelineStartBeat: iterationStartBeat + headSegmentEndBeats,
                 visibleStartBeat: regionStartBeat,
                 visibleEndBeat: regionStartBeat + (passSpanBeats - headSegmentEndBeats),
                 closingLineBeat: isClosingPass ? clip.endBeat : undefined,

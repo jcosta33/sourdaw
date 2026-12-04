@@ -28,6 +28,12 @@ const toasterMasterGainRefusal: MacroReplayRoute = {
     precedence: 2,
 };
 
+const midiNoteEditRefusal: MacroReplayRoute = {
+    kind: 'refuse',
+    reason: 'Selective MIDI note edits depend on the original note selection.',
+    precedence: 3,
+};
+
 /** How a saved macro replays each action: dispatched as recorded, through the tempo map, or refused. */
 export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: MacroReplayRoute } = {
     importStemSet: replayRoute,
@@ -170,6 +176,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     addAutomationPoint: replayRoute,
     insertAutomationLanePoints: automationLaneInsertionRefusal,
     quantizeNotes: replayRoute,
+    editMidiNotes: midiNoteEditRefusal,
     removeShortMidiOverlaps: replayRoute,
     createDrumPreviewBranches: replayRoute,
     deleteDrumPreviewBranches: replayRoute,
@@ -411,6 +418,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     loadRaveModel: replayRoute,
     setRaveBlend: replayRoute,
     enableWarping: replayRoute,
+    setClipWarpState: replayRoute,
     setWarpAlgorithm: replayRoute,
     setWarpPitchShift: replayRoute,
     setYeastProcessorParam: replayRoute,

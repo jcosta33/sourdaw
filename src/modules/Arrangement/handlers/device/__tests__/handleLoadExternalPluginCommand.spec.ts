@@ -19,12 +19,14 @@ const mocks = vi.hoisted(() => ({
     reportLatency: vi.fn(),
 }));
 
-vi.mock('#/modules/PluginHost/useCases', () => ({
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
     activateExternalPlugin: mocks.activateExternalPlugin,
     findSupportedPlugin: mocks.findSupportedPlugin,
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    hostsPadOutputs: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()).hostsPadOutputs,
     nativeLiveGraphSessionSplice: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
     reportLatency: mocks.reportLatency,
 }));

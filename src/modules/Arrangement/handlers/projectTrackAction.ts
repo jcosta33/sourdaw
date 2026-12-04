@@ -4,6 +4,8 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { type Track } from '../stores/trackStore';
 import { clampClipGain } from '../transformers/clampClipGain';
 import { clampTrackHeight } from '../useCases/clampTrackHeight';
+import { projectClipFields } from '../useCases/clipEditing/projectClipFields';
+import { planRippleDelete } from '../useCases/rippleDelete/planRippleDelete';
 import { clampTrackGain } from '../useCases/setTrackGainPan/clampTrackGain';
 import { clampTrackPan } from '../useCases/setTrackGainPan/clampTrackPan';
 
@@ -15,6 +17,21 @@ function keepTrack(): void {
 
 function projectDiscardedClip(action: ActionOf<'discardDuplicatedClip'>, projected: Track): void {
     projected.clips = projected.clips.filter((clip) => clip.id !== action.payload.clipId);
+}
+
+function projectRemovedClip(action: ActionOf<'removeClip'>, projected: Track): void {
+    const clipId = action.payload.clipId;
+    if (!projected.clips.some((clip) => clip.id === clipId)) {
+        return;
+    }
+    // The removal closes the gap through the same plan the writer applies, so a later clip plans from where the ripple leaves it.
+    const plan = planRippleDelete(
+        { trackId: projected.id, clipIds: [clipId], ripple: action.payload.ripple },
+        { tracks: [projected] }
+    );
+    if (plan) {
+        projected.clips = plan.nextClips;
+    }
 }
 
 function projectTrackGain(action: ActionOf<'setTrackGain'>, projected: Track): void {
@@ -229,15 +246,15 @@ export const trackProjectionByActionType: {
     duplicateClip: keepTrack,
     duplicateClipToNextBar: keepTrack,
     duplicateTrack: keepTrack,
-    removeClip: keepTrack,
-    renameClip: keepTrack,
+    removeClip: projectRemovedClip,
+    renameClip: projectClipFields,
     splitClip: keepTrack,
     restoreClipSplitState: keepTrack,
-    trimClipStart: keepTrack,
-    trimClipEnd: keepTrack,
+    trimClipStart: projectClipFields,
+    trimClipEnd: projectClipFields,
     restoreAudioClipStartTrim: keepTrack,
     restoreAudioClipSlip: keepTrack,
-    slipClipContent: keepTrack,
+    slipClipContent: projectClipFields,
     drawClip: keepTrack,
     discardDrawnClip: keepTrack,
     restoreDrawnClip: keepTrack,
@@ -315,6 +332,7 @@ export const trackProjectionByActionType: {
     addAutomationPoint: keepTrack,
     insertAutomationLanePoints: keepTrack,
     quantizeNotes: keepTrack,
+    editMidiNotes: keepTrack,
     removeShortMidiOverlaps: keepTrack,
     createDrumPreviewBranches: keepTrack,
     deleteDrumPreviewBranches: keepTrack,
@@ -334,7 +352,7 @@ export const trackProjectionByActionType: {
     copyClip: keepTrack,
     cutClip: keepTrack,
     pasteClip: keepTrack,
-    setClipFade: keepTrack,
+    setClipFade: projectClipFields,
     importMidiFile: keepTrack,
     normalizeClip: keepTrack,
     relinkClipAudioSources: keepTrack,
@@ -345,12 +363,12 @@ export const trackProjectionByActionType: {
     setCompRegion: keepTrack,
     removeCompRegion: keepTrack,
     restoreCompRegionInterval: keepTrack,
-    nudgeClip: keepTrack,
+    nudgeClip: projectClipFields,
     crossfadeClips: keepTrack,
     restoreCrossfadeClips: keepTrack,
     setClipGain: projectClipGain,
-    setClipColor: keepTrack,
-    lockClip: keepTrack,
+    setClipColor: projectClipFields,
+    lockClip: projectClipFields,
     consolidateSelection: keepTrack,
     bounceSelection: keepTrack,
     seekPlayhead: keepTrack,
@@ -430,7 +448,7 @@ export const trackProjectionByActionType: {
     audioToMidi: keepTrack,
     commitPitchEdit: keepTrack,
     restoreClipFileId: keepTrack,
-    muteClip: keepTrack,
+    muteClip: projectClipFields,
     clearSolos: keepTrack,
     restoreTrackSoloStates: keepTrack,
     setTrackNotes: keepTrack,
@@ -556,6 +574,7 @@ export const trackProjectionByActionType: {
     loadRaveModel: keepTrack,
     setRaveBlend: keepTrack,
     enableWarping: keepTrack,
+    setClipWarpState: keepTrack,
     setWarpAlgorithm: keepTrack,
     setWarpPitchShift: keepTrack,
     setYeastProcessorParam: keepTrack,

@@ -155,6 +155,13 @@ const mocks = vi.hoisted(() => ({
      */
     carriedClaims: [] as { ids: string[]; appliesBefore: number }[],
     notifyUser: vi.fn<(message: string, level: string) => void>(),
+    /**
+     * How many batches had been applied each time the session asked for the
+     * `plugins-attached` subscription. The subscription's own idempotence and
+     * payload law are proven where it lives; what this file owns is that a
+     * session asks before the batch whose refused attach the event answers.
+     */
+    attachmentWatchAppliesBefore: [] as number[],
 }));
 
 vi.mock('../../../repositories/nativeGraph/probeNativeGraphTransport', () => ({
@@ -276,6 +283,11 @@ vi.mock('../../../repositories/nativeGraph/createNativeLiveGraphBackend', async 
         },
     };
 });
+vi.mock('../watchNativePluginAttachments', () => ({
+    watchNativePluginAttachments: () => {
+        mocks.attachmentWatchAppliesBefore.push(mocks.applyGraphCommands.mock.calls.length);
+    },
+}));
 vi.mock('../../trackAudioControls/setNativeCarriedTracks', () => ({
     setNativeCarriedTracks: (trackIds: ReadonlySet<string>) => mocks.setNativeCarriedTracks(trackIds),
 }));
@@ -686,6 +698,7 @@ beforeEach(async () => {
     mocks.markExternalPluginEngineAttached.mockReset();
     mocks.openedBackends = [];
     mocks.wireCalls = [];
+    mocks.attachmentWatchAppliesBefore = [];
     mocks.carriedClaims = [];
     mocks.notifyUser.mockClear();
     mocks.setNativeCarriedTracks.mockReset();
@@ -708,6 +721,7 @@ beforeEach(async () => {
     nativeLiveGraphSession.orphanedBackend = null;
     nativeLiveGraphSession.audibleCarrier = false;
     nativeLiveGraphSession.programmeCarrier = false;
+    nativeLiveGraphSession.compensationDelaysByStripId = new Map();
     nativeLiveGraphSession.auditionOwner = null;
     nativeLiveGraphSession.auditionRestorationOwner = null;
     nativeLiveGraphSession.auditionOutputSuppressed = false;
@@ -879,6 +893,20 @@ describe('startNativeLiveGraphSession', () => {
         });
 
         expect(mocks.markExternalPluginEngineAttached.mock.calls).toEqual([[{ instanceId: 'inst-rolled' }]]);
+    });
+
+    // A batch's refused attach can be resolved natively before the batch even
+    // answers, and that later attach is reported only on `plugins-attached`:
+    // a session that subscribed after its first batch would miss it.
+    it('asks for the plugins-attached subscription before its first topology batch', async () => {
+        await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(mocks.applyGraphCommands).toHaveBeenCalled();
+        expect(mocks.attachmentWatchAppliesBefore[0]).toBe(0);
     });
 
     it('corrects nothing when the start attached no instances', async () => {
@@ -1281,6 +1309,22 @@ describe('startNativeLiveGraphSession', () => {
             expect.objectContaining({ kind: 'set-track-output', trackId: 'audio-1' }),
             expect.objectContaining({ kind: 'set-track-output', trackId: 'bus-1' }),
         ]);
+    });
+
+    // The notes and automation of this play read the figure its clips were placed with, so the
+    // session has to hold the installed programme's own map, not a live read taken later.
+    it('holds the compensation the installed programme placed its clips with', async () => {
+        const placedWith = new Map([['audio-1', 0.3]]);
+        mocks.programmeOverride = { ...PLAYING_PROGRAMME, compensationDelaysByStripId: placedWith };
+        trackStore.set({
+            tracks: [createTrack({ id: 'audio-1' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+
+        expect(nativeLiveGraphSession.compensationDelaysByStripId).toEqual(new Map([['audio-1', 0.3]]));
     });
 
     it('installing a new session disposes the orphan, which has nothing left to park', async () => {

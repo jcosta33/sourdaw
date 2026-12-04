@@ -95,6 +95,18 @@ const NATIVE_MACOS_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+// The seed and the required Linux native leg run the same ordered steps, so
+// the seed archives exactly the dependency graph the leg consumes offline.
+const NATIVE_LINUX_STEPS = [
+    'Checkout',
+    'Install ALSA development headers',
+    'Restore pinned Rust toolchain',
+    'Install the pinned Rust toolchain',
+    'Cache cargo build',
+    'Cache Cargo dependencies',
+    'Lint the native crate',
+    'Test the native crate',
+] as const;
 const STATIC_SUITE_STEPS = [
     'Artifact freshness',
     'App types',
@@ -118,6 +130,7 @@ const VALIDATION_STATIC_SUITE_STEPS = [
     'Campaign fixture freshness',
     'Size baseline only shrinks',
     ...STATIC_SUITE_STEPS.slice(1),
+    'List surviving processes',
 ] as const;
 const NIGHTLY_STATIC_SUITE_STEPS = STATIC_SUITE_STEPS;
 
@@ -161,6 +174,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Rust workspace health gates',
         ],
         'native-macos': NATIVE_MACOS_STEPS,
+        'native-linux': NATIVE_LINUX_STEPS,
     },
     'quantum-measurements.yml': {
         measure: [
@@ -239,6 +253,12 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Lint the Windows audio crates',
             'Test the audio crates',
             'Test scanning canonical Windows paths',
+        ],
+        'native-linux': [
+            ...NATIVE_LINUX_STEPS,
+            'Fetch a generic kernel with the ALSA sequencer',
+            'Enable KVM for the sequencer guest',
+            'Test the ALSA sequencer paths under the generic kernel',
         ],
         'native-parity': [
             'Checkout',
@@ -430,6 +450,7 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
         "${{ !cancelled() && steps.build-packages.outcome == 'success' }}"
     ),
     pin('validation.yml', 'native-macos', 'Upload native transport mutation evidence', ALWAYS_EXPRESSION),
+    pin('validation.yml', 'static', 'List surviving processes', ALWAYS_EXPRESSION),
     pin('health-gates.yml', 'gate', 'Require selected checks to succeed', ALWAYS_EXPRESSION),
     pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', ALWAYS_EXPRESSION),
     pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', ALWAYS_EXPRESSION),

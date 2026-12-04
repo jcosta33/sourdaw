@@ -20,9 +20,10 @@ use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
     signal_pending_process_refusal, signal_pending_service_change, AudioPlugin,
-    EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime,
-    LatencyChangeNotifier, PluginError, PluginHostRequestNotifier, ProcessMode, ProcessingGate,
-    ServiceChange, DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
+    EditorWindowResizer, HostMidiEvent, HostMidiMessage, HostParameterUpdate, HostTransport,
+    HostedPluginRuntime, LatencyChangeNotifier, PluginError, PluginHostRequestNotifier,
+    ProcessMode, ProcessingGate, ServiceChange, DEFAULT_EDITOR_CONTENT_SCALE,
+    MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use crate::vst3_bus_layout::{
     activate_main_audio_bus, negotiate_bus_layout, silent_channel_flags, BusGeometry, BusLayout,
@@ -36,6 +37,7 @@ use crate::vst3_host::{
     read_string128, MessageTarget, Vst3HostContext, Vst3HostState, COMPONENT_RESTART_FLAGS,
     MAX_PARAMETER_GESTURES,
 };
+use crate::vst3_midi_mapping::MidiControllerAssignments;
 use crate::vst3_module::{ModuleError, Vst3Module};
 use crate::vst3_scanner::{category_from_vst3_sub_categories, split_sub_categories};
 use std::cell::Cell;
@@ -108,11 +110,15 @@ const STATE_HEADER_BYTES: usize = 14;
 // ---------------------------------------------------------------------------
 
 /// The most points one parameter's queue holds in one block. The value is
-/// `MAX_PARAMETER_QUEUES + 1`: 64, one point per slot of the queue table, plus
-/// one. It must stay at least `sourdaw-native`'s `PENDING_PARAMETER_CAPACITY`
+/// `MAX_PARAMETER_QUEUES + 1 + MAX_MIDI_EVENTS_PER_BLOCK`: 64, one point per
+/// slot of the queue table, plus one, plus a whole block of MIDI. The first
+/// part must stay at least `sourdaw-native`'s `PENDING_PARAMETER_CAPACITY`
 /// (64) plus one editor gesture, so no point of one parameter's ramp the engine
 /// admitted is cut here. No cross-crate check ties the two; they are kept equal
-/// by hand.
+/// by hand. The block of MIDI is room for a controller the plugin maps onto
+/// the same parameter (`IMidiMapping`): every channel message the block
+/// carried is a point at its own sample, so a whole block of one controller
+/// keeps every step beside that ramp.
 ///
 /// The bound on distinct parameters is different: gestures and host writes
 /// share the `MAX_PARAMETER_QUEUES` queue table, so parameters past it are
@@ -124,7 +130,7 @@ const STATE_HEADER_BYTES: usize = 14;
 /// the value was recorded as the one the parameter ends the block on; only the
 /// plugin's intermediate points are lost, and a block's final value is what
 /// `settled` and the echo check read.
-const MAX_QUEUE_POINTS: usize = MAX_PARAMETER_QUEUES + 1;
+const MAX_QUEUE_POINTS: usize = MAX_PARAMETER_QUEUES + 1 + MAX_MIDI_EVENTS_PER_BLOCK;
 
 /// One parameter's points for the coming block, each at the sample offset it
 /// applies at, in non-decreasing offset.
@@ -585,6 +591,7 @@ fn output_event(event: &Event, block_frames: usize) -> OutputEvent {
         channel,
         is_note_on,
         frame_offset,
+        message: HostMidiMessage::Note,
     })
 }
 
@@ -1506,6 +1513,15 @@ pub struct Vst3Wrapper {
     /// Scratch the audio thread drains editor gestures into, so draining costs
     /// no allocation.
     gesture_scratch: Box<[HostParameterUpdate; MAX_PARAMETER_QUEUES]>,
+    /// Which parameter each MIDI controller, the pitch wheel and channel
+    /// pressure drive, as the plugin's `IMidiMapping` answered on the control
+    /// path.
+    midi_controller_assignments: MidiControllerAssignments,
+    /// The block's mapped channel messages, `(parameter, offset, value)`,
+    /// waiting for the parameter list to be staged; `midi_parameter_count`
+    /// are live.
+    midi_parameter_scratch: Box<[(ParamID, u32, ParamValue); MAX_MIDI_EVENTS_PER_BLOCK]>,
+    midi_parameter_count: usize,
 
     /// The audio buses this instance runs with, agreed at activation.
     bus_layout: BusLayout,
@@ -1515,6 +1531,9 @@ pub struct Vst3Wrapper {
     output_bus_buffers: Vec<AudioBusBuffers>,
     /// Consecutive blocks in which the plugin has refused to start processing.
     processing_start_refusals: u32,
+    /// The gate's start request those refusals answered. A later one is a new
+    /// episode with a fresh retry budget. Audio thread plain write.
+    refused_start_request: u32,
     /// Whether the plugin has refused a `process` call. Raised by the audio
     /// thread, which may not allocate or take the I/O lock, and read by the
     /// control path, which is the only thread that may report it.
@@ -1526,6 +1545,12 @@ pub struct Vst3Wrapper {
     /// still passed through: only a caller that needs every block processed
     /// (an offline print) refuses on it.
     processing_start_refused: bool,
+    /// Whether the refusal standing now has already raised the service hint.
+    /// Cleared when the start succeeds, or when the host stops wanting processing
+    /// (which raises the hint so the control path retracts the refusal), so each
+    /// refusal episode raises it once; `processing_start_refused` is the
+    /// sticky record that one ever happened. Audio thread plain write.
+    start_refusal_signalled: bool,
     /// Whether that refusal has already been reported. A plugin that refuses
     /// every block would otherwise print once per control visit for the rest of
     /// the session.
@@ -1611,6 +1636,10 @@ impl Vst3Wrapper {
             .controller()
             .map(read_only_parameter_ids)
             .unwrap_or_default();
+        let midi_controller_assignments = instance.controller().map_or_else(
+            MidiControllerAssignments::none,
+            MidiControllerAssignments::read,
+        );
         let mut wrapper = Self {
             editor: None,
             processor: None,
@@ -1636,12 +1665,17 @@ impl Vst3Wrapper {
             process_context: Box::new(empty_process_context(sample_rate)),
             has_transport: false,
             gesture_scratch: Box::new([HostParameterUpdate::default(); MAX_PARAMETER_QUEUES]),
+            midi_controller_assignments,
+            midi_parameter_scratch: Box::new([(0, 0, 0.0); MAX_MIDI_EVENTS_PER_BLOCK]),
+            midi_parameter_count: 0,
             bus_layout: BusLayout::default(),
             input_bus_buffers: Vec::new(),
             output_bus_buffers: Vec::new(),
             processing_start_refusals: 0,
+            refused_start_request: 0,
             process_refused: false,
             processing_start_refused: false,
+            start_refusal_signalled: false,
             process_refusal_reported: false,
             reported_restart_flags: 0,
             layout_refusal: None,
@@ -2083,6 +2117,10 @@ impl Vst3Wrapper {
                 .controller()
                 .map(read_only_parameter_ids)
                 .unwrap_or_default();
+            self.midi_controller_assignments = self.instance.controller().map_or_else(
+                MidiControllerAssignments::none,
+                MidiControllerAssignments::read,
+            );
             self.instance.host.state.request_parameters_rescan();
         }
         Ok(())
@@ -2147,7 +2185,7 @@ impl Vst3Wrapper {
         if let Some(line) = self.layout_refusal_line() {
             return Some(line);
         }
-        // The latch never resets, so a refused start is current only while the
+        // The latch is sticky, so a refused start is current only while the
         // host still wants processing and the plugin is not in it; a requested
         // stop is not a refusal.
         let refused_now = self.processing_start_refused
@@ -2156,10 +2194,7 @@ impl Vst3Wrapper {
         // The refused-start path hands the engine's input back for every
         // plugin, instrument or not (`pass_through`).
         refused_now.then(|| {
-            format!(
-                "'{}' refused to start processing; its blocks pass through unprocessed",
-                self.instance.name()
-            )
+            "it refused to start processing; its blocks pass through unprocessed".to_string()
         })
     }
 
@@ -2331,10 +2366,22 @@ impl Vst3Wrapper {
             self.parameter_changes
                 .stage(update.param_id, update.sample_offset, update.value);
         }
+        // After the host's own writes, each at its sample: a controller the
+        // block carried moves its parameter from the value the host set, and
+        // on a sample both wrote the controller's value is the one that stands.
+        for &(param_id, offset, value) in &self.midi_parameter_scratch[..self.midi_parameter_count]
+        {
+            self.parameter_changes.stage(param_id, offset, value);
+        }
     }
 
-    fn stage_midi(&self, midi_events: &[HostMidiEvent]) {
+    /// Stage a block's MIDI: keys into the event list, and every channel
+    /// message the plugin maps onto a parameter into the scratch
+    /// [`Self::stage_parameter_updates`] adds after the host's writes. A
+    /// message the plugin maps to nothing is one it declined. **RT-safe.**
+    fn stage_midi(&mut self, midi_events: &[HostMidiEvent]) {
         self.event_list.reset();
+        self.midi_parameter_count = 0;
         if !self.accepts_midi {
             // A plugin with no event input bus must not be handed events. This
             // is the point at which VST3 declines to inherit the "every plugin
@@ -2342,7 +2389,22 @@ impl Vst3Wrapper {
             return;
         }
         for event in midi_events {
-            self.event_list.push(note_event(*event));
+            if event.message == HostMidiMessage::Note {
+                self.event_list.push(note_event(*event));
+                continue;
+            }
+            let Some((param_id, value)) = self.midi_controller_assignments.parameter_change(event)
+            else {
+                continue;
+            };
+            let Some(slot) = self
+                .midi_parameter_scratch
+                .get_mut(self.midi_parameter_count)
+            else {
+                continue;
+            };
+            *slot = (param_id, event.frame_offset, value);
+            self.midi_parameter_count += 1;
         }
     }
 
@@ -2377,7 +2439,15 @@ impl Vst3Wrapper {
         self.sync_processing_state();
 
         if !self.processing.is_processing() {
-            if self.processing.wants_processing() && !self.processing_start_refused {
+            if !self.processing.wants_processing() {
+                if self.start_refusal_signalled {
+                    // The host stopped what the plugin refused to start: the
+                    // control path retracts the out-of-service line.
+                    self.start_refusal_signalled = false;
+                    signal_pending_service_change();
+                }
+            } else if !self.start_refusal_signalled {
+                self.start_refusal_signalled = true;
                 self.processing_start_refused = true;
                 signal_pending_service_change();
             }
@@ -2778,7 +2848,9 @@ impl HostedPluginRuntime for Vst3Wrapper {
     /// A plugin that keeps refusing to start is asked a bounded number of times
     /// and then left alone. Retrying on every block spends an unbounded number of
     /// vendor calls on the audio thread for an answer that has not changed, and
-    /// the block passes through either way.
+    /// the block passes through either way. The bound is per start request: a
+    /// stop and a later start — a cancelled unload, a recovery, a latency
+    /// re-setup — ask again, even when no block ran between them.
     fn sync_processing_state(&mut self) {
         let wants = self.processing.wants_processing();
         if wants == self.processing.is_processing() {
@@ -2797,6 +2869,11 @@ impl HostedPluginRuntime for Vst3Wrapper {
             return;
         }
 
+        let start_request = self.processing.start_request();
+        if start_request != self.refused_start_request {
+            self.refused_start_request = start_request;
+            self.processing_start_refusals = 0;
+        }
         if self.processing_start_refusals >= MAX_PROCESSING_START_REFUSALS {
             return;
         }
@@ -2805,8 +2882,9 @@ impl HostedPluginRuntime for Vst3Wrapper {
         if entered_processing(unsafe { processor.setProcessing(1) }) {
             self.processing.mark_started();
             self.processing_start_refusals = 0;
-            if self.processing_start_refused {
+            if self.start_refusal_signalled {
                 // A refused start has now succeeded: the slot is served again.
+                self.start_refusal_signalled = false;
                 signal_pending_service_change();
             }
             return;

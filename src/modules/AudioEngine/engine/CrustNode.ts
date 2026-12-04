@@ -21,6 +21,7 @@ import { compileRuntimeDeviceControl } from '../services/compileRuntimeDeviceCon
 import crustProcessorUrl from '../worklets/crustProcessor.ts?worker&url';
 
 import { requireSharedArrayBuffer } from './pluginHostingErrors';
+import { requestLatencyReport } from './requestLatencyReport';
 import { telemetryAllocator, createTelemetryReader, CRUST_IDX, type TelemetrySlot } from './telemetryAllocator';
 
 const DEFAULT_WASM_URL = '/wasm/daw-dsp/daw_dsp_bg.wasm';
@@ -76,6 +77,8 @@ export type CrustNodeResult = {
     disconnect: () => void;
     destroy: () => void;
     ready: Promise<Record<string, unknown>>;
+    /** The engine's latency in frames after every parameter already posted. */
+    requestLatencySamples?: () => Promise<number>;
 };
 
 export function isCrustDevice(deviceType: string): boolean {
@@ -268,5 +271,6 @@ export async function createCrustNode(
             node.port.close();
         },
         ready: readyPromise,
+        requestLatencySamples: () => requestLatencyReport(node.port, 'crust'),
     };
 }
