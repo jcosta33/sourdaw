@@ -347,6 +347,33 @@ describe('Vitest stall watchdog', () => {
             });
         }
 
+        const GRACE_MS = 200;
+
+        /** Every timer and clock is fake, so each delay below is exact and no real time passes. */
+        function runOnFakeClock(
+            child: FakeChild,
+            stallTimeoutMs = 200
+        ): { settled: () => boolean; status: Promise<number> } {
+            vi.useFakeTimers();
+            let done = false;
+            const status = runWith(child, stallTimeoutMs).then((value) => {
+                done = true;
+                return value;
+            });
+            return { settled: () => done, status };
+        }
+
+        async function advanceUntilSignal(child: FakeChild, signal: string): Promise<number> {
+            for (let step = 0; step < 1_000; step += 1) {
+                const sent = child.signals.find((entry) => entry.signal === signal);
+                if (sent !== undefined) {
+                    return sent.at;
+                }
+                await vi.advanceTimersByTimeAsync(1);
+            }
+            throw new Error(`${signal} was never sent`);
+        }
+
         it('sends only SIGTERM to a child that exits on it, and fails with the stall message', async () => {
             const child = new FakeChild((signal, self) => {
                 if (signal === 'SIGTERM') {
@@ -354,9 +381,10 @@ describe('Vitest stall watchdog', () => {
                 }
             });
 
-            const status = await runWith(child);
+            const { status } = runOnFakeClock(child);
+            await vi.advanceTimersByTimeAsync(10_000);
 
-            expect(status).not.toBe(0);
+            expect(await status).not.toBe(0);
             expect(child.signals.map((entry) => entry.signal)).toEqual(['SIGTERM']);
             expect(errors.join('\n')).toContain('vitest stalled: no progress for');
         });
@@ -368,24 +396,31 @@ describe('Vitest stall watchdog', () => {
                 }
             });
 
-            const status = await runWith(child);
+            const { status } = runOnFakeClock(child);
+            const termAt = await advanceUntilSignal(child, 'SIGTERM');
 
-            expect(status).not.toBe(0);
-            const [term, kill] = child.signals;
-            expect(term?.signal).toBe('SIGTERM');
-            expect(kill?.signal).toBe('SIGKILL');
-            expect(kill!.at - term!.at).toBeGreaterThanOrEqual(200);
+            await vi.advanceTimersByTimeAsync(GRACE_MS - 1 - (Date.now() - termAt));
+            expect(child.signals.map((entry) => entry.signal)).toEqual(['SIGTERM']);
+
+            await vi.advanceTimersByTimeAsync(1);
+            expect(child.signals.map((entry) => entry.signal)).toEqual(['SIGTERM', 'SIGKILL']);
+            expect(child.signals[1]!.at - termAt).toBe(GRACE_MS);
+            expect(await status).not.toBe(0);
         });
 
-        it('returns non-zero within stall, grace and the post-kill bound when the child never exits', async () => {
+        it('returns non-zero once the post-kill wait has elapsed when the child never exits', async () => {
             const child = new FakeChild(() => undefined);
-            const startedAt = Date.now();
 
-            const status = await runWith(child);
+            const { settled, status } = runOnFakeClock(child);
+            await advanceUntilSignal(child, 'SIGTERM');
+            const killAt = await advanceUntilSignal(child, 'SIGKILL');
 
-            expect(status).not.toBe(0);
+            await vi.advanceTimersByTimeAsync(POST_KILL_WAIT_MS - 1 - (Date.now() - killAt));
+            expect(settled()).toBe(false);
+
+            await vi.advanceTimersByTimeAsync(1);
+            expect(await status).not.toBe(0);
             expect(child.signals.map((entry) => entry.signal)).toEqual(['SIGTERM', 'SIGKILL']);
-            expect(Date.now() - startedAt).toBeLessThan(200 + 200 + POST_KILL_WAIT_MS + 3_000);
         });
 
         it('does not read a wall-clock jump past the bound, as after a machine suspend, as a stall', async () => {
@@ -410,12 +445,12 @@ describe('Vitest stall watchdog', () => {
                     self.exitBy('SIGTERM');
                 }
             });
+            const { status } = runOnFakeClock(child, 200);
             const wallNow = Date.now();
             vi.spyOn(Date, 'now').mockImplementation(() => wallNow - 3_600_000);
+            await vi.advanceTimersByTimeAsync(10_000);
 
-            const status = await runWith(child, 200);
-
-            expect(status).not.toBe(0);
+            expect(await status).not.toBe(0);
             expect(child.signals.map((entry) => entry.signal)).toEqual(['SIGTERM']);
         });
 
