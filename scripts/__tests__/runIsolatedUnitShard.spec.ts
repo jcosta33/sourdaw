@@ -1019,7 +1019,7 @@ describe('isolated account sweep after a unit phase', () => {
     });
 
     it.each([
-        ['the runner uid', { ...context, uid: context.runnerUid }],
+        ['the runner uid, inside the allocated range', { ...context, uid: 30_000, runnerUid: 30_000 }],
         ['root', { ...context, uid: 0 }],
         ['a uid below the allocated range', { ...context, uid: 19_999 }],
         ['a uid above the allocated range', { ...context, uid: 60_000 }],

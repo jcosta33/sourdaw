@@ -144,9 +144,14 @@ export function readProcessListing(): ProcessListing | undefined {
     if (result.status !== 0 || result.error !== undefined) {
         return undefined;
     }
+    return parseProcessListing(result.stdout);
+}
+
+/** Rows of a `pid=,ppid=,lstart=,etime=,comm=` table, counting lines that match no row. */
+export function parseProcessListing(output: string): ProcessListing | undefined {
     const rows: ProcessListingRow[] = [];
     let skipped = 0;
-    for (const line of result.stdout.split('\n')) {
+    for (const line of output.split('\n')) {
         if (line.trim() === '') {
             continue;
         }
