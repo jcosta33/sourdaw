@@ -209,7 +209,7 @@ mod tests {
     use crate::commands::graph::apply_graph_commands;
     use crate::commands::plugins::{
         attach_command_headroom, attach_reservation_gap, lock_plugin_lifecycle,
-        serialize_against_exclusive_gate_holds,
+        plugin_lifecycle_gate, serialize_against_exclusive_gate_holds,
     };
     use crate::host::dormant_attach_wake::{
         raise_reattach_wake, take_due_reattach_wake, RuntimeClone,
@@ -349,6 +349,62 @@ mod tests {
             state.plugins.lock().expect("plugins lock").is_empty(),
             "and it left the command-owned store"
         );
+    }
+
+    /// The unload-all writer holds the plugin-runtime gate across a batch's
+    /// attach, so the attach is refused; the writer letting the gate go is
+    /// what attaches the instance, and nothing before it. Mutation: drop the
+    /// `RuntimeGateRelease` the writer declares in `unload_all_plugin_runtimes`,
+    /// and no event ever arrives.
+    #[test]
+    fn a_dormant_instance_the_unload_all_writer_refused_attaches_once_the_writer_lets_go() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let (state, _rings) = state_with_engine();
+        // Sorts first, so the writer reaches it first and waits on its lease
+        // while holding the gate.
+        let blocker_id = "a-gate-writer-blocker";
+        let instance_id = "z-gate-writer-refused";
+        park_dormant_plugin(&state, blocker_id);
+        let blocker_lease = block_on_test(lock_plugin_lifecycle(blocker_id));
+        let holders_before_the_writer = Arc::strong_count(&plugin_lifecycle_gate(blocker_id));
+
+        let writer_state = Arc::clone(&state);
+        let writer = std::thread::spawn(move || {
+            block_on_test(crate::commands::plugins::unload_plugin(
+                None,
+                &crate::host::plugin_window::NoWindowHost,
+                &writer_state,
+            ))
+        });
+        // The writer is waiting on the blocker's lease, past its own read of
+        // the instance ids, once it holds a reference to that lease's gate.
+        let deadline = std::time::Instant::now() + EVENT_DEADLINE;
+        while Arc::strong_count(&plugin_lifecycle_gate(blocker_id)) <= holders_before_the_writer {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the writer reaches the blocker"
+            );
+            std::thread::yield_now();
+        }
+        park_dormant_plugin(&state, instance_id);
+        take_due_reattach_wake();
+
+        let result = apply_a_batch(&state);
+        assert_refused_by_the_batch(&state, &result, instance_id);
+        let (worker, events) = WorkerUnderTest::start(&state);
+        assert!(
+            events.recv_timeout(Duration::from_millis(100)).is_err(),
+            "nothing attaches while the writer holds the gate"
+        );
+
+        drop(blocker_lease);
+        let unloaded = writer
+            .join()
+            .expect("the writer ends cleanly")
+            .expect("the unload-all resolves");
+        assert_eq!(unloaded.unloaded_instance_ids, [blocker_id]);
+        assert_reattached(&state, &events, instance_id);
+        worker.stop();
     }
 
     /// The defect itself: Play pressed while an editor close holds the
