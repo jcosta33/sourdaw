@@ -7264,6 +7264,14 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
         }
     );
 
+    it('still reads the spaced dash inside a stated name, which no unquoted name makes part of itself', () => {
+        const outcome = outcomeOf(
+            refine(P1_CARD, 'rename Bass to Kick - Snare', [vocalsBy(-3), snareBy(-2), rename('Kick - Snare')])
+        );
+
+        expect(outcome).toEqual({ status: 'clarify', said: expect.stringMatching(/What does .* mean\?/u) });
+    });
+
     describe('a retraction word inside an object name is the name, not a retraction', () => {
         const NAMED_CONTEXT = projectContext([
             ...BASE_TRACKS,
