@@ -1084,11 +1084,9 @@ function isActionCancelledByPrompt({
     statedNames,
 }: ActionCancellationInput): boolean {
     const cancellationPrompt = actionName === 'glueClips' ? maskGlueQuotedLabels(prompt) : prompt;
-    let hasActionCancellation = hasTrailingIntentCancellation(
-        maskObjectNames(cancellationPrompt, context, statedNames),
-        actionName,
-        catalog,
-        plannedActionNames
+    // Blanking a name may only remove a cue: it must not also change which action a cue is attributed to.
+    let hasActionCancellation = [maskObjectNames(cancellationPrompt, context, statedNames), cancellationPrompt].every(
+        (text) => hasTrailingIntentCancellation(text, actionName, catalog, plannedActionNames)
     );
     if (actionName === 'clearSolos' && collectPromptClearSolosRestrictionClauses(prompt, catalog, context).length > 0) {
         hasActionCancellation = false;
