@@ -6,6 +6,7 @@ export function applyStereoWidenerParams(dn: OfflineDeviceNode, params: Record<s
     const sideGain = (nn?.sideGain ?? dn.nodes[8]) as GainNode;
     const monoBass = (nn?.monoBassFilter ?? dn.nodes[9]) as BiquadFilterNode;
     const sideLevel = (nn?.sideLevel ?? dn.nodes[11]) as GainNode;
+    const monoBassSecondStage = (nn?.monoBassFilterSecondStage ?? dn.nodes[12]) as BiquadFilterNode;
 
     if (params['width-amount'] !== undefined) {
         sideGain.gain.value = params['width-amount'];
@@ -21,5 +22,6 @@ export function applyStereoWidenerParams(dn: OfflineDeviceNode, params: Record<s
     }
     if (params['width-mono-bass'] !== undefined) {
         monoBass.frequency.value = params['width-mono-bass'];
+        monoBassSecondStage.frequency.value = params['width-mono-bass'];
     }
 }

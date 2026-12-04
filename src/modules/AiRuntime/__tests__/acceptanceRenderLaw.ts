@@ -28,10 +28,10 @@ const SOURCE_CACHE_BYTES = 64 * 1024 * 1024;
 /** One partial in each analysis band from bass to air, so every spectral figure has something to move. */
 const PARTIAL_HZ = [110, 330, 1000, 3000, 6000, 12_000] as const;
 
-/** Every source strikes once a beat and decays to its sustain floor this fast. */
-/** A Web Audio filter node's default Q, which `highpass` reads in decibels. */
-const HIGH_PASS_RESONANCE_DB = 1;
+/** Butterworth Q (1/sqrt 2) in the decibels Web Audio's `highpass` reads Q in; the widener's mono-bass stages use it. */
+const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
 
+/** Every source strikes once a beat and decays to its sustain floor this fast. */
 const STRIKE_DECAY_SECONDS = 0.03;
 
 /**
@@ -65,8 +65,9 @@ const STRIKE_RISE_SECONDS = 0.005;
  *   node's automatic makeup while its Auto Makeup switch is on (off cancels it, an absent switch reads
  *   on, `isCompressorAutoMakeupEngaged`), then the device's own makeup gain.
  * - `builtin-gain`: its level in decibels.
- * - `builtin-stereo-widener`: the mid scaled by its mid level, the side through the Web Audio high-pass its
- *   mono-bass frequency sets (one biquad), then by its width and side level.
+ * - `builtin-stereo-widener`: the mid scaled by its mid level, the side through the Linkwitz-Riley (4th-order)
+ *   high-pass its mono-bass frequency sets (two Butterworth Web Audio high-pass biquads in series), then by its
+ *   width and side level.
  * A device no rule covers throws, so no case can lean on a sound the law does not make.
  *
  * Mixer: the fader's linear gain, then a constant-power pan. A bus sums the post-fader (or pre-fader)
@@ -306,12 +307,12 @@ function peaking(frequency: number, gainDb: number, q: number): Biquad {
 }
 
 /**
- * The Web Audio `highpass` response the widener's mono-bass filter is (`createStereoWidener`): the Audio EQ
- * Cookbook high-pass, with the node's Q read as a resonance in decibels, and the node's default of 1 dB.
+ * One Butterworth stage of the widener's mono-bass filter (`createStereoWidener` cascades two of them into a
+ * Linkwitz-Riley high-pass): the Audio EQ Cookbook high-pass, with the node's Q read in decibels.
  */
 function highPass(frequency: number): Biquad {
     const omega = (2 * Math.PI * frequency) / SAMPLE_RATE;
-    const alpha = Math.sin(omega) / (2 * 10 ** (HIGH_PASS_RESONANCE_DB / 20));
+    const alpha = Math.sin(omega) / (2 * 10 ** (BUTTERWORTH_Q_DB / 20));
     const cos = Math.cos(omega);
     return normalise((1 + cos) / 2, -(1 + cos), (1 + cos) / 2, 1 + alpha, -2 * cos, 1 - alpha);
 }
@@ -346,7 +347,7 @@ function widen(signal: Stereo, settings: { width: number; midDb: number; sideDb:
     for (let frame = 0; frame < frames; frame++) {
         side[frame] = (signal.left[frame]! - signal.right[frame]!) / 2;
     }
-    const sideHigh = filter(side, [highPass(settings.monoBassHz)]);
+    const sideHigh = filter(side, [highPass(settings.monoBassHz), highPass(settings.monoBassHz)]);
     const midGain = 10 ** (settings.midDb / 20);
     const sideGain = settings.width * 10 ** (settings.sideDb / 20);
     const left = new Float64Array(frames);

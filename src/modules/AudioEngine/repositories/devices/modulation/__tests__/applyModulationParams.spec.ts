@@ -233,13 +233,15 @@ describe('applyStereoWidenerParams', () => {
         expect(param(device.namedNodes!.midGain, 'gain').value).toBeCloseTo(10 ** (-6 / 20));
         expect(param(device.namedNodes!.sideLevel, 'gain').value).toBeCloseTo(10 ** (-12 / 20));
         expect(param(device.namedNodes!.monoBassFilter, 'frequency').value).toBe(120);
+        expect(param(device.namedNodes!.monoBassFilterSecondStage, 'frequency').value).toBe(120);
     });
 
     it('resolves nodes through the nodes[] fallback when namedNodes is absent', () => {
         const ctx = createMockAudioContext();
         const base = createStereoWidener(asBaseAudioContext(ctx));
         // nodes: [input(0), output(1), splitter(2), merger(3), midSum(4), sideSum(5),
-        // rightInvert(6), midGain(7), sideGain(8), monoBassFilter(9), sideInvert(10), sideLevel(11)]
+        // rightInvert(6), midGain(7), sideGain(8), monoBassFilter(9), sideInvert(10), sideLevel(11),
+        // monoBassFilterSecondStage(12)]
         const fallback = deviceFromNodesOnly(base.nodes);
         applyStereoWidenerParams(fallback, {
             'width-amount': 0.8,
@@ -251,6 +253,7 @@ describe('applyStereoWidenerParams', () => {
         expect(param(fallback.nodes[7], 'gain').value).toBe(10 ** (0 / 20));
         expect(param(fallback.nodes[11], 'gain').value).toBeCloseTo(10 ** (6 / 20));
         expect(param(fallback.nodes[9], 'frequency').value).toBe(80);
+        expect(param(fallback.nodes[12], 'frequency').value).toBe(80);
     });
 
     it('leaves values untouched when params object is empty', () => {

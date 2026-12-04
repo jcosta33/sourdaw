@@ -198,12 +198,13 @@ describe('acceptance render law stereo widener mono-bass filter', () => {
         return left.slice(left.length / 2).reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0) / SOURCE_LEVEL;
     }
 
-    it('passes a side tone at the crossover at the filter resonance, the one-biquad high-pass the node is', () => {
-        expect(sideToneLevel(SIDE_TONE_HZ)).toBeCloseTo(10 ** (1 / 20), 1);
+    it('passes a side tone at the crossover at half amplitude, the -6 dB point of the Linkwitz-Riley high-pass', () => {
+        expect(sideToneLevel(SIDE_TONE_HZ)).toBeCloseTo(0.5, 1);
     });
 
     it('removes the side an octave below the crossover and leaves the side far above it untouched', () => {
-        expect(sideToneLevel(SIDE_TONE_HZ * 2)).toBeLessThan(0.3);
+        // Linkwitz-Riley 4th order at half the crossover: x^4 / (1 + x^4) = 1/17, about -24.6 dB.
+        expect(sideToneLevel(SIDE_TONE_HZ * 2)).toBeCloseTo(1 / 17, 2);
         expect(sideToneLevel(20)).toBeCloseTo(1, 1);
     });
 });
