@@ -3117,8 +3117,6 @@ describe('a call reads the figures of the other tracks in its scope only where t
     it.each([
         // Vocals binds no figure of its own, so the 60% Drums states is read for it too.
         ['set Drums volume to 60% and Vocals too', [mixDrums, mixVocals], 0.6],
-        // 75% precedes every track, so it binds to none and stays readable for both.
-        ['set the volume to 75% on Vocals from bar 5 and Drums from bar 9', [mixVocals, mixDrums], 0.75],
     ])('grounds "%s" for every track', (prompt, tracks, gain) => {
         const result = compileMix(
             prompt,
@@ -3127,6 +3125,20 @@ describe('a call reads the figures of the other tracks in its scope only where t
 
         expect(result.rejections).toEqual([]);
         expect(targetsOf(result)).toEqual(tracks.map((track) => track.id));
+    });
+
+    it('refuses "set the volume to 75% on Vocals from bar 5 and Drums from bar 9": a bar range limits a whole-song level', () => {
+        const result = compileMix('set the volume to 75% on Vocals from bar 5 and Drums from bar 9', [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
+        ]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(2);
+        for (const rejection of result.rejections) {
+            expect(rejection.reason).toContain('limits it to part of the song');
+        }
+        expect(result.rejections.some((rejection) => rejection.reason.includes('"Drums from bar 9"'))).toBe(true);
     });
 
     it.each([
