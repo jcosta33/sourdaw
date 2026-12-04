@@ -138,7 +138,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/semanticProjectQueries.spec.ts",
-                    "digest": "2b4534bfa3bf29f8063545044f32447c721e7c656d317895c239182d0a449a7b"
+                    "digest": "8a0d4b80e6957a1470023fb50510b1ecf20aaa4387ea4d5c94d873b5411d4ca1"
                 }
             ]
         },
@@ -614,7 +614,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/agentGraphBoundary.spec.ts",
-                    "digest": "d9fc9ee32e53642229ea973c88d66d219f15be3719da461a1ebf957bd6702116"
+                    "digest": "cbc9ee8e46d415268bcb15bef5cd68c4b17062c6d3e22243b975bfe9d203bbdd"
                 },
                 {
                     "path": "src/modules/AudioEngine/useCases/__tests__/singleAudioContextInvariant.spec.ts",
