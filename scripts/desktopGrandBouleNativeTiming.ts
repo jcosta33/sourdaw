@@ -90,7 +90,7 @@ export async function readGrandBouleNativeTiming(
     }
 
     let captureClock: NativeClock | null = null;
-    if (position.captureClock != null) {
+    if (position.captureClock !== null && position.captureClock !== undefined) {
         const clock = object(position.captureClock);
         if (
             !clock ||
@@ -115,7 +115,7 @@ export async function readGrandBouleNativeTiming(
     }
 
     let captureClockQuery: NativeQuery | null = null;
-    if (position.captureClockQuery != null) {
+    if (position.captureClockQuery !== null && position.captureClockQuery !== undefined) {
         const query = object(position.captureClockQuery);
         if (
             !query ||
