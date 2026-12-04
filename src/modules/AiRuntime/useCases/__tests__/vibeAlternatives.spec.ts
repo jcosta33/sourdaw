@@ -297,7 +297,7 @@ describe('a brief request whose characters admit more than one reading', () => {
                 'Batch 3 of 4: dark vocal',
                 'Vocal: Upper shelf cut with an upper-mid dip. Expected: spectral centroid down, frequency-band energy (presence) down.',
                 'Batch 4 of 4: dark bass',
-                'Bass: Harmonic top removed above the note region. Expected: spectral centroid down, frequency-band energy (high-mid) down.',
+                'Bass: Harmonic top removed above the note region. Expected: frequency-band energy (bass) up, frequency-band energy (high-mid) down.',
             ],
             [
                 'Batch 2 of 4: warm drums',
