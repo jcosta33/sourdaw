@@ -8,7 +8,6 @@ type AttachSidechainCompressorInput = {
     ratio?: number;
     attack?: number;
     release?: number;
-    knee?: number;
     makeup?: number;
 };
 
@@ -24,7 +23,6 @@ export function attachSidechainCompressor(input: AttachSidechainCompressorInput)
             'sc-comp-ratio': input.ratio ?? 4,
             'sc-comp-attack': input.attack ?? 5,
             'sc-comp-release': input.release ?? 180,
-            'sc-comp-knee': input.knee ?? 6,
             'sc-comp-makeup': input.makeup ?? 2,
         },
     };

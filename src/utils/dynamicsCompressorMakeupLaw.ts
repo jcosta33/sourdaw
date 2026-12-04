@@ -92,10 +92,20 @@ function kneeAtSlope(desiredSlope: number, thresholdDb: number, kneeDb: number, 
     return k;
 }
 
+/** The curve the node actually runs: each setting clamped to the range Chromium clamps its AudioParam to. */
+export function clampDynamicsCompressorCurve(curve: DynamicsCompressorStaticCurve): DynamicsCompressorStaticCurve {
+    return {
+        thresholdDb: clamp(curve.thresholdDb, THRESHOLD_RANGE_DB),
+        kneeDb: clamp(curve.kneeDb, KNEE_RANGE_DB),
+        ratio: clamp(curve.ratio, RATIO_RANGE),
+    };
+}
+
 function resolveCurve(curve: DynamicsCompressorStaticCurve): ResolvedCurve {
-    const thresholdDb = f(clamp(curve.thresholdDb, THRESHOLD_RANGE_DB));
-    const kneeDb = f(clamp(curve.kneeDb, KNEE_RANGE_DB));
-    const ratio = f(clamp(curve.ratio, RATIO_RANGE));
+    const clamped = clampDynamicsCompressorCurve(curve);
+    const thresholdDb = f(clamped.thresholdDb);
+    const kneeDb = f(clamped.kneeDb);
+    const ratio = f(clamped.ratio);
     const linearThreshold = decibelsToLinear(thresholdDb);
     const slope = f(1 / ratio);
     const k = kneeAtSlope(slope, thresholdDb, kneeDb, linearThreshold);

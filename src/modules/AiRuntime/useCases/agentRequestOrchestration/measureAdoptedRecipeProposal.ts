@@ -7,8 +7,9 @@ import { describeAgentRunPlanBoundRefusal } from '../describeAgentRunPlanBoundRe
 import { type getProjectContext } from '../getProjectContext';
 import { prepareMetricGoalPreview } from '../prepareMetricGoalPreview';
 
+import { admitBatchPreviewEvidence } from './admitBatchPreviewEvidence';
+import { type PreviewReceipts } from './buildPreviewEvidenceRecord';
 import { type readAdoptedRecipeMetricState } from './readAdoptedRecipeMetricState';
-import { recordBatchPreviewEvidence } from './recordBatchPreviewEvidence';
 
 type CompiledExecution = ReturnType<typeof compileAgentActionExecution>;
 
@@ -18,7 +19,13 @@ type AdoptedRecipeMeasurement =
     | { status: 'stopped' }
     /** The run's plan cannot hold the preview's evidence; the request ends with this reason and persists nothing. */
     | { status: 'refused'; reason: string }
-    | { status: 'measured'; metricGoalState: string; agentApproval: CompiledExecution['agentApproval'] };
+    | {
+          status: 'measured';
+          metricGoalState: string;
+          agentApproval: CompiledExecution['agentApproval'];
+          /** What the preview read; the run's plan keeps it only once the card citing it is stored. */
+          receipts: PreviewReceipts;
+      };
 
 /**
  * An adopted recipe proposal whose recipes promise something (the caller reads that synchronously,
@@ -68,7 +75,7 @@ export async function measureAdoptedRecipeProposal(input: {
         requireExplicitApproval: true,
         metricGoalState: JSON.stringify(proof.state),
     });
-    const planRefusal = recordBatchPreviewEvidence(
+    const planRefusal = admitBatchPreviewEvidence(
         liveRun,
         input.revision,
         agentApproval.metricGoalState,
@@ -77,5 +84,10 @@ export async function measureAdoptedRecipeProposal(input: {
     if (planRefusal !== null) {
         return { status: 'refused', reason: describeAgentRunPlanBoundRefusal(planRefusal) };
     }
-    return { status: 'measured', metricGoalState: JSON.stringify(proof.state), agentApproval };
+    return {
+        status: 'measured',
+        metricGoalState: JSON.stringify(proof.state),
+        agentApproval,
+        receipts: proof.receipts,
+    };
 }

@@ -10,6 +10,8 @@ import { createReadyHandshake, ensureWorkletRegistered, fetchWasmModule } from '
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
 import kneadProcessorUrl from '../worklets/kneadProcessor.ts?worker&url';
 
+import { requestLatencyReport } from './requestLatencyReport';
+
 const DEFAULT_WASM_URL = '/wasm/daw-dsp/daw_dsp_bg.wasm';
 
 export type KneadNodeResult = {
@@ -19,6 +21,8 @@ export type KneadNodeResult = {
     updateState: (state: Record<string, unknown>) => void;
     destroy: () => void;
     ready: Promise<Record<string, unknown>>;
+    /** The engine's latency in frames after every parameter already posted. */
+    requestLatencySamples?: () => Promise<number>;
 };
 
 export function isKneadDevice(deviceType: string): boolean {
@@ -89,5 +93,6 @@ export async function createKneadNode(
             node.port.close();
         },
         ready: readyPromise,
+        requestLatencySamples: () => requestLatencyReport(node.port, 'knead'),
     };
 }

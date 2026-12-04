@@ -64,6 +64,35 @@ import {
 } from '../lintSizeCeilings';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
+// Measured 0.7 to 1.2 s per node subprocess case idle and 5.2 s under load; the child limit sits below the case's.
+const CASE_TIMEOUT_MS = 30_000;
+const CHILD_TIMEOUT_MS = 20_000;
+
+// A synchronous spawn blocks the worker, so Vitest cannot interrupt it: bound the child below the case
+// timeout so a hung command fails the case instead of blocking the run.
+function runBoundedNode(
+    args: string[],
+    cwd: string,
+    timeoutMs: number
+): { status: number | null; stdout: string; stderr: string } {
+    const result = spawnSync(process.execPath, args, { cwd, encoding: 'utf8', timeout: timeoutMs });
+    const command = `node ${args.join(' ').slice(0, 80)}`;
+    if (result.error) {
+        throw new Error(`${command} did not finish within ${timeoutMs} ms: ${result.error.message}`);
+    }
+    if (result.signal) {
+        throw new Error(`${command} was killed by ${result.signal}`);
+    }
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+describe('bounded node child', () => {
+    it('should fail with the timeout message when the child outlives its limit', () => {
+        expect(() => runBoundedNode(['-e', 'setInterval(() => {}, 1000)'], repoRoot, 300)).toThrow(
+            'did not finish within 300 ms'
+        );
+    });
+});
 
 describe('eslint size-ceiling baseline', () => {
     it('should not be empty, so the checks below cannot pass vacuously', () => {
@@ -76,7 +105,8 @@ describe('eslint size-ceiling baseline', () => {
         expect(new Set(sizeBaselineFiles).size).toBe(sizeBaselineFiles.length);
     });
 
-    it('should name only files that still exist on disk', () => {
+    // Stats every baselined file; measured 7.1 s under host load (timed out at 5 s), tens of ms when idle.
+    it('should name only files that still exist on disk', { timeout: 30_000 }, () => {
         const missing = sizeBaselineFiles.filter((relativePath) => !existsSync(resolve(repoRoot, relativePath)));
         expect(missing).toEqual([]);
     });
@@ -381,7 +411,8 @@ describe('recorded lint size ceilings', () => {
         expect(written).toEqual([...written].sort());
     });
 
-    it('should hold every baselined file within its recorded ceiling', () => {
+    // Reads every baselined file synchronously; measured 0.23 s on an idle host, timed out at 5 s under host load.
+    it('should hold every baselined file within its recorded ceiling', { timeout: 30_000 }, () => {
         const violations = findSizeCeilingViolations({
             baselineFiles: sizeBaselineFiles,
             ceilings: readSizeCeilings(repoRoot),
@@ -559,6 +590,7 @@ function evaluateInNode(absolutePath: string): Promise<unknown> {
     const script = 'import(process.argv[1]).then((m) => process.stdout.write(JSON.stringify(m)))';
     const output = execFileSync('node', ['--input-type=module', '-e', script, pathToFileURL(absolutePath).href], {
         encoding: 'utf8',
+        timeout: CHILD_TIMEOUT_MS,
     });
     return Promise.resolve(JSON.parse(output));
 }
@@ -601,11 +633,12 @@ describe('entry module detection', () => {
     });
 });
 
-describe('size baseline check against the merge base', () => {
+// Every case here runs git and node children against a temporary repository; the 5 s default cannot bound them under host load.
+describe('size baseline check against the merge base', { timeout: CASE_TIMEOUT_MS }, () => {
     let dir = '';
 
     function git(...args: string[]): string {
-        return execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+        return execFileSync('git', args, { cwd: dir, encoding: 'utf8', timeout: CHILD_TIMEOUT_MS });
     }
 
     function writeBaseline(files: string[], ceilings: Record<string, number>): void {
@@ -881,30 +914,31 @@ describe('size baseline check against the merge base', () => {
     });
 
     describe('as a command', () => {
+        function runNode(args: string[]): { status: number | null; stdout: string; stderr: string } {
+            return runBoundedNode(args, dir, CHILD_TIMEOUT_MS);
+        }
+
         function runCli(): { status: number; stdout: string; stderr: string } {
             mkdirSync(join(dir, 'scripts'), { recursive: true });
             for (const name of ['checkSizeBaselineShrinks.ts', 'lintSizeCeilings.ts', 'lintQualityBudget.ts']) {
                 copyFileSync(resolve(__dirname, '..', name), join(dir, 'scripts', name));
             }
             writeFileSync(join(dir, 'oxlint-quality-baseline.json'), '{}\n');
-            const result = spawnSync('node', ['scripts/checkSizeBaselineShrinks.ts'], { cwd: dir, encoding: 'utf8' });
+            const result = runNode(['scripts/checkSizeBaselineShrinks.ts']);
             return { status: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
         }
 
-        describe('existing native complexity findings', () => {
+        // Each case boots a node subprocess (the real module loader, which Vitest's in-process import cannot
+        // stand in for) that spawns the native complexity scorer; measured 0.8 to 1.2 s idle, 5.2 s under load.
+        describe('existing native complexity findings', { timeout: CASE_TIMEOUT_MS }, () => {
             function runFixtureCli(): { status: number | null; stdout: string; stderr: string } {
                 const entry = pathToFileURL(join(repoRoot, 'scripts/checkSizeBaselineShrinks.ts')).href;
-                const result = spawnSync(
-                    process.execPath,
-                    [
-                        '--input-type=module',
-                        '--eval',
-                        `import { runSizeBaselineCheck } from ${JSON.stringify(entry)};
+                return runNode([
+                    '--input-type=module',
+                    '--eval',
+                    `import { runSizeBaselineCheck } from ${JSON.stringify(entry)};
                         process.exitCode = await runSizeBaselineCheck(process.cwd());`,
-                    ],
-                    { cwd: dir, encoding: 'utf8' }
-                );
-                return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+                ]);
             }
 
             function body(score: number): string {
@@ -1039,57 +1073,62 @@ describe('size baseline check against the merge base', () => {
             });
         });
 
-        it('should exit 1 and print the finding for an added path', () => {
-            git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-            writeBaseline(['a.ts', 'b.ts', 'z.ts'], { 'a.ts': 700, 'b.ts': 800, 'z.ts': 950 });
-            const { status, stderr } = runCli();
-            expect({ status, mentionsPath: stderr.includes('z.ts: added to eslint.size-baseline.mjs') }).toEqual({
-                status: 1,
-                mentionsPath: true,
-            });
-        });
-
-        it('should exit 1 for a path the head appends through concat, which the text reader cannot see', () => {
-            writeBaseline(['a.ts'], { 'a.ts': 700 });
-            commit('base with one path');
-            git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-            writeFileSync(
-                join(dir, 'eslint.size-baseline.mjs'),
-                "export const sizeBaselineFiles = ['a.ts'].concat(['src/Big.ts']);\n"
-            );
-            const { status, stderr } = runCli();
-            expect({ status, mentionsPath: stderr.includes('src/Big.ts: added to eslint.size-baseline.mjs') }).toEqual({
-                status: 1,
-                mentionsPath: true,
-            });
-        });
-
-        it('should still check when started through a symlink to the checkout', () => {
-            git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-            writeBaseline(['a.ts', 'b.ts', 'z.ts'], { 'a.ts': 700, 'b.ts': 800, 'z.ts': 950 });
-            runCli();
-            const link = `${dir}-link`;
-            symlinkSync(dir, link);
-            try {
-                const result = spawnSync('node', [join(link, 'scripts/checkSizeBaselineShrinks.ts')], {
-                    cwd: dir,
-                    encoding: 'utf8',
-                });
-                expect({ status: result.status, mentionsPath: result.stderr.includes('z.ts: added') }).toEqual({
+        // The four cases below each boot node on the real script (runCli, or the symlinked entry), which
+        // Vitest's 5 s default cannot bound under host load: an added path, a concat-appended path, the
+        // symlinked entry and a clean head.
+        describe('node subprocess cases', { timeout: CASE_TIMEOUT_MS }, () => {
+            it('should exit 1 and print the finding for an added path', () => {
+                git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+                writeBaseline(['a.ts', 'b.ts', 'z.ts'], { 'a.ts': 700, 'b.ts': 800, 'z.ts': 950 });
+                const { status, stderr } = runCli();
+                expect({ status, mentionsPath: stderr.includes('z.ts: added to eslint.size-baseline.mjs') }).toEqual({
                     status: 1,
                     mentionsPath: true,
                 });
-            } finally {
-                rmSync(link, { force: true });
-            }
-        });
+            });
 
-        it('should exit 0 and print the success line for a clean head', () => {
-            git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-            const { status, stdout } = runCli();
-            expect({ status, stdout }).toEqual({
-                status: 0,
-                stdout: 'Size and lint quality baselines only shrink against the merge base.\n',
+            it('should exit 1 for a path the head appends through concat, which the text reader cannot see', () => {
+                writeBaseline(['a.ts'], { 'a.ts': 700 });
+                commit('base with one path');
+                git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+                writeFileSync(
+                    join(dir, 'eslint.size-baseline.mjs'),
+                    "export const sizeBaselineFiles = ['a.ts'].concat(['src/Big.ts']);\n"
+                );
+                const { status, stderr } = runCli();
+                expect({
+                    status,
+                    mentionsPath: stderr.includes('src/Big.ts: added to eslint.size-baseline.mjs'),
+                }).toEqual({
+                    status: 1,
+                    mentionsPath: true,
+                });
+            });
+
+            it('should still check when started through a symlink to the checkout', () => {
+                git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+                writeBaseline(['a.ts', 'b.ts', 'z.ts'], { 'a.ts': 700, 'b.ts': 800, 'z.ts': 950 });
+                runCli();
+                const link = `${dir}-link`;
+                symlinkSync(dir, link);
+                try {
+                    const result = runNode([join(link, 'scripts/checkSizeBaselineShrinks.ts')]);
+                    expect({ status: result.status, mentionsPath: result.stderr.includes('z.ts: added') }).toEqual({
+                        status: 1,
+                        mentionsPath: true,
+                    });
+                } finally {
+                    rmSync(link, { force: true });
+                }
+            });
+
+            it('should exit 0 and print the success line for a clean head', () => {
+                git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+                const { status, stdout } = runCli();
+                expect({ status, stdout }).toEqual({
+                    status: 0,
+                    stdout: 'Size and lint quality baselines only shrink against the merge base.\n',
+                });
             });
         });
     });

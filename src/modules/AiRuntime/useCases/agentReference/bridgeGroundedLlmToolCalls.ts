@@ -117,10 +117,7 @@ import {
     type SyncopatedArpeggioRequestScope,
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
-import {
-    bindDecibelFiguresToReferences,
-    type PromptReferenceSpan,
-} from './groundingStrategies/bindDecibelFiguresToReferences';
+import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
 import {
     classifyPromptDecibelFigures,
     type PromptDecibelFigure,
@@ -131,11 +128,14 @@ import {
     type ClearSolosRestrictionActionSpan,
 } from './groundingStrategies/collectClearSolosRestrictionClauses';
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
+import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
 import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPromptEvidence';
+import { getAnchorReferences } from './groundingStrategies/getAnchorReferences';
+import { getAnchorValueScope } from './groundingStrategies/getAnchorValueScope';
 import { getCallOrderingRejection } from './groundingStrategies/getCallOrderingRejection';
 import { getCancellationCues } from './groundingStrategies/getCancellationCues';
 import { getGlueClipPairTargetPattern } from './groundingStrategies/getGlueClipPairTargetPattern';
@@ -144,6 +144,8 @@ import { getNearestIntentAction } from './groundingStrategies/getNearestIntentAc
 import { getPoliteCommandPrefixLength } from './groundingStrategies/getPoliteCommandPrefixLength';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { getReferencedCancellationAction } from './groundingStrategies/getReferencedCancellationAction';
+import { getReferenceRanges, type ReferenceRange } from './groundingStrategies/getReferenceRanges';
+import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getUniversalTrackControlIntentPhrases } from './groundingStrategies/getUniversalTrackControlIntentPhrases';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
@@ -799,24 +801,6 @@ function isExplicitDirectionalCommandClause(
     });
 }
 
-type ReferenceRange = {
-    end: number;
-    start: number;
-};
-
-function getReferenceRanges(commandSource: string, reference: string): ReferenceRange[] {
-    const referenceTokens = normalizePromptText(reference).split(' ').filter(Boolean);
-    if (referenceTokens.length === 0) {
-        return [];
-    }
-    const normalizedReferencePattern = referenceTokens.map(escapeRegExp).join('[^\\p{L}\\p{N}]+');
-    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${normalizedReferencePattern}(?![\\p{L}\\p{N}])`, 'giu');
-    return [...commandSource.matchAll(pattern)].map((match) => ({
-        start: match.index,
-        end: match.index + match[0].length,
-    }));
-}
-
 function getControlCarrierEnd(commandSource: string, carrierPhrases: readonly string[]): number | null {
     let carrierEnd: number | null = null;
     for (const carrierPhrase of carrierPhrases) {
@@ -1234,7 +1218,7 @@ function getProposedCreationNames(
 
 /**
  * Whether a clause continues the level change before it onto this action's own fader: one more track
- * reference and its figure, naming no other fader and no object other than a track.
+ * reference and its figure in decibels or percent, naming no other fader and no object other than a track.
  */
 function continuesActionFaderLevel(input: {
     actionName: string;
@@ -1242,10 +1226,11 @@ function continuesActionFaderLevel(input: {
     context: ProjectContext;
     decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[];
     groundingRules: GroundingRules;
+    previousScope: ActionPromptScope | undefined;
 }): boolean {
     const { actionName, clause, context } = input;
     return (
-        isLevelContinuationClause(clause.masked, input.decibelLevelForms) &&
+        continuesLevelChange(clause, input.decibelLevelForms, input.previousScope, context) &&
         !namesLevelOutsideActionFader(actionName, clause, context) &&
         !continuesOntoNonTrackObject(input.groundingRules.targetRules[0]?.capability, clause, context)
     );
@@ -1273,7 +1258,7 @@ function readsAsTrackLevelClause(
  */
 function mergeLevelContinuation(
     scope: PromptClauseScope,
-    continuation: { end: number },
+    continuation: { start: number; end: number },
     prompt: string,
     maskedPrompt: string
 ): PromptClauseScope {
@@ -1281,8 +1266,10 @@ function mergeLevelContinuation(
         destination: getTargetPromptScope(scope, 'destination'),
         source: getTargetPromptScope(scope, 'source'),
     };
+    const earlierContinuationStarts = scope.continuationStarts ?? [];
     return {
         ...scope,
+        continuationStarts: [...earlierContinuationStarts, continuation.start - scope.start],
         end: continuation.end,
         masked: maskedPrompt.slice(scope.start, continuation.end),
         referenceSlots: (scope.referenceSlots ?? 1) + 1,
@@ -1411,14 +1398,18 @@ function getSendSetScope(input: {
 /**
  * Whether the list, read with its members as one, is a level clause in the shape a single target's is,
  * so "lower the volume of the Drums and the Bass by 3 dB" reads as "lower the volume of the Drums by 3 dB".
+ * The level reading counts decibel figures alone, so a second percent figure is counted here: in "set the
+ * volume to 75% on Vocals, Drums to 60%" Drums states its own level and is no member of a list.
  */
 function readsAsCollapsedLevelClause(
     list: CoordinatedTrackList,
     input: { actionName: string; catalog: GroundingCatalog; context: ProjectContext }
 ): boolean {
     const entry = input.catalog.find((candidate) => candidate.actionType === input.actionName);
+    const percentFigures = findPromptNumbers(list.collapsedMasked).filter((number) => number.raw.endsWith('%'));
     return (
         entry !== undefined &&
+        percentFigures.length < 2 &&
         readsAsLevelClause({
             clause: { masked: list.collapsedMasked, text: list.collapsedText },
             closesOnRange: declaresRange(input.actionName),
@@ -1840,7 +1831,7 @@ function resolveActionPromptScope({
         const previousScope = matchingScopes.at(-1);
         if (
             continuesScope &&
-            continuesActionFaderLevel({ actionName, clause, context, decibelLevelForms, groundingRules })
+            continuesActionFaderLevel({ actionName, clause, context, decibelLevelForms, groundingRules, previousScope })
         ) {
             if (previousScope) {
                 matchingScopes[matchingScopes.length - 1] = mergeLevelContinuation(
@@ -2902,28 +2893,6 @@ function getStatedDecibelFigures(
 }
 
 /**
- * Every named project object the scope text names, longest name first, one span per stretch of text.
- * A name is as long as the words {@link getReferenceRanges} matches, so symbols it never matches ("Chorus
- * ***") cannot rank a shorter name above a longer one ("Chorus 2").
- */
-function getNamedReferenceSpans(
-    scopeText: string,
-    objects: readonly { id: string; name: string }[]
-): PromptReferenceSpan[] {
-    const matchedLength = (name: string) => normalizePromptText(name).length;
-    const spans: PromptReferenceSpan[] = [];
-    for (const object of objects.toSorted((left, right) => matchedLength(right.name) - matchedLength(left.name))) {
-        for (const range of getReferenceRanges(scopeText, object.name)) {
-            if (spans.some((span) => range.start < span.end && range.end > span.start)) {
-                continue;
-            }
-            spans.push({ ...range, id: object.id });
-        }
-    }
-    return spans;
-}
-
-/**
  * The name of the one existing section a section request states, whole, between its section intent
  * and its beat range ("remove the section Chorus Two from beat 16 to beat 32"); null when that text is
  * no section's whole name or a name several sections share. The text and each name are normalized
@@ -2947,55 +2916,23 @@ function getWholeSectionReferenceName(
 }
 
 /**
- * The bus a `send:<busId>` automation target names. The request names that bus to say whose send
- * the level moves ("duck the Drums send to the Drum Bus to -12 dB"), so it is the send's
- * destination, never a second track competing for the figure.
- */
-function getSendLaneBusId(groundedArguments: Record<string, unknown>): string | undefined {
-    const parameterId = groundedArguments.parameterId;
-    return typeof parameterId === 'string' && parameterId.startsWith('send:')
-        ? parameterId.slice('send:'.length)
-        : undefined;
-}
-
-/**
  * The decibel figures a scope naming several tracks binds to this call's own track, or `undefined`
  * when the scope names fewer than two and every figure it states is this call's. The call's track
  * is its first grounded non-destination target; tracks the call's other targets name, such as the
  * bus a send feeds, are not candidates.
  */
-
 function getReferenceBoundDecibelFigures(
     actionScope: ActionPromptScope,
     targetRules: GroundingRules['targetRules'],
     groundedArguments: Record<string, unknown>,
     context: ProjectContext
 ): readonly PromptDecibelFigure[] | undefined {
-    const anchorRule = targetRules.find(
-        (targetRule) =>
-            targetRule.promptRole !== 'destination' && typeof groundedArguments[targetRule.argument] === 'string'
-    );
-    const anchorId = anchorRule ? groundedArguments[anchorRule.argument] : undefined;
-    if (typeof anchorId !== 'string' || !context.tracks.some((track) => track.id === anchorId)) {
-        return undefined;
-    }
-    const otherTargetIds = new Set([
-        ...targetRules
-            .filter((targetRule) => targetRule !== anchorRule)
-            .map((targetRule) => groundedArguments[targetRule.argument]),
-        getSendLaneBusId(groundedArguments),
-    ]);
-    const references =
-        actionScope.coordinatedTargets?.references ??
-        getNamedReferenceSpans(
-            actionScope.text,
-            context.tracks.filter((track) => !otherTargetIds.has(track.id))
-        );
-    if (new Set(references.map((reference) => reference.id)).size < 2) {
+    const anchored = getAnchorReferences(actionScope, targetRules, groundedArguments, context);
+    if (anchored === undefined) {
         return undefined;
     }
     const figures = classifyPromptDecibelFigures(actionScope.masked, findPromptNumbers(actionScope.masked));
-    return bindDecibelFiguresToReferences(actionScope.text, references, figures).get(anchorId) ?? [];
+    return bindDecibelFiguresToReferences(actionScope.text, anchored.references, figures).get(anchored.anchorId) ?? [];
 }
 
 /**
@@ -4233,6 +4170,7 @@ function validateGroundedValues(
         groundedArguments,
         context
     );
+    const valueScope = getAnchorValueScope(actionScope, groundingRules.targetRules, groundedArguments, context);
     for (const valueRule of groundingRules.valueRules) {
         if (statesLevelInAnotherForm(valueRule, groundingRules, groundedArguments)) {
             continue;
@@ -4244,7 +4182,7 @@ function validateGroundedValues(
             valueRejection = validateGroundedValue(
                 valueRule,
                 assertedValue,
-                actionScope,
+                valueScope,
                 groundedArguments,
                 context,
                 admitsCreativeCall,
@@ -4616,6 +4554,16 @@ function getWrittenValueTexts(call: ToolCallResult): string[] {
  */
 function getBatchWrittenValueTexts(calls: readonly ToolCallResult[]): string[] {
     return [...new Set(calls.flatMap(getWrittenValueTexts))];
+}
+
+/** Where the request states the clause a call was grounded in, when that clause has a place in it. */
+function getInstructionRange(
+    scope: (ActionPromptScope & Partial<Pick<PromptClauseScope, 'start'>>) | null
+): { start: number; end: number } | undefined {
+    if (scope?.start === undefined) {
+        return undefined;
+    }
+    return { start: scope.start, end: scope.start + scope.text.length };
 }
 
 function admitsCompilerResolvedTargetWithoutReferenceResolution(actionName: string, prompt: string): boolean {
@@ -5034,6 +4982,7 @@ function groundToolCall({
     const actionScope =
         resolvedActionScope ??
         (admitsPlanCreatedObject || admitsCreativeWholePrompt ? buildWholePromptActionScope(prompt, context) : null);
+    const instruction = getInstructionRange(resolvedActionScope);
     if (!actionScope) {
         return rejection(index, call.name, 'Provider action is not grounded in the user request');
     }
@@ -5220,6 +5169,7 @@ function groundToolCall({
                     context,
                     referenceResolved: false,
                     selectorTerms: compiledSelectorTerms,
+                    instruction,
                     targetIds: compilerTargetOverride.stableIds,
                 }),
                 targetRule.argument
@@ -5351,6 +5301,7 @@ function groundToolCall({
                       dependencyId: typeof dependencyValue === 'string' ? dependencyValue : undefined,
                       referenceResolved: false,
                       selectorTerms: compiledSelectorTerms,
+                      instruction,
                       targetIds: compilerTargetOverride.stableIds,
                   }
                 : null;
