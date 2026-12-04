@@ -96,6 +96,11 @@ export type HandlerValidationContext = {
     readonly undoEntryId?: string;
     /** Command grants this to live executions that can report a re-created device from their owned publication. */
     readonly rebindDeviceHistory?: (owner: HandlerDeviceOwnerChange) => void;
+    /**
+     * The batch replays recorded undo or redo steps rather than a fresh request. Only the history replay
+     * executors set it, never a command payload, so a fresh batch is always validated as one.
+     */
+    readonly replaysRecordedHistory?: boolean;
     /** Command-owned pending history identity, never an action argument or persisted capability. */
     readonly recordedRedo?: {
         readonly inverseAction: AppAction | null;
