@@ -113,6 +113,49 @@ function placeOnOwnTime(event: LiveMidiEvent, delay: number, loop?: LoopPassRegi
     return { event: { ...event, time: placement.time }, scope: placement.scope };
 }
 
+function loopStrikesOf(placed: readonly PlacedEvent[]): AudioGraphMidiNoteEvent[] {
+    return placed.flatMap(({ event, scope }) =>
+        scope === 'every-pass' && isMidiNoteEvent(event) && event.isNoteOn ? [event] : []
+    );
+}
+
+/**
+ * End each wrapped note one frame before the loop's own next strike of its key.
+ *
+ * The projection resolves same-key overlaps on written times, where a note near
+ * the loop end and one near its start never meet; wrapped, they share the next
+ * pass, and the engine holds one bit per key. The wrapped strike always comes
+ * first, because its overshoot past the loop end is shorter than the delay
+ * every loop strike carries, so only the wrapped release moves.
+ */
+function endWrappedNotesBeforeLoopStrikes(placed: readonly PlacedEvent[], frameSeconds: number): PlacedEvent[] {
+    const loopStrikes = loopStrikesOf(placed);
+    const wrappedStrikeTimes = new Map<number, number>();
+    return placed.map((entry) => {
+        const { event } = entry;
+        if (entry.scope !== 'later-passes' || !isMidiNoteEvent(event)) {
+            return entry;
+        }
+        if (event.isNoteOn) {
+            wrappedStrikeTimes.set(noteKey(event), event.time);
+            return entry;
+        }
+        const struck = wrappedStrikeTimes.get(noteKey(event));
+        wrappedStrikeTimes.delete(noteKey(event));
+        const nextLoopStrike = loopStrikes.find(
+            (strike) =>
+                noteKey(strike) === noteKey(event) &&
+                struck !== undefined &&
+                strike.time > struck &&
+                strike.time < event.time
+        );
+        if (!nextLoopStrike) {
+            return entry;
+        }
+        return { ...entry, event: { ...event, time: nextLoopStrike.time - frameSeconds } };
+    });
+}
+
 /**
  * Place one target's events in the pass, sorted as the projection sorts them.
  *
@@ -125,6 +168,7 @@ function placeOnOwnTime(event: LiveMidiEvent, delay: number, loop?: LoopPassRegi
 function placeTargetEvents(
     events: readonly LiveMidiEvent[],
     delay: number,
+    sampleRate: number,
     loop?: LoopPassRegion | null
 ): Readonly<{ events: LiveMidiEvent[]; passScopes: LoopPassScope[] }> {
     const strikes = new Map<number, StrikePlacement>();
@@ -143,10 +187,11 @@ function placeTargetEvents(
         }
         return entry;
     });
-    placed.sort(
+    const resolved = endWrappedNotesBeforeLoopStrikes(placed, 1 / sampleRate);
+    resolved.sort(
         (left, right) => left.event.time - right.event.time || rankOnTime(left.event) - rankOnTime(right.event)
     );
-    return { events: placed.map((entry) => entry.event), passScopes: placed.map((entry) => entry.scope) };
+    return { events: resolved.map((entry) => entry.event), passScopes: resolved.map((entry) => entry.scope) };
 }
 
 /**
@@ -165,11 +210,12 @@ function placeTargetEvents(
 function compensateTargets(
     targets: LiveMidiProgramme['targets'],
     compensationDelaySeconds: (stripId: string) => number,
+    sampleRate: number,
     loop?: LoopPassRegion | null
 ): LiveMidiReadTarget[] {
     return targets.map((entry) => ({
         ...entry,
-        ...placeTargetEvents(entry.events, compensationDelaySeconds(entry.target.trackId), loop),
+        ...placeTargetEvents(entry.events, compensationDelaySeconds(entry.target.trackId), sampleRate, loop),
     }));
 }
 
@@ -231,7 +277,7 @@ export function readLiveMidiProgramme(input: ReadLiveMidiProgrammeInput): LiveMi
     });
     return {
         ...projected,
-        targets: compensateTargets(projected.targets, compensationDelaySeconds, input.loopRegion),
+        targets: compensateTargets(projected.targets, compensationDelaySeconds, input.sampleRate, input.loopRegion),
         probabilitySeed,
     };
 }

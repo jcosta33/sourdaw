@@ -380,6 +380,27 @@ describe('compensated material across a loop seam', () => {
         ]);
     });
 
+    it('ends a wrapped note one frame before the loop’s own strike of its key, as the projection ends an overlap', () => {
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {
+                'lead-clip': [
+                    { id: 'n0', pitch: 62, startBeat: 4.05, duration: 0.5, velocity: 100 },
+                    { id: 'n1', pitch: 62, startBeat: 7.9, duration: 0.5, velocity: 100 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        expect(placementsOf(LOOP, DELAY_SECONDS)).toEqual([
+            `${frameOf(4.15)}:62:on:later-passes`,
+            `${frameOf(4.3) - 1}:62:off:later-passes`,
+            `${frameOf(4.3)}:62:on:every-pass`,
+            `${frameOf(4.8)}:62:off:every-pass`,
+        ]);
+    });
+
     it('brings in a note written before the loop start only for the pass entered from before it', () => {
         writeNotes('lead', [3.7, 3.9]);
 
