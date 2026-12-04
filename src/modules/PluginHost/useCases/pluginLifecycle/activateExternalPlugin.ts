@@ -433,6 +433,10 @@ export function activateExternalPlugin({
                 // Drop the guard so a later rebuild can retry, and the sink
                 // with it since the instance never went live.
                 dropUnpublishedLoad(instanceId);
+            }
+            if (activationHoldsInstance()) {
+                // A load a rebuild overtook writes the slot too: the rebuild's clear erases it, and a rebuild
+                // whose unload rejects never clears, which would leave the slot loading with no message.
                 setActivationStatus(instanceId, 'error', reason);
             }
             logger.warn(`Failed to load external plugin ${pluginId} for instance ${instanceId}: ${reason}`);
