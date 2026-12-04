@@ -1073,8 +1073,13 @@ type FakeInput = {
     gateProvenanceReads?: Array<GateProvenanceFacts | Error>;
     /** Successive crossing reads; once exhausted, every read finds none. */
     lintLedgerCrossings?: LintLedgerCrossing[];
-    /** Successive measurement listings; once exhausted, the last one repeats. */
+    /**
+     * Successive snapshots of every measurement run GitHub holds, advanced by each live-run read;
+     * once exhausted, the last one repeats. Each listing serves its own filter of the snapshot.
+     */
     ledgerMeasurementRunReads?: LedgerMeasurementRun[][];
+    /** Run ids older than the recent listing's window: only the pair and live listings return them. */
+    ledgerMeasurementOutsideWindow?: number[];
     /** Latest-attempt evidence by run id; a run absent here reports one successful measurement job. */
     ledgerMeasurementJobs?: Record<number, LedgerMeasurementJobs>;
     /** What main crossed since a measured main, by measured main; absent means an ancestor with nothing since. */
@@ -1242,6 +1247,9 @@ function fakePort(input: FakeInput = {}) {
     const lintLedgerCrossings = [...(input.lintLedgerCrossings ?? [])];
     const lintLedgerReads: string[] = [];
     const measurementRunReads = input.ledgerMeasurementRunReads?.slice() ?? [[]];
+    let measurementRuns = measurementRunReads[0] ?? [];
+    const outsideWindow = new Set(input.ledgerMeasurementOutsideWindow ?? []);
+    const measurementListings: string[] = [];
     const port: DeliveryPort & {
         deliveryReceipts: (number: number) => DeliveryReceiptComment[];
         addDeliveryReceipt: (number: number, body: string) => DeliveryReceiptComment;
@@ -1257,9 +1265,20 @@ function fakePort(input: FakeInput = {}) {
                 input.crossingsSince?.[measuredMain] ?? { ancestor: true, paths: [], transitiveBaselineChanged: false }
             );
         },
+        liveLedgerMeasurementRuns: () => {
+            measurementListings.push('live');
+            measurementRuns =
+                (measurementRunReads.length > 1 ? measurementRunReads.shift() : measurementRunReads[0]) ?? [];
+            return structuredClone(measurementRuns.filter((run) => run.status !== 'completed'));
+        },
+        ledgerMeasurementPairRuns: (pair) => {
+            const branch = `ledger-measurement/${pair.head}/${pair.main}`;
+            measurementListings.push(`pair:${branch}`);
+            return structuredClone(measurementRuns.filter((run) => run.headBranch === branch));
+        },
         ledgerMeasurementRuns: () => {
-            const runs = measurementRunReads.length > 1 ? measurementRunReads.shift() : measurementRunReads[0];
-            return structuredClone(runs ?? []);
+            measurementListings.push('recent');
+            return structuredClone(measurementRuns.filter((run) => !outsideWindow.has(run.id)));
         },
         ledgerMeasurementJobs: (run) =>
             structuredClone(
@@ -1497,6 +1516,7 @@ function fakePort(input: FakeInput = {}) {
         persistedReceiptAuthority: () => persistedReceiptAuthority,
         pullRequests,
         lintLedgerReads,
+        measurementListings,
     };
 }
 
@@ -1964,6 +1984,60 @@ describe('pull-request delivery', () => {
             );
         });
 
+        it.each<[string, Partial<LedgerMeasurementRun>, string]>([
+            ['a failed first attempt', { conclusion: 'failure' }, 'concluded failure'],
+            ['a rerun', { runAttempt: 2 }, 'was rerun (attempt 2); a rerun never retires a measurement'],
+        ])(
+            'refuses %s of the exact pair from before the recent window, naming it, and never dispatches the pair',
+            (_label, overrides, reason) => {
+                const oldUrl = 'https://github.com/jcosta33/sourdaw/actions/runs/6001';
+                const { port, calls, tracker, measurementListings } = crossingDelivery({
+                    ledgerMeasurementRunReads: [
+                        [measurementRun({ id: 6001, runNumber: 3, htmlUrl: oldUrl, ...overrides })],
+                    ],
+                    ledgerMeasurementOutsideWindow: [6001],
+                });
+
+                expectFinalRefusal(
+                    () => deliverPullRequest(42, port, tracker),
+                    calls,
+                    refusedExactPair(reason, oldUrl)
+                );
+                expect(measurementListings).toContain(`pair:ledger-measurement/${HEAD}/${MEASURED_MAIN}`);
+            }
+        );
+
+        it('never admits an older main whose failure predates the recent window, though a later success is recent', () => {
+            const { port, calls, tracker, measurementListings } = crossingDelivery({
+                ledgerMeasurementRunReads: [
+                    [
+                        measurementRun({ id: 6001, runNumber: 3, headSha: OLDER_MAIN, conclusion: 'failure' }),
+                        measurementRun({ id: 7002, runNumber: 12, headSha: OLDER_MAIN }),
+                    ],
+                ],
+                ledgerMeasurementOutsideWindow: [6001],
+            });
+
+            expectDispatchOfMeasuredMain(() => deliverPullRequest(42, port, tracker), calls);
+            expect(measurementListings).toContain(`pair:ledger-measurement/${HEAD}/${OLDER_MAIN}`);
+            expect(calls.some((call) => call.startsWith('crossing-since:'))).toBe(false);
+        });
+
+        it('waits on a live run of the head that predates the recent window', () => {
+            const { port, calls, tracker } = crossingDelivery({
+                ledgerMeasurementRunReads: [
+                    [measurementRun({ id: 6001, headSha: OLDER_MAIN, status: 'queued', conclusion: null })],
+                ],
+                ledgerMeasurementOutsideWindow: [6001],
+            });
+
+            expectFinalRefusal(
+                () => deliverPullRequest(42, port, tracker),
+                calls,
+                `${PREFIX} ${RUN_URL} for head ${HEAD} on main ${OLDER_MAIN} is queued; rerun deliver after it completes`
+            );
+        });
+
         it.each<[string, Partial<LedgerMeasurementRun>[]]>([
             ['a rerun', [{ headSha: OLDER_MAIN, runAttempt: 2 }]],
             ['a failure', [{ headSha: OLDER_MAIN, conclusion: 'failure' }]],
@@ -2132,20 +2206,22 @@ describe('pull-request delivery', () => {
                     calls.push(`head-refs:${head}`);
                     return structuredClone(input.refs ?? []);
                 },
-                ledgerMeasurementRuns: () =>
-                    (input.runs ?? []).map((run, index) => ({
-                        id: index + 1,
-                        runNumber: index + 1,
-                        runAttempt: 1,
-                        path: '.github/workflows/ledger-measurement.yml',
-                        event: 'workflow_dispatch',
-                        headSha: MAIN,
-                        displayTitle: `Ledger measurement ${HEAD}`,
-                        conclusion: null,
-                        htmlUrl: 'https://github.com/jcosta33/sourdaw/actions/runs/1',
-                        checkSuiteId: 1,
-                        ...run,
-                    })),
+                liveLedgerMeasurementRuns: () =>
+                    (input.runs ?? [])
+                        .filter((run) => run.status !== 'completed')
+                        .map((run, index) => ({
+                            id: index + 1,
+                            runNumber: index + 1,
+                            runAttempt: 1,
+                            path: '.github/workflows/ledger-measurement.yml',
+                            event: 'workflow_dispatch',
+                            headSha: MAIN,
+                            displayTitle: `Ledger measurement ${HEAD}`,
+                            conclusion: null,
+                            htmlUrl: 'https://github.com/jcosta33/sourdaw/actions/runs/1',
+                            checkSuiteId: 1,
+                            ...run,
+                        })),
                 mainContains: (sha) => {
                     calls.push(`main-contains:${sha}`);
                     return input.mainContains ?? true;
@@ -10825,6 +10901,12 @@ describe('delivery author authentication', () => {
             ledgerMeasurementRuns: () => {
                 throw new Error('classification never reads ledger measurements');
             },
+            ledgerMeasurementPairRuns: () => {
+                throw new Error('classification never reads ledger measurements');
+            },
+            liveLedgerMeasurementRuns: () => {
+                throw new Error('classification never reads ledger measurements');
+            },
             ledgerMeasurementJobs: () => {
                 throw new Error('classification never reads ledger measurements');
             },
@@ -11085,7 +11167,7 @@ describe('delivery author authentication', () => {
                 events.push(`head-refs:${token}`);
                 return [{ ref: `refs/heads/ledger-measurement/${head}/${'d'.repeat(40)}`, sha: 'd'.repeat(40) }];
             },
-            ledgerMeasurementRuns: () => [],
+            liveLedgerMeasurementRuns: () => [],
             mainContains: () => true,
             createRef: (ref) => events.push(`create-ref:${token}:${ref.split('/').at(-1) ?? ''}`),
             deleteRef: (ref) => events.push(`delete-ref:${token}:${ref.split('/').at(-1) ?? ''}`),
@@ -11742,6 +11824,85 @@ describe('delivery shell boundary', () => {
         expect(paths[0]).toMatch(
             /^repos\/jcosta33\/sourdaw\/actions\/workflows\/ledger-measurement\.yml\/runs\?event=workflow_dispatch&created=%3E%3D\d{4}-\d{2}-\d{2}&per_page=100$/u
         );
+    });
+
+    describe('window-free measurement run listings', () => {
+        const head = 'b'.repeat(40);
+        const main = 'c'.repeat(40);
+        const branch = `ledger-measurement/${head}/${main}`;
+        const runsPath = 'repos/jcosta33/sourdaw/actions/workflows/ledger-measurement.yml/runs';
+
+        function apiRun(id: number, status: string) {
+            return {
+                id,
+                run_number: id,
+                run_attempt: 1,
+                path: '.github/workflows/ledger-measurement.yml',
+                event: 'workflow_dispatch',
+                head_branch: branch,
+                head_sha: main,
+                display_title: `Ledger measurement ${head}`,
+                status,
+                conclusion: status === 'completed' ? 'failure' : null,
+                html_url: `https://github.com/jcosta33/sourdaw/actions/runs/${id}`,
+                check_suite_id: 9001,
+            };
+        }
+
+        function listingPort(answer: (path: string) => unknown) {
+            const paths: string[] = [];
+            const port = shellPort('jcosta33/sourdaw', {
+                capture: (_command, args) => {
+                    const path = args.at(-1) ?? '';
+                    paths.push(path);
+                    return JSON.stringify(answer(path));
+                },
+                run: () => undefined,
+            });
+            return { port, paths };
+        }
+
+        it('lists one pair by its branch alone, with no creation bound', () => {
+            const { port, paths } = listingPort(() => [{ total_count: 1, workflow_runs: [apiRun(6001, 'completed')] }]);
+
+            expect(port.ledgerMeasurementPairRuns({ head, main }).map((run) => run.id)).toEqual([6001]);
+            expect(paths).toEqual([
+                `${runsPath}?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&per_page=100`,
+            ]);
+        });
+
+        it('refuses a pair listing that stops short of its total', () => {
+            const { port } = listingPort(() => [{ total_count: 2, workflow_runs: [apiRun(6001, 'completed')] }]);
+
+            expect(() => port.ledgerMeasurementPairRuns({ head, main })).toThrow(
+                `ledger measurement runs on ${branch} is incomplete: 1 of 2 item(s) read`
+            );
+        });
+
+        it('lists live runs by every live status in lifecycle order, with no creation bound, once per run', () => {
+            const { port, paths } = listingPort((path) => {
+                const status = /status=([a-z_]+)/u.exec(path)?.[1] ?? '';
+                const runs = status === 'queued' || status === 'in_progress' ? [apiRun(7001, status)] : [];
+                return [{ total_count: runs.length, workflow_runs: runs }];
+            });
+
+            const live = port.liveLedgerMeasurementRuns();
+
+            expect(paths).toEqual(
+                ['requested', 'pending', 'waiting', 'queued', 'in_progress'].map(
+                    (status) => `${runsPath}?event=workflow_dispatch&status=${status}&per_page=100`
+                )
+            );
+            expect(live.map((run) => [run.id, run.status])).toEqual([[7001, 'in_progress']]);
+        });
+
+        it('refuses a live listing that stops short of its total', () => {
+            const { port } = listingPort(() => [{ total_count: 1001, workflow_runs: [] }]);
+
+            expect(() => port.liveLedgerMeasurementRuns()).toThrow(
+                'requested ledger measurement runs is incomplete: 0 of 1001 item(s) read'
+            );
+        });
     });
 
     it('reads the latest attempt jobs and the check suite app of a measurement run', () => {

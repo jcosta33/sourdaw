@@ -74,6 +74,18 @@ const REFUSAL_PATH_LIMIT = 10;
 export const LEDGER_MEASUREMENT_WORKFLOW_PATH = '.github/workflows/ledger-measurement.yml';
 export const LEDGER_MEASUREMENT_JOB_NAME = 'Measure the lint ledgers';
 export const LEDGER_MEASUREMENT_RUN_NAME_PREFIX = 'Ledger measurement ';
+/**
+ * Every run status GitHub reports before a run completes, in lifecycle order. A live-run read lists
+ * each one in full, with no time bound, because a branch it misses can be deleted under its run,
+ * and reads them in this order so a run that advances during the read is met again, not skipped.
+ */
+export const LEDGER_MEASUREMENT_LIVE_RUN_STATUSES = [
+    'requested',
+    'pending',
+    'waiting',
+    'queued',
+    'in_progress',
+] as const;
 
 /**
  * Each measured (head, main) pair runs on its own branch `ledger-measurement/<head>/<main>` that

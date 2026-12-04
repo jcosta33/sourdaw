@@ -108,7 +108,7 @@ jobs:
       - name: Validate the dependency graph
         run: pnpm deps:validate
 
-      # The specs that pin one live ledger to another. Fixture-only ledger specs
-      # are left out: they cannot see the merged tree.
+      # Every spec that reads a live ledger, as LEDGER_READERS in
+      # scripts/ledgerMeasurementWorkflowContract.ts classifies them.
       - name: Ledger consistency specs
-        run: pnpm test:run scripts/__tests__/lintSizeBaseline.spec.ts scripts/__tests__/oxlintPluginMigration.spec.ts scripts/__tests__/eslintWarnLevels.spec.ts --maxWorkers=2
+        run: pnpm test:run scripts/__tests__/lintSizeBaseline.spec.ts scripts/__tests__/oxlintPluginMigration.spec.ts scripts/__tests__/eslintWarnLevels.spec.ts scripts/__tests__/oxlintWarnLevels.spec.ts scripts/__tests__/eslintConfig.spec.ts scripts/__tests__/lintQualityIntegration.spec.ts scripts/__tests__/lintProductGuardrails.spec.ts scripts/__tests__/lintLedgerCrossing.spec.ts scripts/__tests__/runLint.spec.ts scripts/__tests__/quantumMeasurementCalibration.spec.ts scripts/oxlintCraft/__tests__/craftBaseline.spec.ts --maxWorkers=2

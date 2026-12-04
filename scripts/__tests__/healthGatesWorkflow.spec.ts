@@ -12,7 +12,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -43,8 +43,12 @@ import {
     assertLedgerMeasurementOutsideGate,
     assertLedgerMeasurementWorkflow,
     assertSetupPnpmActionCacheFree,
+    LEDGER_CONSISTENCY_SPECS,
     LEDGER_MEASUREMENT_JOB_NAME,
+    LEDGER_READERS,
+    type LedgerReader,
 } from '../ledgerMeasurementWorkflowContract';
+import { LINT_LEDGER_FILES } from '../lintLedgerCrossing';
 import { parsePnpmLock } from '../pnpmLock';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract';
 import { assertJobLevelPermissions, assertWorkflowSecuritySurface } from '../workflowSecuritySurfaceContract';
@@ -3179,6 +3183,125 @@ describe('health gates workflow contract', () => {
         function gateWorkflows(set: WorkflowSet): Record<string, unknown> {
             return { 'health-gates.yml': set.health, 'validation.yml': set.validation, 'heavy-gates.yml': set.heavy };
         }
+
+        describe('ledger readers', () => {
+            const CODE_EXTENSIONS = new Set(['.ts', '.mts', '.mjs', '.js', '.cjs', '.sh']);
+            const LEDGER_FILES = new Set<string>(LINT_LEDGER_FILES);
+            const LEDGER_NAMES = [
+                ...LINT_LEDGER_FILES.map((file) => basename(file)),
+                'LINT_LEDGER_FILES',
+                'DEPENDENCY_BOUNDARY_BASELINE_FILES',
+            ];
+            const RELATIVE_IMPORT = /(?:from|import\()\s*['"](\.{1,2}\/[^'"]+)['"]/gu;
+
+            function codeFiles(directory: string, recurse: boolean): string[] {
+                return readdirSync(join(repositoryRoot, directory), { withFileTypes: true }).flatMap((entry) => {
+                    const path = directory === '' ? entry.name : `${directory}/${entry.name}`;
+                    if (entry.isDirectory()) {
+                        return recurse && entry.name !== 'node_modules' ? codeFiles(path, true) : [];
+                    }
+                    return CODE_EXTENSIONS.has(extname(entry.name)) && !LEDGER_FILES.has(path) ? [path] : [];
+                });
+            }
+
+            /** The repository-root code files and every code file under `scripts/`, by path. */
+            function repositorySources(): Map<string, string> {
+                const files = [...codeFiles('', false), ...codeFiles('scripts', true)];
+                return new Map(files.map((file) => [file, readFileSync(join(repositoryRoot, file), 'utf8')]));
+            }
+
+            function withoutExtension(path: string): string {
+                return path.replace(/\.(?:[cm]?[jt]s)$/u, '');
+            }
+
+            function importedModules(file: string, source: string): string[] {
+                return Array.from(source.matchAll(RELATIVE_IMPORT), (match) =>
+                    withoutExtension(
+                        relative(repositoryRoot, resolve(repositoryRoot, dirname(file), match[1] ?? ''))
+                            .split(sep)
+                            .join('/')
+                    )
+                );
+            }
+
+            function readsLive(reader: LedgerReader | undefined): boolean {
+                return reader?.kind === 'step' || reader?.kind === 'helper';
+            }
+
+            /**
+             * Every file that names a ledger or the ledger constants, and every importer, transitively,
+             * of a file the classification says reads a live ledger.
+             */
+            function derivedLedgerReaders(
+                sources: ReadonlyMap<string, string>,
+                readers: Readonly<Record<string, LedgerReader>>
+            ): string[] {
+                const derived = new Set<string>();
+                for (const [file, source] of sources) {
+                    if (LEDGER_NAMES.some((name) => source.includes(name))) {
+                        derived.add(file);
+                    }
+                }
+                let size = 0;
+                while (derived.size !== size) {
+                    size = derived.size;
+                    const live = new Set<string>();
+                    for (const file of derived) {
+                        if (readsLive(readers[file])) {
+                            live.add(withoutExtension(file));
+                        }
+                    }
+                    for (const [file, source] of sources) {
+                        if (importedModules(file, source).some((module) => live.has(module))) {
+                            derived.add(file);
+                        }
+                    }
+                }
+                return [...derived].sort();
+            }
+
+            it('classifies exactly the files that name a lint ledger or import a live reader of one', () => {
+                expect(derivedLedgerReaders(repositorySources(), LEDGER_READERS)).toEqual(
+                    Object.keys(LEDGER_READERS).sort()
+                );
+            });
+
+            it.each([
+                ['names a ledger', `readFileSync('${basename(LINT_LEDGER_FILES[1])}', 'utf8');`],
+                ['names the ledger constant', "import { LINT_LEDGER_FILES } from '../lintLedgerCrossing.ts';"],
+                ['imports a live reader', "import { readQualityBudget } from '../lintQualityBudget.ts';"],
+                ['imports a live test helper', "import { createLintWorkspace } from './helpers/lintMigratedRules.ts';"],
+            ])('derives an unclassified spec that %s', (_label, source) => {
+                const file = 'scripts/__tests__/unclassifiedLedgerReader.spec.ts';
+                const sources = new Map([...repositorySources(), [file, source]]);
+
+                expect(derivedLedgerReaders(sources, LEDGER_READERS)).toContain(file);
+                expect(LEDGER_READERS[file]).toBeUndefined();
+            });
+
+            it('runs every classified spec in the consistency step and every classified script in its step', () => {
+                const steps = measureSteps(workflowSet());
+                const specStep = steps.find((step) => step.name === 'Ledger consistency specs');
+                const specs = Object.entries(LEDGER_READERS)
+                    .filter(([, reader]) => reader.kind === 'spec')
+                    .map(([path]) => path);
+
+                expect(specs.every((spec) => spec.endsWith('.spec.ts'))).toBe(true);
+                expect(String(specStep?.run).split(' ')).toEqual(expect.arrayContaining(specs));
+                expect([...LEDGER_CONSISTENCY_SPECS].sort()).toEqual(specs.sort());
+                const readers = Object.values(LEDGER_READERS);
+                const readerSteps = readers
+                    .filter((reader): reader is Extract<LedgerReader, { kind: 'step' }> => reader.kind === 'step')
+                    .map((reader) => reader.step);
+                const reasons = readers
+                    .filter(
+                        (reader): reader is Extract<LedgerReader, { kind: 'excluded' }> => reader.kind === 'excluded'
+                    )
+                    .map((reader) => reader.reason.trim());
+                expect(steps.map((step) => step.name)).toEqual(expect.arrayContaining(readerSteps));
+                expect(reasons).not.toContain('');
+            });
+        });
 
         it('holds the dispatch-only, read-only, restore-only measurement shape', () => {
             expect(() => assertLedgerMeasurementWorkflow(ledgerMeasurement)).not.toThrow();

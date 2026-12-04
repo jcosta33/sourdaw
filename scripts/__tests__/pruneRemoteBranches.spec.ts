@@ -1407,6 +1407,21 @@ describe('ledger-measurement branches', () => {
         expect(deleteCalls).toEqual([]);
     });
 
+    it('keeps every measurement branch when a live listing stops short of its total', () => {
+        const { port, deleteCalls } = ledgerPort({ branches: [branch(OLD, OLD_MAIN)], openHeads: [] });
+        port.liveLedgerMeasurementBranches = () =>
+            listLiveLedgerMeasurementBranches(
+                () => JSON.stringify([{ total_count: 1001, workflow_runs: [] }]),
+                'ledger-measurement.yml'
+            );
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain('kept 1 ledger-measurement branches: open pull requests or live runs not fully listed');
+    });
+
     it('keeps every measurement branch when live runs cannot be listed', () => {
         const { port, deleteCalls } = ledgerPort({ branches: [branch(OLD, OLD_MAIN)], openHeads: [] });
         port.liveLedgerMeasurementBranches = () => {
@@ -1450,11 +1465,13 @@ describe('live ledger-measurement run listing', () => {
             const path = args.at(-1) ?? '';
             paths.push(path);
             const status = /status=([a-z_]+)/u.exec(path)?.[1] ?? '';
-            return JSON.stringify([{ workflow_runs: [{ head_branch: `ledger-measurement/${status}` }] }]);
+            return JSON.stringify([
+                { total_count: 1, workflow_runs: [{ head_branch: `ledger-measurement/${status}` }] },
+            ]);
         }, 'ledger-measurement.yml');
 
         expect(paths).toEqual(
-            ['queued', 'in_progress', 'waiting', 'requested', 'pending'].map(
+            ['requested', 'pending', 'waiting', 'queued', 'in_progress'].map(
                 (status) =>
                     `repos/${REQUIRED_REPOSITORY}/actions/workflows/ledger-measurement.yml/runs?status=${status}&per_page=100`
             )
@@ -1465,7 +1482,37 @@ describe('live ledger-measurement run listing', () => {
 
     it('refuses a listing it cannot read', () => {
         expect(() => listLiveLedgerMeasurementBranches(() => JSON.stringify({}), 'ledger-measurement.yml')).toThrow(
-            'invalid queued ledger measurement run listing'
+            'invalid requested ledger measurement run listing'
+        );
+    });
+
+    it.each<[string, unknown, string]>([
+        [
+            'stops short of its total, as at GitHub’s result cap',
+            [{ total_count: 1001, workflow_runs: [{ head_branch: 'ledger-measurement/a' }] }],
+            'requested ledger measurement run listing is incomplete: 1 of 1001 run(s) read',
+        ],
+        [
+            'changes its total between pages',
+            [
+                { total_count: 2, workflow_runs: [{ head_branch: 'ledger-measurement/a' }] },
+                { total_count: 3, workflow_runs: [{ head_branch: 'ledger-measurement/b' }] },
+            ],
+            'requested ledger measurement run listing changed while it was read',
+        ],
+        [
+            'carries no total',
+            [{ workflow_runs: [{ head_branch: 'ledger-measurement/a' }] }],
+            'invalid requested ledger measurement run listing',
+        ],
+        [
+            'holds a run that names no branch',
+            [{ total_count: 1, workflow_runs: [{ head_branch: null }] }],
+            'invalid requested ledger measurement run listing: a run names no branch',
+        ],
+    ])('refuses a live listing that %s', (_label, pages, message) => {
+        expect(() => listLiveLedgerMeasurementBranches(() => JSON.stringify(pages), 'ledger-measurement.yml')).toThrow(
+            message
         );
     });
 });

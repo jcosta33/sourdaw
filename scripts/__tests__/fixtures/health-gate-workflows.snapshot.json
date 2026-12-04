@@ -3637,7 +3637,7 @@
           },
           {
             "name": "Ledger consistency specs",
-            "run": "pnpm test:run scripts/__tests__/lintSizeBaseline.spec.ts scripts/__tests__/oxlintPluginMigration.spec.ts scripts/__tests__/eslintWarnLevels.spec.ts --maxWorkers=2"
+            "run": "pnpm test:run scripts/__tests__/lintSizeBaseline.spec.ts scripts/__tests__/oxlintPluginMigration.spec.ts scripts/__tests__/eslintWarnLevels.spec.ts scripts/__tests__/oxlintWarnLevels.spec.ts scripts/__tests__/eslintConfig.spec.ts scripts/__tests__/lintQualityIntegration.spec.ts scripts/__tests__/lintProductGuardrails.spec.ts scripts/__tests__/lintLedgerCrossing.spec.ts scripts/__tests__/runLint.spec.ts scripts/__tests__/quantumMeasurementCalibration.spec.ts scripts/oxlintCraft/__tests__/craftBaseline.spec.ts --maxWorkers=2"
           }
         ]
       }

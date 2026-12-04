@@ -29,6 +29,7 @@ import {
 import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
 import {
     LEDGER_MEASUREMENT_BRANCH_PREFIX,
+    LEDGER_MEASUREMENT_LIVE_RUN_STATUSES,
     LEDGER_MEASUREMENT_JOB_NAME,
     LEDGER_MEASUREMENT_RUN_NAME_PREFIX,
     LEDGER_MEASUREMENT_WORKFLOW_PATH,
@@ -188,7 +189,8 @@ export type LedgerMeasurementRef = { ref: string; sha: string };
 export type LedgerMeasurementRefPort = {
     /** Every branch whose name starts `ledger-measurement/<head>/`, read completely or not at all. */
     headRefs: (head: string) => LedgerMeasurementRef[];
-    ledgerMeasurementRuns: () => LedgerMeasurementRun[];
+    /** Every run not yet completed, read in full for each live status with no time bound. */
+    liveLedgerMeasurementRuns: () => LedgerMeasurementRun[];
     /** Whether `sha` is the fetched `origin/main` or an ancestor of it. */
     mainContains: (sha: string) => boolean;
     /** Creates `ref` at `sha` and never moves an existing ref. */
@@ -208,8 +210,15 @@ export type DeliveryPort = CheckEvidencePort & {
     lintLedgerCrossing: (headRefOid: string) => LintLedgerCrossing;
     /** Read from fetched object data only: what `main` crossed since a measured `main`. */
     lintLedgerCrossingSince: (measuredMain: string, main: string, headRefOid: string) => CrossingSinceMeasuredMain;
-    /** Every recent run of the measurement workflow, read completely or not at all. */
+    /**
+     * The runs of the last `LEDGER_MEASUREMENT_LISTING_DAYS`, read completely or not at all. Used only
+     * to find older mains a head was measured on; each one's verdict is read from its pair listing.
+     */
     ledgerMeasurementRuns: () => LedgerMeasurementRun[];
+    /** Every run on one pair's branch, with no time bound, read completely or not at all. */
+    ledgerMeasurementPairRuns: (pair: LedgerMeasurementPair) => LedgerMeasurementRun[];
+    /** Every run not yet completed, read in full for each live status with no time bound. */
+    liveLedgerMeasurementRuns: () => LedgerMeasurementRun[];
     ledgerMeasurementJobs: (
         run: Pick<LedgerMeasurementRun, 'id' | 'runAttempt' | 'checkSuiteId'>
     ) => LedgerMeasurementJobs;
@@ -603,9 +612,8 @@ function newestFirst(runs: LedgerMeasurementRun[]): LedgerMeasurementRun[] {
     return runs.toSorted((left, right) => right.runNumber - left.runNumber);
 }
 
-/** The runs of this head, refused when GitHub's listing is inconsistent. */
-function headMeasurementRuns(number: number, head: string, port: DeliveryPort): LedgerMeasurementRun[] {
-    const listed = port.ledgerMeasurementRuns();
+/** The runs of this head in one listing, refused when GitHub's listing is inconsistent. */
+function headMeasurementRuns(number: number, head: string, listed: LedgerMeasurementRun[]): LedgerMeasurementRun[] {
     if (new Set(listed.map((run) => run.id)).size !== listed.length) {
         fail(`PR #${number} ledger measurement listing repeats a run id`);
     }
@@ -614,6 +622,16 @@ function headMeasurementRuns(number: number, head: string, port: DeliveryPort): 
         fail(`PR #${number} ledger measurements of head ${head} share a run number`);
     }
     return runs;
+}
+
+/**
+ * Every run of one pair, read from its own branch with no time bound: a pair's verdict is final, so
+ * a failure or rerun of any age must still refuse it.
+ */
+function pairMeasurementRuns(number: number, pair: LedgerMeasurementPair, port: DeliveryPort): LedgerMeasurementRun[] {
+    return headMeasurementRuns(number, pair.head, port.ledgerMeasurementPairRuns(pair)).filter(
+        (run) => run.headSha === pair.main
+    );
 }
 
 /**
@@ -651,8 +669,8 @@ function succeeded(run: LedgerMeasurementRun, port: DeliveryPort): boolean {
 }
 
 /** Whether a success on an older main still holds for `main`: nothing it measured moved since. */
-function holdsOnMain(run: LedgerMeasurementRun, head: string, main: string, port: DeliveryPort): boolean {
-    const since = port.lintLedgerCrossingSince(run.headSha, main, head);
+function holdsOnMain(measuredMain: string, head: string, main: string, port: DeliveryPort): boolean {
+    const since = port.lintLedgerCrossingSince(measuredMain, main, head);
     return since.ancestor && !since.transitiveBaselineChanged && since.paths.length === 0;
 }
 
@@ -661,17 +679,15 @@ function pairSucceeded(runs: LedgerMeasurementRun[], port: DeliveryPort): boolea
     return finalRefusal(runs) === undefined && runs.some((run) => succeeded(run, port));
 }
 
-function pairsByMain(runs: LedgerMeasurementRun[]): LedgerMeasurementRun[][] {
-    const pairs = new Map<string, LedgerMeasurementRun[]>();
-    for (const run of newestFirst(runs)) {
-        const pair = pairs.get(run.headSha);
-        if (pair === undefined) {
-            pairs.set(run.headSha, [run]);
-        } else {
-            pair.push(run);
-        }
-    }
-    return [...pairs.values()];
+/**
+ * The older mains a recent run measured this head on, newest first. The window only finds
+ * candidates: missing one withholds an admission and never grants one.
+ */
+function olderMeasuredMains(number: number, head: string, main: string, port: DeliveryPort): string[] {
+    const recent = headMeasurementRuns(number, head, port.ledgerMeasurementRuns());
+    const mains = new Set(newestFirst(recent).map((run) => run.headSha));
+    mains.delete(main);
+    return [...mains];
 }
 
 /** Where the measurement for this head stands against `main`, or undefined when one admits it. */
@@ -684,12 +700,12 @@ function ledgerMeasurementStanding(
     if (!FORTY_HEX.test(head)) {
         fail(`PR #${number} head ${head} is not a full commit id`);
     }
-    const runs = headMeasurementRuns(number, head, port);
-    const pending = newestFirst(runs).find((run) => run.status !== 'completed');
+    const live = headMeasurementRuns(number, head, port.liveLedgerMeasurementRuns());
+    const exactPair = pairMeasurementRuns(number, { head, main }, port);
+    const pending = newestFirst([...live, ...exactPair]).find((run) => run.status !== 'completed');
     if (pending !== undefined) {
         return { kind: 'pending', url: pending.htmlUrl, head, main: pending.headSha, status: pending.status };
     }
-    const exactPair = runs.filter((run) => run.headSha === main);
     const refusal = finalRefusal(exactPair);
     if (refusal !== undefined) {
         return { kind: 'refused', url: refusal.run.htmlUrl, head, main, reason: refusal.reason };
@@ -697,9 +713,10 @@ function ledgerMeasurementStanding(
     if (exactPair.some((run) => succeeded(run, port))) {
         return undefined;
     }
-    const olderPairs = pairsByMain(runs.filter((run) => run.headSha !== main));
-    const admitting = olderPairs.find(
-        (pair) => pairSucceeded(pair, port) && pair[0] !== undefined && holdsOnMain(pair[0], head, main, port)
+    const admitting = olderMeasuredMains(number, head, main, port).find(
+        (measured) =>
+            pairSucceeded(pairMeasurementRuns(number, { head, main: measured }, port), port) &&
+            holdsOnMain(measured, head, main, port)
     );
     return admitting === undefined ? { kind: 'dispatched', url: undefined, head, main } : undefined;
 }
@@ -714,12 +731,7 @@ function deleteSettledHeadRefs(
     port: LedgerMeasurementRefPort,
     keep: string | undefined
 ): void {
-    const live = new Set(
-        port
-            .ledgerMeasurementRuns()
-            .filter((run) => run.status !== 'completed')
-            .map((run) => run.headBranch)
-    );
+    const live = new Set(port.liveLedgerMeasurementRuns().map((run) => run.headBranch));
     for (const { ref } of refs) {
         const pair = ledgerMeasurementRefPair(ref);
         if (pair?.head !== head || ref === keep || live.has(ref.slice('refs/heads/'.length))) {
@@ -4277,20 +4289,74 @@ function readWorkflowRunAttempts(
 }
 
 /**
- * How far back deliver lists measurement runs. A measurement older than this measured a main that
- * ancestry and crossing checks practically never admit, and the window keeps the listing under
- * GitHub's 1,000-result cap so it reads completely; an unlisted run only costs a fresh dispatch.
+ * How far back deliver looks for older mains a head was measured on. The window only finds
+ * candidates for admission: each candidate's verdict, like the exact pair's and every live run, is
+ * read by a listing with no time bound, so a run outside the window can withhold an admission but
+ * never grant one or let a settled pair be dispatched again. It keeps this listing under GitHub's
+ * 1,000-result cap; a listing that reaches the cap is refused as incomplete.
  */
 const LEDGER_MEASUREMENT_LISTING_DAYS = 14;
 const LEDGER_MEASUREMENT_WORKFLOW_ID = LEDGER_MEASUREMENT_WORKFLOW_PATH.slice('.github/workflows/'.length);
 
-function readLedgerMeasurementRuns(repository: string, shell: Pick<ShellRunner, 'capture'>): LedgerMeasurementRun[] {
+function readRecentLedgerMeasurementRuns(
+    repository: string,
+    shell: Pick<ShellRunner, 'capture'>
+): LedgerMeasurementRun[] {
     const since = new Date(Date.now() - LEDGER_MEASUREMENT_LISTING_DAYS * 86_400_000).toISOString().slice(0, 10);
-    const label = 'ledger measurement runs';
+    return readLedgerMeasurementRuns(
+        repository,
+        `created=${encodeURIComponent(`>=${since}`)}`,
+        'recent ledger measurement runs',
+        shell
+    );
+}
+
+function readLedgerMeasurementPairRuns(
+    repository: string,
+    pair: LedgerMeasurementPair,
+    shell: Pick<ShellRunner, 'capture'>
+): LedgerMeasurementRun[] {
+    const branch = ledgerMeasurementBranch(pair);
+    return readLedgerMeasurementRuns(
+        repository,
+        `branch=${encodeURIComponent(branch)}`,
+        `ledger measurement runs on ${branch}`,
+        shell
+    );
+}
+
+/**
+ * Every live status read in lifecycle order, so a run that advances during the read is met again in
+ * a later status rather than skipped; one met twice is kept once, at its later status.
+ */
+function readLiveLedgerMeasurementRuns(
+    repository: string,
+    shell: Pick<ShellRunner, 'capture'>
+): LedgerMeasurementRun[] {
+    const runs = new Map<number, LedgerMeasurementRun>();
+    for (const status of LEDGER_MEASUREMENT_LIVE_RUN_STATUSES) {
+        for (const run of readLedgerMeasurementRuns(
+            repository,
+            `status=${status}`,
+            `${status} ledger measurement runs`,
+            shell
+        )) {
+            runs.set(run.id, run);
+        }
+    }
+    return [...runs.values()];
+}
+
+function readLedgerMeasurementRuns(
+    repository: string,
+    filter: string,
+    label: string,
+    shell: Pick<ShellRunner, 'capture'>
+): LedgerMeasurementRun[] {
     return readCountedRestItems(
         shell,
         `repos/${repository}/actions/workflows/${LEDGER_MEASUREMENT_WORKFLOW_ID}/runs?event=workflow_dispatch` +
-            `&created=${encodeURIComponent(`>=${since}`)}&per_page=100`,
+            `&${filter}&per_page=100`,
         'workflow_runs',
         label
     ).map((run) => {
@@ -4475,7 +4541,7 @@ export function ledgerMeasurementRefShellPort(
 ): LedgerMeasurementRefPort {
     return {
         headRefs: (head) => readLedgerMeasurementHeadRefs(repository, head, shell),
-        ledgerMeasurementRuns: () => readLedgerMeasurementRuns(repository, shell),
+        liveLedgerMeasurementRuns: () => readLiveLedgerMeasurementRuns(repository, shell),
         mainContains: (sha) => originMainContains(sha, shell),
         createRef: (ref, sha) => createLedgerMeasurementRef(repository, ref, sha, shell),
         deleteRef: (ref) => deleteLedgerMeasurementRef(repository, ref, shell),
@@ -4574,7 +4640,9 @@ export function shellPort(
                 main,
                 headRefOid
             ),
-        ledgerMeasurementRuns: () => readLedgerMeasurementRuns(repository, shell),
+        ledgerMeasurementRuns: () => readRecentLedgerMeasurementRuns(repository, shell),
+        ledgerMeasurementPairRuns: (pair) => readLedgerMeasurementPairRuns(repository, pair, shell),
+        liveLedgerMeasurementRuns: () => readLiveLedgerMeasurementRuns(repository, shell),
         ledgerMeasurementJobs: (run) => readLedgerMeasurementJobs(repository, run, shell),
         pullRequest: (number) => {
             const snapshot = toPullRequestSnapshot(

@@ -1,4 +1,5 @@
 import { parseGraphqlResponse, REQUIRED_REPOSITORY } from './githubAppIdentity.ts';
+import { LEDGER_MEASUREMENT_LIVE_RUN_STATUSES } from './lintLedgerCrossing.ts';
 import { fail, PR_STATE, type PullRequestState } from './prContract.ts';
 
 import type { RemoteBranch } from './measurementRevisionHolders.ts';
@@ -266,34 +267,49 @@ export function listOpenPullRequestHeads(gh: Gh): { heads: string[]; complete: b
     }
 }
 
-/** Every run status GitHub reports before a run completes. */
-const LIVE_RUN_STATUSES = ['queued', 'in_progress', 'waiting', 'requested', 'pending'] as const;
-
-/** The branches of `ledger-measurement.yml` runs that have not completed, read for every live status. */
-export function listLiveLedgerMeasurementBranches(gh: Gh, workflowFile: string): string[] {
+/** The branches of one status's `ledger-measurement.yml` runs, refused unless the pages add up to its total. */
+function listLedgerMeasurementBranchesWithStatus(gh: Gh, workflowFile: string, status: string): string[] {
+    const label = `${status} ledger measurement run listing`;
+    const pages = JSON.parse(
+        gh([
+            'api',
+            '--paginate',
+            '--slurp',
+            `repos/${REQUIRED_REPOSITORY}/actions/workflows/${workflowFile}/runs?status=${status}&per_page=100`,
+        ])
+    ) as unknown;
+    if (!Array.isArray(pages) || pages.length === 0) {
+        fail(`invalid ${label}`);
+    }
     const branches: string[] = [];
-    for (const status of LIVE_RUN_STATUSES) {
-        const pages = JSON.parse(
-            gh([
-                'api',
-                '--paginate',
-                '--slurp',
-                `repos/${REQUIRED_REPOSITORY}/actions/workflows/${workflowFile}/runs?status=${status}&per_page=100`,
-            ])
-        ) as unknown;
-        if (!Array.isArray(pages)) {
-            fail(`invalid ${status} ledger measurement run listing`);
+    let total: unknown;
+    for (const page of pages as Array<{ total_count?: unknown; workflow_runs?: unknown } | null>) {
+        if (!Number.isSafeInteger(page?.total_count) || !Array.isArray(page?.workflow_runs)) {
+            fail(`invalid ${label}`);
         }
-        for (const page of pages as Array<{ workflow_runs?: unknown } | null>) {
-            if (!Array.isArray(page?.workflow_runs)) {
-                fail(`invalid ${status} ledger measurement run listing`);
+        if (total !== undefined && total !== page.total_count) {
+            fail(`${label} changed while it was read`);
+        }
+        total = page.total_count;
+        for (const run of page.workflow_runs as Array<{ head_branch?: unknown } | null>) {
+            if (typeof run?.head_branch !== 'string') {
+                fail(`invalid ${label}: a run names no branch`);
             }
-            for (const run of page.workflow_runs as Array<{ head_branch?: unknown } | null>) {
-                if (typeof run?.head_branch === 'string') {
-                    branches.push(run.head_branch);
-                }
-            }
+            branches.push(run.head_branch);
         }
     }
+    if (branches.length !== total) {
+        fail(`${label} is incomplete: ${branches.length} of ${String(total)} run(s) read`);
+    }
     return branches;
+}
+
+/**
+ * The branches of `ledger-measurement.yml` runs that have not completed, read in full for every live
+ * status; a listing that stops short of its total is refused, so the caller keeps every branch.
+ */
+export function listLiveLedgerMeasurementBranches(gh: Gh, workflowFile: string): string[] {
+    return LEDGER_MEASUREMENT_LIVE_RUN_STATUSES.flatMap((status) =>
+        listLedgerMeasurementBranchesWithStatus(gh, workflowFile, status)
+    );
 }

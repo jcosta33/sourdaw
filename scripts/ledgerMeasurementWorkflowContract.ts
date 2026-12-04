@@ -20,17 +20,78 @@ export const LEDGER_MEASUREMENT_WORKFLOW_FILE = LEDGER_MEASUREMENT_WORKFLOW_PATH
 const RUN_NAME = `${LEDGER_MEASUREMENT_RUN_NAME_PREFIX}\${{ inputs.head }}`;
 const CONCURRENCY = { group: 'ledger-measurement-${{ inputs.head }}', 'cancel-in-progress': true };
 
-/**
- * The specs that pin one live ledger to another. `lintQualityBudget.spec.ts` and `runLint.spec.ts`
- * are left out: they judge fixtures, never the merged tree's ledgers.
- */
-export const LEDGER_CONSISTENCY_SPECS = [
-    'scripts/__tests__/lintSizeBaseline.spec.ts',
-    'scripts/__tests__/oxlintPluginMigration.spec.ts',
-    'scripts/__tests__/eslintWarnLevels.spec.ts',
-] as const;
+/** The steps after the merge, each of which runs ledger enforcers on the merged tree. */
+type LedgerEnforcingStep = 'Lint' | 'Size baseline only shrinks' | 'Validate the dependency graph';
 
-/** Workflows whose jobs decide the required `Gate`; none of them may wait on or read the measurement. */
+/**
+ * Where a file that names a lint ledger, or imports a module that reads one, stands against the
+ * measurement:
+ * - `spec`: reads a live ledger and runs in the `Ledger consistency specs` step;
+ * - `step`: a script that reads a live ledger and runs in the named step;
+ * - `helper`: a test helper that reads a live ledger and is reached only through listed specs;
+ * - `excluded`: opens no ledger of the merged tree, for the stated reason.
+ * `healthGatesWorkflow.spec.ts` derives every such file under `scripts/` and the repository root and
+ * fails on one this map leaves out; importers of `step` and `helper` files are derived too.
+ */
+export type LedgerReader =
+    | { readonly kind: 'spec' }
+    | { readonly kind: 'step'; readonly step: LedgerEnforcingStep }
+    | { readonly kind: 'helper' }
+    | { readonly kind: 'excluded'; readonly reason: string };
+
+const PATHS_AS_DATA = 'names ledger paths as data; opens no ledger';
+
+export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
+    'scripts/__tests__/lintSizeBaseline.spec.ts': { kind: 'spec' },
+    'scripts/__tests__/oxlintPluginMigration.spec.ts': { kind: 'spec' },
+    'scripts/__tests__/eslintWarnLevels.spec.ts': { kind: 'spec' },
+    'scripts/__tests__/oxlintWarnLevels.spec.ts': { kind: 'spec' },
+    'scripts/__tests__/eslintConfig.spec.ts': { kind: 'spec' },
+    'scripts/__tests__/lintQualityIntegration.spec.ts': { kind: 'spec' },
+    'scripts/__tests__/lintProductGuardrails.spec.ts': { kind: 'spec' },
+    'scripts/__tests__/lintLedgerCrossing.spec.ts': { kind: 'spec' },
+    'scripts/__tests__/runLint.spec.ts': { kind: 'spec' },
+    'scripts/__tests__/quantumMeasurementCalibration.spec.ts': { kind: 'spec' },
+    'scripts/oxlintCraft/__tests__/craftBaseline.spec.ts': { kind: 'spec' },
+    'eslint.config.mjs': { kind: 'step', step: 'Lint' },
+    'scripts/runLint.ts': { kind: 'step', step: 'Lint' },
+    'scripts/lintQualityBudget.ts': { kind: 'step', step: 'Lint' },
+    'scripts/lintSizeCeilings.ts': { kind: 'step', step: 'Size baseline only shrinks' },
+    'scripts/checkSizeBaselineShrinks.ts': { kind: 'step', step: 'Size baseline only shrinks' },
+    'scripts/check-dependency-boundaries.mjs': { kind: 'step', step: 'Validate the dependency graph' },
+    'scripts/__tests__/helpers/lintMigratedRules.ts': { kind: 'helper' },
+    'scripts/__tests__/helpers/lintStockAlternatives.ts': { kind: 'helper' },
+    'scripts/__tests__/helpers/lintOctalSyntax.ts': { kind: 'helper' },
+    'scripts/__tests__/helpers/lintImportOrderParity.ts': { kind: 'helper' },
+    'scripts/__tests__/lintQualityBudget.spec.ts': {
+        kind: 'excluded',
+        reason: 'parses budgets it builds in memory; opens none of the merged tree',
+    },
+    'scripts/__tests__/check-dependency-boundaries.spec.ts': {
+        kind: 'excluded',
+        reason: "runs the boundary gate's pure functions over fixture repositories; opens no baseline",
+    },
+    'scripts/__tests__/resourceGuard.spec.ts': {
+        kind: 'excluded',
+        reason: "imports runLint.ts's argument parser only; opens no ledger",
+    },
+    'scripts/__tests__/prValidationScope.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
+    'scripts/__tests__/deliverPullRequest.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
+    'scripts/__tests__/healthGatesWorkflow.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
+    'scripts/repositoryToolingPaths.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
+    'scripts/agent-campaign/evidenceGateContract.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
+    'eslint.size-baseline.d.mts': { kind: 'excluded', reason: "declares the size baseline module's type" },
+    'scripts/lintLedgerCrossing.ts': {
+        kind: 'excluded',
+        reason: "deliver's admission itself: reads ledgers from git objects to find a crossing, not a check a merge can break",
+    },
+};
+
+/** The specs that read a live ledger, run on the merged tree; derived from `LEDGER_READERS`. */
+export const LEDGER_CONSISTENCY_SPECS: readonly string[] = Object.entries(LEDGER_READERS)
+    .filter(([, reader]) => reader.kind === 'spec')
+    .map(([path]) => path);
+
 export const GATE_WORKFLOW_FILES = ['health-gates.yml', 'validation.yml', 'heavy-gates.yml'] as const;
 
 function record(value: unknown, label: string): UnknownRecord {

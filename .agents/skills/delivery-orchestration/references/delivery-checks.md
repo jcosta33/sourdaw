@@ -156,7 +156,12 @@ or a boundary baseline that is not an array of rows with a `from` path, refuses 
 The non-strict ruleset's `Gate` measured the head merged into an older `main`, so two green
 measurements can squash into a red `main`. Delivery therefore admits a crossing only on a
 `ledger-measurement.yml` run that merged this exact head into a `main` commit and ran every ledger
-enforcer on the merged tree. A run measures a pair (head, main) only when all of these hold:
+enforcer on the merged tree. `LEDGER_READERS` in `scripts/ledgerMeasurementWorkflowContract.ts`
+classifies every file under `scripts/` or at the repository root that names a ledger, or imports a
+file that reads one: a spec the measurement runs, a script a measurement step runs, a test helper
+reached only through those specs, or an exclusion stating why it opens no ledger of the merged tree.
+The health-gate spec derives that set and fails on a file the classification leaves out. A run
+measures a pair (head, main) only when all of these hold:
 
 - its workflow path is exactly `.github/workflows/ledger-measurement.yml`, its event
   `workflow_dispatch`, and its branch exactly `ledger-measurement/<head>/<head_sha>`: a run on
@@ -179,11 +184,18 @@ A pair's runs reach a verdict or reach none:
 Delivery admits a success of the exact pair, or a success of a pair on an older `main` with no final
 refusal, when that `main` is an ancestor of the current one, `main` has crossed nothing the pull
 request touched since, and the reachability baseline is unchanged since. A head's runs that share a
-run number, or a listing that repeats a run id, refuse. While any run of the head is queued or in
-progress, delivery refuses and names it. Otherwise it dispatches the exact pair once and refuses
+run number, or a listing that repeats a run id, refuse. While any run of the head is not yet
+completed, delivery refuses and names it. Otherwise it dispatches the exact pair once and refuses
 with the run's URL; rerun deliver after the run completes. A run the listing has not shown yet costs
 at most one extra dispatch per invocation, and the next invocation sees it pending. An empty
 crossing reads no measurement.
+
+Every verdict is read without a time bound: a pair's runs from a listing filtered to its own branch,
+and live runs from one listing per not-yet-completed status, read in lifecycle order. Only the search
+for older mains reads a fourteen-day window, and each older main it finds is judged from its own
+pair listing, so a run outside the window can withhold an admission but never grant one or let a
+settled pair be dispatched again. Every listing is read in full or refused: a listing whose pages
+fall short of GitHub's reported total, as at its 1,000-result cap, refuses delivery.
 
 The dispatch writes two things, both under a token minted for it alone with `actions: write` and
 `contents: write`; an ordinary delivery's token never carries actions write. It creates the pair
@@ -199,7 +211,8 @@ whose run is not queued or in progress; a failed sweep is reported and leaves th
 `branch:prune`. Pair branches of a pull request closed unmerged, or of a head the pull request moved
 past, outlive their delivery: `branch:prune` deletes a pair branch once no run of it is queued or in
 progress and either its head is no open pull request's head or its `main` is no longer current main.
-Lane cleanup never touches remote branches.
+A live-run listing that falls short of its reported total, or holds a run that names no branch,
+keeps every pair branch. Lane cleanup never touches remote branches.
 
 Delivery judges the crossing after the review checks, because a dispatch runs the approved head's
 code. The initial check refuses before any remote write except the dispatch. The final in-lock check

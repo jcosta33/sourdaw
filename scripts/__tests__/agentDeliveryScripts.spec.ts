@@ -941,6 +941,8 @@ describe('package scripts and gitignore', () => {
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
+            liveLedgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementJobs: () => expect.fail('an empty crossing reads no measurement'),
             pullRequest: (number) => {
                 if (number === 2495) {
@@ -3981,6 +3983,8 @@ describe('package scripts and gitignore', () => {
                     lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
                     lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
                     ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
+                    ledgerMeasurementPairRuns: () => expect.fail('delivery domain should not run'),
+                    liveLedgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
                     ledgerMeasurementJobs: () => expect.fail('delivery domain should not run'),
                     pullRequest: (snapshotNumber) => {
                         expect(snapshotNumber).toBe(number);
@@ -4052,6 +4056,8 @@ describe('package scripts and gitignore', () => {
             lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
             lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
             ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
+            ledgerMeasurementPairRuns: () => expect.fail('delivery domain should not run'),
+            liveLedgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
             ledgerMeasurementJobs: () => expect.fail('delivery domain should not run'),
             pullRequest: (number) => {
                 expect(number).toBe(2495);
@@ -4593,6 +4599,8 @@ describe('package scripts and gitignore', () => {
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
+            liveLedgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementJobs: () => expect.fail('an empty crossing reads no measurement'),
             pullRequest: (number) => {
                 expect(number).toBe(2495);
