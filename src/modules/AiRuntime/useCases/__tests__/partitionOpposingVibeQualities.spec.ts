@@ -55,13 +55,18 @@ describe('stating an opposing pull', () => {
     });
 
     it('reads a pull from the expected deltas of batches, across batches of one role', () => {
-        const batch = (descriptor: string, direction: 'increase' | 'decrease', band = 'bass') => ({
+        const batch = (
+            descriptor: string,
+            direction: 'increase' | 'decrease',
+            band = 'bass',
+            metric = 'frequencyBandEnergy'
+        ) => ({
             objective: { descriptors: [descriptor], role: 'vocal' as const },
             targets: [
                 {
                     targetId: 'v',
                     recipeIds: [`vocal-${descriptor}`],
-                    expectedDeltas: [{ descriptor, metric: 'frequencyBandEnergy', band, direction }],
+                    expectedDeltas: [{ descriptor, metric, band, direction }],
                     commandCount: 1,
                 },
             ],
@@ -73,5 +78,12 @@ describe('stating an opposing pull', () => {
         expect(
             readOpposingVibeQualities([batch('warm', 'increase', 'bass'), batch('tight', 'decrease', 'high')])
         ).toEqual([]);
+        expect(
+            readOpposingVibeQualities([
+                batch('warm', 'increase', 'bass', 'frequencyBandEnergy'),
+                batch('tight', 'decrease', 'bass', 'spectralCentroid'),
+            ])
+        ).toEqual([]);
+        expect(readOpposingVibeQualities([batch('warm', 'increase'), batch('warm', 'decrease')])).toEqual([]);
     });
 });

@@ -1,15 +1,9 @@
+import { readContestedVibeCharacters } from './readContestedVibeCharacters';
 import { type OpposingVibeQuality } from './readOpposingVibeQualities';
+import { vibeCharactersOppose } from './vibeCharactersOppose';
 
 /** The most readings a card offers, as `brief.compile` allows a provider to offer. */
 export const OPPOSING_READINGS_MAX = 3;
-
-function opposes(opposing: readonly OpposingVibeQuality[], left: string, right: string): boolean {
-    return opposing.some(
-        (quality) =>
-            (quality.raises === left && quality.lowers === right) ||
-            (quality.raises === right && quality.lowers === left)
-    );
-}
 
 /** Places the characters one by one in request order, each in the first reading none of whose members it opposes. */
 function assignReadings(clashes: readonly (readonly boolean[])[], readingCount: number): number[] | null {
@@ -45,13 +39,11 @@ export function partitionOpposingVibeQualities(
     descriptors: readonly string[],
     opposing: readonly OpposingVibeQuality[]
 ): string[][] | null {
-    const contested = descriptors.filter((descriptor) =>
-        descriptors.some((other) => opposes(opposing, descriptor, other))
-    );
+    const contested = readContestedVibeCharacters(descriptors, opposing);
     if (contested.length === 0) {
         return null;
     }
-    const clashes = contested.map((left) => contested.map((right) => opposes(opposing, left, right)));
+    const clashes = contested.map((left) => contested.map((right) => vibeCharactersOppose(opposing, left, right)));
     for (let readingCount = 2; readingCount <= OPPOSING_READINGS_MAX; readingCount++) {
         const assigned = assignReadings(clashes, readingCount);
         if (assigned === null) {

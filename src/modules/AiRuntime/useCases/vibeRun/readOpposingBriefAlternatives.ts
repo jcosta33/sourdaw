@@ -6,6 +6,7 @@ import { BRIEF_ALTERNATIVE_NAME_MAX_LENGTH, type CatalogBriefMixAlternative } fr
 import { type CatalogBriefMixIntent } from '../readBriefMixIntent';
 
 import { partitionOpposingVibeQualities } from './partitionOpposingVibeQualities';
+import { readContestedVibeCharacters } from './readContestedVibeCharacters';
 import { readOpposingVibeQualities } from './readOpposingVibeQualities';
 import { readVibeRunCandidates } from './readVibeRunCandidates';
 import { withBriefRoleContext } from './withBriefRoleContext';
@@ -15,7 +16,8 @@ type MixDescriptor = CatalogBriefMixIntent['requestedDescriptors'][number];
 /**
  * The readings a single selection stands for when the requested characters' recipes pull one metric
  * band of one role family both ways, so the pooled run could never fit: each reading is a set of
- * characters whose recipes oppose nothing, named by its characters. None when nothing opposes or the
+ * characters whose recipes oppose nothing, named by the characters it keeps apart from the other
+ * readings, so neutral characters never lengthen a name. None when nothing opposes or the
  * characters need more readings than a card offers. The readings are inert; the caller still holds
  * each to the check a provider's reading meets.
  */
@@ -38,15 +40,14 @@ export function readOpposingBriefAlternatives(input: {
         getMixRecipeCatalog(),
         protections.protectedTrackIds
     );
-    const readings = partitionOpposingVibeQualities(
-        requestedDescriptors,
-        readOpposingVibeQualities(candidate.plan.batches)
-    );
+    const opposing = readOpposingVibeQualities(candidate.plan.batches);
+    const readings = partitionOpposingVibeQualities(requestedDescriptors, opposing);
     if (readings === null) {
         return [];
     }
+    const contested = readContestedVibeCharacters(requestedDescriptors, opposing);
     const alternatives = readings.map((characters) => ({
-        name: characters.join(' and '),
+        name: characters.filter((character) => contested.includes(character)).join(' and '),
         requestedDescriptors: requestedDescriptors.filter((descriptor) => characters.includes(descriptor)),
     }));
     if (alternatives.some((alternative) => alternative.name.length > BRIEF_ALTERNATIVE_NAME_MAX_LENGTH)) {

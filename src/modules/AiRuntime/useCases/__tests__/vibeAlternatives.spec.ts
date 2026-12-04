@@ -101,6 +101,35 @@ vi.mock('../vibeRun/planBriefVibeRun', async (importOriginal) => {
     };
 });
 
+/**
+ * Every authored recipe costs well over a few commands, and a target takes at most one batch of them,
+ * so five characters never plan together on the authored catalogue. A case that needs many characters
+ * on one target turns this on to plan each recipe as its first device with its first parameter.
+ */
+const cheapRecipes = vi.hoisted(() => ({ enabled: false }));
+
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Arrangement/useCases')>();
+    return {
+        ...actual,
+        getMixRecipeCatalog: () => {
+            const catalog = actual.getMixRecipeCatalog();
+            if (!cheapRecipes.enabled) {
+                return catalog;
+            }
+            return {
+                ...catalog,
+                recipes: catalog.recipes.map((recipe) => ({
+                    ...recipe,
+                    steps: recipe.steps
+                        .slice(0, 1)
+                        .map((step) => ({ ...step, parameters: step.parameters.slice(0, 1) })),
+                })),
+            };
+        },
+    };
+});
+
 const audio = vi.hoisted(() => ({
     renderTrackSubgraphOffline: vi.fn(),
     renderOffline: vi.fn(),
@@ -117,6 +146,7 @@ beforeEach(() => {
 
 afterEach(() => {
     planning.afterPlanned = null;
+    cheapRecipes.enabled = false;
     tearDownVibeRunFixture();
 });
 
@@ -390,6 +420,20 @@ describe('a single selection whose characters oppose', () => {
                 "warm raises and tight lowers the vocal's bass band, so no one reading holds both.",
             ])
         );
+    });
+
+    it('names each reading by the characters it keeps apart, however many neutral characters sit beside the pair', async () => {
+        cheapRecipes.enabled = true;
+        const characters = ['warm', 'tight', 'wide', 'airy', 'glued', 'controlled'];
+        const { card } = await ask(
+            mixIntentWith(undefined, characters),
+            'make the vocals warm and tight, wide, airy, glued and controlled'
+        );
+
+        expect(readingsOf(card).map(({ name, descriptors }) => ({ name, descriptors }))).toEqual([
+            { name: 'warm', descriptors: ['warm', 'wide', 'airy', 'glued', 'controlled'] },
+            { name: 'tight', descriptors: ['tight', 'wide', 'airy', 'glued', 'controlled'] },
+        ]);
     });
 
     it('plans only the chosen character when a reading is chosen', async () => {
