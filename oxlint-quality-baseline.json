@@ -3375,7 +3375,7 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": {
         "eslint/complexity": {
-            "count": 35
+            "count": 34
         },
         "eslint/max-depth": {
             "count": 9

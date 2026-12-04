@@ -110,6 +110,8 @@ import {
     type MidiOverlapTransformRequestScope,
 } from './getMidiOverlapTransformPromptScope';
 import { getMutedEmptyTrackDeletionScope } from './getMutedEmptyTrackDeletionScope';
+import { getSectionNewNameFromPrompt } from './getSectionNewNameFromPrompt';
+import { getSectionRangeFromPrompt } from './getSectionRangeFromPrompt';
 import { getSidechainRoutingPromptScope } from './getSidechainRoutingPromptScope';
 import {
     getSyncopatedArpeggioPromptScope,
@@ -173,14 +175,12 @@ import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutRefe
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
 import { isBatchLocalDeviceParameterTarget } from './isBatchLocalDeviceParameterTarget';
+import { parseExplicitSectionName } from './parseExplicitSectionName';
 import { projectBatchLocalCreation } from './projectBatchLocalCreation';
 import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
-import { getSectionNewNameFromPrompt } from './getSectionNewNameFromPrompt';
-import { getSectionRangeFromPrompt } from './getSectionRangeFromPrompt';
-import { parseExplicitSectionName } from './parseExplicitSectionName';
 import { readSectionRequestSlots } from './readSectionRequestSlots';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readTrackControlLeads } from './readTrackControlLeads';

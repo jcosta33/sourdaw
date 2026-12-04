@@ -2,7 +2,8 @@
 export function parseExplicitSectionName(value: string): string | null {
     const trimmed = value.trim();
     const quoted = /^(?:"([^"]+)"|'([^']+)'|“([^”]+)”|‘([^’]+)’)$/u.exec(trimmed);
-    const quotedName = quoted?.[1] ?? quoted?.[2] ?? quoted?.[3] ?? quoted?.[4];
+    // Exactly one alternative's group captured; the unmatched groups join as empty text.
+    const quotedName = quoted?.slice(1).join('');
     if (quotedName !== undefined) {
         return quotedName.trim() || null;
     }
