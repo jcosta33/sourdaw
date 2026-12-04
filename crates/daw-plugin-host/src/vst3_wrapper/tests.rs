@@ -7,6 +7,8 @@
 //! same `setupProcessing`, and the same `process`. What is faked is the plugin,
 //! not the path to it.
 
+mod midi_controllers;
+
 use super::*;
 use crate::allocation_counter::allocation_count;
 use crate::runtime::HostedRuntime;
@@ -17,6 +19,7 @@ use crate::vst3_host::tuid_from_guid;
 use std::ffi::{CStr, CString};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::thread::ThreadId;
+use vst3::Steinberg::Vst::IMidiMapping;
 use vst3::Steinberg::Vst::{
     BusInfo, BusTypes_, IComponentHandler, IComponentHandler2, IComponentHandler2Trait,
     IComponentHandlerTrait, IHostApplication, IHostApplicationTrait, IMessage, IMessageTrait,
@@ -100,6 +103,12 @@ struct FakeState {
     /// sample_offset)`. The offset is recorded because it is the one field a
     /// host can get wrong without the note going missing.
     notes: Mutex<Vec<(i16, i16, bool, int32)>>,
+    /// Every point of every parameter queue the plugin was handed, as
+    /// `(parameter, sample_offset, value)`, across blocks.
+    parameter_points: Mutex<Vec<(ParamID, int32, f64)>>,
+    /// The controller assignments this plugin's `IMidiMapping` answers, as
+    /// `(channel, controller number, parameter)`.
+    midi_assignments: Mutex<Vec<(i16, i16, ParamID)>>,
     handler: Mutex<Option<ComPtr<IComponentHandler>>>,
 
     /// The audio buses the plugin declares, and the arrangement it currently
@@ -167,6 +176,11 @@ impl FakeState {
             .notes
             .lock()
             .expect("notes mutex")
+            .reserve(MAX_MIDI_EVENTS_PER_BLOCK * 4);
+        state
+            .parameter_points
+            .lock()
+            .expect("parameter point mutex")
             .reserve(MAX_MIDI_EVENTS_PER_BLOCK * 4);
         state
             .observed_inputs
@@ -401,7 +415,7 @@ struct FakeCombined {
 }
 
 impl Class for FakeCombined {
-    type Interfaces = (IComponent, IAudioProcessor, IEditController);
+    type Interfaces = (IComponent, IAudioProcessor, IEditController, IMidiMapping);
 }
 
 /// The processor half of a plugin that ships its controller as a separate class.
@@ -730,6 +744,8 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
             let Some(queue) = (unsafe { ComRef::from_raw(queue_ptr) }) else {
                 continue;
             };
+            // SAFETY: `queue` is live for the call.
+            unsafe { midi_controllers::record_parameter_points(state, queue) };
             // SAFETY: `queue` is live for the call.
             if unsafe { queue.getParameterId() } != GAIN_PARAM {
                 continue;
@@ -2035,6 +2051,7 @@ fn host_note(
         channel,
         is_note_on,
         frame_offset,
+        message: HostMidiMessage::Note,
     }
 }
 
@@ -4632,14 +4649,17 @@ fn a_full_queue_keeps_its_count_and_ends_on_the_newest_value() {
 /// A full queue ends on the newest value whatever offset the new point names,
 /// including one an earlier middle point already holds.
 /// Mutation: test the equal-offset replacement before the full-queue law — the
-/// middle point takes 99.0 and the queue ends on 64.0.
+/// middle point takes 99.0 and the queue ends on its old last value.
 #[test]
 fn a_full_queue_given_a_point_at_a_middle_offset_still_ends_on_it() {
     let changes = HostParameterChanges::new();
     for point in 0..MAX_QUEUE_POINTS {
         changes.stage(3, point as u32 * 2, point as f64);
     }
-    assert_eq!(changes.queues[0].last_value(), Some(64.0));
+    assert_eq!(
+        changes.queues[0].last_value(),
+        Some((MAX_QUEUE_POINTS - 1) as f64)
+    );
 
     changes.stage(3, 4, 99.0);
 

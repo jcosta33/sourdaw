@@ -175,7 +175,9 @@ use daw_dsp::proof::parameter_registry::{
 use daw_engine::midi::note_store::{MidiNoteStore, TimedMidiNote, MIDI_NOTE_STORE_CAPACITY};
 use daw_engine::midi_fx::{probability_percent_to_cutoff, PROBABILITY_CUTOFF_RANGE};
 use daw_engine::offline::OfflineRenderer;
-use daw_engine::plugin_slot::{MidiControlEvent, MidiNoteEvent};
+use daw_engine::plugin_slot::{
+    MidiChannelMessage, MidiControlEvent, MidiNoteEvent, PITCH_BEND_MAX,
+};
 use daw_engine::scheduler::{
     precedence_first, BuiltinEffectType, GrandBoulePreviewEvent, GraphCommand,
     GraphProgressSnapshot, PluginCore, ScoringReading, ScoringTelemetry,
@@ -616,7 +618,11 @@ pub enum GraphCommandPayload {
         /// other carrier, and one arrangement would voice one way in the
         /// browser and another way through this wire.
         probability_seed: u32,
-        notes: Vec<MidiNotePayload>,
+        /// Keys and channel messages, each at its own timeline position. A
+        /// channel message shares the store, the frame stamp and the order a
+        /// note has, so a pedal written on a note-on's frame reaches the
+        /// instrument where its producer put it.
+        notes: Vec<ScheduledMidiPayload>,
     },
     /// Play one note now at a device that sinks notes.
     ///
@@ -974,6 +980,41 @@ pub struct MidiNotePayload {
     /// one. Only an instrument with a per-note articulation surface reads it.
     #[serde(default)]
     pub articulation_id: Option<u16>,
+}
+
+/// One entry of a `schedule-midi` batch: a key, or a channel message.
+///
+/// Told apart by shape: a channel message carries a `message` and a key does
+/// not, so every batch written before channel messages existed reads as it
+/// always did.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum ScheduledMidiPayload {
+    Channel(MidiChannelEventPayload),
+    Note(MidiNotePayload),
+}
+
+/// One scheduled channel message, as the producer writes it. No frame offset,
+/// for the reason [`MidiNotePayload`] gives.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MidiChannelEventPayload {
+    /// Absolute timeline position, in seconds.
+    pub time: f64,
+    pub channel: u8,
+    pub message: MidiChannelMessagePayload,
+}
+
+/// The channel voice messages a producer may schedule beside its notes.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum MidiChannelMessagePayload {
+    /// Controller and value `0..=127`; sustain is controller 64.
+    ControlChange { controller: u8, value: u8 },
+    /// 14-bit `0..=16383`, centre 8192.
+    PitchBend { value: u16 },
+    /// `0..=127`.
+    ChannelPressure { value: u8 },
 }
 
 #[derive(Debug, Deserialize)]
@@ -2595,8 +2636,58 @@ fn map_midi_note(
             event_id_hash: note.event_id_hash.unwrap_or(0),
             absolute_occurrence_index: note.absolute_occurrence_index.unwrap_or(0),
             articulation_id: note.articulation_id,
+            message: MidiChannelMessage::Note,
         },
     })
+}
+
+/// Map one wire channel message onto the event the store holds.
+///
+/// A number MIDI has no room for is refused by name rather than masked, for
+/// the reason a note on no channel is: the instrument would read a different
+/// message from the one the producer wrote.
+fn map_midi_channel_message(
+    payload: &MidiChannelEventPayload,
+    sample_rate: f32,
+) -> Result<TimedMidiNote, GraphRefusal> {
+    let channel = i16::from(payload.channel);
+    check_channel_address(channel, "schedule-midi")?;
+    let message = match payload.message {
+        MidiChannelMessagePayload::ControlChange { controller, value } => {
+            check_seven_bit("controller", controller)?;
+            check_seven_bit("controller value", value)?;
+            MidiChannelMessage::ControlChange { controller, value }
+        }
+        MidiChannelMessagePayload::PitchBend { value } => {
+            if value > PITCH_BEND_MAX {
+                return Err(GraphRefusal::ChannelMessageOutOfRange {
+                    what: "pitch bend",
+                    value,
+                    max: PITCH_BEND_MAX,
+                });
+            }
+            MidiChannelMessage::PitchBend { value }
+        }
+        MidiChannelMessagePayload::ChannelPressure { value } => {
+            check_seven_bit("channel pressure", value)?;
+            MidiChannelMessage::ChannelPressure { value }
+        }
+    };
+    Ok(TimedMidiNote {
+        at_frame: seconds_to_frames(payload.time, sample_rate, "schedule-midi time")?,
+        event: MidiNoteEvent::channel_message(channel, message),
+    })
+}
+
+fn check_seven_bit(what: &'static str, value: u8) -> Result<(), GraphRefusal> {
+    if value > MAX_MIDI_CONTROLLER_VALUE {
+        return Err(GraphRefusal::ChannelMessageOutOfRange {
+            what,
+            value: u16::from(value),
+            max: u16::from(MAX_MIDI_CONTROLLER_VALUE),
+        });
+    }
+    Ok(())
 }
 
 fn frames_u32(frames: u64, what: &str) -> Result<u32, ValueRefusal> {
@@ -4950,7 +5041,14 @@ fn map_command(
             }
             let mut mapped = notes
                 .iter()
-                .map(|note| map_midi_note(note, *probability_seed, sample_rate))
+                .map(|entry| match entry {
+                    ScheduledMidiPayload::Note(note) => {
+                        map_midi_note(note, *probability_seed, sample_rate)
+                    }
+                    ScheduledMidiPayload::Channel(message) => {
+                        map_midi_channel_message(message, sample_rate)
+                    }
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             // The store refuses an unordered batch: sorting runs on the audio
             // thread only by allocating, so it belongs on this side of the ring
@@ -5005,6 +5103,7 @@ fn map_command(
                     event_id_hash: 0,
                     absolute_occurrence_index: 0,
                     articulation_id: None,
+                    message: MidiChannelMessage::Note,
                 },
             ));
             Ok(())
@@ -6883,6 +6982,8 @@ pub(crate) async fn render_graph_offline_with(
 
 #[cfg(test)]
 mod tests {
+    mod channel_messages;
+
     use super::*;
     use crate::block_on_test;
     use crate::commands::plugins::serialize_against_exclusive_gate_holds;

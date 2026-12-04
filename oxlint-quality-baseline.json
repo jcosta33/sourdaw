@@ -9432,7 +9432,7 @@
     },
     "src/modules/AudioEngine/useCases/livePlayback/loopMidiWindowBatch.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1
