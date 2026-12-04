@@ -57,6 +57,7 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     setLoopEnabled: noApplicationIdRule,
     setMetronomeEnabled: noApplicationIdRule,
     restoreLoopRegion: noApplicationIdRule,
+    restoreTimeSignatureChanges: noApplicationIdRule,
     addClip: { argument: 'id', prefix: 'clip-command-' },
     moveClip: noApplicationIdRule,
     restoreClipPlacement: noApplicationIdRule,

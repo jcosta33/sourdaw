@@ -206,6 +206,9 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['addSection', 'project-timeline', 'Arrangement'],
     ['removeSection', 'project-timeline', 'Arrangement'],
     ['renameSection', 'project-timeline', 'Arrangement'],
+    ['deleteTime', 'project-timeline', 'Arrangement'],
+    ['insertTime', 'project-timeline', 'Arrangement'],
+    ['duplicateTimeRange', 'project-timeline', 'Arrangement'],
     // Arrangement — automation (adjustment regions and per-track automation mode)
     ['addAdjustmentRegion', 'automation', 'Arrangement'],
     ['setAutomationMode', 'automation', 'Arrangement'],
@@ -253,6 +256,8 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     // Transport — project-timeline
     ['setTempo', 'project-timeline', 'Transport'],
     ['setTimeSignature', 'project-timeline', 'Transport'],
+    ['addTimeSignatureChange', 'project-timeline', 'Transport'],
+    ['removeTimeSignatureChange', 'project-timeline', 'Transport'],
     ['setPlayback', 'project-timeline', 'Transport'],
     ['stopPlayback', 'project-timeline', 'Transport'],
     ['seekPlayhead', 'project-timeline', 'Transport'],
@@ -373,19 +378,6 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
         packet: RUNTIME_ACTION_PACKET,
         reason: 'Freeze edits replace live tracks with rendered audio through asynchronous jobs; none publishes a preview capability or an inverse a saved history can replay.',
         actionTypes: ['freezeTrack', 'unfreezeTrack', 'flattenTrack'],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'project-timeline',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Timeline edits that move or rewrite content across every track; none is registered with a preview capability or a project-wide effect declaration yet.',
-        actionTypes: [
-            'addTimeSignatureChange',
-            'removeTimeSignatureChange',
-            'deleteTime',
-            'insertTime',
-            'duplicateTimeRange',
-        ],
     },
     {
         kind: 'interim-unsupported',

@@ -146,6 +146,7 @@ const lowerByActionType: {
     setLoopEnabled: cloneForReplay,
     setMetronomeEnabled: cloneForReplay,
     restoreLoopRegion: cloneForReplay,
+    restoreTimeSignatureChanges: cloneForReplay,
     addClip: cloneForReplay,
     moveClip: cloneForReplay,
     restoreClipPlacement: cloneForReplay,

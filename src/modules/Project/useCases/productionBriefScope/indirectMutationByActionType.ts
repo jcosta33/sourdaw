@@ -59,6 +59,7 @@ export const indirectMutationByActionType: {
     setLoopEnabled: indirectMutationRules.none,
     setMetronomeEnabled: indirectMutationRules.none,
     restoreLoopRegion: indirectMutationRules.none,
+    restoreTimeSignatureChanges: indirectMutationRules.none,
     addClip: indirectMutationRules.none,
     moveClip: indirectMutationRules.none,
     restoreClipPlacement: indirectMutationRules.none,

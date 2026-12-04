@@ -50,6 +50,7 @@ export const undoEntryStoresCommandIdByActionType: { readonly [Type in AppAction
     setLoopEnabled: false,
     setMetronomeEnabled: false,
     restoreLoopRegion: false,
+    restoreTimeSignatureChanges: false,
     addClip: false,
     moveClip: false,
     restoreClipPlacement: false,

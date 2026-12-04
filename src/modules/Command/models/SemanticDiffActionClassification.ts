@@ -72,6 +72,7 @@ export const semanticDiffClassificationByActionType: {
     setLoopEnabled: NONE,
     setMetronomeEnabled: NONE,
     restoreLoopRegion: NONE,
+    restoreTimeSignatureChanges: NONE,
     addClip: { created: true },
     moveClip: { moved: true },
     restoreClipPlacement: NONE,

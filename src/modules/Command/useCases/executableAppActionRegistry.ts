@@ -27,6 +27,11 @@ import {
     trackTargetRules,
 } from './executableDescriptors/sharedDescriptorParts';
 import {
+    timelineEditDescriptors,
+    timelineEditMutationIdempotenceByType,
+    timelineEditMutationIdentityRulesByType,
+} from './executableDescriptors/timelineEditDescriptors';
+import {
     trackDisplayDescriptors,
     trackDisplayMutationIdempotenceByType,
     trackDisplayMutationIdentityRulesByType,
@@ -3098,6 +3103,7 @@ export const executableAppActionDescriptors = [
     },
     ...trackDisplayDescriptors,
     ...trackStateDescriptors,
+    ...timelineEditDescriptors,
 ] as const satisfies readonly ExecutableAppActionDescriptor[];
 
 type Simplify<Value> = { [Key in keyof Value]: Value[Key] };
@@ -3437,6 +3443,7 @@ export const executableAppActionMutationIdentityRulesByType = {
     ...trackDisplayMutationIdentityRulesByType,
     ...trackStateMutationIdentityRulesByType,
     ...transportCountInMutationIdentityRulesByType,
+    ...timelineEditMutationIdentityRulesByType,
 } as const satisfies Record<ExecutableAppActionType, readonly ExecutableAppActionMutationIdentityRule[]>;
 
 export const executableAppActionMutationIdempotenceByType = {
@@ -3568,6 +3575,7 @@ export const executableAppActionMutationIdempotenceByType = {
     ...trackDisplayMutationIdempotenceByType,
     ...trackStateMutationIdempotenceByType,
     ...transportCountInMutationIdempotenceByType,
+    ...timelineEditMutationIdempotenceByType,
 } as const satisfies Record<ExecutableAppActionType, boolean>;
 
 export const executableAppActionDescriptorByType: ReadonlyMap<string, (typeof executableAppActionDescriptors)[number]> =

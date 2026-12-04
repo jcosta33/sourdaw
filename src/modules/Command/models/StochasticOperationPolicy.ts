@@ -50,6 +50,7 @@ export const commandRequiresSeedByActionType: { readonly [Type in AppActionType]
     setLoopEnabled: false,
     setMetronomeEnabled: false,
     restoreLoopRegion: false,
+    restoreTimeSignatureChanges: false,
     addClip: false,
     moveClip: false,
     restoreClipPlacement: false,

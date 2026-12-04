@@ -205,6 +205,7 @@ const projectTakeLaneActionByActionType: {
     setLoopEnabled: keepLanes,
     setMetronomeEnabled: keepLanes,
     restoreLoopRegion: keepLanes,
+    restoreTimeSignatureChanges: keepLanes,
     addClip: keepLanes,
     moveClip: keepLanes,
     restoreClipPlacement: keepLanes,

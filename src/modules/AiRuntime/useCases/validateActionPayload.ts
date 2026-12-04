@@ -746,13 +746,20 @@ const validators = {
     removeSection: (param): param is PayloadOf<'removeSection'> =>
         isObj(param) && hasExactKeys(param, ['sectionId']) && isNonEmptyString(param.sectionId),
     removeTimeSignatureChange: (param): param is PayloadOf<'removeTimeSignatureChange'> =>
-        isObj(param) && isString(param.changeId),
+        isObj(param) && hasExactKeys(param, ['beat']) && isNonNegativeNumber(param.beat),
 
     // Time operations
     deleteTime: (param): param is PayloadOf<'deleteTime'> =>
-        isObj(param) && isNumber(param.startBeat) && isNumber(param.endBeat),
+        isObj(param) &&
+        hasExactKeys(param, ['startBeat', 'endBeat']) &&
+        isNonNegativeNumber(param.startBeat) &&
+        isNumber(param.endBeat) &&
+        param.endBeat > param.startBeat,
     insertTime: (param): param is PayloadOf<'insertTime'> =>
-        isObj(param) && isNumber(param.atBeat) && isNumber(param.durationBeats),
+        isObj(param) &&
+        hasExactKeys(param, ['atBeat', 'durationBeats']) &&
+        isNonNegativeNumber(param.atBeat) &&
+        isPositiveNumber(param.durationBeats),
 
     // Imports / exports / project lifecycle
     exportProject: (param): param is PayloadOf<'exportProject'> => isObj(param) && isOptional(param.format, isString),
@@ -1066,7 +1073,12 @@ const validators = {
         isNonEmptyString(param.clipId) &&
         isOptionalOwn(param, 'threshold', (value): value is number => isInRange(value, -96, 0)) &&
         isOptionalOwn(param, 'minDuration', (value): value is number => isPositiveNumber(value) && value <= 16),
-    duplicateTimeRange: 'unchecked',
+    duplicateTimeRange: (param): param is PayloadOf<'duplicateTimeRange'> =>
+        isObj(param) &&
+        hasExactKeys(param, ['startBeat', 'endBeat']) &&
+        isNonNegativeNumber(param.startBeat) &&
+        isNumber(param.endBeat) &&
+        param.endBeat > param.startBeat,
 
     // Bus / folder / send
     createBus: (param): param is PayloadOf<'createBus'> =>
@@ -1148,7 +1160,16 @@ const validators = {
         hasExactKeys(param, ['sectionId', 'name']) &&
         isNonEmptyString(param.sectionId) &&
         normalizeSafeProjectName(param.name) !== null,
-    addTimeSignatureChange: 'unchecked',
+    addTimeSignatureChange: (param): param is PayloadOf<'addTimeSignatureChange'> =>
+        isObj(param) &&
+        hasExactKeys(param, ['beat', 'numerator', 'denominator']) &&
+        isNonNegativeNumber(param.beat) &&
+        isNumber(param.numerator) &&
+        Number.isInteger(param.numerator) &&
+        param.numerator >= 1 &&
+        param.numerator <= 32 &&
+        isNumber(param.denominator) &&
+        [2, 4, 8, 16].includes(param.denominator),
     createAdjustmentLayer: 'unchecked',
     addAdjustmentRegion: (param): param is PayloadOf<'addAdjustmentRegion'> =>
         isObj(param) &&

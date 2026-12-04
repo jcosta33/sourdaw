@@ -169,6 +169,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     setLoopEnabled: describeFromRegistry,
     setMetronomeEnabled: describeFromRegistry,
     restoreLoopRegion: describeFromRegistry,
+    restoreTimeSignatureChanges: describeFromRegistry,
     addClip: describeFromRegistry,
     moveClip: describeMovedClip,
     restoreClipPlacement: describeFromRegistry,

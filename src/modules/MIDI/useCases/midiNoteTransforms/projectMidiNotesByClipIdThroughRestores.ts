@@ -134,6 +134,7 @@ const notesProjectionByActionType: {
     setLoopEnabled: noNotesProjection,
     setMetronomeEnabled: noNotesProjection,
     restoreLoopRegion: noNotesProjection,
+    restoreTimeSignatureChanges: noNotesProjection,
     addClip: noNotesProjection,
     moveClip: noNotesProjection,
     restoreClipPlacement: noNotesProjection,

@@ -18,7 +18,12 @@ import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { projectOfflineAudioClipPlaybacks } from '#/modules/AudioEngine/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
-import { getAutomationHandlers } from '#/modules/Automation/useCases';
+import {
+    getAutomationHandlers,
+    isValidAutomationTimeStateRestorePlan,
+    prepareAutomationTimeOperation,
+    prepareAutomationTimeStateRestore,
+} from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, undoHistoryStore, undoStore } from '#/modules/Command/stores';
 import {
     commitUndoEntry,
@@ -70,11 +75,19 @@ import {
     getMidiGrooveHandlers,
     getGrooveExtractionActionErrorCode,
     getMidiNoteTransformHandlers,
+    isValidMidiTimeStateRestorePlan,
+    prepareMidiGlobalTimeTransaction,
+    prepareMidiTimeStateRestore,
     setNotesForClip,
 } from '#/modules/MIDI/useCases';
 import { getProjectHandlers, productionBriefActionBatchAdmission } from '#/modules/Project/useCases';
-import { readSecondsAtBeat, readTempoAtBeat, tempoMapStore } from '#/modules/Transport/stores';
-import { getTransportHandlers } from '#/modules/Transport/useCases';
+import { readSecondsAtBeat, readTempoAtBeat, tempoMapStore, timeSignatureMapStore } from '#/modules/Transport/stores';
+import {
+    getTransportHandlers,
+    isValidTimelineMapStateRestorePlan,
+    prepareTimelineMapStateRestore,
+    prepareTimelineMapTimeOperation,
+} from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { projectAudioLoopPassSegments, resolveAudioTakeSource } from '#/utils/audioSourceTime';
 import { isBeatInClipLoopWindow } from '#/utils/clipLoopOrigin';
@@ -106,6 +119,7 @@ import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers
 import { readUndoHistoryAudioBufferIds } from '../../../useCases/readUndoHistoryAudioBufferIds';
 import { resolveTakeMedia } from '../../../useCases/resolveTakeMedia';
 import { hitTestClipEdge } from '../../../useCases/timelineInteractions/hitTestClipEdge';
+import { setTimeOperationDependencies } from '../../../useCases/timeOperations/timeOperationDependencies';
 import { selectTrack } from '../../../useCases/toggleTrackState/selectTrack';
 import { getPlannedTrackState } from '../../getPlannedTrackState';
 import { handleRemoveTrack } from '../../track/handleRemoveTrack';
@@ -2626,6 +2640,125 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             reloadSavedProject();
             expect((await undo()).headConsumed).toBe(false);
             expect(clipNamed('verse')?.audioBufferId).toBe('later-edit');
+        });
+    });
+
+    describe('global time edit replay', () => {
+        function clipSpans(): string {
+            const spans = (trackStore.value?.tracks ?? [])
+                .flatMap((track) => track.clips)
+                .map((clip) => [clip.startBeat, clip.endBeat])
+                .toSorted((left, right) => (left[0] ?? 0) - (right[0] ?? 0) || (left[1] ?? 0) - (right[1] ?? 0));
+            return JSON.stringify(spans);
+        }
+
+        function meterChanges(): string {
+            return JSON.stringify(timeSignatureMapStore.value?.changes ?? []);
+        }
+
+        beforeEach(() => {
+            setArrangementEventBus({ emit: () => Promise.resolve() });
+            setTimeOperationDependencies({
+                savedRestorePlanValidators: {
+                    automation: isValidAutomationTimeStateRestorePlan,
+                    midi: isValidMidiTimeStateRestorePlan,
+                    timelineMap: isValidTimelineMapStateRestorePlan,
+                },
+                prepareAutomationTimeOperation,
+                prepareAutomationTimeStateRestore,
+                prepareMidiGlobalTimeTransaction,
+                prepareMidiTimeStateRestore,
+                prepareTimelineMapTimeOperation,
+                prepareTimelineMapStateRestore,
+            });
+            timeSignatureMapStore.set({ changes: [] });
+            trackStore.set({
+                tracks: [
+                    TrackDummy.create({
+                        id: TRACK_ID,
+                        kind: 'midi',
+                        clips: [{ ...createClipFixture('clip-time', 0, 32), type: 'midi' as const }],
+                    }),
+                ],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+        });
+
+        it.each([
+            ['deleteTime', { type: 'deleteTime', payload: { startBeat: 8, endBeat: 16 } }, 'spans'],
+            ['insertTime', { type: 'insertTime', payload: { atBeat: 8, durationBeats: 4 } }, 'spans'],
+            ['duplicateTimeRange', { type: 'duplicateTimeRange', payload: { startBeat: 8, endBeat: 16 } }, 'spans'],
+            [
+                'addTimeSignatureChange',
+                { type: 'addTimeSignatureChange', payload: { beat: 16, numerator: 3, denominator: 4 } },
+                'meter',
+            ],
+        ] as const)(
+            '%s is one undo step whose undo and redo survive a page reload',
+            async (_name, action, readerKey) => {
+                const read = readerKey === 'spans' ? clipSpans : meterChanges;
+                const original = read();
+
+                expect(
+                    await executeAppActionBatch([structuredClone(action)], {
+                        groupId: 'agent-time-edit',
+                        requireCompensation: true,
+                    })
+                ).toMatchObject({ status: 'committed' });
+                const written = read();
+                expect(written).not.toBe(original);
+                await vi.waitFor(() =>
+                    expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+                );
+
+                reloadSavedProject();
+                expect(undoStore.value?.past).toHaveLength(1);
+                expect((await undo()).headConsumed).toBe(true);
+                expect(read()).toBe(original);
+
+                reloadSavedProject();
+                await redo();
+                expect(read()).toBe(written);
+            }
+        );
+
+        it('undoes the removal of a meter change after a reload, restoring the change as it was', async () => {
+            timeSignatureMapStore.set({ changes: [{ id: 'ts-16', beat: 16, numerator: 3, denominator: 4 }] });
+            flushAutomergeStorageWrites();
+            const original = meterChanges();
+
+            expect(
+                await executeAppActionBatch([{ type: 'removeTimeSignatureChange', payload: { beat: 16 } }], {
+                    groupId: 'agent-meter-remove',
+                    requireCompensation: true,
+                })
+            ).toMatchObject({ status: 'committed' });
+            expect(meterChanges()).toBe('[]');
+            await vi.waitFor(() =>
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            );
+
+            reloadSavedProject();
+            expect((await undo()).headConsumed).toBe(true);
+            expect(meterChanges()).toBe(original);
+        });
+
+        it('undoes two meter changes of one batch in one step', async () => {
+            expect(
+                await executeAppActionBatch(
+                    [
+                        { type: 'addTimeSignatureChange', payload: { beat: 16, numerator: 3, denominator: 4 } },
+                        { type: 'addTimeSignatureChange', payload: { beat: 34, numerator: 6, denominator: 8 } },
+                    ],
+                    { groupId: 'agent-meter-two', requireCompensation: true }
+                )
+            ).toMatchObject({ status: 'committed' });
+            expect(JSON.parse(meterChanges())).toHaveLength(2);
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(meterChanges()).toBe('[]');
         });
     });
 

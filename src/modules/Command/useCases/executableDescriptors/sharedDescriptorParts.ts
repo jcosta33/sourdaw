@@ -96,7 +96,7 @@ export type ExecutableAppActionValueRule =
           levelForm?: 'linear' | 'absolute-decibel' | 'relative-decibel';
           direction?: 'pan';
           qualitativeDirection?: 'track-gain' | 'track-pan' | 'device-parameter';
-          unit?: 'beat-duration' | 'stretch-ratio';
+          unit?: 'beat-duration' | 'stretch-ratio' | 'bar-count';
           descriptorUnitSource?: {
               deviceIdArgument: string;
               paramIdArgument: string;

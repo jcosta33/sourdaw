@@ -109,6 +109,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     setLoopEnabled: noUnprojectedWrite,
     setMetronomeEnabled: noUnprojectedWrite,
     restoreLoopRegion: noUnprojectedWrite,
+    restoreTimeSignatureChanges: noUnprojectedWrite,
     addClip: noUnprojectedWrite,
     moveClip: clipWriteOverlapsAudioClip,
     restoreClipPlacement: clipWriteOverlapsAudioClip,

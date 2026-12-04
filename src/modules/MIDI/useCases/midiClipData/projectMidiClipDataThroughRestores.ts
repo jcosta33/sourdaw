@@ -96,6 +96,7 @@ const controllerRestoresByActionType: {
     setLoopEnabled: noControllerRestores,
     setMetronomeEnabled: noControllerRestores,
     restoreLoopRegion: noControllerRestores,
+    restoreTimeSignatureChanges: noControllerRestores,
     addClip: noControllerRestores,
     moveClip: noControllerRestores,
     restoreClipPlacement: noControllerRestores,

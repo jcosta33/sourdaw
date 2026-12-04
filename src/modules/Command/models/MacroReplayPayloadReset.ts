@@ -121,6 +121,7 @@ export const macroReplayPayloadResetByActionType: {
     setLoopEnabled: keepRecordedPayload,
     setMetronomeEnabled: keepRecordedPayload,
     restoreLoopRegion: keepRecordedPayload,
+    restoreTimeSignatureChanges: keepRecordedPayload,
     addClip: keepRecordedPayload,
     moveClip: keepRecordedPayload,
     restoreClipPlacement: keepRecordedPayload,

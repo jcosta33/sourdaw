@@ -50,6 +50,7 @@ export const commandRequiresDynamicEffectsByActionType: { readonly [Type in AppA
     setLoopEnabled: false,
     setMetronomeEnabled: false,
     restoreLoopRegion: false,
+    restoreTimeSignatureChanges: false,
     addClip: false,
     moveClip: false,
     restoreClipPlacement: false,

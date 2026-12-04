@@ -117,6 +117,7 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     setLoopEnabled: defaultPolicy,
     setMetronomeEnabled: defaultPolicy,
     restoreLoopRegion: defaultPolicy,
+    restoreTimeSignatureChanges: defaultPolicy,
     addClip: defaultPolicy,
     moveClip: defaultPolicy,
     restoreClipPlacement: defaultPolicy,

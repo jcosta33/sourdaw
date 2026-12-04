@@ -38,6 +38,7 @@ import {
     type SectionPlanningSignature,
 } from '../../transformers/llmActionBridge';
 import { isValidParameterValue } from '../../transformers/llmActionStrategies/bridgeArgumentGuards';
+import { timelineEditActionNames } from '../../transformers/llmActionStrategies/timelineEditStrategy';
 import {
     hasHighLevelContentCreationEvidence,
     hasHighLevelCreationEvidence,
@@ -168,6 +169,8 @@ import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
+import { timelineEditPorts } from './groundingStrategies/timelineEditPorts';
+import { withoutCarriedTimelineEditFigures } from './groundingStrategies/withoutCarriedTimelineEditFigures';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
@@ -3001,6 +3004,34 @@ function statesDecibelFigure(maskedScope: string): boolean {
     return classifyPromptDecibelFigures(maskedScope, findPromptNumbers(maskedScope)).length > 0;
 }
 
+/** The one figure among the candidates, none when there is none, null when there are several. */
+function getSoleNormalizedNumber(
+    actionScope: ActionPromptScope,
+    candidates: readonly PromptNumber[],
+    valueRule: Extract<GroundingValueRule, { kind: 'number-if-present' }>,
+    automationLane: AutomationLaneValueRange | undefined
+): number[] | null {
+    const [only] = candidates;
+    if (only === undefined) {
+        return [];
+    }
+    if (candidates.length > 1) {
+        return null;
+    }
+    return [normalizePromptNumber(only, actionScope, valueRule, automationLane)];
+}
+
+/** The one figure the request counts in bars ("2 bars"). */
+function getStatedBarCounts(
+    actionScope: ActionPromptScope,
+    numbers: readonly PromptNumber[],
+    valueRule: Extract<GroundingValueRule, { kind: 'number-if-present' }>,
+    automationLane: AutomationLaneValueRange | undefined
+): number[] | null {
+    const barCounts = numbers.filter((number) => /^\s*bars?\b/iu.test(actionScope.masked.slice(number.end)));
+    return getSoleNormalizedNumber(actionScope, barCounts, valueRule, automationLane);
+}
+
 function getExpectedNumbers(
     actionScope: ActionPromptScope,
     valueRule: GroundingValueRule,
@@ -3043,6 +3074,9 @@ function getExpectedNumbers(
         }
         return [normalizePromptNumber(ratioNumbers[0]!, actionScope, valueRule, automationLane)];
     }
+    if (valueRule.unit === 'bar-count') {
+        return getStatedBarCounts(actionScope, numbers, valueRule, automationLane);
+    }
     if (valueRule.unit === 'beat-duration') {
         const beatNumbers = findBeatDurationNumbers(actionScope.masked, numbers);
         if (beatNumbers.some((number) => number.raw.endsWith('%'))) {
@@ -3077,14 +3111,7 @@ function getExpectedNumbers(
     if (boundNumber) {
         return [normalizePromptNumber(boundNumber, actionScope, valueRule, automationLane)];
     }
-    if (numbers.length > 1) {
-        return null;
-    }
-    const onlyNumber = numbers[0];
-    if (!onlyNumber) {
-        return [];
-    }
-    return [normalizePromptNumber(onlyNumber, actionScope, valueRule, automationLane)];
+    return getSoleNormalizedNumber(actionScope, numbers, valueRule, automationLane);
 }
 
 function getTextAfterKeyword(
@@ -3321,6 +3348,10 @@ function getSectionNewNameFromPrompt(promptText: string): string | null {
     const rawName = replacement[1] ?? '';
     const rationale = /\s+(?=(?:because|since|so|for|which|when|where)\b)/iu.exec(rawName);
     return parseExplicitSectionName(rawName.slice(0, rationale?.index ?? rawName.length));
+}
+
+function isTimelineEditActionName(actionName: string): boolean {
+    return timelineEditActionNames.some((name) => name === actionName);
 }
 
 function getValueMismatchReason(argument: string): string {
@@ -4340,8 +4371,9 @@ function groundStatedRange(
     }
     const entry = catalog.find((candidate) => candidate.actionType === actionName);
     const actionPhrases = [...(entry?.intentPhrases ?? []), ...(entry?.levelIntentPhrases ?? [])];
+    const statement = getRangeStatementText(scopeStart, prompt, catalog, context);
     const stated = readStatedRangeBeats(
-        getRangeStatementText(scopeStart, prompt, catalog, context),
+        isTimelineEditActionName(actionName) ? withoutCarriedTimelineEditFigures(statement) : statement,
         context,
         actionPhrases
     );
@@ -6867,6 +6899,7 @@ function groundInheritedCall(input: {
         markerSignatures: bridgeInput.markerSignatures,
         projectPunchRegion: createPunchRegionPatch,
         sectionSignatures: bridgeInput.sectionSignatures,
+        timelineEditPorts,
     });
     const [conversionRejection] = converted.rejections;
     if (conversionRejection !== undefined) {
@@ -7714,6 +7747,7 @@ function bridgeUnrefinedLlmToolCalls(
             markerSignatures,
             projectPunchRegion: createPunchRegionPatch,
             sectionSignatures,
+            timelineEditPorts,
         });
     }
     const sharedVocalFxBusesPlan = bridgeSharedVocalFxBusesPlan({
@@ -8501,6 +8535,7 @@ function bridgeUnrefinedLlmToolCalls(
         projectPunchRegion: createPunchRegionPatch,
         sectionSignatures,
         sidechainRouteDeviceAdmissions,
+        timelineEditPorts,
     });
     if (mutedEmptyDeletionScope) {
         const targetIds = new Set(mutedEmptyDeletionScope.targetIds);
