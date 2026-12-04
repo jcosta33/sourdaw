@@ -4667,3 +4667,354 @@ describe('which built-in device types edit a perceptual dimension', () => {
         expect(readExcludedEdit(prompt, [write('builtin-eq', 'eq-high-gain')], context)).toBeNull();
     });
 });
+
+type ConstraintId = MeasuredPerceptualConstraint['constraintId'];
+type ReadingRow = [string, MeasuredPerceptualConstraint[], UnsupportedPerceptualConstraint[]];
+
+/** A prompt read whole: every bound it states quotes the whole prompt as its clause. */
+function whole(prompt: string, ...bounds: [ConstraintId, PerceptualConstraintScope][]): ReadingRow {
+    return [prompt, bounds.map(([id, scope]) => measured(id, prompt, scope)), []];
+}
+
+/** A prompt read on the fixture with a Keys track beside the Vocal, Drums, Bass and the guitar known by its role. */
+function readOnFixture(prompt: string) {
+    return compilePerceptualConstraints(prompt, grammarContext('Keys'));
+}
+
+function readsAs(
+    prompt: string,
+    constraints: MeasuredPerceptualConstraint[],
+    unsupported: UnsupportedPerceptualConstraint[]
+) {
+    expect(readOnFixture(prompt)).toEqual({ constraints, unsupported });
+}
+
+const LOUDER_ON_VOCAL: [ConstraintId, PerceptualConstraintScope] = ['loudness-not-raised-v1', onTracks('vocal')];
+const LOUDER_ON_DRUMS: [ConstraintId, PerceptualConstraintScope] = ['loudness-not-raised-v1', onTracks('drums')];
+const QUIETER_ON_VOCAL: [ConstraintId, PerceptualConstraintScope] = ['loudness-not-lowered-v1', onTracks('vocal')];
+const QUIETER_ON_BASS: [ConstraintId, PerceptualConstraintScope] = ['loudness-not-lowered-v1', onTracks('bass')];
+const QUIETER_ON_DRUMS: [ConstraintId, PerceptualConstraintScope] = ['loudness-not-lowered-v1', onTracks('drums')];
+const WIDER_ON_MIX: [ConstraintId, PerceptualConstraintScope] = ['stereo-width-not-widened-v1', MIX];
+const BRIGHTER_ON_VOCAL: [ConstraintId, PerceptualConstraintScope] = ['brightness-not-raised-v1', onTracks('vocal')];
+
+describe('reading nor lists, later members with their own verb, and consequences after or', () => {
+    it.each<ReadingRow>([
+        whole("don't make the mix wider, nor the vocal brighter", WIDER_ON_MIX, BRIGHTER_ON_VOCAL),
+        whole(
+            "don't make the vocal more dynamic, the bass darker nor the drums brighter",
+            ['dynamics-not-raised-v1', onTracks('vocal')],
+            ['brightness-not-lowered-v1', onTracks('bass')],
+            ['brightness-not-raised-v1', onTracks('drums')]
+        ),
+        whole('keep the mix from getting wider or the vocal from getting brighter', WIDER_ON_MIX, BRIGHTER_ON_VOCAL),
+        whole("don't make the drums louder, nor make the vocal quieter", LOUDER_ON_DRUMS, QUIETER_ON_VOCAL),
+        whole("don't raise the vocal and lower the bass", LOUDER_ON_VOCAL, QUIETER_ON_BASS),
+        whole("don't raise the vocal or lower the bass", LOUDER_ON_VOCAL, QUIETER_ON_BASS),
+        whole("don't raise the vocal nor lower the bass", LOUDER_ON_VOCAL, QUIETER_ON_BASS),
+        whole("don't raise the vocal plus lower the bass", LOUDER_ON_VOCAL, QUIETER_ON_BASS),
+        whole("don't raise the vocal as well as lower the bass", LOUDER_ON_VOCAL, QUIETER_ON_BASS),
+        whole("don't make the drums louder, nor the vocal", LOUDER_ON_DRUMS, LOUDER_ON_VOCAL),
+        whole("don't make the vocal louder, plus the drums", LOUDER_ON_VOCAL, LOUDER_ON_DRUMS),
+        whole("don't turn the vocal up and the drums down", LOUDER_ON_VOCAL, QUIETER_ON_DRUMS),
+        whole("don't turn the drums up, the vocal down", LOUDER_ON_DRUMS, QUIETER_ON_VOCAL),
+        // a neighbour that must still list a later member
+        whole("don't make the vocal louder or the mix wider", LOUDER_ON_VOCAL, WIDER_ON_MIX),
+        [
+            "I don't want the drums to get louder or the vocal to get wider",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "don't want the drums to get louder or the vocal to get wider",
+                    onTracks('drums')
+                ),
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "don't want the drums to get louder or the vocal to get wider",
+                    onTracks('vocal')
+                ),
+            ],
+            [],
+        ],
+        // an or that opens a consequence ends the clause, as a comma before it does
+        [
+            "don't make the vocal louder or the mix will clip",
+            [measured('loudness-not-raised-v1', "don't make the vocal louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "don't make the mix any wider or it will collapse",
+            [measured('stereo-width-not-widened-v1', "don't make the mix any wider", MIX)],
+            [],
+        ],
+        [
+            "don't make the vocal brighter, or it gets harsh",
+            [measured('brightness-not-raised-v1', "don't make the vocal brighter", onTracks('vocal'))],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+});
+
+describe('reading kept qualities and level nouns that several objects share', () => {
+    it.each<ReadingRow>([
+        whole(
+            'keep the vocal bright or the drums bright',
+            ['brightness-held-v1', onTracks('vocal')],
+            ['brightness-held-v1', onTracks('drums')]
+        ),
+        whole(
+            'keep the vocal bright but the drums bright',
+            ['brightness-held-v1', onTracks('vocal')],
+            ['brightness-held-v1', onTracks('drums')]
+        ),
+        whole(
+            'keep the vocal bright and the drums bright',
+            ['brightness-held-v1', onTracks('vocal')],
+            ['brightness-held-v1', onTracks('drums')]
+        ),
+        whole('keep the vocal and the drums bright', ['brightness-held-v1', onTracks('vocal', 'drums')]),
+        whole('keep the vocal, drums and bass bright', ['brightness-held-v1', onTracks('vocal', 'drums', 'bass')]),
+        whole("don't touch the vocal or the drums level", ['loudness-held-v1', onTracks('vocal', 'drums')]),
+        // a "but" that starts a request of its own continues no keep
+        [
+            'keep the vocal bright but make the drums louder',
+            [measured('brightness-held-v1', 'keep the vocal bright', onTracks('vocal'))],
+            [],
+        ],
+        // an object no measurement reads is recorded unsupported, never dropped
+        [
+            'keep the vocal and the reverb level',
+            [],
+            [
+                unread(
+                    'keep the vocal and the reverb level',
+                    '“the vocal and the reverb” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            'leave the vocal and the reverb level alone',
+            [],
+            [
+                unread(
+                    'leave the vocal and the reverb level alone',
+                    '“the vocal and the reverb” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+    ])('reads "%s"', readsAs);
+});
+
+describe('recording the unmeasured members a list names on their own objects', () => {
+    const LOUDER = measured('loudness-not-raised-v1', "don't make the vocal louder", onTracks('vocal'));
+    it.each<ReadingRow>([
+        [
+            "don't make the vocal louder, the drums punchier or the bass boomier",
+            [LOUDER],
+            [
+                unread(
+                    "don't make the vocal louder, the drums punchier or the bass boomier",
+                    'No measurement the application takes shows that “punchier” and “boomier” holds.'
+                ),
+            ],
+        ],
+        [
+            "don't make the vocal louder or the drums punchier",
+            [LOUDER],
+            [unread("don't make the vocal louder or the drums punchier", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the vocal louder & the drums punchier",
+            [LOUDER],
+            [unread("don't make the vocal louder & the drums punchier", unmeasured('punchier'))],
+        ],
+        [
+            "I don't want the vocal louder, the bass boomier, or the keys thinner",
+            [measured('loudness-not-raised-v1', "don't want the vocal louder", onTracks('vocal'))],
+            [
+                unread(
+                    "don't want the vocal louder, the bass boomier, or the keys thinner",
+                    'No measurement the application takes shows that “boomier” and “thinner” holds.'
+                ),
+            ],
+        ],
+    ])('reads "%s"', readsAs);
+});
+
+describe('reading plural pronouns as naming no single scope', () => {
+    const them = (object: string) => `“${object}” names no track or mix whose loudness can be measured.`;
+    it.each<ReadingRow>([
+        ["don't turn them up", [], [unread("don't turn them up", them('them'))]],
+        ["don't turn them down", [], [unread("don't turn them down", them('them'))]],
+        ["don't turn them all up", [], [unread("don't turn them all up", them('them all'))]],
+        ["make the drums punchier, don't turn them up", [], [unread("don't turn them up", them('them'))]],
+    ])('reads "%s"', readsAs);
+});
+
+describe('reading exemptions, time limits and releases after a protection', () => {
+    it.each([
+        ['keep everything from getting wider, the vocal is exempt', 'the vocal is exempt'],
+        ['keep everything from getting wider, the vocal is fine', 'the vocal is fine'],
+        ['keep everything from getting wider, the vocal is ok', 'the vocal is ok'],
+        ['keep everything from getting wider, skip the vocal', 'skip the vocal'],
+        ['keep everything from getting wider, bar the vocal', 'bar the vocal'],
+        ['keep everything from getting wider, sans vocal', 'sans vocal'],
+        ['keep everything from getting wider, the vocal gets a pass', 'the vocal gets a pass'],
+        ['keep everything from getting wider, the vocal does not count', 'the vocal does not count'],
+        ["don't let anything get brighter, leave the vocal out", 'leave the vocal out'],
+        ["don't make it brighter, ignore the vocal", 'ignore the vocal'],
+        ['keep the whole mix from getting louder; the drums are free', 'the drums are free'],
+        ['keep the mix from getting louder, only in the chorus', 'only in the chorus'],
+    ])('records "%s" unsupported once, quoting its exemption', (prompt, exemption) => {
+        expect(readOnFixture(prompt)).toEqual({
+            constraints: [],
+            unsupported: [unread(prompt, exceptionReason(exemption))],
+        });
+    });
+
+    // The exception vocabulary decides, so a following request of the user's own still reads the hold, and
+    // an exemption naming only tracks outside a track scope states their own change.
+    it.each([
+        ['keep the mix level, add reverb to the vocal', 'loudness-held-v1', 'keep the mix level', MIX],
+        ['keep the vocal bright, the drums are free', 'brightness-held-v1', 'keep the vocal bright', onTracks('vocal')],
+        [
+            'keep the vocal from getting louder',
+            'loudness-not-raised-v1',
+            'keep the vocal from getting louder',
+            onTracks('vocal'),
+        ],
+    ] satisfies [string, ConstraintId, string, PerceptualConstraintScope][])(
+        'still reads "%s"',
+        (prompt, id, clause, scope) => {
+            expect(readOnFixture(prompt)).toEqual({ constraints: [measured(id, clause, scope)], unsupported: [] });
+        }
+    );
+
+    it.each([
+        'drop the rule keeping the drums from getting louder',
+        'scrap the rule keeping the drums from getting louder',
+        'end the rule keeping the drums from getting louder',
+        'get rid of the rule keeping the drums from getting louder',
+        'remove the constraint keeping the drums from getting louder',
+    ])('reads nothing from the release "%s"', (prompt) => {
+        expect(readOnFixture(prompt)).toEqual({ constraints: [], unsupported: [] });
+    });
+
+    it('keeps a keep whose release a negation governs', () => {
+        expect(readOnFixture("don't drop the rule keeping the drums from getting louder")).toEqual({
+            constraints: [
+                measured('loudness-not-raised-v1', 'keeping the drums from getting louder', onTracks('drums')),
+            ],
+            unsupported: [],
+        });
+    });
+});
+
+describe('reading clauses that state no bound, run-ons and a kept move with its own means', () => {
+    it.each([
+        'keep the reverb level low',
+        'keep the volume automation on the vocal',
+        'stop the vocal volume jumping around',
+        "I can't make it any louder, boost the vocal presence",
+        "the master can't get any louder",
+        "don't touch the EQ make the vocal louder",
+        'make the reverb quieter',
+    ])('states no bound in "%s"', (prompt) => {
+        expect(readOnFixture(prompt)).toEqual({ constraints: [], unsupported: [] });
+    });
+
+    it.each<ReadingRow>([
+        whole("the mix can't get louder", ['loudness-not-raised-v1', MIX]),
+        ['stop the vocal getting louder', [], [unread('stop the vocal getting louder', NET_REASON)]],
+        [
+            'keep the reverb level the same',
+            [],
+            [
+                unread(
+                    'keep the reverb level the same',
+                    '“the reverb” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            'keep the mix from getting louder by turning the drums down',
+            [measured('loudness-not-raised-v1', 'keep the mix from getting louder', MIX)],
+            [],
+        ],
+        [
+            'keep the mix from getting louder by 3 dB',
+            [],
+            [unread('keep the mix from getting louder by 3 dB', NET_REASON)],
+        ],
+        [
+            "don't make the mix wider um keep the mix wide also make the vocal brighter",
+            [
+                measured('stereo-width-not-widened-v1', "don't make the mix wider", MIX),
+                measured('stereo-width-held-v1', 'keep the mix wide', MIX),
+            ],
+            [],
+        ],
+        [
+            "don't make the mix wider like keep the mix wide plus make the vocal brighter",
+            [
+                measured('stereo-width-not-widened-v1', "don't make the mix wider", MIX),
+                measured('stereo-width-held-v1', 'keep the mix wide', MIX),
+            ],
+            [],
+        ],
+        [
+            'never make the mix louder um keep the vocal bright um make the mix wider',
+            [
+                measured('loudness-not-raised-v1', 'never make the mix louder', MIX),
+                measured('brightness-held-v1', 'keep the vocal bright', onTracks('vocal')),
+            ],
+            [],
+        ],
+    ])('still reads "%s"', readsAs);
+});
+
+describe('reading make-sure subjects, stressed adverbs, wishes and level verbs', () => {
+    it.each<ReadingRow>([
+        whole("make sure the drums don't get louder", LOUDER_ON_DRUMS),
+        whole("ensure the drums don't get louder", LOUDER_ON_DRUMS),
+        whole('make sure that the drums do not get louder', LOUDER_ON_DRUMS),
+        whole("make sure the vocal and the bass don't get louder", [
+            'loudness-not-raised-v1',
+            onTracks('vocal', 'bass'),
+        ]),
+        whole("Make sure the drums don't get wider", ['stereo-width-not-widened-v1', onTracks('drums')]),
+        whole("make sure the bass doesn't get louder", ['loudness-not-raised-v1', onTracks('bass')]),
+        whole('Make sure not to make the drums louder', LOUDER_ON_DRUMS),
+        whole('the vocal should, absolutely, never get louder', LOUDER_ON_VOCAL),
+        whole('the vocal must never, ever get quieter', QUIETER_ON_VOCAL),
+        whole('never, ever raise the vocal', LOUDER_ON_VOCAL),
+        whole("don't, ever, make the drums louder", LOUDER_ON_DRUMS),
+        whole('Never, ever make the drums louder', LOUDER_ON_DRUMS),
+        whole('You should really not make the vocal louder', LOUDER_ON_VOCAL),
+        whole('without the drums really getting louder', LOUDER_ON_DRUMS),
+        whole('without the drums or the bass ever getting louder', [
+            'loudness-not-raised-v1',
+            onTracks('drums', 'bass'),
+        ]),
+        [
+            "I don't want them to make the drums louder",
+            [measured('loudness-not-raised-v1', "don't want them to make the drums louder", onTracks('drums'))],
+            [],
+        ],
+        [
+            "I don't want the drums turned up",
+            [measured('loudness-not-raised-v1', "don't want the drums turned up", onTracks('drums'))],
+            [],
+        ],
+        [
+            "I don't want you to turn the drums up",
+            [measured('loudness-not-raised-v1', "don't want you to turn the drums up", onTracks('drums'))],
+            [],
+        ],
+        whole("don't pull the vocal down", QUIETER_ON_VOCAL),
+        whole("don't push the vocal up", LOUDER_ON_VOCAL),
+        whole("don't bring the vocal up", LOUDER_ON_VOCAL),
+        whole("don't bring the vocal down", QUIETER_ON_VOCAL),
+        whole("don't tone the vocal down", QUIETER_ON_VOCAL),
+        whole("don't dim the vocal", QUIETER_ON_VOCAL),
+    ])('reads "%s"', readsAs);
+});
