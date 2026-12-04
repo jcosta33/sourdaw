@@ -9,6 +9,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -114,7 +115,7 @@ const cases: GuardCase[] = [
         after: 2,
         foreignWrite: () => trimClipStart('clip-1', 1),
         foreign: 1,
-        expectedKeys: ['expectedStartBeat', 'expectedMidiOffsetBeats'],
+        expectedKeys: ['expectedStartBeat', 'expectedMidiOffsetBeats', 'expectedLoopOriginBeat'],
     },
     {
         type: 'nudgeClip',
@@ -278,6 +279,7 @@ describe('clip edit compensation guards', () => {
         unsubscribeFromNotifications();
         Container.clear();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        automationStore.set({ lanes: [] });
         transportStore.set(defaultTransportState);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
@@ -490,6 +492,292 @@ describe('clip edit compensation guards', () => {
             expect(notifications.slice(notificationsBefore)).toEqual([
                 expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot redo') }),
             ]);
+        });
+    });
+
+    describe('a MIDI trim of the start guards the loop anchor it writes', () => {
+        const midiSeed: Partial<Clip> = {
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 8,
+            audioOffsetBeats: 0,
+            midiOffsetBeats: 0,
+        };
+        const trimBatch: AppAction[] = [{ type: 'trimClipStart', payload: { clipId: 'clip-1', newStartBeat: 2 } }];
+        const peerAnchor = () => updateClip('clip-1', (clip) => ({ ...clip, loopEnabled: true, loopOriginBeat: 1 }));
+
+        it('refuses the undo and keeps a loop anchor a peer set after the trim', async () => {
+            registerHandlers();
+            seedClip(midiSeed);
+            await executeAppActionBatch(trimBatch, { source: 'prompt', requireCompensation: true });
+            peerAnchor();
+            const diverged = structuredClone(currentClip());
+            const notificationsBefore = notifications.length;
+
+            await undo();
+
+            expect(currentClip()).toEqual(diverged);
+            expect(currentClip().loopOriginBeat).toBe(1);
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(undoStore.value?.future).toHaveLength(0);
+            expect(notifications.slice(notificationsBefore)).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot undo') }),
+            ]);
+        });
+
+        it('refuses the undo and keeps a peer change of an anchor the trim minted', async () => {
+            registerHandlers();
+            seedClip({ ...midiSeed, loopEnabled: true });
+            await executeAppActionBatch(trimBatch, { source: 'prompt', requireCompensation: true });
+            expect(currentClip().loopOriginBeat).toBe(0);
+            updateClip('clip-1', (clip) => ({ ...clip, loopOriginBeat: 1.5 }));
+            const diverged = structuredClone(currentClip());
+
+            await undo();
+
+            expect(currentClip()).toEqual(diverged);
+            expect(undoStore.value?.past).toHaveLength(1);
+        });
+
+        it('refuses the redo and keeps a loop anchor a peer set while undone', async () => {
+            registerHandlers();
+            seedClip(midiSeed);
+            await executeAppActionBatch(trimBatch, { source: 'prompt', requireCompensation: true });
+            await undo();
+            peerAnchor();
+            const diverged = structuredClone(currentClip());
+            const notificationsBefore = notifications.length;
+
+            await redo();
+
+            expect(currentClip()).toEqual(diverged);
+            expect(undoStore.value?.past).toHaveLength(0);
+            expect(undoStore.value?.future).toHaveLength(1);
+            expect(notifications.slice(notificationsBefore)).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot redo') }),
+            ]);
+        });
+
+        it('redoes the exact anchor it recorded instead of minting one from a loop a peer turned on', async () => {
+            registerHandlers();
+            seedClip(midiSeed);
+            await executeAppActionBatch(trimBatch, { source: 'prompt', requireCompensation: true });
+            expect(currentClip()).not.toHaveProperty('loopOriginBeat');
+            await undo();
+            updateClip('clip-1', (clip) => ({ ...clip, loopEnabled: true }));
+
+            await redo();
+
+            expect(currentClip().startBeat).toBe(2);
+            expect(currentClip()).not.toHaveProperty('loopOriginBeat');
+            expect(notifications).toEqual([]);
+        });
+
+        it('replays an entry recorded without the anchor expectation as it always did', async () => {
+            registerHandlers();
+            seedClip({ ...midiSeed, startBeat: 2, midiOffsetBeats: 2, audioOffsetBeats: 2 });
+            updateClip('clip-1', (clip) => ({ ...clip, loopEnabled: true, loopOriginBeat: 1 }));
+
+            await executeAppAction(
+                {
+                    type: 'trimClipStart',
+                    payload: {
+                        clipId: 'clip-1',
+                        newStartBeat: 0,
+                        loopOriginBeat: null,
+                        midiOffsetBeats: 0,
+                        expectedStartBeat: 2,
+                        expectedMidiOffsetBeats: 2,
+                    },
+                },
+                { source: 'prompt' }
+            );
+
+            expect(currentClip().startBeat).toBe(0);
+            expect(currentClip().midiOffsetBeats).toBe(0);
+            expect(currentClip()).not.toHaveProperty('loopOriginBeat');
+        });
+    });
+
+    describe('a nudge guards and restores the clip-scoped automation it moves', () => {
+        const clipLane = (points: { id: string; beat: number }[]) => ({
+            id: 'lane-clip-gain',
+            trackId: 'track-1',
+            clipId: 'clip-1',
+            parameterId: 'gain',
+            parameterName: 'Gain',
+            points: points.map((point) => ({ ...point, value: 0.5, curve: 'linear' as const, tension: 0 })),
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0,
+            maxValue: 1,
+        });
+        const seedLane = (points: { id: string; beat: number }[]) => automationStore.set({ lanes: [clipLane(points)] });
+        const laneBeats = () => automationStore.value?.lanes[0]?.points.map((point) => point.beat);
+        const nudge = (beats: number): AppAction[] => [{ type: 'nudgeClip', payload: { clipId: 'clip-1', beats } }];
+        const peerPoint = () =>
+            automationStore.set({
+                lanes: [
+                    clipLane([
+                        ...(automationStore.value?.lanes[0]?.points ?? []).map((point) => ({
+                            id: point.id ?? 'seeded-point',
+                            beat: point.beat,
+                        })),
+                        { id: 'peer-point', beat: 3 },
+                    ]),
+                ],
+            });
+
+        it('restores a fractional point exactly on every undo and redo', async () => {
+            registerHandlers();
+            seedClip({ startBeat: 0, endBeat: 8 });
+            seedLane([{ id: 'p1', beat: 0.1 }]);
+
+            await executeAppActionBatch(nudge(0.2), { source: 'prompt', requireCompensation: true });
+            expect(laneBeats()).toEqual([0.1 + 0.2]);
+
+            await undo();
+            expect(laneBeats()).toEqual([0.1]);
+            await redo();
+            expect(laneBeats()).toEqual([0.1 + 0.2]);
+            await undo();
+            expect(laneBeats()).toEqual([0.1]);
+            expect(notifications).toEqual([]);
+        });
+
+        it('restores a point the forward nudge clamped to beat 0', async () => {
+            registerHandlers();
+            seedClip({ startBeat: 1, endBeat: 9 });
+            seedLane([
+                { id: 'p1', beat: 0.5 },
+                { id: 'p2', beat: 1.25 },
+            ]);
+
+            await executeAppActionBatch(nudge(-2), { source: 'prompt', requireCompensation: true });
+            expect(laneBeats()).toEqual([0, 0.25]);
+
+            await undo();
+            expect(laneBeats()).toEqual([0.5, 1.25]);
+            await redo();
+            expect(laneBeats()).toEqual([0, 0.25]);
+        });
+
+        it('refuses the undo and keeps a point a peer added after the nudge', async () => {
+            registerHandlers();
+            seedClip({ startBeat: 0, endBeat: 8 });
+            seedLane([{ id: 'p1', beat: 1 }]);
+            await executeAppActionBatch(nudge(2), { source: 'prompt', requireCompensation: true });
+            peerPoint();
+            const diverged = structuredClone(automationStore.value);
+            const notificationsBefore = notifications.length;
+
+            await undo();
+
+            expect(automationStore.value).toEqual(diverged);
+            expect(currentClip().startBeat).toBe(2);
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(undoStore.value?.future).toHaveLength(0);
+            expect(notifications.slice(notificationsBefore)).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot undo') }),
+            ]);
+        });
+
+        it('refuses the redo and keeps a point a peer added while undone', async () => {
+            registerHandlers();
+            seedClip({ startBeat: 0, endBeat: 8 });
+            seedLane([{ id: 'p1', beat: 1 }]);
+            await executeAppActionBatch(nudge(2), { source: 'prompt', requireCompensation: true });
+            await undo();
+            peerPoint();
+            const diverged = structuredClone(automationStore.value);
+            const notificationsBefore = notifications.length;
+
+            await redo();
+
+            expect(automationStore.value).toEqual(diverged);
+            expect(currentClip().startBeat).toBe(0);
+            expect(undoStore.value?.past).toHaveLength(0);
+            expect(undoStore.value?.future).toHaveLength(1);
+            expect(notifications.slice(notificationsBefore)).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot redo') }),
+            ]);
+        });
+
+        it('shifts the automation relatively for an entry recorded without the automation expectation', async () => {
+            registerHandlers();
+            seedClip({ startBeat: 2, endBeat: 10 });
+            seedLane([{ id: 'p1', beat: 3 }]);
+
+            await executeAppAction(
+                {
+                    type: 'nudgeClip',
+                    payload: {
+                        clipId: 'clip-1',
+                        beats: -2,
+                        expectedPlacement: { startBeat: 2, endBeat: 10 },
+                        placement: { startBeat: 0, endBeat: 8 },
+                    },
+                },
+                { source: 'prompt' }
+            );
+
+            expect(currentClip().startBeat).toBe(0);
+            expect(laneBeats()).toEqual([1]);
+        });
+    });
+
+    describe('a nudge undone after a peer locked the clip', () => {
+        const nudgeBatch: AppAction[] = [{ type: 'nudgeClip', payload: { clipId: 'clip-1', beats: 2 } }];
+
+        it('reports the refusal on undo instead of doing nothing silently', async () => {
+            registerHandlers();
+            seedClip({ startBeat: 0, endBeat: 8 });
+            await executeAppActionBatch(nudgeBatch, { source: 'prompt', requireCompensation: true });
+            lockClip('clip-1', true);
+            const diverged = structuredClone(currentClip());
+            const notificationsBefore = notifications.length;
+
+            await undo();
+
+            expect(currentClip()).toEqual(diverged);
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(undoStore.value?.future).toHaveLength(0);
+            expect(notifications.slice(notificationsBefore)).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot undo') }),
+            ]);
+        });
+
+        it('reports the refusal on redo after a peer locked the clip while undone', async () => {
+            registerHandlers();
+            seedClip({ startBeat: 0, endBeat: 8 });
+            await executeAppActionBatch(nudgeBatch, { source: 'prompt', requireCompensation: true });
+            await undo();
+            lockClip('clip-1', true);
+            const notificationsBefore = notifications.length;
+
+            await redo();
+
+            expect(currentClip().startBeat).toBe(0);
+            expect(undoStore.value?.future).toHaveLength(1);
+            expect(notifications.slice(notificationsBefore)).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot redo') }),
+            ]);
+        });
+
+        it('keeps a fresh nudge of a locked clip a silent no-op', async () => {
+            registerHandlers();
+            seedClip({ startBeat: 0, endBeat: 8, locked: true });
+            const prior = structuredClone(currentClip());
+
+            await executeAppAction(
+                { type: 'nudgeClip', payload: { clipId: 'clip-1', beats: 2 } },
+                { source: 'prompt' }
+            );
+
+            expect(currentClip()).toEqual(prior);
+            expect(notifications).toEqual([]);
         });
     });
 
@@ -747,11 +1035,17 @@ describe('clip edit compensation guards', () => {
                 type: 'nudgeClip',
                 payload: { clipId: 'clip-1', beats: 1, expectedPlacement: realPlacement, placement: realPlacement },
             });
-            const guarded: AppAction = {
+            const movesNothing: AppAction = {
+                type: 'nudgeClip',
+                payload: { clipId: 'clip-1', beats: 0, expectedPlacement: realPlacement },
+            };
+            expect(handler.validate?.(movesNothing, context)).toBe(true);
+            // A recorded leg that moves a locked clip cannot replay, so it is refused instead of doing nothing.
+            const moves: AppAction = {
                 type: 'nudgeClip',
                 payload: { clipId: 'clip-1', beats: 1, expectedPlacement: realPlacement },
             };
-            expect(handler.validate?.(guarded, context)).toBe(true);
+            expect(handler.validate?.(moves, context)).toBe(false);
 
             const result = await executeAppActionBatch([nudge(2), nudge(1)], {
                 source: 'prompt',

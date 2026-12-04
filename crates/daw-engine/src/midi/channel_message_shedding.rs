@@ -75,6 +75,11 @@ fn sheddable_key(event: &MidiNoteEvent) -> Option<SupersedeKey> {
     supersede_key(event)
 }
 
+/// Whether the rule above may ever shed `event`.
+pub(crate) fn is_sheddable(event: &MidiNoteEvent) -> bool {
+    sheddable_key(event).is_some()
+}
+
 const CHANNELS: usize = 16;
 /// Per channel: 128 controllers, then pressure, then the wheel.
 const KEYS_PER_CHANNEL: usize = 130;
@@ -115,6 +120,25 @@ impl SeenKeys {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static VISITED_EVENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many queued events the shedding scan has visited on this thread.
+#[cfg(test)]
+fn visited_events() -> usize {
+    VISITED_EVENTS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+fn note_visit() {
+    VISITED_EVENTS.with(|visited| visited.set(visited.get() + 1));
+}
+
+#[cfg(not(test))]
+fn note_visit() {}
+
 /// Which queued events a later message on the same key replaces — `incoming`
 /// counting as the latest of all. One pass from the newest end.
 fn superseded_events(
@@ -127,6 +151,7 @@ fn superseded_events(
     }
     let mut superseded = [false; MIDI_EVENT_BUFFER_CAPACITY];
     for (index, event) in events.iter().enumerate().rev() {
+        note_visit();
         if let Some(key) = supersede_key(event) {
             superseded[index] = seen.insert(key);
         }
@@ -167,7 +192,7 @@ fn shed_for(
     incoming: Option<&MidiNoteEvent>,
 ) -> usize {
     let free = events.capacity() - events.len();
-    if free >= needed {
+    if free >= needed || events.sheddable_count() == 0 {
         return 0;
     }
     let wanted = needed - free;
@@ -501,5 +526,61 @@ mod tests {
             }
         );
         assert_eq!(outcome.lost(), 1);
+    }
+
+    /// A full buffer of held events has nothing to shed, so a refused push
+    /// answers without visiting any queued event: a block of held events
+    /// takes many refusals, and each must cost the same whatever the
+    /// buffer holds.
+    #[test]
+    fn a_refused_push_into_a_block_of_held_events_visits_no_event() {
+        let held_events = [
+            key(60, true),
+            key(60, false),
+            control(64, 0),
+            control(123, 0),
+        ];
+        let mut events = MidiEventBuffer::new();
+        for slot in 0..MIDI_EVENT_BUFFER_CAPACITY {
+            assert!(events.try_push(held_events[slot % held_events.len()]));
+        }
+        let visited_before = visited_events();
+
+        let outcome = push_keeping_held_events(&mut events, key(61, false));
+
+        assert_eq!(
+            outcome,
+            PushOutcome {
+                pushed: false,
+                shed: 0
+            }
+        );
+        assert_eq!(visited_events() - visited_before, 0);
+    }
+
+    /// The counter above observes the scan: a full buffer with one sheddable
+    /// message is scanned whole.
+    #[test]
+    fn a_push_into_a_full_block_with_one_sheddable_message_scans_the_block() {
+        let mut events = MidiEventBuffer::new();
+        assert!(events.try_push(control(1, 10)));
+        for note in 1..MIDI_EVENT_BUFFER_CAPACITY as u8 {
+            assert!(events.try_push(key(note, true)));
+        }
+        let visited_before = visited_events();
+
+        let outcome = push_keeping_held_events(&mut events, key(0, false));
+
+        assert_eq!(
+            outcome,
+            PushOutcome {
+                pushed: true,
+                shed: 1
+            }
+        );
+        assert_eq!(
+            visited_events() - visited_before,
+            MIDI_EVENT_BUFFER_CAPACITY
+        );
     }
 }
