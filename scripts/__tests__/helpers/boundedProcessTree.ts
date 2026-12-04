@@ -1,5 +1,4 @@
 import {
-    spawn,
     spawnSync,
     type SpawnSyncOptions,
     type SpawnSyncOptionsWithStringEncoding,
@@ -8,7 +7,7 @@ import {
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { argv, exit, kill as killProcess } from 'node:process';
+import { kill as killProcess } from 'node:process';
 
 /**
  * Hard bounds for child processes started by the health-gate checks.
@@ -98,47 +97,4 @@ function killGroup(pid: number): void {
             throw error;
         }
     }
-}
-
-/**
- * Command-line form for a whole script: `node scripts/boundedProcessTree.ts
- * <bound-ms> -- <command> [args...]`. Output streams straight through, and the
- * command's process group is killed at the bound, so a step that hangs fails
- * with the command text and the bound instead of running to the job limit.
- */
-function runBounded(boundMs: number, command: string, args: readonly string[]): void {
-    const commandText = [command, ...args].join(' ');
-    const child = spawn(command, args, { detached: true, stdio: 'inherit' });
-    const timer = setTimeout(() => {
-        if (child.pid !== undefined) {
-            killGroup(child.pid);
-        }
-        process.stderr.write(
-            `\`${commandText}\` did not complete within ${String(boundMs)} ms; killed its process tree\n`
-        );
-        exit(124);
-    }, boundMs);
-    child.on('error', (error) => {
-        clearTimeout(timer);
-        process.stderr.write(`\`${commandText}\` failed to start: ${error.message}\n`);
-        exit(127);
-    });
-    child.on('exit', (code, signal) => {
-        clearTimeout(timer);
-        if (child.pid !== undefined) {
-            killGroup(child.pid);
-        }
-        exit(code ?? (signal === null ? 1 : 128));
-    });
-}
-
-if (import.meta.main) {
-    const separator = argv.indexOf('--');
-    const boundMs = Number(argv[2]);
-    const [command, ...args] = argv.slice(separator + 1);
-    if (separator !== 3 || !Number.isInteger(boundMs) || boundMs <= 0 || command === undefined) {
-        process.stderr.write('usage: node scripts/boundedProcessTree.ts <bound-ms> -- <command> [args...]\n');
-        exit(2);
-    }
-    runBounded(boundMs, command, args);
 }

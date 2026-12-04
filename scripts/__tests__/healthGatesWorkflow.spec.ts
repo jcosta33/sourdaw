@@ -25,7 +25,6 @@ import {
 } from '../../tests/e2e/browserAiHardware';
 import browserAiWebGpuAdmissionConfig from '../../tests/e2e/browserAiWebGpuAdmission.playwright.config';
 import { COLD_FIRST_PAINT_TIMEOUT_MS } from '../../tests/e2e/coldFirstPaintBudget';
-import { spawnBoundedSync } from '../boundedProcessTree';
 import { assertDeployWebBuildRun, assertDeployWebJobNoVercelPull } from '../deployWebWorkflowContract';
 import {
     assertWorkflowFileInventory,
@@ -44,12 +43,14 @@ import { parsePnpmLock } from '../pnpmLock';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract';
 import { assertJobLevelPermissions, assertWorkflowSecuritySurface } from '../workflowSecuritySurfaceContract';
 
+import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
+
 /**
  * Ceiling for one child process tree. A guard that hangs fails within this
  * bound with an error naming its command. A spawn-heavy case sets its own
  * timeout to its spawn count times this ceiling (a comment on the case states
  * both), so a loaded machine slows the case without failing it. Tree kill and
- * pipe handling: ../boundedProcessTree.ts.
+ * pipe handling: ./helpers/boundedProcessTree.ts.
  */
 const SPAWN_CEILING_MS = 10_000;
 
