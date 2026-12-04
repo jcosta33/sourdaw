@@ -325,6 +325,7 @@ describe('createStereoWidener mono-bass crossover on a real render (#7555)', () 
     // `it.for` hands the test context as the second argument; `it.each` would pass none.
     it.for([60, 110, 1000, 8000])(
         'passes a %i Hz mid tone unchanged at width 1',
+        { timeout: RENDER_BUDGET_MS },
         async (toneHz, ctx) => {
             if (!(await pageOnce())) {
                 skipWithoutRender(ctx);
@@ -332,7 +333,6 @@ describe('createStereoWidener mono-bass crossover on a real render (#7555)', () 
             const render = await renderWidener('mid', toneHz, baseParams);
             expect(binMagnitude(midOf(render), toneHz) / SIDE_AMPLITUDE).toBeCloseTo(dbToGain(0), 2);
             expect(binMagnitude(sideOf(render), toneHz)).toBeLessThan(1e-4);
-        },
-        RENDER_BUDGET_MS
+        }
     );
 });
