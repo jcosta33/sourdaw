@@ -63,3 +63,13 @@ export const DEVICE_CONTROL_WORDS: readonly string[] = [
     'wet',
     'dry',
 ];
+
+/**
+ * The words that qualify a level noun as an effect's or a routing's level rather than the fader's, in
+ * normalized singular words: "lower the fx volume on Drums", "the delay level of Drums", "the sidechain
+ * volume on Drums". A level noun they qualify names that effect or send level, whatever target its
+ * preposition then attaches, so a level clause holding one never moves the track's fader. A track
+ * written by such a word ("the FX volume" beside a track named FX) is a masked reference, never read
+ * here.
+ */
+export const EFFECT_LEVEL_QUALIFIER_WORDS: readonly string[] = ['fx', 'effect', 'delay', 'reverb', 'sidechain'];
