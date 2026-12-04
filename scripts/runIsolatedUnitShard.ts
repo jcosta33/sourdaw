@@ -8,7 +8,15 @@ import { PR_UNIT_COVERAGE_SHARD_ENV } from './prUnitCoverageSequencer.ts';
 import { unitCoverageShardDirectory } from './unitCoveragePaths.ts';
 import { assertIndependentUnitObjects, copyUnitCheckout } from './unitExecutionCopy.ts';
 import { ownCheckoutDirectories } from './unitShardCheckoutOwnership.ts';
-import { droppedCommand, exportUnitCoverage, safeEnvironment, systemPath } from './unitShardExecution.ts';
+import {
+    droppedCommand,
+    exportUnitCoverage,
+    safeEnvironment,
+    sweepIsolatedAccount,
+    systemPath,
+    unitUidMax,
+    unitUidMin,
+} from './unitShardExecution.ts';
 
 const sequentialGuardSpecs = [
     'scripts/__tests__/resourceGuardStorage.spec.ts',
@@ -57,6 +65,7 @@ export type UnitIsolationPorts = {
     chooseUid: () => number;
     nonce: () => string;
     independentObjects: (path: string) => void;
+    pause: (ms: number) => void;
 };
 
 const helperName = 'scripts/runIsolatedUnitShard.ts';
@@ -104,9 +113,12 @@ function nativePorts(): UnitIsolationPorts {
         executable: (path) => {
             accessSync(path, constants.R_OK | constants.X_OK);
         },
-        chooseUid: () => randomInt(20_000, 60_000),
+        chooseUid: () => randomInt(unitUidMin, unitUidMax),
         nonce: randomUUID,
         independentObjects: assertIndependentUnitObjects,
+        pause: (ms) => {
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+        },
     };
 }
 
@@ -242,7 +254,7 @@ function prepareExecutionContext(
 export function prepareUnitIsolation(ports: UnitIsolationPorts = nativePorts()): string {
     const root = workspace(ports, false);
     const uid = ports.chooseUid();
-    if (!Number.isSafeInteger(uid) || uid < 20_000 || uid >= 60_000 || uid === ports.uid) {
+    if (!Number.isSafeInteger(uid) || uid < unitUidMin || uid >= unitUidMax || uid === ports.uid) {
         throw new Error('unit isolation UID allocation is invalid');
     }
     unusedUid(ports, uid);
@@ -360,8 +372,8 @@ function parseContext(text: string): UnitIsolationContext {
     };
     const root = dirname(context.home);
     if (
-        context.uid < 20_000 ||
-        context.uid >= 60_000 ||
+        context.uid < unitUidMin ||
+        context.uid >= unitUidMax ||
         context.gid !== context.uid ||
         context.uid === context.runnerUid ||
         context.account !== `sdaw-unit-${context.uid}` ||
@@ -537,7 +549,9 @@ export function launchUnitPhase(
         throw new Error('unit isolation context does not belong to this runner');
     }
     const start = performance.now();
-    const status = droppedCommand(ports, context, phase, shard).status ?? 1;
+    const phaseStatus = droppedCommand(ports, context, phase, shard).status ?? 1;
+    const sweepStatus = sweepIsolatedAccount(ports, context);
+    const status = phaseStatus === 0 ? sweepStatus : phaseStatus;
     if (status === 0 && phase === 'coverage-shard') {
         exportUnitCoverage(ports, context, shard ?? '', Math.ceil(performance.now() - start));
     }

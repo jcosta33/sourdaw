@@ -20,9 +20,10 @@ use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
     signal_pending_process_refusal, signal_pending_service_change, AudioPlugin,
-    EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime,
-    LatencyChangeNotifier, PluginError, PluginHostRequestNotifier, ProcessMode, ProcessingGate,
-    ServiceChange, DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
+    EditorWindowResizer, HostMidiEvent, HostMidiMessage, HostParameterUpdate, HostTransport,
+    HostedPluginRuntime, LatencyChangeNotifier, PluginError, PluginHostRequestNotifier,
+    ProcessMode, ProcessingGate, ServiceChange, DEFAULT_EDITOR_CONTENT_SCALE,
+    MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use crate::vst3_bus_layout::{
     activate_main_audio_bus, negotiate_bus_layout, silent_channel_flags, BusGeometry, BusLayout,
@@ -36,6 +37,7 @@ use crate::vst3_host::{
     read_string128, MessageTarget, Vst3HostContext, Vst3HostState, COMPONENT_RESTART_FLAGS,
     MAX_PARAMETER_GESTURES,
 };
+use crate::vst3_midi_mapping::MidiControllerAssignments;
 use crate::vst3_module::{ModuleError, Vst3Module};
 use crate::vst3_scanner::{category_from_vst3_sub_categories, split_sub_categories};
 use std::cell::Cell;
@@ -108,11 +110,15 @@ const STATE_HEADER_BYTES: usize = 14;
 // ---------------------------------------------------------------------------
 
 /// The most points one parameter's queue holds in one block. The value is
-/// `MAX_PARAMETER_QUEUES + 1`: 64, one point per slot of the queue table, plus
-/// one. It must stay at least `sourdaw-native`'s `PENDING_PARAMETER_CAPACITY`
+/// `MAX_PARAMETER_QUEUES + 1 + MAX_MIDI_EVENTS_PER_BLOCK`: 64, one point per
+/// slot of the queue table, plus one, plus a whole block of MIDI. The first
+/// part must stay at least `sourdaw-native`'s `PENDING_PARAMETER_CAPACITY`
 /// (64) plus one editor gesture, so no point of one parameter's ramp the engine
 /// admitted is cut here. No cross-crate check ties the two; they are kept equal
-/// by hand.
+/// by hand. The block of MIDI is room for a controller the plugin maps onto
+/// the same parameter (`IMidiMapping`): every channel message the block
+/// carried is a point at its own sample, so a whole block of one controller
+/// keeps every step beside that ramp.
 ///
 /// The bound on distinct parameters is different: gestures and host writes
 /// share the `MAX_PARAMETER_QUEUES` queue table, so parameters past it are
@@ -124,7 +130,7 @@ const STATE_HEADER_BYTES: usize = 14;
 /// the value was recorded as the one the parameter ends the block on; only the
 /// plugin's intermediate points are lost, and a block's final value is what
 /// `settled` and the echo check read.
-const MAX_QUEUE_POINTS: usize = MAX_PARAMETER_QUEUES + 1;
+const MAX_QUEUE_POINTS: usize = MAX_PARAMETER_QUEUES + 1 + MAX_MIDI_EVENTS_PER_BLOCK;
 
 /// One parameter's points for the coming block, each at the sample offset it
 /// applies at, in non-decreasing offset.
@@ -585,6 +591,7 @@ fn output_event(event: &Event, block_frames: usize) -> OutputEvent {
         channel,
         is_note_on,
         frame_offset,
+        message: HostMidiMessage::Note,
     })
 }
 
@@ -1506,6 +1513,15 @@ pub struct Vst3Wrapper {
     /// Scratch the audio thread drains editor gestures into, so draining costs
     /// no allocation.
     gesture_scratch: Box<[HostParameterUpdate; MAX_PARAMETER_QUEUES]>,
+    /// Which parameter each MIDI controller, the pitch wheel and channel
+    /// pressure drive, as the plugin's `IMidiMapping` answered on the control
+    /// path.
+    midi_controller_assignments: MidiControllerAssignments,
+    /// The block's mapped channel messages, `(parameter, offset, value)`,
+    /// waiting for the parameter list to be staged; `midi_parameter_count`
+    /// are live.
+    midi_parameter_scratch: Box<[(ParamID, u32, ParamValue); MAX_MIDI_EVENTS_PER_BLOCK]>,
+    midi_parameter_count: usize,
 
     /// The audio buses this instance runs with, agreed at activation.
     bus_layout: BusLayout,
@@ -1617,6 +1633,10 @@ impl Vst3Wrapper {
             .controller()
             .map(read_only_parameter_ids)
             .unwrap_or_default();
+        let midi_controller_assignments = instance.controller().map_or_else(
+            MidiControllerAssignments::none,
+            MidiControllerAssignments::read,
+        );
         let mut wrapper = Self {
             editor: None,
             processor: None,
@@ -1642,6 +1662,9 @@ impl Vst3Wrapper {
             process_context: Box::new(empty_process_context(sample_rate)),
             has_transport: false,
             gesture_scratch: Box::new([HostParameterUpdate::default(); MAX_PARAMETER_QUEUES]),
+            midi_controller_assignments,
+            midi_parameter_scratch: Box::new([(0, 0, 0.0); MAX_MIDI_EVENTS_PER_BLOCK]),
+            midi_parameter_count: 0,
             bus_layout: BusLayout::default(),
             input_bus_buffers: Vec::new(),
             output_bus_buffers: Vec::new(),
@@ -2090,6 +2113,10 @@ impl Vst3Wrapper {
                 .controller()
                 .map(read_only_parameter_ids)
                 .unwrap_or_default();
+            self.midi_controller_assignments = self.instance.controller().map_or_else(
+                MidiControllerAssignments::none,
+                MidiControllerAssignments::read,
+            );
             self.instance.host.state.request_parameters_rescan();
         }
         Ok(())
@@ -2335,10 +2362,22 @@ impl Vst3Wrapper {
             self.parameter_changes
                 .stage(update.param_id, update.sample_offset, update.value);
         }
+        // After the host's own writes, each at its sample: a controller the
+        // block carried moves its parameter from the value the host set, and
+        // on a sample both wrote the controller's value is the one that stands.
+        for &(param_id, offset, value) in &self.midi_parameter_scratch[..self.midi_parameter_count]
+        {
+            self.parameter_changes.stage(param_id, offset, value);
+        }
     }
 
-    fn stage_midi(&self, midi_events: &[HostMidiEvent]) {
+    /// Stage a block's MIDI: keys into the event list, and every channel
+    /// message the plugin maps onto a parameter into the scratch
+    /// [`Self::stage_parameter_updates`] adds after the host's writes. A
+    /// message the plugin maps to nothing is one it declined. **RT-safe.**
+    fn stage_midi(&mut self, midi_events: &[HostMidiEvent]) {
         self.event_list.reset();
+        self.midi_parameter_count = 0;
         if !self.accepts_midi {
             // A plugin with no event input bus must not be handed events. This
             // is the point at which VST3 declines to inherit the "every plugin
@@ -2346,7 +2385,22 @@ impl Vst3Wrapper {
             return;
         }
         for event in midi_events {
-            self.event_list.push(note_event(*event));
+            if event.message == HostMidiMessage::Note {
+                self.event_list.push(note_event(*event));
+                continue;
+            }
+            let Some((param_id, value)) = self.midi_controller_assignments.parameter_change(event)
+            else {
+                continue;
+            };
+            let Some(slot) = self
+                .midi_parameter_scratch
+                .get_mut(self.midi_parameter_count)
+            else {
+                continue;
+            };
+            *slot = (param_id, event.frame_offset, value);
+            self.midi_parameter_count += 1;
         }
     }
 

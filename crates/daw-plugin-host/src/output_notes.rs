@@ -78,13 +78,7 @@ impl OutputNoteQueue {
             capacity.is_power_of_two(),
             "output note queue capacity must be a power of two"
         );
-        let empty = HostMidiEvent {
-            note: 0,
-            velocity: 0,
-            channel: 0,
-            is_note_on: false,
-            frame_offset: 0,
-        };
+        let empty = HostMidiEvent::default();
         let slots = (0..capacity)
             .map(|_| UnsafeCell::new(empty))
             .collect::<Vec<_>>()
@@ -155,6 +149,7 @@ mod tests {
             channel: 0,
             is_note_on: true,
             frame_offset,
+            message: crate::traits::HostMidiMessage::Note,
         }
     }
 
