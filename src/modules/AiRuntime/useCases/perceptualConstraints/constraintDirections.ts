@@ -110,7 +110,10 @@ const COMPARATIVES: Readonly<Record<QualityFamily, MovementWords>> = {
  * the stereo image", "don't raise the width").
  */
 const QUALITY_VERBS: Readonly<Record<QualityFamily, MovementWords>> = {
-    loudness: { up: ['raise', 'boost', 'turn up'], down: ['lower', 'turn down'] },
+    loudness: {
+        up: ['raise', 'boost', 'turn up', 'push up', 'bring up'],
+        down: ['lower', 'turn down', 'pull down', 'bring down', 'tone down', 'dim'],
+    },
     width: { up: ['widen'], down: ['narrow'] },
     brightness: { up: ['brighten'], down: ['darken'] },
     dynamics: { up: [], down: ['squash', 'flatten', 'crush'] },
@@ -151,9 +154,32 @@ function withIngForm(phrase: string): string[] {
     return [phrase, [ingForm(verb), ...rest].join(' ')];
 }
 
+/** A short verb ending in one consonant after one vowel doubles it before an ending: "dim" and "dimming". */
+const DOUBLING_VERB = /^[^aeiou]*[aeiou][^aeiouwxy]$/u;
+
 function ingForm(verb: string): string {
     const stem = verb.endsWith('e') ? verb.slice(0, -1) : verb;
-    return `${stem}ing`;
+    return DOUBLING_VERB.test(verb) ? `${verb}${verb.slice(-1)}ing` : `${stem}ing`;
+}
+
+/** The past participles no "-ed" makes: "bring up" is "brought up". */
+const IRREGULAR_PARTICIPLES: Readonly<Record<string, string>> = { bring: 'brought' };
+
+function participleForm(verb: string): string {
+    const irregular = IRREGULAR_PARTICIPLES[verb];
+    if (irregular !== undefined) {
+        return irregular;
+    }
+    if (verb.endsWith('e')) {
+        return `${verb}d`;
+    }
+    return DOUBLING_VERB.test(verb) ? `${verb}${verb.slice(-1)}ed` : `${verb}ed`;
+}
+
+/** A verb phrase as a passive states it, on its first word: "raise" is "raised", "turn up" is "turned up". */
+function withPassiveForm(phrase: string): string[] {
+    const [verb = '', ...rest] = phrase.split(' ');
+    return [[participleForm(verb), ...rest].join(' ')];
 }
 
 /** Each phrase, a family's either-way pair ("wider or narrower") among them, and the constraint it states. */
@@ -177,6 +203,7 @@ function phraseEntries(table: typeof COMPARATIVES, verbForms: (word: string) => 
 const DIRECTION_ENTRIES = [
     ...phraseEntries(COMPARATIVES, (word) => [word]),
     ...phraseEntries(QUALITY_VERBS, withIngForm),
+    ...phraseEntries(QUALITY_VERBS, withPassiveForm),
 ];
 const CONSTRAINT_OF_PHRASE: ReadonlyMap<string, MeasuredConstraintId> = new Map(
     DIRECTION_ENTRIES.map((entry) => [entry.phrase, entry.id])
@@ -184,15 +211,23 @@ const CONSTRAINT_OF_PHRASE: ReadonlyMap<string, MeasuredConstraintId> = new Map(
 
 const COMPARATIVE_PHRASES = phraseEntries(COMPARATIVES, (word) => [word]).map((entry) => entry.phrase);
 const VERB_PHRASES = phraseEntries(QUALITY_VERBS, withIngForm).map((entry) => entry.phrase);
+const PASSIVE_PHRASES = phraseEntries(QUALITY_VERBS, withPassiveForm).map((entry) => entry.phrase);
+/**
+ * A level verb as a passive states the move done to its object ("turned up", "widened"), which a wish
+ * refuses with its object before it: "I don't want the drums turned up".
+ */
+export const PASSIVE_MOVE_WORD = String.raw`${words(PASSIVE_PHRASES)}${WORD_END}`;
+export const PASSIVE_MOVE = String.raw`(?<direction>${PASSIVE_MOVE_WORD})`;
 
 /** One comparative ("louder", "less dynamic") or a family's either-way pair ("wider or narrower"). */
 export const DIRECTION = String.raw`${words(COMPARATIVE_PHRASES)}${WORD_END}`;
 /** A verb moving one family with no held noun ("widen", "squashing"), or its either-way pair. */
-export const QUALITY_VERB = String.raw`(?<direction>${words(VERB_PHRASES)}${WORD_END})`;
+export const QUALITY_VERB_WORD = String.raw`${words(VERB_PHRASES)}${WORD_END}`;
+export const QUALITY_VERB = String.raw`(?<direction>${QUALITY_VERB_WORD})`;
 /** Every single comparative word, which an object member never holds. */
 export const COMPARATIVE_WORDS = words(COMPARATIVE_PHRASES.filter((phrase) => !phrase.includes(' ')));
 
-const DIRECTION_IN_LIST = new RegExp(`${DIRECTION}|${words(VERB_PHRASES)}`, 'giu');
+const DIRECTION_IN_LIST = new RegExp(`${DIRECTION}|${words(VERB_PHRASES)}|${words(PASSIVE_PHRASES)}`, 'giu');
 
 /** The verbs moving a held noun's metric, by the way they move it: the shared noun verbs and every quality verb. */
 export const NOUN_MOVEMENT_OF_VERB: ReadonlyMap<string, Movement> = new Map(
@@ -233,7 +268,7 @@ const FREE_TEXT_NOUNS = Array.from(FAMILY_OF_NOUN.keys(), (noun) => {
 /** A held noun as free text names it, in either number behind any qualifier it needs: "the stereo field". */
 export const MEASURED_NOUN = String.raw`${words(FREE_TEXT_NOUNS)}s?`;
 /** A word naming a way a measured quality moves: a quality verb or a direction. */
-export const MOVE_WORD = String.raw`(?:${words(VERB_PHRASES)}${WORD_END}|${DIRECTION})`;
+export const MOVE_WORD = String.raw`(?:${words(VERB_PHRASES)}${WORD_END}|${words(PASSIVE_PHRASES)}${WORD_END}|${DIRECTION})`;
 /** The degree words grading a plain adjective past a threshold the request never states: "too", "overly". */
 const EXCESS_DEGREE = words(['too', 'overly', 'very', 'excessively']);
 /**
