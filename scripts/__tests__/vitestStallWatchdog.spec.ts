@@ -116,25 +116,44 @@ function alive(pid: number): boolean {
     }
 }
 
+/** Aborted by afterEach: a Vitest case timeout fails the case but stops no timer, so every wait ends here. */
+let caseEnded = new AbortController();
+
 /**
  * Waits for a real-process condition on the real clock. While run()'s fake is installed, vi.waitFor
  * and vi.waitUntil advance every installed fake clock (performance included) on each check, which
- * would age the watchdog's silence while the fake Vitest is still starting. This has no budget of
- * its own: the case's timeout bounds it.
+ * would age the watchdog's silence while the fake Vitest is still starting. This has no time budget
+ * of its own: it ends when the condition holds or throws, or when its case ends and afterEach aborts
+ * it, so no poll outlives its case.
  */
 function untilReal(condition: () => boolean, intervalMs = 10): Promise<void> {
+    const { signal } = caseEnded;
     return new Promise((resolve, reject) => {
+        if (signal.aborted) {
+            reject(new Error('the case ended before this wait began'));
+            return;
+        }
+        let timer: NodeJS.Timeout | undefined;
+        const onAbort = (): void => {
+            clearTimeout(timer);
+            reject(new Error('the case ended while this wait was pending'));
+        };
+        const finish = (settle: () => void): void => {
+            signal.removeEventListener('abort', onAbort);
+            settle();
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
         const check = (): void => {
             try {
                 if (condition()) {
-                    resolve();
+                    finish(resolve);
                     return;
                 }
             } catch (error) {
-                reject(error instanceof Error ? error : new Error(String(error)));
+                finish(() => reject(error instanceof Error ? error : new Error(String(error))));
                 return;
             }
-            setTimeout(check, intervalMs);
+            timer = setTimeout(check, intervalMs);
         };
         check();
     });
@@ -162,12 +181,14 @@ describe('Vitest stall watchdog', { timeout: 30_000 }, () => {
         bin = join(root, 'vitest');
         writeFileSync(bin, `#!/usr/bin/env node\n${fakeSource}`, { mode: 0o755 });
         errors = [];
+        caseEnded = new AbortController();
         vi.spyOn(console, 'error').mockImplementation((value: unknown) => {
             errors.push(String(value));
         });
     });
 
     afterEach(() => {
+        caseEnded.abort();
         vi.restoreAllMocks();
         vi.useRealTimers();
         // The fakes leave on their own once their root is gone; no pid read back is signalled.
@@ -220,14 +241,24 @@ describe('Vitest stall watchdog', { timeout: 30_000 }, () => {
         const running = run({ ...stalled, ...env }, extra).finally(() => {
             ended = true;
         });
-        await untilReal(
-            () =>
-                existsSync(diagnostics) &&
-                readdirSync(diagnostics).length > 0 &&
-                existsSync(progressFile('modules-in-flight.json')) &&
-                existsSync(progressFile('case-ready.json')) &&
-                written()
-        );
+        // A readiness wait that throws leaves the run unobserved, so its own rejection is not unhandled.
+        running.catch(() => undefined);
+        const journalFiles = ['modules-in-flight.json', 'case-ready.json'];
+        const missingFiles = (): string[] =>
+            journalFiles.filter(
+                (name) =>
+                    !(existsSync(diagnostics) && readdirSync(diagnostics).length > 0 && existsSync(progressFile(name)))
+            );
+        await untilReal(() => {
+            const missing = missingFiles();
+            if (missing.length === 0 && written()) {
+                return true;
+            }
+            if (ended) {
+                throw new Error(`the run ended before the journal held: ${missing.join(', ') || 'the awaited write'}`);
+            }
+            return false;
+        });
         // A poll that sees a write restarts the silence, so advance until a later poll sees none.
         await untilReal(() => {
             vi.advanceTimersByTime(1_000);
@@ -287,12 +318,21 @@ describe('Vitest stall watchdog', { timeout: 30_000 }, () => {
         await untilGone(readPid(root, 'pid'));
     });
 
-    it('does not stop a fake Vitest that starts slowly before its first write', async () => {
+    // The watchdog resets its silence on the first poll that sees no write, so this cannot observe a
+    // watchdog decision during boot; it guards the harness, which must keep performance frozen until
+    // the fake's first write exists.
+    it('does not age the watchdog clock while the fake Vitest has not yet written, then names its case', async () => {
         await runStalled({ FAKE_BOOT_DELAY_MS: '600' });
 
         const text = errors.join('\n');
         expect(text).toContain('/repo/a.spec.ts > case X');
         expect(text).not.toContain('in unknown > unknown');
+    });
+
+    it('rejects at once, naming the missing journal files, when the run ends before it writes them', async () => {
+        await expect(runStalled({ FAKE_MODE: 'exit' })).rejects.toThrow(
+            /the run ended before the journal held: .*modules-in-flight\.json.*case-ready\.json/
+        );
     });
 
     it('names the module still in flight, not the one that ended', async () => {
