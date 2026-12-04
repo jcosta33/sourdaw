@@ -1,20 +1,20 @@
-import { escapeRegExp } from './escapeRegExp';
-import { normalizePromptText } from './normalizePromptText';
+import { findAgentReferenceNameSpans } from '../findAgentReferenceNameSpans';
 
 export type ReferenceRange = {
     end: number;
     start: number;
 };
 
+/**
+ * Every range of the command that states the reference, read by the shared name finder admission reads
+ * names with, so no path takes a name to be something admission does not.
+ */
 export function getReferenceRanges(commandSource: string, reference: string): ReferenceRange[] {
-    const referenceTokens = normalizePromptText(reference).split(' ').filter(Boolean);
-    if (referenceTokens.length === 0) {
-        return [];
+    const ranges: ReferenceRange[] = [];
+    for (const { start, end } of findAgentReferenceNameSpans(commandSource, reference, 'exact', [])) {
+        if (!ranges.some((range) => range.start === start && range.end === end)) {
+            ranges.push({ start, end });
+        }
     }
-    const normalizedReferencePattern = referenceTokens.map(escapeRegExp).join('[^\\p{L}\\p{N}]+');
-    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${normalizedReferencePattern}(?![\\p{L}\\p{N}])`, 'giu');
-    return Array.from(commandSource.matchAll(pattern), (match) => ({
-        start: match.index,
-        end: match.index + match[0].length,
-    }));
+    return ranges;
 }
