@@ -233,6 +233,10 @@ describe('saved audio collection race', () => {
             { registerProjectLifecycle },
             { registerDeviceEnginePorts },
             { registerSupportingServicePorts },
+            { configureProjectOriginalMediaPort },
+            { fillCommandRegisteredPorts },
+            { fillCrdtDocumentRegisteredPorts },
+            { fillTransportRegisteredPorts },
         ] = await Promise.all([
             import('#/modules/AudioEngine/useCases'),
             import('#/modules/Arrangement/useCases'),
@@ -247,6 +251,10 @@ describe('saved audio collection race', () => {
             import('#/app/registerProjectLifecycle'),
             import('#/app/registerDeviceEnginePorts'),
             import('#/app/registerSupportingServicePorts'),
+            import('#/app/configureProjectOriginalMediaPort'),
+            import('#/app/__tests__/fillCommandRegisteredPorts'),
+            import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
+            import('#/app/__tests__/fillTransportRegisteredPorts'),
         ]);
         reportStage('imports:done');
         const context = audio.audioEngine.context as AudioContext & {
@@ -270,6 +278,10 @@ describe('saved audio collection race', () => {
         registerProjectLifecycle();
         registerDeviceEnginePorts();
         registerSupportingServicePorts();
+        configureProjectOriginalMediaPort();
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        fillTransportRegisteredPorts();
         resetModuleStoresToDefault();
         projectStore.set({
             ...createFreshProjectMetadata({ name: 'Project A', loading: false, initialized: true }),

@@ -1,6 +1,8 @@
 import { change, from, getObjectId, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -1711,6 +1713,8 @@ function resetLiveYeastRack(): void {
 
 describe('canReportConflict handler registry honesty (#2881)', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         clearHandlerRegistry();
         for (const handlerMap of getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true })) {
             registerHandlerMap(handlerMap);

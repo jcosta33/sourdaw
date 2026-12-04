@@ -42,10 +42,21 @@ export const commandProjectRevisionPort = {
         return readProvider()();
     },
     configureMutationAuthority(authority: CommandProjectMutationAuthority): void {
-        mutationAuthority = {
-            revisionProvider: authority.revisionProvider,
-            captureMutationAuthorization: authority.captureMutationAuthorization,
-        };
+        if (mutationAuthority === null) {
+            mutationAuthority = {
+                revisionProvider: authority.revisionProvider,
+                captureMutationAuthorization: authority.captureMutationAuthorization,
+            };
+            return;
+        }
+        if (
+            mutationAuthority.revisionProvider !== authority.revisionProvider ||
+            mutationAuthority.captureMutationAuthorization !== authority.captureMutationAuthorization
+        ) {
+            throw new Error(
+                'commandProjectRevisionPort.configureMutationAuthority: the authority differs from the registered one'
+            );
+        }
     },
     /** Capture outside a change and invoke in the executing transaction before its first publication. */
     captureMutationAuthorization(): () => boolean {

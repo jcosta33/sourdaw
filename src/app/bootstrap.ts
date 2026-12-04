@@ -36,16 +36,6 @@ import {
     getDeviceContractVersionForCommand,
     getDeviceTypesForCommandDeviceIds,
     reserveNextTrackColorForCommand,
-    admitRecordingMidiNoteOn,
-    admitRecordingMidiNoteOff,
-    admitRecordingMidiExpression,
-    findOpenRecordingMidiAdmission,
-    findOpenRecordingMidiMemberAdmission,
-    getRecordingMidiAdmission,
-    retireRecordingMidiAdmission,
-    takeOwnsRecordingRoot,
-    recordingMidiSourceBeatAt,
-    isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
 import { setMixAnalysisDisplayLifecycle } from '#/modules/AudioAnalysis/useCases';
 import {
@@ -144,7 +134,6 @@ import {
     destroyWebMidi,
     setWebMidiRealtimeProcessor,
     setWebMidiRuntimeEventBus,
-    setRecordingMidiAdmissionPort,
 } from '#/modules/MIDI/useCases';
 import {
     getExternalPluginContractVersionForCommand,
@@ -168,13 +157,11 @@ import {
     initToasterSubscribers,
     setToasterGrooveAssignmentExecutor,
 } from '#/modules/Toaster/useCases';
-import { setGestureClockSource } from '#/modules/Transport/stores';
 import {
     getTransportState,
     prepareTimelineMapTimeOperation,
     prepareTimelineMapStateRestore,
     isValidTimelineMapStateRestorePlan,
-    readNativeEngineCursorBeats,
     setStopPlaybackCallback,
     reconcileVcaRuntimeGain,
     stopPlayback,
@@ -211,6 +198,7 @@ import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
 import { registerGlobalErrorHandlers } from './registerGlobalErrorHandlers';
 import { registerKernelPorts } from './registerKernelPorts';
+import { registerLiveMidiInputPorts } from './registerLiveMidiInputPorts';
 import { registerProjectLifecycle } from './registerProjectLifecycle';
 import { registerProjectSlotProjections } from './registerProjectSlotProjections';
 import { registerSupportingServicePorts } from './registerSupportingServicePorts';
@@ -230,6 +218,7 @@ function registerCorePorts(): void {
     registerDeviceEnginePorts();
     registerSupportingServicePorts();
     registerKernelPorts();
+    registerLiveMidiInputPorts();
     configureCommandBatchIdempotency({ canExecute: canExecuteCommandBatch });
     setActionHistoryMetadataPort({
         record: recordActionHistoryEntry,
@@ -317,18 +306,6 @@ function wireModuleEventBuses(): void {
 
 function wireMidiAndNotificationBuses(): void {
     setWebMidiRuntimeEventBus({ eventBus });
-    setRecordingMidiAdmissionPort({
-        admitRecordingMidiNoteOn,
-        admitRecordingMidiNoteOff,
-        admitRecordingMidiExpression,
-        findOpenRecordingMidiAdmission,
-        findOpenRecordingMidiMemberAdmission,
-        getRecordingMidiAdmission,
-        retireRecordingMidiAdmission,
-        takeOwnsRecordingRoot,
-        recordingMidiSourceBeatAt,
-        isRecordingMidiInputExcluded,
-    });
     setNotificationEventBus(eventBus);
     // Storage adapters cannot resolve `notifyUser` before this line: `inject`
     // caches the closure it builds on first call, and an unregistered token
@@ -428,15 +405,6 @@ function configureDeviceControlDependencies(): void {
     setAutomationRecordingDependencies({
         getAudioContext,
         getCompensationDelay,
-    });
-
-    // Gesture timestamping reads the audio clock at the event's own instant and
-    // follows the native engine's cursor while that engine is the audible
-    // transport; Transport's stores stay leaf modules, so the reads are injected
-    // here (see `gestureClockSource.ts`).
-    setGestureClockSource({
-        getAudioTimeSeconds: () => getAudioContext().currentTime,
-        readNativeCursorBeats: () => readNativeEngineCursorBeats(),
     });
 
     setModulationDependencies({

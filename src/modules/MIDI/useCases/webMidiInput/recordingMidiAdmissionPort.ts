@@ -40,13 +40,13 @@ let configured: RecordingMidiAdmissionPort | null = null;
 function readConfigured(caller: string): RecordingMidiAdmissionPort {
     if (configured === null) {
         throw new Error(
-            `recordingMidiAdmissionPort.${caller}: no admission port is registered; call setRecordingMidiAdmissionPort() from wireMidiAndNotificationBuses() in src/app/bootstrap.ts`
+            `recordingMidiAdmissionPort.${caller}: no admission port is registered; call registerLiveMidiInputPorts() in src/app/registerLiveMidiInputPorts.ts`
         );
     }
     return configured;
 }
 
-/** Registered synchronously by app bootstrap before live input starts; reading it earlier throws. */
+/** Filled by `registerLiveMidiInputPorts()`, which `main.tsx` runs before the first render and bootstrap runs again; a read before either throws. */
 export const recordingMidiAdmissionPort: RecordingMidiAdmissionPort = {
     isRecordingMidiInputExcluded: (audioTime, trackId, clipId) =>
         readConfigured('isRecordingMidiInputExcluded').isRecordingMidiInputExcluded(audioTime, trackId, clipId),
