@@ -43,6 +43,8 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
         shiftClipAutomation: mocks.shiftClipAutomation,
         getAutomationLaneCeiling: actual.getAutomationLaneCeiling,
         buildOfflineModulatorPlans: actual.buildOfflineModulatorPlans,
+        getAutomationLanes: vi.fn<typeof import('#/modules/Automation/useCases').getAutomationLanes>(() => []),
+        isExactAutomationLaneSnapshots: actual.isExactAutomationLaneSnapshots,
     };
 });
 
