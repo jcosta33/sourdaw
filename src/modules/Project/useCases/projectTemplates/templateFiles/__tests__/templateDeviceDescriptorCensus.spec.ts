@@ -11,6 +11,12 @@
  * Faust DSP modules (`isFaustModule`, populated by the same registrations app
  * initialization performs).
  *
+ * A device's `parameterValues` keys are held to the same standard: a key the
+ * descriptor does not declare never reaches the device, which then renders its
+ * default. A device with no descriptor fails this check rather than skipping it,
+ * so no template device escapes key validation (the EDM and rock Brickwall limiters once wrote `threshold` for
+ * `lim-threshold`).
+ *
  * Template files are discovered by glob so a newly added file joins the census
  * without being registered here.
  */
@@ -18,7 +24,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
-import { getPluginById } from '#/modules/Arrangement/useCases';
+import { getFactoryPresets, getPluginById } from '#/modules/Arrangement/useCases';
 import { registerBuiltinFaustDSP, isFaustModule } from '#/modules/PluginHost/useCases';
 import { registerProSynthInstruments } from '#/modules/Synth/useCases';
 
@@ -91,5 +97,55 @@ describe('project template device descriptor census', () => {
             }
         }
         expect(failures.join('\n'), 'template devices that resolve to no descriptor').toBe('');
+    });
+
+    it('stores only parameter ids the device descriptor declares', async () => {
+        const failures: string[] = [];
+        for (const { fileName, create } of templateCreateFunctions()) {
+            finalizedTrackLists.length = 0;
+            await create();
+
+            for (const track of finalizedTrackLists[0] ?? []) {
+                for (const device of track.devices) {
+                    const descriptor = getPluginById(device.type);
+                    if (descriptor === undefined) {
+                        failures.push(
+                            `${fileName}: ${track.name} / ${device.name} (${device.type}): no descriptor to check parameter keys against`
+                        );
+                        continue;
+                    }
+                    const declared = new Set(descriptor.parameters.map((parameter) => parameter.id));
+                    const undeclared = Object.keys(device.parameterValues).filter((key) => !declared.has(key));
+                    if (undeclared.length > 0) {
+                        failures.push(
+                            `${fileName}: ${track.name} / ${device.name} (${device.type}): ${undeclared.join(', ')}`
+                        );
+                    }
+                }
+            }
+        }
+        expect(failures.join('\n'), 'template parameter keys the descriptor does not declare').toBe('');
+    });
+
+    it('keeps the Ambient Shimmer Pad device chain equal to the factory FM pad preset', async () => {
+        const preset = getFactoryPresets().find((candidate) => candidate.id === 'factory-faust-fm-pad');
+        if (preset === undefined) {
+            throw new Error('factory preset factory-faust-fm-pad must exist');
+        }
+        const ambient = templateCreateFunctions().find(({ fileName }) => fileName === '../ambient.ts');
+        if (ambient === undefined) {
+            throw new Error('the census must discover the ambient template file');
+        }
+
+        finalizedTrackLists.length = 0;
+        await ambient.create();
+        const shimmer = (finalizedTrackLists[0] ?? []).find((track) => track.name === 'Shimmer Pad');
+        if (shimmer === undefined) {
+            throw new Error('the Ambient template must contain a Shimmer Pad track');
+        }
+
+        expect(shimmer.devices.map(({ type, name, parameterValues }) => ({ type, name, parameterValues }))).toEqual(
+            preset.devices.map(({ type, name, parameterValues }) => ({ type, name, parameterValues }))
+        );
     });
 });

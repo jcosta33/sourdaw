@@ -4,6 +4,7 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { setYeastProcessorBypass } from '../useCases/setYeastProcessorBypass';
 
+import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import { findLiveProcessor } from './rackState';
 
 /** The bypass state as the batch's preceding same-processor actions leave it. */
@@ -15,6 +16,18 @@ function plannedBypassed(liveBypassed: boolean, context: HandlerValidationContex
         }
     }
     return bypassed;
+}
+
+/** The flag the action replaces: as the batch leaves it, else live, else the one the action expects. */
+function previousBypassedOf(
+    payload: { processorId: string; expectedBypassed: boolean },
+    context: HandlerValidationContext | undefined
+): boolean {
+    const processor = findLiveProcessor(payload.processorId);
+    if (!processor) {
+        return payload.expectedBypassed;
+    }
+    return context ? plannedBypassed(processor.bypassed, context, payload.processorId) : processor.bypassed;
 }
 
 export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorBypass'>({
@@ -29,6 +42,7 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
             return false;
         }
         return (
+            admitsBatchYeastEdit(action, context) &&
             plannedBypassed(processor.bypassed, context, action.payload.processorId) === action.payload.expectedBypassed
         );
     },
@@ -54,9 +68,9 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         const processor = findLiveProcessor(action.payload.processorId);
         return processor !== undefined && processor.bypassed === action.payload.bypassed;
     },
-    describe: (action) => {
-        const processor = findLiveProcessor(action.payload.processorId);
-        const previousBypassed = processor?.bypassed ?? action.payload.expectedBypassed;
+    canReapplyAfterDivergence: (action) => Object.hasOwn(action.payload, 'expectedBypassed'),
+    describe: (action, context) => {
+        const previousBypassed = previousBypassedOf(action.payload, context);
         return {
             label: 'Set Yeast bypass',
             inverseAction: {

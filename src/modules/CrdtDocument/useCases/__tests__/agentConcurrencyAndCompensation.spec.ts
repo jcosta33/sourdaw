@@ -18,7 +18,6 @@ import {
     compileVersionedCommandBatchEnvelope,
     configureCommandBatchIdempotency,
     createVersionedCommandEnvelope,
-    executeAppAction,
     executeVersionedCommandBatch,
     executeVersionedCommandBatchEnvelope,
     getCommandDivergenceTargetIds,
@@ -1311,8 +1310,8 @@ describe('agent concurrency and compensation', () => {
         });
     });
 
-    it('should retain unresolved Automerge alternatives and block ordinary writes until typed repair', async () => {
-        const { targetStorage } = prepareTargetCommand();
+    it('projects a resolved Automerge conflict without repair while a stale command on its target stays unreplayable', () => {
+        prepareTargetCommand();
         const baseRevision = captureProjectRevision();
         const baseDocument = automergeRepository.getDoc<TestProjectDocument>('root');
         if (!baseDocument) {
@@ -1330,18 +1329,16 @@ describe('agent concurrency and compensation', () => {
         if (!mergedDocument) {
             throw new Error('Expected merged root document');
         }
-        expect(
-            findAutomergeProjectConflicts({
-                document: mergedDocument,
-                targetIds: ['track-bass'],
-            })
-        ).toEqual([
+        const expectedConflicts = [
             {
                 conflictIds: [expect.any(String), expect.any(String)],
                 path: ['targets', 'track-bass', 'gain'],
                 targetIds: ['track-bass'],
             },
-        ]);
+        ];
+        expect(findAutomergeProjectConflicts({ document: mergedDocument, targetIds: ['track-bass'] })).toEqual(
+            expectedConflicts
+        );
         expect(
             inspectAgentProjectDivergence({
                 baseRevision,
@@ -1352,40 +1349,16 @@ describe('agent concurrency and compensation', () => {
 
         projectCrdtToStores();
 
-        expect(projectionMocks.hydrate).not.toHaveBeenCalled();
-        expect(agentProjectRepairStateStore.value).toMatchObject({
-            rawProjectRetained: true,
-            repairCandidates: [
-                {
-                    kind: 'choose-automerge-conflict-value',
-                    path: ['targets', 'track-bass', 'gain'],
-                    targetIds: ['track-bass'],
-                },
-            ],
-            status: 'repair-required',
-        });
+        // Every peer resolves the conflict to the same value, so the stores
+        // project it like any other merged edit.
+        expect(agentProjectRepairStateStore.value).toBeNull();
+        expect(projectionMocks.hydrate).toHaveBeenCalledOnce();
 
-        await expect(
-            executeAppAction({
-                type: 'setTrackGain',
-                payload: { expectedGain: 0.8, gain: 0.5, trackId: 'track-bass' },
-            })
-        ).rejects.toThrow('Action conflicts with current project state: setTrackGain');
-
+        // The projection leaves the losing alternative in the document.
         const retainedDocument = automergeRepository.getDoc<TestProjectDocument>('root');
         expect(retainedDocument).not.toBeNull();
-        expect(
-            findAutomergeProjectConflicts({
-                document: retainedDocument!,
-                targetIds: ['track-bass'],
-            })
-        ).toEqual([
-            {
-                conflictIds: [expect.any(String), expect.any(String)],
-                path: ['targets', 'track-bass', 'gain'],
-                targetIds: ['track-bass'],
-            },
-        ]);
-        expect(targetStorage.get()?.['track-bass']).toMatchObject({ gain: 0.8 });
+        expect(findAutomergeProjectConflicts({ document: retainedDocument!, targetIds: ['track-bass'] })).toEqual(
+            expectedConflicts
+        );
     });
 });

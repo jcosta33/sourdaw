@@ -419,12 +419,14 @@ describe('exportStems', () => {
             vcaMultiplier: 1,
             cancellationSignal: expect.any(AbortSignal),
             refuseFailedFaustDevices: true,
+            deviceLatencyMs: expect.any(Map),
         });
         expect(offlineRenderMocks.createOfflineTrackStrip).toHaveBeenCalledWith(expect.anything(), padChild, {
             honorMuted: false,
             vcaMultiplier: 1,
             cancellationSignal: expect.any(AbortSignal),
             refuseFailedFaustDevices: true,
+            deviceLatencyMs: expect.any(Map),
         });
         expect(offlineRenderMocks.connectOfflineToasterPadRoutes).toHaveBeenCalledWith(
             expect.objectContaining({ tracks: groupedTracks })
@@ -479,6 +481,7 @@ describe('exportStems', () => {
             vcaMultiplier: 1,
             cancellationSignal: expect.any(AbortSignal),
             refuseFailedFaustDevices: true,
+            deviceLatencyMs: expect.any(Map),
         });
         expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -630,6 +633,7 @@ describe('exportStems', () => {
             vcaMultiplier: 1,
             cancellationSignal: expect.any(AbortSignal),
             refuseFailedFaustDevices: true,
+            deviceLatencyMs: expect.any(Map),
         });
         expect(offlineRenderMocks.connectOfflineToasterPadRoutes).toHaveBeenCalledWith(
             expect.objectContaining({ tracks: topology })
@@ -871,19 +875,22 @@ describe('exportStems', () => {
             expect(keyStrip.outputNode.connect).not.toHaveBeenCalled();
         });
 
-        it('aligns the stem key with the same delay resolver the mixdown uses', async () => {
-            offlineRenderMocks.sidechainStore.value = {
-                routes: [{ sourceTrackId: 'kick', targetTrackId: 'bass', targetDeviceId: 'comp-1' }],
-            };
+        it('aligns the stem key with the same delay resolver the mixdown uses, over the resolved figures', async () => {
+            const route = { sourceTrackId: 'kick', targetTrackId: 'bass', targetDeviceId: 'comp-1' };
+            offlineRenderMocks.sidechainStore.value = { routes: [route] };
             offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(keyedPair()));
             primeStemRender();
 
             await exportStems(4);
 
             const call = offlineRenderMocks.connectOfflineSidechainRoutes.mock.calls
-                .map((entry) => entry[0] as { keyDelaySecFor: unknown })
+                .map((entry) => entry[0] as { keyDelaySecFor: (keyed: typeof route) => number })
                 .at(0);
-            expect(call?.keyDelaySecFor).toBe(offlineRenderMocks.getSidechainKeyDelay);
+            call?.keyDelaySecFor(route);
+            expect(offlineRenderMocks.getSidechainKeyDelay).toHaveBeenCalledWith(
+                route,
+                expect.objectContaining({ deviceLatencyMs: expect.any(Map) })
+            );
         });
 
         it('does the key wiring only for the stem that owns the compressor, not for the source track’s own stem', async () => {
