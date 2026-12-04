@@ -323,7 +323,8 @@ jobs:
     # daw-wasm-decoder, proof-chamber and scoring ride `main` as the committed
     # `public/wasm/*` packages, and this job is the only leg of the nightly
     # train that tests them, so `deploy-web` waits on it. `sourdaw-native` is
-    # excluded for the platform reason `native-macos` records below.
+    # excluded: `native-macos` below tests it here, and pull-request
+    # validation's `native-linux` leg lints and tests it on Linux.
     #
     # The collaboration server is deliberately not here: sharing one job made
     # a server test failure freeze the web deploy even though the bundle ships
