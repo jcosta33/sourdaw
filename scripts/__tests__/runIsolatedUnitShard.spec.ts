@@ -3,7 +3,7 @@ import { accessSync, constants, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
     launchUnitPhase,
@@ -13,6 +13,7 @@ import {
     type UnitIsolationPorts,
 } from '../runIsolatedUnitShard';
 import { ownCheckoutDirectories, type DirectoryPorts } from '../unitShardCheckoutOwnership';
+import { sweepIsolatedAccount } from '../unitShardExecution';
 import { appendUnitShardExclusions } from '../vitestUnitShardExclusions';
 
 const root = '/checkout';
@@ -92,6 +93,9 @@ function setupPorts() {
             }
             return { status: 0, stdout, stderr: '' };
         }
+        if (file === '/usr/bin/ps' && args.includes('pid=,uid=,etime=,comm=')) {
+            return { status: 0, stdout: '777 1001 00:01 node\n888 0 00:09 systemd\n', stderr: '' };
+        }
         if (file === '/usr/bin/ps') {
             return { status: 0, stdout: '777 1001\n888 0\n', stderr: '' };
         }
@@ -139,6 +143,7 @@ function setupPorts() {
         chooseUid: () => context.uid,
         nonce: () => nonce,
         independentObjects: vi.fn(),
+        pause: vi.fn(),
     };
     return { ports, run, write };
 }
@@ -350,7 +355,7 @@ describe('required unit account isolation', () => {
                 ports
             )
         ).toThrow('ownership');
-        expect(run).toHaveBeenCalledTimes(2);
+        expect(run).toHaveBeenCalledTimes(3);
     });
 
     it('exports coverage as runner-owned data only after the dropped-identity shard succeeds', () => {
@@ -845,6 +850,188 @@ function directoryPorts() {
     };
     return { ports, own, close, open };
 }
+
+describe('isolated account sweep after a unit phase', () => {
+    const contextPath = `${root}/.agents/guard-storage-fixtures/unit-account-${nonce}.json`;
+    const censusArguments = ['-axo', 'pid=,uid=,etime=,comm='];
+    const ownRow = '777 1001 00:01 node';
+    const stragglers = ['4242 20000 03:11 vitest', '4300 20000 1-02:03:04 sleep'];
+    const foreignRows = ['100 1001 00:02 runner', '1 0 5-00:00:00 systemd', '555 20001 00:03 other-job'];
+    const killArguments = ['-s', 'KILL', '--', '-1'];
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    type Census = { stdout: string; status?: number };
+
+    function table(...rows: string[]): Census {
+        return { stdout: `${rows.join('\n')}\n` };
+    }
+
+    function sweepScenario(phaseStatus: number, censuses: Census[]) {
+        const { ports, run, write } = setupPorts();
+        ports.env.RUNNER_TEMP = '/runner-temp';
+        ports.env.GITHUB_RUN_ID = '1891';
+        ports.env.GITHUB_RUN_ATTEMPT = '2';
+        const order: string[] = [];
+        let censusCount = 0;
+        const censusCalls: string[][] = [];
+        const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+        const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        run.mockImplementation((file, args) => {
+            if (file === '/usr/bin/git') {
+                return { status: 0, stdout: sourceHead, stderr: '' };
+            }
+            if (file === '/usr/bin/ps') {
+                order.push('census');
+                const census = censuses[Math.min(censusCount, censuses.length - 1)];
+                censusCount += 1;
+                censusCalls.push(args);
+                return { status: census?.status ?? 0, stdout: census?.stdout ?? '', stderr: '' };
+            }
+            if (args.includes('/usr/bin/head')) {
+                order.push('export');
+                return { status: 0, stdout: '{}', stderr: '' };
+            }
+            if (args.includes('/usr/bin/kill')) {
+                order.push('kill');
+                return { status: 0, stdout: '', stderr: '' };
+            }
+            order.push('phase');
+            return { status: phaseStatus, stdout: '', stderr: '' };
+        });
+        const killCalls = () => run.mock.calls.filter(([, args]) => args.includes('/usr/bin/kill'));
+        const output = () => [...info.mock.calls, ...error.mock.calls].map((call) => String(call[0]));
+        return { ports, run, write, order, killCalls, output, censusCalls };
+    }
+
+    it('prints nothing and issues no kill when the account owns nothing after a passing phase', () => {
+        const { ports, killCalls, output, order, censusCalls } = sweepScenario(0, [table(ownRow, ...foreignRows)]);
+
+        expect(launchUnitPhase(contextPath, 'shard', '1/4', ports)).toBe(0);
+
+        expect(censusCalls).toEqual([censusArguments]);
+        expect(killCalls()).toEqual([]);
+        expect(output().filter((line) => line.includes('left running') || line.includes('sweep'))).toEqual([]);
+        expect(order).toEqual(['phase', 'census']);
+    });
+
+    it('lists each leftover and kills once as the isolated account, then keeps the passing status', () => {
+        const { ports, killCalls, output, order } = sweepScenario(0, [
+            table(ownRow, stragglers[0]!, ...foreignRows, stragglers[1]!),
+            table(ownRow, ...foreignRows),
+        ]);
+
+        expect(launchUnitPhase(contextPath, 'shard', '1/4', ports)).toBe(0);
+
+        expect(output().filter((line) => line.startsWith('left running:'))).toEqual([
+            'left running: 4242 03:11 vitest',
+            'left running: 4300 1-02:03:04 sleep',
+        ]);
+        expect(killCalls()).toHaveLength(1);
+        const [file, args] = killCalls()[0] ?? [];
+        expect(file).toBe('/usr/bin/sudo');
+        expect(args).toEqual(
+            expect.arrayContaining(['/usr/bin/setpriv', '--reuid=20000', '--regid=20000', '--no-new-privs'])
+        );
+        expect(args?.slice(-5)).toEqual(['/usr/bin/kill', ...killArguments]);
+        expect(args?.join(' ')).not.toMatch(/\b(4242|4300)\b/);
+        expect(order).toEqual(['phase', 'census', 'kill', 'census']);
+    });
+
+    it('fails a passing phase when a process of the account survives the bounded re-census', () => {
+        const { ports, killCalls, output, order } = sweepScenario(0, [
+            table(ownRow, stragglers[0]!),
+            table(ownRow, stragglers[0]!),
+        ]);
+
+        expect(launchUnitPhase(contextPath, 'shard', '1/4', ports)).not.toBe(0);
+
+        expect(killCalls()).toHaveLength(1);
+        expect(output().some((line) => line.startsWith('still running after sweep: 4242 03:11 vitest'))).toBe(true);
+        expect(order.filter((step) => step === 'census').length).toBeGreaterThan(2);
+        expect(ports.pause).toHaveBeenCalled();
+    });
+
+    it('keeps the failing status of the phase while still sweeping', () => {
+        const { ports, killCalls, output } = sweepScenario(7, [table(ownRow, stragglers[0]!), table(ownRow)]);
+
+        expect(launchUnitPhase(contextPath, 'install', undefined, ports)).toBe(7);
+
+        expect(killCalls()).toHaveLength(1);
+        expect(output()).toContain('left running: 4242 03:11 vitest');
+    });
+
+    it('keeps the failing status of the phase when the survivors outlast the sweep', () => {
+        const { ports } = sweepScenario(7, [table(ownRow, stragglers[0]!)]);
+
+        expect(launchUnitPhase(contextPath, 'install', undefined, ports)).toBe(7);
+    });
+
+    it.each([
+        ['a failing ps', { stdout: `${ownRow}\n`, status: 1 }],
+        ['an empty census', { stdout: '' }],
+        ['a malformed row', table(ownRow, 'not a row')],
+        ['a census without the runner itself', table('100 1001 00:02 runner')],
+    ])('fails the phase with one line and kills nothing on %s', (_name, census) => {
+        const { ports, killCalls, output } = sweepScenario(0, [census]);
+
+        expect(launchUnitPhase(contextPath, 'shard', '1/4', ports)).not.toBe(0);
+
+        expect(killCalls()).toEqual([]);
+        expect(output().filter((line) => line.includes('process census'))).toHaveLength(1);
+    });
+
+    it('never lists or kills for rows owned by the runner, root, or another account', () => {
+        const { ports, killCalls, output } = sweepScenario(0, [table(ownRow, ...foreignRows)]);
+
+        expect(launchUnitPhase(contextPath, 'shard', '1/4', ports)).toBe(0);
+
+        expect(killCalls()).toEqual([]);
+        expect(output().join('\n')).not.toMatch(/runner|systemd|other-job/);
+    });
+
+    it('does not let a process name inject a second output line', () => {
+        const { ports, output } = sweepScenario(0, [table(ownRow, '4242 20000 03:11 a::error::x\tb'), table(ownRow)]);
+
+        launchUnitPhase(contextPath, 'shard', '1/4', ports);
+
+        expect(output()).toContain('left running: 4242 03:11 a::error::x?b');
+    });
+
+    it('sweeps a coverage shard before the coverage export, and exports only after a clean sweep', () => {
+        const { ports, order, write } = sweepScenario(0, [table(ownRow, stragglers[0]!), table(ownRow)]);
+
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/4', ports)).toBe(0);
+
+        expect(order).toEqual(['phase', 'census', 'kill', 'census', 'export']);
+        expect(write).toHaveBeenCalledTimes(1);
+    });
+
+    it('exports no coverage when the sweep fails', () => {
+        const { ports, order, write } = sweepScenario(0, [table(ownRow, stragglers[0]!)]);
+
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/4', ports)).not.toBe(0);
+
+        expect(order).not.toContain('export');
+        expect(write).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['the runner uid', { ...context, uid: context.runnerUid }],
+        ['root', { ...context, uid: 0 }],
+        ['a uid below the allocated range', { ...context, uid: 19_999 }],
+        ['a uid above the allocated range', { ...context, uid: 60_000 }],
+    ])('refuses to sweep %s', (_name, unsafe) => {
+        const { ports, run } = sweepScenario(0, [table(ownRow, `4242 ${unsafe.uid} 03:11 vitest`)]);
+        run.mockClear();
+
+        expect(() => sweepIsolatedAccount(ports, unsafe)).toThrow('sweep');
+
+        expect(run).not.toHaveBeenCalled();
+    });
+});
 
 describe('checkout directory ownership', () => {
     it('changes only opened physical directory descriptors, excluding hardlinked files and symlink targets', () => {
