@@ -1,10 +1,6 @@
+import { type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import {
-    spawnSync as spawnUnbounded,
-    type SpawnSyncOptions,
-    type SpawnSyncOptionsWithStringEncoding,
-    type SpawnSyncReturns,
-} from 'node:child_process';
-import {
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -29,6 +25,7 @@ import {
 } from '../../tests/e2e/browserAiHardware';
 import browserAiWebGpuAdmissionConfig from '../../tests/e2e/browserAiWebGpuAdmission.playwright.config';
 import { COLD_FIRST_PAINT_TIMEOUT_MS } from '../../tests/e2e/coldFirstPaintBudget';
+import { spawnBoundedSync } from '../boundedProcessTree';
 import { assertDeployWebBuildRun, assertDeployWebJobNoVercelPull } from '../deployWebWorkflowContract';
 import {
     assertWorkflowFileInventory,
@@ -48,38 +45,20 @@ import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContra
 import { assertJobLevelPermissions, assertWorkflowSecuritySurface } from '../workflowSecuritySurfaceContract';
 
 /**
- * Ceiling for one child process. A guard that hangs fails within this bound with
- * a named error. A spawn-heavy case sets its own timeout to its spawn count
- * times this ceiling (a comment on the case states both), so a loaded machine
- * slows the case without failing it.
+ * Ceiling for one child process tree. A guard that hangs fails within this
+ * bound with an error naming its command. A spawn-heavy case sets its own
+ * timeout to its spawn count times this ceiling (a comment on the case states
+ * both), so a loaded machine slows the case without failing it. Tree kill and
+ * pipe handling: ../boundedProcessTree.ts.
  */
 const SPAWN_CEILING_MS = 10_000;
 
-/**
- * Runs a child process under {@link SPAWN_CEILING_MS}. A timeout or launch
- * failure throws instead of returning a null status, which a `not.toBe(0)`
- * assertion would otherwise read as the guard refusing.
- */
 function spawnSync(
     command: string,
     args: readonly string[],
     options: SpawnSyncOptionsWithStringEncoding
-): SpawnSyncReturns<string>;
-function spawnSync(
-    command: string,
-    args: readonly string[],
-    options?: SpawnSyncOptions
-): ReturnType<typeof spawnUnbounded>;
-function spawnSync(
-    command: string,
-    args: readonly string[],
-    options: SpawnSyncOptions = {}
-): ReturnType<typeof spawnUnbounded> {
-    const result = spawnUnbounded(command, args, { timeout: SPAWN_CEILING_MS, ...options });
-    if (result.error) {
-        throw new Error(`${command} ${args.slice(0, 3).join(' ')} did not complete: ${result.error.message}`);
-    }
-    return result;
+): SpawnSyncReturns<string> {
+    return spawnBoundedSync(command, args, options, SPAWN_CEILING_MS);
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -6255,4 +6234,52 @@ exec "$NODE_BINARY" --input-type=module -e '
             'the daily deploy train must stay outside the heavy summary'
         );
     }, 70_000);
+    describe('bounded child process trees', () => {
+        const isAlive = (pid: number): boolean => {
+            try {
+                process.kill(pid, 0);
+                return true;
+            } catch {
+                return false;
+            }
+        };
+        const withPidFile = async (run: (pidFile: string) => Promise<void> | void): Promise<void> => {
+            const directory = mkdtempSync(join(tmpdir(), 'sourdaw-bounded-tree-'));
+            const pidFile = join(directory, 'grandchild.pid');
+            try {
+                await run(pidFile);
+            } finally {
+                const leftover = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0;
+                if (leftover > 0 && isAlive(leftover)) {
+                    process.kill(leftover, 'SIGKILL');
+                }
+                rmSync(directory, { recursive: true, force: true });
+            }
+        };
+
+        it('fails within its bound, names the command and kills a grandchild that holds the output', async () => {
+            await withPidFile(async (pidFile) => {
+                const bound = 1500;
+                const script = `sleep 600 & echo $! > "${pidFile}"; sleep 600`;
+                const started = Date.now();
+                expect(() => spawnBoundedSync('bash', ['-c', script], { encoding: 'utf8' }, bound)).toThrow(
+                    `\`bash -c ${script}\` did not complete within ${String(bound)} ms`
+                );
+                expect(Date.now() - started).toBeLessThan(bound + 2500);
+                const grandchild = Number(readFileSync(pidFile, 'utf8'));
+                await vi.waitFor(() => expect(isAlive(grandchild)).toBe(false), { timeout: 3000 });
+            });
+        });
+
+        it('kills a background process that outlives a child which exited normally', async () => {
+            await withPidFile(async (pidFile) => {
+                const script = `sleep 600 & echo $! > "${pidFile}"; echo done`;
+                const result = spawnBoundedSync('bash', ['-c', script], { encoding: 'utf8' }, 5000);
+                expect(result.status).toBe(0);
+                expect(result.stdout).toBe('done\n');
+                const grandchild = Number(readFileSync(pidFile, 'utf8'));
+                await vi.waitFor(() => expect(isAlive(grandchild)).toBe(false), { timeout: 3000 });
+            });
+        });
+    });
 });
