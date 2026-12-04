@@ -176,6 +176,9 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     ],
     deliver: [
         'scripts/trustedGithubWriteBootstrap.ts',
+        'scripts/deliverGithubRest.ts',
+        'scripts/deliverLedgerMeasurement.ts',
+        'scripts/deliverLedgerMeasurementShell.ts',
         'scripts/deliverPullRequest.ts',
         'scripts/canonicalRecord.ts',
         'scripts/cleanupLaneBookkeeping.ts',

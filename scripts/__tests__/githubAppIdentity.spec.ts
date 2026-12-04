@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { authenticateConfirmReviewer } from '../confirmReviewRepairs.ts';
+import { DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS } from '../deliverLedgerMeasurement.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     ORCHESTRATOR_USER_NODE_ID,
@@ -32,7 +33,6 @@ import {
     CLEANUP_MINT_PERMISSIONS,
     PUBLISH_AUTHOR_MINT_PERMISSIONS,
     PUBLISH_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
-    DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS,
     DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
     GITHUB_HTTPS_REMOTE,
     REVIEWER_BOT_NODE_ID,

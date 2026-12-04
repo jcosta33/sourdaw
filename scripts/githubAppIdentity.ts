@@ -107,17 +107,6 @@ export const PUBLISH_AUTHOR_WORKFLOW_MINT_PERMISSIONS = {
 } as const;
 
 /**
- * When a pull request crosses a lint ledger and no measurement admits it, delivery creates the pair's
- * `ledger-measurement/<head>/<main>` branch, which needs contents write, and dispatches
- * `ledger-measurement.yml` on it, which needs actions write. Only that dispatch path mints this set,
- * in a token of its own, so an ordinary delivery's token never carries actions write.
- */
-export const DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS = {
-    actions: 'write',
-    contents: 'write',
-} as const;
-
-/**
  * Delivery merges through the author App, and GitHub refuses an API merge whose committed diff
  * touches `.github/workflows/` unless the merging token carries workflows write (first proven on
  * #5136). Delivery keeps its own set so only a merge whose diff classifies as workflow-scoped
