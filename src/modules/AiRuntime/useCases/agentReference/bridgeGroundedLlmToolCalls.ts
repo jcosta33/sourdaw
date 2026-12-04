@@ -178,7 +178,13 @@ import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
-import { readSectionNameSlots, type SectionNameSlots } from './readSectionNameSlots';
+import {
+    getLabeledSectionName,
+    getSectionNameSlot,
+    getSectionNewNameFromPrompt,
+    getSectionRangeFromPrompt,
+    parseExplicitSectionName,
+} from './readSectionNameSlots';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readTrackControlLeads } from './readTrackControlLeads';
 import { refinementCardCommands } from './refinementCardCommands';
@@ -3247,66 +3253,6 @@ function getMarkerBeatFromPrompt(promptText: string): number | null {
     return getMarkerBeatReference(promptText)?.beat ?? null;
 }
 
-type SectionRange = {
-    endBeat: number;
-    endIndex: number;
-    startBeat: number;
-    startIndex: number;
-};
-
-function getSectionRangeFromPrompt(promptText: string): SectionRange | null {
-    const withoutQuotedLabels = promptText.replaceAll(/"[^"]*"|'[^']*'|“[^”]*”|‘[^’]*’/gu, (quotedLabel) =>
-        ' '.repeat(quotedLabel.length)
-    );
-    const matches = [
-        ...withoutQuotedLabels.matchAll(
-            /\bfrom\s+beat\s+([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s+(?:to|through)\s+beat\s+([+-]?(?:\d+(?:\.\d+)?|\.\d+))\b/giu
-        ),
-    ];
-    const match = matches.at(0);
-    if (!match || matches.length !== 1) {
-        return null;
-    }
-    const startBeat = Number(match[1]);
-    const endBeat = Number(match[2]);
-    if (!Number.isFinite(startBeat) || !Number.isFinite(endBeat) || startBeat < 0 || endBeat <= startBeat) {
-        return null;
-    }
-    return {
-        startBeat,
-        endBeat,
-        startIndex: match.index,
-        endIndex: match.index + match[0].length,
-    };
-}
-
-function parseExplicitSectionName(value: string): string | null {
-    const trimmed = value.trim();
-    const quoted = /^(?:"([^"]+)"|'([^']+)'|“([^”]+)”|‘([^’]+)’)$/u.exec(trimmed);
-    const quotedName = quoted?.[1] ?? quoted?.[2] ?? quoted?.[3] ?? quoted?.[4];
-    if (quotedName !== undefined) {
-        return quotedName.trim() || null;
-    }
-    if (!trimmed || /\b(?:either|or)\b/iu.test(trimmed)) {
-        return null;
-    }
-    return trimmed.replace(/[,:;.?!]+$/u, '').trim() || null;
-}
-
-function readSectionRequestSlots(promptText: string): SectionNameSlots | null {
-    const range = getSectionRangeFromPrompt(promptText);
-    return range ? readSectionNameSlots(promptText, range) : null;
-}
-
-function getSectionNameSlot(promptText: string): string | null {
-    return readSectionRequestSlots(promptText)?.nameSlot ?? null;
-}
-
-/** The text after a leading "named" or "called" label in a section name slot, or null without one. */
-function getLabeledSectionName(slot: string): string | null {
-    return /^(?:named|called)\s+(.+)$/iu.exec(slot)?.[1] ?? null;
-}
-
 function getSectionNameFromPrompt(promptText: string): string | null {
     const assertedName = getSectionNameSlot(promptText);
     if (assertedName === null) {
@@ -3320,18 +3266,6 @@ function getSectionNameFromPrompt(promptText: string): string | null {
         return parseExplicitSectionName(rawName);
     }
     const rationale = RATIONALE_BOUNDARY_PATTERN.exec(rawName);
-    return parseExplicitSectionName(rawName.slice(0, rationale?.index ?? rawName.length));
-}
-
-function getSectionNewNameFromPrompt(promptText: string): string | null {
-    if (!/\brename(?:\s+the)?\s+section\b/iu.test(promptText)) {
-        return null;
-    }
-    const rawName = readSectionRequestSlots(promptText)?.newNameText;
-    if (rawName === null || rawName === undefined) {
-        return null;
-    }
-    const rationale = /\s+(?=(?:because|since|so|for|which|when|where)\b)/iu.exec(rawName);
     return parseExplicitSectionName(rawName.slice(0, rationale?.index ?? rawName.length));
 }
 
