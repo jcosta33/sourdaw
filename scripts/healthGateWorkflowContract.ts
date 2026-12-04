@@ -254,7 +254,12 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Test the audio crates',
             'Test scanning canonical Windows paths',
         ],
-        'native-linux': NATIVE_LINUX_STEPS,
+        'native-linux': [
+            ...NATIVE_LINUX_STEPS,
+            'Fetch a generic kernel with the ALSA sequencer',
+            'Enable KVM for the sequencer guest',
+            'Test the ALSA sequencer paths under the generic kernel',
+        ],
         'native-parity': [
             'Checkout',
             'Install the pinned Rust toolchain',
