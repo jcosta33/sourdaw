@@ -2,7 +2,7 @@ import { cancelPendingAudioBufferImport } from '#/modules/AudioEngine/useCases';
 import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 
 import { projectTransitionEpoch, projectTransitionState } from '../../../stores/projectTransitionEpoch';
-import { readProjectIdentityTransitionDependencies } from '../projectIdentityTransitionDependencies';
+import { readProjectIdentityTransitionDependencies } from '../readProjectIdentityTransitionDependencies';
 import { whenProjectIdentityTransitionDependenciesConfigured } from '../whenProjectIdentityTransitionDependenciesConfigured';
 
 let nextProjectTransitionId = 0;

@@ -6,7 +6,3 @@ import {
 export function setProjectIdentityTransitionDependencies(dependencies: ProjectIdentityTransitionDependencies): void {
     projectIdentityTransitionConfiguration.apply(dependencies);
 }
-
-export function readProjectIdentityTransitionDependencies(): ProjectIdentityTransitionDependencies {
-    return projectIdentityTransitionConfiguration.require();
-}

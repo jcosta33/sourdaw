@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { failProjectIdentityTransitionDependencies } from '../failProjectIdentityTransitionDependencies';
-import {
-    readProjectIdentityTransitionDependencies,
-    setProjectIdentityTransitionDependencies,
-} from '../projectIdentityTransitionDependencies';
+import { setProjectIdentityTransitionDependencies } from '../projectIdentityTransitionDependencies';
+import { readProjectIdentityTransitionDependencies } from '../readProjectIdentityTransitionDependencies';
 import { resetProjectIdentityTransitionDependencies } from '../resetProjectIdentityTransitionDependencies';
 import { whenProjectIdentityTransitionDependenciesConfigured } from '../whenProjectIdentityTransitionDependenciesConfigured';
 

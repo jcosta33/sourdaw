@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({ cancelPendingAudioBufferImport: vi.fn() }));
-vi.mock('../../../projectPersistence/projectIdentityTransitionDependencies', () => ({
+vi.mock('../../../projectPersistence/readProjectIdentityTransitionDependencies', () => ({
     readProjectIdentityTransitionDependencies: () => ({ leaveCollaborationSession: mocks.leaveCollaborationSession }),
 }));
 vi.mock('../../../projectPersistence/whenProjectIdentityTransitionDependenciesConfigured', () => ({

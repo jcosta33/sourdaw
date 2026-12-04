@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { readProjectIdentityTransitionDependencies } from '../projectIdentityTransitionDependencies';
 import { projectOriginalMediaPort } from '../projectOriginalMediaPort';
+import { readProjectIdentityTransitionDependencies } from '../readProjectIdentityTransitionDependencies';
 
 // Vitest gives this file a fresh module graph, so neither port has been filled.
 describe('Project registered ports before the composition root fills them', () => {
