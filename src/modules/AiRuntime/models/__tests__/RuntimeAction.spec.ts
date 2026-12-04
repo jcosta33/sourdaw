@@ -284,6 +284,7 @@ const RETIRED_RUNTIME_ACTION_TYPES = [
     'generateMelody',
     'generateChordProgression',
     'zoomTracksVertical',
+    'createCompGroup',
     'removeAllTracks',
     'setTrackInput',
     'autoOrganizeProject',

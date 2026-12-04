@@ -36,6 +36,8 @@ export const internalReplayOwnerValidationByActionType = {
     deleteGrooveTemplate: 'optional',
     restoreGrooveAssignment: 'optional',
     restoreTrackHeights: 'optional',
+    restorePatternInstanceLink: 'optional',
+    restoreReversedClip: 'optional',
     restoreTrackDisabled: 'optional',
 } as const satisfies Readonly<Record<string, InternalReplayOwnerValidation>>;
 
