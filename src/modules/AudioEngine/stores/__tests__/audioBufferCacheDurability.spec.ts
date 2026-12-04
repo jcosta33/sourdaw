@@ -159,11 +159,13 @@ beforeEach(async () => {
     ]);
     ({ garbageCollectCachedAudioBuffersBySize } =
         await import('../../useCases/garbageCollectCachedAudioBuffersBySize'));
+    const references = await import('../liveAudioBufferReferences');
     setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
+    references.setLiveAudioBufferReferenceReader(() => []);
+    references.setHistoryAudioBufferReferenceReader(() => []);
 });
 
 afterEach(() => {
-    setDurableAudioBufferOwnershipProvider(null);
     clearRuntimeAudioBufferCache();
     vi.unstubAllGlobals();
 });
