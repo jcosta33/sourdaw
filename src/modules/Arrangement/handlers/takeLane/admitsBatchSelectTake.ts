@@ -55,6 +55,27 @@ export function admitsBatchSelectTake(action: SelectTakeAction, context?: Handle
         return true;
     }
     return context.actions.every(
-        (other, index) => index === context.actionIndex || !isUnprojectedNeighbour(action, other)
+        (other, index) =>
+            index === context.actionIndex ||
+            isSnapshottedTrackRemoval(action, other, index, context.actionIndex) ||
+            !isUnprojectedNeighbour(action, other)
     );
+}
+
+/**
+ * The two halves of removing the selected track around a selection. A `removeTrack` after the selection captures the
+ * whole lane, selected flags included, in its restore snapshot. Undoing in reverse order replays that snapshot's
+ * `restoreTrack` before the selection's inverse, which the plan reads through the restored lane. A removal before
+ * the selection is not exempt (the selection then finds no lane), nor is a restore after it.
+ */
+function isSnapshottedTrackRemoval(
+    action: SelectTakeAction,
+    other: AppAction,
+    index: number,
+    actionIndex: number
+): boolean {
+    if (index > actionIndex) {
+        return other.type === 'removeTrack' && other.payload.trackId === action.payload.trackId;
+    }
+    return other.type === 'restoreTrack' && other.payload.trackId === action.payload.trackId;
 }
