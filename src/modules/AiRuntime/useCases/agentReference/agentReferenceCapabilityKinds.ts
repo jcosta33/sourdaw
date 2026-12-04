@@ -16,6 +16,7 @@ const TRACK_REFERENCE_CAPABILITIES: readonly AgentReferenceCapability[] = [
     'removable-track',
     'hideable-track',
     'disableable-track',
+    'frozen-track',
     'routable-source',
     'bus',
     'output',

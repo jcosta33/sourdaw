@@ -52,6 +52,7 @@ export const trackActionNames = [
     'hideTrack',
     'disableTrack',
     'setTrackNotes',
+    'unfreezeTrack',
     'foldTrack',
     'setTrackHeight',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
@@ -369,6 +370,17 @@ const trackStrategyDefinitions = [
                 );
             }
             return { type: 'setTrackNotes', payload: { trackId: args.trackId, notes: args.notes } };
+        },
+    },
+    {
+        name: 'unfreezeTrack',
+        transform: ({ call, context, index }) => {
+            const args = call.arguments;
+            const track = findTrack(context, args.trackId);
+            if (!hasExactKeys(args, ['trackId']) || track?.frozen !== true) {
+                return rejection(index, call.name, 'Expected the trackId of a frozen track');
+            }
+            return { type: 'unfreezeTrack', payload: { trackId: track.id } };
         },
     },
     {

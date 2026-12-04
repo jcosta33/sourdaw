@@ -355,6 +355,11 @@ export const executableAppActionEffectsByType = {
         dimensions: ['cosmetic'],
         scope: 'target',
     },
+    // Unfreezing returns the track from its rendered take to its live clips and devices.
+    unfreezeTrack: {
+        dimensions: ['processing', 'clip-audio'],
+        scope: 'target',
+    },
     setTempo: {
         dimensions: ['project-timing', 'arrangement', 'clip-audio'],
         scope: 'project',

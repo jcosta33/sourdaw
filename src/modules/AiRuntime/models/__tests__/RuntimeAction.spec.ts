@@ -339,6 +339,8 @@ const RETIRED_RUNTIME_ACTION_TYPES = [
     'setMidiOutput',
     'clearMidiOutput',
     'createAdjustmentLayer',
+    'freezeTrack',
+    'flattenTrack',
 ] as const;
 
 describe('RuntimeAction', () => {
@@ -378,7 +380,7 @@ describe('RuntimeAction', () => {
             }
         }
 
-        expect(RUNTIME_ACTION_TYPES).toHaveLength(196);
+        expect(RUNTIME_ACTION_TYPES).toHaveLength(194);
         expect(new Set(RUNTIME_ACTION_TYPES).size).toBe(RUNTIME_ACTION_TYPES.length);
         expect(RUNTIME_ACTION_TYPES).not.toContain('replayGeneratedMidi');
         expect(RUNTIME_ACTION_TYPES).not.toContain('stemSeparate');

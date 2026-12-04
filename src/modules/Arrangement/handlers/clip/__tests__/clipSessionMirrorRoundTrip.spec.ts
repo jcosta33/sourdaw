@@ -2854,6 +2854,81 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             }
         );
 
+        describe('unfreezeTrack', () => {
+            const FROZEN_ID = 'track-frozen';
+            const take = {
+                status: 'frozen',
+                freezeId: 'freeze-1',
+                frozenBufferId: 'freeze-1',
+                sourceContentHash: 'source-hash',
+                compensationSeconds: 0.002,
+                renderSettings: { sampleRate: 48_000, bitDepth: 32, channelCount: 2, tailLengthSeconds: 1.5 },
+                renderedAt: 1_700_000_000_000,
+            } as const;
+
+            beforeEach(() => {
+                trackStore.set({
+                    tracks: [
+                        TrackDummy.create({ id: TRACK_ID, kind: 'audio' }),
+                        TrackDummy.create({
+                            id: FROZEN_ID,
+                            kind: 'audio',
+                            frozen: true,
+                            frozenBufferId: 'freeze-1',
+                            freezeState: take,
+                        }),
+                    ],
+                    selectedTrackId: TRACK_ID,
+                    ghostClips: [],
+                });
+                flushAutomergeStorageWrites();
+            });
+
+            it('is one undo step whose undo and redo survive a page reload, restoring the exact take', async () => {
+                expect(await runAsAgent([{ type: 'unfreezeTrack', payload: { trackId: FROZEN_ID } }])).toMatchObject({
+                    status: 'committed',
+                });
+                expect(trackNamed(FROZEN_ID)).toMatchObject({ frozen: false, freezeState: { status: 'unfrozen' } });
+                await vi.waitFor(() =>
+                    expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+                );
+
+                reloadSavedProject();
+                expect(undoStore.value?.past).toHaveLength(1);
+                expect((await undo()).headConsumed).toBe(true);
+                expect(trackNamed(FROZEN_ID)).toMatchObject({
+                    frozen: true,
+                    frozenBufferId: 'freeze-1',
+                    freezeState: take,
+                });
+
+                reloadSavedProject();
+                await redo();
+                expect(trackNamed(FROZEN_ID)).toMatchObject({ frozen: false, freezeState: { status: 'unfrozen' } });
+            });
+
+            it('refuses a track that is not frozen, writing nothing', async () => {
+                const result = await runAsAgent([{ type: 'unfreezeTrack', payload: { trackId: TRACK_ID } }]);
+
+                expect(result).toMatchObject({ status: 'conflicted' });
+                expect(JSON.stringify(result)).toContain('is not frozen');
+                expect(trackNamed(FROZEN_ID)).toMatchObject({ frozen: true, freezeState: take });
+            });
+
+            it('undoes an unfreeze and the removal of the same track as one group', async () => {
+                const result = await runAsAgent([
+                    { type: 'unfreezeTrack', payload: { trackId: FROZEN_ID } },
+                    { type: 'removeTrack', payload: { trackId: FROZEN_ID } },
+                ]);
+
+                expect(result).toMatchObject({ status: 'committed' });
+                expect(trackStore.value?.tracks.some((track) => track.id === FROZEN_ID)).toBe(false);
+
+                expect((await undo()).headConsumed).toBe(true);
+                expect(trackNamed(FROZEN_ID)).toMatchObject({ frozen: true, freezeState: take });
+            });
+        });
+
         it('undoes a height edit to the clamped height a stored out-of-range height was shown with', async () => {
             trackStore.set({
                 tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'midi', height: 500 })],

@@ -118,7 +118,10 @@ function projectFreeze(_action: ActionOf<'freezeTrack'>, projected: Track): void
 }
 
 function projectUnfreeze(_action: ActionOf<'unfreezeTrack'>, projected: Track): void {
+    // The use case clears the whole freeze aggregate, so a later action plans against an unfrozen track.
     projected.frozen = false;
+    projected.frozenBufferId = undefined;
+    projected.freezeState = { status: 'unfrozen' };
 }
 
 function projectTrackOutput(action: ActionOf<'setTrackOutput'>, projected: Track): void {

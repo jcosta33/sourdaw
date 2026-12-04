@@ -140,6 +140,7 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['hideTrack', 'track', 'Arrangement'],
     ['disableTrack', 'track', 'Arrangement'],
     ['setTrackNotes', 'track', 'Arrangement'],
+    ['unfreezeTrack', 'track', 'Arrangement'],
     ['foldTrack', 'track', 'Arrangement'],
     ['setTrackHeight', 'track', 'Arrangement'],
     ['clearSolos', 'track', 'Arrangement'],
@@ -372,13 +373,6 @@ const RUNTIME_ACTION_PACKET = '#6473';
  * record here, never both and never neither, and a record names only live runtime action types.
  */
 export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccountingRecord[] = [
-    {
-        kind: 'interim-unsupported',
-        category: 'render-freeze-export',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Freeze edits replace live tracks with rendered audio through asynchronous jobs; none publishes a preview capability or an inverse a saved history can replay.',
-        actionTypes: ['freezeTrack', 'unfreezeTrack', 'flattenTrack'],
-    },
     {
         kind: 'outside-agent-scope',
         category: 'view',

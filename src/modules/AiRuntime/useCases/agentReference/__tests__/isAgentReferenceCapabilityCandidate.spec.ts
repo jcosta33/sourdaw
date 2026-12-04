@@ -79,3 +79,17 @@ describe('isAgentReferenceCapabilityCandidate disableable-track', () => {
         expect(admitted).toEqual(['folder', 'audio', 'midi', 'bus']);
     });
 });
+
+describe('isAgentReferenceCapabilityCandidate frozen-track', () => {
+    it('admits only a track the context reports frozen', () => {
+        const frozenContext: ProjectContext = {
+            ...context,
+            tracks: [{ ...trackOfKind('frozen', 'audio'), frozen: true }, trackOfKind('live', 'audio')],
+        };
+        const admitted = ['frozen', 'live', 'missing'].filter((id) =>
+            isAgentReferenceCapabilityCandidate({ capability: 'frozen-track', context: frozenContext, id })
+        );
+
+        expect(admitted).toEqual(['frozen']);
+    });
+});

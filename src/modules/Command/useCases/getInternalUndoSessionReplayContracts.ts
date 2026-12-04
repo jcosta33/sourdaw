@@ -180,5 +180,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('restoreReversedClip'),
         // The guarded inverse and redo of disableTrack; each names the state it expects, so a newer edit conflicts.
         createInternalReplayContract('restoreTrackDisabled'),
+        // The guarded inverse and redo of unfreezeTrack; each names the freeze state it expects, so a newer edit conflicts.
+        createInternalReplayContract('restoreFreezeState'),
     ];
 }

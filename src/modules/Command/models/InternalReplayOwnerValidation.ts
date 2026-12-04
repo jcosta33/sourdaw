@@ -41,6 +41,7 @@ export const internalReplayOwnerValidationByActionType = {
     restoreReversedClip: 'optional',
     restoreTrackDisabled: 'optional',
     restoreTimeSignatureChanges: 'required',
+    restoreFreezeState: 'optional',
 } as const satisfies Readonly<Record<string, InternalReplayOwnerValidation>>;
 
 export type InternalReplayActionType = keyof typeof internalReplayOwnerValidationByActionType;
