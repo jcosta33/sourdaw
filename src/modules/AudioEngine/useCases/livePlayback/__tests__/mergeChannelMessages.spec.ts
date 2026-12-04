@@ -57,13 +57,13 @@ type Row = Readonly<{
 
 const rows: readonly Row[] = [
     {
-        name: '1. a release of an earlier note, then a strike of another key, on one frame: release first',
+        name: '1. a release of an earlier note, then a strike of another key, on one frame: chronological order',
         notes: [on('a on', 1, 62), off('a off', T, 62), on('b on', T + 1e-7, 64)],
         messages: [],
         expected: ['a on', 'a off', 'b on'],
     },
     {
-        name: '2. a release then a same-key re-strike on one frame (legato): release first',
+        name: '2. a release then a same-key re-strike on one frame (legato): chronological order',
         notes: [on('old on', 1), off('old off', T), on('new on', T + 1e-7)],
         messages: [],
         expected: ['old on', 'old off', 'new on'],
@@ -87,7 +87,7 @@ const rows: readonly Row[] = [
         expected: ['s1', 'o1', 's2', 'o2'],
     },
     {
-        name: '6. a controller between a release and a strike on one frame: release, controller, strike',
+        name: '6. a controller between a release and a strike on one frame: chronological order, release, controller, strike',
         notes: [on('old on', 1, 62), off('release', T, 62), on('strike', T + 2e-7, 64)],
         messages: [pedal('controller', T + 1e-7, 64)],
         expected: ['old on', 'release', 'controller', 'strike'],
@@ -127,7 +127,7 @@ describe('mergeChannelMessages', () => {
         expect(second).toEqual(first);
     });
 
-    it('stays non-decreasing in frames, with the earlier release still first, when compensation adds a fraction of a frame', () => {
+    it('stays non-decreasing in frames, with the strike ahead of the later release, when compensation adds a fraction of a frame', () => {
         const frame = 1 / SAMPLE_RATE;
         const strike = on('strike', T + 0.1 * frame, 64);
         const release = off('release', T + 0.45 * frame, 62);

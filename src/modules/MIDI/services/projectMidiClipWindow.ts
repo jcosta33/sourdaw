@@ -14,8 +14,19 @@ export type SourceLocatedMidiPitchBend = MidiPitchBendWindowRow & { readonly sou
 export type MidiNoteWindowRow = MidiNote & { readonly recordedOwnBendBeat?: number };
 
 type MidiClipWindow = {
-    /** Added to every projected beat; places the window's content on the destination timeline. */
+    /**
+     * Where the window's content lands on the destination timeline, as a difference: `timelineStartBeat -
+     * visibleStartBeat`. It names the placement; the projection itself places from `timelineStartBeat`.
+     */
     beatOffset: number;
+    /**
+     * Where `visibleStartBeat` plays on the destination timeline, exactly as its owner computes it (a pass
+     * head is the iteration start). Every beat is placed from here, as `timelineStartBeat + (beat -
+     * visibleStartBeat)`, so a row on the window head is on that start bit for bit. Adding `beatOffset`
+     * instead misses it by an ulp whenever the head is not a dyadic fraction, which puts a head row
+     * outside the window it opens, or a float away from the note it ties.
+     */
+    timelineStartBeat: number;
     /** Content beats `[visibleStartBeat, visibleEndBeat)` are what the clip plays for one pass. */
     visibleStartBeat: number;
     visibleEndBeat: number;
@@ -72,6 +83,10 @@ function lastOwnBendBeatAt(note: MidiNote, sourceBeat: number): number | undefin
     return bendBeat;
 }
 
+function placeOnTimeline(beat: number, window: MidiClipWindow): number {
+    return window.timelineStartBeat + (beat - window.visibleStartBeat);
+}
+
 function projectVisibleNote(note: MidiNote, window: MidiClipWindow, locatesOwnBend: boolean): MidiNoteWindowRow | null {
     if (!Number.isFinite(note.startBeat) || !Number.isFinite(note.duration) || note.duration < 0) {
         return null;
@@ -80,7 +95,7 @@ function projectVisibleNote(note: MidiNote, window: MidiClipWindow, locatesOwnBe
         if (note.startBeat < window.visibleStartBeat || note.startBeat >= window.visibleEndBeat) {
             return null;
         }
-        return { ...note, startBeat: note.startBeat + window.beatOffset };
+        return { ...note, startBeat: placeOnTimeline(note.startBeat, window) };
     }
 
     const clippedStartBeat = Math.max(note.startBeat, window.visibleStartBeat);
@@ -93,11 +108,14 @@ function projectVisibleNote(note: MidiNote, window: MidiClipWindow, locatesOwnBe
             fromOffset: clippedStartBeat - note.startBeat,
             duration: clippedEndBeat - clippedStartBeat,
         }),
-        startBeat: clippedStartBeat + window.beatOffset,
+        startBeat: placeOnTimeline(clippedStartBeat, window),
     };
     const bendBeat =
         locatesOwnBend && clippedStartBeat > note.startBeat ? lastOwnBendBeatAt(note, clippedStartBeat) : undefined;
-    return bendBeat === undefined ? projected : { ...projected, recordedOwnBendBeat: bendBeat + window.beatOffset };
+    if (bendBeat === undefined) {
+        return projected;
+    }
+    return { ...projected, recordedOwnBendBeat: placeOnTimeline(bendBeat, window) };
 }
 
 /**
@@ -200,7 +218,7 @@ function projectVisibleControllerRows<TRow extends ControllerRow>(
         if (row.beat === window.visibleStartBeat) {
             lanesStartingAtWindow.add(laneKey(row));
         }
-        visible.push({ ...row, beat: row.beat + window.beatOffset });
+        visible.push({ ...row, beat: placeOnTimeline(row.beat, window) });
     }
 
     const carriedFromThisPass = [...inForceAtStart].flatMap(([key, carry]) =>
@@ -218,7 +236,7 @@ function projectVisibleControllerRows<TRow extends ControllerRow>(
 }
 
 function placeOnWindowStart<TRow extends ControllerRow>(rows: readonly TRow[], window: MidiClipWindow): TRow[] {
-    return rows.map((row) => ({ ...row, beat: window.visibleStartBeat + window.beatOffset }));
+    return rows.map((row) => ({ ...row, beat: window.timelineStartBeat }));
 }
 
 /**

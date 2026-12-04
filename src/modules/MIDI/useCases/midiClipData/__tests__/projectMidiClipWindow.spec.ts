@@ -17,7 +17,7 @@ describe('projectMidiClipWindow controller rows at the window end', () => {
     const length = 4 / 3;
     const clipStart = 2 / 3;
     const span = clipStart + length - clipStart;
-    const window = { beatOffset: clipStart, visibleStartBeat: 0, visibleEndBeat: span };
+    const window = { beatOffset: clipStart, timelineStartBeat: clipStart, visibleStartBeat: 0, visibleEndBeat: span };
 
     it('starts from a span that overshoots the closing line, which the cases below pin', () => {
         expect(span).toBeGreaterThan(length);
@@ -66,7 +66,7 @@ describe('projectMidiClipWindow controller rows at the window end', () => {
 });
 
 describe('projectMidiClipWindow registered-parameter rows before the window start', () => {
-    const window = { beatOffset: 0, visibleStartBeat: 2, visibleEndBeat: 6 };
+    const window = { beatOffset: 0, timelineStartBeat: 2, visibleStartBeat: 2, visibleEndBeat: 6 };
     const rows: MidiCC[] = [
         { id: 'rpn-msb', controller: 101, value: 0, beat: 0, channel: 0 },
         { id: 'data', controller: 6, value: 12, beat: 1, channel: 0 },

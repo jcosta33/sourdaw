@@ -952,3 +952,110 @@ describe('projectClipControllerEvents', () => {
         });
     });
 });
+
+describe('projectClipControllerEvents — a head row sits on the clip start bit for bit', () => {
+    type Clip = Parameters<typeof projectClipControllerEvents>[0]['clip'];
+
+    const view = new DataView(new ArrayBuffer(8));
+    /** The next float above `value`: one ulp, the unit a rebase rounding misses by. */
+    function nextUp(value: number): number {
+        view.setFloat64(0, value);
+        view.setBigUint64(0, view.getBigUint64(0) + 1n);
+        return view.getFloat64(0);
+    }
+
+    function beatsOf(clip: Clip, controlChanges: readonly MidiCC[]): number[] {
+        return projectClipControllerEvents({
+            controlChanges,
+            clip,
+            fromBeat: clip.startBeat,
+            toBeat: clip.endBeat,
+        }).map((event) => event.beat);
+    }
+
+    // `offset + (start - offset)` lands one ulp under 0.9 for offset 0.2, and one over 5.7 for offset 1.4.
+    const headRows = [
+        { name: 'under', start: 0.9, offset: 0.2 },
+        { name: 'over', start: 5.7, offset: 1.4 },
+    ];
+
+    it.each(headRows)(
+        'A1/A2 (main): a head row of a clip $name its start places exactly on it',
+        ({ start, offset }) => {
+            const clip: Clip = { startBeat: start, endBeat: start + 3, midiOffsetBeats: offset };
+
+            expect(beatsOf(clip, [controller('head', offset, 127)])).toEqual([start]);
+        }
+    );
+
+    it('A3: a row carried onto the clip head lands exactly on the clip start', () => {
+        const clip: Clip = { startBeat: 0.9, endBeat: 3.9, midiOffsetBeats: 0.2 };
+
+        expect(beatsOf(clip, [controller('before', 0.05, 127)])).toEqual([0.9]);
+    });
+
+    it('A4: rows inside the window sit at the window start plus their distance from its head, within an ulp of the offset sum', () => {
+        const clip: Clip = { startBeat: 0.9, endBeat: 3.9, midiOffsetBeats: 0.2 };
+
+        const beats = beatsOf(clip, [controller('a', 0.5, 127), controller('b', 1.3, 0)]);
+
+        expect(beats).toEqual([0.9 + (0.5 - 0.2), 0.9 + (1.3 - 0.2)]);
+        for (const [index, content] of [0.5, 1.3].entries()) {
+            const offsetSum = content + (0.9 - 0.2);
+            expect(Math.abs(beats[index]! - offsetSum)).toBeLessThanOrEqual(nextUp(offsetSum) - offsetSum);
+        }
+    });
+
+    it('places a head row of a later loop pass where a note at that content beat is placed', () => {
+        const clip: Clip = { startBeat: 0.9, endBeat: 4.9, midiOffsetBeats: 0.2, loopEnabled: true, loopLength: 2 };
+        const secondPassStart = clip.startBeat + 1 * 2;
+        const projection = getGrooveProjection({ templates: [], assignments: [] });
+        const [note] = projection.projectClipMidiEvents({
+            events: [{ id: 'n', startBeat: 1.3, duration: 0.25, velocity: 100 }],
+            clipId: 'clip-1',
+            clipStartBeat: clip.startBeat,
+            clipEndBeat: clip.endBeat,
+            iterationStartBeat: secondPassStart,
+            loopLengthBeats: 2,
+            midiOffsetBeats: 0.2,
+            loopEnabled: true,
+        });
+
+        const beats = beatsOf(clip, [controller('mid', 1.3, 64, 1)]);
+
+        expect(beats).toContain(note!.startBeat);
+        expect(beats).toEqual([0.9 + (1.3 - 0.2), note!.startBeat]);
+    });
+
+    it('plays a loop seam closing row nowhere and puts the next pass head on its own pass start', () => {
+        const clip: Clip = { startBeat: 0.9, endBeat: 4.9, midiOffsetBeats: 0.2, loopEnabled: true, loopLength: 2 };
+
+        const events = projectClipControllerEvents({
+            controlChanges: [controller('down', 0.2, 127), controller('lift', 2.2, 0)],
+            clip,
+            fromBeat: clip.startBeat,
+            toBeat: clip.endBeat,
+        });
+
+        expect(events.map((event) => [event.beat, event.value])).toEqual([
+            [0.9, 127],
+            [0.9 + 1 * 2, 127],
+            [4.9, 0],
+        ]);
+    });
+
+    it('puts the closing lift of a clip trimmed at both ends on the exact start of the clip that follows', () => {
+        const trimmed: Clip = { startBeat: 0.9, endBeat: 3.7, midiOffsetBeats: 0.3 };
+        const next: Clip = { startBeat: 3.7, endBeat: 6.7, midiOffsetBeats: 0.2 };
+
+        const lift = projectClipControllerEvents({
+            controlChanges: [controller('lift', 3.1, 0)],
+            clip: trimmed,
+            fromBeat: trimmed.startBeat,
+            toBeat: trimmed.endBeat,
+        });
+
+        expect(lift.map((event) => [event.beat, event.value, event.closesClip])).toEqual([[3.7, 0, true]]);
+        expect(beatsOf(next, [controller('press', 0.2, 127)])).toEqual([3.7]);
+    });
+});

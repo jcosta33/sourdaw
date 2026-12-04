@@ -83,34 +83,11 @@ function controllerMessages(input: ProjectHostedChannelMessagesInput): AudioGrap
             frameAt(left.time, input.sampleRate) - frameAt(right.time, input.sampleRate) ||
             Number(right.move.closesClip) - Number(left.move.closesClip)
     );
-    return withTimesNonDecreasing(moves, input.sampleRate).map(({ move, time }) => ({
+    return moves.map(({ move, time }) => ({
         time,
         channel: move.channel,
         message: { kind: 'control-change', controller: move.controller, value: move.value },
     }));
-}
-
-/**
- * Frame order can put a float-later move ahead of a float-earlier one on the
- * same frame. A move is lowered to the time of the move after it on its frame,
- * so the times never decrease and the chronological merge keeps this order.
- * The move stays on its frame; a move on another frame is left alone.
- */
-function withTimesNonDecreasing<Moved extends { time: number }>(moves: readonly Moved[], sampleRate: number): Moved[] {
-    const ordered = [...moves];
-    for (let index = ordered.length - 2; index >= 0; index -= 1) {
-        const current = ordered[index];
-        const next = ordered[index + 1];
-        if (
-            current &&
-            next &&
-            current.time > next.time &&
-            frameAt(current.time, sampleRate) === frameAt(next.time, sampleRate)
-        ) {
-            ordered[index] = { ...current, time: next.time };
-        }
-    }
-    return ordered;
 }
 
 function bendMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiChannelEvent[] {
