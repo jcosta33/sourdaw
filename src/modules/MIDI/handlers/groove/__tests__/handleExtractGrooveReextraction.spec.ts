@@ -197,6 +197,30 @@ describe('handleExtractGroove re-extraction', () => {
         expect(grooveTemplateStore.value).toEqual(before);
     });
 
+    it('refuses a caller-named id whose stored template holds the same notes under another name', () => {
+        setNotes(0.02);
+        const stored = storeCurrentExtractionAs('Renamed groove');
+        const before = structuredClone(grooveTemplateStore.value);
+        const action = {
+            type: 'extractGroove' as const,
+            payload: {
+                clipId: CLIP_ID,
+                sourceName: 'Source',
+                subdivision: '1/16' as const,
+                templateId: stored.id,
+            },
+        };
+
+        handleExtractGroove.describe(action);
+
+        expect(handleExtractGroove.execute(action)).toEqual({
+            status: 'conflict',
+            reason: 'template-identity-conflict',
+        });
+        expect(storedTemplates()).toEqual([stored]);
+        expect(grooveTemplateStore.value).toEqual(before);
+    });
+
     it('still refuses a different template already holding the id the action carries', () => {
         setNotes(0.02);
         extractIdLess();
