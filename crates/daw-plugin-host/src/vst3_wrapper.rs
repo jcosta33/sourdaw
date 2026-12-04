@@ -1527,8 +1527,9 @@ pub struct Vst3Wrapper {
     /// (an offline print) refuses on it.
     processing_start_refused: bool,
     /// Whether the refusal standing now has already raised the service hint.
-    /// Cleared when the start succeeds or the host stops wanting processing, so
-    /// each refusal episode raises it once; `processing_start_refused` is the
+    /// Cleared when the start succeeds, or when the host stops wanting processing
+    /// (which raises the hint so the control path retracts the refusal), so each
+    /// refusal episode raises it once; `processing_start_refused` is the
     /// sticky record that one ever happened. Audio thread plain write.
     start_refusal_signalled: bool,
     /// Whether that refusal has already been reported. A plugin that refuses
@@ -2381,7 +2382,12 @@ impl Vst3Wrapper {
 
         if !self.processing.is_processing() {
             if !self.processing.wants_processing() {
-                self.start_refusal_signalled = false;
+                if self.start_refusal_signalled {
+                    // The host stopped what the plugin refused to start: the
+                    // control path retracts the out-of-service line.
+                    self.start_refusal_signalled = false;
+                    signal_pending_service_change();
+                }
             } else if !self.start_refusal_signalled {
                 self.start_refusal_signalled = true;
                 self.processing_start_refused = true;

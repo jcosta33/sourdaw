@@ -686,6 +686,39 @@ fn a_second_refusal_after_a_recovery_is_published_once_more() {
     assert_eq!(wrapper.take_service_change(), None);
 }
 
+/// A stop the host requests after a refusal retracts the out-of-service line:
+/// the stop wakes the service visit, so the later start the plugin accepts has
+/// nothing left to publish.
+#[test]
+fn a_stop_after_a_refusal_publishes_the_recovery() {
+    let _hint = refusal_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-stop-after-refusal-service");
+    let mut wrapper = plugin.vst3_class(&VST3_ALTERNATING_START_CLASS_ID, ProcessMode::Realtime);
+    let (left, right) = distinct_pair();
+
+    process(&mut wrapper, &left, &right);
+    assert!(take_pending_service_change_signal());
+    assert!(matches!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::OutOfService { .. })
+    ));
+
+    wrapper.processing_gate().request_stop();
+    process(&mut wrapper, &left, &right);
+    wrapper.processing_gate().request_start();
+    process(&mut wrapper, &left, &right);
+
+    assert!(
+        take_pending_service_change_signal(),
+        "the stop after a refusal wakes the service visit"
+    );
+    assert_eq!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::BackInService)
+    );
+    assert_eq!(wrapper.take_service_change(), None);
+}
+
 /// The idle flush enters the processing state for its one call and leaves it
 /// again, so the first real block starts processing normally rather than
 /// asking a plugin already in that state to enter it twice.

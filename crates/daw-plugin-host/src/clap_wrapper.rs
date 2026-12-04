@@ -201,8 +201,9 @@ pub struct ClapWrapper {
     /// (an offline print) refuses on it.
     processing_start_refused: bool,
     /// Whether the refusal standing now has already raised the service hint.
-    /// Cleared when the start succeeds or the host stops wanting processing, so
-    /// each refusal episode raises it once; `processing_start_refused` is the
+    /// Cleared when the start succeeds, or when the host stops wanting processing
+    /// (which raises the hint so the control path retracts the refusal), so each
+    /// refusal episode raises it once; `processing_start_refused` is the
     /// sticky record that one ever happened. Audio thread plain write.
     start_refusal_signalled: bool,
     /// Whether that refusal has already been reported. A plugin that fails every
@@ -3096,7 +3097,12 @@ impl ClapWrapper {
             // Either the plugin refused to start, or a stop has been requested
             // and performed. Either way it must not be handed a block.
             if !self.processing.wants_processing() {
-                self.start_refusal_signalled = false;
+                if self.start_refusal_signalled {
+                    // The host stopped what the plugin refused to start: the
+                    // control path retracts the out-of-service line.
+                    self.start_refusal_signalled = false;
+                    signal_pending_service_change();
+                }
             } else if !self.start_refusal_signalled {
                 self.start_refusal_signalled = true;
                 self.processing_start_refused = true;
@@ -6590,6 +6596,52 @@ mod tests {
             !crate::traits::take_pending_service_change_signal(),
             "the blocks inside one episode raise the hint once"
         );
+    }
+
+    /// A stop the host requests after a refusal retracts the out-of-service
+    /// line: the stop raises the hint, so the later start the plugin accepts has
+    /// nothing left to publish.
+    #[test]
+    fn a_stop_after_a_refusal_publishes_the_recovery() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: as above.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+        let refused_hint = crate::traits::take_pending_service_change_signal();
+        let refused_change = wrapper.take_service_change();
+
+        wrapper.processing_gate().request_stop();
+        process_one_block(&mut wrapper);
+        STUB_START_ACCEPTS.store(true, Ordering::Relaxed);
+        wrapper.processing_gate().request_start();
+        process_one_block(&mut wrapper);
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+
+        assert!(refused_hint);
+        assert!(matches!(
+            refused_change,
+            Some(ServiceChange::OutOfService { .. })
+        ));
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "the stop after a refusal raises the service hint"
+        );
+        assert_eq!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::BackInService)
+        );
+        assert_eq!(wrapper.take_service_change(), None);
     }
 
     /// A stop requested after a refusal leaves the plugin unprocessed, which is
