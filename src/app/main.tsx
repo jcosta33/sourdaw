@@ -59,6 +59,7 @@ function importApplicationModules() {
         import('./registerDeviceEnginePorts'),
         import('./registerSupportingServicePorts'),
         import('./registerKernelPorts'),
+        import('./initAudioBufferCacheAccess'),
     ]);
 }
 
@@ -113,16 +114,26 @@ async function renderApplication(): Promise<void> {
             });
         })
         .then(
-            ([{ App }, { registerDeviceEnginePorts }, { registerSupportingServicePorts }, { registerKernelPorts }]) => {
-                // Bootstrap resolves independently and may not have run yet, and the
-                // preset browser reads factory presets while App renders, so these
-                // three port groups are filled here, before the first App render,
-                // whichever import finishes first. Bootstrap fills them again in its
-                // own order; a registrar fills the same ports each time, so the
-                // second call is a no-op.
+            ([
+                { App },
+                { registerDeviceEnginePorts },
+                { registerSupportingServicePorts },
+                { registerKernelPorts },
+                { initAudioBufferCacheAccess },
+            ]) => {
+                // Bootstrap resolves independently and may not have run yet. The
+                // preset browser reads factory presets while App renders, and the
+                // factory library seed App starts on mount caches enough buffers to
+                // reach the audio cache's eviction, which reads the buffer-cache
+                // ports. So these four port groups are filled here, before the
+                // first App render, whichever import finishes first. Bootstrap
+                // fills them again in its own order; a registrar fills the same
+                // ports with the same implementations each time, so the second
+                // call changes nothing.
                 registerDeviceEnginePorts();
                 registerSupportingServicePorts();
                 registerKernelPorts();
+                initAudioBufferCacheAccess();
                 return App;
             }
         )
