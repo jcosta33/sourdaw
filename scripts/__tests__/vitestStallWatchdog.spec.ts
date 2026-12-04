@@ -59,6 +59,16 @@ if (mode === 'stall') {
     }, 100);
 } else if (mode === 'sleep') {
     forever();
+} else if (mode === 'streams') {
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 100));
+    process.stdout.write('out-1\n');
+    await pause();
+    process.stderr.write('err-1\n');
+    await pause();
+    process.stdout.write('out-2\n');
+    await pause();
+    writeFileSync(jsonPath, process.env.FAKE_JSON);
+    process.exit(0);
 } else {
     writeFileSync(jsonPath, process.env.FAKE_JSON);
     process.exit(Number(process.env.FAKE_EXIT ?? '0'));
@@ -71,7 +81,7 @@ process.exit(await runZeroTestGuard({
     vitestBin: ${JSON.stringify(fakeBin)},
     args: [],
     cwd: ${JSON.stringify(repoRoot)},
-    stdio: 'pipe',
+    stdio: process.env.DRIVER_DEFAULT_STDIO ? undefined : 'pipe',
     env: JSON.parse(process.env.DRIVER_ENV),
     killGraceMs: 300,
 }));
@@ -257,6 +267,37 @@ describe('Vitest stall watchdog', () => {
             },
             30_000
         );
+
+        it('passes Vitest stdout and stderr through untouched with the default stdio', async () => {
+            const driver = join(root, 'driver.mjs');
+            writeFileSync(driver, driverSource(bin));
+            const child = spawn(process.execPath, [driver], {
+                stdio: 'pipe',
+                env: {
+                    ...process.env,
+                    DRIVER_DEFAULT_STDIO: '1',
+                    DRIVER_ENV: JSON.stringify({
+                        FAKE_ROOT: root,
+                        SOURDAW_VITEST_DIAGNOSTICS_DIR: diagnostics,
+                        FAKE_JSON: passingJson,
+                        FAKE_MODE: 'streams',
+                    }),
+                },
+            });
+            let stdout = '';
+            let stderr = '';
+            child.stdout.on('data', (chunk: Buffer) => {
+                stdout += chunk.toString();
+            });
+            child.stderr.on('data', (chunk: Buffer) => {
+                stderr += chunk.toString();
+            });
+            const status = await new Promise<number | null>((resolve) => child.once('close', (code) => resolve(code)));
+
+            expect(status).toBe(0);
+            expect(stdout).toBe('out-1\nout-2\n');
+            expect(stderr).toContain('err-1');
+        }, 30_000);
 
         it('a group kill, the guard and CI stop path, removes the whole tree', async () => {
             const { child, exited } = startDriver({}, true);

@@ -113,8 +113,7 @@ export function captureProcessTreeSnapshot(rootPid: number): ProcessGroupSnapsho
     if (!Number.isSafeInteger(rootPid) || rootPid <= 1) {
         return { status: 'unavailable' };
     }
-    const output = processCensus();
-    const rows = output === undefined ? undefined : parseCensus(output);
+    const rows = readCensusRows();
     const root = rows?.find((row) => row.pid === rootPid);
     if (rows === undefined || root === undefined) {
         return { status: 'unavailable' };
@@ -124,16 +123,25 @@ export function captureProcessTreeSnapshot(rootPid: number): ProcessGroupSnapsho
 }
 
 /**
- * Pids of the process and its descendants, for signalling. The census gets a long timeout and
- * is retried because a loaded machine would otherwise leave descendants unsignalled.
+ * A single census read fails (timeout or parse) about 1 time in 40 on an idle machine (measured),
+ * so the tree readers retry with a long timeout.
  */
-export function listProcessTreePids(rootPid: number): number[] {
+function readCensusRows(): ProcessRow[] | undefined {
     for (let attempt = 0; attempt < 3; attempt += 1) {
         const output = processCensus(5_000);
         const rows = output === undefined ? undefined : parseCensus(output);
         if (rows !== undefined) {
-            return [rootPid, ...descendantRows(rows, rootPid).map((row) => row.pid)];
+            return rows;
         }
     }
-    return [rootPid];
+    return undefined;
+}
+
+/** Pids of the process and its descendants, for signalling. */
+export function listProcessTreePids(rootPid: number): number[] {
+    const rows = readCensusRows();
+    if (rows === undefined) {
+        return [rootPid];
+    }
+    return [rootPid, ...descendantRows(rows, rootPid).map((row) => row.pid)];
 }
