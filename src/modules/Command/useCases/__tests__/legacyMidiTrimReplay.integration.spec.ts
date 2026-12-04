@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -34,7 +34,6 @@ import {
 import { midiStore } from '#/modules/MIDI/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { type UndoEntry } from '../../models/UndoEntry';
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
@@ -57,8 +56,7 @@ import { rebuildTreeFromPast } from '../undoTree/rebuildTreeFromPast';
 import legacyFixtures from './fixtures/legacyMidiTrimReplay.json';
 
 beforeEach(() => {
-    fillCommandRegisteredPorts();
-    fillCrdtDocumentRegisteredPorts();
+    fillActionDispatchRegisteredPorts();
 });
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));

@@ -1,6 +1,7 @@
 import { clone as cloneAutomergeDoc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -57,6 +58,7 @@ function replaceRootWithSuccessor(): void {
 
 describe('recording pass timing belongs to its captured project root', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         hold.afterCommit = null;
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('recording pass timing root owner');

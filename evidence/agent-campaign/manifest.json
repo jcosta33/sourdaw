@@ -126,7 +126,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/productionBrief.spec.ts",
-                    "digest": "7a3405aed4feb60db6d4ea26408b116b3369238caa8e51ccabb594c3c13e720d"
+                    "digest": "f68862e1d54368e76c894be3631936b3597b64719ec886eab3ec98806dfd871c"
                 }
             ]
         },
@@ -138,7 +138,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/semanticProjectQueries.spec.ts",
-                    "digest": "2b4534bfa3bf29f8063545044f32447c721e7c656d317895c239182d0a449a7b"
+                    "digest": "5d0095833147b8f3d3580699be56bf58009c23f8aa27ad77185b5c89727ab68f"
                 }
             ]
         },
@@ -906,7 +906,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/agentDomainQueryConformance.spec.ts",
-                    "digest": "92ad73200e9df4c37192544e5925771928e6c1926c6cdfeed7b4be951b71f234"
+                    "digest": "4cb7d56bb5937e6a766eec0c7d7846d87c3e49cfe00dc79fb9a2304c13359ff3"
                 }
             ]
         },

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { Container } from '#/infra/di/Container';
@@ -31,12 +32,11 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
-import { fillCommandRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { type Macro } from '../../../models/Macro';
 import { playMacro } from '../playback';
 
 beforeEach(() => {
-    fillCommandRegisteredPorts();
+    fillActionDispatchRegisteredPorts();
 });
 
 // The lane fold (#4962 review): a replayed addAutomationLane whose track
