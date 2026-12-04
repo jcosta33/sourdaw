@@ -514,7 +514,7 @@ function scheduledEvents(
         sampleRate: input.sampleRate,
         span,
     });
-    return mergeChannelMessages(events, messages);
+    return mergeChannelMessages(events, messages, input.sampleRate);
 }
 
 export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMidiProgramme {

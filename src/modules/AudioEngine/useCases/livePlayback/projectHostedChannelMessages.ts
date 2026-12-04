@@ -28,6 +28,8 @@ import {
 } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
+import { frameAt } from './frameAt';
+
 /** The unsigned wheel position a signed 14-bit bend delta of `0` sits on. */
 const PITCH_BEND_CENTRE = 8192;
 
@@ -56,10 +58,6 @@ type ProjectHostedChannelMessagesInput = Readonly<{
  */
 function storedRowClips(clips: readonly ResolvedClip[]): readonly ResolvedClip[] {
     return clips.filter((clip) => !clip.midiTakeSource);
-}
-
-function frameAt(time: number, sampleRate: number): number {
-    return Math.round(time * sampleRate);
 }
 
 function controllerMessages(input: ProjectHostedChannelMessagesInput): AudioGraphMidiChannelEvent[] {
