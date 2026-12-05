@@ -371,9 +371,12 @@ impl FakeState {
 #[derive(Clone, Copy)]
 struct FakeBus {
     arrangement: SpeakerArrangement,
-    is_main: bool,
+    /// `BusInfo::busType` reported by `getBusInfo`.
+    bus_type: int32,
     /// `BusInfo::flags` reported by `getBusInfo`.
     flags: uint32,
+    /// Return code from `getBusInfo` for this bus (`kResultOk` normally).
+    describe_result: tresult,
     /// Current VST3 active state: `kMain` and `kDefaultActive` buses default
     /// active, plain `kAux` buses default inactive, and `activateBus` updates
     /// this bit when it returns `kResultOk`.
@@ -384,8 +387,9 @@ impl FakeBus {
     fn main(arrangement: SpeakerArrangement) -> Self {
         Self {
             arrangement,
-            is_main: true,
+            bus_type: BusTypes_::kMain as int32,
             flags: 0,
+            describe_result: kResultOk,
             active: true,
         }
     }
@@ -393,8 +397,9 @@ impl FakeBus {
     fn aux(arrangement: SpeakerArrangement) -> Self {
         Self {
             arrangement,
-            is_main: false,
+            bus_type: BusTypes_::kAux as int32,
             flags: 0,
+            describe_result: kResultOk,
             active: false,
         }
     }
@@ -402,8 +407,29 @@ impl FakeBus {
     fn default_active_aux(arrangement: SpeakerArrangement) -> Self {
         Self {
             arrangement,
-            is_main: false,
+            bus_type: BusTypes_::kAux as int32,
             flags: BusFlags_::kDefaultActive as uint32,
+            describe_result: kResultOk,
+            active: true,
+        }
+    }
+
+    fn undescribed(arrangement: SpeakerArrangement) -> Self {
+        Self {
+            arrangement,
+            bus_type: BusTypes_::kMain as int32,
+            flags: 0,
+            describe_result: kResultFalse,
+            active: true,
+        }
+    }
+
+    fn unknown_type(arrangement: SpeakerArrangement, bus_type: int32) -> Self {
+        Self {
+            arrangement,
+            bus_type,
+            flags: 0,
+            describe_result: kResultOk,
             active: true,
         }
     }
@@ -533,6 +559,9 @@ unsafe fn component_bus_info(
         let Some(declared) = audio_bus_at(state, direction, index) else {
             return kInvalidArgument;
         };
+        if declared.describe_result != kResultOk {
+            return declared.describe_result;
+        }
         // SAFETY: `bus` meets this fn's contract, which `write_bus_info` shares.
         unsafe {
             write_bus_info(
@@ -540,7 +569,7 @@ unsafe fn component_bus_info(
                 media,
                 direction,
                 declared.channels(),
-                declared.is_main,
+                declared.bus_type,
                 declared.flags,
             )
         };
@@ -550,7 +579,7 @@ unsafe fn component_bus_info(
         return kInvalidArgument;
     }
     // SAFETY: `bus` meets this fn's contract, which `write_bus_info` shares.
-    unsafe { write_bus_info(bus, media, direction, 0, true, 0) };
+    unsafe { write_bus_info(bus, media, direction, 0, BusTypes_::kMain as int32, 0) };
     kResultOk
 }
 
@@ -561,7 +590,7 @@ unsafe fn write_bus_info(
     media: int32,
     direction: int32,
     channels: int32,
-    is_main: bool,
+    bus_type: int32,
     flags: uint32,
 ) {
     if bus.is_null() {
@@ -574,13 +603,7 @@ unsafe fn write_bus_info(
     // SAFETY: as above.
     unsafe { (*bus).channelCount = channels };
     // SAFETY: as above.
-    unsafe {
-        (*bus).busType = if is_main {
-            BusTypes_::kMain as int32
-        } else {
-            BusTypes_::kAux as int32
-        }
-    };
+    unsafe { (*bus).busType = bus_type };
     // SAFETY: as above.
     unsafe { (*bus).flags = flags };
 }
@@ -3604,6 +3627,85 @@ fn an_inactive_aux_bus_still_loads_when_activate_bus_returns_not_implemented() {
         !state.active_null_buffer_violation.load(Ordering::Acquire),
         "an active bus with channels > 0 received a null channelBuffers32 pointer"
     );
+}
+
+/// A secondary output bus whose `getBusInfo` fails or reports an unknown
+/// `busType`, while `getBusArrangement` still reports `channels > 0`, must fail
+/// closed as default-active: if `activateBus(..., 0)` refuses deactivation,
+/// loading fails with `UnstoppableSecondaryBus` before `setActive(1)`; if
+/// deactivation succeeds, bus 1 is deactivated and loading succeeds cleanly.
+#[test]
+fn an_undescribed_or_unknown_type_secondary_bus_fails_closed_on_deactivation() {
+    let cases = [
+        (
+            "getBusInfo fails",
+            FakeBus::undescribed(SpeakerArr::kStereo),
+        ),
+        (
+            "unknown busType",
+            FakeBus::unknown_type(SpeakerArr::kStereo, 99),
+        ),
+    ];
+
+    for (label, secondary_output) in cases {
+        let refusing = FakeState::with_buses(
+            vec![FakeBus::main(SpeakerArr::kStereo)],
+            vec![FakeBus::main(SpeakerArr::kStereo), secondary_output],
+        );
+        refusing
+            .activate_bus_result
+            .store(kResultFalse, Ordering::Release);
+
+        let error = try_load(&refusing, COMBINED_CID)
+            .err()
+            .unwrap_or_else(|| panic!("{label}: refusing deactivation should refuse load"));
+        assert!(
+            matches!(
+                &error,
+                Vst3Error::BusLayout(BusLayoutError::UnstoppableSecondaryBus {
+                    name,
+                    direction: BusDirection::Output,
+                    bus_index: 1,
+                    channels: 2,
+                }) if name == "Fake Plugin"
+            ),
+            "{label}: unexpected error: {error}"
+        );
+        assert_eq!(
+            refusing.set_active_calls.load(Ordering::Acquire),
+            0,
+            "{label}: component.setActive(1) must not run after bus deactivation refusal"
+        );
+
+        let accepting = FakeState::with_buses(
+            vec![FakeBus::main(SpeakerArr::kStereo)],
+            vec![FakeBus::main(SpeakerArr::kStereo), secondary_output],
+        );
+        let mut wrapper = load(&accepting, COMBINED_CID);
+        render(&mut wrapper, 1.0, 8);
+
+        assert_eq!(
+            accepting.audio_bus_activations(),
+            vec![
+                (BusDirections_::kInput as int32, 0, true),
+                (BusDirections_::kOutput as int32, 0, true),
+                (BusDirections_::kOutput as int32, 1, false),
+            ],
+            "{label}: bus 1 must be explicitly deactivated"
+        );
+        assert_eq!(
+            accepting.active_buses(BusDirections_::kOutput as int32),
+            vec![true, false],
+            "{label}"
+        );
+        assert_eq!(accepting.observed_outputs(), vec![fed(2), unfed(2)]);
+        assert!(
+            !accepting
+                .active_null_buffer_violation
+                .load(Ordering::Acquire),
+            "{label}: an active bus with channels > 0 received a null channelBuffers32 pointer"
+        );
+    }
 }
 
 /// Even if a forged `BusGeometry` slice violates the single-main or

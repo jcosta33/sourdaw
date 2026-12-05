@@ -40,8 +40,11 @@ pub struct BusGeometry {
     /// Whether the host's own scratch is mapped onto this bus. At most one bus
     /// per direction is the main one; every other is declared and fed nothing.
     pub is_main: bool,
-    /// Whether the plugin declared this bus active by default (either `kMain`
-    /// before normalization or `kDefaultActive` in `BusInfo::flags`).
+    /// Whether this bus must be treated as active by default: true whenever
+    /// `getBusInfo` failed, `busType` is not `kAux` (including `kMain` before
+    /// normalization and unknown bus types), or `kDefaultActive` is set in
+    /// `BusInfo::flags`. Fails closed so an undescribed or non-`kAux` secondary
+    /// bus cannot stay active without buffers.
     pub default_active: bool,
 }
 
@@ -314,23 +317,22 @@ unsafe fn declared_buses(component: &ComPtr<IComponent>, direction: int32) -> Ve
             let described = unsafe {
                 component.getBusInfo(MediaTypes_::kAudio as int32, direction, index, &mut info)
             } == kResultOk;
+            // SAFETY: `component` is initialised by this fn's contract.
+            let reported = unsafe { processor_arrangement_of(component, direction, index) };
             let channels = if described {
                 usize::try_from(info.channelCount).unwrap_or(0)
             } else {
-                0
+                reported.map_or(0, arrangement_channels)
             };
             let is_main = described && info.busType == BusTypes_::kMain as int32;
-            let default_active =
-                described && (is_main || (info.flags & BusFlags_::kDefaultActive as u32) != 0);
+            let default_active = !described
+                || info.busType != BusTypes_::kAux as int32
+                || (info.flags & BusFlags_::kDefaultActive as u32) != 0;
             DeclaredBus {
                 channels,
                 is_main,
                 default_active,
-                arrangement: declared_arrangement(
-                    // SAFETY: `component` is initialised by this fn's contract.
-                    unsafe { processor_arrangement_of(component, direction, index) },
-                    channels,
-                ),
+                arrangement: declared_arrangement(reported, channels),
             }
         })
         .collect();
