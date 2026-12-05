@@ -98,12 +98,15 @@ function mergeRestoredOutcomes(live: ThreadContext | null, restored: readonly Re
     const previous = live ?? { requests: [], pendingProposal: null, lastCommit: null };
     const cancelled = restored.find((outcome) => outcome.kind === 'cancelled');
     const committed = restored.find((outcome) => outcome.kind === 'committed');
-    return {
+    const context: ThreadContext = {
         ...previous,
         requests: [newest.request, ...previous.requests],
         lastCommit: committed?.entry ?? previous.lastCommit,
-        ...(cancelled ? { lastCancelled: cancelled.entry } : {}),
     };
+    if (cancelled !== undefined) {
+        context.lastCancelled = cancelled.entry;
+    }
+    return context;
 }
 
 /**

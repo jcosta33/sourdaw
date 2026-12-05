@@ -1,7 +1,6 @@
 import { type ChatMessage } from '../../models/Chat';
 import { type AnswerEvidenceEntry, type AnswerSuggestion } from '../../models/PlanningOutcome';
 import { appendChatMessage } from '../../stores/chatStore';
-
 import { appendUserChatMessage } from '../appendUserChatMessage';
 
 type AnsweredProject = { projectIdentity: string; projectRevision: string };

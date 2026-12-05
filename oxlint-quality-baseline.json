@@ -4760,11 +4760,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/planLastCommitContinuation.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/planPromptActions.ts": {
         "eslint/complexity": {
             "count": 1
@@ -4847,11 +4842,6 @@
         }
     },
     "src/modules/AiRuntime/useCases/readBriefMixAlternatives.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/readChatThreadContext.ts": {
         "eslint/complexity": {
             "count": 1
         }
@@ -12845,9 +12835,6 @@
         }
     },
     "src/modules/CrdtDocument/useCases/projectRevisionMatchesLiveIgnoringCommandCheckpoint.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
         "sourdaw-craft/no-json-parse-stringify": {
             "count": 1
         }

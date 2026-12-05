@@ -432,12 +432,15 @@ describe('ChatPanel', () => {
         expect(screen.getByText(/Say something to get the dough rising/)).toBeInTheDocument();
     });
 
-    it('clears the visible chat and its saved creative context from the chat button', () => {
+    it('clears saved creative context after a reload leaves the chat transcript empty', () => {
         const storageKey = 'sourdaw-creative-thread-session';
         sessionStorage.setItem(storageKey, 'saved creative context');
         try {
             render(<ChatPanel />);
-            fireEvent.click(screen.getByRole('button', { name: 'Clear chat history' }));
+            expect(screen.getByText('The kitchen is quiet')).toBeInTheDocument();
+            const clearButton = screen.getByRole('button', { name: 'Clear chat history' });
+            expect(clearButton).toBeEnabled();
+            fireEvent.click(clearButton);
             expect(clearChatMessages).toHaveBeenCalled();
             expect(sessionStorage.getItem(storageKey)).toBeNull();
         } finally {

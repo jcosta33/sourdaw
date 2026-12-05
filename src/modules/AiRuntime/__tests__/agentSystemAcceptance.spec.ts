@@ -3,7 +3,14 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-import { change, clone, Counter, toJS } from '@automerge/automerge';
+import {
+    change,
+    clone,
+    Counter,
+    load as loadAutomergeDocument,
+    save as saveAutomergeDocument,
+    toJS,
+} from '@automerge/automerge';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
@@ -3177,6 +3184,23 @@ async function withAdmittedCreativeReading(
     }
 }
 
+async function reloadCreativeChatRun(runId: string): Promise<void> {
+    const chat = chatStore.value;
+    const root = getCrdtDoc('root');
+    if (!chat || !root) {
+        throw new Error('Expected the chat and open project before the reload');
+    }
+    chatStore.set({ ...chat, messages: [] });
+    clearPendingActionConfirmations();
+    replaceCrdtDoc({ id: 'root', doc: loadAutomergeDocument(saveAutomergeDocument(root)) });
+    // A reload evaluates the store module again over the same persisted bytes.
+    vi.resetModules();
+    const reloadedStores = await import('../stores/agentRunStore');
+    const reloaded = reloadedStores.readAgentRunState();
+    expect(reloaded.runs.some((run) => run.runId === runId)).toBe(true);
+    expect(agentRunStore.trySet(reloaded)).toBe(true);
+}
+
 describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
     beforeEach(() => fixtureLifetime.drain());
     it.each([
@@ -3228,21 +3252,8 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                     const persisted = readPersistedAgentRunText();
                     expect(persisted).toContain(batchId);
 
-                    const chat = chatStore.value;
-                    const root = getCrdtDoc('root');
-                    if (!chat || !root) {
-                        throw new Error('Expected the chat and open project before the reload');
-                    }
-                    chatStore.set({ ...chat, messages: [] });
-                    clearPendingActionConfirmations();
-                    replaceCrdtDoc({ id: 'root', doc: clone(root) });
-                    // A reload evaluates the store module again over the same persisted bytes.
-                    vi.resetModules();
-                    const reloadedStores = await import('../stores/agentRunStore');
-                    const reloaded = reloadedStores.readAgentRunState();
-                    expect(reloaded.runs.some((run) => run.runId === settled.runId)).toBe(true);
+                    await reloadCreativeChatRun(settled.runId);
                     expect(settled.confirmationId).toBeDefined();
-                    expect(agentRunStore.trySet(reloaded)).toBe(true);
 
                     expect(proposedConfirmationIds()).toEqual([]);
                     const restored = readChatThreadContext();
@@ -3261,24 +3272,7 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                             }),
                         ]),
                     });
-                    if (disposition === 'commit') {
-                        const history = undoHistoryStore.value;
-                        if (history === null || history === undefined) {
-                            throw new Error('Expected the real history from the commit');
-                        }
-                        expect(restored?.lastCommit).toMatchObject({
-                            standing: 'standing',
-                            receiptIds: before?.lastCommit?.receiptIds,
-                        });
-                        undoHistoryStore.set({ past: [], future: [] });
-                        expect(readChatThreadContext()?.lastCommit?.standing).toBe('unknown');
-                        undoHistoryStore.set(history);
-                        await sendChatMessage('undo that', { mode: 'apply' });
-                        expect(lastAssistantReply()).toContain('This chat has no committed change to undo.');
-                        expect(undoHistoryStore.value?.past).toEqual(history.past);
-                    } else {
-                        expect(restored?.lastCommit).toBeNull();
-                    }
+                    expect(restored?.lastCommit === null).toBe(disposition === 'cancel');
                     const orphanPrompt = 'Another project asked for a solo paper kazoo';
                     appendUserChatMessage({
                         id: 'orphan-request',
@@ -3322,6 +3316,30 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                 })
             )
     );
+    it('reads live Undo standing and refuses deterministic undo after a same-project commit reload', () =>
+        fixtureLifetime.track(() =>
+            withAdmittedCreativeReading('A small vintage receiver', 'commit', async () => {
+                const committed = readChatThreadContext()?.lastCommit;
+                if (!committed) {
+                    throw new Error('Expected an accepted commit before the reload');
+                }
+                await reloadCreativeChatRun(committed.runId);
+                const history = undoHistoryStore.value;
+                if (!history) {
+                    throw new Error('Expected the real history from the commit');
+                }
+                expect(readChatThreadContext()?.lastCommit).toMatchObject({
+                    standing: 'standing',
+                    receiptIds: committed.receiptIds,
+                });
+                undoHistoryStore.set({ past: [], future: [] });
+                expect(readChatThreadContext()?.lastCommit?.standing).toBe('unknown');
+                undoHistoryStore.set(history);
+                await sendChatMessage('undo that', { mode: 'apply' });
+                expect(lastAssistantReply()).toContain('This chat has no committed change to undo.');
+                expect(undoHistoryStore.value?.past).toEqual(history.past);
+            })
+        ));
     it('restores an accepted creative reading after ordinary Save writes and reload', () =>
         fixtureLifetime.track(() => {
             type SaveFixtureRoot = {
@@ -3338,9 +3356,11 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                 async (batchId) => {
                     const chat = chatStore.value;
                     const beforeSave = captureProjectRevision();
-                    if (!chat) {
-                        throw new Error('Expected the chat before the reload');
+                    const root = getCrdtDoc<SaveFixtureRoot>('root');
+                    if (!chat || !root) {
+                        throw new Error('Expected the chat and installed project before the reload');
                     }
+                    const snapshot = toJS(root).tracks;
                     // Save updates this timestamp and refreshes the active arrangement's copy of live tracks.
                     mutateCrdtDoc<SaveFixtureRoot>({
                         id: 'root',
@@ -3352,7 +3372,6 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                             if (!active) {
                                 throw new Error('Expected an active arrangement');
                             }
-                            const snapshot: unknown = JSON.parse(JSON.stringify(doc.tracks));
                             active.tracks = snapshot;
                         },
                     });
@@ -3363,7 +3382,7 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                     }
                     chatStore.set({ ...chat, messages: [] });
                     clearPendingActionConfirmations();
-                    replaceCrdtDoc({ id: 'root', doc: clone(saved) });
+                    replaceCrdtDoc({ id: 'root', doc: loadAutomergeDocument(saveAutomergeDocument(saved)) });
                     expect(readChatThreadContext()?.lastCommit).toMatchObject({
                         batchId,
                         creativeInterpretation: 'A small vintage receiver',

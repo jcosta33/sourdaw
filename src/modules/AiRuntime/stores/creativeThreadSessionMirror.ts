@@ -36,6 +36,18 @@ function isIdentifier(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_LENGTH;
 }
 
+function readDeviceSetting(args: Record<string, unknown> | undefined): ThreadCommand['arguments'] {
+    if (
+        !isIdentifier(args?.deviceId) ||
+        !isIdentifier(args.paramId) ||
+        typeof args.value !== 'number' ||
+        !Number.isFinite(args.value)
+    ) {
+        return undefined;
+    }
+    return { deviceId: args.deviceId, paramId: args.paramId, value: args.value };
+}
+
 /** Keep display hints and scalar device settings. No executable command payload crosses this boundary. */
 function projectSessionCommand(value: unknown): ThreadCommand | null {
     if (!isRecord(value) || !isIdentifier(value.name) || typeof value.label !== 'string') {
@@ -47,65 +59,72 @@ function projectSessionCommand(value: unknown): ThreadCommand | null {
     if (isIdentifier(owner)) {
         command.targetTrackId = owner;
     }
-    if (
-        value.name === 'setDeviceParameter' &&
-        isIdentifier(args?.deviceId) &&
-        isIdentifier(args.paramId) &&
-        typeof args.value === 'number' &&
-        Number.isFinite(args.value)
-    ) {
-        command.arguments = { deviceId: args.deviceId, paramId: args.paramId, value: args.value };
+    if (value.name === 'setDeviceParameter') {
+        const setting = readDeviceSetting(args);
+        if (setting !== undefined) {
+            command.arguments = setting;
+        }
     }
     return command;
+}
+
+function readOutcomeIdentity(value: Record<string, unknown>) {
+    const { runId, batchId, confirmationId, receiptId, creativeAuthorityId } = value;
+    if (
+        !isIdentifier(runId) ||
+        !isIdentifier(batchId) ||
+        !isIdentifier(confirmationId) ||
+        (receiptId !== null && !isIdentifier(receiptId)) ||
+        !isIdentifier(creativeAuthorityId)
+    ) {
+        return null;
+    }
+    return { runId, batchId, confirmationId, receiptId, creativeAuthorityId };
+}
+
+function isRetainedTurnCount(value: unknown): value is number {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < THREAD_CONTEXT_MAX_TURNS;
+}
+
+function readSessionCommands(value: unknown): ThreadCommand[] | null {
+    if (!Array.isArray(value) || value.length > MAX_COMMANDS) {
+        return null;
+    }
+    const commands = value.map(projectSessionCommand).filter((command) => command !== null);
+    return commands.length === value.length ? commands : null;
 }
 
 function readOutcome(value: unknown): CreativeThreadOutcome | null {
     if (!isRecord(value)) {
         return null;
     }
-    const {
-        runId,
-        batchId,
-        confirmationId,
-        receiptId,
-        creativeAuthorityId,
-        creativeInterpretation,
-        request,
-        newerTurns,
-    } = value;
+    const identity = readOutcomeIdentity(value);
+    const { creativeInterpretation, request, newerTurns } = value;
     if (
-        !isIdentifier(runId) ||
-        !isIdentifier(batchId) ||
-        !isIdentifier(confirmationId) ||
-        (receiptId !== null && !isIdentifier(receiptId)) ||
-        !isIdentifier(creativeAuthorityId) ||
+        identity === null ||
         !isPublicCreativeInterpretation(creativeInterpretation) ||
         typeof request !== 'string' ||
         request.length > MAX_THREAD_REQUEST_LENGTH ||
-        typeof newerTurns !== 'number' ||
-        !Number.isInteger(newerTurns) ||
-        newerTurns < 0 ||
-        newerTurns >= THREAD_CONTEXT_MAX_TURNS ||
-        !Array.isArray(value.commands) ||
-        value.commands.length > MAX_COMMANDS
+        !isRetainedTurnCount(newerTurns)
     ) {
         return null;
     }
-    const commands = value.commands.map(projectSessionCommand);
-    if (commands.some((command) => command === null)) {
+    const commands = readSessionCommands(value.commands);
+    if (commands === null) {
         return null;
     }
-    return {
-        runId,
-        batchId,
-        confirmationId,
-        receiptId,
-        creativeAuthorityId,
-        creativeInterpretation,
-        request,
-        newerTurns,
-        commands: commands.filter((command) => command !== null),
-    };
+    return { ...identity, creativeInterpretation, request, newerTurns, commands };
+}
+
+function readCreativeThreadScope(value: unknown): CreativeThreadScope | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+    const { projectId, branchId, witness } = value;
+    if (!isIdentifier(projectId) || !isIdentifier(branchId) || typeof witness !== 'string' || witness.length === 0) {
+        return null;
+    }
+    return { projectId, branchId, witness };
 }
 
 export function decodeCreativeThreadMirror(raw: string | null): CreativeThreadMirror | null {
@@ -114,19 +133,11 @@ export function decodeCreativeThreadMirror(raw: string | null): CreativeThreadMi
             return null;
         }
         const value: unknown = JSON.parse(raw);
-        if (!isRecord(value) || value.version !== 1 || !isRecord(value.scope) || !Array.isArray(value.outcomes)) {
+        if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.outcomes)) {
             return null;
         }
-        const { projectId, branchId, witness } = value.scope;
-        if (
-            !isIdentifier(projectId) ||
-            !isIdentifier(branchId) ||
-            typeof witness !== 'string' ||
-            witness.length === 0
-        ) {
-            return null;
-        }
-        if (value.outcomes.length > 2) {
+        const scope = readCreativeThreadScope(value.scope);
+        if (scope === null || value.outcomes.length > 2) {
             return null;
         }
         const outcomes = value.outcomes.map(readOutcome).filter((outcome) => outcome !== null);
@@ -136,7 +147,7 @@ export function decodeCreativeThreadMirror(raw: string | null): CreativeThreadMi
         ) {
             return null;
         }
-        return { version: 1, scope: { projectId, branchId, witness }, outcomes };
+        return { version: 1, scope, outcomes };
     } catch {
         return null;
     }

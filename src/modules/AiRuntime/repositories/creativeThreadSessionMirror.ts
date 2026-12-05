@@ -1,3 +1,5 @@
+import { logger } from '#/infra/logger/appLogger';
+
 import {
     ageCreativeThreadMirror,
     type CreativeThreadMirror,
@@ -22,7 +24,7 @@ function clearCreativeThreadSession(): void {
     try {
         sessionStorage.removeItem(CREATIVE_THREAD_SESSION_KEY);
     } catch {
-        // Chat remains usable when session storage is unavailable.
+        logger.warn('Could not remove retained creative chat context from session storage');
     }
 }
 
@@ -34,7 +36,7 @@ function writeCreativeThreadSession(mirror: CreativeThreadMirror): void {
             return;
         }
     } catch {
-        // A refused write must not extend the life of the stale record.
+        logger.warn('Could not write creative chat context to session storage');
     }
     clearCreativeThreadSession();
 }

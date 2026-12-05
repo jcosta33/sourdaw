@@ -1,3 +1,4 @@
+import { logger } from '#/infra/logger/appLogger';
 import { captureProjectIdentity, settlePendingProjectWritesAndCaptureRevision } from '#/modules/CrdtDocument/useCases';
 
 import { MAX_THREAD_REQUEST_LENGTH } from '../models/ThreadContext';
@@ -101,6 +102,6 @@ export function captureSettledCreativeThread({ confirmation, disposition }: Capt
         }
         creativeThreadSessionMirror.remember(retained.scope, outcome, retained.outcomes);
     } catch {
-        // A missing document witness must not change the user's completed result.
+        logger.warn('Could not retain creative chat context against the settled project document');
     }
 }

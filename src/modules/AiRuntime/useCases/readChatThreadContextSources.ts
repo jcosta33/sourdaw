@@ -14,23 +14,32 @@ function groupIdsOf(entries: ReadonlyArray<{ groupId?: string }>): ReadonlySet<s
     return new Set(entries.flatMap((entry) => (entry.groupId === undefined ? [] : [entry.groupId])));
 }
 
+function readThreadConfirmations(confirmationId?: string): ThreadContextSources['confirmations'] {
+    const confirmations = pendingActionConfirmationStore.value?.confirmations ?? [];
+    const matching =
+        confirmationId === undefined ? confirmations : confirmations.filter(({ id }) => id === confirmationId);
+    return matching.map((confirmation) => ({
+        ...confirmation,
+        batchId: readConfirmationBatchId(confirmation),
+        creativeAuthorityIds: readMetricCreativeAuthorityIds(confirmation.approvalSnapshot.metricGoalState),
+    }));
+}
+
+function readThreadRuns(onlyRunId?: string): ThreadContextSources['runs'] {
+    const runs = agentRunStore.value?.runs ?? [];
+    const matching = onlyRunId === undefined ? runs : runs.filter(({ runId }) => runId === onlyRunId);
+    return matching.map((run) => ({
+        ...run,
+        creativeAuthorityIds: readMetricCreativeAuthorityIds(run.plan?.metricGoalState),
+    }));
+}
+
 export function readChatThreadContextSources(only?: { confirmationId: string; runId: string }): ThreadContextSources {
     const history = undoHistoryStore.value;
-    const confirmations = pendingActionConfirmationStore.value?.confirmations ?? [];
-    const runs = agentRunStore.value?.runs ?? [];
     return {
         messages: chatStore.value?.messages ?? [],
-        confirmations: (only ? confirmations.filter(({ id }) => id === only.confirmationId) : confirmations).map(
-            (confirmation) => ({
-                ...confirmation,
-                batchId: readConfirmationBatchId(confirmation),
-                creativeAuthorityIds: readMetricCreativeAuthorityIds(confirmation.approvalSnapshot.metricGoalState),
-            })
-        ),
-        runs: (only ? runs.filter(({ runId }) => runId === only.runId) : runs).map((run) => ({
-            ...run,
-            creativeAuthorityIds: readMetricCreativeAuthorityIds(run.plan?.metricGoalState),
-        })),
+        confirmations: readThreadConfirmations(only?.confirmationId),
+        runs: readThreadRuns(only?.runId),
         actionGroups: aiActionHistoryStore.value?.groups ?? [],
         projectId: captureProjectIdentity(),
         pastGroupIds: groupIdsOf(history?.past ?? []),

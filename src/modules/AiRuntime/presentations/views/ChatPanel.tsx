@@ -648,7 +648,7 @@ export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement =
                             className="text-muted-foreground hover:text-foreground hover:bg-muted"
                             title="Clear Chat History"
                             aria-label="Clear chat history"
-                            disabled={chatState.isGenerating || chatState.messages.length === 0}
+                            disabled={chatState.isGenerating}
                         >
                             <Trash2 className="size-3.5" />
                         </Button>
