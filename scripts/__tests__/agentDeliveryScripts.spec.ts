@@ -1195,6 +1195,9 @@ describe('package scripts and gitignore', () => {
         expect(paths).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/deliverPullRequest.ts',
+            'scripts/deliverGithubRest.ts',
+            'scripts/deliverLedgerMeasurement.ts',
+            'scripts/deliverLedgerMeasurementShell.ts',
             'scripts/canonicalRecord.ts',
             'scripts/cleanupLaneBookkeeping.ts',
             'scripts/cleanupLanes.ts',
@@ -1359,6 +1362,9 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/deliverPullRequest.ts',
+                    'scripts/deliverGithubRest.ts',
+                    'scripts/deliverLedgerMeasurement.ts',
+                    'scripts/deliverLedgerMeasurementShell.ts',
                     'scripts/canonicalRecord.ts',
                     'scripts/cleanupLaneBookkeeping.ts',
                     'scripts/cleanupLanes.ts',

@@ -2368,7 +2368,7 @@
         },
         {
             "surface": "project-source",
-            "file": "scripts/deliverPullRequest.ts",
+            "file": "scripts/deliverLedgerMeasurementShell.ts",
             "value": "https://github.com/${slot}/actions/runs/",
             "templateSha256": "9ac168c64ea64b1a76a193ba4bf176e5e3ec413d7be10f946a45f8356047e0ea"
         },
