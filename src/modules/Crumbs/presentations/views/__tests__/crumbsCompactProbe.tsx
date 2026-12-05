@@ -30,7 +30,7 @@ if (!root) {
     throw new Error('Crumbs compact probe root is missing');
 }
 createRoot(root).render(
-    <div style={{ width: 'calc(100vw - 249px)', height: '100vh' }}>
+    <div style={{ width: '100vw', maxWidth: 1200, height: '100vh' }}>
         <CrumbsPanel deviceId={deviceId} />
     </div>
 );

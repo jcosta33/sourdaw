@@ -4,7 +4,7 @@
  * into the full crumbs interface.
  */
 
-import { type ReactElement, useEffect, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 
 import { Circle, Cpu, Volume2 } from 'lucide-react';
 
@@ -52,7 +52,7 @@ const SectionCard = ({
 }: {
     title: string;
     detail?: string;
-    children: ReactElement | ReactElement[];
+    children: ReactNode;
 }): ReactElement => (
     <DawPluginSectionCard
         className="crumbs-window shrink-0"
