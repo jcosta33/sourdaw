@@ -232,7 +232,7 @@
     "src/modules/AudioEngine/worklets/bitcrusherRateProcessor.ts": 600,
     "src/modules/AudioEngine/worklets/crustProcessor.ts": 600,
     "src/modules/AudioEngine/worklets/glutenProcessor.ts": 600,
-    "src/modules/AudioEngine/worklets/grinderProcessor.ts": 946,
+    "src/modules/AudioEngine/worklets/grinderProcessor.ts": 823,
     "src/modules/AudioEngine/worklets/kneadProcessor.ts": 600,
     "src/modules/AudioEngine/worklets/levainProcessor.ts": 1152,
     "src/modules/AudioEngine/worklets/proofProcessor.ts": 600,

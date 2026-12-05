@@ -3,11 +3,11 @@
     "campaign": "sourdaw-agent-production-system",
     "thresholds": {
         "path": "docs/architecture/agent-release-gates.md",
-        "digest": "35faaee18b8fe576447d4c13684839b9f3713eecdab71ac2962a2b31b701b25a"
+        "digest": "4c4625ce18ccc62fef77379d93d503b9d2a52c0452870b2c50ce01503d9a06ce"
     },
     "capabilityInventory": {
         "source": "src/app/getAgentProtocolManifest.ts",
-        "digest": "fd03b959ee468c2a1df4ee50ce321b5d2831603304227fcf6d91110291f5f318"
+        "digest": "14d6bf3cc4379300979ddf2d2ce105741b2cc4ea0d5cb3546a4ee929619de178"
     },
     "census": {
         "digest": "77571eb6a8a8fc4ab35ed5c174abe4a3c3b05ab931a40ea0df045fe55a559db2"
@@ -150,7 +150,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/agentReference/__tests__/resolveAgentReference.spec.ts",
-                    "digest": "a4dc6441f56270973182c51dcc7dc6c11ef280b53763673df03b8cd8e03829af"
+                    "digest": "849b6db7db7e45511cedbd90aae3680dbeaa36226b108bc0ee9ac83fc8c55219"
                 }
             ]
         },
@@ -282,7 +282,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/CrdtDocument/useCases/__tests__/agentConcurrencyAndCompensation.spec.ts",
-                    "digest": "0b792dde40cf1a3760a1fcc1e081c53a1de0851be78d81572e5ea15f89516518"
+                    "digest": "899049fd839efd3065e812274a53e52de7446112865d4ff3642736e973bff1c2"
                 }
             ]
         },
@@ -326,7 +326,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/agentRunRecovery.spec.ts",
-                    "digest": "b39ea1cfacf3f259c2b42f48c6aa9e5e1ab01ff81259367f01199d481dac838b"
+                    "digest": "b3823391491c6bb371c83d2729928da7c29883156aa52ee2fa41f3138d0a3c1e"
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/agentRunWorkLease.spec.ts",
@@ -394,7 +394,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/agentRunRecovery.spec.ts",
-                    "digest": "b39ea1cfacf3f259c2b42f48c6aa9e5e1ab01ff81259367f01199d481dac838b"
+                    "digest": "b3823391491c6bb371c83d2729928da7c29883156aa52ee2fa41f3138d0a3c1e"
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/llmOrchestration/backendResolution/__tests__/getBackendChain.spec.ts",
@@ -778,7 +778,7 @@
             "id": "AC-054",
             "task": "TASK-SA-09-evidence",
             "kind": "unit",
-            "command": "pnpm test:run src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts && node --experimental-strip-types scripts/agent-campaign/run-evidence-gate.ts --release --manifest evidence/agent-campaign/manifest.json",
+            "command": "pnpm test:run src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts",
             "fixtures": [
                 {
                     "path": "evidence/agent-campaign/corpora/development.json",
@@ -793,16 +793,12 @@
                     "digest": "d389e137cd50c585dbc5dd4f400c1e4a9f59481b0176c7107ad80da6530c0af6"
                 },
                 {
-                    "path": "scripts/agent-campaign/run-evidence-gate.ts",
-                    "digest": "a712dbc0ac4275ec37de3ad1c5f71bb4033b3fddb6c9300b8e2c8b84b8eb082e"
-                },
-                {
                     "path": "src/modules/AiRuntime/__tests__/acceptanceFixtureLifetime.ts",
                     "digest": "7f4773abe87c3038d285386dd973f6fbeab326581fbdb226171a2330b30f60ca"
                 },
                 {
                     "path": "src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts",
-                    "digest": "eeecf16a97591a6c65b05e3666b5eef36f368c97d5feb1f9848b546f9dfb08eb"
+                    "digest": "da07b832056c9e8a4a825401d6796dc2bf86cac9315ca0ca12bab9505a829c21"
                 }
             ]
         },
@@ -822,11 +818,19 @@
             "id": "AC-056",
             "task": "TASK-SA-09-evidence",
             "kind": "unit",
-            "command": "pnpm test:run src/app/__tests__/agentSourceExamples.spec.ts",
+            "command": "pnpm test:run src/app/__tests__/agentSourceExamples.spec.ts && pnpm test:run src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts -t 'MF-02 Create a parallel-compression bus fed post-fader from the Drum Bus at -12 dB$' && pnpm test:run src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts -t 'MF-04 Lower the parallel-compression bus by 1\\.5 dB$'",
             "fixtures": [
                 {
+                    "path": "evidence/agent-campaign/corpora/source-examples.json",
+                    "digest": "fcad019637c269932fbe7f9216ee8c023e92f1ed5af14f2e1fdbb925159810f8"
+                },
+                {
                     "path": "src/app/__tests__/agentSourceExamples.spec.ts",
-                    "digest": "9011efdd509d2055acd52200a599d5230208ee1c46d139cfab33a3e402ee444a"
+                    "digest": "125b82ad7a7902cd0ac93285f0209042c2192439ba53da28986e9a16316d0868"
+                },
+                {
+                    "path": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
+                    "digest": "2b5e3e150c96b4dc235e13c7d15153920424dfe1fa7a2e69f478f204a6308a32"
                 }
             ]
         },
@@ -838,7 +842,7 @@
             "fixtures": [
                 {
                     "path": "electron/__tests__/commands.spec.ts",
-                    "digest": "45b2311bef38deca23f7819706a747d2d448c320f5a168d2279c8374e3c7fa61"
+                    "digest": "a58addce6274171b210298a24b731195ed07a2473ae11853627b56cc27ec0e38"
                 },
                 {
                     "path": "electron/__tests__/webviewSecurity.spec.ts",
@@ -878,11 +882,11 @@
             "fixtures": [
                 {
                     "path": "scripts/agent-campaign/run-evidence-gate.ts",
-                    "digest": "a712dbc0ac4275ec37de3ad1c5f71bb4033b3fddb6c9300b8e2c8b84b8eb082e"
+                    "digest": "b06f498af10d70346f3dc584adce49fc081f4006193c11f5d8a7ecd892e267eb"
                 },
                 {
                     "path": "src/app/__tests__/agentCampaignBaseline.spec.ts",
-                    "digest": "93db87a9f5af3d5aeb762b58e5ee210096c72068b85819a6812b16a8a9cb5059"
+                    "digest": "442250f9f04065c96120ab75b38ba65ab44a07c11a5c4b4a31a0d77f7ddcfd1e"
                 }
             ]
         },
@@ -924,10 +928,6 @@
         }
     ],
     "collisions": [
-        {
-            "path": "scripts/agent-campaign/run-evidence-gate.ts",
-            "suites": ["AC-054", "AC-060"]
-        },
         {
             "path": "src/modules/AiRuntime/useCases/__tests__/agentRunRecovery.spec.ts",
             "suites": ["AC-019", "AC-024"]

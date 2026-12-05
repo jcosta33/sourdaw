@@ -47,6 +47,7 @@ import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { MAX_MIDI_DATA_7BIT, PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
 import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
+import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
 
 import { BEAT_EPSILON, beatToSamples, samplesToBeat } from '../../models/TempoMap';
 import { type TransportState } from '../../models/TransportState';
@@ -1030,6 +1031,17 @@ export async function scheduleMidiNotes(
                     ? frozenRepeat.startBeat
                     : loopPassGrid.firstPassStartBeat + iter * loopLen;
                 const yeastRouteId = `live-yeast:${track.id}:${clip.id}:${absoluteOccurrenceIndex}`;
+                const applyPassMidiFx = (passNotes: readonly ScheduledMidiNote[]) =>
+                    applyTrackMidiFx({
+                        midiFx: track.midiFx,
+                        notes: passNotes,
+                        pass: {
+                            projectProbabilitySeed: midiState.probabilitySeed,
+                            clipId: frozenSource?.sourceClipId ?? clip.id,
+                            absoluteOccurrenceIndex,
+                        },
+                        selectProbability: shouldPlayMidiEvent,
+                    });
                 let iterNotes: readonly (LiveYeastNote &
                     Pick<ScheduledMidiNote, 'expression'> & { recordedOwnBendBeat?: number })[];
                 if (yeastDevice) {
@@ -1046,7 +1058,7 @@ export async function scheduleMidiNotes(
                     if (!window) {
                         throw new Error('Invalid frozen MIDI take window');
                     }
-                    iterNotes = window.notes.flatMap((note) =>
+                    iterNotes = applyPassMidiFx(window.notes).flatMap((note) =>
                         projectCommittedGroove({
                             events: [note],
                             consumerType: 'clip',
@@ -1059,7 +1071,7 @@ export async function scheduleMidiNotes(
                     );
                 } else if (clip.loopEnabled) {
                     iterNotes = selectMidiNotesForLoopWindow({
-                        notes,
+                        notes: applyPassMidiFx(notes),
                         iterationStartBeat: iterationStart,
                         loopLengthBeats: loopLen,
                         midiOffsetBeats: clipMidiOffset,
@@ -1082,7 +1094,7 @@ export async function scheduleMidiNotes(
                     });
                 } else {
                     iterNotes = selectMidiNotesForSchedulerWindow({
-                        notes,
+                        notes: applyPassMidiFx(notes),
                         iterationStartBeat: iterationStart,
                         midiOffsetBeats: clipMidiOffset,
                         fromBeat,

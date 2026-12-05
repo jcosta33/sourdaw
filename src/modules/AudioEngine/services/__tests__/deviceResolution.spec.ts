@@ -113,6 +113,24 @@ describe('sidechain compressor parameter targets', () => {
     });
 });
 
+describe('resolveDeviceParamTargets stereo widener mono-bass crossover', () => {
+    it('drives the frequency of both high-pass stages so automation moves the whole crossover', () => {
+        const node = createOfflineDeviceNode({
+            context: asBaseAudioContext(createMockAudioContext()),
+            deviceType: 'builtin-stereo-widener',
+        });
+        if (!node) {
+            throw new Error('expected a builtin-stereo-widener offline node');
+        }
+
+        const targets = resolveDeviceParamTargets('builtin-stereo-widener', 'width-mono-bass', node);
+
+        const first = node.namedNodes?.monoBassFilter as BiquadFilterNode;
+        const second = node.namedNodes?.monoBassFilterSecondStage as BiquadFilterNode;
+        expect(targets.map((target) => target.audioParam)).toEqual([first.frequency, second.frequency]);
+    });
+});
+
 describe('resolveDeviceCurveWriteTargets', () => {
     it('resolves the limiter ceiling to its own ceiling gain and clipper shaper', () => {
         const node = createOfflineDeviceNode({

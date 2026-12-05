@@ -10,11 +10,11 @@ import { captureFixedDeviceLatencyMs } from './captureFixedDeviceLatencyMs';
  * `resolveOfflineDeviceLatency`: the session's tracks and sidechain routes,
  * and every figure that is not a latent built-in's.
  */
-export function captureLiveLatencyInput(sampleRate: number): LatencyCompensationInput {
+export function captureLiveLatencyInput(): LatencyCompensationInput {
     const tracks = trackStore.value?.tracks ?? [];
     return {
         tracks,
         routes: sidechainStore.value?.routes ?? [],
-        deviceLatencyMs: captureFixedDeviceLatencyMs(tracks, sampleRate),
+        deviceLatencyMs: captureFixedDeviceLatencyMs(tracks),
     };
 }

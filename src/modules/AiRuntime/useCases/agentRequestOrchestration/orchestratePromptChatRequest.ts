@@ -37,6 +37,7 @@ import { preparedStemImportResources } from '../agentReference/registerPreparedS
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentRunWorkLease } from '../agentRunWorkLease';
 import { agentWorkBudget } from '../agentWorkBudget';
+import { appendUserChatMessage } from '../appendUserChatMessage';
 import { agentRunCancellation } from '../cancelAgentRun';
 import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
 import { getAgentExecutionModeFailure } from '../getAgentExecutionModeFailure';
@@ -56,6 +57,7 @@ import { measureAdoptedRecipeProposal } from './measureAdoptedRecipeProposal';
 import { persistPromptActionConfirmation } from './persistPromptActionConfirmation';
 import { proposeNextScheduledBatch } from './proposeNextScheduledBatch';
 import { readAdoptedRecipeMetricState } from './readAdoptedRecipeMetricState';
+import { readConfirmationMeasurement } from './readConfirmationMeasurement';
 import { recordApplicationToolOnlyPlan } from './recordApplicationToolOnlyPlan';
 import { recordFailedToolLoopEvidence } from './recordFailedToolLoopEvidence';
 import { revertThreadCommit } from './revertThreadCommit';
@@ -236,7 +238,7 @@ function admitPromptRequest(input: PromptChatRequestInput): PromptRequestAdmissi
 }
 
 function appendPlanRetentionWarning(userText: string, warning: string): void {
-    appendChatMessage({
+    appendUserChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'user',
         content: userText,
@@ -371,7 +373,7 @@ async function refusePlannedRequest(
         error: normalizeAgentFailure({ category, source: 'provider-planning', knownDomain: true }),
         terminal: true,
     });
-    appendChatMessage({
+    appendUserChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'user',
         content: request.userText,
@@ -521,7 +523,7 @@ async function completeRevertedRun(input: {
         const run = agentRunLifecycle.get(admission.runId);
         return run !== null && !AGENT_RUN_TERMINAL_PHASES.has(run.phase);
     };
-    appendChatMessage({
+    appendUserChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'user',
         content: request.userText,
@@ -623,7 +625,7 @@ async function dispatchPromptPlan(input: {
             return undefined;
         }
         agentRunLifecycle.transitionPhase({ runId: admission.runId, phase: 'completed' });
-        appendChatMessage({
+        appendUserChatMessage({
             id: `msg-${crypto.randomUUID()}`,
             role: 'user',
             content: request.userText,
@@ -693,7 +695,7 @@ async function dispatchPromptPlan(input: {
         return undefined;
     }
     if (result.actions.length > 0) {
-        appendChatMessage({
+        appendUserChatMessage({
             id: `msg-${crypto.randomUUID()}`,
             role: 'user',
             content: request.userText,
@@ -808,7 +810,6 @@ async function dispatchPromptPlan(input: {
             ) {
                 return undefined;
             }
-            const measured = measurement?.status === 'measured' ? measurement : null;
             const confirmationId = persistPromptActionConfirmation({
                 runId: admission.runId,
                 prompt: request.userText,
@@ -817,13 +818,12 @@ async function dispatchPromptPlan(input: {
                 actionLabels: confirmationDescription.actionLabels,
                 commandEnvelopes,
                 commandBatch,
-                agentApproval: measured?.agentApproval ?? compiledActionExecution.agentApproval,
+                ...readConfirmationMeasurement(measurement, compiledActionExecution),
                 affectedIds: confirmationDescription.affectedIds,
                 protectedUnchanged: confirmationDescription.protectedUnchanged,
                 matchSelectorPredicates: result.matchSelectorPredicates,
                 adoptedRecipes: result.adoptedRecipes,
                 measuredPreview: result.measuredPreview,
-                metricGoalState: measured?.metricGoalState ?? compiledActionExecution.metricGoalState,
                 batchPosition: getBatchPosition(result.batchSchedule),
                 groundingBasis,
                 protectionFacts,
@@ -883,7 +883,7 @@ async function dispatchPromptPlan(input: {
             }),
             terminal: true,
         });
-        appendChatMessage({
+        appendUserChatMessage({
             id: `msg-${crypto.randomUUID()}`,
             role: 'user',
             content: request.userText,
@@ -899,7 +899,7 @@ async function dispatchPromptPlan(input: {
         return undefined;
     }
     agentRunLifecycle.transitionPhase({ runId: admission.runId, phase: 'completed' });
-    appendChatMessage({
+    appendUserChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'user',
         content: request.userText,
@@ -998,7 +998,7 @@ async function mapPromptFailure(input: {
         });
         return;
     }
-    appendChatMessage({
+    appendUserChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'user',
         content: request.userText,
@@ -1022,7 +1022,7 @@ export async function orchestratePromptChatRequest(
         if (input.interactionMode === 'explain') {
             throw createAiRuntimeError(refusal);
         }
-        appendChatMessage({
+        appendUserChatMessage({
             id: `msg-${crypto.randomUUID()}`,
             role: 'user',
             content: input.userText,

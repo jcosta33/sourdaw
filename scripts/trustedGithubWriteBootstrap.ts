@@ -177,6 +177,9 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     deliver: [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/deliverPullRequest.ts',
+        'scripts/deliverGithubRest.ts',
+        'scripts/deliverLedgerMeasurement.ts',
+        'scripts/deliverLedgerMeasurementShell.ts',
         'scripts/canonicalRecord.ts',
         'scripts/cleanupLaneBookkeeping.ts',
         'scripts/cleanupLanes.ts',
@@ -450,6 +453,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/pruneRemoteBranches.ts',
         'scripts/pruneRemoteBranchesGithub.ts',
         'scripts/measurementRevisionHolders.ts',
+        'scripts/lintLedgerCrossing.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
         'scripts/prContract.ts',

@@ -106,6 +106,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     setBacteriaFactoryPatch: anyArguments,
     setCrustFactoryPreset: anyArguments,
     setGlutenFactoryPreset: anyArguments,
+    setGrinderFactoryPreset: anyArguments,
     setProofPatchSelection: anyArguments,
     createBus: (value) =>
         isNonEmptyString(value.busId) && isNonEmptyString(value.initialAlternativeId) && isNonEmptyString(value.color),
@@ -404,6 +405,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     loadRaveModel: anyArguments,
     setRaveBlend: anyArguments,
     enableWarping: anyArguments,
+    setClipWarpState: anyArguments,
     setWarpAlgorithm: anyArguments,
     setWarpPitchShift: anyArguments,
     setYeastProcessorParam: anyArguments,

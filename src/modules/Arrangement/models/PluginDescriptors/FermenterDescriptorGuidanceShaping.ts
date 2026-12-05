@@ -26,7 +26,7 @@ export const FERMENTER_SHAPING_PARAMETER_GUIDANCE: Readonly<Record<string, Devic
         0,
         2,
         ['Only models 0 and 5 read filterMode.'],
-        ['A resonance set on model 0 can land at model 2’s maximum feedback or model 5’s zero damping.'],
+        ['A resonance set on model 0 or 5 can land at model 2’s maximum feedback.'],
         noExternalModulation
     ),
     filterCutoff: parameterGuidance(
@@ -40,11 +40,11 @@ export const FERMENTER_SHAPING_PARAMETER_GUIDANCE: Readonly<Record<string, Devic
     ),
     filterResonance: parameterGuidance(
         'Filter resonance',
-        'Is Q on model 0, feedback 0–4 on 1, feedback 0–1 ×17 on 2, a bandwidth divisor on 3, √Q per section on 4, and damping 2 − value on 5.',
+        'Is Q on models 0 and 5 (damping 1/Q), feedback 0–4 on 1, feedback 0–1 ×17 on 2, a bandwidth divisor on 3, and √Q per section on 4.',
         0.7,
         4,
         ['filterModel decides which scale applies.'],
-        ['Model 2 is at full feedback from 1 up; model 5 has no damping from 2 up.'],
+        ['Model 2 is at full feedback from 1 up; model 5 clamps Q to 0.5–20.'],
         noExternalModulation
     ),
     filterMode: parameterGuidance(

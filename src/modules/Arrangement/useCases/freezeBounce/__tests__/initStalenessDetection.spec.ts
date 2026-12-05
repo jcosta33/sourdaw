@@ -46,7 +46,7 @@ describe('initStalenessDetection', () => {
     it('does nothing if no tracks are frozen', async () => {
         const unsub = initStalenessDetection();
         trackStore.set({
-            tracks: [{ id: 't1', sends: [], freezeState: { status: 'unfrozen' }, clips: [] } as any],
+            tracks: [{ id: 't1', sends: [], midiFx: [], freezeState: { status: 'unfrozen' }, clips: [] } as any],
             selectedTrackId: null,
         });
 
@@ -66,6 +66,7 @@ describe('initStalenessDetection', () => {
         const legacyFrozenTrack = {
             id: 't1',
             sends: [],
+            midiFx: [],
             freezeState: {
                 status: 'frozen',
                 sourceContentHash: 'mock-hash',
@@ -94,6 +95,7 @@ describe('initStalenessDetection', () => {
         const currentFrozenTrack = {
             id: 't1',
             sends: [],
+            midiFx: [],
             freezeState: {
                 status: 'frozen',
                 sourceContentHash: 'mock-hash',
@@ -124,6 +126,7 @@ describe('initStalenessDetection', () => {
         const legacyFrozenTrack = {
             id: 't1',
             sends: [],
+            midiFx: [],
             freezeState: {
                 status: 'frozen',
                 sourceContentHash: 'mock-hash',
@@ -144,6 +147,35 @@ describe('initStalenessDetection', () => {
         unsub();
     });
 
+    it('marks a take frozen before the MIDI FX chain printed stale on the first pass', async () => {
+        // Version 2 played the notes without the chain. The track's content hash
+        // is unchanged, so only the bake version can mark the take stale.
+        const unsub = initStalenessDetection();
+
+        const preMidiFxTrack = {
+            id: 't1',
+            sends: [],
+            midiFx: [],
+            freezeState: {
+                status: 'frozen',
+                sourceContentHash: 'mock-hash',
+                renderSettings: { ...CURRENT_RENDER_SETTINGS, bakeVersion: 2 },
+            },
+            clips: [],
+            devices: [],
+        };
+        trackStore.set({ tracks: [preMidiFxTrack as any], selectedTrackId: null });
+        await vi.waitFor(() => expect(updateTrack).toHaveBeenCalledTimes(1));
+
+        const call = vi.mocked(updateTrack).mock.calls[0];
+        if (!call) {
+            throw new Error('expected the version 2 take to be marked stale');
+        }
+        expect(call[0]).toBe('t1');
+        expect(call[1](preMidiFxTrack as any).freezeState.status).toBe('stale');
+        unsub();
+    });
+
     it('sets status to stale if frozen track content hash changes', async () => {
         // Initial state with a frozen track
         trackStore.set({
@@ -151,6 +183,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -173,6 +206,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -211,6 +245,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'same-hash',
@@ -233,6 +268,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'same-hash',
@@ -262,6 +298,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -287,6 +324,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -308,6 +346,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -333,6 +372,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -367,6 +407,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: [],
+                    midiFx: [],
                     freezeState: {
                         status: 'frozen',
                         sourceContentHash: 'old-hash',
@@ -392,6 +433,7 @@ describe('initStalenessDetection', () => {
         const unfrozenTrack = {
             id: 't1',
             sends: [],
+            midiFx: [],
             freezeState: { status: 'unfrozen' },
             clips: [{}] as never[],
             devices: [] as never[],
@@ -427,6 +469,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: sharedSends,
+                    midiFx: [],
                     freezeState: sharedFreezeState,
                     clips: sharedClips,
                     devices: sharedDevices,
@@ -442,6 +485,7 @@ describe('initStalenessDetection', () => {
                 {
                     id: 't1',
                     sends: sharedSends,
+                    midiFx: [],
                     freezeState: sharedFreezeState,
                     clips: sharedClips,
                     devices: sharedDevices,

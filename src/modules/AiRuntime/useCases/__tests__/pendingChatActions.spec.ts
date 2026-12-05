@@ -152,7 +152,8 @@ vi.mock('../../stores/chatStore', () => ({
     updateChatMessage: mocks.updateChatMessage,
 }));
 
-vi.mock('../../stores/aiActionHistoryStore', () => ({
+vi.mock('../../stores/aiActionHistoryStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../stores/aiActionHistoryStore')>()),
     pushAiActionGroup: mocks.pushAiActionGroup,
 }));
 

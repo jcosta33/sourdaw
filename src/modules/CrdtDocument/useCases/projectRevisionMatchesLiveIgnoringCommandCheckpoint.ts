@@ -3,7 +3,9 @@ import { type Heads } from '@automerge/automerge';
 import { DOC_PREFIX_ROOT } from '../models/CrdtDocumentTypes';
 import { automergeRepository } from '../repositories/automergeRepository';
 import { readChangesSinceHeads } from '../repositories/readChangesSinceHeads';
+import { retainsActiveFrontier } from '../repositories/retainsActiveFrontier';
 
+import { captureDurableDocumentWitness } from './captureDurableDocumentWitness';
 import { captureProjectRevision } from './captureProjectRevision';
 
 type CapturedDocumentRevision = {
@@ -21,6 +23,59 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const MAX_DURABLE_WITNESS_LENGTH = 16_384;
+const HEAD_PATTERN = /^[0-9a-f]{64}$/u;
+
+function parseCapturedDocuments(value: unknown): CapturedDocumentRevision[] | null {
+    if (!Array.isArray(value)) {
+        return null;
+    }
+    const documents: CapturedDocumentRevision[] = [];
+    for (const candidate of value) {
+        if (!isRecord(candidate) || typeof candidate.docId !== 'string' || !Array.isArray(candidate.heads)) {
+            return null;
+        }
+        const heads: string[] = [];
+        for (const head of candidate.heads) {
+            if (typeof head !== 'string') {
+                return null;
+            }
+            heads.push(head);
+        }
+        documents.push({ docId: candidate.docId, heads });
+    }
+    return documents;
+}
+
+function parseDurableWitness(serialized: string): CapturedDocumentRevision[] | null {
+    if (serialized.length > MAX_DURABLE_WITNESS_LENGTH) {
+        return null;
+    }
+    try {
+        const value: unknown = JSON.parse(serialized);
+        if (!isRecord(value) || Object.keys(value).length !== 1) {
+            return null;
+        }
+        const documents = parseCapturedDocuments(value.documents);
+        if (
+            documents === null ||
+            !documents.some(({ docId, heads }) => docId === DOC_PREFIX_ROOT && heads.length > 0) ||
+            new Set(documents.map(({ docId }) => docId)).size !== documents.length ||
+            documents.some(
+                ({ docId, heads }) =>
+                    docId.length === 0 ||
+                    new Set(heads).size !== heads.length ||
+                    heads.some((head) => !HEAD_PATTERN.test(head))
+            )
+        ) {
+            return null;
+        }
+        return documents;
+    } catch {
+        return null;
+    }
+}
+
 function parseCapturedProjectRevision(serialized: string): CapturedProjectRevision | null {
     try {
         const parsed: unknown = JSON.parse(serialized);
@@ -35,19 +90,9 @@ function parseCapturedProjectRevision(serialized: string): CapturedProjectRevisi
         ) {
             return null;
         }
-        const documents: CapturedDocumentRevision[] = [];
-        for (const candidate of parsed.documents) {
-            if (!isRecord(candidate) || typeof candidate.docId !== 'string' || !Array.isArray(candidate.heads)) {
-                return null;
-            }
-            const heads: string[] = [];
-            for (const head of candidate.heads) {
-                if (typeof head !== 'string') {
-                    return null;
-                }
-                heads.push(head);
-            }
-            documents.push({ docId: candidate.docId, heads });
+        const documents = parseCapturedDocuments(parsed.documents);
+        if (documents === null) {
+            return null;
         }
         return {
             documentIdentityEpoch: parsed.documentIdentityEpoch,
@@ -156,29 +201,50 @@ function projectRevisionMatchesLiveWithinRootProjection(expectedRevision: string
     if (!live || expected.documentIdentityEpoch !== live.documentIdentityEpoch) {
         return false;
     }
-    if (expected.documents.length !== live.documents.length) {
+    return documentRevisionsMatch(expected.documents, live.documents, (heads) =>
+        rootAdvancedOnlyOutsideProjection(heads, project)
+    );
+}
+
+function documentRevisionsMatch(
+    expected: readonly CapturedDocumentRevision[],
+    live: readonly CapturedDocumentRevision[],
+    acceptsRootAdvance: (expectedHeads: Heads) => boolean
+): boolean {
+    if (expected.length !== live.length) {
         return false;
     }
-    const liveById = new Map(live.documents.map((document) => [document.docId, document]));
-    for (const document of expected.documents) {
-        const liveDocument = liveById.get(document.docId);
-        if (!liveDocument) {
-            return false;
-        }
-        if (document.docId === DOC_PREFIX_ROOT) {
-            if (headsEqual(document.heads, liveDocument.heads)) {
-                continue;
-            }
-            if (!rootAdvancedOnlyOutsideProjection(document.heads, project)) {
-                return false;
-            }
-            continue;
-        }
-        if (!headsEqual(document.heads, liveDocument.heads)) {
-            return false;
-        }
+    const liveById = new Map(live.map((document) => [document.docId, document]));
+    return expected.every(({ docId, heads }) => {
+        const current = liveById.get(docId);
+        return (
+            current !== undefined &&
+            (headsEqual(heads, current.heads) || (docId === DOC_PREFIX_ROOT && acceptsRootAdvance(heads)))
+        );
+    });
+}
+
+function durableDocumentMatchesLiveWithinRootProjection(witness: string, project: RootProjection): boolean {
+    const expected = parseDurableWitness(witness);
+    if (expected === null) {
+        return false;
     }
-    return true;
+    const currentWitness = captureDurableDocumentWitness();
+    if (currentWitness === witness) {
+        return true;
+    }
+    const live = parseDurableWitness(currentWitness);
+    if (live === null) {
+        return false;
+    }
+    return documentRevisionsMatch(expected, live, (heads) => {
+        const root = automergeRepository.getDoc(DOC_PREFIX_ROOT);
+        return (
+            root !== undefined &&
+            retainsActiveFrontier(root, heads) &&
+            rootAdvancedOnlyOutsideProjection(heads, project)
+        );
+    });
 }
 
 /**
@@ -197,5 +263,6 @@ export function projectRevisionMatchesLiveIgnoringCommandCheckpoint(expectedRevi
  */
 export const rootRevisionMatching = {
     matchesLiveWithin: projectRevisionMatchesLiveWithinRootProjection,
+    matchesDurableWithin: durableDocumentMatchesLiveWithinRootProjection,
     withoutCommandCheckpoint: projectDocumentWithoutCommandCheckpoint,
 } as const;

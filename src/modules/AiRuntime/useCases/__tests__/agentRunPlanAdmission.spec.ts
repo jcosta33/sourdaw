@@ -5,7 +5,7 @@ import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRun
 import { type AgentRunPlan, type AgentRunState } from '../../models/AgentRun';
 import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
 import { persistAgentRunState, readAgentRunState, sanitizeAgentRunState } from '../../stores/agentRunStore';
-import { recordBatchPreviewEvidence } from '../agentRequestOrchestration/recordBatchPreviewEvidence';
+import { admitBatchPreviewEvidence } from '../agentRequestOrchestration/admitBatchPreviewEvidence';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 
 const RUN_ID = 'bounded-plan-run';
@@ -135,7 +135,7 @@ describe('agent run plan admission', () => {
         const before = readAgentRunState();
         const storedBefore = rawStoredState();
 
-        const refusal = recordBatchPreviewEvidence(liveRun().run, 'revision-2', undefined, [
+        const refusal = admitBatchPreviewEvidence(liveRun().run, 'revision-2', undefined, [
             verificationReceipt(RECEIPT_BOUND),
         ]);
 
@@ -190,7 +190,7 @@ describe('agent run plan admission', () => {
         createRunWithReceipts([]);
         const before = readAgentRunState();
 
-        const refusal = recordBatchPreviewEvidence(liveRun().run, 'revision-2', undefined, [
+        const refusal = admitBatchPreviewEvidence(liveRun().run, 'revision-2', undefined, [
             receiptOfBytes(0, RECEIPT_MAX_BYTES + 1),
         ]);
 
