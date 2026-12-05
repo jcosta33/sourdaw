@@ -91,16 +91,14 @@ describe('ProcessorParams', () => {
         ]);
     });
 
-    it('edits saved Arpeggiator octave, velocity, restart, and timing settings', () => {
-        const { onSetParam } = renderFor('arpeggiator', {
+    it('shows and edits saved Arpeggiator settings before and after a parameter refresh', () => {
+        const retainedParams = { rate_denom: 16, octave_range: 3, octave_direction: 2, velocity_mode: 1 };
+        const { onSetParam, onCommand, rerender } = renderFor('arpeggiator', {
             processorId: 'arp-saved',
             params: {
-                rate_denom: 16,
+                ...retainedParams,
                 gate: 1.2,
                 swing: 0.34,
-                octave_range: 3,
-                octave_direction: 2,
-                velocity_mode: 1,
                 fixed_velocity: 92,
                 restart_mode: 0,
             },
@@ -138,6 +136,39 @@ describe('ProcessorParams', () => {
             ['arp-saved', 'octave_direction', 1],
             ['arp-saved', 'velocity_mode', 2],
             ['arp-saved', 'restart_mode', 2],
+        ]);
+
+        onSetParam.mockClear();
+        rerender(
+            <ProcessorParams
+                processorId="arp-saved"
+                processorType="arpeggiator"
+                params={{ ...retainedParams, gate: 0.63, fixed_velocity: 71, restart_mode: 1 }}
+                onSetParam={onSetParam}
+                onCommand={onCommand}
+            />
+        );
+
+        expect(screen.getByRole('slider', { name: 'Gate' })).toBe(gate);
+        expect(gate).toHaveAttribute('aria-valuenow', '0.63');
+        expect(swing).toHaveAttribute('aria-valuenow', '0');
+        expect(fixedVelocity).toHaveAttribute('aria-valuenow', '71');
+        expect(screen.getByRole('combobox', { name: 'Restart' })).toHaveDisplayValue('On Note');
+        expect(rate).toHaveAttribute('aria-valuenow', '16');
+        expect(octaves).toHaveAttribute('aria-valuenow', '3');
+        expect(screen.getByRole('combobox', { name: 'Oct Dir' })).toHaveDisplayValue('Up-Down');
+        expect(screen.getByRole('combobox', { name: 'Vel Mode' })).toHaveDisplayValue('Fixed');
+        expect(onSetParam).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(gate, { key: 'ArrowDown' });
+        fireEvent.keyDown(swing, { key: 'ArrowUp' });
+        fireEvent.keyDown(fixedVelocity, { key: 'ArrowUp' });
+        selectChange('Restart', 'Free');
+        expect(onSetParam.mock.calls).toEqual([
+            ['arp-saved', 'gate', 0.62, false],
+            ['arp-saved', 'swing', 0.01, false],
+            ['arp-saved', 'fixed_velocity', 72, false],
+            ['arp-saved', 'restart_mode', 0],
         ]);
     });
 
@@ -186,10 +217,11 @@ describe('ProcessorParams', () => {
         expect(onSetParam).toHaveBeenCalledWith('p1', 'chord_type', 7);
     });
 
-    it('edits saved Chord Generator voicing, strum amount, and strum direction', () => {
-        const { onSetParam } = renderFor('chord', {
+    it('shows and edits saved Chord Generator voicing and strum settings across a parameter refresh', () => {
+        const retainedParams = { chord_type: 8, strum_direction: 1 };
+        const { onSetParam, onCommand, rerender } = renderFor('chord', {
             processorId: 'chord-saved',
-            params: { chord_type: 8, voicing: 2, strum_ms: 27, strum_direction: 1 },
+            params: { ...retainedParams, voicing: 2, strum_ms: 27 },
         });
         const strum = screen.getByRole('slider', { name: 'Strum' });
         expect(screen.getByRole('combobox', { name: 'Chord' })).toHaveDisplayValue('Min7');
@@ -206,6 +238,31 @@ describe('ProcessorParams', () => {
             ['chord-saved', 'voicing', 3],
             ['chord-saved', 'strum_ms', 0, false],
             ['chord-saved', 'strum_direction', 0],
+        ]);
+
+        onSetParam.mockClear();
+        rerender(
+            <ProcessorParams
+                processorId="chord-saved"
+                processorType="chord"
+                params={{ ...retainedParams, voicing: 1, strum_ms: 43 }}
+                onSetParam={onSetParam}
+                onCommand={onCommand}
+            />
+        );
+
+        expect(screen.getByRole('slider', { name: 'Strum' })).toBe(strum);
+        expect(strum).toHaveAttribute('aria-valuenow', '43');
+        expect(screen.getByRole('combobox', { name: 'Voicing' })).toHaveDisplayValue('Drop 2');
+        expect(screen.getByRole('combobox', { name: 'Chord' })).toHaveDisplayValue('Min7');
+        expect(screen.getByRole('combobox', { name: 'Strum Dir' })).toHaveDisplayValue('Down');
+        expect(onSetParam).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(strum, { key: 'ArrowDown' });
+        selectChange('Voicing', 'Close');
+        expect(onSetParam.mock.calls).toEqual([
+            ['chord-saved', 'strum_ms', 42, false],
+            ['chord-saved', 'voicing', 0],
         ]);
     });
 
