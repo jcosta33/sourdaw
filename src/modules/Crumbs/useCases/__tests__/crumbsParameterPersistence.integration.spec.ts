@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, getPluginById } from '#/modules/Arrangement/useCases';
@@ -25,6 +26,10 @@ import {
 import { crumbsStore, defaultCrumbsState, type CrumbsState } from '../../stores/crumbsStore';
 import { hydrateCrumbsStateFromProject } from '../hydrateCrumbsStateFromProject';
 import { setCrumbsParamWithAudio } from '../setCrumbsParamWithAudio';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * The load-bearing guards for Crumbs knob persistence, stated as the user states

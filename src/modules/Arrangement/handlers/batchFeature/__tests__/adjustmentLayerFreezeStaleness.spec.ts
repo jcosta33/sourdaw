@@ -1,6 +1,7 @@
 import { change, from, toJS, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -150,6 +151,7 @@ const mutationCases = [
 
 describe('adjustmentLayerFreezeStaleness', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -60,6 +61,10 @@ import {
 import { landProjectEdit } from './landProjectEdit';
 import { literalMetricIntakeTurn, metricGoalProviderPlan, readMetricPublication } from './metricGoalWorkflowFixture';
 import { decodeReceiptContext, readReceiptSummary } from './receiptContextFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 

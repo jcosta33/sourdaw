@@ -1,3 +1,4 @@
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, resetActionReplayAuthority, setActionHistoryMetadataPort } from '#/modules/Command/useCases';
@@ -23,6 +24,7 @@ export const WARP_MIDI_CLIP_ID = 'clip-midi';
  * clip, so warp edits run through `executeAppAction` exactly as in the app.
  */
 export function openWarpActionProject(): void {
+    fillActionDispatchRegisteredPorts();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('warp action project');
     removeCrdtDoc('root');

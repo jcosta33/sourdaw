@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -55,6 +56,7 @@ describe('Toaster kit persistence round trip', () => {
     let stopPersistence: () => void;
 
     beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
         trackStore.set({ ...defaultTrackState, tracks: makeToasterTracks() });

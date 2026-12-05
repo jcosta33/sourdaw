@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -35,6 +36,10 @@ import { addAutomationPoint } from '../automation/addAutomationPoint';
 import { setAutomationParameterRangeResolver } from '../automation/automationParameterRangeDependencies';
 import { getAutomationValueAtBeat } from '../automation/getAutomationValueAtBeat';
 import { getAutomationHandlers } from '../getAutomationHandlers';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const notificationMocks = vi.hoisted(() => ({ notifyUser: vi.fn<(message: string, level?: string) => void>() }));
 

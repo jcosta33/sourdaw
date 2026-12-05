@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -60,6 +61,10 @@ import { nativeRecordingCaptureClockState } from '../../../useCases/livePlayback
 import { startAudioRecording } from '../recording';
 import { activeSessions } from '../recordingSession';
 import { stopAudioRecording } from '../stopAudioRecording';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 

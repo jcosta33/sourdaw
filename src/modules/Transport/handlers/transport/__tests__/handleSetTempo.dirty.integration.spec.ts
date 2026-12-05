@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
@@ -53,6 +54,7 @@ describe('setTempo project dirty integration', () => {
     let initialTempoRevision: number | null;
 
     beforeEach(() => {
+        fillCommandRegisteredPorts();
         Container.clear();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('set tempo project dirty integration');
@@ -79,7 +81,6 @@ describe('setTempo project dirty integration', () => {
 
     afterEach(() => {
         disposeDirtyTracking?.();
-        commandProjectRevisionPort.setProvider(null);
         clearUndoHistory();
         clearHandlerRegistry();
         Container.clear();

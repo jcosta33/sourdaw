@@ -1,6 +1,7 @@
 import { change, clone, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -117,6 +118,7 @@ let unsubscribe_projection: (() => void) | null = null;
 
 describe('MIDI callback undo against a concurrent peer note edit (#4858)', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         frame_callbacks = [];
         // The deferred write is driven by hand so the peer sync provably lands
         // while the undo's store write is still pending.

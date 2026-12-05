@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
@@ -583,6 +584,7 @@ function commandIdsOf(confirmationId: string): string[] {
 }
 
 beforeEach(() => {
+    fillCommandRegisteredPorts();
     configureAiWorkflowCommandPreflightFixture();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('preview measurement test');
@@ -636,7 +638,6 @@ afterEach(() => {
     clearPendingActionConfirmations();
     agentRunLifecycle.clear();
     resetAiWorkflowCommandPreflightFixture();
-    commandTrackDefaultsPort.setTrackColorProvider(null);
     clearHandlerRegistry();
     clearUndoHistory();
     resetActionReplayAuthority();
