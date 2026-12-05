@@ -59,6 +59,7 @@ import {
 
 import {
     createCompiledTargetAdmission,
+    readNumericTrackPositionId,
     type CompiledSelectorTerms,
     type CompiledTargetAdmission,
     type CompiledTargetAuthority,
@@ -5283,7 +5284,10 @@ function groundToolCall({
             compiledTargetAuthority !== null &&
             compilerTargetOverride !== undefined &&
             'stableIds' in compilerTargetOverride &&
-            admitsCompilerResolvedTargetWithoutReferenceResolution(call.name, prompt)
+            (admitsCompilerResolvedTargetWithoutReferenceResolution(call.name, prompt) ||
+                ((call.name === 'muteTrack' || call.name === 'soloTrack') &&
+                    targetRule.capability === 'track' &&
+                    readNumericTrackPositionId(prompt, context) === assertedValue))
         ) {
             if (
                 compilerTargetOverride.cardinality !== 'one' ||

@@ -157,6 +157,13 @@ const ADMITTED: CompiledTargetAuthority = { status: 'admitted' };
 const UNAUTHORIZED: CompiledTargetAuthority = { status: 'refused', reason: 'unauthorized' };
 const PROTECTED: CompiledTargetAuthority = { status: 'refused', reason: 'protected-or-excluded' };
 
+/** The track a numeric "track N" reference states, counting from the top of the project's track order. */
+export function readNumericTrackPositionId(text: string, context: ProjectContext): string | undefined {
+    const position = readTrackPosition(text);
+    const number = position === undefined ? undefined : /^tracks?\s+(\d+)$/iu.exec(position)?.[1];
+    return number === undefined ? undefined : context.tracks[Number(number) - 1]?.id;
+}
+
 function readStatedIds(text: string, capability: Capability, context: ProjectContext, dependencyId?: string) {
     return readStatedNaming(text, capability, context, dependencyId).ids;
 }
@@ -673,7 +680,7 @@ function selectsEveryTarget(evidence: EvidenceReading, input: CompiledTargetAuth
 function refersToAnyTrack(text: string, context: ProjectContext): boolean {
     const selectedTrackId = context.selectedTrackId;
     return (
-        namesObjectByName(text, 'track', context) ||
+        namesTrack(text, context) ||
         (selectedTrackId !== null && selectsObject(text, selectedTrackId, 'track', context))
     );
 }
@@ -733,10 +740,13 @@ function readEvidence(input: RequestReadingInput, picks: NamePicks, texts: Evide
     const { capability, context, dependencyId } = input;
     const objectNames = getProjectObjectNames(context);
     const text = texts.scoped;
+    const namedIds =
+        picks.names.length > 0 ? readWithNamedOwners(readStatedIds, text, capability, context, dependencyId) : [];
+    const positionId =
+        picks.names.length > 0 && capability === 'track' ? readNumericTrackPositionId(text, context) : undefined;
     return {
         text,
-        statedIds:
-            picks.names.length > 0 ? readWithNamedOwners(readStatedIds, text, capability, context, dependencyId) : [],
+        statedIds: positionId === undefined ? namedIds : [...new Set([...namedIds, positionId])],
         nameRanges: readStatedNaming(text, capability, context, dependencyId).nameRanges,
         reachableIds: readReachableOwnedIds(texts, input),
         fragments: picks.fragments.map((fragment) => ({
