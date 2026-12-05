@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { authenticateConfirmReviewer } from '../confirmReviewRepairs.ts';
+import { DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS } from '../deliverLedgerMeasurement.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     ORCHESTRATOR_USER_NODE_ID,
@@ -613,6 +614,47 @@ describe('installation mint', () => {
         expect(requests[0]?.body).not.toContain('administration');
         expect(requests[0]?.body).not.toContain('workflows');
     });
+
+    it('scopes the ledger-measurement dispatch mint to actions and contents write only', async () => {
+        const { requests, request } = mintClient({
+            login: RENAMED_AUTHOR_LOGIN,
+            permissions: { actions: 'write', contents: 'write' },
+        });
+        await mintInstallationToken({
+            appId: '4650613',
+            installationId: '1',
+            privateKey: pem,
+            permissions: DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS,
+            expectedActorNodeId: AUTHOR_BOT_NODE_ID,
+            request,
+        });
+        expect(DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS).toEqual({ actions: 'write', contents: 'write' });
+        expect(JSON.parse(requests[0]?.body ?? '{}')).toEqual({
+            permissions: DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS,
+        });
+    });
+
+    it.each([
+        ['missing', { contents: 'write' }, '<missing>'],
+        ['read only', { actions: 'read', contents: 'write' }, 'read'],
+    ])(
+        'refuses a ledger-measurement dispatch mint whose actions permission is %s',
+        async (_label, permissions, granted) => {
+            const { request } = mintClient({ login: RENAMED_AUTHOR_LOGIN, permissions });
+            await expect(
+                mintInstallationToken({
+                    appId: '4650613',
+                    installationId: '1',
+                    privateKey: pem,
+                    permissions: DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS,
+                    expectedActorNodeId: AUTHOR_BOT_NODE_ID,
+                    request,
+                })
+            ).rejects.toThrow(
+                `installation token actions is ${granted}; deliver needs actions: write to dispatch ledger-measurement.yml`
+            );
+        }
+    );
 
     it('scopes the deliver workflow mint to the author set plus workflows write only', async () => {
         const { requests, request } = mintClient({

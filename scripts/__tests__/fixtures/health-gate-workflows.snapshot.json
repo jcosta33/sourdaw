@@ -4,6 +4,7 @@
     "desktop-package-smoke.yml",
     "health-gates.yml",
     "heavy-gates.yml",
+    "ledger-measurement.yml",
     "nightly-evidence-report.yml",
     "nightly.yml",
     "quantum-measurements.yml",
@@ -3772,6 +3773,103 @@
               "retention-days": 7,
               "if-no-files-found": "error"
             }
+          }
+        ]
+      }
+    }
+  },
+  "ledger-measurement.yml": {
+    "name": "Ledger measurement",
+    "on": {
+      "workflow_dispatch": {
+        "inputs": {
+          "head": {
+            "description": "Full 40-hex commit SHA of the pull-request head to measure.",
+            "required": true,
+            "type": "string"
+          }
+        }
+      }
+    },
+    "run-name": "Ledger measurement ${{ inputs.head }}",
+    "permissions": {
+      "contents": "read"
+    },
+    "concurrency": {
+      "group": "ledger-measurement-${{ inputs.head }}",
+      "cancel-in-progress": true
+    },
+    "jobs": {
+      "measure": {
+        "name": "Measure the lint ledgers",
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 40,
+        "steps": [
+          {
+            "name": "Require the pair branch",
+            "env": {
+              "HEAD_INPUT": "${{ inputs.head }}"
+            },
+            "run": "set -euo pipefail\nif ! printf '%s' \"$HEAD_INPUT\" | grep -Eqx '[0-9a-f]{40}'; then\n  echo \"head must be a full lower-case 40-hex commit SHA\" >&2\n  exit 1\nfi\nexpected=\"refs/heads/ledger-measurement/${HEAD_INPUT}/${GITHUB_SHA}\"\nif [ \"$GITHUB_REF\" != \"$expected\" ]; then\n  echo \"ledger measurement runs only on $expected, not $GITHUB_REF\" >&2\n  exit 1\nfi\n"
+          },
+          {
+            "name": "Checkout the measured main",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "ref": "${{ github.sha }}",
+              "fetch-depth": 0,
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Require the measured commit on main",
+            "run": "set -euo pipefail\ngit fetch --no-tags origin refs/heads/main\nif ! git merge-base --is-ancestor \"$GITHUB_SHA\" FETCH_HEAD; then\n  echo \"measured commit $GITHUB_SHA is not on main\" >&2\n  exit 1\nfi\n"
+          },
+          {
+            "name": "Set up pnpm",
+            "uses": "./.github/actions/setup-pnpm",
+            "with": {
+              "package_json_file": "package.json"
+            }
+          },
+          {
+            "name": "Set up Node",
+            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+            "with": {
+              "node-version": "26.13.1",
+              "package-manager-cache": false
+            }
+          },
+          {
+            "name": "Merge the head into the measured main",
+            "env": {
+              "HEAD_INPUT": "${{ inputs.head }}"
+            },
+            "run": "set -euo pipefail\ntest \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"\ngit fetch --no-tags origin \"$HEAD_INPUT\"\ntest \"$(git rev-parse --verify --end-of-options 'FETCH_HEAD^{commit}')\" = \"$HEAD_INPUT\"\n# checkSizeBaselineShrinks.ts compares against origin/main.\ngit update-ref refs/remotes/origin/main \"$GITHUB_SHA\"\ngit -c user.name=ledger-measurement -c user.email=ledger-measurement@users.noreply.github.com \\\n  merge --no-ff --no-edit \"$HEAD_INPUT\"\n"
+          },
+          {
+            "name": "Install dependencies",
+            "run": "pnpm install --frozen-lockfile"
+          },
+          {
+            "name": "Lint",
+            "env": {
+              "SOURDAW_LINT_CONCURRENCY": "auto",
+              "SOURDAW_LINT_THREADS": "0"
+            },
+            "run": "pnpm lint:full"
+          },
+          {
+            "name": "Size baseline only shrinks",
+            "run": "node scripts/checkSizeBaselineShrinks.ts"
+          },
+          {
+            "name": "Validate the dependency graph",
+            "run": "pnpm deps:validate"
+          },
+          {
+            "name": "Ledger consistency specs",
+            "run": "pnpm test:run scripts/__tests__/lintSizeBaseline.spec.ts scripts/__tests__/oxlintPluginMigration.spec.ts scripts/__tests__/eslintWarnLevels.spec.ts scripts/__tests__/oxlintWarnLevels.spec.ts scripts/__tests__/eslintConfig.spec.ts scripts/__tests__/lintQualityIntegration.spec.ts scripts/__tests__/lintProductGuardrails.spec.ts scripts/__tests__/lintLedgerCrossing.spec.ts scripts/__tests__/runLint.spec.ts scripts/__tests__/quantumMeasurementCalibration.spec.ts scripts/oxlintCraft/__tests__/craftBaseline.spec.ts --maxWorkers=2"
           }
         ]
       }

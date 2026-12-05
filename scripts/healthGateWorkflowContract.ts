@@ -31,6 +31,8 @@ import { join } from 'node:path';
 
 import { parseDocument } from 'yaml';
 
+import { LEDGER_MEASUREMENT_STEPS } from './ledgerMeasurementWorkflowContract.ts';
+
 export const HEALTH_GATE_WORKFLOW_FILES = [
     'health-gates.yml',
     'heavy-gates.yml',
@@ -41,6 +43,7 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'wasm-artifacts.yml',
     'cargo-dependency-seed.yml',
     'desktop-package-smoke.yml',
+    'ledger-measurement.yml',
 ] as const;
 
 export const WORKFLOW_SNAPSHOT_PATH = 'scripts/__tests__/fixtures/health-gate-workflows.snapshot.json';
@@ -165,6 +168,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Upload package smoke receipts',
         ],
     },
+    'ledger-measurement.yml': { measure: LEDGER_MEASUREMENT_STEPS },
     'nightly-evidence-report.yml': {
         validate: [
             'Checkout trusted default-branch reporter',

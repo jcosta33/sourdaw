@@ -178,7 +178,7 @@ squash-merges into `main` as the author App.
 
 #### Refusals and retries
 
-[Mergeability and lint-ledger crossings](references/delivery-checks.md#refusals-and-retries) ·
+[Mergeability, lint-ledger crossings and their measurement](references/delivery-checks.md#refusals-and-retries) ·
 [Operation-specific lock recovery](references/repair-and-lock-recovery.md)
 
 ### Recovering a blocked Gate
