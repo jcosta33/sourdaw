@@ -409,8 +409,20 @@ describe('AdjustmentLayerStrip', () => {
             renderStrip();
             const inspector = openInspector('2.00 to 8.00', 'EQ Layer');
 
-            expect(inspector.getByRole('slider', { name: 'Mix' })).toBeInTheDocument();
-            expect(inspector.getByRole('slider', { name: 'Low Gain' })).toBeInTheDocument();
+            const expectSliderNameToMatchLabel = (control: ReturnType<typeof within>, label: string) => {
+                const visibleName = control.getByText(label).textContent;
+                if (!visibleName) {
+                    throw new Error(`Missing ${label} visible label`);
+                }
+                expect(control.getByRole('slider', { name: label })).toHaveAccessibleName(visibleName);
+            };
+
+            const mixControl = inspector.getByText('Mix').parentElement;
+            if (!mixControl) {
+                throw new Error('Missing Mix control');
+            }
+            expectSliderNameToMatchLabel(within(mixControl), 'Mix');
+            expectSliderNameToMatchLabel(parameterControl(inspector, 'Low Gain'), 'Low Gain');
         });
 
         it('shows saved values and preset defaults for the region opened after dismissal', () => {
