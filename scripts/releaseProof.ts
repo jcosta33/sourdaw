@@ -7,7 +7,6 @@ import {
     closeSync,
     constants,
     cpSync,
-    createReadStream,
     existsSync,
     fstatSync,
     lstatSync,
@@ -33,11 +32,11 @@ import { fileURLToPath } from 'node:url';
 import { extractFile, listPackage, statFile } from '@electron/asar';
 import { FuseV1Options, type FuseState } from '@electron/fuses';
 import { Unzip, UnzipInflate } from 'fflate';
-import { entries as readTarEntries } from 'tar';
 
 import { checkReleaseInventory, readReleaseInventory, type ReleaseInventory } from './checkReleaseInventory.ts';
 import { ELECTRON_RUNTIME_CONTRACT, type ElectronRuntimeContract } from './electronRuntimeContract.ts';
 import { findFuseMismatches, REQUIRED_FUSES } from './flipElectronFuses.ts';
+import { readGzipTar } from './releaseProofTar.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
 const SCHEMA_VERSION = 2;
@@ -2138,12 +2137,8 @@ async function streamTarArchive(
     const entries: ArchiveEntry[] = [];
     let total = 0;
     const destinationIdentity = destination === undefined ? undefined : directoryIdentity(destination);
-    const input = createReadStream(path, { highWaterMark: HASH_CHUNK_BYTES });
     try {
-        for await (const entry of readTarEntries(input, {
-            strict: true,
-            maxMetaEntrySize: Math.min(RELEASE_PROOF_TYPE_LIMITS.jsonBytes, limits.entryBytes),
-        })) {
+        await readGzipTar(path, Math.min(RELEASE_PROOF_TYPE_LIMITS.jsonBytes, limits.entryBytes), async (entry) => {
             let type: ArchiveEntry['type'];
             if (entry.type === 'File') {
                 type = 'file';
@@ -2209,7 +2204,7 @@ async function streamTarArchive(
             if (type === 'file' && outputPath !== undefined) {
                 chmodSync(outputPath, (entry.mode ?? 0o644) & 0o777);
             }
-        }
+        });
         return entries.filter((entry) => entry.path.length > 0);
     } catch (error) {
         if (destination !== undefined) {
@@ -2220,8 +2215,6 @@ async function streamTarArchive(
             );
         }
         throw error;
-    } finally {
-        input.destroy();
     }
 }
 
