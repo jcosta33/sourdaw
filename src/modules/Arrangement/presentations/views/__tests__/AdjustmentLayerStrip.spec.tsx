@@ -405,6 +405,14 @@ describe('AdjustmentLayerStrip', () => {
             return within(control);
         };
 
+        it('names sliders after their visible labels', () => {
+            renderStrip();
+            const inspector = openInspector('2.00 to 8.00', 'EQ Layer');
+
+            expect(inspector.getByRole('slider', { name: 'Mix' })).toBeInTheDocument();
+            expect(inspector.getByRole('slider', { name: 'Low Gain' })).toBeInTheDocument();
+        });
+
         it('shows saved values and preset defaults for the region opened after dismissal', () => {
             renderStrip();
             const first = openInspector('2.00 to 8.00', 'EQ Layer');
