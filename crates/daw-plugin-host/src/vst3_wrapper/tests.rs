@@ -349,6 +349,18 @@ impl FakeState {
         }
     }
 
+    /// The plugin announcing a bus layout change (`kIoChanged`).
+    fn request_io_changed(&self) {
+        let handler = self.handler.lock().expect("handler mutex");
+        let Some(handler) = handler.as_ref() else {
+            panic!("the host never gave the plugin a component handler");
+        };
+        // SAFETY: the handler is live for as long as the wrapper is.
+        unsafe {
+            handler.restartComponent(RestartFlags_::kIoChanged);
+        }
+    }
+
     /// The plugin's own editor reporting unsaved state, the way a real one
     /// does: `setDirty(true)` on the handler the host handed its controller,
     /// queried for `IComponentHandler2` — the only route VST3 gives it.
@@ -377,6 +389,8 @@ struct FakeBus {
     flags: uint32,
     /// Return code from `getBusInfo` for this bus (`kResultOk` normally).
     describe_result: tresult,
+    /// Return code from `getBusArrangement` for this bus (`kResultOk` normally).
+    arrangement_result: tresult,
     /// Current VST3 active state: `kMain` and `kDefaultActive` buses default
     /// active, plain `kAux` buses default inactive, and `activateBus` updates
     /// this bit when it returns `kResultOk`.
@@ -390,6 +404,7 @@ impl FakeBus {
             bus_type: BusTypes_::kMain as int32,
             flags: 0,
             describe_result: kResultOk,
+            arrangement_result: kResultOk,
             active: true,
         }
     }
@@ -400,6 +415,7 @@ impl FakeBus {
             bus_type: BusTypes_::kAux as int32,
             flags: 0,
             describe_result: kResultOk,
+            arrangement_result: kResultOk,
             active: false,
         }
     }
@@ -410,6 +426,7 @@ impl FakeBus {
             bus_type: BusTypes_::kAux as int32,
             flags: uint32::from_ne_bytes(BusFlags_::kDefaultActive.to_ne_bytes()),
             describe_result: kResultOk,
+            arrangement_result: kResultOk,
             active: true,
         }
     }
@@ -420,6 +437,18 @@ impl FakeBus {
             bus_type: BusTypes_::kMain as int32,
             flags: 0,
             describe_result: kResultFalse,
+            arrangement_result: kResultOk,
+            active: true,
+        }
+    }
+
+    fn undescribed_and_unarranged() -> Self {
+        Self {
+            arrangement: SpeakerArr::kStereo,
+            bus_type: BusTypes_::kMain as int32,
+            flags: 0,
+            describe_result: kResultFalse,
+            arrangement_result: kResultFalse,
             active: true,
         }
     }
@@ -430,6 +459,7 @@ impl FakeBus {
             bus_type,
             flags: 0,
             describe_result: kResultOk,
+            arrangement_result: kResultOk,
             active: true,
         }
     }
@@ -710,6 +740,9 @@ unsafe fn fake_get_bus_arrangement(
     let Some(bus) = audio_bus_at(state, direction, index) else {
         return kInvalidArgument;
     };
+    if bus.arrangement_result != kResultOk {
+        return bus.arrangement_result;
+    }
     // SAFETY: `arrangement` is non-null (checked above) and writable per this fn's contract.
     unsafe { *arrangement = bus.arrangement };
     kResultOk
@@ -3365,11 +3398,13 @@ fn a_second_surround_main_bus_is_unfed_and_flagged_silent() {
                     channels: 2,
                     is_main: true,
                     default_active: true,
+                    channels_known: true,
                 },
                 BusGeometry {
                     channels: 6,
                     is_main: false,
                     default_active: true,
+                    channels_known: true,
                 },
             ],
             "refuses_arrangements={refuses_arrangements}"
@@ -3381,11 +3416,13 @@ fn a_second_surround_main_bus_is_unfed_and_flagged_silent() {
                     channels: 2,
                     is_main: true,
                     default_active: true,
+                    channels_known: true,
                 },
                 BusGeometry {
                     channels: 6,
                     is_main: false,
                     default_active: true,
+                    channels_known: true,
                 },
             ],
             "refuses_arrangements={refuses_arrangements}"
@@ -3452,11 +3489,13 @@ fn a_second_stereo_main_output_bus_does_not_alias_output_scratch() {
                 channels: 2,
                 is_main: true,
                 default_active: true,
+                channels_known: true,
             },
             BusGeometry {
                 channels: 2,
                 is_main: false,
                 default_active: true,
+                channels_known: true,
             },
         ]
     );
@@ -3521,11 +3560,13 @@ fn audio_bus_activation_follows_the_frozen_layout_when_bus_info_changes_after_ne
             channels: 2,
             is_main: false,
             default_active: false,
+            channels_known: true,
         },
         BusGeometry {
             channels: 2,
             is_main: true,
             default_active: true,
+            channels_known: true,
         },
     ];
     assert_eq!(wrapper.bus_layout.inputs, expected_frozen);
@@ -3708,6 +3749,162 @@ fn an_undescribed_or_unknown_type_secondary_bus_fails_closed_on_deactivation() {
     }
 }
 
+/// VST3 `setActive(0)` does not reset per-bus activation state. If output bus 0
+/// was activated as `kMain` on initial load and a subsequent `kIoChanged` swaps
+/// outputs to `[kAux(stereo, flags=0), kMain(stereo)]`, refusing to deactivate
+/// bus 0 must fail `apply_component_restart()` with `UnstoppableSecondaryBus`
+/// and leave the wrapper inactive rather than running `process` with an active
+/// null bus.
+#[test]
+fn a_previously_activated_bus_that_becomes_aux_after_io_changed_must_deactivate() {
+    let state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+    );
+    let mut wrapper = load(&state, COMBINED_CID);
+    render(&mut wrapper, 1.0, 8);
+
+    // After `kIoChanged`, bus 0 becomes `kAux` with `flags = 0`, yet stays
+    // active from the initial `activateBus(Output, 0, 1)`.
+    let mut still_active_aux = FakeBus::aux(SpeakerArr::kStereo);
+    still_active_aux.active = true;
+    state.buses.lock().expect("bus mutex").outputs =
+        vec![still_active_aux, FakeBus::main(SpeakerArr::kStereo)];
+    state
+        .activate_bus_result
+        .store(kResultFalse, Ordering::Release);
+    state.request_io_changed();
+
+    let error = wrapper
+        .apply_component_restart()
+        .expect_err("refusing to deactivate previously activated bus 0 must fail restart");
+    assert!(
+        matches!(
+            &error,
+            Vst3Error::BusLayout(BusLayoutError::UnstoppableSecondaryBus {
+                name,
+                direction: BusDirection::Output,
+                bus_index: 0,
+                channels: 2,
+            }) if name == "Fake Plugin"
+        ),
+        "unexpected error: {error}"
+    );
+    assert!(
+        !wrapper.activated,
+        "wrapper must stay inactive after restart refusal"
+    );
+    render(&mut wrapper, 1.0, 8);
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+
+    // Positive control: when deactivation succeeds, restart adopts bus 1 cleanly.
+    let ok_state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+    );
+    let mut ok_wrapper = load(&ok_state, COMBINED_CID);
+    render(&mut ok_wrapper, 1.0, 8);
+
+    ok_state.buses.lock().expect("bus mutex").outputs =
+        vec![still_active_aux, FakeBus::main(SpeakerArr::kStereo)];
+    ok_state.request_io_changed();
+
+    assert_eq!(ok_wrapper.apply_component_restart().ok(), Some(true));
+    assert!(ok_wrapper.activated);
+    render(&mut ok_wrapper, 1.0, 8);
+    assert_eq!(
+        ok_state.active_buses(BusDirections_::kOutput as int32),
+        vec![false, true]
+    );
+    assert_eq!(ok_state.observed_outputs(), vec![unfed(2), fed(2)]);
+    assert!(
+        !ok_state
+            .active_null_buffer_violation
+            .load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+}
+
+/// When a secondary bus fails BOTH `getBusInfo` and `getBusArrangement`, its
+/// channel width is unknown (not confirmed empty), so refusing
+/// `activateBus(..., 0)` must still fail closed with `UnstoppableSecondaryBus`
+/// before `setActive(1)`, while confirmed zero-channel buses remain accepted.
+#[test]
+fn a_secondary_bus_failing_both_bus_info_and_arrangement_fails_closed_on_deactivation() {
+    let refusing = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::undescribed_and_unarranged(),
+        ],
+    );
+    refusing
+        .activate_bus_result
+        .store(kResultFalse, Ordering::Release);
+
+    let error = try_load(&refusing, COMBINED_CID)
+        .err()
+        .expect("unknown-width secondary bus refusing deactivation must refuse load");
+    assert!(
+        matches!(
+            &error,
+            Vst3Error::BusLayout(BusLayoutError::UnstoppableSecondaryBus {
+                name,
+                direction: BusDirection::Output,
+                bus_index: 1,
+                channels: 0,
+            }) if name == "Fake Plugin"
+        ),
+        "unexpected error: {error}"
+    );
+    assert_eq!(
+        refusing.set_active_calls.load(Ordering::Acquire),
+        0,
+        "component.setActive(1) must not run after bus deactivation refusal"
+    );
+
+    // Succeeds when deactivation returns kResultOk.
+    let accepting = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::undescribed_and_unarranged(),
+        ],
+    );
+    let mut wrapper = load(&accepting, COMBINED_CID);
+    render(&mut wrapper, 1.0, 8);
+    assert_eq!(
+        accepting.audio_bus_activations(),
+        vec![
+            (BusDirections_::kInput as int32, 0, true),
+            (BusDirections_::kOutput as int32, 0, true),
+            (BusDirections_::kOutput as int32, 1, false),
+        ]
+    );
+    assert_eq!(
+        accepting.active_buses(BusDirections_::kOutput as int32),
+        vec![true, false]
+    );
+
+    // Confirmed 0-channel secondary bus still loads when activateBus returns kNotImplemented.
+    let confirmed_empty = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kEmpty),
+        ],
+    );
+    confirmed_empty
+        .activate_bus_result
+        .store(kNotImplemented, Ordering::Release);
+    let mut empty_wrapper = load(&confirmed_empty, COMBINED_CID);
+    render(&mut empty_wrapper, 1.0, 8);
+    assert_eq!(confirmed_empty.observed_outputs(), vec![fed(2), unfed(0)]);
+}
+
 /// Even if a forged `BusGeometry` slice violates the single-main or
 /// `HOST_CHANNELS` invariant, `point_buses_at_scratch` never hands `scratch`
 /// to a second main bus or to any bus wider than `HOST_CHANNELS`.
@@ -3724,11 +3921,13 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
             channels: 2,
             is_main: true,
             default_active: true,
+            channels_known: true,
         },
         BusGeometry {
             channels: 2,
             is_main: true,
             default_active: true,
+            channels_known: true,
         },
     ];
     let mut buffers = empty_bus_buffers(dup_stereo.len());
@@ -3749,11 +3948,13 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
             channels: 2,
             is_main: true,
             default_active: true,
+            channels_known: true,
         },
         BusGeometry {
             channels: 6,
             is_main: true,
             default_active: true,
+            channels_known: true,
         },
     ];
     let mut buffers = empty_bus_buffers(stereo_then_surround.len());
@@ -3774,11 +3975,13 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
             channels: 6,
             is_main: true,
             default_active: true,
+            channels_known: true,
         },
         BusGeometry {
             channels: 2,
             is_main: true,
             default_active: true,
+            channels_known: true,
         },
     ];
     let mut buffers = empty_bus_buffers(oversized_then_stereo.len());
@@ -3799,6 +4002,7 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
         channels: HOST_CHANNELS + 1,
         is_main: true,
         default_active: true,
+        channels_known: true,
     }];
     let mut buffers = empty_bus_buffers(one_over_host.len());
     // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.

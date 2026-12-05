@@ -1525,6 +1525,11 @@ pub struct Vst3Wrapper {
 
     /// The audio buses this instance runs with, agreed at activation.
     bus_layout: BusLayout,
+    /// Bitmasks of audio buses previously activated by this host (`1u64 << index`),
+    /// preserved across `setActive(0)` restarts and mid-pass errors because VST3
+    /// `setActive(0)` does not reset per-bus activation state.
+    active_input_buses: u64,
+    active_output_buses: u64,
     /// One `AudioBusBuffers` per declared bus, sized at activation because the
     /// bus count is the plugin's and a block may not allocate.
     input_bus_buffers: Vec<AudioBusBuffers>,
@@ -1669,6 +1674,8 @@ impl Vst3Wrapper {
             midi_parameter_scratch: Box::new([(0, 0, 0.0); MAX_MIDI_EVENTS_PER_BLOCK]),
             midi_parameter_count: 0,
             bus_layout: BusLayout::default(),
+            active_input_buses: 0,
+            active_output_buses: 0,
             input_bus_buffers: Vec::new(),
             output_bus_buffers: Vec::new(),
             processing_start_refusals: 0,
@@ -1734,6 +1741,7 @@ impl Vst3Wrapper {
                 component,
                 BusDirection::Input,
                 &bus_layout.inputs,
+                &mut self.active_input_buses,
                 self.instance.name(),
             )
         }?;
@@ -1743,6 +1751,7 @@ impl Vst3Wrapper {
                 component,
                 BusDirection::Output,
                 &bus_layout.outputs,
+                &mut self.active_output_buses,
                 self.instance.name(),
             )
         }?;
