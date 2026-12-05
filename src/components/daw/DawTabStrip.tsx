@@ -136,6 +136,24 @@ const useRevealSelectedTab = (scrollRef: RefObject<HTMLDivElement | null>, activ
     }, [scrollRef, activeId, itemKey]);
 };
 
+const useRecoverTabFocus = (
+    scrollRef: RefObject<HTMLDivElement | null>,
+    focusedTabRef: RefObject<HTMLButtonElement | null>,
+    itemKey: string
+): void => {
+    useLayoutEffect(() => {
+        const focusedTab = focusedTabRef.current;
+        const activeElement = document.activeElement;
+        if (!focusedTab || focusedTab.isConnected) {
+            return;
+        }
+        if (activeElement !== document.body && activeElement !== document.documentElement) {
+            return;
+        }
+        scrollRef.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus();
+    }, [scrollRef, focusedTabRef, itemKey]);
+};
+
 type ScrollEdgeButtonProps = {
     direction: 'left' | 'right';
     visible: boolean;
@@ -194,18 +212,7 @@ export const DawTabStrip = <TId extends string>({
     const itemKey = items.map((item) => item.id).join('\n');
     const { canScrollLeft, canScrollRight } = useScrollEdges(scrollRef, itemKey);
     useRevealSelectedTab(scrollRef, activeId, itemKey);
-
-    useLayoutEffect(() => {
-        const focusedTab = focusedTabRef.current;
-        const activeElement = document.activeElement;
-        if (!focusedTab || focusedTab.isConnected) {
-            return;
-        }
-        if (activeElement !== document.body && activeElement !== document.documentElement) {
-            return;
-        }
-        scrollRef.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus();
-    }, [itemKey]);
+    useRecoverTabFocus(scrollRef, focusedTabRef, itemKey);
 
     const handleTabFocus = (event: FocusEvent<HTMLButtonElement>): void => {
         focusedTabRef.current = event.currentTarget;
