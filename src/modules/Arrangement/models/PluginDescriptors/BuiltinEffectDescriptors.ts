@@ -1200,6 +1200,22 @@ const BUILTIN_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
                 automatable: true,
                 hasAutomation: false,
             },
+            // On cuts the side 24 dB/oct below Mono Bass with no boost at the crossover. A new
+            // device starts on; a stored device without the value reads as off, the old
+            // resonant 12 dB/oct filter (`StoredDeviceParameterMigration`, ADR 0067).
+            {
+                id: 'width-mono-bass-steep',
+                deviceId: 'builtin-stereo-widener',
+                name: 'Steep Mono Bass',
+                type: 'bool',
+                value: 1,
+                defaultValue: 1,
+                minValue: 0,
+                maxValue: 1,
+                unit: '',
+                automatable: false,
+                hasAutomation: false,
+            },
         ],
     },
     {

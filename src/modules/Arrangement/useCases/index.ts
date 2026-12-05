@@ -320,8 +320,8 @@ export { setStretchMode } from './warp/setStretchMode';
 export { getStretchModeInfo, STRETCH_MODES } from './warp/getStretchModeInfo';
 export { addManualWarpMarker } from './warp/addManualWarpMarker';
 export { removeWarpMarker } from './warp/removeWarpMarker';
-export { moveWarpMarker } from './warp/moveWarpMarker';
-export { updateWarpMarkerBeat } from './warp/updateWarpMarkerBeat';
+export { removeWarpMarkers } from './warp/removeWarpMarkers';
+export { toggleWarpMarkerLock } from './warp/toggleWarpMarkerLock';
 export { commitWarpMarkerBeatDrag } from './warp/commitWarpMarkerBeatDrag';
 
 export { interpolateAutomationValue } from './automationQueries/interpolateAutomationValue';
@@ -351,6 +351,7 @@ export { setDeviceState } from './device/setDeviceState';
 export { applyDevicePatchState } from './device/applyDevicePatchState';
 export { getPlannedDevicePatchState } from './device/getPlannedDevicePatchState';
 export { captureDevicePatchCommitValidation } from './device/captureDevicePatchCommitValidation';
+export { getDevicePatchOwnerIncarnation } from './device/getDevicePatchOwnerIncarnation';
 export { getSongStructureHandlers } from './getSongStructureHandlers';
 export { initStalenessDetection } from './freezeBounce/initStalenessDetection';
 export { isImportedStemSetApplied } from './stemImport/isImportedStemSetApplied';

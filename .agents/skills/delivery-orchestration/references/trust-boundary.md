@@ -69,12 +69,14 @@ whose config the script writes, named with `--git-dir`, whose `objects` links to
 own store so fetched objects land where later reads find them and pushes find what they send.
 Automatic gc and maintenance are off there, because they would treat the shared store's objects as
 unreachable. The directory starts with the repository's `origin` tracking refs for negotiation and
-pruning; afterwards only changed tracking refs are written back, each against its seeded value, so
-a concurrent update refuses. A credential-holding Git child refuses to start unless every
-`--git-dir` it names is, character for character, a directory a running transport created; the
-shared repository's own Git directory, a look-alike temporary directory, and a transport directory
-after its transport returned all refuse, and so does a child whose environment sets
-`GIT_COMMON_DIR`, which would move its config back to the shared repository. Git also reads config
+pruning; afterwards every `origin` tracking ref the fetch changed (updated, created or pruned) equals
+what its remote advertised, or is absent when pruned, and a value another writer left on it is never
+kept, while a ref the fetch did not change stays as the repository holds it; any other write failure
+refuses. A credential-holding Git child refuses to start unless every `--git-dir` it names is, character for
+character, a directory a running transport created; the shared repository's own Git directory, a
+look-alike temporary directory, and a transport directory after its transport returned all refuse,
+and so does a child whose environment sets `GIT_COMMON_DIR`, which would move its config back to
+the shared repository. Git also reads config
 from the environment and from global options, so such a child's `GIT_*` environment must equal the
 sterile authorization environment exactly, keys matched as written (another global or system
 config file, `GIT_CONFIG_PARAMETERS`, a further numbered entry, or `GIT_EXEC_PATH` all refuse), and

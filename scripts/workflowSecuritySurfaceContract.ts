@@ -75,6 +75,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
         unit: ['Checkout'],
         'native-macos': ['Checkout'],
         'native-linux': ['Checkout'],
+        'native-windows-crate': ['Checkout'],
         'pr-secrets': ['Checkout trusted scanner', 'Checkout scan target'],
     },
     'wasm-artifacts.yml': { 'build-artifacts': ['Checkout workflow control', 'Checkout source head'] },

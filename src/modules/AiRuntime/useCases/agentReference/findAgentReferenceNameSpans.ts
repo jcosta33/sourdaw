@@ -119,10 +119,22 @@ function getNameSeparators(name: string): string[] {
 }
 
 /**
+ * Whether the folded joiner is a tab the name's own separator there has none of: text written so lists
+ * two names, where the name read across it would be an accident of the words. A dash, spaced or not,
+ * joins a name's words as a space does ("Bass - Drums" states Bass Drums).
+ */
+function separatesListedNames(joiner: string, nameSeparator: string): boolean {
+    return joiner.includes('\t') && !nameSeparator.includes('\t');
+}
+
+/**
  * Whether the folded joiner is only word space, dashes and the punctuation the name's own separator
  * there has, so "Kick In" reads Kick (In) and "Guitar L-R" reads Guitar L/R.
  */
 function joinsAsNameSeparator(joiner: string, nameSeparator: string): boolean {
+    if (separatesListedNames(joiner, nameSeparator)) {
+        return false;
+    }
     return Array.from(joiner).every(
         (character) => NAME_WORD_SPACE.test(character) || nameSeparator.includes(character)
     );
@@ -472,6 +484,11 @@ function findUnindexedSpans(
         }));
 }
 
+/** Earlier start first. The sort is stable, so of two spans starting together the indexed one, the longer, stays first. */
+function compareSpansInTextOrder(left: AgentReferenceTextRange, right: AgentReferenceTextRange): number {
+    return left.start - right.start;
+}
+
 /**
  * Every range of the text that states the name: its words folded as normalizeAgentReferenceText folds
  * them, final sigma aside, in order, the final word in either grammatical number when the forms allow
@@ -491,7 +508,7 @@ function findUnindexedSpans(
  * composed and with every dash as the hyphen, reads as typed and reaches as far as the typed name does,
  * short of the punctuation closing it, wherever the text goes on: "Kick (In)" reads Kick (In) more
  * closely than Kick In, "Hi–Hat" reads Hi-Hat more closely than Hi Hat, and "Lead?" in "mute Lead?!"
- * reads no further than Lead does.
+ * reads no further than Lead does. The ranges come in text order, by start.
  */
 export function findAgentReferenceNameSpans(
     text: string,
@@ -533,5 +550,5 @@ export function findAgentReferenceNameSpans(
         }
         return { start, end, closeness: match.at(-1) === finalToken ? 'folded' : 'number-form' };
     });
-    return [...spans, ...findUnindexedSpans(reading, tokens, separators)];
+    return [...spans, ...findUnindexedSpans(reading, tokens, separators)].toSorted(compareSpansInTextOrder);
 }

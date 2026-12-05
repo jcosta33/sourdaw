@@ -239,10 +239,13 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
         }
 
         const { startBeat, endBeat } = getFreezeRenderSpan(track.clips);
-
         let scheduleTally: RenderScheduleTally = { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [] };
         const renderedBuffer = await renderTrackOffline(freezeRender.target, startBeat, endBeat, {
             tailSeconds,
+            // The buffer keeps the delay it prints at its head (replay depends on it), so the
+            // content runs that long past the region end; the render reaches that far, from the
+            // same device latencies it aligns its strips by.
+            extendByPrintedLatency: true,
             captured: freezeRender,
             onScheduled: (tally) => {
                 scheduleTally = tally;
@@ -350,7 +353,7 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
                         // duration; converting it through tempo twice was what let
                         // the recorded number describe a different length than the
                         // one on disk.
-                        tailLengthSeconds: tailSeconds,
+                        tailLengthSeconds: tailSeconds + (scheduleTally.printedLatencySeconds ?? 0),
                         bakeVersion: FREEZE_BAKE_VERSION,
                     },
                     renderedAt,

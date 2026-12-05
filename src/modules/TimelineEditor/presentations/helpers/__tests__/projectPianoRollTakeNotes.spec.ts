@@ -284,6 +284,56 @@ describe('piano roll frozen take occurrence ownership', () => {
         expect(result.insertOwnerAtBeat(2.5)?.takeId).toBe('first');
         expect(result.insertOwnerAtBeat(4.5)).toBeNull();
     });
+
+    it('keeps the stored start of a base note in a gap that starts on a non-dyadic beat', () => {
+        const gapStart = 0.03;
+        const storedStart = 0.29;
+        expect(gapStart + (storedStart - gapStart)).not.toBe(storedStart);
+        const state = laneState();
+        state.lanes[0]!.activeCompRegions = [{ startBeat: 0, endBeat: gapStart, takeId: 'first' }];
+        const base = { id: 'base-note', pitch: 70, startBeat: storedStart, duration: 1, velocity: 80 };
+
+        const result = projectPianoRollTakeNotes({ id: 'clip', startBeat: 0, endBeat: 6 }, 'track', state, [base]);
+
+        expect(result.baseNotes.map((note) => note.startBeat)).toEqual([storedStart]);
+        expect(result.baseNotes.map((note) => result.baseOwnersByViewId.get(note.id)?.displayedStartBeat)).toEqual([
+            storedStart,
+        ]);
+    });
+
+    it('stores a base-gap drag exactly on its target through the displayed-start arithmetic the drag uses', () => {
+        const gapStart = 0.03;
+        const storedStart = 0.29;
+        const target = 0.175;
+        expect(storedStart + (target - (gapStart + (storedStart - gapStart)))).not.toBe(target);
+        const state = laneState();
+        state.lanes[0]!.activeCompRegions = [{ startBeat: 0, endBeat: gapStart, takeId: 'first' }];
+        const base = { id: 'base-note', pitch: 70, startBeat: storedStart, duration: 1, velocity: 80 };
+
+        const result = projectPianoRollTakeNotes({ id: 'clip', startBeat: 0, endBeat: 6 }, 'track', state, [base]);
+        const owner = result.baseOwnersByViewId.get(result.baseNotes[0]!.id)!;
+
+        // The expression usePianoRollInteractions evaluates for a base-gap drag: stored + (target - shown).
+        expect(owner.row.startBeat + (target - owner.displayedStartBeat)).toBe(target);
+    });
+
+    it('stores a drag of a note in a moved window within one ulp of its target (editPianoRollTakeNote arithmetic)', () => {
+        const target = 0.175;
+        const state = laneState();
+        const moved = { ...first, startBeat: 5.29 };
+        state.lanes[0]!.takes[0]!.midiSource = {
+            ...source,
+            rows: { ...source.rows, notes: { present: true, value: [moved] } },
+        };
+        const result = projectPianoRollTakeNotes({ id: 'clip', startBeat: 0, endBeat: 12 }, 'track', state, []);
+        const owner = result.ownersByViewId.get(result.notes[0]!.id)!;
+
+        const stored = owner.row.startBeat + (target - owner.displayedStartBeat);
+
+        const sourceTarget = 5 + target;
+        expect(stored).not.toBe(owner.row.startBeat);
+        expect(Math.abs(stored - sourceTarget)).toBeLessThanOrEqual(Number.EPSILON * 8);
+    });
 });
 
 describe('piano roll frozen take run-up', () => {

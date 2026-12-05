@@ -1531,6 +1531,9 @@ pub struct Vst3Wrapper {
     output_bus_buffers: Vec<AudioBusBuffers>,
     /// Consecutive blocks in which the plugin has refused to start processing.
     processing_start_refusals: u32,
+    /// The gate's start request those refusals answered. A later one is a new
+    /// episode with a fresh retry budget. Audio thread plain write.
+    refused_start_request: u32,
     /// Whether the plugin has refused a `process` call. Raised by the audio
     /// thread, which may not allocate or take the I/O lock, and read by the
     /// control path, which is the only thread that may report it.
@@ -1542,6 +1545,12 @@ pub struct Vst3Wrapper {
     /// still passed through: only a caller that needs every block processed
     /// (an offline print) refuses on it.
     processing_start_refused: bool,
+    /// Whether the refusal standing now has already raised the service hint.
+    /// Cleared when the start succeeds, or when the host stops wanting processing
+    /// (which raises the hint so the control path retracts the refusal), so each
+    /// refusal episode raises it once; `processing_start_refused` is the
+    /// sticky record that one ever happened. Audio thread plain write.
+    start_refusal_signalled: bool,
     /// Whether that refusal has already been reported. A plugin that refuses
     /// every block would otherwise print once per control visit for the rest of
     /// the session.
@@ -1663,8 +1672,10 @@ impl Vst3Wrapper {
             input_bus_buffers: Vec::new(),
             output_bus_buffers: Vec::new(),
             processing_start_refusals: 0,
+            refused_start_request: 0,
             process_refused: false,
             processing_start_refused: false,
+            start_refusal_signalled: false,
             process_refusal_reported: false,
             reported_restart_flags: 0,
             layout_refusal: None,
@@ -2174,7 +2185,7 @@ impl Vst3Wrapper {
         if let Some(line) = self.layout_refusal_line() {
             return Some(line);
         }
-        // The latch never resets, so a refused start is current only while the
+        // The latch is sticky, so a refused start is current only while the
         // host still wants processing and the plugin is not in it; a requested
         // stop is not a refusal.
         let refused_now = self.processing_start_refused
@@ -2183,10 +2194,7 @@ impl Vst3Wrapper {
         // The refused-start path hands the engine's input back for every
         // plugin, instrument or not (`pass_through`).
         refused_now.then(|| {
-            format!(
-                "'{}' refused to start processing; its blocks pass through unprocessed",
-                self.instance.name()
-            )
+            "it refused to start processing; its blocks pass through unprocessed".to_string()
         })
     }
 
@@ -2431,7 +2439,15 @@ impl Vst3Wrapper {
         self.sync_processing_state();
 
         if !self.processing.is_processing() {
-            if self.processing.wants_processing() && !self.processing_start_refused {
+            if !self.processing.wants_processing() {
+                if self.start_refusal_signalled {
+                    // The host stopped what the plugin refused to start: the
+                    // control path retracts the out-of-service line.
+                    self.start_refusal_signalled = false;
+                    signal_pending_service_change();
+                }
+            } else if !self.start_refusal_signalled {
+                self.start_refusal_signalled = true;
                 self.processing_start_refused = true;
                 signal_pending_service_change();
             }
@@ -2832,7 +2848,9 @@ impl HostedPluginRuntime for Vst3Wrapper {
     /// A plugin that keeps refusing to start is asked a bounded number of times
     /// and then left alone. Retrying on every block spends an unbounded number of
     /// vendor calls on the audio thread for an answer that has not changed, and
-    /// the block passes through either way.
+    /// the block passes through either way. The bound is per start request: a
+    /// stop and a later start — a cancelled unload, a recovery, a latency
+    /// re-setup — ask again, even when no block ran between them.
     fn sync_processing_state(&mut self) {
         let wants = self.processing.wants_processing();
         if wants == self.processing.is_processing() {
@@ -2851,6 +2869,11 @@ impl HostedPluginRuntime for Vst3Wrapper {
             return;
         }
 
+        let start_request = self.processing.start_request();
+        if start_request != self.refused_start_request {
+            self.refused_start_request = start_request;
+            self.processing_start_refusals = 0;
+        }
         if self.processing_start_refusals >= MAX_PROCESSING_START_REFUSALS {
             return;
         }
@@ -2859,8 +2882,9 @@ impl HostedPluginRuntime for Vst3Wrapper {
         if entered_processing(unsafe { processor.setProcessing(1) }) {
             self.processing.mark_started();
             self.processing_start_refusals = 0;
-            if self.processing_start_refused {
+            if self.start_refusal_signalled {
                 // A refused start has now succeeded: the slot is served again.
+                self.start_refusal_signalled = false;
                 signal_pending_service_change();
             }
             return;
