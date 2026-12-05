@@ -19,7 +19,8 @@ same route.
 
 ## Command reference
 
-[Commands and flags](references/commands.md) includes maintenance, recovery and closure.
+[Commands and flags](references/commands.md) includes maintenance, recovery, closure and the
+[local delivery role CLI](references/commands.md#local-delivery-role-cli).
 
 ### Protected primary package route
 
