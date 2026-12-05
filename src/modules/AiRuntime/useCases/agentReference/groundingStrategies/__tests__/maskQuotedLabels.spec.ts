@@ -22,6 +22,8 @@ describe('maskQuotedLabels', () => {
         ["Please mask 'Round Drums' now", "Please mask '           ' now"],
         ["Mute 'Round the Drums' track", "Mute '               ' track"],
         ["Please mask 'Round the Keys' now", "Please mask '              ' now"],
+        ["Make 'em Keys' track louder", "Make '       ' track louder"],
+        ["Make 'cause Keys' track louder", "Make '          ' track louder"],
         ["Mute the 'Till Dawn!' track", "Mute the '          ' track"],
         ["Make the 'Round Robin.' track louder", "Make the '            ' track louder"],
         ["Make the 'Kay?' track louder", "Make the '    ' track louder"],
