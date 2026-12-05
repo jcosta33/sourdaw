@@ -3351,10 +3351,11 @@ fn empty_bus_buffers(count: usize) -> Vec<AudioBusBuffers> {
 
 /// Refill the per-bus buffer descriptors in place for one block.
 ///
-/// Only the main bus is fed: the host renders one stereo pair, so a sidechain or
-/// an auxiliary output gets a null channel array with every one of its declared
-/// channels flagged silent, which is how VST3 spells "this bus carries nothing
-/// this block" without inventing buffers for it.
+/// Only the first main bus — and only when its width fits within
+/// `HOST_CHANNELS` — is fed: the host renders one stereo pair, so a sidechain,
+/// any secondary bus, or an unfeedable bus gets a null channel array with every
+/// one of its declared channels flagged silent, which is how VST3 spells "this
+/// bus carries nothing this block" without inventing buffers for it.
 ///
 /// # Safety
 /// `scratch` must address at least `HOST_CHANNELS` valid channel pointers that
@@ -3364,12 +3365,16 @@ unsafe fn point_buses_at_scratch(
     geometry: &[BusGeometry],
     scratch: *mut *mut f32,
 ) {
+    let mut assigned_main = false;
     for (buffer, bus) in buffers.iter_mut().zip(geometry.iter()) {
         buffer.numChannels = bus.channels as int32;
-        if bus.is_main && bus.channels > 0 {
-            buffer.silenceFlags = 0;
-            buffer.__field0.channelBuffers32 = scratch;
-            continue;
+        if bus.is_main && !assigned_main {
+            assigned_main = true;
+            if bus.channels > 0 && bus.channels <= HOST_CHANNELS {
+                buffer.silenceFlags = 0;
+                buffer.__field0.channelBuffers32 = scratch;
+                continue;
+            }
         }
         buffer.silenceFlags = silent_channel_flags(bus.channels);
         buffer.__field0.channelBuffers32 = ptr::null_mut();

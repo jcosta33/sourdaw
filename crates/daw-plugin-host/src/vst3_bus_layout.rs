@@ -37,7 +37,7 @@ const MAX_AUDIO_BUSES: int32 = 64;
 pub struct BusGeometry {
     /// Channels the plugin accepted for this bus.
     pub channels: usize,
-    /// Whether the host's own scratch is mapped onto this bus. Exactly one bus
+    /// Whether the host's own scratch is mapped onto this bus. At most one bus
     /// per direction is the main one; every other is declared and fed nothing.
     pub is_main: bool,
 }
@@ -261,15 +261,22 @@ unsafe fn declared_buses(component: &ComPtr<IComponent>, direction: int32) -> Ve
         })
         .collect();
 
-    // VST3 names bus zero the main bus by convention, and a plugin that labels
-    // none of its buses `kMain` still has one. Falling back to the first bus is
-    // what keeps such a plugin from running with no main bus at all.
-    if !buses.iter().any(|bus| bus.is_main) {
-        if let Some(first) = buses.first_mut() {
-            first.is_main = true;
-        }
-    }
+    normalize_main_bus(&mut buses);
     buses
+}
+
+/// Enforce the single-main-bus invariant on one direction's declared buses.
+///
+/// The first bus the plugin marked `kMain` is the main bus. VST3 names bus zero
+/// the main bus by convention, so a plugin that labels none of its buses
+/// `kMain` falls back to bus zero rather than running with no main bus at all.
+/// Any subsequent `kMain` bus is demoted so at most one bus per direction ever
+/// participates in main-pair negotiation or claims the host's scratch.
+fn normalize_main_bus(buses: &mut [DeclaredBus]) {
+    let main_index = buses.iter().position(|bus| bus.is_main).unwrap_or(0);
+    for (index, bus) in buses.iter_mut().enumerate() {
+        bus.is_main = index == main_index;
+    }
 }
 
 /// The arrangement the plugin already has on a bus, when it will say.
@@ -360,11 +367,17 @@ fn requested_arrangements(
     buses: &[DeclaredBus],
     main_width: Option<usize>,
 ) -> Vec<SpeakerArrangement> {
+    let mut seen_main = false;
     buses
         .iter()
-        .map(|bus| match (bus.is_main, main_width) {
-            (true, Some(width)) => host_arrangement(width),
-            _ => bus.arrangement,
+        .map(|bus| {
+            if bus.is_main && !seen_main {
+                seen_main = true;
+                if let Some(width) = main_width {
+                    return host_arrangement(width);
+                }
+            }
+            bus.arrangement
         })
         .collect()
 }
@@ -380,23 +393,32 @@ unsafe fn accepted_geometry(
     declared: &[DeclaredBus],
     direction: int32,
 ) -> Vec<BusGeometry> {
+    build_accepted_geometry(declared, |index| {
+        let mut arrangement: SpeakerArrangement = SpeakerArr::kEmpty;
+        // SAFETY: initialised processor by this fn's contract; `arrangement`
+        // is a local the plugin writes for the call's duration only.
+        (unsafe { processor.getBusArrangement(direction, index as int32, &mut arrangement) }
+            == kResultOk)
+            .then_some(arrangement)
+    })
+}
+
+fn build_accepted_geometry(
+    declared: &[DeclaredBus],
+    mut reported_arrangement: impl FnMut(usize) -> Option<SpeakerArrangement>,
+) -> Vec<BusGeometry> {
+    let mut seen_main = false;
     declared
         .iter()
         .enumerate()
         .map(|(index, bus)| {
-            let mut arrangement: SpeakerArrangement = SpeakerArr::kEmpty;
-            // SAFETY: initialised processor by this fn's contract; `arrangement`
-            // is a local the plugin writes for the call's duration only.
-            let answered =
-                unsafe { processor.getBusArrangement(direction, index as int32, &mut arrangement) }
-                    == kResultOk;
+            let is_main = bus.is_main && !seen_main;
+            if is_main {
+                seen_main = true;
+            }
             BusGeometry {
-                channels: if answered {
-                    arrangement_channels(arrangement)
-                } else {
-                    bus.channels
-                },
-                is_main: bus.is_main,
+                channels: reported_arrangement(index).map_or(bus.channels, arrangement_channels),
+                is_main,
             }
         })
         .collect()
@@ -536,6 +558,95 @@ mod tests {
             with_sidechain.main_output_channels(),
             0,
             "a direction with no bus has no main width"
+        );
+    }
+
+    fn declared(channels: usize, is_main: bool, arrangement: SpeakerArrangement) -> DeclaredBus {
+        DeclaredBus {
+            channels,
+            is_main,
+            arrangement,
+        }
+    }
+
+    /// Only the first `kMain` bus per direction may stay main; any further
+    /// `kMain` bus is demoted so arrangement negotiation and scratch mapping
+    /// never treat two buses as main.
+    #[test]
+    fn normalize_main_bus_keeps_only_the_first_main_bus_and_falls_back_to_bus_zero() {
+        let mut multi_main = vec![
+            declared(2, true, SpeakerArr::kStereo),
+            declared(6, true, silent_channel_flags(6)),
+            declared(2, true, SpeakerArr::kStereo),
+        ];
+        normalize_main_bus(&mut multi_main);
+        assert_eq!(
+            multi_main.iter().map(|bus| bus.is_main).collect::<Vec<_>>(),
+            vec![true, false, false]
+        );
+
+        let mut aux_then_multi_main = vec![
+            declared(1, false, SpeakerArr::kMono),
+            declared(2, true, SpeakerArr::kStereo),
+            declared(2, true, SpeakerArr::kStereo),
+        ];
+        normalize_main_bus(&mut aux_then_multi_main);
+        assert_eq!(
+            aux_then_multi_main
+                .iter()
+                .map(|bus| bus.is_main)
+                .collect::<Vec<_>>(),
+            vec![false, true, false]
+        );
+
+        let mut no_main = vec![
+            declared(2, false, SpeakerArr::kStereo),
+            declared(1, false, SpeakerArr::kMono),
+        ];
+        normalize_main_bus(&mut no_main);
+        assert_eq!(
+            no_main.iter().map(|bus| bus.is_main).collect::<Vec<_>>(),
+            vec![true, false]
+        );
+
+        let mut empty: Vec<DeclaredBus> = Vec::new();
+        normalize_main_bus(&mut empty);
+        assert!(empty.is_empty());
+    }
+
+    /// Even if unnormalized declarations reach `requested_arrangements` or
+    /// `build_accepted_geometry`, only the first main bus is negotiated or
+    /// marked main in the frozen `BusGeometry`.
+    #[test]
+    fn negotiation_and_accepted_geometry_enforce_one_main_bus() {
+        let six_ch = silent_channel_flags(6);
+        let unnormalized = vec![
+            declared(2, true, SpeakerArr::kStereo),
+            declared(6, true, six_ch),
+        ];
+
+        assert_eq!(
+            requested_arrangements(&unnormalized, Some(1)),
+            vec![SpeakerArr::kMono, six_ch]
+        );
+
+        let geometry = build_accepted_geometry(&unnormalized, |index| match index {
+            0 => Some(SpeakerArr::kStereo),
+            1 => Some(six_ch),
+            _ => None,
+        });
+        assert_eq!(
+            geometry,
+            vec![
+                BusGeometry {
+                    channels: 2,
+                    is_main: true,
+                },
+                BusGeometry {
+                    channels: 6,
+                    is_main: false,
+                },
+            ]
         );
     }
 }

@@ -3172,6 +3172,184 @@ fn a_plugin_that_refuses_every_arrangement_the_host_can_feed_is_refused_at_load(
     );
 }
 
+/// A plugin that declares a second `kMain` bus wider than the host's stereo
+/// scratch must keep only its first `kMain` bus as main: the second bus stays
+/// unmapped and flagged silent, even when the plugin refuses arrangement changes,
+/// so the audio thread never points a 6-channel bus at the 2-pointer stack array.
+#[test]
+fn a_second_surround_main_bus_is_unfed_and_flagged_silent() {
+    for refuses_arrangements in [true, false] {
+        let state = FakeState::with_buses(
+            vec![
+                FakeBus::main(SpeakerArr::kStereo),
+                FakeBus::main(SIX_CHANNELS),
+            ],
+            vec![
+                FakeBus::main(SpeakerArr::kStereo),
+                FakeBus::main(SIX_CHANNELS),
+            ],
+        );
+        state
+            .refuses_arrangements
+            .store(refuses_arrangements, Ordering::Release);
+        let mut wrapper = load(&state, COMBINED_CID);
+
+        render(&mut wrapper, 1.0, 8);
+
+        assert_eq!(
+            wrapper.bus_layout.inputs,
+            vec![
+                BusGeometry {
+                    channels: 2,
+                    is_main: true,
+                },
+                BusGeometry {
+                    channels: 6,
+                    is_main: false,
+                },
+            ],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert_eq!(
+            wrapper.bus_layout.outputs,
+            vec![
+                BusGeometry {
+                    channels: 2,
+                    is_main: true,
+                },
+                BusGeometry {
+                    channels: 6,
+                    is_main: false,
+                },
+            ],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert_eq!(
+            state.observed_inputs(),
+            vec![fed(2), unfed(6)],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert_eq!(
+            state.observed_outputs(),
+            vec![fed(2), unfed(6)],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+    }
+}
+
+/// A plugin that declares two stereo `kMain` output buses gets the host's output
+/// scratch only on bus zero; mapping both onto the same scratch would let the
+/// second bus alias and overwrite the main output.
+#[test]
+fn a_second_stereo_main_output_bus_does_not_alias_output_scratch() {
+    let state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    );
+    let mut wrapper = load(&state, COMBINED_CID);
+
+    render(&mut wrapper, 1.0, 8);
+
+    assert_eq!(
+        wrapper.bus_layout.outputs,
+        vec![
+            BusGeometry {
+                channels: 2,
+                is_main: true,
+            },
+            BusGeometry {
+                channels: 2,
+                is_main: false,
+            },
+        ]
+    );
+    assert_eq!(state.observed_inputs(), vec![fed(2)]);
+    assert_eq!(state.observed_outputs(), vec![fed(2), unfed(2)]);
+}
+
+/// Even if a forged `BusGeometry` slice violates the single-main or
+/// `HOST_CHANNELS` invariant, `point_buses_at_scratch` never hands `scratch`
+/// to a second main bus or to any bus wider than `HOST_CHANNELS`.
+#[test]
+fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
+    let mut ch0 = [0.0f32; 4];
+    let mut ch1 = [0.0f32; 4];
+    let mut scratch_ptrs = [ch0.as_mut_ptr(), ch1.as_mut_ptr()];
+    let scratch = scratch_ptrs.as_mut_ptr();
+
+    // Duplicate 2-channel main buses: only bus 0 gets scratch.
+    let dup_stereo = [
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+        },
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+        },
+    ];
+    let mut buffers = empty_bus_buffers(dup_stereo.len());
+    // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
+    unsafe { point_buses_at_scratch(&mut buffers, &dup_stereo, scratch) };
+    assert_eq!(buffers[0].numChannels, 2);
+    assert_eq!(buffers[0].silenceFlags, 0);
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert_eq!(unsafe { buffers[0].__field0.channelBuffers32 }, scratch);
+    assert_eq!(buffers[1].numChannels, 2);
+    assert_eq!(buffers[1].silenceFlags, silent_channel_flags(2));
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert!(unsafe { buffers[1].__field0.channelBuffers32 }.is_null());
+
+    // 2-channel main followed by 6-channel main: bus 1 stays null and silent.
+    let stereo_then_surround = [
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+        },
+        BusGeometry {
+            channels: 6,
+            is_main: true,
+        },
+    ];
+    let mut buffers = empty_bus_buffers(stereo_then_surround.len());
+    // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
+    unsafe { point_buses_at_scratch(&mut buffers, &stereo_then_surround, scratch) };
+    assert_eq!(buffers[0].silenceFlags, 0);
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert_eq!(unsafe { buffers[0].__field0.channelBuffers32 }, scratch);
+    assert_eq!(buffers[1].numChannels, 6);
+    assert_eq!(buffers[1].silenceFlags, silent_channel_flags(6));
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert!(unsafe { buffers[1].__field0.channelBuffers32 }.is_null());
+
+    // Oversized main bus (6 channels) followed by a duplicate 2-channel main bus:
+    // neither receives scratch.
+    let oversized_then_stereo = [
+        BusGeometry {
+            channels: 6,
+            is_main: true,
+        },
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+        },
+    ];
+    let mut buffers = empty_bus_buffers(oversized_then_stereo.len());
+    // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
+    unsafe { point_buses_at_scratch(&mut buffers, &oversized_then_stereo, scratch) };
+    assert_eq!(buffers[0].numChannels, 6);
+    assert_eq!(buffers[0].silenceFlags, silent_channel_flags(6));
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert!(unsafe { buffers[0].__field0.channelBuffers32 }.is_null());
+    assert_eq!(buffers[1].numChannels, 2);
+    assert_eq!(buffers[1].silenceFlags, silent_channel_flags(2));
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert!(unsafe { buffers[1].__field0.channelBuffers32 }.is_null());
+}
+
 // ── Host stream ─────────────────────────────────────────────────────────
 
 /// Every argument these take crosses the COM boundary from a plugin, where a
