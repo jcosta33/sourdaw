@@ -171,7 +171,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:ec9d1bf6ce5912d9bd9d9cc16460a1946fd171bba1918cd55165bbbfe25f4c4a:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:221ca94a3d4ccabc5e495e97ef8e888c93eeb79ba28be47328d17e1a40ebc958:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:7ff0851fcf10cc371cc0df9dd416354a4d7682392110397a5641e58ee8eb6b07:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -298,7 +298,7 @@
                 "exact collaboration-server npm lock graph"
             ],
             "digests": [
-                "sha256:c38eb0c06f7c5fbf5570aa7fe5f23cd4abfcfc7ccf7f0b223819ad2ab2a2d752",
+                "sha256:a2cd8c1d5b4be0a3173d0427db4cbf489546b351caa5cbf8d24e6f27e1a5ff75",
                 "sha256:a94654faf2322892cd82b403a21b97fe3d8c88df091e1724c685bc6217eb6550",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:2823e4069598991f322be59e18fff42cffbd2c9c8b29897516bf4d9a5b8d8576:public/legal/THIRD-PARTY-NOTICES.md"
@@ -424,7 +424,7 @@
                 "exact Cargo lock graph"
             ],
             "digests": [
-                "sha256:776a7a8d8a0d62cc5c7f1f0042079ab9ab91e5e6e5f65d60712220390e821656",
+                "sha256:5729d6db4b5c20c657398ebbac0cea7556d20f5b3dfc81d17c15f4379d3d577b",
                 "sha256:57f5b3fc8207b24fad956e3a8a52cfd2d527420cb753257bbd5f698d0cfc3e1e:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
             ],
             "licenses": [
@@ -1924,7 +1924,7 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "01bc9391fac0512250a8fe6015d491b013c046dc6aaed5eca9dbfcfe504229bf",
+            "sha256": "08b15a0bb62045fd98f0456188de389ab8f022c3b713226fefcf1739c768350b",
             "projection": "package-json-packaging"
         },
         {
@@ -1937,7 +1937,7 @@
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "c38eb0c06f7c5fbf5570aa7fe5f23cd4abfcfc7ccf7f0b223819ad2ab2a2d752"
+            "sha256": "a2cd8c1d5b4be0a3173d0427db4cbf489546b351caa5cbf8d24e6f27e1a5ff75"
         },
         {
             "path": "Cargo.toml",
@@ -1946,7 +1946,7 @@
         },
         {
             "path": "Cargo.lock",
-            "sha256": "776a7a8d8a0d62cc5c7f1f0042079ab9ab91e5e6e5f65d60712220390e821656"
+            "sha256": "5729d6db4b5c20c657398ebbac0cea7556d20f5b3dfc81d17c15f4379d3d577b"
         },
         {
             "path": "src/modules/AiRuntime/repositories/webLlm/webLlmArtifactManifest.generated.json",
