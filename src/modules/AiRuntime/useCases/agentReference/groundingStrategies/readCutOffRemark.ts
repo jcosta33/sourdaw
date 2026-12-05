@@ -2,13 +2,15 @@ import { TRACK_KIND_NOUNS } from '../protectionObjectForms';
 import { refinementActionWords } from '../refinementActionWords';
 import { refinementRequestReading } from '../refinementRequestReading';
 
+import { ARTICLE } from './determinerPattern';
 import { getRetractionCues } from './getRetractionCues';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { normalizePromptText } from './normalizePromptText';
 import { type PromptClause } from './promptScope';
+import { restoreStandaloneRetractionCues } from './restoreStandaloneRetractionCues';
 
 const NAMED_OBJECT_PHRASE = new RegExp(
-    `(\\b(?:the|a|an)\\s+)((?:[\\p{L}\\p{N}]+\\s+){1,3})(?=(?:${[...TRACK_KIND_NOUNS].join('|')})(?![\\p{L}\\p{N}]))`,
+    `(\\b${ARTICLE}\\s+)((?:[\\p{L}\\p{N}]+\\s+){1,3})(?=(?:${[...TRACK_KIND_NOUNS].join('|')})(?![\\p{L}\\p{N}]))`,
     'giu'
 );
 
@@ -29,7 +31,8 @@ function withoutEnclosedNames(masked: string): string {
  * not in the Bridge", "leave Snare alone") belongs to the protection readers, and any other clause is read on.
  */
 export function readCutOffRemark(clause: PromptClause): 'retracts' | 'excepts' | 'other' {
-    if (getRetractionCues(withoutEnclosedNames(clause.masked).toLocaleLowerCase()).length > 0) {
+    const maskedForCues = restoreStandaloneRetractionCues(clause.text, withoutEnclosedNames(clause.masked));
+    if (getRetractionCues(maskedForCues.toLocaleLowerCase()).length > 0) {
         return 'retracts';
     }
     const protects = refinementActionWords.protectionClosingWords.test(normalizePromptText(clause.masked));

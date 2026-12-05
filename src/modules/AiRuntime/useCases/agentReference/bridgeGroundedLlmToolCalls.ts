@@ -131,6 +131,7 @@ import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeO
 import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
+import { findInlineLevelRange } from './groundingStrategies/findInlineLevelRange';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
 import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPromptEvidence';
@@ -1806,6 +1807,15 @@ function resolveActionPromptScope({
                     continue;
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
+                    const inlineRange = findInlineLevelRange({
+                        actionName,
+                        clause,
+                        context,
+                        entry: catalog.find((candidate) => candidate.actionType === actionName),
+                    });
+                    if (inlineRange !== null) {
+                        ranges.push(inlineRange);
+                    }
                     continue;
                 }
                 const sendSetScope = getSendSetScope({
@@ -1860,6 +1870,14 @@ function resolveActionPromptScope({
                 : null;
         if (directionalIntentPhrase) {
             matchingScopes.push({ ...clause, directional: true, matchedIntentPhrase: directionalIntentPhrase });
+            continue;
+        }
+        if (
+            continuesScope &&
+            !/□/u.test(clause.masked) &&
+            refinementCourtesy.strict.has(normalizePromptText(clause.masked))
+        ) {
+            takesContinuation = decibelLevelForms.length > 0;
         }
     }
     const appliesOneExplicitScopeToCompilerExpansion = compilerExpandedTargets && matchingScopes.length === 1;

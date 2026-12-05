@@ -5,9 +5,11 @@ import { readStoredCommandObjects, type ReadCommandRemoval } from '../../validat
 
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { getRetractionCues } from './groundingStrategies/getRetractionCues';
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { maskStatedNames } from './groundingStrategies/maskStatedNames';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { restoreStandaloneRetractionCues } from './groundingStrategies/restoreStandaloneRetractionCues';
 import { proposalCommandShape } from './proposalCommandShape';
 import { readStatedName } from './readStatedName';
 import { refinementCourtesy } from './refinementCourtesy';
@@ -571,6 +573,19 @@ type ClauseBesideRemoval = {
     describesAddition: boolean;
 };
 
+function maskRemovalClauseForCues(clause: ClauseReading, statedNames: readonly string[]): string {
+    const withCreatedMasked = clause.masked.split('');
+    if (clause.directives.some((directive) => directive.intention === 'remove')) {
+        for (const mention of clause.mentions) {
+            if (mention.id?.startsWith('created:')) {
+                withCreatedMasked.fill(PROJECT_REFERENCE_MASK_GLYPH, mention.start, mention.end);
+            }
+        }
+    }
+    const statedMasked = maskStatedNames(withCreatedMasked.join(''), statedNames);
+    return restoreStandaloneRetractionCues(clause.text, statedMasked);
+}
+
 function readClauseBesideRemoval(
     clause: ClauseReading,
     describesAddition: boolean,
@@ -579,7 +594,7 @@ function readClauseBesideRemoval(
 ): ClauseBesideRemoval {
     // A retraction withdraws the removal and the addition it follows alike, even worded as a removal
     // ("skip it"), and a described addition's continuation ("using the published values") is never one.
-    if (getRetractionCues(maskStatedNames(clause.masked, scope.statedNames).toLocaleLowerCase()).length > 0) {
+    if (getRetractionCues(maskRemovalClauseForCues(clause, scope.statedNames).toLocaleLowerCase()).length > 0) {
         return { unread: true, describesAddition };
     }
     if (clause.directives.some((directive) => directive.intention === 'remove')) {

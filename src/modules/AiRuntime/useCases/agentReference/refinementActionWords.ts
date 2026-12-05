@@ -53,6 +53,15 @@ const PROTECTION_CLOSING_PHRASES: readonly string[] = [
     'on\\s+(?:its|their)\\s+own',
     'by\\s+(?:itself|themselves)',
 ];
+/** The state phrases a protection closes on after its object ("keep the Drum Bus unchanged"). */
+const PROTECTION_STATE_CLOSING_PHRASES: readonly string[] = [
+    'unchanged',
+    'untouched',
+    'the\\s+same',
+    'as\\s+(?:it\\s+)?is',
+    'as\\s+proposed',
+    'the\\s+way\\s+it\\s+is',
+];
 const restrictionPattern = (phrases: readonly string[]) =>
     new RegExp(`(?:^|\\s)(?:${phrases.join('|')})(?:\\s|$)`, 'u');
 const RESTRICTION_WORDS = restrictionPattern([...RESTRICTION_PHRASES, ...PROTECTION_CLOSING_PHRASES]);
@@ -61,11 +70,8 @@ const LEVEL_RESTRICTION_WORDS = restrictionPattern(RESTRICTION_PHRASES);
 /** The words a protection closes on ("leave Vocals alone", "keep the Bass unchanged"), which restrict no level. */
 const PROTECTION_CLOSING_WORDS = restrictionPattern([
     ...PROTECTION_CLOSING_PHRASES,
-    'unchanged',
-    'untouched',
+    ...PROTECTION_STATE_CLOSING_PHRASES,
     'intact',
-    'as\\s+(?:it\\s+)?is',
-    'the\\s+same',
 ]);
 
 /**
@@ -227,6 +233,7 @@ export const refinementActionWords = {
     restrictionWords: RESTRICTION_WORDS,
     levelRestrictionWords: LEVEL_RESTRICTION_WORDS,
     protectionClosingWords: PROTECTION_CLOSING_WORDS,
+    protectionStateClosingPhrases: PROTECTION_STATE_CLOSING_PHRASES,
     actionWords: readActionWords,
     isSame: isSameWords,
     toggle: readToggle,

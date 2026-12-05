@@ -1,0 +1,58 @@
+import { NAME_QUOTE_CLOSERS, NAME_QUOTE_OPENERS } from './findStatedNameSpans';
+import { getRetractionCues } from './getRetractionCues';
+import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
+
+const OBJECT_REFERENCE_PRECEDER =
+    /\b(?:named|called|the|a|an|this|that|my|your|our|turn|make|set|put|bring|move|lower|raise|drop|boost|cut|mute|unmute|solo|unsolo|arm|disarm|pan|rename|remove|omit|exclude|skip|delete|keep|leave|preserve|retain|with|without|except|touch|touching|change|changing|and|or|of|on|for|to|from|at)\s+$/iu;
+const OBJECT_REFERENCE_FOLLOWER =
+    /^\s+(?:track|channel|bus|return|group|vca|clip|device|down|up|gain|volume|fader|level|pan|mute|solo|arm|by|to|at)\b/iu;
+const CLOSING_PUNCTUATION = /^[\s.!?,;:)\]'"’”]*$/u;
+
+function isQuotedCue(text: string, start: number, end: number): boolean {
+    const before = text[start - 1];
+    const after = text[end];
+    return (
+        before !== undefined &&
+        after !== undefined &&
+        NAME_QUOTE_OPENERS.includes(before) &&
+        NAME_QUOTE_CLOSERS.includes(after)
+    );
+}
+
+function isActingAsObjectReference(rawText: string, maskedText: string, start: number, end: number): boolean {
+    if (
+        maskedText[start - 1] === PROJECT_REFERENCE_MASK_GLYPH ||
+        maskedText[end] === PROJECT_REFERENCE_MASK_GLYPH ||
+        isQuotedCue(rawText, start, end)
+    ) {
+        return true;
+    }
+    if (OBJECT_REFERENCE_PRECEDER.test(rawText.slice(0, start)) || OBJECT_REFERENCE_FOLLOWER.test(rawText.slice(end))) {
+        return true;
+    }
+    return !CLOSING_PUNCTUATION.test(rawText.slice(end));
+}
+
+/**
+ * Restores raw text across any retraction cue in `rawText` that object-reference masking blanked only
+ * because a project object happened to share the cue's words ("turn Vocals down 2 dB, forget that"
+ * beside a track called "Forget That"). References enclosed by quotes, naming/object words, verbs or
+ * longer object names ("Oops Pad", "No Wait FX") remain masked.
+ */
+export function restoreStandaloneRetractionCues(rawText: string, maskedText: string): string {
+    const characters = maskedText.split('');
+    for (const cue of getRetractionCues(rawText.toLocaleLowerCase())) {
+        const start = cue.index;
+        const end = start + cue.text.length;
+        const sliceMasked = maskedText.slice(start, end);
+        if (!sliceMasked.includes(PROJECT_REFERENCE_MASK_GLYPH)) {
+            continue;
+        }
+        if (isActingAsObjectReference(rawText, maskedText, start, end)) {
+            continue;
+        }
+        const rawChars = rawText.slice(start, end).split('');
+        characters.splice(start, rawChars.length, ...rawChars);
+    }
+    return characters.join('');
+}

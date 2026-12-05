@@ -207,14 +207,128 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
         });
     });
 
-    it.each(['thanks', 'please', 'because it is too loud', 'leave Snare alone'])(
-        'still grounds the cut when a clause cut off after it is %j',
-        (clause) => {
-            const result = ground(`turn Vocals down 2 dB, ${clause}`, ['track-vocals']);
-            expect(result.rejections).toEqual([]);
-            expect(result.actions).toHaveLength(1);
+    it.each([
+        'thanks',
+        'please',
+        'because it is too loud',
+        'leave Snare alone',
+        'leave Snare as proposed',
+        'Snare stays the way it is',
+    ])('still grounds the cut when a clause cut off after it is %j', (clause) => {
+        const result = ground(`turn Vocals down 2 dB, ${clause}`, ['track-vocals']);
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toHaveLength(1);
+    });
+
+    it('grounds nothing when an added object name matches a later trailing retraction', () => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [{ name: 'addTrack', arguments: { name: 'Forget That', kind: 'audio' } }],
+            prompt: 'add an audio track named "Forget That", forget that',
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
+    });
+
+    it.each(['forget that', 'no wait'])(
+        'grounds nothing for trailing "%s" even when a project track shares its name',
+        (cue) => {
+            const namedContext: ProjectContext = {
+                ...context,
+                tracks: [
+                    ...context.tracks,
+                    createTrack({ id: 'track-forget-that', name: 'Forget That' }),
+                    createTrack({ id: 'track-no-wait', name: 'No Wait' }),
+                ],
+            };
+            const result = bridgeGroundedLlmToolCalls({
+                calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+                prompt: `turn Vocals down 2 dB, ${cue}`,
+                context: namedContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(result.actions).toEqual([]);
         }
     );
+
+    it.each([
+        ['mute Vocals - just kidding', [{ name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } }]],
+        ['mute Vocals, just kidding', [{ name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } }]],
+        ['mute Vocals - no wait', [{ name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } }]],
+        ['mute Vocals - oops', [{ name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } }]],
+        ['pan Vocals 20% left - oops', [{ name: 'setTrackPan', arguments: { trackId: 'track-vocals', pan: -20 } }]],
+        [
+            'set Vocals gain to 80% - oops',
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.8 } }],
+        ],
+        [
+            'set Vocals volume to 75% - only for now',
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.75 } }],
+        ],
+        [
+            'turn Vocals down 2 dB because it is clipping - just kidding',
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+        ],
+    ] as const)('grounds nothing for retracted or qualified non-level/post-reason request %j', (prompt, calls) => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls,
+            prompt,
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
+    });
+
+    it('still grounds the replacement after "no wait" in "turn Vocals up 2 dB, no wait, turn Vocals down 2 dB"', () => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+            prompt: 'turn Vocals up 2 dB, no wait, turn Vocals down 2 dB',
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', deltaDb: -2 } }]);
+    });
+
+    it('drops a level cut when a courtesy clause sits before a trailing range and names the range', () => {
+        const result = ground('turn Vocals down 2 dB, please, in the chorus', ['track-vocals']);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: describeRangeRefusal('in the chorus') },
+        ]);
+    });
+
+    it('drops a level cut when a courtesy clause sits before a trailing retraction', () => {
+        const result = ground('turn Vocals down 2 dB, thanks, just kidding', ['track-vocals']);
+
+        expect(result.actions).toEqual([]);
+    });
+
+    it.each([
+        'set Vocals volume to 75% - in the chorus',
+        'set Vocals volume to 75% in the chorus',
+        'set the volume to 75% on Vocals from bar 5',
+    ])('refuses non-dB track gain with inline range in %j', (prompt) => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.75 } }],
+            prompt,
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections[0]?.reason).toContain('limits it to part of the song');
+    });
 
     it.each([CUTS, `${CUTS}.`, 'turn Vocals down 2 dB, turn Snare down 2 dB.', `${CUTS}!`])(
         'still grounds the plain request %j',

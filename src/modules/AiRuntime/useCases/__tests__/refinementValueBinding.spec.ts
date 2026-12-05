@@ -7323,18 +7323,71 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
         });
 
         it.each(['Oops Pad', 'No Wait FX', 'Lead Pad'])(
-            'grounds the refinement removing the pending card’s new %s track from a project that has none',
+            'admits a stored-card refinement removing the pending card’s new %s track from a project that has none',
             (name) => {
-                const stored = ground(`add an audio track named ${name} and turn Vocals down 3 dB`, [
-                    addTrackNamed(name),
-                    vocalsBy(-3),
-                ]);
-                const refined = ground(`turn Vocals down 3 dB, remove the ${name} track`, [vocalsBy(-3)]);
+                const card = {
+                    prompt: `add an audio track named ${name} and turn Vocals down 3 dB`,
+                    calls: [addTrackNamed(name), vocalsBy(-3)],
+                };
 
-                expect(stored.status, JSON.stringify(stored)).toBe('grounded');
-                expect(refined.status, JSON.stringify(refined)).toBe('grounded');
+                expect(
+                    refineStoredCard(card, `turn Vocals down 3 dB, remove the ${name} track`, [vocalsBy(-3)], CONTEXT)
+                ).toEqual({ status: 'valid', reason: null });
             }
         );
+
+        it.each([
+            ['Oops Pad', 'oops'],
+            ['No Wait FX', 'no wait'],
+        ])(
+            'refuses removing the pending card’s new %s track when followed by trailing bare retraction %j',
+            (name, retraction) => {
+                const card = {
+                    prompt: `add an audio track named ${name} and turn Vocals down 3 dB`,
+                    calls: [addTrackNamed(name), vocalsBy(-3)],
+                };
+
+                expect(
+                    refineStoredCard(
+                        card,
+                        `turn Vocals down 3 dB, remove the ${name} track, ${retraction}`,
+                        [vocalsBy(-3)],
+                        CONTEXT
+                    )
+                ).toEqual({
+                    status: 'refused',
+                    reason: expect.stringContaining(`"${retraction}" beside a removal`),
+                });
+            }
+        );
+
+        it('refuses a trailing retraction after adding an object whose stated name shares the cue wording on a stored card', () => {
+            const STORED_CONTEXT = projectContext([
+                ...BASE_TRACKS,
+                projectTrack('track-guitar', 'Guitar'),
+                projectTrack('track-vocal', 'Vocal'),
+            ]);
+            const pendingActions = [
+                { type: 'setTrackPan', payload: { trackId: 'track-guitar', pan: 20 } },
+                { type: 'setTrackGain', payload: { trackId: 'track-vocal', gain: 0.5 } },
+            ];
+            const admission = validateRefinedProposalActions({
+                pendingActions,
+                actions: [
+                    { type: 'setTrackGain', payload: { trackId: 'track-vocal', gain: 0.6 } },
+                    { type: 'addTrack', payload: { name: 'Forget That', kind: 'audio' } },
+                ],
+                prompt: 'Remove the guitar pan and add an audio track named "Forget That", forget that',
+                context: STORED_CONTEXT,
+                createdObject: proposalCommandShape.createdObject,
+                readRemoval: readStoredCardRemoval,
+            });
+
+            expect(admission).toEqual({
+                status: 'refused',
+                reason: expect.stringContaining('"forget that" beside a removal'),
+            });
+        });
 
         it.each(['Oops Pad', 'No Wait FX', 'Lead Pad'])(
             'grounds a request removing the %s track beside a cut',
@@ -7352,16 +7405,23 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
 
         it.each(['Oops Pad', 'No Wait FX', 'Lead Pad'])(
             'admits a refinement removing the %s track against a stored card',
-            (name) => {
+            (
+                name,
+                trackId = name === 'Oops Pad'
+                    ? 'track-oops-pad'
+                    : name === 'No Wait FX'
+                      ? 'track-no-wait-fx'
+                      : 'track-lead-pad'
+            ) => {
                 const card = {
-                    prompt: 'add an audio track named Congas and turn Vocals down 3 dB',
-                    calls: [addTrackNamed('Congas'), vocalsBy(-3)],
+                    prompt: `add an audio track named Congas, turn Vocals down 3 dB and turn ${name} down 2 dB`,
+                    calls: [addTrackNamed('Congas'), vocalsBy(-3), gainBy(trackId, -2)],
                 };
 
                 expect(
                     refineStoredCard(
                         card,
-                        `add an audio track named Congas and turn Vocals down 3 dB, remove the ${name} track`,
+                        `add an audio track named Congas and turn Vocals down 3 dB, remove the ${name} gain`,
                         [addTrackNamed('Congas'), vocalsBy(-3)],
                         NAMED_CONTEXT
                     )
@@ -7382,6 +7442,64 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
 
             expect(result.status).not.toBe('grounded');
         });
+
+        it('still asks a standalone trailing retraction when a card track is named "No Wait"', () => {
+            const noWaitContext = projectContext([...BASE_TRACKS, projectTrack('track-no-wait', 'No Wait')]);
+            const card = {
+                prompt: 'turn Vocals down 3 dB and turn No Wait down 2 dB',
+                calls: [vocalsBy(-3), gainBy('track-no-wait', -2)],
+            };
+            const result = refine(
+                card,
+                'turn Vocals down 3 dB, remove the No Wait track, no wait',
+                [vocalsBy(-3)],
+                noWaitContext
+            );
+
+            expect(result.status).not.toBe('grounded');
+        });
+    });
+
+    it.each([
+        ['rename Bass to "Re"', [vocalsBy(-3), snareBy(-2), rename('Re')]],
+        ['rename Bass to "To"', [vocalsBy(-3), snareBy(-2), rename('To')]],
+        ['rename Bass to «Bass»', [vocalsBy(-3), snareBy(-2), rename('Bass')]],
+        ['add an audio track named "Audio"', [vocalsBy(-3), snareBy(-2), addAudioTrack('Audio')]],
+    ] as const)(
+        'grounds %j when the stated name matches an earlier prefix or word in the clause',
+        (refinement, calls) => {
+            expect(outcomeOf(refine(P1_CARD, refinement, calls)).status).toBe('grounded');
+        }
+    );
+
+    it('asks when a stated new name is followed by a trailing retraction sharing its words', () => {
+        const result = refine(P1_CARD, 'add an audio track named "Forget That", forget that', [
+            vocalsBy(-3),
+            snareBy(-2),
+            addAudioTrack('Forget That'),
+        ]);
+
+        expect(result.status).not.toBe('grounded');
+    });
+
+    it.each([
+        'turn Vocals down 3 dB, turn Snare down 2 dB, mute Bass oops',
+        'turn Vocals down 3 dB, turn Snare down 2 dB, mute Bass\toops',
+        'turn Vocals down 3 dB, turn Snare down 2 dB, mute Bass no wait',
+    ])('refuses or asks an addition ending with a bare retraction in %j', (refinement) => {
+        const result = refine(P1_CARD, refinement, [vocalsBy(-3), snareBy(-2), bassMute]);
+
+        expect(result.status).not.toBe('grounded');
+    });
+
+    it.each([
+        'set Vocals gain to 80% in the chorus',
+        'set Vocals gain to 80% only for now',
+        'set Vocals gain to 80% oops',
+    ])('refuses non-dB gain refinement with trailing qualifier or retraction %j', (refinement) => {
+        const result = refine(GAIN_CARD, refinement, [vocalsGain(0.8)]);
+
+        expect(result.status).not.toBe('grounded');
     });
 
     it('grounds a trailing exclamation mark on a value clause', () => {

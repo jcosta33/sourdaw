@@ -1,17 +1,16 @@
-import { escapeRegExp } from './escapeRegExp';
+import { findStatedNameSpans } from './findStatedNameSpans';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 
 /**
- * The text with every name the batch gives a new object blanked, one glyph per character. A name is the
- * object's own text, so a word inside it ("Skip It", "Oops Pad") is no cue that withdraws or corrects
- * what the request states.
+ * The text with every stated new-object name blanked at the quoted or naming slot where the request
+ * states it ("Skip It", "Oops Pad", "Forget That"), one glyph per character, leaving any trailing
+ * standalone retraction cue outside that slot unmasked.
  */
 export function maskStatedNames(text: string, statedNames: readonly string[]): string {
     const characters = text.split('');
-    for (const name of statedNames.filter((candidate) => candidate.length > 0)) {
-        const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, 'giu');
-        for (const match of text.matchAll(pattern)) {
-            characters.fill(PROJECT_REFERENCE_MASK_GLYPH, match.index, match.index + match[0].length);
+    for (const name of statedNames) {
+        for (const span of findStatedNameSpans(text, name)) {
+            characters.fill(PROJECT_REFERENCE_MASK_GLYPH, span.from, span.end);
         }
     }
     return characters.join('');

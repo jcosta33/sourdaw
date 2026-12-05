@@ -40,10 +40,12 @@ import { MUSICAL_TIME_PATTERN } from './musicalTimePattern';
 import { namesOnlyNonTrackObject } from './namesOnlyNonTrackObject';
 import { namesStretchOfSong } from './namesStretchOfSong';
 import { normalizePromptText } from './normalizePromptText';
+import { readCutOffRemark } from './readCutOffRemark';
 import { readTokens } from './readTokens';
 import { readWords } from './readWords';
 import { CAUSE_OPENER_WORDS, REASON_OPENER_WORDS, SUBJECT_PURPOSE_OPENER_WORDS } from './reasonOpenerWords';
 import { splitPhraseWords } from './splitPhraseWords';
+import { statesLevelQualifier } from './statesLevelQualifier';
 import { withSingularForm } from './withSingularForm';
 
 type GroundingCatalogEntry = ReturnType<typeof getExecutableAppActionGroundingCatalog>[number];
@@ -583,11 +585,32 @@ function findHeadEnd(input: {
     return Math.min(figureIndex, ...openings.filter((start): start is number => start !== null && start > headStart));
 }
 
+function allowsNonDecibelLevelClause(input: {
+    clause: LevelClause;
+    closesOnRange: boolean;
+    context: ProjectContext;
+    entry: GroundingCatalogEntry;
+    numbers: readonly PromptNumber[];
+}): boolean {
+    if (input.closesOnRange) {
+        return true;
+    }
+    const { clause, context, entry, numbers } = input;
+    const levelFigure = numbers.find((number) => number.raw.endsWith('%')) ?? numbers[0];
+    const closingEnd = findClosingEnd(clause, levelFigure?.end ?? 0, context);
+    const bodyClause: LevelClause = {
+        text: clause.text.slice(0, closingEnd),
+        masked: clause.masked.slice(0, closingEnd),
+    };
+    return !statesLevelQualifier({ clause: bodyClause, context, entry });
+}
+
 /**
  * Whether a clause stating a decibel figure reads as one level change of this action and nothing else,
  * by the reading the module's AGENTS.md states for a track level clause: the words before the target
  * open, those from the target to the figure and after it closed, each read from its shared table. A
- * clause stating no decibel figure passes through to the readers of its own shape.
+ * clause stating no decibel figure still drops retractions and inline level qualifiers before passing
+ * through to the readers of its own shape.
  */
 export function readsAsLevelClause(input: {
     clause: LevelClause;
@@ -598,9 +621,19 @@ export function readsAsLevelClause(input: {
     const { clause, context, entry } = input;
     const rangeStart = input.closesOnRange ? findTrailingRangePhrase(clause.text, context) : null;
     const masked = clause.masked.slice(0, rangeStart ?? clause.masked.length);
+    const readClause = { ...clause, masked };
+    if (readCutOffRemark(readClause) === 'retracts') {
+        return false;
+    }
     const numbers = findPromptNumbers(masked);
     if (classifyPromptDecibelFigures(masked, numbers).length === 0) {
-        return true;
+        return allowsNonDecibelLevelClause({
+            clause: readClause,
+            closesOnRange: input.closesOnRange,
+            context,
+            entry,
+            numbers,
+        });
     }
     const sources = numbers.filter((number) => isSourceFigure(masked, number));
     const figure = numbers.find((number) => !sources.includes(number) && getDecibelFigureEnd(masked, number) !== null);
@@ -616,7 +649,6 @@ export function readsAsLevelClause(input: {
         figureIndex: figure.index,
         headStart,
     });
-    const readClause = { ...clause, masked };
     const tail = { start: tailStart, end: findClosingEnd(readClause, tailStart, context) };
     return (
         !opensNoReason(readClause, tail, context) &&

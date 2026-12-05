@@ -3127,8 +3127,11 @@ describe('a call reads the figures of the other tracks in its scope only where t
         expect(targetsOf(result)).toEqual(tracks.map((track) => track.id));
     });
 
-    it('refuses "set the volume to 75% on Vocals from bar 5 and Drums from bar 9": a bar range limits a whole-song level', () => {
-        const result = compileMix('set the volume to 75% on Vocals from bar 5 and Drums from bar 9', [
+    it.each([
+        ['set the volume to 75% on Vocals from bar 5 and Drums from bar 9', '"from bar 5"'],
+        ['set the volume to 75% on Vocals and Drums from bar 9', '"Drums from bar 9"'],
+    ])('refuses %j: a bar range limits a whole-song level', (prompt, quotedRange) => {
+        const result = compileMix(prompt, [
             trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
             trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
         ]);
@@ -3138,7 +3141,7 @@ describe('a call reads the figures of the other tracks in its scope only where t
         for (const rejection of result.rejections) {
             expect(rejection.reason).toContain('limits it to part of the song');
         }
-        expect(result.rejections.some((rejection) => rejection.reason.includes('"Drums from bar 9"'))).toBe(true);
+        expect(result.rejections.some((rejection) => rejection.reason.includes(quotedRange))).toBe(true);
     });
 
     it.each([
