@@ -159,10 +159,10 @@ const CACHE_ACTION_USES_PREFIX = 'actions/cache@';
 const JOB_SCOPE_EXPRESSION = '${{ github.job }}';
 const CARGO_DEPENDENCY_KEY =
     "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
-// The native Linux layer keys per job: its graph adds the crates only
+// The native-crate layers key per job: their graph adds the crates only
 // sourdaw-native reaches, so the `rust` job's archive under a shared key would
 // read as an exact hit while missing them and fail the offline build.
-const NATIVE_LINUX_DEPENDENCY_KEY =
+const NATIVE_CRATE_DEPENDENCY_KEY =
     "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
 // The validation leg runs the sequencer-bound tests the hosted kernel cannot,
 // under a generic kernel in a guest; the seed only builds, so it stops before.
@@ -255,6 +255,7 @@ const VALIDATION_JOBS = [
     'native-macos',
     'native-windows',
     'native-linux',
+    'native-windows-crate',
     'native-parity',
     'dependency-review',
     'pr-secrets',
@@ -395,6 +396,7 @@ const RUST_CONDITION = "(needs.decide.outputs.rust == 'true' || needs.decide.out
 const NATIVE_MACOS_CONDITION = "(needs.decide.outputs.rust == 'true')";
 const NATIVE_WINDOWS_CONDITION = "(needs.decide.outputs.rust == 'true')";
 const NATIVE_LINUX_CONDITION = "(needs.decide.outputs.rust == 'true')";
+const NATIVE_WINDOWS_CRATE_CONDITION = "(needs.decide.outputs.rust == 'true')";
 // The nightly split its combined Rust job along the deploy seam (#3516): the
 // crate leg keeps the `rust` scope alone because the crates it tests ship in
 // the web bundle, and the collaboration-server leg answers to the `server`
@@ -1651,7 +1653,7 @@ function assertNativeLinuxDependencySeed(seed: UnknownRecord, consumer: UnknownR
         const cache = stepNamed(job, 'Cache Cargo dependencies');
         expect(cache.id).toBe('cargo-deps');
         expect(cache.uses).toBe('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
-        expect(recordAt(cache, 'with')).toEqual({ path: CARGO_DEPENDENCY_PATH, key: NATIVE_LINUX_DEPENDENCY_KEY });
+        expect(recordAt(cache, 'with')).toEqual({ path: CARGO_DEPENDENCY_PATH, key: NATIVE_CRATE_DEPENDENCY_KEY });
         expect(stepNamed(job, 'Restore pinned Rust toolchain').uses).toBe(
             'actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         );
@@ -1685,6 +1687,30 @@ function assertNativeLinuxDependencySeed(seed: UnknownRecord, consumer: UnknownR
     }
 }
 
+function assertNativeWindowsCrateDependencySeed(seed: UnknownRecord, consumer: UnknownRecord): void {
+    expect(consumer['runs-on']).toBe('windows-latest');
+    const stepNames = (job: UnknownRecord) => arrayAt(job, 'steps').map((step) => asRecord(step, 'step').name);
+    expect(stepNames(seed)).toEqual(stepNames(consumer));
+    for (const job of [seed, consumer]) {
+        const cache = stepNamed(job, 'Cache Cargo dependencies');
+        expect(cache.id).toBe('cargo-deps');
+        expect(cache.uses).toBe('actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
+        expect(recordAt(cache, 'with')).toEqual({ path: CARGO_DEPENDENCY_PATH, key: NATIVE_CRATE_DEPENDENCY_KEY });
+        expect(stepNamed(job, 'Lint the native crate').run).toBe(
+            'cargo clippy --package sourdaw-native --all-targets --features napi-addon'
+        );
+        expect(stepNamed(job, 'Test the native crate').run).toBe(
+            'cargo test --package sourdaw-native --features napi-addon'
+        );
+    }
+    for (const name of ['Lint the native crate', 'Test the native crate']) {
+        expect(recordAt(stepNamed(consumer, name), 'env')).toEqual({
+            CARGO_HTTP_MULTIPLEXING: 'false',
+            CARGO_NET_OFFLINE: CARGO_OFFLINE_EXACT,
+        });
+    }
+}
+
 function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord): void {
     expect(Object.keys(recordAt(seed, 'on'))).toEqual(['push']);
     const push = recordAt(recordAt(seed, 'on'), 'push');
@@ -1699,7 +1725,12 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
         'rust-toolchain.toml',
     ]);
     expect(seed.permissions).toEqual({ contents: 'read' });
-    expect(Object.keys(recordAt(seed, 'jobs'))).toEqual(['rust', 'native-macos', 'native-linux']);
+    expect(Object.keys(recordAt(seed, 'jobs'))).toEqual([
+        'rust',
+        'native-macos',
+        'native-linux',
+        'native-windows-crate',
+    ]);
     expect(JSON.stringify(seed)).not.toMatch(/secrets\.|"environment"|pnpm deliver|vercel/iu);
 
     const linuxSeed = jobAt(seed, 'rust');
@@ -1708,10 +1739,13 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
     const nativeConsumer = jobAt(consumer, 'native-macos');
     const nativeLinuxSeed = jobAt(seed, 'native-linux');
     const nativeLinuxConsumer = jobAt(consumer, 'native-linux');
+    const nativeWindowsCrateSeed = jobAt(seed, 'native-windows-crate');
+    const nativeWindowsCrateConsumer = jobAt(consumer, 'native-windows-crate');
     for (const [job, runner] of [
         [linuxSeed, 'ubuntu-latest'],
         [nativeSeed, 'macos-latest'],
         [nativeLinuxSeed, 'ubuntu-latest'],
+        [nativeWindowsCrateSeed, 'windows-latest'],
     ] as const) {
         expect(job['runs-on']).toBe(runner);
         expect(job.if).toBe("github.ref == 'refs/heads/main'");
@@ -1791,6 +1825,7 @@ function assertCargoDependencySeed(seed: UnknownRecord, consumer: UnknownRecord)
     }
 
     assertNativeLinuxDependencySeed(nativeLinuxSeed, nativeLinuxConsumer);
+    assertNativeWindowsCrateDependencySeed(nativeWindowsCrateSeed, nativeWindowsCrateConsumer);
 
     const windowsConsumer = jobAt(consumer, 'native-windows');
     const windowsLint = stepNamed(windowsConsumer, 'Lint the Windows audio crates');
@@ -2191,6 +2226,9 @@ function assertValidationScopeConditions(candidate: UnknownRecord): void {
     }
     if (jobAt(candidate, 'native-linux').if !== NATIVE_LINUX_CONDITION) {
         throw new Error('the native Linux leg must answer to the Rust scope alone');
+    }
+    if (jobAt(candidate, 'native-windows-crate').if !== NATIVE_WINDOWS_CRATE_CONDITION) {
+        throw new Error('the native Windows crate leg must answer to the Rust scope alone');
     }
 }
 
@@ -4604,6 +4642,12 @@ describe('health gates workflow contract', () => {
             'the native Linux leg must answer to the Rust scope alone'
         );
 
+        const droppedWindowsCrateScope = cloneWorkflows('dropped Windows native crate scope condition');
+        delete jobAt(droppedWindowsCrateScope.validation, 'native-windows-crate').if;
+        expect(() => assertValidationScopeConditions(droppedWindowsCrateScope.validation)).toThrow(
+            'the native Windows crate leg must answer to the Rust scope alone'
+        );
+
         // CodeQL alone receives SARIF upload permission. The caller and shared
         // validation workflow retain read-only permissions.
         const widenedCodeQl = cloneWorkflows('widened codeql permissions');
@@ -5121,7 +5165,7 @@ describe('health gates workflow contract', () => {
         );
     });
 
-    it('seeds complete Cargo dependencies on main and consumes only exact Linux and macOS hits offline', () => {
+    it('seeds complete Cargo dependencies on main and consumes only exact Linux, macOS and Windows hits offline', () => {
         const seed = loadWorkflow('cargo-dependency-seed.yml').parsed;
         expect(() => assertCargoDependencySeed(seed, validationWorkflow)).not.toThrow();
 
@@ -5173,6 +5217,31 @@ describe('health gates workflow contract', () => {
             'env'
         ).CARGO_NET_OFFLINE = 'false';
         expect(() => assertCargoDependencySeed(seed, onlineLinuxNative)).toThrow();
+
+        const sharedWindowsCrateKey = asRecord(structuredClone(validationWorkflow), 'shared Windows native crate key');
+        recordAt(
+            stepNamed(jobAt(sharedWindowsCrateKey, 'native-windows-crate'), 'Cache Cargo dependencies'),
+            'with'
+        ).key = CARGO_DEPENDENCY_KEY;
+        expect(() => assertCargoDependencySeed(seed, sharedWindowsCrateKey)).toThrow();
+
+        const unseededWindowsCrate = asRecord(structuredClone(seed), 'unseeded Windows native crate leg');
+        delete recordAt(unseededWindowsCrate, 'jobs')['native-windows-crate'];
+        expect(() => assertCargoDependencySeed(unseededWindowsCrate, validationWorkflow)).toThrow();
+
+        const missingWindowsCrateTest = asRecord(
+            structuredClone(validationWorkflow),
+            'missing Windows native crate test'
+        );
+        removeStepNamed(jobAt(missingWindowsCrateTest, 'native-windows-crate'), 'Test the native crate');
+        expect(() => assertCargoDependencySeed(seed, missingWindowsCrateTest)).toThrow();
+
+        const onlineWindowsCrate = asRecord(structuredClone(validationWorkflow), 'online Windows native crate lint');
+        recordAt(
+            stepNamed(jobAt(onlineWindowsCrate, 'native-windows-crate'), 'Lint the native crate'),
+            'env'
+        ).CARGO_NET_OFFLINE = 'false';
+        expect(() => assertCargoDependencySeed(seed, onlineWindowsCrate)).toThrow();
 
         const unsafeTrigger = asRecord(structuredClone(seed), 'unsafe trigger');
         recordAt(unsafeTrigger, 'on').workflow_dispatch = {};
@@ -5899,6 +5968,7 @@ exec "$NODE_BINARY" --input-type=module -e '
             'native-macos',
             'native-windows',
             'native-linux',
+            'native-windows-crate',
             'native-parity',
         ];
         for (const job of broadJobs) {

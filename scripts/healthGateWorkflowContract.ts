@@ -107,6 +107,16 @@ const NATIVE_LINUX_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+// The seed and the required Windows native-crate leg run the same ordered
+// steps, for the reason the Linux pair above records.
+const NATIVE_WINDOWS_CRATE_STEPS = [
+    'Checkout',
+    'Install the pinned Rust toolchain',
+    'Cache cargo build',
+    'Cache Cargo dependencies',
+    'Lint the native crate',
+    'Test the native crate',
+] as const;
 const STATIC_SUITE_STEPS = [
     'Artifact freshness',
     'App types',
@@ -175,6 +185,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
         'native-macos': NATIVE_MACOS_STEPS,
         'native-linux': NATIVE_LINUX_STEPS,
+        'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
     },
     'quantum-measurements.yml': {
         measure: [
@@ -260,6 +271,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Enable KVM for the sequencer guest',
             'Test the ALSA sequencer paths under the generic kernel',
         ],
+        'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
         'native-parity': [
             'Checkout',
             'Install the pinned Rust toolchain',

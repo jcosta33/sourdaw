@@ -830,7 +830,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
-                    "digest": "237362ff0f4292e26c90a537dcee267ff3fdaa72be6e699251a9cabf25fecff6"
+                    "digest": "2b5e3e150c96b4dc235e13c7d15153920424dfe1fa7a2e69f478f204a6308a32"
                 }
             ]
         },

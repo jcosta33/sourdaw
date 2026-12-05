@@ -42,9 +42,15 @@ leave behind, with enough detail for a new session to act.
 
 ## Worktrees
 
-One change, one owned lane under `.agents/worktrees/`, one PR. Edit tracked files only in that lane.
-The protected primary hosts credentials and gitignored operations, including review bundles and
-their caller documents. Stash, processes, disk, and author locks are shared across worktrees.
+One change, one owned lane under `.agents/worktrees/`, one PR. Edit tracked files only in that lane
+and run local checks there. Keep ordinary check outputs in the lane or the designated
+[artifact workspace](#artifacts). Keep scratch files and check outputs containing unpublished or
+secret work in the artifact workspace. Stash, processes, disk, and author locks are shared across
+worktrees.
+
+Reserve the protected primary for trusted delivery operations, their credentials and gitignored
+files (including review bundles and their caller documents), and safe fast-forward synchronization
+of `main` with `origin/main`. Keep loose files out of the primary.
 
 - Survey live lanes, PRs and overlaps before opening. Open with
   `pnpm lane:open [issue] [slug] --type <type> --model <model>`. Use the actual author model and a
@@ -64,7 +70,8 @@ their caller documents. Stash, processes, disk, and author locks are shared acro
 - Give browser verification a lane-unique `SOURDAW_E2E_PORT` derived from the slug. Warmup and
   UI scripts verify the server belongs to your checkout.
 - Delivery queues guarded local cleanup. Consult `pnpm lane:cleanup --status` for pending work.
-  Use native proof before removal, and strand abandoned work to preserve its tip.
+  Clean up finished lanes using native proof before removal, and strand abandoned work to
+  preserve its tip. If cleanup is blocked, hand off the lane path, tip, branch if present, and blocker.
   [Cleanup and preservation procedure](./.agents/skills/delivery-orchestration/references/lane-operations.md#local-cleanup-after-delivery)
 
 ## Resource Safety
@@ -166,6 +173,8 @@ only write-disjoint tasks within a lane and follow [Delivery](#delivery) for ove
 
 ## Review
 
+<!-- sourdaw-review-same-model-blind-sessions-v1 -->
+
 ### Governing revision
 
 Use the bundle's `manifest.json` to distinguish the governing merge base (`baseSha`) from the
@@ -206,12 +215,20 @@ and the human minimum. [Risk classes](./.agents/skills/delivery-orchestration/re
 Use fast, low-cost mid-tier models or below for every stance, including real-time audio, security,
 data loss, irreversible change, and disputed findings. Use economy or standard. Fable, Astra,
 Opus and all Sol models are excluded. Record public model names. Prefer a permitted model
-different from the author's and diversify equally adequate models. If a reviewer matches an
-author, explain the unavailability of every eligible alternative in `modelExhaustion` and name
-the matching model in the published body. The script checks tier and author diversity. Choosing
+different from the author's and diversify equally adequate models. A matching author model may review
+when every completed draw has a distinct private fresh session bound to the reviewed head and each
+matched summary model appears among the draws. Name every matching model in the published body.
+The worker ensures actual fresh, blind dispatch and independent stances; session receipts alone cannot
+prove isolation or the actual model. The publisher checks their structure. Governing revisions without
+this marker retain the `modelExhaustion` fallback. The script checks tier and author diversity. Choosing
 a model within the cost ceiling remains the orchestrator's duty.
 
 ### Evidence and adjudication
+
+For the delivery-orchestration pilot, the senior worker reviews the entire exact coder diff and
+records sign-off with evidence before blind dispatch. A changed head requires fresh applicable
+sign-off. The worker adjudicates findings and owns rework; the lead receives summaries and intervenes
+by exception. The policy change itself remains subject to its governing merge-base rules.
 
 Every reviewer tries to break the change and reports the strongest surviving failure with concrete
 input, state, or mutation and observed result, or reports none. For each existing check, determine

@@ -70,6 +70,7 @@ import { agentRunLifecycle } from '../agentRunLifecycle';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getProjectContext } from '../getProjectContext';
+import * as inference from '../llmOrchestration/inference';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { sendChatMessage as sendChatMessageUseCase } from '../sendChatMessage';
 
@@ -4481,8 +4482,16 @@ describe('drum bus prompt workflow', () => {
                 useMf06WebLlmFixture(() => undefined, maskingMetricIntake);
             }
 
+            const planning = vi.spyOn(inference, 'generateToolPlanningOutcome');
+            onTestFinished(() => {
+                planning.mockRestore();
+            });
             await sendChatMessage(EX06_PROMPT);
 
+            const [intakeTurn, nextTurn] = planning.mock.calls;
+            expect(intakeTurn?.[11]).toHaveProperty('keptCapabilityIds', expect.any(Array));
+            expect(intakeTurn?.[11]).not.toHaveProperty('admittedCapabilityId');
+            expect(nextTurn?.[11]).toHaveProperty('admittedCapabilityId', 'sidechain-routing');
             const confirmationId =
                 chatStore.value?.messages.find((message) => message.pendingActionConfirmationId)
                     ?.pendingActionConfirmationId ?? '';

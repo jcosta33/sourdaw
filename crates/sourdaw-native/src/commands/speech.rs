@@ -1377,7 +1377,8 @@ mod tests {
     /// longer fits instead of waiting or growing.
     #[test]
     fn the_pinned_capture_path_never_locks_and_never_grows_past_the_capture_bound() {
-        let source = include_str!("speech.rs");
+        // A Windows checkout may end the source's lines with CRLF.
+        let source = include_str!("speech.rs").replace("\r\n", "\n");
         let record_mic = source
             .split_once("fn record_mic(")
             .expect("record_mic must exist")
