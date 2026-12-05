@@ -5,6 +5,7 @@ import { registerSupportingServicePorts } from '#/app/registerSupportingServiceP
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
+    runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { cacheAudioBuffer, getCachedAudioBuffer, getCompensationDelay } from '#/modules/AudioEngine/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
@@ -13,6 +14,7 @@ import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/C
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -38,6 +40,7 @@ import {
     projectStore,
 } from '#/modules/Project/stores';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import { type HandlerCommitValidation } from '#/utils/handlerContract';
 import { setNotificationEventBus, type NotifyPayload } from '#/utils/Notification/notificationEventBus';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
@@ -49,6 +52,7 @@ import { setArrangementEventBus } from '../../arrangementEventBus';
 import { createTrack } from '../../createTrack';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { bounceTrack, type BounceOptions } from '../bounceTrack';
+import { captureBounceTrackSource } from '../captureBounceTrackSource';
 import { renderTrackOffline } from '../renderOffline';
 
 const cache = vi.hoisted(() =>
@@ -1111,4 +1115,369 @@ describe('bounceTrack async authority and source guards', () => {
             expect(rawTracks()[1]?.clips[0]?.id).toBe(before[1]?.clips[0]?.id);
         }
     );
+
+    it('commits bounceInPlace when an untouched peer omits defaulted CRDT fields including devices, sends, and outputId', async () => {
+        mutateCrdtDoc<{ tracks?: { tracks: Array<Record<string, unknown>> } }>({
+            id: 'root',
+            changeFn: (doc) => {
+                const peer = doc.tracks?.tracks[0];
+                if (peer) {
+                    delete peer.devices;
+                    delete peer.sends;
+                    delete peer.outputId;
+                    delete peer.parentId;
+                }
+            },
+        });
+        trackStore.hydrate();
+
+        const gate = gateRender();
+        const pending = executeAppAction({ type: 'bounceInPlace', payload: { trackId: 'track-1' } });
+        await gate.entered;
+        gate.release(pcmBuffer());
+        await pending;
+        flushAutomergeStorageWrites();
+
+        expect(cache).toHaveBeenCalledTimes(1);
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(rawTracks()[1]?.clips[0]?.id).not.toBe('source');
+    });
+
+    it('commits replace bounce when target omits defaulted notes, keeps unseen forward-compatible send row, and preserves legacy rescaled device with includeInserts: false', async () => {
+        mutateCrdtDoc<{ tracks?: { tracks: Array<Record<string, unknown>> } }>({
+            id: 'root',
+            changeFn: (doc) => {
+                const target = doc.tracks?.tracks[1];
+                if (target) {
+                    delete target.notes;
+                    target.sends = [{ busId: 'future-bus', unknownFutureField: true }];
+                    target.devices = [
+                        {
+                            id: 'legacy-limiter-target',
+                            name: 'Limiter',
+                            type: 'faust-brick-wall-limiter',
+                            bypassed: false,
+                            parameterValues: { release: 0.1 },
+                        },
+                        {
+                            id: 'future-unrecognized-device',
+                            futureSchemaVersion: 99,
+                        },
+                    ];
+                }
+            },
+        });
+        trackStore.hydrate();
+
+        const gate = gateRender();
+        let capturedValidation: HandlerCommitValidation | undefined;
+        const pending = bounceTrack('track-1', {
+            ...BOUNCE_REPLACE,
+            includeInserts: false,
+            onCommitValidation: (validation) => {
+                capturedValidation = validation;
+            },
+        });
+        await gate.entered;
+        gate.release(pcmBuffer());
+        await expect(pending).resolves.toBe(true);
+        flushAutomergeStorageWrites();
+
+        const committedRoot = getCrdtDoc<Record<string, unknown>>('root');
+        expect(committedRoot).toBeDefined();
+        expect(capturedValidation?.validateDocument(committedRoot!)).toBeNull();
+        expect(rawTracks()[1]?.devices).toEqual([
+            expect.objectContaining({ id: 'legacy-limiter-target', parameterValues: { release: 0.1 } }),
+            { id: 'future-unrecognized-device', futureSchemaVersion: 99 },
+        ]);
+        expect(rawTracks()[1]?.sends).toEqual([
+            { busId: 'future-bus', level: 0, preFader: false, unknownFutureField: true },
+        ]);
+    });
+
+    it('commits bounceInPlace at actionIndex > 0 inside an open transaction after setTrackGain and supports Undo/Redo', async () => {
+        const handlers = getArrangementHandlers();
+        const rendered = pcmBuffer();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(rendered);
+
+        const setGainAction = {
+            type: 'setTrackGain' as const,
+            payload: { trackId: 'track-1', expectedGain: 0.5, gain: 0.8 },
+        };
+        const bounceAction = { type: 'bounceInPlace' as const, payload: { trackId: 'track-1' } };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            (async () => {
+                await scope(() =>
+                    handlers.setTrackGain.execute(setGainAction, {
+                        actions: [setGainAction, bounceAction],
+                        actionIndex: 0,
+                    })
+                );
+                return scope(() =>
+                    handlers.bounceInPlace.execute(bounceAction, {
+                        actions: [setGainAction, bounceAction],
+                        actionIndex: 1,
+                    })
+                );
+            })()
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        const execution = await tx.value;
+        expect(execution?.status).toBe('written');
+        const guard = execution?.commitValidation;
+        expect(guard).toBeDefined();
+        tx.validateCommit(() => guard!.beforeCommit());
+        tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
+        tx.commit();
+        await execution?.afterCommit?.();
+        flushAutomergeStorageWrites();
+
+        const after = rawTracks();
+        expect(after[1]?.clips[0]?.id).not.toBe('source');
+        expect(after[1]?.gain).toBe(1);
+        expect(cache).toHaveBeenCalledTimes(1);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()[1]?.clips[0]?.id).toBe('source');
+        expect(rawTracks()[1]?.gain).toBe(0.8);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(after);
+    });
+
+    it('commits bounceToNewTrack at actionIndex > 0 inside an open transaction after renameTrack and supports Undo/Redo', async () => {
+        const handlers = getArrangementHandlers();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+
+        const renameAction = {
+            type: 'renameTrack' as const,
+            payload: { trackId: 'peer', name: 'Batch Peer', expectedName: 'Peer' },
+        };
+        const bounceAction = { type: 'bounceToNewTrack' as const, payload: { trackId: 'track-1' } };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            (async () => {
+                await scope(() =>
+                    handlers.renameTrack.execute(renameAction, {
+                        actions: [renameAction, bounceAction],
+                        actionIndex: 0,
+                    })
+                );
+                return scope(() =>
+                    handlers.bounceToNewTrack.execute(bounceAction, {
+                        actions: [renameAction, bounceAction],
+                        actionIndex: 1,
+                    })
+                );
+            })()
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        const execution = await tx.value;
+        expect(execution?.status).toBe('written');
+        const guard = execution?.commitValidation;
+        expect(guard).toBeDefined();
+        tx.validateCommit(() => guard!.beforeCommit());
+        tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
+        tx.commit();
+        await execution?.afterCommit?.();
+        flushAutomergeStorageWrites();
+
+        const after = rawTracks();
+        expect(after).toHaveLength(3);
+        expect(after[0]?.name).toBe('Batch Peer');
+        expect(after[2]?.name).toBe('Source (bounce)');
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toHaveLength(2);
+        expect(rawTracks()[0]?.name).toBe('Batch Peer');
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(after);
+    });
+
+    it('commits consolidateAllTracks at actionIndex > 0 inside an open transaction after setTrackGain', async () => {
+        const handlers = getArrangementHandlers();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+
+        const setGainAction = {
+            type: 'setTrackGain' as const,
+            payload: { trackId: 'track-1', expectedGain: 0.5, gain: 0.8 },
+        };
+        const consolidateAction = { type: 'consolidateAllTracks' as const, payload: undefined };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            (async () => {
+                await scope(() =>
+                    handlers.setTrackGain.execute(setGainAction, {
+                        actions: [setGainAction, consolidateAction],
+                        actionIndex: 0,
+                    })
+                );
+                return scope(() =>
+                    handlers.consolidateAllTracks.execute(consolidateAction, {
+                        actions: [setGainAction, consolidateAction],
+                        actionIndex: 1,
+                    })
+                );
+            })()
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        const execution = await tx.value;
+        expect(execution?.status).toBe('written');
+        const guard = execution?.commitValidation;
+        expect(guard).toBeDefined();
+        tx.validateCommit(() => guard!.beforeCommit());
+        tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
+        tx.commit();
+        await execution?.afterCommit?.();
+        flushAutomergeStorageWrites();
+
+        const after = rawTracks();
+        expect(after[1]?.clips[0]?.id).not.toBe('source');
+        expect(after[1]?.gain).toBe(0.8);
+    });
+
+    it('still refuses bounceInPlace at actionIndex > 0 when an external CRDT edit mutates the source during render', async () => {
+        const handlers = getArrangementHandlers();
+        const gate = gateRender();
+
+        const setGainAction = {
+            type: 'setTrackGain' as const,
+            payload: { trackId: 'track-1', expectedGain: 0.5, gain: 0.8 },
+        };
+        const bounceAction = { type: 'bounceInPlace' as const, payload: { trackId: 'track-1' } };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            (async () => {
+                await scope(() =>
+                    handlers.setTrackGain.execute(setGainAction, {
+                        actions: [setGainAction, bounceAction],
+                        actionIndex: 0,
+                    })
+                );
+                return scope(() =>
+                    handlers.bounceInPlace.execute(bounceAction, {
+                        actions: [setGainAction, bounceAction],
+                        actionIndex: 1,
+                    })
+                );
+            })()
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        await gate.entered;
+
+        mutateCrdtDoc<RawRoot>({
+            id: 'root',
+            changeFn: (doc) => {
+                const target = doc.tracks?.tracks.find((candidate) => candidate.id === 'track-1');
+                if (target?.clips[0]) {
+                    target.clips[0].audioOffsetSeconds = 7;
+                }
+            },
+        });
+        gate.release(pcmBuffer());
+        const execution = await tx.value;
+        tx.abort();
+
+        expect(execution).toEqual({ status: 'no-write' });
+        expect(cache).not.toHaveBeenCalled();
+        expect(rawTracks()[1]?.clips[0]?.id).toBe('source');
+        expect(rawTracks()[1]?.clips[0]?.audioOffsetSeconds).toBe(7);
+    });
+
+    it('keeps bounce actions singleton-restricted in executeAppActionBatch', async () => {
+        const result = await executeAppActionBatch([
+            { type: 'setTrackGain', payload: { trackId: 'track-1', expectedGain: 0.5, gain: 0.8 } },
+            { type: 'bounceInPlace', payload: { trackId: 'track-1' } },
+        ]);
+        expect(result.status).toBe('rejected');
+    });
+
+    it('commits consolidateAllTracks with take-lane retirement in CRDT root and restores/re-retires via Undo/Redo', async () => {
+        const seededLanes = [
+            {
+                id: 'lane-track-1',
+                trackId: 'track-1',
+                takes: [
+                    { id: 'take-source', clipId: 'source', name: 'Take 1', startBeat: 0, endBeat: 4, selected: true },
+                ],
+                activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'take-source' }],
+            },
+        ];
+        takeLaneStore.set({ lanes: seededLanes });
+        flushAutomergeStorageWrites();
+        const beforeTracks = rawTracks();
+
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+        await executeAppAction({ type: 'consolidateAllTracks', payload: undefined });
+        flushAutomergeStorageWrites();
+
+        const afterTracks = rawTracks();
+        expect(afterTracks[1]?.clips[0]?.id).not.toBe('source');
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+        expect(getCrdtDoc<{ takeLanes?: { lanes: unknown[] } }>('root')?.takeLanes?.lanes).toEqual([]);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(beforeTracks);
+        expect(takeLaneStore.value?.lanes).toEqual(seededLanes);
+        expect(getCrdtDoc<{ takeLanes?: { lanes: unknown[] } }>('root')?.takeLanes?.lanes).toEqual(seededLanes);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(afterTracks);
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+        expect(getCrdtDoc<{ takeLanes?: { lanes: unknown[] } }>('root')?.takeLanes?.lanes).toEqual([]);
+    });
+
+    it('rejects a divergent post-mutation document in validateDocument', () => {
+        const source = captureBounceTrackSource({ trackId: 'track-1', includeSends: false });
+        expect(source).not.toBeNull();
+
+        const replacementClip = ClipDummy.create({
+            id: 'bounced-clip-expected',
+            trackId: 'track-1',
+            startBeat: 0,
+            endBeat: 4,
+            audioBufferId: 'expected-buffer',
+        });
+        const replacementTracks = updateFixtureTrack(structuredClone(trackStore.value!.tracks), 'track-1', (track) => ({
+            ...track,
+            clips: [replacementClip],
+            devices: [],
+            gain: 1,
+            pan: 0,
+        }));
+        const validation = source!.commitValidation({
+            replacementTracks,
+            addedClipIds: [replacementClip.id],
+        });
+        expect(validation).toBeDefined();
+
+        const root = structuredClone(getCrdtDoc<Record<string, unknown>>('root')!);
+        const matchingDoc = { ...root, tracks: { tracks: replacementTracks } };
+        const divergentDoc = {
+            ...root,
+            tracks: {
+                tracks: updateFixtureTrack(structuredClone(replacementTracks), 'track-1', (track) => ({
+                    ...track,
+                    gain: 0.25,
+                })),
+            },
+        };
+
+        expect(validation!.validateDocument(matchingDoc)).toBeNull();
+        expect(validation!.validateDocument(divergentDoc)).toMatch(
+            /^Bounce output differs from its captured publication:/
+        );
+    });
 });

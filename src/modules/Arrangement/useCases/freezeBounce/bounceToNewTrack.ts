@@ -9,7 +9,24 @@ type BounceToNewTrackOptions = {
     signal?: AbortSignal;
     /** Forwarded to `bounceTrack`; see `BounceOptions.onCommitValidation`. */
     onCommitValidation?: (validation: HandlerCommitValidation) => void;
+    /** Forwarded to `bounceTrack`; see `BounceOptions.withinOpenTransaction`. */
+    withinOpenTransaction?: boolean;
 };
+
+function applyOptionalBounceToNewTrackOptions(target: BounceOptions, options: BounceToNewTrackOptions): void {
+    if (options.deferUndoEntry !== undefined) {
+        target.deferUndoEntry = options.deferUndoEntry;
+    }
+    if (options.signal !== undefined) {
+        target.signal = options.signal;
+    }
+    if (options.onCommitValidation !== undefined) {
+        target.onCommitValidation = options.onCommitValidation;
+    }
+    if (options.withinOpenTransaction !== undefined) {
+        target.withinOpenTransaction = options.withinOpenTransaction;
+    }
+}
 
 export async function bounceToNewTrack(trackId: string, options?: BounceToNewTrackOptions): Promise<boolean> {
     const bounceOptions: BounceOptions = {
@@ -20,14 +37,8 @@ export async function bounceToNewTrack(trackId: string, options?: BounceToNewTra
         tailHandling: 'auto',
         destination: 'new-track',
     };
-    if (options?.deferUndoEntry !== undefined) {
-        bounceOptions.deferUndoEntry = options.deferUndoEntry;
-    }
-    if (options?.signal !== undefined) {
-        bounceOptions.signal = options.signal;
-    }
-    if (options?.onCommitValidation !== undefined) {
-        bounceOptions.onCommitValidation = options.onCommitValidation;
+    if (options) {
+        applyOptionalBounceToNewTrackOptions(bounceOptions, options);
     }
     return bounceTrack(trackId, bounceOptions);
 }

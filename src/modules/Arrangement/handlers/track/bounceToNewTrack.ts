@@ -8,7 +8,7 @@ export const handleBounceToNewTrack = createHandler<'bounceToNewTrack'>({
     execute: async (action, context) => {
         let fileUndoEntry: (() => void) | undefined;
         let commitValidation: HandlerCommitValidation | undefined;
-        const didWrite = await bounceToNewTrack(action.payload.trackId, {
+        const options: Parameters<typeof bounceToNewTrack>[1] = {
             signal: context?.signal,
             deferUndoEntry: (file) => {
                 fileUndoEntry = file;
@@ -16,7 +16,11 @@ export const handleBounceToNewTrack = createHandler<'bounceToNewTrack'>({
             onCommitValidation: (validation) => {
                 commitValidation = validation;
             },
-        });
+        };
+        if (context !== undefined && (context.actionIndex > 0 || context.actions.length > 1)) {
+            options.withinOpenTransaction = true;
+        }
+        const didWrite = await bounceToNewTrack(action.payload.trackId, options);
         if (!didWrite || !fileUndoEntry) {
             return toHandlerExecutionResult(didWrite);
         }

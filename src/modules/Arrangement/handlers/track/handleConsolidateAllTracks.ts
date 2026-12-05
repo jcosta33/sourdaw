@@ -1,6 +1,7 @@
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
 import { createHandler } from '#/utils/createHandler';
 import { type HandlerCommitValidation } from '#/utils/handlerContract';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type TrackClipStateSnapshot } from '../../events/arrangementTrackSnapshots';
@@ -10,10 +11,7 @@ import { captureTrackClipStates } from '../../useCases/captureTrackClipStates';
 import { removeTakesForClips } from '../../useCases/comping/removeTakesForClips';
 import { bounceInPlace } from '../../useCases/freezeBounce/bounceInPlace';
 import { type PreparedBounceTrackWrite } from '../../useCases/freezeBounce/bounceTrack';
-import {
-    captureBounceTrackSource,
-    type TrackReplacementPatch,
-} from '../../useCases/freezeBounce/captureBounceTrackSource';
+import { captureBounceTrackSource } from '../../useCases/freezeBounce/captureBounceTrackSource';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 type PendingConsolidateSnapshot = {
@@ -90,23 +88,16 @@ function toConsolidateResult(
 }
 
 function applyDeferredTrackWrites(pendingWrites: readonly PreparedBounceTrackWrite[]): {
-    replacements: TrackReplacementPatch[];
     addedClipIds: string[];
 } {
-    const replacements: TrackReplacementPatch[] = [];
     const addedClipIds: string[] = [];
     for (const prepared of pendingWrites) {
         const applied = prepared.applyWrite();
         if (applied) {
-            replacements.push({
-                trackId: applied.trackId,
-                beforeTrack: applied.beforeTrack,
-                afterTrack: applied.afterTrack,
-            });
             addedClipIds.push(applied.addedClipId);
         }
     }
-    return { replacements, addedClipIds };
+    return { addedClipIds };
 }
 
 type ConsolidationRenderResult = {
@@ -143,6 +134,9 @@ async function renderConsolidationTracks(input: {
             },
         });
         if (!input.source.matches()) {
+            if (wrote) {
+                notifyUser('Bounce cancelled because its source changed during rendering.', 'warning');
+            }
             return null;
         }
         wroteAnyTrack ||= wrote;
@@ -155,6 +149,28 @@ async function renderConsolidationTracks(input: {
         return null;
     }
     return { wroteAnyTrack, writtenTrackIds, pendingPublishes, pendingWrites };
+}
+
+function isMultiActionBatch(context: { actionIndex: number; actions: readonly unknown[] } | undefined): boolean {
+    return context !== undefined && (context.actionIndex > 0 || context.actions.length > 1);
+}
+
+function buildConsolidationCommitValidation(input: {
+    wroteAnyTrack: boolean;
+    source: NonNullable<ReturnType<typeof captureBounceTrackSource>>;
+    initialTakeLanes: ReturnType<typeof takeLaneStore.getSnapshot>;
+    addedClipIds: readonly string[];
+}): HandlerCommitValidation | undefined {
+    if (!input.wroteAnyTrack) {
+        return undefined;
+    }
+    const takeLanesAfter = structuredClone(takeLaneStore.value);
+    const replacementTakeLanes = valuesEqual(takeLanesAfter, input.initialTakeLanes) ? undefined : takeLanesAfter;
+    return input.source.commitValidation({
+        replacementTracks: structuredClone(getTrackStoreState()?.tracks ?? []),
+        addedClipIds: input.addedClipIds,
+        replacementTakeLanes,
+    });
 }
 
 export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>({
@@ -178,6 +194,7 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
             trackIds,
             includeSends: false,
             signal: context?.signal,
+            withinOpenTransaction: isMultiActionBatch(context),
         });
         if (!source) {
             return { status: 'no-write' };
@@ -208,16 +225,12 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
             pending.postConsolidateState.push(...captureTrackClipStates(pending.trackIds));
         }
 
-        let commitValidation: HandlerCommitValidation | undefined;
-        if (rendered.wroteAnyTrack) {
-            const takeLanesAfter = structuredClone(takeLaneStore.value);
-            const replacementTakeLanes = valuesEqual(takeLanesAfter, initialTakeLanes) ? undefined : takeLanesAfter;
-            commitValidation = source.commitValidation({
-                replacements: staged.replacements,
-                addedClipIds: staged.addedClipIds,
-                replacementTakeLanes,
-            });
-        }
+        const commitValidation = buildConsolidationCommitValidation({
+            wroteAnyTrack: rendered.wroteAnyTrack,
+            source,
+            initialTakeLanes,
+            addedClipIds: staged.addedClipIds,
+        });
 
         return toConsolidateResult(rendered.wroteAnyTrack, rendered.pendingPublishes, commitValidation);
     },

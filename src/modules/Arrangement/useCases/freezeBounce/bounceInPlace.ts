@@ -20,14 +20,32 @@ type BounceInPlaceOptions = {
     signal?: AbortSignal;
     /** Forwarded to `bounceTrack`; see `BounceOptions.onCommitValidation`. */
     onCommitValidation?: (validation: HandlerCommitValidation) => void;
+    /** Forwarded to `bounceTrack`; see `BounceOptions.withinOpenTransaction`. */
+    withinOpenTransaction?: boolean;
 };
 
-function omitUndefinedOptions(options: BounceInPlaceOptions | undefined): Partial<BounceInPlaceOptions> {
-    if (!options) {
-        return {};
+function applyOptionalBounceInPlaceOptions(target: BounceOptions, options: BounceInPlaceOptions): void {
+    if (options.recordUndoEntry !== undefined) {
+        target.recordUndoEntry = options.recordUndoEntry;
     }
-    const entries: Array<[string, unknown]> = Object.entries(options);
-    return Object.fromEntries(entries.filter(([, value]) => value !== undefined));
+    if (options.transactionScope !== undefined) {
+        target.transactionScope = options.transactionScope;
+    }
+    if (options.deferUndoEntry !== undefined) {
+        target.deferUndoEntry = options.deferUndoEntry;
+    }
+    if (options.deferTrackWrite !== undefined) {
+        target.deferTrackWrite = options.deferTrackWrite;
+    }
+    if (options.signal !== undefined) {
+        target.signal = options.signal;
+    }
+    if (options.onCommitValidation !== undefined) {
+        target.onCommitValidation = options.onCommitValidation;
+    }
+    if (options.withinOpenTransaction !== undefined) {
+        target.withinOpenTransaction = options.withinOpenTransaction;
+    }
 }
 
 export async function bounceInPlace(trackId: string, options?: BounceInPlaceOptions): Promise<boolean> {
@@ -38,7 +56,9 @@ export async function bounceInPlace(trackId: string, options?: BounceInPlaceOpti
         normalization: 'protection',
         tailHandling: 'auto',
         destination: 'replace',
-        ...omitUndefinedOptions(options),
     };
+    if (options) {
+        applyOptionalBounceInPlaceOptions(bounceOptions, options);
+    }
     return bounceTrack(trackId, bounceOptions);
 }

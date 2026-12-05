@@ -35,8 +35,6 @@ export type BounceTransactionScope = <Result>(callback: () => Result) => Result;
 
 export type AppliedBounceTrackWrite = {
     trackId: string;
-    beforeTrack: Track;
-    afterTrack: Track;
     addedClipId: string;
 };
 
@@ -93,6 +91,7 @@ export type BounceOptions = {
     deferTrackWrite?: (prepared: PreparedBounceTrackWrite) => void;
     signal?: AbortSignal;
     onCommitValidation?: (validation: HandlerCommitValidation) => void;
+    withinOpenTransaction?: boolean;
 };
 
 type BounceSpan = {
@@ -320,27 +319,13 @@ function resolveFinalClipEndBeat(input: {
 }
 
 function buildValidationOutcome(input: {
-    trackId: string;
-    targetTrack: Track;
     bouncedClipId: string;
     written: WriteBounceResult;
 }): BounceTrackCommitValidationInput {
     const retiredAutomationLaneIds = input.written.committedMixerAutomation?.retiredLanes.map((lane) => lane.id);
-    if (input.written.insertedTrack) {
-        return {
-            insertion: { afterTrackId: input.trackId, newTrack: input.written.insertedTrack },
-            addedClipIds: [input.bouncedClipId],
-            retiredAutomationLaneIds,
-        };
-    }
     return {
-        replacements: [
-            {
-                trackId: input.trackId,
-                beforeTrack: input.targetTrack,
-                afterTrack: input.written.writtenTrack,
-            },
-        ],
+        replacementTracks: input.written.tracksAfter,
+        addedTrackIds: input.written.insertedTrack ? [input.written.insertedTrack.id] : undefined,
         addedClipIds: [input.bouncedClipId],
         retiredAutomationLaneIds,
     };
@@ -414,9 +399,7 @@ function stageBounceWrite({
     });
 
     if (verifySource) {
-        const validation = source.commitValidation(
-            buildValidationOutcome({ trackId, targetTrack, bouncedClipId: bouncedClip.id, written })
-        );
+        const validation = source.commitValidation(buildValidationOutcome({ bouncedClipId: bouncedClip.id, written }));
         if (validation) {
             options.onCommitValidation?.(validation);
         }
@@ -437,8 +420,6 @@ function stageBounceWrite({
     }
     return {
         trackId,
-        beforeTrack: targetTrack,
-        afterTrack: written.writtenTrack,
         addedClipId: bouncedClip.id,
     };
 }
@@ -502,7 +483,7 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
         trackId,
         includeSends: options.includeSends,
         signal: options.signal,
-        withinOpenTransaction: options.transactionScope !== undefined,
+        withinOpenTransaction: options.withinOpenTransaction === true || options.transactionScope !== undefined,
     });
     if (!source) {
         return false;

@@ -1520,6 +1520,13 @@ export function hasForeignPendingAutomergeStorageWrites(docId: AutomergeStorageD
     );
 }
 
+/** Pending writes staged by the active transaction make projected stores newer than the committed document. */
+export function hasOwnedPendingAutomergeStorageWrites(docId: AutomergeStorageDocId): boolean {
+    const owner = getCurrentAutomergeStorageMutationOwner();
+    const writes = owner ? [...pendingAutomergeStorageWrites] : [];
+    return writes.some((pending) => pending.docId === docId && pending.commitOwner === owner);
+}
+
 export function configureAutomergeStoragePort(port: AutomergeStoragePort | null): void {
     const previousPort = automergeStoragePort;
     if (previousPort === port) {

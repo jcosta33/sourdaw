@@ -4,6 +4,7 @@ import {
     createAutomergeStorage,
     getCurrentAutomergeStorageMutationOwner,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
 import { valuesEqual } from '#/utils/structuralEquality';
 
@@ -954,6 +955,10 @@ export function encodeTracksForCrdt(tracks: Track[]): Track[] {
     return encoded.every((track, index) => track === tracks[index]) ? tracks : encoded;
 }
 
+export const trackCrdtEntityIdentity: CrdtEntityIdentityByField = {
+    sends: (row) => (typeof row.busId === 'string' && row.busId.length > 0 ? row.busId : null),
+};
+
 export const trackStore = createStore<TrackStoreState>({
     storage: createAutomergeStorage<TrackStoreState, readonly TempoAudioSourceWriteIntent[]>(
         DOC_PREFIX_ROOT,
@@ -993,9 +998,7 @@ export const trackStore = createStore<TrackStoreState>({
             // collection here without one: a send is identified by the bus it
             // feeds, and naming that lets two peers adjust sends to different buses
             // on the same track without overwriting each other.
-            crdtEntityIdentity: {
-                sends: (row) => (typeof row.busId === 'string' && row.busId.length > 0 ? row.busId : null),
-            },
+            crdtEntityIdentity: trackCrdtEntityIdentity,
             // Audit CC-2 — projection default for a document without this slot, so
             // hydrate never writes the previous project's cache back into truth.
             hydrateMissing: () => defaultTrackState,

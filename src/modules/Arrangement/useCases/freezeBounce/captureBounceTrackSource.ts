@@ -1,3 +1,5 @@
+import { hasOwnedPendingAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import { reconcileCrdtSlot, type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import {
     captureOfflineRenderProjectSource,
@@ -15,11 +17,17 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { arrangementStore, projectStore } from '#/modules/Project/stores';
 import { type HandlerCommitValidation } from '#/utils/handlerContract';
-import { isRecord, valuesEqual } from '#/utils/structuralEquality';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
+import { takeLaneCrdtEntityIdentity } from '../../stores/takeLaneStore';
 import { getTrackEligibility } from '../../stores/trackEligibility';
-import { encodeTracksForCrdt, trackStore } from '../../stores/trackStore';
+import {
+    encodeTracksForCrdt,
+    sanitizeTrackSnapshot,
+    trackCrdtEntityIdentity,
+    trackStore,
+} from '../../stores/trackStore';
 import { selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
@@ -30,6 +38,7 @@ const SOURCE_CHANGED = 'Bounce source changed while rendering';
 type ProjectSource = ReturnType<typeof captureOfflineRenderProjectSource>;
 type SessionSource = ReturnType<typeof captureOfflineRenderSessionSource>;
 type SourceProjection = ReturnType<typeof selectionBounceSourceProjection>;
+type AutomationLanes = ReturnType<typeof getAutomationLanes>;
 
 type CaptureBounceTrackSourceInput = {
     trackId?: string;
@@ -39,20 +48,9 @@ type CaptureBounceTrackSourceInput = {
     withinOpenTransaction?: boolean;
 };
 
-export type TrackReplacementPatch = {
-    trackId: string;
-    beforeTrack: Track;
-    afterTrack: Track;
-};
-
-export type TrackInsertionPatch = {
-    afterTrackId: string;
-    newTrack: Track;
-};
-
 export type BounceTrackCommitValidationInput = {
-    replacements?: readonly TrackReplacementPatch[];
-    insertion?: TrackInsertionPatch;
+    replacementTracks: Track[];
+    addedTrackIds?: readonly string[];
     addedClipIds: readonly string[];
     retiredAutomationLaneIds?: readonly string[];
     replacementTakeLanes?: unknown;
@@ -141,14 +139,18 @@ function collectSourceClipIds(sourceTracks: Track[], lanes: ProjectSource['takeL
     return clipIds;
 }
 
-function buildLiveSourceDocument(project: ProjectSource, session: SessionSource): Readonly<Record<string, unknown>> {
+function buildLiveSourceDocument(
+    project: ProjectSource,
+    session: SessionSource,
+    automationLanes: AutomationLanes = getAutomationLanes()
+): Readonly<Record<string, unknown>> {
     return {
         tracks: project.tracks ? { ...project.tracks, tracks: encodeTracksForCrdt(project.tracks.tracks) } : null,
         midi: project.midi,
         transport: project.transport,
         tempoMap: project.tempoMap,
         timeSignatureMap: project.timeSignatureMap,
-        automation: { lanes: getAutomationLanes() },
+        automation: { lanes: automationLanes },
         takeLanes: project.takeLanes,
         gainEnvelopes: { envelopes: project.gainEnvelopes },
         sidechainRoutes: project.sidechainRoutes,
@@ -174,83 +176,88 @@ function areTargetTracksBounceable(targetTrackIds: readonly string[]): boolean {
     });
 }
 
-function resolveExpectedAutomationAfter(
-    rootAutomation: unknown,
+function readDocumentTracks(document: Readonly<Record<string, unknown>>): readonly Track[] {
+    return sanitizeTrackSnapshot(document.tracks).tracks;
+}
+
+function clonePlainDocumentValue(value: unknown): unknown {
+    if (Array.isArray(value)) {
+        return value.map(clonePlainDocumentValue);
+    }
+    if (value !== null && typeof value === 'object') {
+        const result: Record<string, unknown> = {};
+        for (const [key, entry] of Object.entries(value)) {
+            if (entry !== undefined) {
+                result[key] = clonePlainDocumentValue(entry);
+            }
+        }
+        return result;
+    }
+    return value;
+}
+
+function reconcileExpectedSlot(input: {
+    rawSlot: unknown;
+    key: string;
+    baseValue: unknown;
+    value: unknown;
+    identityByField?: CrdtEntityIdentityByField;
+}): unknown {
+    const rawCopy = input.rawSlot === undefined ? undefined : clonePlainDocumentValue(input.rawSlot);
+    const presenceCopy = input.rawSlot === undefined ? undefined : clonePlainDocumentValue(input.rawSlot);
+    const doc: Record<string, unknown> = rawCopy === undefined ? {} : { [input.key]: rawCopy };
+    reconcileCrdtSlot({
+        doc,
+        key: input.key,
+        baseValue: input.baseValue,
+        value: clonePlainDocumentValue(input.value),
+        identityByField: input.identityByField,
+        documentPresence: { slot: presenceCopy },
+    });
+    return doc[input.key];
+}
+
+function resolveExpectedAutomationSlot(
+    rawAutomation: unknown,
+    initialAutomationLanes: AutomationLanes,
     retiredLaneIds: readonly string[] | undefined
 ): unknown {
     if (!retiredLaneIds || retiredLaneIds.length === 0) {
-        return rootAutomation;
-    }
-    if (!isRecord(rootAutomation) || !Array.isArray(rootAutomation.lanes)) {
-        return rootAutomation;
+        return rawAutomation;
     }
     const retired = new Set(retiredLaneIds);
-    return {
-        ...rootAutomation,
-        lanes: rootAutomation.lanes.filter(
-            (lane: unknown) => !isRecord(lane) || typeof lane.id !== 'string' || !retired.has(lane.id)
-        ),
-    };
-}
-
-function isTrackArray(value: unknown): value is readonly Track[] {
-    return (
-        Array.isArray(value) &&
-        value.every((entry) => isRecord(entry) && typeof entry.id === 'string' && Array.isArray(entry.devices))
-    );
-}
-
-function readDocumentTracks(document: Readonly<Record<string, unknown>>): readonly Track[] {
-    const tracksSlot = document.tracks;
-    if (isRecord(tracksSlot) && isTrackArray(tracksSlot.tracks)) {
-        return tracksSlot.tracks;
-    }
-    return [];
-}
-
-function applyTrackFieldPatch(
-    rawTrack: Readonly<Record<string, unknown>>,
-    beforeTrack: Track,
-    afterTrack: Track
-): Record<string, unknown> {
-    const encodedAfter = encodeTracksForCrdt([afterTrack])[0] ?? afterTrack;
-    const beforeRecord: Readonly<Record<string, unknown>> = beforeTrack;
-    const afterRecord: Readonly<Record<string, unknown>> = afterTrack;
-    const encodedRecord: Readonly<Record<string, unknown>> = encodedAfter;
-    const entries = Object.entries(rawTrack);
-    const patched = new Map<string, unknown>(entries);
-    for (const key of Object.keys(afterRecord)) {
-        if (!valuesEqual(beforeRecord[key], afterRecord[key])) {
-            patched.set(key, encodedRecord[key]);
-        }
-    }
-    return Object.fromEntries(patched);
-}
-
-function buildExpectedTracksAfter(rawTracks: readonly unknown[], outcome: BounceTrackCommitValidationInput): unknown[] {
-    const replacementById = new Map((outcome.replacements ?? []).map((patch) => [patch.trackId, patch]));
-    const updated = rawTracks.map((rawTrack) => {
-        if (!isRecord(rawTrack) || typeof rawTrack.id !== 'string') {
-            return rawTrack;
-        }
-        const patch = replacementById.get(rawTrack.id);
-        return patch ? applyTrackFieldPatch(rawTrack, patch.beforeTrack, patch.afterTrack) : rawTrack;
+    return reconcileExpectedSlot({
+        rawSlot: rawAutomation,
+        key: 'automation',
+        baseValue: { lanes: initialAutomationLanes },
+        value: { lanes: initialAutomationLanes.filter((lane) => !retired.has(lane.id)) },
     });
-    if (!outcome.insertion) {
-        return updated;
+}
+
+function resolveExpectedTakeLanesSlot(
+    rawTakeLanes: unknown,
+    initialTakeLanes: ProjectSource['takeLanes'],
+    replacementTakeLanes: unknown
+): unknown {
+    if (replacementTakeLanes === undefined) {
+        return rawTakeLanes;
     }
-    const { afterTrackId, newTrack } = outcome.insertion;
-    const insertAfterIndex = updated.findIndex((candidate) => isRecord(candidate) && candidate.id === afterTrackId);
-    if (insertAfterIndex === -1) {
-        return updated;
-    }
-    updated.splice(insertAfterIndex + 1, 0, encodeTracksForCrdt([newTrack])[0] ?? newTrack);
-    return updated;
+    return reconcileExpectedSlot({
+        rawSlot: rawTakeLanes,
+        key: 'takeLanes',
+        baseValue: initialTakeLanes,
+        value: replacementTakeLanes,
+        identityByField: takeLaneCrdtEntityIdentity,
+    });
 }
 
 type BuildCommitValidationInput = {
     root: Readonly<Record<string, unknown>>;
     rootIdentity: string;
+    withinOpenTransaction: boolean;
+    initialTracks: Track[];
+    initialAutomationLanes: AutomationLanes;
+    initialTakeLanes: ProjectSource['takeLanes'];
     trackIds: ReadonlySet<string>;
     clipIds: ReadonlySet<string>;
     projectSource: SourceProjection;
@@ -261,31 +268,68 @@ type BuildCommitValidationInput = {
     outcome: BounceTrackCommitValidationInput;
 };
 
-function buildCommitValidation({
-    root,
-    rootIdentity,
-    trackIds,
-    clipIds,
-    projectSource,
-    expectedDocSource,
-    signal,
-    commitMatches,
-    runtimeMatches,
-    outcome,
-}: BuildCommitValidationInput): HandlerCommitValidation {
+function buildOpenTransactionCommitValidation(
+    input: Pick<
+        BuildCommitValidationInput,
+        'rootIdentity' | 'projectSource' | 'expectedDocSource' | 'signal' | 'commitMatches'
+    >
+): HandlerCommitValidation {
+    const { rootIdentity, projectSource, expectedDocSource, signal, commitMatches } = input;
+    return {
+        documentId: 'root',
+        beforeCommit: () => (commitMatches() ? null : SOURCE_CHANGED),
+        beforeMutation: (document) =>
+            !signal?.aborted &&
+            captureProjectRootIdentity() === rootIdentity &&
+            valuesEqual(projectSource(document), expectedDocSource)
+                ? null
+                : SOURCE_CHANGED,
+        validateDocument: () =>
+            !signal?.aborted && captureProjectRootIdentity() === rootIdentity ? null : SOURCE_CHANGED,
+        release: () => undefined,
+    };
+}
+
+function buildCommitValidation(input: BuildCommitValidationInput): HandlerCommitValidation {
+    if (input.withinOpenTransaction) {
+        return buildOpenTransactionCommitValidation(input);
+    }
+    const {
+        root,
+        rootIdentity,
+        initialTracks,
+        initialAutomationLanes,
+        initialTakeLanes,
+        trackIds,
+        clipIds,
+        projectSource,
+        expectedDocSource,
+        signal,
+        commitMatches,
+        runtimeMatches,
+        outcome,
+    } = input;
     const afterTrackIds = new Set(trackIds);
-    if (outcome.insertion) {
-        afterTrackIds.add(outcome.insertion.newTrack.id);
+    for (const addedTrackId of outcome.addedTrackIds ?? []) {
+        afterTrackIds.add(addedTrackId);
     }
     const afterClipIds = new Set([...clipIds, ...outcome.addedClipIds]);
     const projectAfter = selectionBounceSourceProjection(afterTrackIds, afterClipIds);
-    const rawTracksSlot = root.tracks;
-    const rawTracks = isRecord(rawTracksSlot) && Array.isArray(rawTracksSlot.tracks) ? rawTracksSlot.tracks : [];
     const expectedAfter = projectAfter({
         ...root,
-        tracks: { tracks: buildExpectedTracksAfter(rawTracks, outcome) },
-        automation: resolveExpectedAutomationAfter(root.automation, outcome.retiredAutomationLaneIds),
-        takeLanes: outcome.replacementTakeLanes === undefined ? root.takeLanes : outcome.replacementTakeLanes,
+        tracks: reconcileExpectedSlot({
+            rawSlot: root.tracks,
+            key: 'tracks',
+            baseValue: { tracks: encodeTracksForCrdt(initialTracks) },
+            value: { tracks: encodeTracksForCrdt(outcome.replacementTracks) },
+            identityByField: trackCrdtEntityIdentity,
+        }),
+        automation: resolveExpectedAutomationSlot(
+            root.automation,
+            initialAutomationLanes,
+            outcome.retiredAutomationLaneIds
+        ),
+        takeLanes: resolveExpectedTakeLanesSlot(root.takeLanes, initialTakeLanes, outcome.replacementTakeLanes),
     });
     return {
         documentId: 'root',
@@ -312,11 +356,15 @@ type CapturedBounceWitness = {
     targetTrackIds: readonly string[];
     sampledTrack: Track;
     signal?: AbortSignal;
+    withinOpenTransaction: boolean;
     rootIdentity: string;
     projectCreatedAt: number | undefined;
     activeArrangementId: string | undefined;
     revision: string | null;
     root: Readonly<Record<string, unknown>> | undefined;
+    initialTracks: Track[];
+    initialAutomationLanes: AutomationLanes;
+    initialTakeLanes: ProjectSource['takeLanes'];
     renderTracks: readonly Track[];
     trackIds: ReadonlySet<string>;
     clipIds: ReadonlySet<string>;
@@ -335,11 +383,11 @@ function matchesCapturedMaterials(materials: ReturnType<typeof captureMaterialFa
     );
 }
 
-function captureRootRevisionWitness(withinOpenTransaction: boolean): {
+function captureRootRevisionWitness(): {
     revision: string | null;
     root: Readonly<Record<string, unknown>> | undefined;
 } {
-    if (withinOpenTransaction || getCrdtDoc('root') === undefined) {
+    if (getCrdtDoc('root') === undefined) {
         return { revision: null, root: undefined };
     }
     return {
@@ -401,12 +449,14 @@ function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSou
             return false;
         }
         const currentRoot = getCrdtDoc('root');
-        return (
-            currentRoot !== undefined &&
-            valuesEqual(witness.projectSource(currentRoot), witness.expectedDocSource) &&
-            projectRevisionMatchesLiveWithinProjection(witness.revision, witness.projectSource) &&
-            runtimeMatches(readDocumentTracks(currentRoot))
-        );
+        if (
+            currentRoot === undefined ||
+            !valuesEqual(witness.projectSource(currentRoot), witness.expectedDocSource) ||
+            !projectRevisionMatchesLiveWithinProjection(witness.revision, witness.projectSource)
+        ) {
+            return false;
+        }
+        return witness.withinOpenTransaction || runtimeMatches(readDocumentTracks(currentRoot));
     }
 
     function matches(): boolean {
@@ -423,28 +473,29 @@ function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSou
         );
     }
 
-    return {
-        track: witness.sampledTrack,
-        isCurrentProject,
-        matches,
-        commitValidation(outcome) {
-            if (!witness.root || !witness.expectedDocSource) {
-                return undefined;
-            }
-            return buildCommitValidation({
-                root: witness.root,
-                rootIdentity: witness.rootIdentity,
-                trackIds: witness.trackIds,
-                clipIds: witness.clipIds,
-                projectSource: witness.projectSource,
-                expectedDocSource: witness.expectedDocSource,
-                signal: witness.signal,
-                commitMatches,
-                runtimeMatches,
-                outcome,
-            });
-        },
-    };
+    function commitValidation(outcome: BounceTrackCommitValidationInput): HandlerCommitValidation | undefined {
+        if (!witness.root || !witness.expectedDocSource) {
+            return undefined;
+        }
+        return buildCommitValidation({
+            root: witness.root,
+            rootIdentity: witness.rootIdentity,
+            withinOpenTransaction: witness.withinOpenTransaction,
+            initialTracks: witness.initialTracks,
+            initialAutomationLanes: witness.initialAutomationLanes,
+            initialTakeLanes: witness.initialTakeLanes,
+            trackIds: witness.trackIds,
+            clipIds: witness.clipIds,
+            projectSource: witness.projectSource,
+            expectedDocSource: witness.expectedDocSource,
+            signal: witness.signal,
+            commitMatches,
+            runtimeMatches,
+            outcome,
+        });
+    }
+
+    return { track: witness.sampledTrack, isCurrentProject, matches, commitValidation };
 }
 
 /**
@@ -473,10 +524,12 @@ export function captureBounceTrackSource({
     if (signal?.aborted) {
         return null;
     }
+    const effectiveWithinOpenTransaction = withinOpenTransaction || hasOwnedPendingAutomergeStorageWrites('root');
     const targetTrackIds = resolveRequestedTrackIds(trackId, requestedTrackIds);
-    const { revision, root } = captureRootRevisionWitness(withinOpenTransaction);
+    const { revision, root } = captureRootRevisionWitness();
     const project = captureOfflineRenderProjectSource();
     const session = captureOfflineRenderSessionSource();
+    const initialAutomationLanes = structuredClone(getAutomationLanes());
     const sampledTracks = resolveSampledTargetTracks(targetTrackIds, project.tracks?.tracks ?? []);
     if (!sampledTracks?.[0]) {
         return null;
@@ -493,16 +546,20 @@ export function captureBounceTrackSource({
         targetTrackIds,
         sampledTrack: primaryTrack,
         signal,
+        withinOpenTransaction: effectiveWithinOpenTransaction,
         rootIdentity: captureProjectRootIdentity(),
         projectCreatedAt: projectStore.value?.createdAt,
         activeArrangementId: arrangementStore.value?.activeArrangementId,
         revision,
         root,
+        initialTracks: structuredClone(tracks),
+        initialAutomationLanes,
+        initialTakeLanes: structuredClone(project.takeLanes),
         renderTracks,
         trackIds,
         clipIds,
         projectSource,
-        expectedLiveSource: projectSource(buildLiveSourceDocument(project, session)),
+        expectedLiveSource: projectSource(buildLiveSourceDocument(project, session, initialAutomationLanes)),
         expectedDocSource: root ? projectSource(root) : null,
         runtime: captureRuntimeFacts(tracks, renderTracks, project, session),
         materials: captureMaterialFacts(sourceTracks),

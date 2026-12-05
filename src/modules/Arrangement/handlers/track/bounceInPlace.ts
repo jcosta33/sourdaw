@@ -8,7 +8,7 @@ export const handleBounceInPlace = createHandler<'bounceInPlace'>({
     execute: async (action, context) => {
         let fileUndoEntry: (() => void) | undefined;
         let commitValidation: HandlerCommitValidation | undefined;
-        const didWrite = await bounceInPlace(action.payload.trackId, {
+        const options: Parameters<typeof bounceInPlace>[1] = {
             signal: context?.signal,
             deferUndoEntry: (file) => {
                 fileUndoEntry = file;
@@ -16,7 +16,11 @@ export const handleBounceInPlace = createHandler<'bounceInPlace'>({
             onCommitValidation: (validation) => {
                 commitValidation = validation;
             },
-        });
+        };
+        if (context !== undefined && (context.actionIndex > 0 || context.actions.length > 1)) {
+            options.withinOpenTransaction = true;
+        }
+        const didWrite = await bounceInPlace(action.payload.trackId, options);
         if (!didWrite || !fileUndoEntry) {
             // No bounce happened, or the caller owns the undo unit — nothing to pair.
             return toHandlerExecutionResult(didWrite);
