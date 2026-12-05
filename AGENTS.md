@@ -43,9 +43,10 @@ leave behind, with enough detail for a new session to act.
 ## Worktrees
 
 One change, one owned lane under `.agents/worktrees/`, one PR. Edit tracked files only in that lane
-and run local checks there. Keep check outputs in the lane or the designated
-[artifact workspace](#artifacts), and put scratch files in the artifact workspace. Stash, processes,
-disk, and author locks are shared across worktrees.
+and run local checks there. Keep ordinary check outputs in the lane or the designated
+[artifact workspace](#artifacts). Keep scratch files and check outputs containing unpublished or
+secret work in the artifact workspace. Stash, processes, disk, and author locks are shared across
+worktrees.
 
 Reserve the protected primary for trusted delivery operations, their credentials and gitignored
 files (including review bundles and their caller documents), and safe fast-forward synchronization
