@@ -96,6 +96,15 @@ describe('findAgentReferenceNameSpans unindexed names', () => {
         }
     );
 
+    it.each(['mute kick track two ms', 'mute kick track 2 ms'])(
+        'reads the same-line indirect cardinal with a unit in %s as an unindexed name',
+        (request) => {
+            expect(findAgentReferenceNameSpans(request, '01 Kick', 'exact', ['02 Kick'])).toEqual([
+                { start: 5, end: 9, closeness: 'without-index' },
+            ]);
+        }
+    );
+
     it('refuses a different index beside the same name', () => {
         const request = 'mute 02 kick';
 
