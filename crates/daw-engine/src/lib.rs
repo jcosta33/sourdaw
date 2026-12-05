@@ -33,6 +33,7 @@ pub mod offline;
 pub mod pdc;
 pub mod plugin_slot;
 pub mod scheduler;
+mod stock_eq;
 pub mod timeline;
 pub mod transport_map;
 

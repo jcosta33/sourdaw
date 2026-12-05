@@ -822,6 +822,34 @@ fn a_vst3_print_is_the_dry_render_through_the_live_instances_settings() {
     the_print_is_the_dry_render_through_the_live_instances_settings(Format::Vst3);
 }
 
+#[test]
+fn stock_eq_and_hosted_plugins_both_sound_in_a_native_print() {
+    for format in [Format::Clap, Format::Vst3] {
+        let fx = InstalledFx::create(&format!("stock-eq-{format:?}"));
+        let (state, _live) = state_with_live_fx(&fx, format);
+        let ui = RecordingUiThread::start();
+        let seams = fx.seams();
+        // The narrow boosted band changes the impulse and keeps its tail in
+        // the normal float range for the duration of this comparison.
+        let eq = json!({
+            "id": "d-eq", "type": "builtin-eq", "bypassed": false,
+            "parameterValues": { "high_gain": 24, "high_freq": 7500, "high_q": 8 }
+        });
+        let print = |devices| render(batch(impulse_track(devices)), &state, &ui, &seams, None);
+
+        let dry = print(json!([])).expect("dry material prints");
+        let eq_only = print(json!([eq.clone()])).expect("stock EQ prints");
+        let mixed = print(json!([eq, fx_device()])).expect("stock EQ and hosted plugin print");
+
+        assert_eq!(dry[IMPULSE_FRAME], 1.0);
+        assert!(eq_only[IMPULSE_FRAME] > dry[IMPULSE_FRAME] + 0.1);
+        assert!(!eq_only.iter().any(|sample| (0.5 * sample).is_subnormal()));
+        let expected = through_the_effect(&eq_only, |_| LIVE_GAIN as f32);
+        assert!(!expected.iter().any(|sample| sample.is_subnormal()));
+        assert_frames_equal(&mixed, &expected);
+    }
+}
+
 // ── (b) Plugin delay compensation ───────────────────────────────────────
 
 fn a_dry_track_lands_aligned_with_the_offline_instances_latency_in(format: Format) {

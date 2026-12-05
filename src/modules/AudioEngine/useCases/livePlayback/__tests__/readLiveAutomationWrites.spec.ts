@@ -253,6 +253,7 @@ afterEach(() => {
     emptySeam();
     automationStore.set({ lanes: [] });
     nativeLiveGraphSession.carriedStripIds = new Set();
+    nativeLiveGraphSession.downstreamStripIds = new Set();
     nativeLiveGraphSession.nativeChainByStripId = new Map();
     nativeLiveGraphSession.compensationDelaysByStripId = new Map();
     vi.mocked(getCompensationDelay).mockReset();
@@ -488,6 +489,34 @@ describe('readLiveAutomationWrites — carried built-in devices', () => {
         const result = readStrip([KNEAD_DEVICE]);
 
         expect(deviceTargets(result)).toEqual([{ deviceId: KNEAD_DEVICE.id, parameterId: KNEAD_PARAMETER_ID }]);
+    });
+
+    it('stamps the realized stock EQ on a downstream bus', () => {
+        fillBuiltinSeam();
+        const eq: Device = {
+            id: 'eq',
+            name: 'EQ',
+            type: 'builtin-eq',
+            bypassed: false,
+            parameterValues: { 'eq-high-gain': 0 },
+        };
+        automationStore.set({
+            lanes: [
+                { ...HOSTED_LANE, id: 'eq-lane', parameterId: 'eq:eq-high-gain', parameterName: 'eq:eq-high-gain' },
+            ],
+        });
+        nativeLiveGraphSession.carriedStripIds = new Set(['source']);
+        nativeLiveGraphSession.downstreamStripIds = new Set([TRACK.id]);
+        nativeLiveGraphSession.nativeChainByStripId = new Map([[TRACK.id, [eq.id]]]);
+
+        const result = readLiveAutomationWrites({
+            stripTracks: [{ ...TRACK, kind: 'bus', devices: [eq] }],
+            sampleRate: SAMPLE_RATE,
+            regionStartSeconds: 0,
+            regionEndSeconds: 4,
+        });
+
+        expect(deviceTargets(result)).toEqual([{ deviceId: eq.id, parameterId: 'high_gain' }]);
     });
 
     it('admits no built-in lane the seam’s automatable predicate refuses', () => {

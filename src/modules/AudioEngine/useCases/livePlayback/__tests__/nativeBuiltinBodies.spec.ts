@@ -199,7 +199,8 @@ describe('nativeBuiltinBody', () => {
         expect(nativeBuiltinBody('toaster')).not.toBeNull();
         expect(nativeBuiltinBody('levain')).not.toBeNull();
         expect(nativeBuiltinBody('native-scoring')).not.toBeNull();
-        expect(nativeBuiltinBody('builtin-eq')).toBeNull();
+        expect(nativeBuiltinBody('builtin-eq')).not.toBeNull();
+        expect(nativeBuiltinBody('builtin-filter')).toBeNull();
         expect(nativeBuiltinBody('external-plugin')).toBeNull();
     });
 
