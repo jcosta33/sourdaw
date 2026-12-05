@@ -36,3 +36,57 @@ describe('findAgentReferenceNameSpans number forms', () => {
         ]);
     });
 });
+
+describe('findAgentReferenceNameSpans unindexed names', () => {
+    it.each([
+        {
+            request: 'delay snare ten ms',
+            digitRequest: 'delay snare 10 ms',
+            name: '03 Snare',
+            otherName: '01 Kick',
+            start: 6,
+            end: 11,
+        },
+        {
+            request: 'set kick five percent',
+            digitRequest: 'set kick 5 percent',
+            name: '01 Kick',
+            otherName: '03 Snare',
+            start: 4,
+            end: 8,
+        },
+        {
+            request: 'set kick two dB',
+            digitRequest: 'set kick 2 dB',
+            name: '01 Kick',
+            otherName: '03 Snare',
+            start: 4,
+            end: 8,
+        },
+    ])('reads the cardinal with a unit in $request like its digit form', (fixture) => {
+        const expected = [{ start: fixture.start, end: fixture.end, closeness: 'without-index' }];
+        const siblings = [fixture.otherName];
+
+        expect(findAgentReferenceNameSpans(fixture.digitRequest, fixture.name, 'exact', siblings)).toEqual(expected);
+        expect(findAgentReferenceNameSpans(fixture.request, fixture.name, 'exact', siblings)).toEqual(expected);
+        expect(findAgentReferenceNameSpans(fixture.request, fixture.otherName, 'exact', [fixture.name])).toEqual([]);
+    });
+
+    it('does not read a numbered marker on the next line as a position beside the name', () => {
+        const request = '1. mute kick\n2. solo snare';
+
+        expect(findAgentReferenceNameSpans(request, '01 Kick', 'exact', ['02 Snare'])).toEqual([
+            { start: 8, end: 12, closeness: 'without-index' },
+        ]);
+        expect(findAgentReferenceNameSpans(request, '02 Snare', 'exact', ['01 Kick'])).toEqual([
+            { start: 21, end: 26, closeness: 'without-index' },
+        ]);
+    });
+
+    it.each(['mute kick two', 'mute kick second', 'mute kick 2'])(
+        'still refuses a genuine position in %s',
+        (request) => {
+            expect(findAgentReferenceNameSpans(request, '01 Kick', 'exact', ['02 Kick'])).toEqual([]);
+        }
+    );
+});
