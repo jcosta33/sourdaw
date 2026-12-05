@@ -91,10 +91,11 @@ async function resolveBootDirectory(
 
 async function prepareDirectoryAudio(
     directory: PreparedProjectDirectoryRead,
-    isCurrent: () => boolean
+    canProceedBeforeSwitch: () => boolean,
+    isTransactionCurrent: () => boolean
 ): Promise<PreparedDirectoryAudio | null> {
-    await projectOriginalMediaPort.restore(directory.projectId, directory.media, isCurrent);
-    if (!isCurrent()) {
+    await projectOriginalMediaPort.restore(directory.projectId, directory.media, canProceedBeforeSwitch);
+    if (!canProceedBeforeSwitch()) {
         return null;
     }
     const prepared = await importCachedAudioBuffers({
@@ -102,9 +103,18 @@ async function prepareDirectoryAudio(
         buffers: directory.frozenAudioBuffers,
         decodedBuffers: directory.decodedAudioBuffers,
         cacheIds: [...Object.keys(directory.decodedAudioBuffers), ...Object.keys(directory.frozenAudioBuffers)],
-        shouldContinue: isCurrent,
+        // Retained past the authority switch by `prepared.publish()`; must track
+        // transaction ownership rather than pre-switch `shouldProceed` (e.g.
+        // `discardProjectChanges`), matching `replaceProjectData`.
+        shouldContinue: isTransactionCurrent,
     });
-    return prepared && isCurrent() ? prepared : null;
+    if (!prepared || !canProceedBeforeSwitch()) {
+        if (prepared && 'cancel' in prepared) {
+            prepared.cancel();
+        }
+        return null;
+    }
+    return prepared;
 }
 
 type HydrateLoadedProjectInput = {
@@ -314,7 +324,11 @@ export async function loadProject({
 
     if (directory) {
         try {
-            preparedDirectoryAudio = await prepareDirectoryAudio(directory, canProceedBeforeSwitch);
+            preparedDirectoryAudio = await prepareDirectoryAudio(
+                directory,
+                canProceedBeforeSwitch,
+                isTransactionCurrent
+            );
             if (!preparedDirectoryAudio) {
                 return false;
             }

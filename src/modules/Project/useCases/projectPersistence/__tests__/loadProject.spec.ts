@@ -57,7 +57,9 @@ const mocks = vi.hoisted(() => ({
     setAutoSaveHandle: vi.fn(),
     migrateActiveProjectIdentity: vi.fn(() => Promise.resolve(false)),
     importCachedAudioBuffers: vi.fn<
-        () => Promise<{ cancel: () => void; publish: () => void; persist?: () => Promise<boolean> }>
+        (input?: {
+            shouldContinue?: () => boolean;
+        }) => Promise<{ cancel: () => void; publish: () => number | void; persist?: () => Promise<boolean> }>
     >(() => Promise.resolve({ cancel: vi.fn(), publish: vi.fn() })),
     clearRuntimeCachedAudioBuffers: vi.fn(() => Promise.resolve()),
     resetAudioGraph: vi.fn(),
@@ -905,6 +907,20 @@ describe('loadProject', () => {
 
     it('completes post-switch hydration and clears loading even when shouldProceed flips false at authority replacement', async () => {
         let proceed = true;
+        mocks.importCachedAudioBuffers.mockImplementationOnce((input) => {
+            let published = false;
+            return Promise.resolve({
+                cancel: vi.fn(),
+                publish: () => {
+                    if (input?.shouldContinue?.() === false) {
+                        return 0;
+                    }
+                    published = true;
+                    return 1;
+                },
+                persist: () => Promise.resolve(published),
+            });
+        });
         const finalize = vi.fn(() => Promise.resolve('finalized' as const));
         const directory = {
             projectId: CANONICAL_PROJECT_ID,
@@ -1485,5 +1501,56 @@ describe('loadProject', () => {
             throw new Error('crdt load failed after supersession');
         });
         await expect(loadProject({ transaction: runProjectLoadTransaction(), explicit: true })).resolves.toBe(false);
+    });
+
+    it('restores loading: false when superseded after settleClosedTakes saveProject rewrites projectStore', async () => {
+        mocks.stopPlayback.mockImplementationOnce(() => {
+            mocks.settledTakes.value += 1;
+            return Promise.resolve();
+        });
+        mocks.saveProject.mockImplementationOnce(() => {
+            // Mirrors `saveProject` publishing updated metadata while preserving `loading: true, initialized: true`.
+            projectStore.set({
+                ...projectStore.value!,
+                updatedAt: 12345,
+                dirty: false,
+            });
+            unsavedClosedTakes.markSavedThrough(mocks.settledTakes.value);
+            return Promise.resolve(true);
+        });
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(async () => {
+                const successor = runProjectLoadTransaction();
+                await successor.prepare();
+                successor.activate();
+                return { status: 'transport-active' as const };
+            }),
+        };
+
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(false);
+
+        expect(projectStore.value?.loading).toBe(false);
+        expect(mocks.ensureTrackStrips).toHaveBeenCalledOnce();
+        expect(mocks.settleProjectSwitchPluginTeardown).toHaveBeenCalledExactlyOnceWith('refused');
+        expect(startCrdtAutoSave).toHaveBeenCalledOnce();
+    });
+
+    it('clears projectLoadFailureStore when a subsequent loadProject succeeds', async () => {
+        projectLoadFailureStore.set({
+            message: 'Previous load failed',
+            projectName: 'Broken Project',
+        });
+
+        await expect(loadProject({ transaction: runProjectLoadTransaction(), explicit: true })).resolves.toBe(true);
+
+        expect(projectLoadFailureStore.value).toBeNull();
     });
 });

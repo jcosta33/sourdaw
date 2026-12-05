@@ -68,13 +68,29 @@ function restartPreviousProjectPersistence(): void {
     }
 }
 
+function shouldRestoreTransientState(
+    previousTransientState: TransientProjectFlags,
+    claimedProjectState: ProjectStoreState | null,
+    project: ProjectStoreState,
+    current: boolean
+): boolean {
+    if (current || project === claimedProjectState) {
+        return true;
+    }
+    // `settleClosedTakes()` can call `saveProject()`, writing a fresh
+    // `ProjectStoreState` with `loading: true, initialized: true`. A
+    // superseding `newProject` / `replaceProjectData` claims
+    // `initialized: false`, so requiring both flags restores `loading: false`
+    // without clobbering the successor.
+    return previousTransientState.initialized && project.loading && project.initialized;
+}
+
 /**
  * Restore outgoing runtime state torn down while holding `runtimeTransition`.
- * Restores transient `projectStore` flags only when this load still owns the
- * transaction or `projectStore.value` is still the exact loading snapshot it
- * wrote, and restores audio/autosave only while the outgoing document identity
- * is still live — so a superseding transition's `projectStore` flags or already
- * switched document are never clobbered.
+ * Restores transient `projectStore` flags, audio graph, and autosave only
+ * while this load owns the transaction or the outgoing document identity is
+ * still live, and without clobbering a superseding transition's
+ * `{ loading: true, initialized: false }` flags.
  */
 function restorePreSwitchState(state: SwitchState, explicit: boolean, isTransactionCurrent: () => boolean): void {
     if (state.restored) {
@@ -82,15 +98,17 @@ function restorePreSwitchState(state: SwitchState, explicit: boolean, isTransact
     }
     state.restored = true;
     const current = isTransactionCurrent();
-    if (state.previousTransientState && (current || projectStore.value === state.claimedProjectState)) {
-        const project = projectStore.value;
-        if (project) {
-            projectStore.set({ ...project, ...state.previousTransientState });
-            markOutgoingProjectDirtyAfterAbort();
-        }
-    }
     if (!current && captureProjectIdentity() !== state.outgoingProjectIdentity) {
         return;
+    }
+    const project = projectStore.value;
+    if (
+        project &&
+        state.previousTransientState &&
+        shouldRestoreTransientState(state.previousTransientState, state.claimedProjectState, project, current)
+    ) {
+        projectStore.set({ ...project, ...state.previousTransientState });
+        markOutgoingProjectDirtyAfterAbort();
     }
     if (explicit && state.graphTeardownStarted) {
         restorePreviousAudioGraph();
