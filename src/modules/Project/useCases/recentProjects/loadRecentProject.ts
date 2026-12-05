@@ -4,6 +4,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { projectDirectoryBinding } from '../../repositories/project/projectDirectoryBinding';
 import { readNamedProjectJson } from '../../repositories/project/readNamedProjectJson';
 import { writeProjectJson } from '../../repositories/project/writeProjectJson';
+import { projectStore } from '../../stores/projectStore';
 import { isHydratableProjectData } from '../projectPersistence/helpers/isHydratableProjectData';
 import { normalizeLegacyProjectData } from '../projectPersistence/helpers/normalizeLegacyProjectData';
 import { replaceProjectData } from '../projectPersistence/helpers/replaceProjectData';
@@ -45,12 +46,34 @@ function isTransitionSuperseded(transaction: ProjectLoadTransaction, shouldProce
     );
 }
 
-async function loadRecentProjectDirectory(
-    key: string,
-    transaction: ProjectLoadTransaction,
-    outgoingProject: OutgoingProjectDisposition | undefined,
-    shouldProceed?: () => boolean
-): Promise<LoadRecentProjectOutcome | null> {
+type LoadRecentProjectDirectoryInput = {
+    key: string;
+    transaction: ProjectLoadTransaction;
+    outgoingProject: OutgoingProjectDisposition | undefined;
+    requireDurable: boolean;
+    shouldProceed?: () => boolean;
+};
+
+async function rememberRecentProjectDirectory(
+    projectId: string,
+    root: FileSystemDirectoryHandle,
+    key: string
+): Promise<void> {
+    try {
+        await bindProjectDirectoryRoot(projectId, root, key);
+    } catch (error) {
+        logger.warn('Opened recent project folder could not be remembered:', error);
+        notifyUser('Project opened, but this browser could not remember its folder.', 'warning');
+    }
+}
+
+async function loadRecentProjectDirectory({
+    key,
+    transaction,
+    outgoingProject,
+    requireDurable,
+    shouldProceed,
+}: LoadRecentProjectDirectoryInput): Promise<LoadRecentProjectOutcome | null> {
     if (typeof window === 'undefined' || typeof window.showDirectoryPicker !== 'function') {
         return null;
     }
@@ -68,11 +91,9 @@ async function loadRecentProjectDirectory(
         if (!loaded) {
             return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
         }
-        try {
-            await bindProjectDirectoryRoot(binding.projectId, binding.root, key);
-        } catch (error) {
-            logger.warn('Opened recent project folder could not be remembered:', error);
-            notifyUser('Project opened, but this browser could not remember its folder.', 'warning');
+        await rememberRecentProjectDirectory(binding.projectId, binding.root, key);
+        if (requireDurable && projectStore.value?.identityPersistencePending) {
+            return 'failed';
         }
         return 'committed';
     } catch (error) {
@@ -90,7 +111,13 @@ export async function loadRecentProject(
         transaction = runProjectLoadTransaction(),
     }: LoadRecentProjectOptions = {}
 ): Promise<LoadRecentProjectOutcome> {
-    const directoryOutcome = await loadRecentProjectDirectory(key, transaction, outgoingProject, shouldProceed);
+    const directoryOutcome = await loadRecentProjectDirectory({
+        key,
+        transaction,
+        outgoingProject,
+        requireDurable,
+        shouldProceed,
+    });
     if (directoryOutcome !== null) {
         return directoryOutcome;
     }

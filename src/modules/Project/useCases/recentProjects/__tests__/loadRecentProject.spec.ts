@@ -18,6 +18,8 @@ import { hydrateModuleStoresFromProjectData } from '../../projectPersistence/hel
 import { resetModuleStoresToDefault } from '../../projectPersistence/helpers/resetModuleStoresToDefault';
 import { runProjectLoadTransaction } from '../../projectPersistence/helpers/runProjectLoadTransaction';
 import { unsavedClosedTakes } from '../../projectPersistence/helpers/unsavedClosedTakes';
+import { loadProject } from '../../projectPersistence/loadProject';
+import { prepareProjectDirectoryRead } from '../../projectPersistence/projectDirectoryRead';
 import { setProjectIdentityTransitionDependencies } from '../../projectPersistence/projectIdentityTransitionDependencies';
 import { saveProject } from '../../projectPersistence/saveProject/saveProject';
 import { loadRecentProject } from '../loadRecentProject';
@@ -34,6 +36,30 @@ vi.mock('../../../repositories/project/readNamedProjectJson', () => ({
 
 vi.mock('../../../repositories/project/writeProjectJson', () => ({
     writeProjectJson: vi.fn(),
+}));
+
+const directoryMocks = vi.hoisted(() => ({
+    bindProjectDirectoryRoot: vi.fn(() => Promise.resolve()),
+    clearLastProjectDirectoryBinding: vi.fn(() => Promise.resolve()),
+    loadProjectDirectoryBinding: vi.fn<
+        (key: string) => Promise<{ projectId: string; recentKey: string; root: FileSystemDirectoryHandle } | null>
+    >(() => Promise.resolve(null)),
+    prepareProjectDirectoryRead: vi.fn(),
+    loadProject: vi.fn(),
+}));
+
+vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
+    projectDirectoryBinding: {
+        bindProjectDirectoryRoot: directoryMocks.bindProjectDirectoryRoot,
+        clearLastProjectDirectoryBinding: directoryMocks.clearLastProjectDirectoryBinding,
+        loadProjectDirectoryBinding: directoryMocks.loadProjectDirectoryBinding,
+    },
+}));
+vi.mock('../../projectPersistence/projectDirectoryRead', () => ({
+    prepareProjectDirectoryRead: directoryMocks.prepareProjectDirectoryRead,
+}));
+vi.mock('../../projectPersistence/loadProject', () => ({
+    loadProject: directoryMocks.loadProject,
 }));
 
 // The reset helper saves the outgoing project when a take closed into it.
@@ -768,5 +794,47 @@ describe('loadRecentProject', () => {
 
         await expect(validLoad).resolves.toBe('committed');
         expect(hydrateModuleStoresFromProjectData).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns failed for a requireDurable recent directory load when identityPersistencePending remains set', async () => {
+        const previousPicker = window.showDirectoryPicker;
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: vi.fn(),
+        });
+        directoryMocks.loadProjectDirectoryBinding.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            recentKey: 'dir-non-durable',
+            root: {} as FileSystemDirectoryHandle,
+        });
+        directoryMocks.prepareProjectDirectoryRead.mockResolvedValueOnce({
+            projectId: validProjectData.meta.projectId,
+            projectName: validProjectData.meta.name,
+            createdAt: validProjectData.meta.createdAt,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        });
+        directoryMocks.loadProject.mockImplementationOnce(() => {
+            projectStore.set({
+                ...structuredClone(defaultProjectStoreState),
+                projectId: validProjectData.meta.projectId,
+                loading: false,
+                initialized: true,
+                identityPersistencePending: true,
+            });
+            return Promise.resolve(true);
+        });
+        try {
+            await expect(loadRecentProject('dir-non-durable', { requireDurable: true })).resolves.toBe('failed');
+            expect(prepareProjectDirectoryRead).toHaveBeenCalledOnce();
+            expect(loadProject).toHaveBeenCalledOnce();
+        } finally {
+            Object.defineProperty(window, 'showDirectoryPicker', {
+                configurable: true,
+                value: previousPicker,
+            });
+        }
     });
 });

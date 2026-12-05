@@ -11,7 +11,7 @@ import {
 
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore, type ProjectStoreState } from '../../../stores/projectStore';
-import { runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
+import { projectLoadEpoch, runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 import { loadProject } from '../loadProject';
 import { setProjectIdentityTransitionDependencies } from '../projectIdentityTransitionDependencies';
@@ -55,7 +55,9 @@ const mocks = vi.hoisted(() => ({
     stopActiveAutoSave: vi.fn(),
     setAutoSaveHandle: vi.fn(),
     migrateActiveProjectIdentity: vi.fn(() => Promise.resolve(false)),
-    importCachedAudioBuffers: vi.fn(() => Promise.resolve({ cancel: vi.fn(), publish: vi.fn() })),
+    importCachedAudioBuffers: vi.fn<
+        () => Promise<{ cancel: () => void; publish: () => void; persist?: () => Promise<boolean> }>
+    >(() => Promise.resolve({ cancel: vi.fn(), publish: vi.fn() })),
     clearRuntimeCachedAudioBuffers: vi.fn(() => Promise.resolve()),
     resetAudioGraph: vi.fn(),
     compactProject: vi.fn(() => Promise.resolve()),
@@ -842,4 +844,194 @@ describe('loadProject', () => {
             expect(startCrdtAutoSave).not.toHaveBeenCalled();
         }
     );
+
+    it('aborts without stopping autosave or tearing down the graph when superseded while awaiting the runtime transition lock', async () => {
+        const releaseLock = await projectLoadEpoch.acquireRuntimeTransition();
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        };
+        const firstTransaction = runProjectLoadTransaction();
+        const loading = loadProject({ directory, transaction: firstTransaction, explicit: true });
+        await vi.waitFor(() => expect(mocks.importCachedAudioBuffers).toHaveBeenCalledOnce());
+
+        // Supersede before the runtime transition lock is released.
+        const secondTransaction = runProjectLoadTransaction();
+        await secondTransaction.prepare();
+        secondTransaction.activate();
+        releaseLock();
+
+        await expect(loading).resolves.toBe(false);
+        expect(mocks.stopActiveAutoSave).not.toHaveBeenCalled();
+        expect(mocks.stopPlayback).not.toHaveBeenCalled();
+        expect(mocks.resetAudioGraph).not.toHaveBeenCalled();
+        expect(mocks.unloadPluginsBeforeProjectSwitch).not.toHaveBeenCalled();
+        expect(directory.commitDocument).not.toHaveBeenCalled();
+        expect(mocks.ensureTrackStrips).not.toHaveBeenCalled();
+        expect(startCrdtAutoSave).not.toHaveBeenCalled();
+    });
+
+    it('restores audio graph, plugin teardown, autosave, and loading exactly once on a non-superseded refusal', async () => {
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(() =>
+                Promise.resolve({ status: 'refused' as const, reason: 'authority-unavailable' as const })
+            ),
+        };
+
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).rejects.toThrow('Project directory replacement refused (authority-unavailable)');
+
+        expect(projectStore.value?.loading).toBe(false);
+        expect(mocks.ensureTrackStrips).toHaveBeenCalledOnce();
+        expect(mocks.settleProjectSwitchPluginTeardown).toHaveBeenCalledExactlyOnceWith('refused');
+        expect(startCrdtAutoSave).toHaveBeenCalledOnce();
+    });
+
+    it('completes post-switch hydration and clears loading even when shouldProceed flips false at authority replacement', async () => {
+        let proceed = true;
+        const finalize = vi.fn(() => Promise.resolve('finalized' as const));
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn((input?: { onAuthorityReplaced?: () => void }) => {
+                input?.onAuthorityReplaced?.();
+                // Mirrors `discardProjectChanges()` whose authority check flips false once the document identity moves.
+                proceed = false;
+                return Promise.resolve({ status: 'replaced' as const, finalize });
+            }),
+        };
+
+        await expect(
+            loadProject({
+                directory,
+                transaction: runProjectLoadTransaction(),
+                explicit: true,
+                shouldProceed: () => proceed,
+            })
+        ).resolves.toBe(true);
+
+        expect(projectCrdtToStores).toHaveBeenCalledOnce();
+        expect(projectStore.value?.loading).toBe(false);
+        expect(mocks.activateOriginalMedia).toHaveBeenCalledOnce();
+        expect(startCrdtAutoSave).toHaveBeenCalledOnce();
+    });
+
+    it('restores outgoing flags, dirty state, graph, plugins, and autosave when shouldProceed flips false pre-switch with no successor transaction', async () => {
+        let proceed = true;
+        mocks.projectStoreValue.value = {
+            ...mocks.projectStoreValue.value,
+            dirty: false,
+            loading: false,
+            initialized: true,
+        };
+        mocks.stopPlayback.mockImplementationOnce(() => {
+            mocks.settledTakes.value += 1;
+            return Promise.resolve();
+        });
+        mocks.saveProject.mockImplementationOnce(() => {
+            // Simulate a failed outgoing save followed by user withdrawal before commit.
+            proceed = false;
+            return Promise.resolve(false);
+        });
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        };
+
+        await expect(
+            loadProject({
+                directory,
+                transaction: runProjectLoadTransaction(),
+                explicit: true,
+                shouldProceed: () => proceed,
+            })
+        ).resolves.toBe(false);
+
+        expect(directory.commitDocument).not.toHaveBeenCalled();
+        expect(projectStore.value?.loading).toBe(false);
+        expect(projectStore.value?.dirty).toBe(true);
+        expect(mocks.ensureTrackStrips).toHaveBeenCalledOnce();
+        expect(mocks.settleProjectSwitchPluginTeardown).toHaveBeenCalledExactlyOnceWith('refused');
+        expect(startCrdtAutoSave).toHaveBeenCalledOnce();
+    });
+
+    it('keeps a non-durable directory load open with identityPersistencePending, activates media, and skips autosave when finalize mismatches', async () => {
+        const finalize = vi.fn(() => Promise.resolve('authority-mismatch' as const));
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>([['hash-1', new Uint8Array([1])]]),
+            commitDocument: vi.fn((input?: { onAuthorityReplaced?: () => void }) => {
+                input?.onAuthorityReplaced?.();
+                return Promise.resolve({ status: 'replaced' as const, finalize });
+            }),
+        };
+
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(true);
+
+        expect(projectStore.value?.loading).toBe(false);
+        expect(projectStore.value?.identityPersistencePending).toBe(true);
+        expect(mocks.activateOriginalMedia).toHaveBeenCalledWith(
+            CANONICAL_PROJECT_ID,
+            ['hash-1'],
+            expect.any(Function)
+        );
+        expect(startCrdtAutoSave).not.toHaveBeenCalled();
+    });
+
+    it('still clears loading and publishes projectLoadFailureStore when finalize rejects during post-switch error handling', async () => {
+        const compactFailure = new Error('compact failed');
+        const finalize = vi.fn(() => Promise.reject(new Error('lock manager failed')));
+        mocks.compactProject.mockRejectedValueOnce(compactFailure);
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn((input?: { onAuthorityReplaced?: () => void }) => {
+                input?.onAuthorityReplaced?.();
+                return Promise.resolve({ status: 'replaced' as const, finalize });
+            }),
+        };
+
+        await expect(loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })).rejects.toBe(
+            compactFailure
+        );
+
+        expect(finalize).toHaveBeenCalledOnce();
+        expect(projectStore.value?.loading).toBe(false);
+        expect(projectLoadFailureStore.value).toMatchObject({
+            projectName: 'Directory project',
+            message: expect.any(String),
+        });
+        expect(startCrdtAutoSave).not.toHaveBeenCalled();
+    });
 });

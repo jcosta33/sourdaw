@@ -27,7 +27,8 @@ type SwitchDirectoryInput = {
     directory: PreparedProjectDirectoryRead;
     explicit: boolean;
     outgoingProject: OutgoingProjectDisposition | undefined;
-    isCurrent: () => boolean;
+    canProceedBeforeSwitch: () => boolean;
+    isTransactionCurrent: () => boolean;
 };
 
 type TransientProjectFlags = { initialized: boolean; loading: boolean };
@@ -37,6 +38,7 @@ type SwitchState = {
     graphTeardownStarted: boolean;
     authorityReplaced: boolean;
     loadingSetByThisLoad: boolean;
+    restored: boolean;
     previousTransientState: TransientProjectFlags | null;
 };
 
@@ -63,8 +65,12 @@ function restartPreviousProjectPersistence(): void {
     }
 }
 
-function restorePreSwitchState(state: SwitchState, explicit: boolean, isCurrent: () => boolean): void {
-    if (isCurrent() && state.previousTransientState) {
+function restorePreSwitchState(state: SwitchState, explicit: boolean, isTransactionCurrent: () => boolean): void {
+    if (state.restored || !isTransactionCurrent()) {
+        return;
+    }
+    state.restored = true;
+    if (state.previousTransientState) {
         const project = projectStore.value;
         if (project) {
             projectStore.set({ ...project, ...state.previousTransientState });
@@ -81,12 +87,12 @@ function restorePreSwitchState(state: SwitchState, explicit: boolean, isCurrent:
 
 async function teardownBeforeDirectorySwitch(
     explicit: boolean,
-    isCurrent: () => boolean,
+    canProceedBeforeSwitch: () => boolean,
     onGraphTeardownStarted: () => void
 ): Promise<boolean> {
     if (explicit) {
         await stopPlayback();
-        if (!isCurrent()) {
+        if (!canProceedBeforeSwitch()) {
             return false;
         }
     }
@@ -94,7 +100,7 @@ async function teardownBeforeDirectorySwitch(
     resetAudioGraph();
     if (explicit) {
         await unloadPluginsBeforeProjectSwitch();
-        if (!isCurrent()) {
+        if (!canProceedBeforeSwitch()) {
             return false;
         }
     }
@@ -120,10 +126,15 @@ function claimLoadingTransition(state: SwitchState): void {
 function handleDirectorySwitchError(
     error: unknown,
     state: SwitchState,
-    { directory, explicit, isCurrent }: Pick<SwitchDirectoryInput, 'directory' | 'explicit' | 'isCurrent'>
+    {
+        directory,
+        explicit,
+        canProceedBeforeSwitch,
+        isTransactionCurrent,
+    }: Pick<SwitchDirectoryInput, 'directory' | 'explicit' | 'canProceedBeforeSwitch' | 'isTransactionCurrent'>
 ): DirectorySwitchOutcome {
     if (state.authorityReplaced) {
-        if (!isCurrent()) {
+        if (!isTransactionCurrent()) {
             return { status: 'aborted' };
         }
         reportProjectLoadFailure({
@@ -135,8 +146,8 @@ function handleDirectorySwitchError(
         );
         throw error;
     }
-    restorePreSwitchState(state, explicit, isCurrent);
-    if (!isCurrent()) {
+    restorePreSwitchState(state, explicit, isTransactionCurrent);
+    if (!canProceedBeforeSwitch()) {
         return { status: 'aborted' };
     }
     logger.error(new Error('[loadProject] CRDT load failed; preserving persisted project', { cause: error }));
@@ -151,7 +162,8 @@ export async function switchToDirectoryDocument({
     directory,
     explicit,
     outgoingProject,
-    isCurrent,
+    canProceedBeforeSwitch,
+    isTransactionCurrent,
 }: SwitchDirectoryInput): Promise<DirectorySwitchOutcome> {
     const releaseRuntimeTransition = await projectLoadEpoch.acquireRuntimeTransition();
     const state: SwitchState = {
@@ -159,17 +171,21 @@ export async function switchToDirectoryDocument({
         graphTeardownStarted: false,
         authorityReplaced: false,
         loadingSetByThisLoad: false,
+        restored: false,
         previousTransientState: null,
     };
 
     try {
+        if (!canProceedBeforeSwitch()) {
+            return { status: 'aborted' };
+        }
         stopActiveAutoSave();
         state.previousPersistenceStopped = explicit;
-        const tornDown = await teardownBeforeDirectorySwitch(explicit, isCurrent, () => {
+        const tornDown = await teardownBeforeDirectorySwitch(explicit, canProceedBeforeSwitch, () => {
             state.graphTeardownStarted = true;
         });
         if (!tornDown) {
-            restorePreSwitchState(state, explicit, isCurrent);
+            restorePreSwitchState(state, explicit, isTransactionCurrent);
             return { status: 'aborted' };
         }
         claimLoadingTransition(state);
@@ -179,12 +195,12 @@ export async function switchToDirectoryDocument({
             onAuthorityReplaced: () => {
                 state.authorityReplaced = true;
             },
-            shouldContinue: isCurrent,
+            shouldContinue: canProceedBeforeSwitch,
             outgoingProject: explicit ? (outgoingProject ?? 'save-closed-takes') : 'discard',
         });
         if (reset.status === 'refused') {
-            restorePreSwitchState(state, explicit, isCurrent);
-            if (reset.reason === 'superseded' || !isCurrent()) {
+            if (reset.reason === 'superseded' || !canProceedBeforeSwitch()) {
+                restorePreSwitchState(state, explicit, isTransactionCurrent);
                 return { status: 'aborted' };
             }
             throw new Error(`[loadProject] Project directory replacement refused (${reset.reason})`);
@@ -192,7 +208,12 @@ export async function switchToDirectoryDocument({
         forgetProjectLatchedPedals();
         return { status: 'replaced', replaced: reset, loadingSetByThisLoad: state.loadingSetByThisLoad };
     } catch (error) {
-        return handleDirectorySwitchError(error, state, { directory, explicit, isCurrent });
+        return handleDirectorySwitchError(error, state, {
+            directory,
+            explicit,
+            canProceedBeforeSwitch,
+            isTransactionCurrent,
+        });
     } finally {
         releaseRuntimeTransition();
     }

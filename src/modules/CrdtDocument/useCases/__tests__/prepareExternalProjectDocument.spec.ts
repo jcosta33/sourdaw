@@ -2,6 +2,11 @@ import { getAllChanges, getHeads } from '@automerge/automerge';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+    configureAutomergeStoragePort,
+    createAutomergeStorage,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
 import { automergeRepository } from '../../repositories/automergeRepository';
@@ -82,6 +87,7 @@ describe('external project document preflight and commit', () => {
         await expect(prepared.commit({ isQuietAtSwitch: () => false })).resolves.toEqual({
             status: 'transport-active',
         });
+        expect(branchStateEnvelopeStorage.read()?.reset).toBeNull();
         expect(captureProjectRootIdentity()).toBe(before);
         await expect(prepared.commit({ isQuietAtSwitch: () => true })).resolves.toMatchObject({
             status: 'replaced',
@@ -282,5 +288,62 @@ describe('external project document preflight and commit', () => {
         expect(envelope?.reset).toBeNull();
         expect(envelope?.current.activeBranchId).toBe('main');
         expect(envelope?.current.branches.map((branch) => branch.branchId)).toEqual(['main']);
+    });
+
+    it('withdraws the durable branch reset marker when flushAutomergeStorageWrites throws before installing the incoming bundle', async () => {
+        await whenBranchStateSettled();
+        branchStateAuthority.hydrateFromDurableState();
+        automergeRepository.createProject('incoming-directory');
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+            root.incomingOnly = true;
+        });
+        const incomingBytes = encodeSdawFile(automergeRepository.saveAll());
+
+        automergeRepository.createProject('outgoing');
+        const prepared = await prepareExternalProjectDocument(incomingBytes, projectId);
+
+        vi.stubGlobal('requestAnimationFrame', () => 1);
+        vi.stubGlobal('cancelAnimationFrame', () => undefined);
+        configureAutomergeStoragePort({
+            getDoc: () => undefined,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: () => {
+                throw new Error('outgoing flush failed');
+            },
+        });
+        const pendingStorage = createAutomergeStorage<{ dirty: boolean }>('root', 'flushFailureSlot');
+        pendingStorage.set({ dirty: true });
+
+        try {
+            await expect(prepared.commit({ isQuietAtSwitch: () => true })).rejects.toThrow('outgoing flush failed');
+            expect(branchStateEnvelopeStorage.read()?.reset).toBeNull();
+
+            // Outgoing branch state remains writable because the marker was withdrawn.
+            const nextBranch = {
+                ...createDefaultBranchStoreState(),
+                branches: [
+                    ...createDefaultBranchStoreState().branches,
+                    {
+                        branchId: 'after-flush-failure',
+                        name: 'After Flush Failure',
+                        rootDocId: 'branch_after-flush-failure',
+                        sourceBranchId: 'main',
+                        createdAt: 2,
+                        createdFromHeads: [],
+                        note: '',
+                    },
+                ],
+            };
+            const branchCommit = await branchStateAuthority.commit({
+                expectedRevision: branchStateAuthority.captureRevision(),
+                next: nextBranch,
+            });
+            expect(branchCommit.status).toBe('committed');
+        } finally {
+            configureAutomergeStoragePort(null);
+            flushAutomergeStorageWrites();
+        }
     });
 });

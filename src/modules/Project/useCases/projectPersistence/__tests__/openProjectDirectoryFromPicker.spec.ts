@@ -95,4 +95,12 @@ describe('openProjectDirectoryFromPicker', () => {
 
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
+
+    it('notifies the user when opening fails and projectLoadFailureStore was not published', async () => {
+        mocks.loadProject.mockRejectedValueOnce(new Error('pre-switch read failed'));
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith('Could not open the project folder.', 'error');
+    });
 });

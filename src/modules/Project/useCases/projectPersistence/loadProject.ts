@@ -251,7 +251,11 @@ export async function loadProject({
     // transition is already preparing and must win.
     const transaction = providedTransaction ?? runProjectLoadTransaction({ yieldToInFlight: true });
     const canActivate = () => transaction.canActivate() && canContinue();
-    const isCurrent = () => transaction.isCurrent() && canContinue();
+    // `shouldProceed` governs continuation strictly up to the authority switch;
+    // once authority switches (e.g. `discardProjectChanges`), only the load
+    // transaction itself and caller disposal (`shouldContinue`) govern completion.
+    const isTransactionCurrent = () => transaction.isCurrent() && shouldContinue();
+    const canProceedBeforeSwitch = () => isTransactionCurrent() && shouldProceed?.() !== false;
     let directory = providedDirectory;
     let bootBinding: ProjectDirectoryBinding | null = null;
     try {
@@ -290,28 +294,41 @@ export async function loadProject({
             return false;
         }
         directoryResetFinalized = true;
-        const outcome = await replacedDirectory.finalize();
-        if (outcome === 'finalized') {
-            return true;
+        try {
+            const outcome = await replacedDirectory.finalize();
+            if (outcome === 'finalized') {
+                return true;
+            }
+            logger.error(new Error(`[loadProject] Project directory reset did not finalize (${outcome})`));
+            return false;
+        } catch (finalizeError) {
+            logger.error(
+                new Error('[loadProject] Project directory reset finalization failed', { cause: finalizeError })
+            );
+            return false;
         }
-        logger.error(new Error(`[loadProject] Project directory reset did not finalize (${outcome})`));
-        return false;
     }
 
     if (directory) {
         try {
-            preparedDirectoryAudio = await prepareDirectoryAudio(directory, isCurrent);
+            preparedDirectoryAudio = await prepareDirectoryAudio(directory, canProceedBeforeSwitch);
             if (!preparedDirectoryAudio) {
                 return false;
             }
         } catch (error) {
-            if (!isCurrent()) {
+            if (!canProceedBeforeSwitch()) {
                 return false;
             }
             logger.error(new Error('[loadProject] CRDT load failed; preserving persisted project', { cause: error }));
             throw error;
         }
-        const switched = await switchToDirectoryDocument({ directory, explicit, outgoingProject, isCurrent });
+        const switched = await switchToDirectoryDocument({
+            directory,
+            explicit,
+            outgoingProject,
+            canProceedBeforeSwitch,
+            isTransactionCurrent,
+        });
         if (switched.status === 'aborted') {
             return false;
         }
@@ -319,19 +336,22 @@ export async function loadProject({
         loadingSetByThisLoad = switched.loadingSetByThisLoad;
     } else {
         try {
-            const loaded = await loadCrdtProject({ shouldCommit: isCurrent });
-            if (!isCurrent()) {
+            const loaded = await loadCrdtProject({ shouldCommit: canProceedBeforeSwitch });
+            if (!loaded) {
+                if (!canProceedBeforeSwitch()) {
+                    return false;
+                }
+                finishProjectLoading();
                 return false;
             }
-            if (!loaded) {
-                finishProjectLoading();
+            if (!isTransactionCurrent()) {
                 return false;
             }
             if (outgoingProject === 'discard') {
                 unsavedClosedTakes.acknowledgeAll();
             }
         } catch (error) {
-            if (!isCurrent()) {
+            if (!canProceedBeforeSwitch()) {
                 return false;
             }
             logger.error(new Error('[loadProject] CRDT load failed; preserving persisted project', { cause: error }));
@@ -339,7 +359,7 @@ export async function loadProject({
         }
     }
 
-    if (!isCurrent()) {
+    if (!isTransactionCurrent()) {
         await finalizeDirectoryReset();
         return false;
     }
@@ -353,9 +373,9 @@ export async function loadProject({
             (await prepareCachedAudioBuffersFromIdb({
                 audioContext: getAudioContext(),
                 bufferIds: referencedBufferIds,
-                shouldContinue: isCurrent,
+                shouldContinue: isTransactionCurrent,
             }));
-        if (!preparedBuffers || !isCurrent()) {
+        if (!preparedBuffers || !isTransactionCurrent()) {
             if (preparedBuffers && 'cancel' in preparedBuffers) {
                 preparedBuffers.cancel();
             }
@@ -367,7 +387,7 @@ export async function loadProject({
             directory,
             explicit,
             preparedBuffers,
-            isCurrent,
+            isCurrent: isTransactionCurrent,
             onLoadingSet: () => {
                 loadingSetByThisLoad = true;
             },
@@ -378,7 +398,11 @@ export async function loadProject({
         }
 
         if (directory) {
-            const persisted = await persistDirectorySnapshot(preparedBuffers, finalizeDirectoryReset, isCurrent);
+            const persisted = await persistDirectorySnapshot(
+                preparedBuffers,
+                finalizeDirectoryReset,
+                isTransactionCurrent
+            );
             if (persisted.status === 'aborted') {
                 await finalizeDirectoryReset();
                 return false;
@@ -387,7 +411,7 @@ export async function loadProject({
         }
 
         await migrateActiveProjectIdentity();
-        if (!isCurrent()) {
+        if (!isTransactionCurrent()) {
             return false;
         }
 
@@ -401,26 +425,32 @@ export async function loadProject({
         }
 
         const durableOwnerId = getDurableProjectOwnerId();
-        if (!durableOwnerId || !isCurrent()) {
+        if (!isTransactionCurrent()) {
             return false;
         }
-        await projectIdentityTransitionDependencies.resumeDurableAssetOwnerHandoffsAfterProjectLoad?.({
-            ownerId: durableOwnerId,
-            isCurrent: () => isCurrent() && getDurableProjectOwnerId() === durableOwnerId,
-            signal: transaction.signal,
-        });
-        if (!isCurrent()) {
-            return false;
-        }
-
-        if (directory) {
-            await projectOriginalMediaPort.activate(directory.projectId, [...directory.media.keys()], isCurrent);
-            if (!isCurrent()) {
+        if (durableOwnerId) {
+            await projectIdentityTransitionDependencies.resumeDurableAssetOwnerHandoffsAfterProjectLoad?.({
+                ownerId: durableOwnerId,
+                isCurrent: () => isTransactionCurrent() && getDurableProjectOwnerId() === durableOwnerId,
+                signal: transaction.signal,
+            });
+            if (!isTransactionCurrent()) {
                 return false;
             }
         }
 
-        if (!(await runLegacyChordTrackMigration(rootDoc, isCurrent))) {
+        if (directory) {
+            await projectOriginalMediaPort.activate(
+                directory.projectId,
+                [...directory.media.keys()],
+                isTransactionCurrent
+            );
+            if (!isTransactionCurrent()) {
+                return false;
+            }
+        }
+
+        if (!(await runLegacyChordTrackMigration(rootDoc, isTransactionCurrent))) {
             return false;
         }
 
@@ -440,7 +470,7 @@ export async function loadProject({
         return true;
     } catch (error) {
         await finalizeDirectoryReset();
-        if (!isCurrent()) {
+        if (!isTransactionCurrent()) {
             return false;
         }
         publishPostSwitchFailure(directory, loadingSetByThisLoad);

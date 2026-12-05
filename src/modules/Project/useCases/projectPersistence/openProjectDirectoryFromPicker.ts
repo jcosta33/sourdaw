@@ -16,6 +16,12 @@ import { saveProjectBeforeReplacement } from './saveProject/saveProjectBeforeRep
 
 const { beginProjectDirectorySelection, bindProjectDirectoryRoot } = projectDirectoryBinding;
 
+function notifyOpenProjectDirectoryError(): void {
+    if (!projectLoadFailureStore.value) {
+        notifyUser('Could not open the project folder.', 'error');
+    }
+}
+
 /** Open a saved project folder through the same validated CRDT authority path as Recent and boot. */
 export async function openProjectDirectoryFromPicker(): Promise<boolean> {
     let selection: Promise<FileSystemDirectoryHandle>;
@@ -75,9 +81,7 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
             return false;
         }
         logger.error(new Error('Project folder could not be opened', { cause: error }));
-        if (!projectLoadFailureStore.value) {
-            notifyUser('Could not open the project folder.', 'error');
-        }
+        notifyOpenProjectDirectoryError();
         return false;
     }
 }

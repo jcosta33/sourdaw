@@ -83,11 +83,6 @@ async function commitExternalProjectBundle(
         return { status: 'transport-active' };
     }
 
-    // Drain writes owned by the outgoing repository before loading the
-    // incoming bundle so they cannot race with decodeAll or land on the
-    // replacement root after installation.
-    flushAutomergeStorageWrites();
-
     const switchState = { installed: false, authorityReported: false };
     function reportAuthorityReplaced(): void {
         if (switchState.authorityReported) {
@@ -99,6 +94,10 @@ async function commitExternalProjectBundle(
 
     let loaded: boolean;
     try {
+        // Drain writes owned by the outgoing repository before loading the
+        // incoming bundle so they cannot race with decodeAll or land on the
+        // replacement root after installation.
+        flushAutomergeStorageWrites();
         loaded = await automergeRepository.loadAll({
             bundle,
             shouldCommit: () => isQuietAtSwitch === undefined || isQuietAtSwitch(),
