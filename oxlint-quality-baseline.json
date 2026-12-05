@@ -7475,11 +7475,6 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/useCases/freezeBounce/bounceInPlace.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 3
-        }
-    },
     "src/modules/Arrangement/useCases/freezeBounce/bounceSelection.ts": {
         "eslint/complexity": {
             "count": 1
@@ -7488,19 +7483,6 @@
             "count": 2
         },
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/useCases/freezeBounce/bounceToNewTrack.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/useCases/freezeBounce/bounceTrack.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },

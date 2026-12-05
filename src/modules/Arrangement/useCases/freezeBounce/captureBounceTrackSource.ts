@@ -92,7 +92,7 @@ function selectSourceSubgraph(sampledTrack: Track, project: ProjectSource, inclu
     };
 }
 
-function captureMaterialFacts(sourceTracks: readonly Track[]) {
+function captureMaterialFacts(sourceTracks: Track[]) {
     const bufferIds = new Set(collectTracksClipBufferIds(sourceTracks));
     for (const row of sourceTracks) {
         if (row.freezeState.status === 'frozen' && row.freezeState.frozenBufferId) {
@@ -109,7 +109,7 @@ function captureMaterialFacts(sourceTracks: readonly Track[]) {
     });
 }
 
-function collectSourceClipIds(sourceTracks: readonly Track[], lanes: ProjectSource['takeLanes']): Set<string> {
+function collectSourceClipIds(sourceTracks: Track[], lanes: ProjectSource['takeLanes']): Set<string> {
     const clipIds = new Set(sourceTracks.flatMap((row) => row.clips.map((clip) => clip.id)));
     for (const lane of lanes?.lanes ?? []) {
         if (sourceTracks.some((row) => row.id === lane.trackId)) {

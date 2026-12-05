@@ -71,13 +71,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getAudioContext: () => ({ sampleRate: 48000 }),
 }));
 
-vi.mock('#/modules/Automation/useCases', () => ({
+vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/useCases')>()),
     getAutomationLanes: mocks.getAutomationLanes,
     removeAutomationLane: mocks.removeAutomationLane,
     restoreAutomationLanes: mocks.restoreAutomationLanes,
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: vi.fn(),
     pushUndoEntry: mocks.pushUndoEntry,
 }));
