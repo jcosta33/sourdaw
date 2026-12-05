@@ -2,11 +2,11 @@ import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { rearmInputMonitoring } from '#/modules/Arrangement/useCases';
 import { forgetProjectLatchedPedals, resetAudioGraph } from '#/modules/AudioEngine/useCases';
-import { startCrdtAutoSave } from '#/modules/CrdtDocument/useCases';
+import { captureProjectIdentity, startCrdtAutoSave } from '#/modules/CrdtDocument/useCases';
 import { settleProjectSwitchPluginTeardown, unloadPluginsBeforeProjectSwitch } from '#/modules/PluginHost/useCases';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 
-import { projectStore } from '../../../stores/projectStore';
+import { projectStore, type ProjectStoreState } from '../../../stores/projectStore';
 import { reportProjectLoadFailure } from '../../reportProjectLoadFailure';
 import { type PreparedProjectDirectoryRead } from '../projectDirectoryRead';
 
@@ -34,6 +34,7 @@ type SwitchDirectoryInput = {
 type TransientProjectFlags = { initialized: boolean; loading: boolean };
 
 type SwitchState = {
+    outgoingProjectIdentity: string;
     previousPersistenceStopped: boolean;
     graphTeardownStarted: boolean;
     authorityReplaced: boolean;
@@ -41,6 +42,7 @@ type SwitchState = {
     restored: boolean;
     replaced: ReplacedProject | null;
     previousTransientState: TransientProjectFlags | null;
+    claimedProjectState: ProjectStoreState | null;
 };
 
 function restorePreviousAudioGraph(): void {
@@ -68,21 +70,27 @@ function restartPreviousProjectPersistence(): void {
 
 /**
  * Restore outgoing runtime state torn down while holding `runtimeTransition`.
- * Runs even when superseded by another transaction so the outgoing project is
- * never left silent, with autosave stopped, or wedged in `loading: true` if
- * the successor fails before switching.
+ * Restores transient `projectStore` flags only when this load still owns the
+ * transaction or `projectStore.value` is still the exact loading snapshot it
+ * wrote, and restores audio/autosave only while the outgoing document identity
+ * is still live — so a superseding transition's `projectStore` flags or already
+ * switched document are never clobbered.
  */
-function restorePreSwitchState(state: SwitchState, explicit: boolean): void {
+function restorePreSwitchState(state: SwitchState, explicit: boolean, isTransactionCurrent: () => boolean): void {
     if (state.restored) {
         return;
     }
     state.restored = true;
-    if (state.previousTransientState) {
+    const current = isTransactionCurrent();
+    if (state.previousTransientState && (current || projectStore.value === state.claimedProjectState)) {
         const project = projectStore.value;
         if (project) {
             projectStore.set({ ...project, ...state.previousTransientState });
             markOutgoingProjectDirtyAfterAbort();
         }
+    }
+    if (!current && captureProjectIdentity() !== state.outgoingProjectIdentity) {
+        return;
     }
     if (explicit && state.graphTeardownStarted) {
         restorePreviousAudioGraph();
@@ -142,7 +150,9 @@ function claimLoadingTransition(state: SwitchState): void {
         initialized: outgoingProjectState.initialized,
         loading: outgoingProjectState.loading,
     };
-    projectStore.set({ ...outgoingProjectState, loading: true });
+    const claimedState = { ...outgoingProjectState, loading: true };
+    state.claimedProjectState = claimedState;
+    projectStore.set(claimedState);
     state.loadingSetByThisLoad = true;
 }
 
@@ -170,7 +180,7 @@ async function handleDirectorySwitchError(
         );
         throw error;
     }
-    restorePreSwitchState(state, explicit);
+    restorePreSwitchState(state, explicit, isTransactionCurrent);
     if (!canProceedBeforeSwitch()) {
         return { status: 'aborted' };
     }
@@ -191,6 +201,7 @@ export async function switchToDirectoryDocument({
 }: SwitchDirectoryInput): Promise<DirectorySwitchOutcome> {
     const releaseRuntimeTransition = await projectLoadEpoch.acquireRuntimeTransition();
     const state: SwitchState = {
+        outgoingProjectIdentity: captureProjectIdentity(),
         previousPersistenceStopped: false,
         graphTeardownStarted: false,
         authorityReplaced: false,
@@ -198,6 +209,7 @@ export async function switchToDirectoryDocument({
         restored: false,
         replaced: null,
         previousTransientState: null,
+        claimedProjectState: null,
     };
 
     try {
@@ -210,7 +222,7 @@ export async function switchToDirectoryDocument({
             state.graphTeardownStarted = true;
         });
         if (!tornDown) {
-            restorePreSwitchState(state, explicit);
+            restorePreSwitchState(state, explicit, isTransactionCurrent);
             return { status: 'aborted' };
         }
         claimLoadingTransition(state);
@@ -225,7 +237,7 @@ export async function switchToDirectoryDocument({
         });
         if (reset.status === 'refused') {
             if (reset.reason === 'superseded' || !canProceedBeforeSwitch()) {
-                restorePreSwitchState(state, explicit);
+                restorePreSwitchState(state, explicit, isTransactionCurrent);
                 return { status: 'aborted' };
             }
             throw new Error(`[loadProject] Project directory replacement refused (${reset.reason})`);

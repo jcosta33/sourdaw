@@ -9,12 +9,12 @@ import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 
 import { type DocumentBundle } from '../models/CrdtDocumentTypes';
 import { DEFAULT_CRDT_ROOT_LINEAGE } from '../models/CrdtRootLineage';
-import { automergeRepository } from '../repositories/automergeRepository';
+import { automergeRepository, type DecodedBundle } from '../repositories/automergeRepository';
 import { branchStateAuthority, type BranchResetHandle } from '../repositories/branchStateAuthority';
 import { advancePersistenceAuthority } from '../repositories/crdtPersistence/advancePersistenceAuthority';
 import { type CrdtPersistenceAuthority } from '../repositories/crdtPersistence/persistenceAuthorityModel';
 import { agentProjectRepairStateStore } from '../stores/agentProjectRepairStateStore';
-import { branchStore, createDefaultBranchStoreState } from '../stores/branchStore';
+import { branchStore, createDefaultBranchStoreState, type BranchStoreState } from '../stores/branchStore';
 
 import { beginPersistenceReplacement } from './beginPersistenceReplacement';
 import { committedPersistenceAuthority } from './committedPersistenceAuthority';
@@ -49,10 +49,58 @@ async function withdrawBegunReset(handle: BranchResetHandle): Promise<void> {
     }
 }
 
+function isTransportActive(isQuietAtSwitch: (() => boolean) | undefined): boolean {
+    return isQuietAtSwitch !== undefined && !isQuietAtSwitch();
+}
+
+function installPreparedDirectoryBundle(
+    decoded: DecodedBundle,
+    switchState: { installed: boolean; authorityReported: boolean },
+    {
+        epoch,
+        old,
+        branchState,
+        reportAuthorityReplaced,
+    }: {
+        epoch: string;
+        old: CrdtPersistenceAuthority;
+        branchState: BranchStoreState;
+        reportAuthorityReplaced: () => void;
+    }
+): void {
+    // Drain writes owned by the outgoing repository and install the incoming
+    // decoded bundle in one synchronous turn after `beginReset` so branch
+    // hydrations never project Main over a live outgoing project.
+    flushAutomergeStorageWrites();
+    automergeRepository.installPrepared(decoded, () => {
+        switchState.installed = true;
+        beginPersistenceReplacement({ epoch, old });
+        resetAutomergeStorageProjections(DOC_PREFIX_ROOT);
+        agentProjectRepairStateStore.set(null);
+        reportAuthorityReplaced();
+        resetActionReplayAuthority();
+        // The directory bundle's root is its saved active project. Branch
+        // metadata is stored separately and may still name the outgoing
+        // project, so project the default Main list recorded in the reset.
+        branchStore.set(branchState);
+    });
+}
+
 async function commitExternalProjectBundle(
     bundle: DocumentBundle,
     { onAuthorityReplaced, isQuietAtSwitch }: CommitExternalProjectDocumentInput = {}
 ): Promise<CrdtProjectResetResult> {
+    // Decode before recording the durable branch reset marker so the outgoing
+    // project stays untouched and branch hydrations keep its live branch list
+    // while worker decoding runs.
+    const decoded = await automergeRepository.prepareLoad({ bundle });
+    if (!decoded) {
+        throw new Error('Project directory document is empty');
+    }
+    if (isTransportActive(isQuietAtSwitch)) {
+        return { status: 'transport-active' };
+    }
+
     let old: CrdtPersistenceAuthority;
     try {
         old = await readDurablePersistenceAuthority();
@@ -78,7 +126,7 @@ async function commitExternalProjectBundle(
         return { status: 'refused', reason: begun.reason };
     }
 
-    if (isQuietAtSwitch !== undefined && !isQuietAtSwitch()) {
+    if (isTransportActive(isQuietAtSwitch)) {
         await withdrawBegunReset(begun.handle);
         return { status: 'transport-active' };
     }
@@ -92,28 +140,12 @@ async function commitExternalProjectBundle(
         onAuthorityReplaced?.();
     }
 
-    let loaded: boolean;
     try {
-        // Drain writes owned by the outgoing repository before loading the
-        // incoming bundle so they cannot race with decodeAll or land on the
-        // replacement root after installation.
-        flushAutomergeStorageWrites();
-        loaded = await automergeRepository.loadAll({
-            bundle,
-            shouldCommit: () => isQuietAtSwitch === undefined || isQuietAtSwitch(),
-            onInstalled: () => {
-                switchState.installed = true;
-                beginPersistenceReplacement({ epoch, old });
-                resetAutomergeStorageProjections(DOC_PREFIX_ROOT);
-                agentProjectRepairStateStore.set(null);
-                reportAuthorityReplaced();
-                resetActionReplayAuthority();
-                // The directory bundle's root is its saved active project.
-                // Branch metadata is stored separately and may still name
-                // the outgoing project, so project the default Main list
-                // recorded in the durable reset marker above.
-                branchStore.set(branchState);
-            },
+        installPreparedDirectoryBundle(decoded, switchState, {
+            epoch,
+            old,
+            branchState,
+            reportAuthorityReplaced,
         });
     } catch (error) {
         if (switchState.installed) {
@@ -122,11 +154,6 @@ async function commitExternalProjectBundle(
         }
         await withdrawBegunReset(begun.handle);
         throw error;
-    }
-
-    if (!loaded) {
-        await withdrawBegunReset(begun.handle);
-        return { status: 'transport-active' };
     }
 
     return {

@@ -2,6 +2,7 @@ import { getAllChanges, getHeads } from '@automerge/automerge';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { logger } from '#/infra/logger/appLogger';
 import {
     configureAutomergeStoragePort,
     createAutomergeStorage,
@@ -89,7 +90,7 @@ describe('external project document preflight and commit', () => {
         await expect(prepared.commit({ isQuietAtSwitch: () => false })).resolves.toEqual({
             status: 'transport-active',
         });
-        expect(branchStateEnvelopeStorage.read()?.reset).toBeNull();
+        expect(branchStateEnvelopeStorage.read()).toBeNull();
         expect(captureProjectRootIdentity()).toBe(before);
         await expect(prepared.commit({ isQuietAtSwitch: () => true })).resolves.toMatchObject({
             status: 'replaced',
@@ -395,7 +396,7 @@ describe('external project document preflight and commit', () => {
         expect(captureProjectRootIdentity()).toBe(before);
     });
 
-    it('withdraws the durable reset marker and returns transport-active when quiescence drops during loadAll', async () => {
+    it('withdraws the durable reset marker and returns transport-active when quiescence drops during beginReset', async () => {
         await whenBranchStateSettled();
         branchStateAuthority.hydrateFromDurableState();
         automergeRepository.createProject('incoming-directory');
@@ -420,6 +421,103 @@ describe('external project document preflight and commit', () => {
         expect(checks).toBe(2);
         expect(branchStateEnvelopeStorage.read()?.reset).toBeNull();
         expect(captureProjectRootIdentity()).toBe(before);
+    });
+
+    it('keeps the outgoing non-Main branch live during async decode and after a write-failed reset withdrawal', async () => {
+        await whenBranchStateSettled();
+        branchStateAuthority.hydrateFromDurableState();
+        const outgoingBranches = {
+            activeBranchId: 'other',
+            branches: [
+                ...createDefaultBranchStoreState().branches,
+                {
+                    branchId: 'other',
+                    name: 'Outgoing Branch',
+                    rootDocId: 'branch_other',
+                    sourceBranchId: 'main',
+                    createdAt: 1,
+                    createdFromHeads: [],
+                    note: '',
+                },
+            ],
+        };
+        const seeded = await branchStateAuthority.commit({
+            expectedRevision: branchStateAuthority.captureRevision(),
+            next: outgoingBranches,
+        });
+        expect(seeded.status).toBe('committed');
+        expect(branchStore.value?.activeBranchId).toBe('other');
+
+        automergeRepository.createProject('incoming-directory');
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+        });
+        const incomingBytes = encodeSdawFile(automergeRepository.saveAll());
+
+        automergeRepository.createProject('outgoing');
+        const prepared = await prepareExternalProjectDocument(incomingBytes, projectId);
+
+        const realPrepareLoad = automergeRepository.prepareLoad.bind(automergeRepository);
+        const decodeStarted = Promise.withResolvers<void>();
+        const releaseDecode = Promise.withResolvers<void>();
+        vi.spyOn(automergeRepository, 'prepareLoad').mockImplementationOnce(async (input) => {
+            const decoded = await realPrepareLoad(input);
+            decodeStarted.resolve();
+            await releaseDecode.promise;
+            return decoded;
+        });
+
+        let checks = 0;
+        const commitPromise = prepared.commit({
+            isQuietAtSwitch: () => {
+                checks += 1;
+                return checks === 1;
+            },
+        });
+        await decodeStarted.promise;
+
+        // Mid-decode: no durable reset marker exists yet, so hydration and commits keep the outgoing branch live.
+        expect(branchStateAuthority.hydrateFromDurableState()).toBe('hydrated');
+        expect(branchStore.value?.activeBranchId).toBe('other');
+        const midDecodeCommit = await branchStateAuthority.commit({
+            expectedRevision: branchStateAuthority.captureRevision(),
+            next: {
+                ...outgoingBranches,
+                branches: [
+                    ...outgoingBranches.branches,
+                    {
+                        branchId: 'mid-decode',
+                        name: 'Mid Decode',
+                        rootDocId: 'branch_mid-decode',
+                        sourceBranchId: 'other',
+                        createdAt: 2,
+                        createdFromHeads: [],
+                        note: '',
+                    },
+                ],
+            },
+        });
+        expect(midDecodeCommit.status).toBe('committed');
+        expect(branchStore.value?.activeBranchId).toBe('other');
+
+        // Allow `beginReset` to write its marker, then fail `abortReset`'s write so the marker stays durable.
+        const originalSetItem = Storage.prototype.setItem;
+        let writesAfterDecode = 0;
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+            writesAfterDecode += 1;
+            if (writesAfterDecode >= 2) {
+                throw new DOMException('Quota exceeded', 'QuotaExceededError');
+            }
+            originalSetItem.call(this, key, value);
+        });
+        const warnSpy = vi.spyOn(logger, 'warn');
+
+        releaseDecode.resolve();
+        await expect(commitPromise).resolves.toEqual({ status: 'transport-active' });
+
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('write-failed'));
+        expect(branchStateAuthority.hydrateFromDurableState()).toBe('hydrated');
+        expect(branchStore.value?.activeBranchId).toBe('other');
     });
 
     it('keeps the durable reset marker and rethrows without double-reporting when onAuthorityReplaced throws after install', async () => {
@@ -457,10 +555,20 @@ describe('external project document preflight and commit', () => {
         automergeRepository.createProject('outgoing');
         const prepared = await prepareExternalProjectDocument(incomingBytes, projectId);
         const abortSpy = vi.spyOn(branchStateAuthority, 'abortReset').mockResolvedValueOnce('write-failed');
+        const warnSpy = vi.spyOn(logger, 'warn');
 
-        await expect(prepared.commit({ isQuietAtSwitch: () => false })).resolves.toEqual({
+        let checks = 0;
+        await expect(
+            prepared.commit({
+                isQuietAtSwitch: () => {
+                    checks += 1;
+                    return checks === 1;
+                },
+            })
+        ).resolves.toEqual({
             status: 'transport-active',
         });
         expect(abortSpy).toHaveBeenCalledOnce();
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('write-failed'));
     });
 });

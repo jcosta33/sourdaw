@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
     createCrdtProject: vi.fn(),
     reconcileSessionUndoForProject: vi.fn(),
     captureDurableDocumentWitness: vi.fn(() => 'document-witness'),
+    captureProjectIdentity: vi.fn<() => string>(() => 'document-identity'),
     executeAppAction: vi.fn<
         (
             action: unknown,
@@ -154,7 +155,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     captureProjectMutationAuthorization: vi.fn<() => () => boolean>(() => () => false),
     captureProjectRevision: vi.fn(),
     captureProjectRootIdentity: vi.fn<() => string>(() => 'root-identity'),
-    captureProjectIdentity: vi.fn<() => string>(() => 'document-identity'),
+    captureProjectIdentity: mocks.captureProjectIdentity,
     readOwnedProjectPublications: vi.fn(() => []),
     createCrdtDoc: vi.fn(),
     createCrdtProject: mocks.createCrdtProject,
@@ -265,6 +266,7 @@ describe('loadProject', () => {
         projectLoadFailureStore.set(null);
         unsavedClosedTakes.acknowledgeAll();
         mocks.isTransportIdle.mockReturnValue(true);
+        mocks.captureProjectIdentity.mockReturnValue('document-identity');
         mocks.saveProject.mockImplementation(() => {
             unsavedClosedTakes.markSavedThrough(mocks.settledTakes.value);
             return Promise.resolve(true);
@@ -1153,7 +1155,13 @@ describe('loadProject', () => {
         expect(projectStore.value?.loading).toBe(false);
     });
 
-    it('aborts and restarts autosave when superseded during stopPlayback or plugin unload', async () => {
+    it('aborts without tearing down the graph or claiming loading when superseded during stopPlayback', async () => {
+        mocks.projectStoreValue.value = {
+            ...mocks.projectStoreValue.value,
+            dirty: false,
+            loading: false,
+            initialized: true,
+        };
         mocks.stopPlayback.mockImplementationOnce(async () => {
             const successor = runProjectLoadTransaction();
             await successor.prepare();
@@ -1174,8 +1182,152 @@ describe('loadProject', () => {
         ).resolves.toBe(false);
 
         expect(mocks.resetAudioGraph).not.toHaveBeenCalled();
+        expect(mocks.unloadPluginsBeforeProjectSwitch).not.toHaveBeenCalled();
         expect(directory.commitDocument).not.toHaveBeenCalled();
+        expect(mocks.projectStoreSet).not.toHaveBeenCalled();
+        expect(projectStore.value?.dirty).toBe(false);
         expect(startCrdtAutoSave).toHaveBeenCalledOnce();
+    });
+
+    it('restores audio graph, plugins, and autosave without claiming loading when superseded during unloadPluginsBeforeProjectSwitch', async () => {
+        mocks.projectStoreValue.value = {
+            ...mocks.projectStoreValue.value,
+            dirty: false,
+            loading: false,
+            initialized: true,
+        };
+        mocks.unloadPluginsBeforeProjectSwitch.mockImplementationOnce(async () => {
+            const successor = runProjectLoadTransaction();
+            await successor.prepare();
+            successor.activate();
+        });
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        };
+
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(false);
+
+        expect(directory.commitDocument).not.toHaveBeenCalled();
+        expect(mocks.projectStoreSet).not.toHaveBeenCalled();
+        expect(projectStore.value?.dirty).toBe(false);
+        expect(mocks.ensureTrackStrips).toHaveBeenCalledOnce();
+        expect(mocks.settleProjectSwitchPluginTeardown).toHaveBeenCalledExactlyOnceWith('refused');
+        expect(startCrdtAutoSave).toHaveBeenCalledOnce();
+    });
+
+    it('does not clobber a superseding transition projectStore flags or switched document runtime in restorePreSwitchState', async () => {
+        const firstTransaction = runProjectLoadTransaction();
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(async () => {
+                // Mirrors `newProject` / `replaceProjectData` claiming loading before awaiting `acquireRuntimeTransition`.
+                const successor = runProjectLoadTransaction();
+                await successor.prepare();
+                successor.activate();
+                projectStore.set({
+                    ...projectStore.value!,
+                    loading: true,
+                    initialized: false,
+                });
+                return { status: 'transport-active' as const };
+            }),
+        };
+
+        await expect(loadProject({ directory, transaction: firstTransaction, explicit: true })).resolves.toBe(false);
+
+        expect(projectStore.value).toMatchObject({ loading: true, initialized: false });
+
+        // When a non-directory successor already switched the CRDT document, skip outgoing graph/autosave restore too.
+        vi.clearAllMocks();
+        const secondDirectory = {
+            ...directory,
+            commitDocument: vi.fn(async () => {
+                const successor = runProjectLoadTransaction();
+                await successor.prepare();
+                successor.activate();
+                mocks.captureProjectIdentity.mockReturnValue('successor-document-identity');
+                projectStore.set({
+                    ...projectStore.value!,
+                    loading: false,
+                    initialized: true,
+                });
+                return { status: 'transport-active' as const };
+            }),
+        };
+        mocks.projectStoreValue.value = {
+            ...mocks.projectStoreValue.value,
+            loading: false,
+            initialized: true,
+        };
+        mocks.captureProjectIdentity.mockReturnValue('outgoing-document-identity');
+
+        await expect(
+            loadProject({ directory: secondDirectory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(false);
+
+        expect(mocks.ensureTrackStrips).not.toHaveBeenCalled();
+        expect(mocks.settleProjectSwitchPluginTeardown).not.toHaveBeenCalled();
+        expect(startCrdtAutoSave).not.toHaveBeenCalled();
+    });
+
+    it('aborts without poisoning successor identityPersistencePending when superseded during finalizeDirectoryReset', async () => {
+        const finalize = vi.fn(async () => {
+            const successor = runProjectLoadTransaction();
+            await successor.prepare();
+            successor.activate();
+            return 'superseded' as const;
+        });
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn((input?: { onAuthorityReplaced?: () => void }) => {
+                input?.onAuthorityReplaced?.();
+                return Promise.resolve({ status: 'replaced' as const, finalize });
+            }),
+        };
+
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(false);
+
+        expect(finalize).toHaveBeenCalledOnce();
+        expect(projectStore.value?.identityPersistencePending).toBe(false);
+        expect(mocks.migrateActiveProjectIdentity).not.toHaveBeenCalled();
+    });
+
+    it('stops non-directory loadProject before chord migration and autosave when getDurableProjectOwnerId returns undefined', async () => {
+        mocks.projectStoreValue.value = {
+            ...mocks.projectStoreValue.value,
+            identityMigrationPending: true,
+            loading: false,
+            initialized: true,
+        };
+        mocks.readLegacyChordTrackMigration.mockReturnValueOnce({
+            action: { type: 'chordTrack/migrate' },
+            remove: vi.fn(),
+        });
+
+        await expect(loadProject({ transaction: runProjectLoadTransaction(), explicit: true })).resolves.toBe(false);
+
+        expect(executeAppAction).not.toHaveBeenCalled();
+        expect(startCrdtAutoSave).not.toHaveBeenCalled();
     });
 
     it('handles post-switch commitDocument throws for both current and superseded loads', async () => {

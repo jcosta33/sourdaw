@@ -200,6 +200,9 @@ async function persistDirectorySnapshot(
         return { status: 'aborted' };
     }
     const durable = await finalizeDirectoryReset();
+    if (!isCurrent()) {
+        return { status: 'aborted' };
+    }
     if (!durable) {
         markProjectDurabilityPending();
     }
@@ -425,7 +428,7 @@ export async function loadProject({
         }
 
         const durableOwnerId = getDurableProjectOwnerId();
-        if (!isTransactionCurrent()) {
+        if (!isTransactionCurrent() || (!durableOwnerId && (!directory || directoryDurable))) {
             return false;
         }
         if (durableOwnerId) {
