@@ -3,9 +3,10 @@ import { constants } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { ElectronReleaseTarget } from './electronRuntimeContract.ts';
 import { formatSemanticVersion, parseSemanticVersion } from './releaseVersion.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
+
+import type { ElectronReleaseTarget } from './electronRuntimeContract.ts';
 
 const MANIFEST = 'desktop-release-assets.json';
 const MAX_JSON_BYTES = 16 * 1024;
@@ -181,7 +182,7 @@ async function checkCandidateFiles(root: string, assets: readonly DesktopAsset[]
             fail(`${entry.name}: expected a regular file`);
         }
     }
-    if (expected.size !== 0) {
+    if (expected.size > 0) {
         fail(`missing candidate file ${Array.from(expected).sort().join(', ')}`);
     }
 }
