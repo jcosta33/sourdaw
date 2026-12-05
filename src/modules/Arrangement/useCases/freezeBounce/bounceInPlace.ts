@@ -1,6 +1,11 @@
 import { type HandlerCommitValidation } from '#/utils/handlerContract';
 
-import { bounceTrack, type BounceOptions, type BounceTransactionScope } from './bounceTrack';
+import {
+    bounceTrack,
+    type BounceOptions,
+    type BounceTransactionScope,
+    type PreparedBounceTrackWrite,
+} from './bounceTrack';
 
 type BounceInPlaceOptions = {
     /** Forwarded to `bounceTrack`; see `BounceOptions.recordUndoEntry`. */
@@ -9,11 +14,21 @@ type BounceInPlaceOptions = {
     transactionScope?: BounceTransactionScope;
     /** Forwarded to `bounceTrack`; see `BounceOptions.deferUndoEntry`. */
     deferUndoEntry?: (file: () => void) => void;
+    /** Forwarded to `bounceTrack`; see `BounceOptions.deferTrackWrite`. */
+    deferTrackWrite?: (prepared: PreparedBounceTrackWrite) => void;
     /** Forwarded to `bounceTrack`; see `BounceOptions.signal`. */
     signal?: AbortSignal;
     /** Forwarded to `bounceTrack`; see `BounceOptions.onCommitValidation`. */
     onCommitValidation?: (validation: HandlerCommitValidation) => void;
 };
+
+function omitUndefinedOptions(options: BounceInPlaceOptions | undefined): Partial<BounceInPlaceOptions> {
+    if (!options) {
+        return {};
+    }
+    const entries: Array<[string, unknown]> = Object.entries(options);
+    return Object.fromEntries(entries.filter(([, value]) => value !== undefined));
+}
 
 export async function bounceInPlace(trackId: string, options?: BounceInPlaceOptions): Promise<boolean> {
     const bounceOptions: BounceOptions = {
@@ -23,21 +38,7 @@ export async function bounceInPlace(trackId: string, options?: BounceInPlaceOpti
         normalization: 'protection',
         tailHandling: 'auto',
         destination: 'replace',
+        ...omitUndefinedOptions(options),
     };
-    if (options?.recordUndoEntry !== undefined) {
-        bounceOptions.recordUndoEntry = options.recordUndoEntry;
-    }
-    if (options?.transactionScope !== undefined) {
-        bounceOptions.transactionScope = options.transactionScope;
-    }
-    if (options?.deferUndoEntry !== undefined) {
-        bounceOptions.deferUndoEntry = options.deferUndoEntry;
-    }
-    if (options?.signal !== undefined) {
-        bounceOptions.signal = options.signal;
-    }
-    if (options?.onCommitValidation !== undefined) {
-        bounceOptions.onCommitValidation = options.onCommitValidation;
-    }
     return bounceTrack(trackId, bounceOptions);
 }

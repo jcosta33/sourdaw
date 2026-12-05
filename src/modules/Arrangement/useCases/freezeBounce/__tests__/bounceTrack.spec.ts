@@ -212,6 +212,7 @@ describe('bounceTrack', () => {
         const expectedBufferId = 'bounce-track-1-1234567890';
         expect(mocks.renderTrackOffline).toHaveBeenCalledWith(sourceTrack, 2, 8, {
             onScheduled: expect.any(Function),
+            onWarning: expect.any(Function),
             includeInserts: true,
             includeSends: false,
             includeAutomation: true,
@@ -562,6 +563,48 @@ describe('bounceTrack', () => {
 
         expect(didWrite).toBe(false);
         expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+    });
+
+    it('forwards options.signal as abortSignal, gates onWarning on current project, and short-circuits if pre-aborted', async () => {
+        const sourceTrack = createAudioTrack();
+        setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+        const preAborted = new AbortController();
+        preAborted.abort();
+
+        const preResult = await bounceTrack('track-1', {
+            includeInserts: false,
+            includeSends: false,
+            includeAutomation: false,
+            normalization: 'off',
+            tailHandling: 'off',
+            destination: 'replace',
+            signal: preAborted.signal,
+        });
+        expect(preResult).toBe(false);
+        expect(mocks.renderTrackOffline).not.toHaveBeenCalled();
+
+        const controller = new AbortController();
+        mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, opts) => {
+            const renderOpts = opts as { abortSignal?: AbortSignal; onWarning?: (message: string) => void };
+            expect(renderOpts.abortSignal).toBe(controller.signal);
+            renderOpts.onWarning?.('Active warning');
+            controller.abort();
+            renderOpts.onWarning?.('Suppressed warning after abort');
+            return createTestAudioBuffer();
+        });
+
+        const didWrite = await bounceTrack('track-1', {
+            includeInserts: false,
+            includeSends: false,
+            includeAutomation: false,
+            normalization: 'off',
+            tailHandling: 'off',
+            destination: 'replace',
+            signal: controller.signal,
+        });
+        expect(didWrite).toBe(false);
+        expect(mocks.notifyUser).toHaveBeenCalledWith('Active warning', 'warning');
+        expect(mocks.notifyUser).not.toHaveBeenCalledWith('Suppressed warning after abort', 'warning');
     });
 
     it('renders the union span of multiple clips and applies it to a single bounced clip', async () => {

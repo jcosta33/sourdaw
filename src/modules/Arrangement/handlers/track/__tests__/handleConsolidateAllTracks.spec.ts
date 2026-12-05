@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     bounceInPlace: vi.fn(),
     captureTrackClipStates: vi.fn(),
     removeTakesForClips: vi.fn(),
+    captureBounceTrackSource: vi.fn(),
 }));
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({
@@ -17,6 +18,10 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({
 
 vi.mock('../../../useCases/freezeBounce/bounceInPlace', () => ({
     bounceInPlace: mocks.bounceInPlace,
+}));
+
+vi.mock('../../../useCases/freezeBounce/captureBounceTrackSource', () => ({
+    captureBounceTrackSource: mocks.captureBounceTrackSource,
 }));
 
 vi.mock('../../../useCases/captureTrackClipStates', () => ({
@@ -39,6 +44,12 @@ describe('handleConsolidateAllTracks', () => {
         vi.clearAllMocks();
         mocks.bounceInPlace.mockResolvedValue(true);
         mocks.captureTrackClipStates.mockReturnValue([]);
+        mocks.captureBounceTrackSource.mockReturnValue({
+            track: TrackDummy.create({ id: 't1', kind: 'audio', clips: [ClipDummy.create()] }),
+            isCurrentProject: () => true,
+            matches: () => true,
+            commitValidation: () => undefined,
+        });
     });
 
     describe('execute', () => {
@@ -73,12 +84,14 @@ describe('handleConsolidateAllTracks', () => {
                 transactionScope: expect.any(Function),
                 signal: undefined,
                 deferUndoEntry: expect.any(Function),
+                deferTrackWrite: expect.any(Function),
             });
             expect(mocks.bounceInPlace).toHaveBeenNthCalledWith(2, 't2', {
                 recordUndoEntry: false,
                 transactionScope: expect.any(Function),
                 signal: undefined,
                 deferUndoEntry: expect.any(Function),
+                deferTrackWrite: expect.any(Function),
             });
             expect(result).toEqual({ status: 'written' });
         });

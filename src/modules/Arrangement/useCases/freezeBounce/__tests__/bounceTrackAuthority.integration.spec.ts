@@ -528,25 +528,34 @@ describe('bounceTrack async authority and source guards', () => {
         ]);
     });
 
-    it('refuses held bounceInPlace when a peer leader automation lane linked to the target changes during render', async () => {
-        const peerLeader = createAutomationLane('peer', 'gain', 'Peer Gain');
-        peerLeader.points = [{ beat: 0, value: 0.8, curve: 'linear', tension: 0 }];
+    it('refuses held bounceInPlace when a 2-hop transitive peer leader automation lane changes during render', async () => {
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: [...state.tracks, createTrack({ id: 'peer-2', name: 'Peer 2', kind: 'audio' })],
+        });
+        const peerRoot = createAutomationLane('peer-2', 'gain', 'Peer 2 Gain');
+        peerRoot.points = [{ beat: 0, value: 0.9, curve: 'linear', tension: 0 }];
+        const peerMid = {
+            ...createAutomationLane('peer', 'gain', 'Peer Gain'),
+            linkedLaneId: peerRoot.id,
+        };
         const targetFollower = {
             ...createAutomationLane('track-1', 'gain', 'Target Gain'),
-            linkedLaneId: peerLeader.id,
+            linkedLaneId: peerMid.id,
         };
-        automationStore.set({ lanes: [peerLeader, targetFollower] });
+        automationStore.set({ lanes: [peerRoot, peerMid, targetFollower] });
         flushAutomergeStorageWrites();
 
         const gate = gateRender();
         const pending = executeAppAction({ type: 'bounceInPlace', payload: { trackId: 'track-1' } });
         await gate.entered;
 
-        const updatedLeader = {
-            ...peerLeader,
+        const updatedRoot = {
+            ...peerRoot,
             points: [{ beat: 0, value: 0.2, curve: 'linear' as const, tension: 0 }],
         };
-        automationStore.set({ lanes: [updatedLeader, targetFollower] });
+        automationStore.set({ lanes: [updatedRoot, peerMid, targetFollower] });
         flushAutomergeStorageWrites();
         const expected = rawTracks();
 
@@ -559,6 +568,34 @@ describe('bounceTrack async authority and source guards', () => {
         expect(cache).not.toHaveBeenCalled();
         expect(undoStore.value?.past).toHaveLength(0);
     });
+
+    it.each(['bounceInPlace', 'bounceToNewTrack'] as const)(
+        'forwards AbortSignal to renderTrackOffline and aborts %s cleanly when cancelled mid-render',
+        async (type) => {
+            const before = rawTracks();
+            const gate = gateRender();
+            const controller = new AbortController();
+            const pending = executeAppAction({ type, payload: { trackId: 'track-1' } }, { signal: controller.signal });
+            await gate.entered;
+
+            expect(renderTrackOffline).toHaveBeenCalledWith(
+                expect.anything(),
+                0,
+                4,
+                expect.objectContaining({ abortSignal: controller.signal })
+            );
+
+            controller.abort();
+            gate.release(pcmBuffer());
+            await pending;
+            flushAutomergeStorageWrites();
+
+            expect(rawTracks()).toEqual(before);
+            expect(trackStore.value?.tracks).toEqual(before);
+            expect(cache).not.toHaveBeenCalled();
+            expect(undoStore.value?.past).toHaveLength(0);
+        }
+    );
 
     it('refuses late pre-hydration root.modulation mutation at CRDT commit for bounceInPlace', async () => {
         const before = rawTracks();
@@ -613,6 +650,52 @@ describe('bounceTrack async authority and source guards', () => {
             expect(rawTracks()).toHaveLength(expectedTrackCount);
             const bouncedTrackIndex = type === 'bounceToNewTrack' ? 2 : 1;
             expect(rawTracks()[bouncedTrackIndex]?.devices).toEqual([]);
+        }
+    );
+
+    it.each(['bounceInPlace', 'bounceToNewTrack'] as const)(
+        'commits %s cleanly when an untouched peer holds a legacy rescaled limiter or explicitly stored auto-makeup',
+        async (type) => {
+            mutateCrdtDoc<RawRoot>({
+                id: 'root',
+                changeFn: (document) => {
+                    const peer = document.tracks?.tracks.find((candidate) => candidate.id === 'peer');
+                    if (peer) {
+                        peer.devices = [
+                            {
+                                id: 'legacy-lim',
+                                name: 'Brick Wall Limiter',
+                                type: 'faust-brick-wall-limiter',
+                                bypassed: false,
+                                parameterValues: { release: 0.1 },
+                            },
+                            {
+                                id: 'explicit-comp',
+                                name: 'Compressor',
+                                type: 'builtin-compressor',
+                                bypassed: false,
+                                parameterValues: { 'comp-auto-makeup': 1 },
+                            },
+                        ];
+                    }
+                },
+            });
+            trackStore.hydrate();
+            expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual({ release: 100 });
+            expect(rawTracks()[0]?.devices[0]?.parameterValues).toEqual({ release: 0.1 });
+            expect(rawTracks()[0]?.devices[1]?.parameterValues).toEqual({ 'comp-auto-makeup': 1 });
+
+            const gate = gateRender();
+            const pending = executeAppAction({ type, payload: { trackId: 'track-1' } });
+            await gate.entered;
+            gate.release(pcmBuffer());
+            await pending;
+            flushAutomergeStorageWrites();
+
+            expect(cache).toHaveBeenCalledTimes(1);
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(rawTracks()[0]?.devices[0]?.parameterValues).toEqual({ release: 0.1 });
+            expect(rawTracks()[0]?.devices[1]?.parameterValues).toEqual({ 'comp-auto-makeup': 1 });
         }
     );
 
@@ -882,4 +965,150 @@ describe('bounceTrack async authority and source guards', () => {
         expect(getCachedAudioBuffer({ bufferId: after[1]!.clips[0]!.audioBufferId! })).toBe(secondBuffer);
         expect(undoStore.value?.past).toHaveLength(1);
     });
+
+    it('keeps upstream tracks and buffers intact in Phase 1 while downstream tracks render during consolidateAllTracks', async () => {
+        const peerBuffer = pcmBuffer();
+        cacheAudioBuffer({ bufferId: 'buffer-peer', buffer: peerBuffer });
+        cache.mockClear();
+
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: updateFixtureTrack(state.tracks, 'peer', (track) => ({
+                ...track,
+                outputId: 'track-1',
+                clips: [
+                    ClipDummy.create({
+                        id: 'peer-clip',
+                        trackId: 'peer',
+                        startBeat: 0,
+                        endBeat: 4,
+                        audioBufferId: 'buffer-peer',
+                    }),
+                ],
+            })),
+        });
+        flushAutomergeStorageWrites();
+
+        let observedPeerClipDuringSecondRender: string | undefined;
+        let observedPeerBufferDuringSecondRender: AudioBuffer | null | undefined;
+        const firstRendered = pcmBuffer();
+        const secondRendered = pcmBuffer();
+        vi.mocked(renderTrackOffline)
+            .mockResolvedValueOnce(firstRendered)
+            .mockImplementationOnce(async () => {
+                const livePeerClip = trackStore.value?.tracks[0]?.clips[0];
+                observedPeerClipDuringSecondRender = livePeerClip?.audioBufferId;
+                if (livePeerClip?.audioBufferId) {
+                    observedPeerBufferDuringSecondRender = getCachedAudioBuffer({
+                        bufferId: livePeerClip.audioBufferId,
+                    });
+                }
+                return secondRendered;
+            });
+
+        await executeAppAction({ type: 'consolidateAllTracks', payload: undefined });
+        flushAutomergeStorageWrites();
+
+        expect(observedPeerClipDuringSecondRender).toBe('buffer-peer');
+        expect(observedPeerBufferDuringSecondRender).toBe(peerBuffer);
+        expect(cache).toHaveBeenCalledTimes(2);
+        const after = rawTracks();
+        expect(getCachedAudioBuffer({ bufferId: after[0]!.clips[0]!.audioBufferId! })).toBe(firstRendered);
+        expect(getCachedAudioBuffer({ bufferId: after[1]!.clips[0]!.audioBufferId! })).toBe(secondRendered);
+    });
+
+    it.each(['edit-second-track', 'delete-second-track'] as const)(
+        'aborts entire consolidateAllTracks atomically when %s happens mid-loop',
+        async (mutation) => {
+            const state = trackStore.value!;
+            trackStore.set({
+                ...state,
+                tracks: updateFixtureTrack(state.tracks, 'peer', (track) => ({
+                    ...track,
+                    clips: [ClipDummy.create({ id: 'peer-clip', trackId: 'peer', startBeat: 0, endBeat: 4 })],
+                })),
+            });
+            flushAutomergeStorageWrites();
+
+            const secondEntered = Promise.withResolvers<void>();
+            const secondRelease = Promise.withResolvers<AudioBuffer | null>();
+            vi.mocked(renderTrackOffline)
+                .mockResolvedValueOnce(pcmBuffer())
+                .mockImplementationOnce(() => {
+                    secondEntered.resolve();
+                    return secondRelease.promise;
+                });
+
+            const pending = executeAppAction({ type: 'consolidateAllTracks', payload: undefined });
+            await secondEntered.promise;
+
+            if (mutation === 'edit-second-track') {
+                await executeAppAction({
+                    type: 'setTrackGain',
+                    payload: { trackId: 'track-1', expectedGain: 0.5, gain: 0.25 },
+                });
+            } else {
+                await executeAppAction({ type: 'removeTrack', payload: { trackId: 'track-1' } });
+            }
+            flushAutomergeStorageWrites();
+            const expectedAfterConcurrent = rawTracks();
+            const undoBefore = undoStore.value?.past.length ?? 0;
+
+            secondRelease.resolve(pcmBuffer());
+            await pending;
+            flushAutomergeStorageWrites();
+
+            expect(rawTracks()).toEqual(expectedAfterConcurrent);
+            expect(trackStore.value?.tracks).toEqual(expectedAfterConcurrent);
+            expect(rawTracks()[0]?.clips[0]?.id).toBe('peer-clip');
+            expect(cache).not.toHaveBeenCalled();
+            expect(undoStore.value?.past).toHaveLength(undoBefore);
+        }
+    );
+
+    it('refuses consolidateAllTracks after an equal-state CRDT A-B-A edit during render', async () => {
+        const gate = gateRender();
+        const pending = executeAppAction({ type: 'consolidateAllTracks', payload: undefined });
+        await gate.entered;
+        const before = rawTracks();
+
+        await executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: 'track-1', expectedGain: 0.5, gain: 0.25 },
+        });
+        await executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: 'track-1', expectedGain: 0.25, gain: 0.5 },
+        });
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(before);
+        const undoBefore = undoStore.value?.past.length ?? 0;
+
+        gate.release(pcmBuffer());
+        await pending;
+        flushAutomergeStorageWrites();
+
+        expect(rawTracks()).toEqual(before);
+        expect(cache).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(undoBefore);
+    });
+
+    it.each(['late-source', 'late-modulation'] as const)(
+        'refuses consolidateAllTracks on %s pre-hydration CRDT commit mutation',
+        async (fault) => {
+            const before = rawTracks();
+            const gate = gateRender();
+            const pending = executeAppAction({ type: 'consolidateAllTracks', payload: undefined });
+            await gate.entered;
+            publicationFault = fault;
+            gate.release(pcmBuffer());
+
+            await expect(pending).rejects.toThrow();
+            expect(publicationFaultCalls).toBe(1);
+            expect(cache).not.toHaveBeenCalled();
+            expect(undoStore.value?.past).toHaveLength(0);
+            expect(rawTracks()[1]?.clips[0]?.id).toBe(before[1]?.clips[0]?.id);
+        }
+    );
 });

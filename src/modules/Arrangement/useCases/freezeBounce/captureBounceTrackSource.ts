@@ -32,17 +32,30 @@ type SessionSource = ReturnType<typeof captureOfflineRenderSessionSource>;
 type SourceProjection = ReturnType<typeof selectionBounceSourceProjection>;
 
 type CaptureBounceTrackSourceInput = {
-    trackId: string;
+    trackId?: string;
+    trackIds?: readonly string[];
     includeSends: boolean;
     signal?: AbortSignal;
     withinOpenTransaction?: boolean;
 };
 
+export type TrackReplacementPatch = {
+    trackId: string;
+    beforeTrack: Track;
+    afterTrack: Track;
+};
+
+export type TrackInsertionPatch = {
+    afterTrackId: string;
+    newTrack: Track;
+};
+
 export type BounceTrackCommitValidationInput = {
-    replacementTracks: Track[];
-    addedTrackId?: string;
-    addedClipId: string;
+    replacements?: readonly TrackReplacementPatch[];
+    insertion?: TrackInsertionPatch;
+    addedClipIds: readonly string[];
     retiredAutomationLaneIds?: readonly string[];
+    replacementTakeLanes?: unknown;
 };
 
 export type BounceTrackSource = {
@@ -71,17 +84,24 @@ function captureRuntimeFacts(
     };
 }
 
-function selectSourceSubgraph(sampledTrack: Track, project: ProjectSource, includeSends: boolean) {
+function selectSourceSubgraph(sampledTracks: readonly Track[], project: ProjectSource, includeSends: boolean) {
     const tracks = project.tracks?.tracks ?? [];
-    const { renderTracks } = selectOfflineRenderSubgraph({
-        targetTrack: sampledTrack,
-        allTracks: tracks,
-        sidechainRoutes: project.sidechainRoutes,
-        includeSendReturns: includeSends,
-    });
+    const renderTrackIds = new Set<string>();
+    for (const sampledTrack of sampledTracks) {
+        const { renderTracks } = selectOfflineRenderSubgraph({
+            targetTrack: sampledTrack,
+            allTracks: tracks,
+            sidechainRoutes: project.sidechainRoutes,
+            includeSendReturns: includeSends,
+        });
+        for (const row of renderTracks) {
+            renderTrackIds.add(row.id);
+        }
+    }
+    const renderTracks = tracks.filter((row) => renderTrackIds.has(row.id));
     const toasterIds = new Set(renderTracks.filter((row) => hasPadOutputHost(row.devices)).map((row) => row.id));
     const sourceTracks = tracks.filter(
-        (row) => renderTracks.includes(row) || (row.parentId !== null && toasterIds.has(row.parentId))
+        (row) => renderTrackIds.has(row.id) || (row.parentId !== null && toasterIds.has(row.parentId))
     );
     return {
         tracks,
@@ -143,9 +163,15 @@ function buildLiveSourceDocument(project: ProjectSource, session: SessionSource)
     };
 }
 
-function isTargetTrackBounceable(trackId: string): boolean {
-    const current = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
-    return current !== undefined && current.clips.length > 0 && getTrackEligibility(current.kind).acceptsBounce;
+function areTargetTracksBounceable(targetTrackIds: readonly string[]): boolean {
+    const liveTracks = trackStore.value?.tracks;
+    if (!liveTracks) {
+        return false;
+    }
+    return targetTrackIds.every((trackId) => {
+        const current = liveTracks.find((candidate) => candidate.id === trackId);
+        return current !== undefined && current.clips.length > 0 && getTrackEligibility(current.kind).acceptsBounce;
+    });
 }
 
 function resolveExpectedAutomationAfter(
@@ -182,6 +208,46 @@ function readDocumentTracks(document: Readonly<Record<string, unknown>>): readon
     return [];
 }
 
+function applyTrackFieldPatch(
+    rawTrack: Readonly<Record<string, unknown>>,
+    beforeTrack: Track,
+    afterTrack: Track
+): Record<string, unknown> {
+    const encodedAfter = encodeTracksForCrdt([afterTrack])[0] ?? afterTrack;
+    const beforeRecord: Readonly<Record<string, unknown>> = beforeTrack;
+    const afterRecord: Readonly<Record<string, unknown>> = afterTrack;
+    const encodedRecord: Readonly<Record<string, unknown>> = encodedAfter;
+    const entries = Object.entries(rawTrack);
+    const patched = new Map<string, unknown>(entries);
+    for (const key of Object.keys(afterRecord)) {
+        if (!valuesEqual(beforeRecord[key], afterRecord[key])) {
+            patched.set(key, encodedRecord[key]);
+        }
+    }
+    return Object.fromEntries(patched);
+}
+
+function buildExpectedTracksAfter(rawTracks: readonly unknown[], outcome: BounceTrackCommitValidationInput): unknown[] {
+    const replacementById = new Map((outcome.replacements ?? []).map((patch) => [patch.trackId, patch]));
+    const updated = rawTracks.map((rawTrack) => {
+        if (!isRecord(rawTrack) || typeof rawTrack.id !== 'string') {
+            return rawTrack;
+        }
+        const patch = replacementById.get(rawTrack.id);
+        return patch ? applyTrackFieldPatch(rawTrack, patch.beforeTrack, patch.afterTrack) : rawTrack;
+    });
+    if (!outcome.insertion) {
+        return updated;
+    }
+    const { afterTrackId, newTrack } = outcome.insertion;
+    const insertAfterIndex = updated.findIndex((candidate) => isRecord(candidate) && candidate.id === afterTrackId);
+    if (insertAfterIndex === -1) {
+        return updated;
+    }
+    updated.splice(insertAfterIndex + 1, 0, encodeTracksForCrdt([newTrack])[0] ?? newTrack);
+    return updated;
+}
+
 type BuildCommitValidationInput = {
     root: Readonly<Record<string, unknown>>;
     rootIdentity: string;
@@ -208,16 +274,18 @@ function buildCommitValidation({
     outcome,
 }: BuildCommitValidationInput): HandlerCommitValidation {
     const afterTrackIds = new Set(trackIds);
-    if (outcome.addedTrackId) {
-        afterTrackIds.add(outcome.addedTrackId);
+    if (outcome.insertion) {
+        afterTrackIds.add(outcome.insertion.newTrack.id);
     }
-    const afterClipIds = new Set(clipIds);
-    afterClipIds.add(outcome.addedClipId);
+    const afterClipIds = new Set([...clipIds, ...outcome.addedClipIds]);
     const projectAfter = selectionBounceSourceProjection(afterTrackIds, afterClipIds);
+    const rawTracksSlot = root.tracks;
+    const rawTracks = isRecord(rawTracksSlot) && Array.isArray(rawTracksSlot.tracks) ? rawTracksSlot.tracks : [];
     const expectedAfter = projectAfter({
         ...root,
-        tracks: { tracks: encodeTracksForCrdt(outcome.replacementTracks) },
+        tracks: { tracks: buildExpectedTracksAfter(rawTracks, outcome) },
         automation: resolveExpectedAutomationAfter(root.automation, outcome.retiredAutomationLaneIds),
+        takeLanes: outcome.replacementTakeLanes === undefined ? root.takeLanes : outcome.replacementTakeLanes,
     });
     return {
         documentId: 'root',
@@ -241,7 +309,7 @@ function buildCommitValidation({
 }
 
 type CapturedBounceWitness = {
-    trackId: string;
+    targetTrackIds: readonly string[];
     sampledTrack: Track;
     signal?: AbortSignal;
     rootIdentity: string;
@@ -278,6 +346,24 @@ function captureRootRevisionWitness(withinOpenTransaction: boolean): {
         revision: settlePendingProjectWritesAndCaptureRevision(),
         root: getCrdtDoc('root'),
     };
+}
+
+function resolveSampledTargetTracks(
+    requestedIds: readonly string[],
+    allTracks: readonly Track[]
+): readonly Track[] | null {
+    if (requestedIds.length === 0) {
+        return null;
+    }
+    const sampled: Track[] = [];
+    for (const id of requestedIds) {
+        const candidate = allTracks.find((row) => row.id === id);
+        if (!candidate || candidate.clips.length === 0 || !getTrackEligibility(candidate.kind).acceptsBounce) {
+            return null;
+        }
+        sampled.push(candidate);
+    }
+    return sampled;
 }
 
 function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSource {
@@ -324,7 +410,7 @@ function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSou
     }
 
     function matches(): boolean {
-        if (!isCurrentProject() || !isTargetTrackBounceable(witness.trackId)) {
+        if (!isCurrentProject() || !areTargetTracksBounceable(witness.targetTrackIds)) {
             return false;
         }
         const currentProject = captureOfflineRenderProjectSource();
@@ -364,32 +450,48 @@ function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSou
 /**
  * Captures project/arrangement identity, target subgraph projection, decoded audio material,
  * and (when outside a caller-owned multi-step transaction with an active CRDT root) the
- * root document revision so `bounceTrack` refuses to commit across project switches,
- * track deletion, or concurrent source edits.
+ * root document revision so `bounceTrack` and `handleConsolidateAllTracks` refuse to commit
+ * across project switches, track deletion, or concurrent source edits.
  */
+function resolveRequestedTrackIds(
+    trackId: string | undefined,
+    trackIds: readonly string[] | undefined
+): readonly string[] {
+    if (trackIds !== undefined) {
+        return trackIds;
+    }
+    return trackId === undefined ? [] : [trackId];
+}
+
 export function captureBounceTrackSource({
     trackId,
+    trackIds: requestedTrackIds,
     includeSends,
     signal,
     withinOpenTransaction = false,
 }: CaptureBounceTrackSourceInput): BounceTrackSource | null {
+    if (signal?.aborted) {
+        return null;
+    }
+    const targetTrackIds = resolveRequestedTrackIds(trackId, requestedTrackIds);
     const { revision, root } = captureRootRevisionWitness(withinOpenTransaction);
     const project = captureOfflineRenderProjectSource();
     const session = captureOfflineRenderSessionSource();
-    const sampledTrack = (project.tracks?.tracks ?? []).find((row) => row.id === trackId);
-    if (!sampledTrack || sampledTrack.clips.length === 0 || !getTrackEligibility(sampledTrack.kind).acceptsBounce) {
+    const sampledTracks = resolveSampledTargetTracks(targetTrackIds, project.tracks?.tracks ?? []);
+    if (!sampledTracks?.[0]) {
         return null;
     }
+    const primaryTrack = sampledTracks[0];
 
     const { tracks, renderTracks, sourceTracks, trackIds, clipIds } = selectSourceSubgraph(
-        sampledTrack,
+        sampledTracks,
         project,
         includeSends
     );
     const projectSource = selectionBounceSourceProjection(trackIds, clipIds);
     return createBounceTrackSource({
-        trackId,
-        sampledTrack,
+        targetTrackIds,
+        sampledTrack: primaryTrack,
         signal,
         rootIdentity: captureProjectRootIdentity(),
         projectCreatedAt: projectStore.value?.createdAt,

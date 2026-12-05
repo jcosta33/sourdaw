@@ -10,7 +10,11 @@ import { getTrackEligibility } from '../../stores/trackEligibility';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
-import { captureBounceTrackSource } from './captureBounceTrackSource';
+import {
+    captureBounceTrackSource,
+    type BounceTrackCommitValidationInput,
+    type BounceTrackSource,
+} from './captureBounceTrackSource';
 import { commitMixerAutomation, type CommittedMixerAutomation } from './commitMixerAutomation';
 import { detectSilentBake } from './detectSilentBake';
 import { renderTrackOffline, type RenderOfflineOptions, type RenderScheduleTally } from './renderOffline';
@@ -28,6 +32,18 @@ const BOUNCE_SOURCE_CHANGED_MESSAGE = 'Bounce cancelled because its source chang
  * into an async use case is the same contract `executeAppActionBatch` uses.
  */
 export type BounceTransactionScope = <Result>(callback: () => Result) => Result;
+
+export type AppliedBounceTrackWrite = {
+    trackId: string;
+    beforeTrack: Track;
+    afterTrack: Track;
+    addedClipId: string;
+};
+
+export type PreparedBounceTrackWrite = {
+    trackId: string;
+    applyWrite: () => AppliedBounceTrackWrite | null;
+};
 
 export type BounceOptions = {
     includeInserts: boolean;
@@ -67,6 +83,14 @@ export type BounceOptions = {
      * outside a command dispatch omits it and publication runs immediately.
      */
     deferUndoEntry?: (file: () => void) => void;
+    /**
+     * Defers the `trackStore` mutation itself to a caller that renders multiple
+     * tracks before staging all writes atomically (`handleConsolidateAllTracks`).
+     * Keeping live tracks untouched during Phase 1 prevents an earlier track's
+     * deferred-cache bounced clip from starving downstream sidechained/routed
+     * tracks during their offline render.
+     */
+    deferTrackWrite?: (prepared: PreparedBounceTrackWrite) => void;
     signal?: AbortSignal;
     onCommitValidation?: (validation: HandlerCommitValidation) => void;
 };
@@ -98,10 +122,16 @@ function resolveBounceSpan(clips: readonly Clip[], tailHandling: BounceOptions['
 
 function resolveRenderOptions(
     options: BounceOptions,
-    onScheduled: (tally: RenderScheduleTally) => void
+    onScheduled: (tally: RenderScheduleTally) => void,
+    isCurrentProject: () => boolean
 ): RenderOfflineOptions {
     const renderOptions: RenderOfflineOptions = {
         onScheduled,
+        onWarning: (message) => {
+            if (isCurrentProject()) {
+                notifyUser(message, 'warning');
+            }
+        },
         includeInserts: options.includeInserts,
         includeSends: options.includeSends,
         includeAutomation: options.includeAutomation,
@@ -151,11 +181,37 @@ type WriteBounceInput = {
 
 type WriteBounceResult = {
     tracksAfter: Track[];
-    addedTrackId?: string;
+    writtenTrack: Track;
+    insertedTrack?: Track;
     committedMixerAutomation: CommittedMixerAutomation | null;
 };
 
-function writeBounceTracks({
+function writeReplacedBounceTrack({
+    freshState,
+    targetTrack,
+    bouncedClip,
+    options,
+    commitsMixer,
+}: WriteBounceInput): WriteBounceResult {
+    const replacedTrack: Track = {
+        ...targetTrack,
+        clips: [bouncedClip],
+        devices: options.includeInserts ? [] : targetTrack.devices,
+        sends: options.includeSends ? [] : targetTrack.sends,
+        gain: commitsMixer ? COMMITTED_FADER_GAIN : targetTrack.gain,
+        pan: commitsMixer ? COMMITTED_PAN : targetTrack.pan,
+    };
+    const tracks = freshState.tracks.map((candidate) => (candidate.id === targetTrack.id ? replacedTrack : candidate));
+    trackStore.set({ ...freshState, tracks });
+    const committedMixerAutomation = commitsMixer ? commitMixerAutomation(targetTrack.id) : null;
+    return {
+        tracksAfter: structuredClone(trackStore.value?.tracks ?? []),
+        writtenTrack: replacedTrack,
+        committedMixerAutomation,
+    };
+}
+
+function writeNewBounceTrack({
     freshState,
     targetTrackIndex,
     targetTrack,
@@ -163,28 +219,6 @@ function writeBounceTracks({
     options,
     commitsMixer,
 }: WriteBounceInput): WriteBounceResult {
-    if (options.destination === 'replace') {
-        const tracks = freshState.tracks.map((candidate) => {
-            if (candidate.id !== targetTrack.id) {
-                return candidate;
-            }
-            return {
-                ...candidate,
-                clips: [bouncedClip],
-                devices: options.includeInserts ? [] : candidate.devices,
-                sends: options.includeSends ? [] : candidate.sends,
-                gain: commitsMixer ? COMMITTED_FADER_GAIN : candidate.gain,
-                pan: commitsMixer ? COMMITTED_PAN : candidate.pan,
-            };
-        });
-        trackStore.set({ ...freshState, tracks });
-        const committedMixerAutomation = commitsMixer ? commitMixerAutomation(targetTrack.id) : null;
-        return {
-            tracksAfter: structuredClone(trackStore.value?.tracks ?? []),
-            committedMixerAutomation,
-        };
-    }
-
     const altId = `alt-bounce-${crypto.randomUUID().slice(0, 8)}`;
     const newTrack: Track = {
         ...targetTrack,
@@ -207,9 +241,17 @@ function writeBounceTracks({
     trackStore.set({ ...freshState, tracks });
     return {
         tracksAfter: structuredClone(trackStore.value?.tracks ?? []),
-        addedTrackId: newTrack.id,
+        writtenTrack: newTrack,
+        insertedTrack: newTrack,
         committedMixerAutomation: null,
     };
+}
+
+function writeBounceTracks(input: WriteBounceInput): WriteBounceResult {
+    if (input.options.destination === 'replace') {
+        return writeReplacedBounceTrack(input);
+    }
+    return writeNewBounceTrack(input);
 }
 
 type PublishBounceInput = {
@@ -277,37 +319,79 @@ function resolveFinalClipEndBeat(input: {
     });
 }
 
-type CommitRenderedBounceInput = {
+function buildValidationOutcome(input: {
+    trackId: string;
+    targetTrack: Track;
+    bouncedClipId: string;
+    written: WriteBounceResult;
+}): BounceTrackCommitValidationInput {
+    const retiredAutomationLaneIds = input.written.committedMixerAutomation?.retiredLanes.map((lane) => lane.id);
+    if (input.written.insertedTrack) {
+        return {
+            insertion: { afterTrackId: input.trackId, newTrack: input.written.insertedTrack },
+            addedClipIds: [input.bouncedClipId],
+            retiredAutomationLaneIds,
+        };
+    }
+    return {
+        replacements: [
+            {
+                trackId: input.trackId,
+                beforeTrack: input.targetTrack,
+                afterTrack: input.written.writtenTrack,
+            },
+        ],
+        addedClipIds: [input.bouncedClipId],
+        retiredAutomationLaneIds,
+    };
+}
+
+type StageBounceWriteInput = {
     trackId: string;
     options: BounceOptions;
-    source: ReturnType<typeof captureBounceTrackSource> & object;
+    source: BounceTrackSource;
     startBeat: number;
     bouncedEndBeat: number;
     renderedBuffer: AudioBuffer;
+    verifySource: boolean;
 };
 
-function commitRenderedBounce({
+function resolveLiveBounceTarget(trackId: string): {
+    freshState: TrackStoreState;
+    targetTrackIndex: number;
+    targetTrack: Track;
+} | null {
+    const freshState = trackStore.value;
+    if (!freshState) {
+        return null;
+    }
+    const targetTrackIndex = freshState.tracks.findIndex((candidate) => candidate.id === trackId);
+    const targetTrack = targetTrackIndex === -1 ? undefined : freshState.tracks[targetTrackIndex];
+    if (!targetTrack || targetTrack.clips.length === 0 || !getTrackEligibility(targetTrack.kind).acceptsBounce) {
+        notifyUser(BOUNCE_SOURCE_CHANGED_MESSAGE, 'warning');
+        return null;
+    }
+    return { freshState, targetTrackIndex, targetTrack };
+}
+
+function stageBounceWrite({
     trackId,
     options,
     source,
     startBeat,
     bouncedEndBeat,
     renderedBuffer,
-}: CommitRenderedBounceInput): boolean {
-    if (!source.matches()) {
+    verifySource,
+}: StageBounceWriteInput): AppliedBounceTrackWrite | null {
+    if (verifySource && !source.matches()) {
         notifyUser(BOUNCE_SOURCE_CHANGED_MESSAGE, 'warning');
-        return false;
+        return null;
     }
-    const freshState = trackStore.value;
-    if (!freshState) {
-        return false;
+    const resolved = resolveLiveBounceTarget(trackId);
+    if (!resolved) {
+        return null;
     }
-    const targetTrackIndex = freshState.tracks.findIndex((candidate) => candidate.id === trackId);
-    const targetTrack = targetTrackIndex === -1 ? undefined : freshState.tracks[targetTrackIndex];
-    if (!targetTrack || targetTrack.clips.length === 0 || !getTrackEligibility(targetTrack.kind).acceptsBounce) {
-        notifyUser(BOUNCE_SOURCE_CHANGED_MESSAGE, 'warning');
-        return false;
-    }
+    const { freshState, targetTrackIndex, targetTrack } = resolved;
 
     const audioBufferId = `bounce-${trackId}-${Date.now()}`;
     const bouncedClip = buildBouncedClip({
@@ -329,14 +413,13 @@ function commitRenderedBounce({
         commitsMixer,
     });
 
-    const validation = source.commitValidation({
-        replacementTracks: written.tracksAfter,
-        addedTrackId: written.addedTrackId,
-        addedClipId: bouncedClip.id,
-        retiredAutomationLaneIds: written.committedMixerAutomation?.retiredLanes.map((lane) => lane.id),
-    });
-    if (validation) {
-        options.onCommitValidation?.(validation);
+    if (verifySource) {
+        const validation = source.commitValidation(
+            buildValidationOutcome({ trackId, targetTrack, bouncedClipId: bouncedClip.id, written })
+        );
+        if (validation) {
+            options.onCommitValidation?.(validation);
+        }
     }
 
     const publish = createPublishBounceEffect({
@@ -352,7 +435,44 @@ function commitRenderedBounce({
     } else {
         publish();
     }
-    return true;
+    return {
+        trackId,
+        beforeTrack: targetTrack,
+        afterTrack: written.writtenTrack,
+        addedClipId: bouncedClip.id,
+    };
+}
+
+async function renderBounceAudio(
+    track: Track,
+    span: BounceSpan,
+    options: BounceOptions,
+    source: BounceTrackSource
+): Promise<{ renderedBuffer: AudioBuffer; scheduleTally: RenderScheduleTally } | null> {
+    let scheduleTally: RenderScheduleTally = { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [] };
+    try {
+        const renderedBuffer = await renderTrackOffline(
+            track,
+            span.startBeat,
+            span.finalEndBeat,
+            resolveRenderOptions(
+                options,
+                (tally) => {
+                    scheduleTally = tally;
+                },
+                source.isCurrentProject
+            )
+        );
+        if (!renderedBuffer) {
+            return null;
+        }
+        return { renderedBuffer, scheduleTally };
+    } catch (error) {
+        if (source.isCurrentProject()) {
+            notifyUser(error instanceof Error ? error.message : String(error), 'error');
+        }
+        return null;
+    }
 }
 
 function isEligibleBounceTarget(trackId: string): boolean {
@@ -365,6 +485,10 @@ function isEligibleBounceTarget(trackId: string): boolean {
 }
 
 export async function bounceTrack(trackId: string, options: BounceOptions): Promise<boolean> {
+    if (options.signal?.aborted) {
+        return false;
+    }
+
     // Every write below `await renderTrackOffline` lands after the action's
     // storage transaction has stopped being ambient. Capture here while it is
     // still ambient; `await` outside, verify authority and write inside.
@@ -385,30 +509,11 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
     }
 
     const track = source.track;
-    const { startBeat, endBeat, finalEndBeat } = resolveBounceSpan(track.clips, options.tailHandling);
-
-    let scheduleTally: RenderScheduleTally = { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [] };
-    let renderedBuffer: AudioBuffer | null;
-    try {
-        renderedBuffer = await renderTrackOffline(
-            track,
-            startBeat,
-            finalEndBeat,
-            resolveRenderOptions(options, (tally) => {
-                scheduleTally = tally;
-            })
-        );
-    } catch (error) {
-        if (source.isCurrentProject()) {
-            notifyUser(error instanceof Error ? error.message : String(error), 'error');
-        }
+    const span = resolveBounceSpan(track.clips, options.tailHandling);
+    const rendered = await renderBounceAudio(track, span, options, source);
+    if (!rendered) {
         return false;
     }
-
-    if (!renderedBuffer) {
-        return false;
-    }
-
     if (!source.matches()) {
         notifyUser(BOUNCE_SOURCE_CHANGED_MESSAGE, 'warning');
         return false;
@@ -416,8 +521,8 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
 
     const silentBake = detectSilentBake({
         track,
-        buffer: renderedBuffer,
-        tally: scheduleTally,
+        buffer: rendered.renderedBuffer,
+        tally: rendered.scheduleTally,
         bakedFaderGain: options.includeAutomation ? track.gain : 1,
         bakesAutomation: options.includeAutomation,
         operation: 'Bounce',
@@ -429,20 +534,40 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
 
     const bouncedEndBeat = resolveFinalClipEndBeat({
         tailHandling: options.tailHandling,
-        startBeat,
-        endBeat,
-        finalEndBeat,
-        renderedBuffer,
+        startBeat: span.startBeat,
+        endBeat: span.endBeat,
+        finalEndBeat: span.finalEndBeat,
+        renderedBuffer: rendered.renderedBuffer,
     });
 
-    return scope(() =>
-        commitRenderedBounce({
+    if (options.deferTrackWrite) {
+        options.deferTrackWrite({
             trackId,
-            options,
-            source,
-            startBeat,
-            bouncedEndBeat,
-            renderedBuffer,
-        })
+            applyWrite: () =>
+                stageBounceWrite({
+                    trackId,
+                    options,
+                    source,
+                    startBeat: span.startBeat,
+                    bouncedEndBeat,
+                    renderedBuffer: rendered.renderedBuffer,
+                    verifySource: false,
+                }),
+        });
+        return true;
+    }
+
+    return (
+        scope(() =>
+            stageBounceWrite({
+                trackId,
+                options,
+                source,
+                startBeat: span.startBeat,
+                bouncedEndBeat,
+                renderedBuffer: rendered.renderedBuffer,
+                verifySource: true,
+            })
+        ) !== null
     );
 }

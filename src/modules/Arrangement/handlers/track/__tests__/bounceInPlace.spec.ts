@@ -25,13 +25,19 @@ describe('handleBounceInPlace', () => {
             return true;
         });
 
-        const result = await handleBounceInPlace.execute({
-            type: 'bounceInPlace',
+        const controller = new AbortController();
+        const action = {
+            type: 'bounceInPlace' as const,
             payload: { trackId: 't1' },
+        };
+        const result = await handleBounceInPlace.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            signal: controller.signal,
         });
 
         expect(mocks.bounceInPlace).toHaveBeenCalledWith('t1', {
-            signal: undefined,
+            signal: controller.signal,
             deferUndoEntry: expect.any(Function),
             onCommitValidation: expect.any(Function),
         });
