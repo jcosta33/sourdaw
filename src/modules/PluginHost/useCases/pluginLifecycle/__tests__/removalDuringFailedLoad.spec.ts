@@ -219,11 +219,12 @@ describe('a removal admitted while a load is pending, whose load then fails', ()
                 onTestFinished(() => {
                     bulkUnload.resolve({ unloadedInstanceIds: [], errors: [], reports: [] });
                 });
-                mocks.unloadPlugin.mockImplementation((instanceId) =>
-                    instanceId === undefined
-                        ? bulkUnload.promise
-                        : Promise.resolve({ unloadedInstanceIds: [], errors: [], reports: [] })
-                );
+                mocks.unloadPlugin.mockImplementation((instanceId) => {
+                    if (instanceId === undefined) {
+                        return bulkUnload.promise;
+                    }
+                    return Promise.resolve({ unloadedInstanceIds: [], errors: [], reports: [] });
+                });
                 const priorCarry = { pluginId: PLUGIN_ID, stateChunk: 'cHJpb3I=' };
                 carriedExternalPluginStates.set(INSTANCE_ID, priorCarry);
 
