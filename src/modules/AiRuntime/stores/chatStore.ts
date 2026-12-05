@@ -3,6 +3,8 @@ import { createStore } from '#/infra/store/createStore';
 import { AGENT_CHAT_RETENTION_POLICY } from '../models/AgentRetentionPolicy';
 import { type ChatMessage, type ChatState } from '../models/Chat';
 
+import { ageCreativeThreadSession, clearCreativeThreadSession } from './creativeThreadSessionMirror';
+
 let activeAborter: AbortController | null = null;
 
 const initialChatState: ChatState = {
@@ -25,6 +27,9 @@ export function appendChatMessage(message: ChatMessage): void {
         return;
     }
 
+    if (message.role === 'user') {
+        ageCreativeThreadSession();
+    }
     chatStore.set({
         ...currentState,
         messages: [...currentState.messages, message].slice(-AGENT_CHAT_RETENTION_POLICY.maxCount),
@@ -73,6 +78,7 @@ export function setChatGenerating(isGenerating: boolean): void {
 }
 
 export function clearChatMessages(): void {
+    clearCreativeThreadSession();
     const currentState = chatStore.value;
     if (!currentState) {
         return;

@@ -17,6 +17,7 @@ import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import * as commandUseCases from '#/modules/Command/useCases';
+import { branchStore } from '#/modules/CrdtDocument/stores';
 import * as crdtDocumentUseCases from '#/modules/CrdtDocument/useCases';
 import {
     createCrdtDoc,
@@ -27,6 +28,7 @@ import {
     mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
+    replaceCrdtDoc,
     resetCrdtProjectAuthority,
     settlePendingProjectWritesAndCaptureRevision,
 } from '#/modules/CrdtDocument/useCases';
@@ -65,6 +67,7 @@ import {
 import { type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
 import { type PlanningOutcome } from '../models/PlanningOutcome';
 import { type ProjectContext } from '../models/ProjectContext';
+import { THREAD_CONTEXT_MAX_TURNS } from '../models/ThreadContext';
 import {
     classifyPlanningOutcome,
     computeAgentAcceptanceMetrics,
@@ -74,7 +77,8 @@ import {
 import { formatAnswerNumber, quoteSourceData } from '../services/answerSourceFormat';
 import { agentRunStore } from '../stores/agentRunStore';
 import { clearAiHistory } from '../stores/aiActionHistoryStore';
-import { chatStore, clearChatMessages } from '../stores/chatStore';
+import { appendChatMessage, chatStore, clearChatMessages } from '../stores/chatStore';
+import { CREATIVE_THREAD_SESSION_KEY } from '../stores/creativeThreadSessionMirror';
 import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
@@ -3094,7 +3098,8 @@ describe('scripted proposal plans', () => {
 async function withAdmittedCreativeReading(
     reading: string,
     disposition: 'commit' | 'cancel',
-    observe: (batchId: string) => Promise<void>
+    observe: (batchId: string) => Promise<void>,
+    prepare?: () => void
 ): Promise<void> {
     const testCase = corpusCase('development', 'AC067-DEV-PERCEPTUAL-1');
     const projectBefore = projectStore.value;
@@ -3108,6 +3113,7 @@ async function withAdmittedCreativeReading(
         loading: false,
     });
     try {
+        prepare?.();
         const turns = testCase.providerTurns.map((turn) => toScriptedTurn(turn));
         const intake = turns[0];
         if (!intake) {
@@ -3162,6 +3168,7 @@ async function withAdmittedCreativeReading(
         }
         markerStore.set(markersBefore);
         projectStore.set(projectBefore);
+        clearChatMessages();
         closeChatProject();
         agentRunLifecycle.clear();
     }
@@ -3205,53 +3212,239 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
             })
         )
     );
-    it('leaves no thread context or provider-visible reading after a reload keeps only the persisted run state', () =>
+    it.each(['commit', 'cancel'] as const)(
+        'restores the public creative reading after a same-project %s reload',
+        (disposition) =>
+            fixtureLifetime.track(() =>
+                withAdmittedCreativeReading('A small vintage receiver', disposition, async (batchId) => {
+                    const before = readChatThreadContext();
+                    const settled = disposition === 'commit' ? before?.lastCommit : before?.lastCancelled;
+                    if (!settled) {
+                        throw new Error('Expected a settled creative reading before the reload');
+                    }
+                    const persisted = readPersistedAgentRunText();
+                    expect(persisted).toContain(batchId);
+
+                    const chat = chatStore.value;
+                    const root = getCrdtDoc('root');
+                    if (!chat || !root) {
+                        throw new Error('Expected the chat and open project before the reload');
+                    }
+                    chatStore.set({ ...chat, messages: [] });
+                    clearPendingActionConfirmations();
+                    replaceCrdtDoc({ id: 'root', doc: clone(root) });
+                    // A reload evaluates the store module again over the same persisted bytes.
+                    vi.resetModules();
+                    const reloadedStores = await import('../stores/agentRunStore');
+                    const reloaded = reloadedStores.readAgentRunState();
+                    expect(reloaded.runs.some((run) => run.runId === settled.runId)).toBe(true);
+                    expect(settled.confirmationId).toBeDefined();
+                    expect(agentRunStore.trySet(reloaded)).toBe(true);
+
+                    expect(proposedConfirmationIds()).toEqual([]);
+                    const restored = readChatThreadContext();
+                    expect(restored?.pendingProposal).toBeNull();
+                    const result = disposition === 'commit' ? restored?.lastCommit : restored?.lastCancelled;
+                    expect(result).toMatchObject({
+                        runId: settled.runId,
+                        confirmationId: settled.confirmationId,
+                        batchId,
+                        creativeInterpretation: 'A small vintage receiver',
+                        commands: expect.arrayContaining([
+                            expect.objectContaining({
+                                name: 'setDeviceParameter',
+                                targetTrackId: 'track-guitar',
+                                arguments: expect.objectContaining({ paramId: 'eq-low-gain', value: 2.75 }),
+                            }),
+                        ]),
+                    });
+                    if (disposition === 'commit') {
+                        const history = undoHistoryStore.value;
+                        if (history === null || history === undefined) {
+                            throw new Error('Expected the real history from the commit');
+                        }
+                        expect(restored?.lastCommit).toMatchObject({
+                            standing: 'standing',
+                            receiptIds: before?.lastCommit?.receiptIds,
+                        });
+                        undoHistoryStore.set({ past: [], future: [] });
+                        expect(readChatThreadContext()?.lastCommit?.standing).toBe('unknown');
+                        undoHistoryStore.set(history);
+                        await sendChatMessage('undo that', { mode: 'apply' });
+                        expect(lastAssistantReply()).toContain('This chat has no committed change to undo.');
+                        expect(undoHistoryStore.value?.past).toEqual(history.past);
+                    } else {
+                        expect(restored?.lastCommit).toBeNull();
+                    }
+                    const orphanPrompt = 'Another project asked for a solo paper kazoo';
+                    appendChatMessage({
+                        id: 'orphan-request',
+                        role: 'user',
+                        content: orphanPrompt,
+                        timestamp: Date.now(),
+                    });
+                    runtimeMocks.generateWebLlmCompletion.mockReset();
+                    const systemPrompts: string[] = [];
+                    const prompt = 'Keep that tone, but make the lick less busy';
+                    const messages = scriptProviderTurns(
+                        runtimeMocks.generateWebLlmCompletion,
+                        [() => [declineCall({ kind: 'clarify', reason: 'Which edit?', questions: ['Which edit?'] })]],
+                        systemPrompts
+                    );
+                    const networkTrap = vi.fn(() => {
+                        throw new Error('The planner must not reach the network');
+                    });
+                    vi.stubGlobal('fetch', networkTrap);
+                    try {
+                        await sendChatMessage(prompt, { mode: 'apply' });
+                    } finally {
+                        vi.unstubAllGlobals();
+                    }
+                    expect(networkTrap).not.toHaveBeenCalled();
+                    expect(messages).toHaveLength(1);
+                    expect(systemPrompts).toHaveLength(1);
+                    expect(messages[0]).toContain(prompt);
+                    expect(messages[0]).not.toContain(orphanPrompt);
+                    for (const carried of [
+                        'A small vintage receiver',
+                        batchId,
+                        settled.confirmationId,
+                        'track-guitar',
+                    ]) {
+                        expect(messages[0]).toContain(carried);
+                    }
+                    expect(systemPrompts[0]).not.toContain('A small vintage receiver');
+                    expect(messages[0]).toContain(corpusCase('development', 'AC067-DEV-PERCEPTUAL-1').prompt);
+                    expect(proposedConfirmationIds()).toEqual([]);
+                })
+            )
+    );
+    it('restores an accepted creative reading after ordinary Save writes and reload', () =>
+        fixtureLifetime.track(() => {
+            type SaveFixtureRoot = {
+                projectMeta: { updatedAt: number };
+                tracks: Record<string, unknown>;
+                arrangements: {
+                    activeArrangementId: string;
+                    arrangements: { id: string; name: string; tracks: unknown }[];
+                };
+            };
+            return withAdmittedCreativeReading(
+                'A small vintage receiver',
+                'commit',
+                async (batchId) => {
+                    const chat = chatStore.value;
+                    const beforeSave = captureProjectRevision();
+                    if (!chat) {
+                        throw new Error('Expected the chat before the reload');
+                    }
+                    // Save updates this timestamp and refreshes the active arrangement's copy of live tracks.
+                    mutateCrdtDoc<SaveFixtureRoot>({
+                        id: 'root',
+                        changeFn: (doc) => {
+                            doc.projectMeta.updatedAt += 1;
+                            const active = doc.arrangements.arrangements.find(
+                                ({ id }) => id === doc.arrangements.activeArrangementId
+                            );
+                            if (!active) {
+                                throw new Error('Expected an active arrangement');
+                            }
+                            const snapshot: unknown = JSON.parse(JSON.stringify(doc.tracks));
+                            active.tracks = snapshot;
+                        },
+                    });
+                    expect(captureProjectRevision()).not.toBe(beforeSave);
+                    const saved = getCrdtDoc('root');
+                    if (!saved) {
+                        throw new Error('Expected the saved root');
+                    }
+                    chatStore.set({ ...chat, messages: [] });
+                    clearPendingActionConfirmations();
+                    replaceCrdtDoc({ id: 'root', doc: clone(saved) });
+                    expect(readChatThreadContext()?.lastCommit).toMatchObject({
+                        batchId,
+                        creativeInterpretation: 'A small vintage receiver',
+                    });
+                },
+                () =>
+                    mutateCrdtDoc<SaveFixtureRoot>({
+                        id: 'root',
+                        changeFn: (doc) => {
+                            doc.arrangements = {
+                                activeArrangementId: 'save-fixture',
+                                arrangements: [{ id: 'save-fixture', name: 'Original', tracks: [] }],
+                            };
+                        },
+                    })
+            );
+        }));
+    it('refuses retained creative context outside its reload scope or after Clear Chat', () =>
         fixtureLifetime.track(() =>
             withAdmittedCreativeReading('A small vintage receiver', 'commit', async (batchId) => {
-                const committed = readChatThreadContext()?.lastCommit;
-                if (!committed) {
-                    throw new Error('Expected a committed reading before the reload');
+                const chat = chatStore.value;
+                const raw = sessionStorage.getItem(CREATIVE_THREAD_SESSION_KEY);
+                const project = projectStore.value;
+                const branch = branchStore.value;
+                if (!chat || raw === null || !project?.projectId || !branch) {
+                    throw new Error('Expected a saved creative context for the open project');
                 }
-                const persisted = readPersistedAgentRunText();
-                expect(persisted).toContain(batchId);
-
-                clearChatMessages();
+                chatStore.set({ ...chat, messages: [] });
                 clearPendingActionConfirmations();
-                // A reload evaluates the store module again over the same persisted bytes.
-                vi.resetModules();
-                const reloadedStores = await import('../stores/agentRunStore');
-                const reloaded = reloadedStores.readAgentRunState();
-                expect(reloaded.runs.some((run) => run.runId === committed.runId)).toBe(true);
-                expect(committed.confirmationId).toBeDefined();
-                expect(agentRunStore.trySet(reloaded)).toBe(true);
+                expect(readChatThreadContext()?.lastCommit?.batchId).toBe(batchId);
 
+                sessionStorage.removeItem(CREATIVE_THREAD_SESSION_KEY);
                 expect(readChatThreadContext()).toBeNull();
-                runtimeMocks.generateWebLlmCompletion.mockReset();
-                const systemPrompts: string[] = [];
-                const prompt = 'Keep that tone, but make the lick less busy';
-                const messages = scriptProviderTurns(
-                    runtimeMocks.generateWebLlmCompletion,
-                    [() => [declineCall({ kind: 'clarify', reason: 'Which edit?', questions: ['Which edit?'] })]],
-                    systemPrompts
+                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, 'not valid JSON');
+                expect(readChatThreadContext()).toBeNull();
+                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw.replace(batchId, 'different-batch'));
+                expect(readChatThreadContext()).toBeNull();
+                sessionStorage.setItem(
+                    CREATIVE_THREAD_SESSION_KEY,
+                    raw.replace(project.projectId, crypto.randomUUID())
                 );
-                const networkTrap = vi.fn(() => {
-                    throw new Error('The planner must not reach the network');
-                });
-                vi.stubGlobal('fetch', networkTrap);
-                try {
-                    await sendChatMessage(prompt, { mode: 'apply' });
-                } finally {
-                    vi.unstubAllGlobals();
+                expect(readChatThreadContext()).toBeNull();
+                sessionStorage.setItem(
+                    CREATIVE_THREAD_SESSION_KEY,
+                    raw.replace(`"branchId":"${branch.activeBranchId}"`, '"branchId":"different-branch"')
+                );
+                expect(readChatThreadContext()).toBeNull();
+                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw);
+                expect(readChatThreadContext()?.lastCommit?.batchId).toBe(batchId);
+
+                for (let index = 0; index < THREAD_CONTEXT_MAX_TURNS; index += 1) {
+                    appendChatMessage({
+                        id: `new-turn-${index}`,
+                        role: 'user',
+                        content: 'New topic',
+                        timestamp: index,
+                    });
                 }
-                expect(networkTrap).not.toHaveBeenCalled();
+                chatStore.set({ ...chat, messages: [] });
+                expect(readChatThreadContext()).toBeNull();
+
+                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw);
+                clearChatMessages();
+                expect(sessionStorage.getItem(CREATIVE_THREAD_SESSION_KEY)).toBeNull();
+                expect(readChatThreadContext()).toBeNull();
+
+                runtimeMocks.generateWebLlmCompletion.mockReset();
+                const messages = scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
+                    () => [declineCall({ kind: 'clarify', reason: 'Which edit?', questions: ['Which edit?'] })],
+                ]);
+                await sendChatMessage('Keep that tone, but make the lick less busy', { mode: 'apply' });
                 expect(messages).toHaveLength(1);
-                expect(systemPrompts).toHaveLength(1);
-                expect(messages[0]).toContain(prompt);
-                for (const outbound of [systemPrompts[0], messages[0]]) {
-                    for (const carried of ['A small vintage receiver', batchId, committed.confirmationId]) {
-                        expect(outbound).not.toContain(carried);
-                    }
-                }
+                expect(messages[0]).not.toContain('thread_context:');
+                expect(messages[0]).not.toContain('A small vintage receiver');
+                expect(proposedConfirmationIds()).toEqual([]);
+
+                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw);
+                mutateCrdtDoc({
+                    id: 'root',
+                    changeFn: (doc) => {
+                        doc['changed-since-acceptance'] = true;
+                    },
+                });
+                expect(readChatThreadContext()).toBeNull();
             })
         ));
     it('carries the actual admitted public reading through deletion without granting new target authority', () =>

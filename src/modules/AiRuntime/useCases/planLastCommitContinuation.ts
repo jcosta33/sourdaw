@@ -202,7 +202,7 @@ export function planLastCommitContinuation(input: {
         return NONE;
     }
     const commit = input.thread?.lastCommit ?? null;
-    if (commit === null) {
+    if (commit === null || commit.restoredFromSession) {
         return denied(`This chat has no committed change to ${REQUESTED_ACT[request.kind]}.`);
     }
     const standingRefusal = refuseUnlessStanding(commit, request);
