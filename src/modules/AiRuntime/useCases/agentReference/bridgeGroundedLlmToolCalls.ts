@@ -59,7 +59,6 @@ import {
 
 import {
     createCompiledTargetAdmission,
-    readNumericTrackPositionId,
     type CompiledSelectorTerms,
     type CompiledTargetAdmission,
     type CompiledTargetAuthority,
@@ -182,6 +181,7 @@ import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
+import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
@@ -4551,6 +4551,23 @@ function admitsCompilerResolvedTargetWithoutReferenceResolution(actionName: stri
     return true;
 }
 
+function admitsCompiledTargetWithoutReferenceResolution(input: {
+    actionName: string;
+    assertedValue: unknown;
+    capability: GroundingRules['targetRules'][number]['capability'];
+    context: ProjectContext;
+    prompt: string;
+}): boolean {
+    const { actionName, assertedValue, capability, context, prompt } = input;
+    return (
+        admitsCompilerResolvedTargetWithoutReferenceResolution(actionName, prompt) ||
+        ((actionName === 'muteTrack' || actionName === 'soloTrack') &&
+            capability === 'track' &&
+            typeof assertedValue === 'string' &&
+            readNumericTrackPositionIds(prompt, context).includes(assertedValue))
+    );
+}
+
 /**
  * Whether the authority itself already covers exactly this target assertion.
  *
@@ -5284,10 +5301,13 @@ function groundToolCall({
             compiledTargetAuthority !== null &&
             compilerTargetOverride !== undefined &&
             'stableIds' in compilerTargetOverride &&
-            (admitsCompilerResolvedTargetWithoutReferenceResolution(call.name, prompt) ||
-                ((call.name === 'muteTrack' || call.name === 'soloTrack') &&
-                    targetRule.capability === 'track' &&
-                    readNumericTrackPositionId(prompt, context) === assertedValue))
+            admitsCompiledTargetWithoutReferenceResolution({
+                actionName: call.name,
+                assertedValue,
+                capability: targetRule.capability,
+                context,
+                prompt,
+            })
         ) {
             if (
                 compilerTargetOverride.cardinality !== 'one' ||

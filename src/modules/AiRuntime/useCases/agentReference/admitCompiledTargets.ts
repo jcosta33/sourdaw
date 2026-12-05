@@ -25,6 +25,7 @@ import { namesTrackSelectorForm } from './namesTrackSelectorForm';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { readExplicitProtections } from './readExplicitProtections';
 import { readFamilyStatement, type FamilyStatement } from './readFamilyStatement';
+import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
 import { readOnce } from './readOnce';
 import { readStatedNaming, STATED_NAME_FORMS } from './readStatedNaming';
 import { readTrackPosition } from './readTrackPosition';
@@ -156,13 +157,6 @@ const TRACK_DEPENDENT_CAPABILITIES: ReadonlySet<Capability> = new Set<Capability
 const ADMITTED: CompiledTargetAuthority = { status: 'admitted' };
 const UNAUTHORIZED: CompiledTargetAuthority = { status: 'refused', reason: 'unauthorized' };
 const PROTECTED: CompiledTargetAuthority = { status: 'refused', reason: 'protected-or-excluded' };
-
-/** The track a numeric "track N" reference states, counting from the top of the project's track order. */
-export function readNumericTrackPositionId(text: string, context: ProjectContext): string | undefined {
-    const position = readTrackPosition(text);
-    const number = position === undefined ? undefined : /^tracks?\s+(\d+)$/iu.exec(position)?.[1];
-    return number === undefined ? undefined : context.tracks[Number(number) - 1]?.id;
-}
 
 function readStatedIds(text: string, capability: Capability, context: ProjectContext, dependencyId?: string) {
     return readStatedNaming(text, capability, context, dependencyId).ids;
@@ -742,11 +736,11 @@ function readEvidence(input: RequestReadingInput, picks: NamePicks, texts: Evide
     const text = texts.scoped;
     const namedIds =
         picks.names.length > 0 ? readWithNamedOwners(readStatedIds, text, capability, context, dependencyId) : [];
-    const positionId =
-        picks.names.length > 0 && capability === 'track' ? readNumericTrackPositionId(text, context) : undefined;
+    const positionIds =
+        picks.names.length > 0 && capability === 'track' ? readNumericTrackPositionIds(text, context) : [];
     return {
         text,
-        statedIds: positionId === undefined ? namedIds : [...new Set([...namedIds, positionId])],
+        statedIds: [...new Set([...namedIds, ...positionIds])],
         nameRanges: readStatedNaming(text, capability, context, dependencyId).nameRanges,
         reachableIds: readReachableOwnedIds(texts, input),
         fragments: picks.fragments.map((fragment) => ({

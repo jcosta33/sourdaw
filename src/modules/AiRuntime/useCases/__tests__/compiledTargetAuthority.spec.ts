@@ -2029,6 +2029,45 @@ describe('an instruction naming no track takes no selected owner once another in
     );
 });
 
+describe('compiled mute and solo targets read every stated numeric track position', () => {
+    it('mutes both tracks in "Mute track 1 and track 2."', () => {
+        const result = compileMix('Mute track 1 and track 2.', [
+            trackItem('muteTrack', mixVocals, { muted: true }),
+            trackItem('muteTrack', mixKeys, { muted: true }),
+        ]);
+
+        expect(result.rejections).toEqual([]);
+        expect(payloadTargets(result)).toEqual([mixVocals.id, mixKeys.id]);
+    });
+
+    it('grounds both calls in "Mute track 1. Solo track 2."', () => {
+        const result = compileMix('Mute track 1. Solo track 2.', [
+            trackItem('muteTrack', mixVocals, { muted: true }),
+            trackItem('soloTrack', mixKeys, { soloed: true }),
+        ]);
+
+        expect(result.rejections).toEqual([]);
+        expect(payloadTargets(result)).toEqual([mixVocals.id, mixKeys.id]);
+    });
+
+    it('does not let the first clause authorize the second call target', () => {
+        const result = compileMix('Mute track 1. Solo track 2.', [
+            trackItem('muteTrack', mixVocals, { muted: true }),
+            trackItem('soloTrack', mixVocals, { soloed: true }),
+        ]);
+
+        expect(payloadTargets(result)).toEqual([mixVocals.id]);
+        expect(result.rejections).toEqual([{ index: 1, name: 'soloTrack', reason: UNAUTHORIZED_TRACK }]);
+    });
+
+    it('refuses a mute targeting a different numeric position', () => {
+        const result = compileMix('Mute track 1.', [trackItem('muteTrack', mixKeys, { muted: true })]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNGROUNDED_TRACK }]);
+    });
+});
+
 describe('a selection reference stands for no track once the request names one', () => {
     it.each(['set Vocals volume to 75% so it sits better', 'set Vocals volume to 75% to match this track'])(
         'refuses a Keys name selector for "%s" with Keys selected',
