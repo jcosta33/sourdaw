@@ -132,6 +132,17 @@ describe('desktop release asset verification CLI', () => {
         expectRefusal(root, `${dmg.asset.name}: size does not match the manifest`);
     });
 
+    it('requires package sizes below the GitHub release asset ceiling', () => {
+        const { root, manifest, writeManifest, dmg } = fixture();
+        const limit = 2_147_483_648;
+        manifest.assets[0] = { ...dmg.asset, size: limit - 1 };
+        writeManifest();
+        expectRefusal(root, `${dmg.asset.name}: size does not match the manifest`);
+        manifest.assets[0] = { ...dmg.asset, size: limit };
+        writeManifest();
+        expectRefusal(root, `${dmg.asset.name}: GitHub release assets must be smaller than 2 GiB`);
+    });
+
     it('binds the manifest to the independently supplied version and revision', () => {
         const { root } = fixture();
         expectRefusal(root, 'manifest version does not match', '0.12.4');

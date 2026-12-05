@@ -147,8 +147,9 @@ directory contains exactly four package files, their four `smokeDesktopPackage.t
 `dmg.json`, `zip.json`, `nsis.json` and `appimage.json`, and `desktop-release-assets.json`.
 
 The manifest has `schemaVersion` set to `1`, the release `version`, the full `sourceRevision`, and
-an `assets` array. Each row contains `format`, `platform`, `arch`, the package filename `name`,
-positive byte `size`, and lowercase hexadecimal `sha256`. Include one asset for each row below.
+an `assets` array. Each row contains `format`, `platform`, `arch`, the package filename `name`, a
+positive byte `size` below GitHub Releases' 2 GiB per-file limit, and lowercase hexadecimal
+`sha256`. Include one asset for each row below.
 
 | Format     | Platform | Architecture | Extension   |
 | ---------- | -------- | ------------ | ----------- |

@@ -9,6 +9,7 @@ import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
 const MANIFEST = 'desktop-release-assets.json';
 const MAX_JSON_BYTES = 16 * 1024;
+const GITHUB_RELEASE_ASSET_LIMIT_BYTES = 2 * 1024 ** 3;
 const SOURCE_REVISION = /^[0-9a-f]{40}$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
 const SAFE_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/u;
@@ -119,6 +120,9 @@ function readAsset(value: unknown): DesktopAsset {
     }
     if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 1) {
         fail(`${name}: manifest size must be a positive safe integer`);
+    }
+    if (size >= GITHUB_RELEASE_ASSET_LIMIT_BYTES) {
+        fail(`${name}: GitHub release assets must be smaller than 2 GiB`);
     }
     if (typeof sha256 !== 'string' || !SHA256.test(sha256)) {
         fail(`${name}: manifest SHA-256 must be 64 lowercase hexadecimal characters`);
