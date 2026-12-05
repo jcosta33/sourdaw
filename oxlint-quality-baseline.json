@@ -10835,7 +10835,7 @@
     },
     "src/modules/Bacteria/useCases/bacteriaPresets.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 15
+            "count": 1
         }
     },
     "src/modules/Bacteria/useCases/hydrateBacteriaPatchFromProject.ts": {
