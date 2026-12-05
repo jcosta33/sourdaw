@@ -408,13 +408,18 @@ function matchNameWords(
     );
 }
 
+/** A unit stops a position reading only on the same line; the shared unit reader also permits line breaks. */
+function readPositionUnitWord(text: string): ReturnType<typeof readUnitWord> {
+    return readUnitWord(text.split(/[\r\n]/u, 1)[0] ?? '');
+}
+
 /**
  * Whether the text opens with a value: a whole figure, decimal part included, with a unit word the
  * shared unit reader reads after it, spaced or glued ("50%", "1.5 dB", "3db", "200 Hz", "10 ms").
  */
 function opensWithValue(text: string): boolean {
     const figure = FIGURE.exec(text);
-    return figure !== null && readUnitWord(text.slice(figure[0].length)) !== null;
+    return figure !== null && readPositionUnitWord(text.slice(figure[0].length)) !== null;
 }
 
 /**
@@ -427,7 +432,7 @@ function readsAsPositionWord(word: string, rest: string): boolean {
         return true;
     }
     if (CARDINAL_WORDS.includes(word)) {
-        return readUnitWord(rest) === null;
+        return readPositionUnitWord(rest) === null;
     }
     return /\p{N}/u.test(word) && !opensWithValue(word + rest);
 }

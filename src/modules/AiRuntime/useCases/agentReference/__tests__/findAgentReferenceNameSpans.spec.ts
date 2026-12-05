@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { findAgentReferenceNameSpans } from '../findAgentReferenceNameSpans';
 
+const LINE_ENDINGS = [
+    { label: 'LF', value: '\n' },
+    { label: 'CR', value: '\r' },
+    { label: 'CRLF', value: '\r\n' },
+];
+
 describe('findAgentReferenceNameSpans number forms', () => {
     it('finds a single-word plural name as a number-form span when number forms are allowed', () => {
         expect(findAgentReferenceNameSpans('mute the drum', 'Drums', 'with-number-forms', [])).toEqual([
@@ -71,6 +77,25 @@ describe('findAgentReferenceNameSpans unindexed names', () => {
         expect(findAgentReferenceNameSpans(fixture.request, fixture.name, 'exact', siblings)).toEqual(expected);
     });
 
+    it.each(LINE_ENDINGS)('reads a cardinal followed by a unit across $label as a position', ({ value }) => {
+        for (const figure of ['two', '2']) {
+            expect(
+                findAgentReferenceNameSpans(`mute kick ${figure}${value}ms`, '01 Kick', 'exact', ['02 Kick'])
+            ).toEqual([]);
+        }
+    });
+
+    it.each(LINE_ENDINGS)(
+        'reads an indirectly announced cardinal followed by a unit across $label as a position',
+        ({ value }) => {
+            for (const figure of ['two', '2']) {
+                expect(
+                    findAgentReferenceNameSpans(`mute kick track ${figure}${value}ms`, '01 Kick', 'exact', ['02 Kick'])
+                ).toEqual([]);
+            }
+        }
+    );
+
     it('refuses a different index beside the same name', () => {
         const request = 'mute 02 kick';
 
@@ -80,31 +105,37 @@ describe('findAgentReferenceNameSpans unindexed names', () => {
         ]);
     });
 
-    it('does not read a numbered marker on the next line as a position beside the name', () => {
-        const request = '1. mute kick\n2. solo snare';
+    it.each(LINE_ENDINGS)('does not read a numbered marker across $label after a name', ({ value }) => {
+        const request = `1. mute kick${value}2. solo snare`;
+        const snareStart = 20 + value.length;
 
         expect(findAgentReferenceNameSpans(request, '01 Kick', 'exact', ['02 Snare'])).toEqual([
             { start: 8, end: 12, closeness: 'without-index' },
         ]);
         expect(findAgentReferenceNameSpans(request, '02 Snare', 'exact', ['01 Kick'])).toEqual([
-            { start: 21, end: 26, closeness: 'without-index' },
-        ]);
-        expect(findAgentReferenceNameSpans('1. mute kick\n2. snare', '02 Snare', 'exact', ['01 Kick'])).toEqual([
-            { start: 16, end: 21, closeness: 'without-index' },
-        ]);
-        expect(findAgentReferenceNameSpans('mute kick 2\nsnare', '02 Snare', 'exact', ['01 Kick'])).toEqual([
-            { start: 12, end: 17, closeness: 'without-index' },
+            { start: snareStart, end: snareStart + 5, closeness: 'without-index' },
         ]);
     });
 
-    it('does not read a number sign on the next line as a position beside the name', () => {
+    it.each(LINE_ENDINGS)('does not read positions across $label before a name', ({ value }) => {
+        const adjacentStart = 15 + value.length;
+        expect(findAgentReferenceNameSpans(`1. mute kick${value}2. snare`, '02 Snare', 'exact', ['01 Kick'])).toEqual([
+            { start: adjacentStart, end: adjacentStart + 5, closeness: 'without-index' },
+        ]);
+
+        const previousLineStart = 11 + value.length;
+        expect(findAgentReferenceNameSpans(`mute kick 2${value}snare`, '02 Snare', 'exact', ['01 Kick'])).toEqual([
+            { start: previousLineStart, end: previousLineStart + 5, closeness: 'without-index' },
+        ]);
+    });
+
+    it.each(LINE_ENDINGS)('does not read a number sign across $label after a name', ({ value }) => {
         expect(
-            findAgentReferenceNameSpans('1. mute kick track\n2. solo snare', '01 Kick', 'exact', ['02 Snare'])
+            findAgentReferenceNameSpans(`1. mute kick track${value}2. solo snare`, '01 Kick', 'exact', ['02 Snare'])
         ).toEqual([{ start: 8, end: 12, closeness: 'without-index' }]);
-        expect(findAgentReferenceNameSpans('mute kick track 2', '01 Kick', 'exact', ['02 Kick'])).toEqual([]);
     });
 
-    it.each(['mute kick two', 'mute kick second', 'mute kick 2'])(
+    it.each(['mute kick two', 'mute kick second', 'mute kick 2', 'mute kick track 2'])(
         'still refuses a genuine position in %s',
         (request) => {
             expect(findAgentReferenceNameSpans(request, '01 Kick', 'exact', ['02 Kick'])).toEqual([]);
