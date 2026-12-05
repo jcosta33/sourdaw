@@ -1,13 +1,10 @@
 import { captureProjectIdentity, settlePendingProjectWritesAndCaptureRevision } from '#/modules/CrdtDocument/useCases';
 
 import { MAX_THREAD_REQUEST_LENGTH } from '../models/ThreadContext';
+import { creativeThreadSessionMirror } from '../repositories/creativeThreadSessionMirror';
 import { agentRunStore } from '../stores/agentRunStore';
 import { chatStore } from '../stores/chatStore';
-import {
-    type CreativeThreadOutcome,
-    readCreativeThreadSession,
-    rememberCreativeThreadOutcome,
-} from '../stores/creativeThreadSessionMirror';
+import { type CreativeThreadOutcome } from '../stores/creativeThreadSessionMirror';
 import { type PendingAppActionConfirmation } from '../stores/pendingActionConfirmationStore';
 import { buildThreadContext, readThreadWindow } from '../transformers/buildThreadContext';
 
@@ -91,7 +88,7 @@ export function captureSettledCreativeThread({ confirmation, disposition }: Capt
     }
     try {
         settlePendingProjectWritesAndCaptureRevision();
-        const retained = readCreativeThreadSessionForProject(readCreativeThreadSession());
+        const retained = readCreativeThreadSessionForProject(creativeThreadSessionMirror.read());
         if (
             retained === null ||
             projectIdentity !== captureProjectIdentity() ||
@@ -102,7 +99,7 @@ export function captureSettledCreativeThread({ confirmation, disposition }: Capt
         ) {
             return;
         }
-        rememberCreativeThreadOutcome(retained.scope, outcome, retained.outcomes);
+        creativeThreadSessionMirror.remember(retained.scope, outcome, retained.outcomes);
     } catch {
         // A missing document witness must not change the user's completed result.
     }

@@ -2,8 +2,9 @@ import { settlePendingProjectWritesAndCaptureRevision } from '#/modules/CrdtDocu
 
 import { readPublicCreativeInterpretation } from '../models/CreativeInterpretation';
 import { MAX_THREAD_REQUEST_LENGTH, type ThreadContext } from '../models/ThreadContext';
+import { creativeThreadSessionMirror } from '../repositories/creativeThreadSessionMirror';
 import { agentRunStore } from '../stores/agentRunStore';
-import { type CreativeThreadOutcome, readCreativeThreadSession } from '../stores/creativeThreadSessionMirror';
+import { type CreativeThreadOutcome } from '../stores/creativeThreadSessionMirror';
 import {
     buildThreadContext,
     readThreadCommitStanding,
@@ -30,7 +31,7 @@ function readScopedOutcomes(
     live: ThreadContext | null,
     confirmations: ThreadContextSources['confirmations']
 ): CreativeThreadOutcome[] {
-    const saved = readCreativeThreadSession();
+    const saved = creativeThreadSessionMirror.read();
     if (saved === null) {
         return [];
     }

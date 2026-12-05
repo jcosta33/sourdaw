@@ -3,7 +3,6 @@ import { isRecord } from '#/utils/structuralEquality';
 import { isPublicCreativeInterpretation } from '../models/CreativeInterpretation';
 import { MAX_THREAD_REQUEST_LENGTH, THREAD_CONTEXT_MAX_TURNS, type ThreadCommand } from '../models/ThreadContext';
 
-export const CREATIVE_THREAD_SESSION_KEY = 'sourdaw-creative-thread-session';
 const MAX_RECORD_LENGTH = 16_384;
 const MAX_ID_LENGTH = 128;
 const MAX_COMMAND_LABEL_LENGTH = 192;
@@ -109,9 +108,8 @@ function readOutcome(value: unknown): CreativeThreadOutcome | null {
     };
 }
 
-export function readCreativeThreadSession(): CreativeThreadMirror | null {
+export function decodeCreativeThreadMirror(raw: string | null): CreativeThreadMirror | null {
     try {
-        const raw = sessionStorage.getItem(CREATIVE_THREAD_SESSION_KEY);
         if (raw === null || raw.length > MAX_RECORD_LENGTH) {
             return null;
         }
@@ -144,47 +142,30 @@ export function readCreativeThreadSession(): CreativeThreadMirror | null {
     }
 }
 
-export function clearCreativeThreadSession(): void {
-    try {
-        sessionStorage.removeItem(CREATIVE_THREAD_SESSION_KEY);
-    } catch {
-        // Chat remains usable when session storage is unavailable.
+export function encodeCreativeThreadMirror(mirror: CreativeThreadMirror): string | null {
+    if (mirror.outcomes.length === 0) {
+        return null;
     }
+    const raw = JSON.stringify(mirror);
+    return raw.length <= MAX_RECORD_LENGTH ? raw : null;
 }
 
-function writeMirror(mirror: CreativeThreadMirror): void {
-    try {
-        const raw = JSON.stringify(mirror);
-        if (raw.length <= MAX_RECORD_LENGTH && mirror.outcomes.length > 0) {
-            sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw);
-            return;
-        }
-    } catch {
-        // A refused write must not extend the life of the stale record.
-    }
-    clearCreativeThreadSession();
-}
-
-export function rememberCreativeThreadOutcome(
+export function withCreativeThreadOutcome(
     scope: CreativeThreadScope,
     outcome: CreativeThreadOutcome,
     priorOutcomes: readonly CreativeThreadOutcome[]
-): void {
+): CreativeThreadMirror | null {
     const bounded = readOutcome({ ...outcome, commands: outcome.commands.slice(0, MAX_COMMANDS) });
     if (bounded === null) {
-        return;
+        return null;
     }
     const others = priorOutcomes.filter(({ receiptId }) => (receiptId === null) !== (bounded.receiptId === null));
-    writeMirror({ version: 1, scope, outcomes: [...others, bounded] });
+    return { version: 1, scope, outcomes: [...others, bounded] };
 }
 
-export function ageCreativeThreadSession(): void {
-    const saved = readCreativeThreadSession();
-    if (saved === null) {
-        return;
-    }
-    const outcomes = saved.outcomes
+export function ageCreativeThreadMirror(mirror: CreativeThreadMirror): CreativeThreadMirror {
+    const outcomes = mirror.outcomes
         .map((outcome) => ({ ...outcome, newerTurns: outcome.newerTurns + 1 }))
         .filter(({ newerTurns }) => newerTurns < THREAD_CONTEXT_MAX_TURNS);
-    writeMirror({ ...saved, outcomes });
+    return { ...mirror, outcomes };
 }

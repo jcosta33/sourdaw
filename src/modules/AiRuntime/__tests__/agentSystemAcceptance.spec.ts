@@ -77,8 +77,7 @@ import {
 import { formatAnswerNumber, quoteSourceData } from '../services/answerSourceFormat';
 import { agentRunStore } from '../stores/agentRunStore';
 import { clearAiHistory } from '../stores/aiActionHistoryStore';
-import { appendChatMessage, chatStore, clearChatMessages } from '../stores/chatStore';
-import { CREATIVE_THREAD_SESSION_KEY } from '../stores/creativeThreadSessionMirror';
+import { appendChatMessage, chatStore } from '../stores/chatStore';
 import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
@@ -119,7 +118,9 @@ import { GENERATED_BATCH_LOCAL_ID_PREFIXES } from '../useCases/agentReference/ba
 import { materializePromptCommandPlan } from '../useCases/agentRequestOrchestration/materializePromptCommandPlan';
 import { agentRunLifecycle } from '../useCases/agentRunLifecycle';
 import { agentWorkBudget } from '../useCases/agentWorkBudget';
+import { appendUserChatMessage } from '../useCases/appendUserChatMessage';
 import { cancelPendingChatActions } from '../useCases/cancelPendingChatActions';
+import { clearChatThread } from '../useCases/clearChatThread';
 import { confirmPendingChatActions } from '../useCases/confirmPendingChatActions';
 import { evaluateMetricGoalAdmission } from '../useCases/evaluateMetricGoalAdmission';
 import { getBriefMixIntentCatalog } from '../useCases/getBriefMixIntentCatalog';
@@ -271,6 +272,8 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
 }));
 
 const REPOSITORY_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../..');
+
+const CREATIVE_THREAD_SESSION_KEY = 'sourdaw-creative-thread-session';
 
 const CORPORA_DIRECTORY = 'evidence/agent-campaign/corpora';
 
@@ -3168,7 +3171,7 @@ async function withAdmittedCreativeReading(
         }
         markerStore.set(markersBefore);
         projectStore.set(projectBefore);
-        clearChatMessages();
+        clearChatThread();
         closeChatProject();
         agentRunLifecycle.clear();
     }
@@ -3277,7 +3280,7 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                         expect(restored?.lastCommit).toBeNull();
                     }
                     const orphanPrompt = 'Another project asked for a solo paper kazoo';
-                    appendChatMessage({
+                    appendUserChatMessage({
                         id: 'orphan-request',
                         role: 'user',
                         content: orphanPrompt,
@@ -3411,8 +3414,15 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                 sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw);
                 expect(readChatThreadContext()?.lastCommit?.batchId).toBe(batchId);
 
+                appendChatMessage({
+                    id: 'display-only-user-message',
+                    role: 'user',
+                    content: 'An in-memory fixture is not a new user turn',
+                    timestamp: 0,
+                });
+                expect(sessionStorage.getItem(CREATIVE_THREAD_SESSION_KEY)).toBe(raw);
                 for (let index = 0; index < THREAD_CONTEXT_MAX_TURNS; index += 1) {
-                    appendChatMessage({
+                    appendUserChatMessage({
                         id: `new-turn-${index}`,
                         role: 'user',
                         content: 'New topic',
@@ -3423,7 +3433,7 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                 expect(readChatThreadContext()).toBeNull();
 
                 sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw);
-                clearChatMessages();
+                clearChatThread();
                 expect(sessionStorage.getItem(CREATIVE_THREAD_SESSION_KEY)).toBeNull();
                 expect(readChatThreadContext()).toBeNull();
 
