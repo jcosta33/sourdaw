@@ -573,6 +573,7 @@ describe('Grand Boule packaged output evidence', () => {
         for (const rows of [
             [held!, release!],
             [release!, held!, close!],
+            [held!, { ...release!, kind: 'held' as const }, close!],
             [held!, { ...held!, kind: 'release' as const }, close!],
             [
                 held!,
