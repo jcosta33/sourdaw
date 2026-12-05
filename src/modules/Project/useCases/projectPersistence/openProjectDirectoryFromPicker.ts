@@ -3,6 +3,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { isCanonicalProjectId } from '../../models/ProjectData';
 import { projectDirectoryBinding } from '../../repositories/project/projectDirectoryBinding';
+import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { addToRecentProjects } from '../recentProjects/addToRecentProjects';
 
@@ -74,7 +75,9 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
             return false;
         }
         logger.error(new Error('Project folder could not be opened', { cause: error }));
-        notifyUser('Could not open the project folder.', 'error');
+        if (!projectLoadFailureStore.value) {
+            notifyUser('Could not open the project folder.', 'error');
+        }
         return false;
     }
 }

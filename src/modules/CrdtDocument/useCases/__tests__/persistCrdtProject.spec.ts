@@ -1,6 +1,7 @@
 import { free, getHeads, getMissingDeps, init, loadIncremental } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { createHmrPersistentState } from '#/utils/HMR/createHmrPersistentState';
 
 import { type DocumentBundle } from '../../models/CrdtDocumentTypes';
@@ -423,7 +424,8 @@ describe('persistCrdtProject', () => {
         await saving;
     });
 
-    it('exports the full external file baseline because its incoming heads are not yet durable', async () => {
+    it('exports the full external file baseline under a fresh replacement epoch because its incoming heads are not yet durable', async () => {
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         const projectId = '00000000-0000-4000-8000-000000000001';
         automergeRepository.createProject('external');
         automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
@@ -433,16 +435,16 @@ describe('persistCrdtProject', () => {
         const expectedHeads = automergeRepository.getHeads('root');
         const prepared = await prepareExternalProjectDocument(encodeSdawFile(automergeRepository.saveAll()), projectId);
         automergeRepository.reset();
-        const commit = prepared.commit(() => true);
+        const commit = prepared.commit({ isQuietAtSwitch: () => true });
         (await persistence.waitForTransaction('readonly', 1)).complete();
-        expect(await commit).toBe(true);
+        expect(await commit).toMatchObject({ status: 'replaced' });
         const saving = persistCrdtProject();
         const transaction = await persistence.waitForTransaction('readwrite', 1);
-        const chunk = transaction.writes.find((write) => write.kind === 'add');
-        if (!chunk) {
-            throw new Error('Expected the imported baseline to be exported');
+        const rootWrite = transaction.writes.find((write) => write.kind === 'put' && write.key === 'root');
+        if (!rootWrite) {
+            throw new Error('Expected the imported baseline to be exported as a full replacement snapshot');
         }
-        const standalone = loadIncremental(init<Record<string, unknown>>(), chunk.value);
+        const standalone = loadIncremental(init<Record<string, unknown>>(), rootWrite.value);
         try {
             expect(getMissingDeps(standalone, [])).toEqual([]);
             expect(getHeads(standalone)).toEqual(expectedHeads);

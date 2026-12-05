@@ -119,7 +119,7 @@ export type PreparedProjectDirectoryRead = {
         { sampleRate: number; numberOfChannels: number; channelData: string[]; freezeProjectId: number }
     >;
     media: ReadonlyMap<string, Uint8Array>;
-    commitDocument: (shouldContinue: () => boolean) => Promise<boolean>;
+    commitDocument: Awaited<ReturnType<typeof prepareExternalProjectDocument>>['commit'];
 };
 
 /** Validate the entire generation and prepare playable buffers before changing the open project. */

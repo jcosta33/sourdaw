@@ -2,9 +2,17 @@ import { getAllChanges, getHeads } from '@automerge/automerge';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+
 import { automergeRepository } from '../../repositories/automergeRepository';
+import { branchStateAuthority } from '../../repositories/branchStateAuthority';
+import { branchStateEnvelopeStorage } from '../../repositories/branchStateEnvelopeStorage';
+import { loadPersistenceSnapshotFromIdb } from '../../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
+import { saveAllToIdb } from '../../repositories/crdtPersistence/saveAllToIdb';
 import { branchStore, createDefaultBranchStoreState } from '../../stores/branchStore';
+import { beginPersistenceReplacement } from '../beginPersistenceReplacement';
 import { captureProjectRootIdentity } from '../captureProjectRootIdentity';
+import { compactProject } from '../compactProject';
 import { prepareExternalProjectDocument } from '../prepareExternalProjectDocument';
 import { encodeSdawFile } from '../sdawFileFormat/encodeSdawFile';
 import { whenBranchStateSettled } from '../whenBranchStateSettled';
@@ -19,10 +27,13 @@ const projectId = '00000000-0000-4000-8000-000000000001';
 
 describe('external project document preflight and commit', () => {
     beforeEach(() => {
+        localStorage.clear();
         vi.stubGlobal('indexedDB', new IDBFactory());
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
         vi.stubGlobal('Worker', UnavailableWorker);
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         automergeRepository.reset();
+        beginPersistenceReplacement({ epoch: crypto.randomUUID(), old: null });
         branchStore.set(createDefaultBranchStoreState());
         automergeRepository.createProject('outgoing');
         automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
@@ -33,7 +44,9 @@ describe('external project document preflight and commit', () => {
 
     afterEach(() => {
         automergeRepository.reset();
+        beginPersistenceReplacement({ epoch: crypto.randomUUID(), old: null });
         branchStore.set(createDefaultBranchStoreState());
+        localStorage.clear();
         vi.unstubAllGlobals();
     });
 
@@ -66,9 +79,14 @@ describe('external project document preflight and commit', () => {
             root.outgoing = 'later edit';
         });
         const before = captureProjectRootIdentity();
-        await expect(prepared.commit(() => false)).resolves.toBe(false);
+        await expect(prepared.commit({ isQuietAtSwitch: () => false })).resolves.toEqual({
+            status: 'transport-active',
+        });
         expect(captureProjectRootIdentity()).toBe(before);
-        await expect(prepared.commit(() => true)).resolves.toBe(true);
+        await expect(prepared.commit({ isQuietAtSwitch: () => true })).resolves.toMatchObject({
+            status: 'replaced',
+            finalize: expect.any(Function),
+        });
         const reopened = automergeRepository.getDoc<Record<string, unknown>>('root');
         if (!reopened) {
             throw new Error('Expected the reopened document');
@@ -133,10 +151,136 @@ describe('external project document preflight and commit', () => {
         expect(prepared.rootMediaSlots.tracks).toMatchObject({
             tracks: [{ clips: [] }],
         });
-        expect(await prepared.commit(() => true)).toBe(true);
+        expect(await prepared.commit({ isQuietAtSwitch: () => true })).toMatchObject({ status: 'replaced' });
         expect(automergeRepository.getDoc<Record<string, unknown>>('root')?.tracks).toMatchObject({
             tracks: [{ clips: [] }],
         });
         expect(getHeads(automergeRepository.getDoc<Record<string, unknown>>('root')!)).toEqual(incomingHeads);
+    });
+
+    it('mints a fresh replacement epoch and rejects a concurrent outgoing save with CrdtPersistenceReplacementConflict instead of merging', async () => {
+        const outgoingId = '00000000-0000-4000-8000-000000000002';
+        await compactProject();
+        const concurrentOutgoingBundle = automergeRepository.saveAll();
+
+        automergeRepository.createProject('incoming-directory');
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+            root.incomingOnly = 'directory-song';
+        });
+        const incomingBytes = encodeSdawFile(automergeRepository.saveAll());
+
+        // Seed durable outgoing project under a known outgoing epoch.
+        await saveAllToIdb(concurrentOutgoingBundle, {
+            nextEpoch: 'epoch-outgoing-clean',
+            nextRootLineage: 'main',
+        });
+        const baselineSnapshot = await loadPersistenceSnapshotFromIdb();
+        if (!baselineSnapshot) {
+            throw new Error('Expected baseline outgoing snapshot');
+        }
+        await automergeRepository.loadAll({ bundle: concurrentOutgoingBundle });
+        expect(automergeRepository.getDoc<Record<string, unknown>>('root')?.projectMeta).toEqual({
+            projectId: outgoingId,
+        });
+
+        const preparedFresh = await prepareExternalProjectDocument(incomingBytes, projectId);
+        const committed = await preparedFresh.commit({ isQuietAtSwitch: () => true });
+        expect(committed.status).toBe('replaced');
+
+        // Another tab concurrently saves an edit to the outgoing project under the outgoing epoch.
+        const otherTabDoc = new Map(concurrentOutgoingBundle);
+        const { change, load, save } = await import('@automerge/automerge');
+        const mutatedOutgoing = change(load<Record<string, unknown>>(otherTabDoc.get('root')!), (draft) => {
+            draft.remoteOutgoingEdit = 'from-other-tab';
+        });
+        otherTabDoc.set('root', save(mutatedOutgoing));
+        const concurrentSave = await saveAllToIdb(otherTabDoc, {
+            expectedAuthority: baselineSnapshot.authority,
+        });
+        expect(concurrentSave.status).toBe('committed');
+
+        await expect(compactProject()).rejects.toMatchObject({
+            _tag: 'CrdtPersistenceReplacementConflict',
+            expected: baselineSnapshot.authority,
+            actual: concurrentSave.status === 'committed' ? concurrentSave.authority : undefined,
+        });
+        expect(automergeRepository.getDoc<Record<string, unknown>>('root')?.remoteOutgoingEdit).toBeUndefined();
+        expect(automergeRepository.getDoc<Record<string, unknown>>('root')?.incomingOnly).toBe('directory-song');
+    });
+
+    it('commits a fresh replacement epoch to storage when no concurrent outgoing save intervenes', async () => {
+        await compactProject();
+        const beforeSnapshot = await loadPersistenceSnapshotFromIdb();
+        if (!beforeSnapshot) {
+            throw new Error('Expected durable outgoing snapshot');
+        }
+
+        automergeRepository.createProject('incoming-directory');
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+            root.incomingOnly = 'fresh-epoch-song';
+        });
+        const incomingBytes = encodeSdawFile(automergeRepository.saveAll());
+
+        const prepared = await prepareExternalProjectDocument(incomingBytes, projectId);
+        const result = await prepared.commit({ isQuietAtSwitch: () => true });
+        if (result.status !== 'replaced') {
+            throw new Error(`Expected replaced status, got ${result.status}`);
+        }
+        await compactProject();
+        await expect(result.finalize()).resolves.toBe('finalized');
+
+        const afterSnapshot = await loadPersistenceSnapshotFromIdb();
+        expect(afterSnapshot?.authority.epoch).toBeTruthy();
+        expect(afterSnapshot?.authority.epoch).not.toBe(beforeSnapshot.authority.epoch);
+    });
+
+    it('resets branchStore and durable branch metadata to Main when committing an external directory project', async () => {
+        await whenBranchStateSettled();
+        branchStateAuthority.hydrateFromDurableState();
+        const outgoingBranches = {
+            activeBranchId: 'other',
+            branches: [
+                ...createDefaultBranchStoreState().branches,
+                {
+                    branchId: 'other',
+                    name: 'Outgoing Branch',
+                    rootDocId: 'branch_other',
+                    sourceBranchId: 'main',
+                    createdAt: 1,
+                    createdFromHeads: [],
+                    note: '',
+                },
+            ],
+        };
+        const committed = await branchStateAuthority.commit({
+            expectedRevision: branchStateAuthority.captureRevision(),
+            next: outgoingBranches,
+        });
+        expect(committed.status).toBe('committed');
+        expect(branchStore.value?.activeBranchId).toBe('other');
+
+        automergeRepository.createProject('incoming-directory');
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+            root.incomingOnly = true;
+        });
+        const incomingBytes = encodeSdawFile(automergeRepository.saveAll());
+
+        const prepared = await prepareExternalProjectDocument(incomingBytes, projectId);
+        const result = await prepared.commit({ isQuietAtSwitch: () => true });
+        if (result.status !== 'replaced') {
+            throw new Error(`Expected replaced status, got ${result.status}`);
+        }
+        expect(branchStore.value?.activeBranchId).toBe('main');
+        expect(branchStore.value?.branches.map((branch) => branch.branchId)).toEqual(['main']);
+
+        await compactProject();
+        await expect(result.finalize()).resolves.toBe('finalized');
+        const envelope = branchStateEnvelopeStorage.read();
+        expect(envelope?.reset).toBeNull();
+        expect(envelope?.current.activeBranchId).toBe('main');
+        expect(envelope?.current.branches.map((branch) => branch.branchId)).toEqual(['main']);
     });
 });
