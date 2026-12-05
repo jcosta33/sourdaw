@@ -40,21 +40,23 @@ or GitHub access. [Thread resolution](repair-and-lock-recovery.md#thread-resolut
 From a checkout of this repository, run `pnpm delivery:<role> <action> --store "$STORE" --actor "$ACTOR" --input '<JSON>'`.
 Choose an absolute private store outside all registered worktrees on the checkout's volume. Use the
 actual session ID for the caller attestation and keep credentials and transcripts out of inputs.
-The local CLI does not authenticate actor IDs.
+The CLI treats actor IDs as self-reported.
 For `resume`, pass store and actor without the JSON option.
 
 | Role    | Actions                                                                                                                                                                                                                                                                                                                  |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Manager | `init` one project with `projectId`; use `resume` to read it. Use `register` for a slice's `sliceId`, `lead`, `worker`, `coder`, `lane`, `branch`, `priority`, `budget` and optional `dependencies`. Use `prioritize` with `sliceId`, `priority` and `budget`, and `attach-pr` with `sliceId` and positive integer `pr`. |
+| Manager | `init` one project with `projectId`. Use `resume` to read it. Use `register` for a slice's `sliceId`, `lead`, `worker`, `coder`, `lane`, `branch`, `priority`, `budget` and optional `dependencies`. Use `prioritize` with `sliceId`, `priority` and `budget`, and `attach-pr` with `sliceId` and positive integer `pr`. |
 | Lead    | `resume` assigned summaries and use `handoff` for adjacent roles.                                                                                                                                                                                                                                                        |
 | Worker  | `standalone` accepts `projectId`, `sliceId`, `lane`, `branch` and `coder`. Use `resume`, `handoff`, `reserve`, `review-diff`, `signoff`, `blind`, `record-dispatch` and `complete` for the owned slice.                                                                                                                  |
 | Coder   | `resume` the assigned lane and brief, then send outcomes through `handoff`.                                                                                                                                                                                                                                              |
 
 Keep lane ownership on the native `pnpm lane:open` route. Standalone resume uses the stored assignment.
-Omitted or matching assignment fields preserve the original assignment; an explicit conflicting lane, branch or coder fails. A handoff carries `sliceId`, `id`, `to`,
-`request`, `decisions`, `evidence` and `risks`. Worker-to-coder briefs also require `files`,
+Omitted or matching assignment fields preserve the original assignment. An explicit conflicting lane,
+branch or coder fails. A handoff carries `sliceId`, `id`, `to`, `request`, `decisions`, `evidence`
+and `risks`. Worker-to-coder briefs also require `files`,
 `symbols`, `patterns`, `invariants` and `validation`. Reserve a coder ticket with `sliceId`
-and its `handoffId`. To mark local work complete, pass `sliceId`, `decision` and `evidence` to `complete`; this does not deliver a PR.
+and its `handoffId`. To mark local work complete, pass `sliceId`, `decision` and `evidence` to
+`complete`. PR delivery uses the protected-primary route.
 
 Pass `sliceId` to `review-diff` and read the full patch before signing. Pass `sliceId`, its exact `baseSha`,
 `headSha` and `digest`, `reviewedFullDiff:true`, and decisive `evidence` to `signoff`.
