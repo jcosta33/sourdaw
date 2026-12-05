@@ -288,3 +288,15 @@ export function parseInput(text: string) {
         reviewedFullDiff: reviewedFullDiff ?? false,
     };
 }
+
+export function assertStandaloneAssignment(input: Pick<Slice, 'lane' | 'branch' | 'coder'>, slice: Slice): void {
+    if (input.lane && input.lane !== slice.lane) {
+        throw new Error('standalone lane conflicts with existing slice');
+    }
+    if (input.branch && input.branch !== slice.branch) {
+        throw new Error('standalone branch conflicts with existing slice');
+    }
+    if (input.coder && input.coder !== slice.coder) {
+        throw new Error('standalone coder conflicts with existing slice');
+    }
+}

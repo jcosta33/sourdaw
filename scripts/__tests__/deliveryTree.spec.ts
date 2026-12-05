@@ -103,6 +103,21 @@ describe('delivery entry points', () => {
             }).created
         ).toBe(true);
         expect(cli('worker', 'standalone', 'worker', { projectId: 'project', sliceId: 'slice' }).resumed).toBe(true);
+        const standalone = { projectId: 'project', sliceId: 'slice', lane, branch: 'feat/example', coder: 'coder' };
+        expect(cli('worker', 'standalone', 'worker', standalone).resumed).toBe(true);
+        expect(() => cli('worker', 'standalone', 'worker', { ...standalone, lane: join(temp, 'other') })).toThrow(
+            'standalone lane conflicts with existing slice'
+        );
+        expect(() => cli('worker', 'standalone', 'worker', { ...standalone, branch: 'feat/other' })).toThrow(
+            'standalone branch conflicts with existing slice'
+        );
+        expect(() => cli('worker', 'standalone', 'worker', { ...standalone, coder: 'other-coder' })).toThrow(
+            'standalone coder conflicts with existing slice'
+        );
+        expect(cli('worker', 'resume', 'worker').slices).toMatchObject([
+            { lane, branch: 'feat/example', coder: 'coder' },
+        ]);
+
         expect(cli('worker', 'resume', 'worker').slices).toHaveLength(1);
         expect(cli('coder', 'resume', 'coder').slices).toEqual([{ id: 'slice', lane, branch: 'feat/example' }]);
         expect(() =>

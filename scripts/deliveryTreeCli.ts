@@ -4,6 +4,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import {
+    assertStandaloneAssignment,
     create,
     load,
     parseInput,
@@ -264,6 +265,10 @@ try {
                     (action === 'standalone' && own(tree.slices, input.sliceId)?.worker !== actor)
                 ) {
                     fail('store already owned');
+                }
+                if (action === 'standalone') {
+                    const slice = own(tree.slices, input.sliceId) ?? fail('slice missing');
+                    assertStandaloneAssignment(input, slice);
                 }
                 return { tree, result: { resumed: true }, changed: false };
             }
