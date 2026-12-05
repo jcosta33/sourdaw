@@ -31,14 +31,20 @@ describe('production quality lint', () => {
         const directories: string[] = [];
         try {
             const targets: string[] = [];
-            for (const module of ['Automation', 'Grinder', 'Yeast', 'Tuner']) {
+            const expected: string[] = [];
+            const scopedModules = ['Automation', 'Grinder', 'Yeast'];
+            for (const module of [...scopedModules, 'Tuner']) {
                 const directory = mkdtempSync(join(root, 'src/modules', module, 'lint-spread-fallback-'));
                 directories.push(directory);
                 isolateTypeScriptProject(directory, 'tsconfig.app.json', ['product.ts', 'product.spec.ts']);
                 for (const file of ['product.ts', 'product.spec.ts']) {
                     const target = join(directory, file);
                     writeFileSync(target, source);
-                    targets.push(relative(root, target).replaceAll('\\', '/'));
+                    const path = relative(root, target).replaceAll('\\', '/');
+                    targets.push(path);
+                    if (scopedModules.includes(module) && file === 'product.ts') {
+                        expected.push(path);
+                    }
                 }
             }
 
@@ -63,7 +69,6 @@ describe('production quality lint', () => {
             expect(result.status, result.stdout + result.stderr).toBe(1);
             const report = parseQualityReport(result.stdout, root);
             const rule = 'unicorn/no-useless-fallback-in-spread';
-            const expected = [targets[0], targets[2], targets[4]];
             expect(report.fileCount).toBe(targets.length);
             // The broader craft rule also reports necessary fallback expressions in this fixture.
             const diagnostics = report.diagnostics.filter((diagnostic) => diagnostic.rule === rule);
