@@ -1941,7 +1941,7 @@ describe('an owner-track pick answers to a request that names or selects a track
 describe('an instruction naming no track takes no selected owner once another instruction names one', () => {
     const vocalsSelected: ProjectContext = { ...mixContext, selectedTrackId: mixVocals.id };
 
-    it.each(['Mute Keys. Bypass the EQ.', 'Mute Keys and bypass the EQ.'])(
+    it.each(['Mute Keys. Bypass the EQ.', 'Mute track 2. Bypass the EQ.', 'Mute Keys and bypass the EQ.'])(
         'refuses the selected Vocals EQ and mutes Keys for "%s"',
         (prompt) => {
             const result = compileAndBridge(
