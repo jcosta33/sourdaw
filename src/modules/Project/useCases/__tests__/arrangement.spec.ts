@@ -78,7 +78,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // and this suite never runs a repair.
         engineAttachmentTracking: { configure: vi.fn(), read: vi.fn() },
         openCachedAudioBufferHold: vi.fn(() => ({ retain: vi.fn(), release: vi.fn() })),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         addMidiFxToStrip: vi.fn(),
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),

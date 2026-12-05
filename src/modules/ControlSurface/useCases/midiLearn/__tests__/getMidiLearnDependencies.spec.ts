@@ -12,6 +12,7 @@ const stubDeps: MidiLearnDependencies = {
     setTrackPanArrangement: () => {},
     setDeviceParameter: () => {},
     setFermenterMappedParam: () => {},
+    findFermenterDevice: () => undefined,
     recordAutomationValue: () => {},
     getTransportIsPlaying: () => false,
     getTransportPlayheadPosition: () => 0,
