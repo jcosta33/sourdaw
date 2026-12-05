@@ -13,6 +13,7 @@ import {
     type Dispatch,
     type ExactRange,
     type Handoff,
+    type Tree,
 } from './deliveryTree.ts';
 
 function parseInput(text: string) {
@@ -151,6 +152,26 @@ function ownsSlice(slice: Slice, role: string | undefined, actor: string): boole
     if (role === 'worker') return slice.worker === actor;
     return role === 'coder' && slice.coder === actor;
 }
+function handoffVisible(
+    handoff: Handoff,
+    tree: Tree,
+    slice: Slice | undefined,
+    role: string | undefined,
+    actor: string
+): boolean {
+    if (!slice || handoff.projectId !== tree.projectId || !ownsSlice(slice, role, actor)) return false;
+    const levels = [tree.manager, slice.lead, slice.worker, slice.coder];
+    const index = ['manager', 'lead', 'worker', 'coder'].indexOf(role ?? '');
+    if (index < 0 || levels[index] !== actor || levels.filter((identity) => identity === actor).length !== 1)
+        return false;
+    const adjacent = [levels[index - 1], levels[index + 1]].filter(
+        (identity) => typeof identity === 'string' && identity !== actor
+    );
+    return (
+        (handoff.from === actor && adjacent.includes(handoff.to)) ||
+        (handoff.to === actor && adjacent.includes(handoff.from))
+    );
+}
 function sliceView(slice: Slice, role: string | undefined): object {
     if (role === 'coder') return { id: slice.id, lane: slice.lane, branch: slice.branch };
     if (role === 'lead')
@@ -208,18 +229,25 @@ try {
     if (action === 'resume') {
         const tree = load(store) ?? fail('project missing');
         if (role === 'manager' && tree.manager !== actor) fail('not project manager');
-        const slices = Object.values(tree.slices)
-            .filter((slice) => ownsSlice(slice, role, actor))
-            .map((slice) => sliceView(slice, role));
+        const owned = Object.values(tree.slices).filter((slice) => ownsSlice(slice, role, actor));
+        const ownedById = new Map(owned.map((slice) => [slice.id, slice]));
+        const slices = owned.map((slice) => sliceView(slice, role));
         console.log(
             JSON.stringify({
                 version: 1,
                 projectId: tree.projectId,
                 manager: role === 'manager' ? tree.manager : undefined,
                 slices,
-                handoffs: tree.handoffs.filter((h) => h.from === actor || h.to === actor),
+                handoffs: tree.handoffs.filter((handoff) =>
+                    handoffVisible(handoff, tree, ownedById.get(handoff.sliceId), role, actor)
+                ),
                 dispatches: Object.values(tree.dispatches)
-                    .filter((d) => (role === 'worker' ? d.owner === actor : role === 'coder' && d.coder === actor))
+                    .filter((d) => {
+                        const slice = ownedById.get(d.sliceId);
+                        if (!slice || d.owner !== slice.worker) return false;
+                        if (role === 'worker') return slice.worker === actor;
+                        return role === 'coder' && d.kind === 'reserve' && slice.coder === actor && d.coder === actor;
+                    })
                     .map((d) =>
                         role === 'coder'
                             ? { id: d.id, sliceId: d.sliceId, handoffId: d.handoffId, status: d.status }

@@ -196,6 +196,52 @@ describe('delivery entry points', () => {
             managed
         );
         expect(cli('manager', 'resume', 'manager', {}, managed).slices).toHaveLength(1);
+        for (const [sliceId, worker, coder] of [
+            ['slice-a', 'fixture-shared', 'coder-a'],
+            ['slice-b', 'worker-b', 'fixture-shared'],
+        ]) {
+            cli(
+                'manager',
+                'register',
+                'manager',
+                {
+                    sliceId,
+                    worker,
+                    coder,
+                    lead: 'lead',
+                    lane,
+                    branch: 'feat/example',
+                    priority: 'high',
+                    budget: 'small',
+                },
+                managed
+            );
+        }
+        cli(
+            'worker',
+            'handoff',
+            'worker-b',
+            {
+                sliceId: 'slice-b',
+                id: 'private-brief',
+                to: 'fixture-shared',
+                request: 'Implement',
+                decisions: 'Use pattern',
+                evidence: 'Read files',
+                risks: 'Check state',
+                files: 'example',
+                symbols: 'example',
+                patterns: 'replace line',
+                invariants: 'preserve data',
+                validation: 'run test',
+            },
+            managed
+        );
+        expect(cli('coder', 'resume', 'fixture-shared', {}, managed).handoffs.map((h: { id: string }) => h.id)).toEqual(
+            ['private-brief']
+        );
+        expect(cli('worker', 'resume', 'fixture-shared', {}, managed).handoffs).toEqual([]);
+
         expect(() =>
             cli(
                 'manager',
