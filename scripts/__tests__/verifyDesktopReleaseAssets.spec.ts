@@ -2,7 +2,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -13,6 +13,8 @@ const VERSION = '0.12.3';
 const REVISION = 'a'.repeat(40);
 const OTHER_REVISION = 'b'.repeat(40);
 const MANIFEST = 'desktop-release-assets.json';
+const RELEASE_ASSET_LIMIT = 2_147_483_648;
+const STREAM_STARTED = 'test observer: package stream started';
 const roots: string[] = [];
 
 type FixtureAsset = { format: string; platform: string; arch: string; name: string; sha256: string; size: number };
@@ -92,16 +94,44 @@ function fixture() {
     return { root, manifest, writeManifest, dmg, zip, nsis };
 }
 
-function run(root: string, version = VERSION, revision = REVISION) {
-    return spawnSync(process.execPath, [CLI, root, version, revision], { encoding: 'utf8' });
+function run(root: string, version = VERSION, revision = REVISION, preload?: string) {
+    const nodeArgs = preload === undefined ? [] : ['--import', preload];
+    return spawnSync(process.execPath, [...nodeArgs, CLI, root, version, revision], { encoding: 'utf8' });
 }
 
-function expectRefusal(root: string, message: string, version = VERSION, revision = REVISION): void {
-    const result = run(root, version, revision);
+function expectFailure(result: ReturnType<typeof run>, message: string): void {
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(message);
     expect(result.stdout).toBe('');
+}
+
+function expectRefusal(root: string, message: string, version = VERSION, revision = REVISION): void {
+    expectFailure(run(root, version, revision), message);
+}
+
+function observeAssetStream(assetPath: string): string {
+    const root = mkdtempSync(join(tmpdir(), 'sourdaw-release-stream-observer-'));
+    roots.push(root);
+    const preload = join(root, 'observe.mjs');
+    writeFileSync(
+        preload,
+        `
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+
+const open = fs.open;
+fs.open = async (path, ...options) => {
+    const file = await open(path, ...options);
+    if (path === ${JSON.stringify(assetPath)}) {
+        file.createReadStream = () => { throw new Error(${JSON.stringify(STREAM_STARTED)}); };
+    }
+    return file;
+};
+syncBuiltinESMExports();
+`
+    );
+    return preload;
 }
 
 afterEach(() => {
@@ -126,21 +156,36 @@ describe('desktop release asset verification CLI', () => {
         expectRefusal(root, `${dmg.asset.name}: SHA-256 does not match the manifest`);
     });
 
-    it('refuses a size that differs from the manifest', () => {
+    it('refuses a size that differs from the manifest before streaming', () => {
         const { root, dmg } = fixture();
-        writeFileSync(join(root, dmg.asset.name), 'longer');
-        expectRefusal(root, `${dmg.asset.name}: size does not match the manifest`);
+        const path = join(root, dmg.asset.name);
+        const preload = observeAssetStream(path);
+        expectFailure(run(root, VERSION, REVISION, preload), STREAM_STARTED);
+        writeFileSync(path, 'longer');
+        expectFailure(run(root, VERSION, REVISION, preload), `${dmg.asset.name}: size does not match the manifest`);
     });
 
     it('requires package sizes below the GitHub release asset ceiling', () => {
         const { root, manifest, writeManifest, dmg } = fixture();
-        const limit = 2_147_483_648;
-        manifest.assets[0] = { ...dmg.asset, size: limit - 1 };
+        manifest.assets[0] = { ...dmg.asset, size: RELEASE_ASSET_LIMIT - 1 };
         writeManifest();
         expectRefusal(root, `${dmg.asset.name}: size does not match the manifest`);
-        manifest.assets[0] = { ...dmg.asset, size: limit };
+        manifest.assets[0] = { ...dmg.asset, size: RELEASE_ASSET_LIMIT };
         writeManifest();
         expectRefusal(root, `${dmg.asset.name}: GitHub release assets must be smaller than 2 GiB`);
+    });
+
+    it.runIf(process.platform !== 'win32')('refuses an actual package at the release ceiling before streaming', () => {
+        const { root, manifest, writeManifest, dmg } = fixture();
+        const path = join(root, dmg.asset.name);
+        const preload = observeAssetStream(path);
+        truncateSync(path, RELEASE_ASSET_LIMIT);
+        manifest.assets[0] = { ...dmg.asset, size: RELEASE_ASSET_LIMIT - 1 };
+        writeManifest();
+        expectFailure(
+            run(root, VERSION, REVISION, preload),
+            `${dmg.asset.name}: GitHub release assets must be smaller than 2 GiB`
+        );
     });
 
     it('binds the manifest to the independently supplied version and revision', () => {

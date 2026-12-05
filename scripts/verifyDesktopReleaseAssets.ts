@@ -62,16 +62,30 @@ function fail(message: string): never {
     throw new Error(message);
 }
 
-async function* readCandidateFile(root: string, name: string, end: number): AsyncGenerator<Buffer> {
+function checkReleaseAssetLimit(name: string, size: number): void {
+    if (size >= GITHUB_RELEASE_ASSET_LIMIT_BYTES) {
+        fail(`${name}: GitHub release assets must be smaller than 2 GiB`);
+    }
+}
+
+async function* readCandidateFile(root: string, name: string, expectedAssetSize?: number): AsyncGenerator<Buffer> {
     const path = join(root, name);
     if (!(await lstat(path)).isFile()) {
         fail(`${name}: expected a regular file`);
     }
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
-        if (!(await file.stat()).isFile()) {
+        const metadata = await file.stat();
+        if (!metadata.isFile()) {
             fail(`${name}: expected a regular file`);
         }
+        if (expectedAssetSize !== undefined) {
+            checkReleaseAssetLimit(name, metadata.size);
+            if (metadata.size !== expectedAssetSize) {
+                fail(`${name}: size does not match the manifest`);
+            }
+        }
+        const end = expectedAssetSize ?? MAX_JSON_BYTES;
         const stream: AsyncIterable<unknown> = file.createReadStream({ start: 0, end, autoClose: false });
         for await (const chunk of stream) {
             if (!Buffer.isBuffer(chunk)) {
@@ -87,7 +101,7 @@ async function* readCandidateFile(root: string, name: string, end: number): Asyn
 async function readJson(root: string, name: string): Promise<unknown> {
     const chunks: Buffer[] = [];
     let size = 0;
-    for await (const chunk of readCandidateFile(root, name, MAX_JSON_BYTES)) {
+    for await (const chunk of readCandidateFile(root, name)) {
         chunks.push(chunk);
         size += chunk.length;
     }
@@ -121,9 +135,7 @@ function readAsset(value: unknown): DesktopAsset {
     if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 1) {
         fail(`${name}: manifest size must be a positive safe integer`);
     }
-    if (size >= GITHUB_RELEASE_ASSET_LIMIT_BYTES) {
-        fail(`${name}: GitHub release assets must be smaller than 2 GiB`);
-    }
+    checkReleaseAssetLimit(name, size);
     if (typeof sha256 !== 'string' || !SHA256.test(sha256)) {
         fail(`${name}: manifest SHA-256 must be 64 lowercase hexadecimal characters`);
     }
