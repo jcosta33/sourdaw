@@ -652,6 +652,15 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::{write, TempTree};
     use super::*;
+    use crate::host::runtime_scope::RuntimeScope;
+
+    /// The root of the filesystem `path` is on.
+    fn filesystem_root(path: &Path) -> PathBuf {
+        path.ancestors()
+            .last()
+            .expect("a path has at least itself as an ancestor")
+            .to_path_buf()
+    }
 
     fn forbidden_in(tree: &TempTree) -> ForbiddenRoots {
         ForbiddenRoots {
@@ -714,7 +723,9 @@ mod tests {
             ("a file", file.clone(), |refusal| {
                 matches!(refusal, PluginFolderRefusal::NotADirectory(_))
             }),
-            ("filesystem root", PathBuf::from("/"), |refusal| {
+            // `/` on Unix; on Windows `/` has no drive and is relative, so the
+            // root of the drive the temporary tree is on.
+            ("filesystem root", filesystem_root(&tree.root), |refusal| {
                 matches!(refusal, PluginFolderRefusal::FilesystemRoot(_))
             }),
             ("home", tree.path("home/musician"), |refusal| {
@@ -1075,7 +1086,11 @@ mod tests {
         let tree = TempTree::create("resolves-elsewhere");
         let forbidden = forbidden_in(&tree);
         let folder = tree.dir("Plugins/Vendor");
-        let spelled_elsewhere = folder.join("..").join("Vendor");
+        // Joined onto the canonical folder's verbatim spelling on Windows, the
+        // `..` would be dropped and the grant would name the folder itself.
+        let spelled_elsewhere = RuntimeScope::comparable_path(&folder)
+            .join("..")
+            .join("Vendor");
         save_grants(&tree.store(), std::slice::from_ref(&spelled_elsewhere))
             .expect("store should be written");
 

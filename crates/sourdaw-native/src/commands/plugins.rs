@@ -8586,8 +8586,9 @@ mod tests {
         let plugins = LoadFixtureRoot::create("vetting-pre-open-other-spelling");
         let canonical = plugins.plugin_file("/plugins/Reverb.clap");
         std::fs::create_dir_all(plugins.root.join("sub")).expect("the detour is created");
-        let spelled = plugins
-            .root
+        // Joined onto the canonical root's verbatim spelling on Windows, the
+        // `..` would be dropped and the detour would name the file itself.
+        let spelled = crate::host::runtime_scope::RuntimeScope::comparable_path(&plugins.root)
             .join("sub")
             .join("..")
             .join("Reverb.clap")
@@ -11520,9 +11521,14 @@ mod tests {
         let allowed = created_temp_scan_root("mixed-authorized");
         let policy = PluginScanPolicy::with_allowed_roots(vec![allowed.clone()]);
 
+        // Absolute on every host, unlike `/definitely/not/granted`, which has no
+        // drive and is relative on Windows; never created.
         let (ordered, errors) = authorize_scan_roots(
             &policy,
-            vec![PathBuf::from("/definitely/not/granted"), allowed.clone()],
+            vec![
+                unique_temp_scan_root("definitely-not-granted"),
+                allowed.clone(),
+            ],
         );
 
         let _ = std::fs::remove_dir_all(&allowed);
