@@ -45,6 +45,7 @@ const RENDERER_URL_PREFIX = 'app://sourdaw/';
 const SAMPLE = 'levain/bassoon/PSBassoon_A1_v1_1.wav';
 const SAMPLE_URL = `${RENDERER_URL_PREFIX}samples/${SAMPLE}`;
 const PLUGIN_DESCRIPTOR = 'com.sourdaw.harness-tone';
+const MACOS_MINIMUM_SYSTEM_VERSION = '13.0';
 
 function parseFormat(value: string | undefined): Format {
     switch (value) {
@@ -69,7 +70,26 @@ async function sha256(path: string): Promise<string> {
     return hash.digest('hex');
 }
 
-const macExecutable = (directory: string): string => join(directory, 'Sourdaw.app', 'Contents', 'MacOS', 'Sourdaw');
+async function verifyMacApp(directory: string, verify: (binary: string) => Promise<void>): Promise<void> {
+    const contents = join(directory, 'Sourdaw.app', 'Contents');
+    const minimumSystemVersion = execFileSync(
+        '/usr/bin/plutil',
+        [
+            '-extract',
+            'LSMinimumSystemVersion',
+            'raw',
+            '-expect',
+            'string',
+            '-n',
+            '-o',
+            '-',
+            join(contents, 'Info.plist'),
+        ],
+        { encoding: 'utf8', timeout: INSTALL_TIMEOUT_MS }
+    );
+    assert.equal(minimumSystemVersion, MACOS_MINIMUM_SYSTEM_VERSION, 'unexpected packaged LSMinimumSystemVersion');
+    await verify(join(contents, 'MacOS', 'Sourdaw'));
+}
 
 async function withInstalledPackage(
     format: Format,
@@ -84,14 +104,14 @@ async function withInstalledPackage(
             await mkdir(installed);
             execFileSync('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', installed, artifact], options);
             try {
-                await verify(macExecutable(installed));
+                await verifyMacApp(installed, verify);
             } finally {
                 execFileSync('hdiutil', ['detach', installed], options);
             }
             break;
         case 'zip':
             execFileSync('ditto', ['-x', '-k', artifact, installed], options);
-            await verify(macExecutable(installed));
+            await verifyMacApp(installed, verify);
             break;
         case 'nsis': {
             // NSIS reads /D from the raw command line. Quote the executable and leave /D unquoted.
@@ -244,6 +264,7 @@ function packageReceipt(head: string, format: Format, status: ReceiptStatus, art
     // Only locally defined outcomes reach the receipt. Raw diagnostics stay in the CI log.
     return {
         ...receipt,
+        ...(FORMATS[format].platform === 'darwin' ? { minimumSystemVersion: MACOS_MINIMUM_SYSTEM_VERSION } : {}),
         renderer: 'launch-screen',
         rendererUrlPrefix: RENDERER_URL_PREFIX,
         sample: SAMPLE_URL,
