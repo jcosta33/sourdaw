@@ -94,7 +94,12 @@ diversity rules.
 
 ### Headless reviewer dispatch
 
-Use one blind stance per fresh session, without credentials and outside the trusted snapshot. Record the actual model in `reviewerModel` and provide evidence under the pinned [Review policy](../../../../AGENTS.md#review). Mutation probes require exclusive handoff of the clean, committed author lane under the pinned isolation rules. If no permitted model is available, report the blocker.
+Use one blind stance per fresh session. Headless reviewers are read-only, credentialless and
+outside the trusted snapshot. Record the actual model in `reviewerModel` and provide evidence under
+the pinned [Review policy](../../../../AGENTS.md#review). Mutation probes are permitted only when
+the runner has that capability and under the separate pinned [reviewer isolation](../../review-stances/README.md#reviewer-isolation)
+rules, including exclusive handoff of the clean, committed author lane. If no permitted model is
+available, report the blocker.
 
 ## Risk classes
 

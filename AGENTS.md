@@ -216,8 +216,8 @@ a model within the cost ceiling remains the orchestrator's duty.
 
 For the delivery-orchestration pilot, the senior worker reviews the entire exact coder diff and
 records sign-off with evidence before blind dispatch. A changed head requires fresh applicable
-sign-off. The worker adjudicates findings and owns rework. The policy change itself remains subject to its
-governing merge-base rules.
+sign-off. The worker adjudicates findings and owns rework. The policy change itself remains subject
+to its governing merge-base rules.
 
 Every reviewer tries to break the change and reports the strongest surviving failure with concrete
 input, state, or mutation and observed result, or reports none. For each existing check, determine

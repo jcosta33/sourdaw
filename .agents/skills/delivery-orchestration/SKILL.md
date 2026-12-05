@@ -57,7 +57,7 @@ credentials after the check. When the primary check fails, report the blocker.
 ### b. Brief and dispatch the author
 
 Use an owned lane and checkpoint commits as required by root [Worktrees](../../../AGENTS.md#worktrees).
-Before publication, satisfy the native PR requirements in [step d](#d-publish).
+Use the [author brief](#author-brief) and satisfy the native PR requirements in [step d](#d-publish).
 
 ### c. Before publishing
 
@@ -103,12 +103,13 @@ Apply the pinned Review rules to derive the stances, including the human minimum
 exception. Use the bundle's `risk-plan.json` with the pinned risk-class rules to determine the
 machine floor. The risk-class table is in the merge-base delivery guidance or the reference it names.
 
-Apply the pinned [Review](../../../AGENTS.md#review) rules, including exact-head senior-worker
-review of the full coder diff and evidence-backed sign-off before blind dispatch, with fresh
-applicable sign-off after a head change. Record the actual model and fresh session evidence for
-each stance under the governing revision. Review the whole exact head before reading any stance
-report. The worker adjudicates findings and owns rework. The policy change itself follows its
-governing revision. See [review records](references/review-records.md) and [briefs](#briefs).
+Apply the pinned [Review](../../../AGENTS.md#review) rules. When required by the governing
+revision, the senior worker reviews the full exact coder diff and records evidence-backed sign-off
+before blind dispatch; a changed head requires fresh applicable sign-off. Record the actual model
+and fresh session evidence for each stance under the governing revision. Review the whole exact
+head before reading any stance report. The worker adjudicates findings and owns rework. The policy
+change itself follows its governing revision. Use the [reviewer brief](#reviewer-brief) and see
+[review records](references/review-records.md).
 
 ### g. Validate findings
 
@@ -235,6 +236,9 @@ Give the fixed bundle, exact head, one stance, and neutral conditions from the r
 contract. Apply root [Review](../../../AGENTS.md#review) for pinned sources, evidence and mutation
 probes. Run probes only under the pinned exclusive-lane rules; an unrun probe must name the mutation,
 check and limitation. Record the actual model and session evidence required by the governing base.
+Return reports only to the orchestrator: the strongest surviving findings with `path`, `line`,
+`side`, `defect`, `consequence`, `done`, and reproduction with observed result, or a clean report
+with probe results.
 
 ## Freeze
 
