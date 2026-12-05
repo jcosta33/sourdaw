@@ -1,5 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createSync } from 'tar';
@@ -33,20 +35,35 @@ it('observes a decoder read error after a complete TAR payload', async () => {
     }
 });
 
-it('reads a generated gzip source archive to completion', async () => {
+it('reads every member byte of a highly compressible Git source archive', async () => {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-release-proof-tar-'));
     try {
-        const source = 'sourdaw source\n';
+        const source = Buffer.alloc(8 * 1024 * 1024, '\n');
         const archivePath = join(root, 'source.tar.gz');
+        const gitEnvironment = Object.fromEntries(
+            Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
+        );
+        const gitOptions = {
+            cwd: root,
+            encoding: 'utf8' as const,
+            env: { ...gitEnvironment, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' },
+        };
         writeFileSync(join(root, 'source.txt'), source);
-        createSync({ cwd: root, file: archivePath, gzip: true }, ['source.txt']);
-        const files = new Map<string, string>();
+        execFileSync('git', ['init', '--quiet'], gitOptions);
+        execFileSync('git', ['add', 'source.txt'], gitOptions);
+        const tree = execFileSync('git', ['write-tree'], gitOptions).trim();
+        execFileSync('git', ['archive', '--format=tar.gz', '-9', `--output=${archivePath}`, tree], gitOptions);
+        expect(statSync(archivePath).size).toBeLessThan(source.length / 1000);
 
+        const actual = createHash('sha256');
         await readGzipTar(archivePath, 16_384, async (entry) => {
-            files.set(entry.path, await entry.text());
+            expect(entry.path).toBe('source.txt');
+            for await (const chunk of entry.body) {
+                actual.update(chunk);
+            }
         });
 
-        expect(files).toEqual(new Map([['source.txt', source]]));
+        expect(actual.digest('hex')).toBe(createHash('sha256').update(source).digest('hex'));
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

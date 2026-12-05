@@ -4,7 +4,7 @@ import { createGunzip } from 'node:zlib';
 
 import { entries, type ReadEntry } from 'tar';
 
-const MAX_DECOMPRESSION_RATIO = 1000;
+const GIT_TAR_BLOCK_BYTES = 20 * 512;
 type ReadTarEntry = (entry: ReadEntry) => Promise<void>;
 
 export async function readDecodedTar(
@@ -21,8 +21,14 @@ export async function readDecodedTar(
         for await (const entry of entries(archive, { strict: true, maxMetaEntrySize })) {
             await readEntry(entry);
         }
+        // Git pads the TAR terminator to the end of its final block.
+        let trailingBytes = 0;
         let remaining = await chunks.next();
         while (!remaining.done) {
+            trailingBytes += remaining.value.byteLength;
+            if (trailingBytes > GIT_TAR_BLOCK_BYTES) {
+                throw new Error('release archive limit exceeded: TAR trailing padding');
+            }
             remaining = await chunks.next();
         }
     } finally {
@@ -31,18 +37,7 @@ export async function readDecodedTar(
 }
 
 export async function readGzipTar(path: string, maxMetaEntrySize: number, readEntry: ReadTarEntry): Promise<void> {
-    const input = createReadStream(path);
-    await pipeline(input, createGunzip(), async (decoded: AsyncIterable<Uint8Array>) => {
-        async function* boundedChunks(): AsyncIterableIterator<Uint8Array> {
-            let expanded = 0;
-            for await (const chunk of decoded) {
-                expanded += chunk.byteLength;
-                if (expanded > input.bytesRead * MAX_DECOMPRESSION_RATIO) {
-                    throw new Error('release archive limit exceeded: TAR decompression ratio');
-                }
-                yield chunk;
-            }
-        }
-        await readDecodedTar(boundedChunks(), maxMetaEntrySize, readEntry);
-    });
+    await pipeline(createReadStream(path), createGunzip(), (decoded: AsyncIterable<Uint8Array>) =>
+        readDecodedTar(decoded, maxMetaEntrySize, readEntry)
+    );
 }
