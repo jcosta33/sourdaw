@@ -755,11 +755,12 @@ private directory under `<root>/.agents/artifacts/sourdaw/guard-storage/`, the a
 primary checkout's drive (`resolveGuardStorageRoot`). `<root>` is the home directory when home is on
 that drive, otherwise the drive's mount point, found by walking up from the primary checkout while
 the device number stays the same. Storage stays outside every checkout because editors and indexers
-that follow a checkout can open files commands write there, such as a packaged `app.asar`. The guard
-refuses to start when `<root>` would place storage inside the primary checkout. Directories left under the primary's legacy
-`.agents/guard-storage/` by earlier guards are no longer reclaimed; once no process holds them,
-they can be deleted by hand. Nested guards use separate directories and retain the shared memory
-admission registry.
+that follow a checkout can open files commands write there, such as a packaged `app.asar`. Before
+creating storage, the guard checks its existing ancestors for checkout markers and requires the
+nearest existing directory to be on the primary checkout's volume. Automatic reclamation scans the
+configured storage root, so directories left in the legacy `.agents/guard-storage/` stay until
+removed by hand after their holders exit. Nested guards use separate directories and retain the
+shared memory admission registry.
 Normal exits, spawn errors, signals, and forced termination release storage only after the entire
 tracked process tree is proven stopped. A process that survives forced cleanup is a leak and records
 a guard-failure receipt that stops the lane. Stable storage obstructions also fail the run. These

@@ -97,7 +97,12 @@ function isWithin(path: string, directory: string): boolean {
 type StorageRootLayout = { layout: string; primary: string; home: string; mounts: Record<string, bigint> };
 
 // Each path belongs to the device of its longest mount-point prefix, as stat reports for a real tree.
-function mountTable(home: string, mounts: Record<string, bigint>, homeTarget = home): StorageRootFilesystem {
+function mountTable(
+    home: string,
+    mounts: Record<string, bigint>,
+    homeTarget = home,
+    files: readonly string[] = []
+): StorageRootFilesystem {
     const device = (path: string): bigint => {
         const holder = Object.entries(mounts)
             .filter(([mount]) => isWithin(path, mount))
@@ -107,7 +112,18 @@ function mountTable(home: string, mounts: Record<string, bigint>, homeTarget = h
         }
         return holder[1];
     };
-    return { device, home: () => home, realpath: (path) => (path === home ? homeTarget : path) };
+    const occupiedPaths = [homeTarget, ...Object.keys(mounts), ...files];
+    return {
+        device,
+        home: () => home,
+        realpath: (path) => (path === home ? homeTarget : path),
+        entry: (path) => {
+            if (!occupiedPaths.some((occupied) => isWithin(occupied, path))) {
+                return undefined;
+            }
+            return { device: device(path), directory: !files.includes(path) };
+        },
+    };
 }
 
 function isAlive(pid: number): boolean {
@@ -703,6 +719,26 @@ describe('guard-owned temporary storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, 
     ])('refuses $layout instead of storing inside the checkout', ({ primary, home, mounts }) => {
         expect(() => guardStorageRootFor(primary, mountTable(home, mounts))).toThrow(
             `guard storage would land inside the checkout ${primary}`
+        );
+    });
+
+    it.each([
+        { home: '/home/linked', checkout: '/home/linked' },
+        { home: '/home/linked/private/profile', checkout: '/home/linked' },
+    ])('rejects linked-worktree storage when home is $home', ({ home, checkout }) => {
+        const filesystem = mountTable(home, { '/': 1n }, home, [join(checkout, '.git')]);
+        expect(() => guardStorageRootFor('/work/sourdaw', filesystem)).toThrow(
+            `guard storage would land inside the checkout ${checkout}`
+        );
+    });
+
+    it('rejects an artifact mount on another volume before guard storage exists', () => {
+        const home = '/home/me';
+        const artifacts = join(home, '.agents', 'artifacts');
+        const filesystem = mountTable(home, { '/': 1n, [artifacts]: 2n });
+        expect(filesystem.entry(join(artifacts, 'sourdaw', 'guard-storage'))).toBeUndefined();
+        expect(() => guardStorageRootFor('/work/sourdaw', filesystem)).toThrow(
+            `guard storage ancestor ${artifacts} is on a different volume than the checkout /work/sourdaw`
         );
     });
 
