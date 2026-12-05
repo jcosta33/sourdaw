@@ -940,6 +940,27 @@ async function bindAttachedPlugins(input: {
     return { resent, installed: resent.outcome === 'applied' ? bound : first };
 }
 
+function reconcileStartedCarriers(
+    prepared: PreparedSession,
+    commands: readonly AudioGraphCommand[],
+    installed: InstalledProjection
+): void {
+    // Plugin attachment can move a strip from Web Audio to native after the
+    // initial claim. Use whichever batch the engine actually installed.
+    if (prepared.monitor === 'audible' && !prepared.waitsForModels) {
+        claimCarriersOf({
+            ...prepared.topology,
+            commands,
+            attachedInstanceIds: installed.attachedInstanceIds,
+            programme: installed.programme,
+        });
+    } else if (prepared.monitor === 'shadowed' && prepared.waitsForModels) {
+        // This start deferred its claim, so retire the previous audible sources
+        // once the shadowed replacement is installed.
+        releaseCarriedStrips();
+    }
+}
+
 /**
  * Hand the applied topology to the session and start it moving.
  *
@@ -1081,16 +1102,8 @@ export function startNativeLiveGraphSession(
                 notifyNativeDecline(reason);
                 return { outcome: 'declined', reason };
             }
-            const {
-                topology,
-                monitor,
-                programme,
-                backend,
-                firstCommands,
-                waitsForModels,
-                validateModelRoll,
-                projectTopology,
-            } = prepared;
+            const { topology, monitor, programme, backend, firstCommands, validateModelRoll, projectTopology } =
+                prepared;
             // Everything past the claim, so that every way out of it reopens the
             // gates — a rejected sample registration, a bridge that drops mid-apply,
             // a reporter that throws. An unwind that left them shut would silence
@@ -1150,21 +1163,7 @@ export function startNativeLiveGraphSession(
                     logger.warn(`[AudioEngine] native engine refused the plugin-attach re-send: ${resent.reason}`);
                 }
                 const rebound = resent.outcome === 'applied' ? resent : started;
-                // Restated against the batch that actually stands: binding an instance
-                // can move a strip from web to native, and the optimistic claim above
-                // was made before the engine held it.
-                if (monitor === 'audible' && !waitsForModels) {
-                    claimCarriersOf({
-                        ...topology,
-                        commands: rebound.commands,
-                        attachedInstanceIds: installed.attachedInstanceIds,
-                        programme: installed.programme,
-                    });
-                } else if (monitor === 'shadowed' && waitsForModels) {
-                    // The model wait skipped the early claim; the admitted shadowed
-                    // topology has now replaced whichever sources were carried before it.
-                    releaseCarriedStrips();
-                }
+                reconcileStartedCarriers(prepared, rebound.commands, installed);
                 await installRolledSession({
                     session: input,
                     backend,
