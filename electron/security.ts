@@ -150,9 +150,9 @@ export const buildScanWorkerEnv = ({
     }
 
     if (scanWorkerCommand !== undefined) {
-        result['SOURDAW_PLUGIN_SCAN_WORKER_COMMAND'] = scanWorkerCommand;
+        result.SOURDAW_PLUGIN_SCAN_WORKER_COMMAND = scanWorkerCommand;
     }
-    result['SOURDAW_NATIVE_ADDON'] = addonPath;
+    result.SOURDAW_NATIVE_ADDON = addonPath;
     if (runtimeScopeEnv !== undefined) {
         Object.assign(result, runtimeScopeEnv);
     }

@@ -250,6 +250,7 @@ describe('packaged launch environment lockdown', () => {
         vi.stubEnv('SOURDAW_DESKTOP_DEV', undefined);
         vi.stubEnv('SOURDAW_DEV_SERVER_URL', undefined);
         vi.stubEnv('SOURDAW_DESKTOP_PROBE_EXIT_MS', undefined);
+        vi.stubEnv('SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT', undefined);
         vi.stubEnv('SOURDAW_NATIVE_ADDON', undefined);
         vi.stubEnv('SOURDAW_PLUGIN_SCAN_HELPER', undefined);
         vi.stubEnv(SCAN_WORKER_COMMAND_ENV, undefined);
@@ -322,9 +323,9 @@ describe('packaged launch environment lockdown', () => {
         vi.stubEnv('sourdaw_desktop_dev', '1');
         vi.stubEnv('sourdaw_dev_server_url', ATTACKER_ORIGIN);
         vi.stubEnv('sourdaw_desktop_probe_exit_ms', '25');
-        vi.stubEnv('sourdaw_desktop_runtime_scope_root', '/tmp/evil-scope');
 
         await bootMain();
+        vi.stubEnv('sourdaw_desktop_runtime_scope_root', '/tmp/evil-scope');
         await invokeScanPluginsFrom(APP_ENTRY_URL);
 
         expect(state.fork).toHaveBeenCalledOnce();
