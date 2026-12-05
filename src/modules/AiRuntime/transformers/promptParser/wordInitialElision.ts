@@ -26,17 +26,19 @@ function isWordCharacter(character: string | undefined): boolean {
 
 // Classified by shape: in-word (letter on both sides) is skipped, an opener has a word character after it,
 // and every other apostrophe except a plural possessive is a closer. The first decisive one settles whether a quotation follows.
-function nextApostropheCloses(value: string, fromIndex: number): boolean {
+function nextApostropheCloses(value: string, fromIndex: number, reportedProseElision: boolean): boolean {
     for (let index = value.indexOf("'", fromIndex); index !== -1; index = value.indexOf("'", index + 1)) {
         const wordBefore = isWordCharacter(value[index - 1]);
         const wordAfter = isWordCharacter(value[index + 1]);
         if (wordBefore && wordAfter) {
             continue;
         }
-        // s-apostrophe-space is ambiguous, so prefer a closing quote unless the candidate span
-        // has the reported prose context "the <plural>'".
+        // The shape is formally ambiguous. Only the reported 'em/'cause prose openers may skip
+        // s-apostrophe-space after "the <plural>"; other elision-listed openers prefer quotes.
         const pluralPossessive =
-            /\bthe\s+[\p{L}\p{N}]+s$/iu.test(value.slice(fromIndex, index)) && /\s/u.test(value[index + 1] ?? '');
+            reportedProseElision &&
+            /\bthe\s+[\p{L}\p{N}]+s$/iu.test(value.slice(fromIndex, index)) &&
+            /\s/u.test(value[index + 1] ?? '');
         if (pluralPossessive) {
             continue;
         }
@@ -52,7 +54,9 @@ export function startsWordInitialElision(value: string, apostropheIndex: number)
     if (word === undefined || !WORD_INITIAL_ELISIONS.has(word.toLowerCase())) {
         return false;
     }
-    return !nextApostropheCloses(value, apostropheIndex + 1 + word.length);
+    const normalizedWord = word.toLowerCase();
+    const reportedProseElision = normalizedWord === 'em' || normalizedWord === 'cause';
+    return !nextApostropheCloses(value, apostropheIndex + 1 + word.length, reportedProseElision);
 }
 
 // One rule for both prompt readers: no word character before the apostrophe, and not an elision.

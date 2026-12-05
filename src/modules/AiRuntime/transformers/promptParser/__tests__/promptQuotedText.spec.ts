@@ -64,6 +64,8 @@ describe('prompt quoted text', () => {
         ["Mute 'Cos' track", true, "Mute '   ' track"],
         ["Mute 'Round Keys' track", true, "Mute '          ' track"],
         ["Please mask 'Round Drums' now", true, "Please mask '           ' now"],
+        ["Mute 'Round the Drums' track", true, "Mute '               ' track"],
+        ["Please mask 'Round the Keys' now", true, "Please mask '              ' now"],
         ["Mute the 'Till Dawn!' track", true, "Mute the '          ' track"],
         ["Make the 'Round Robin.' track louder", true, "Make the '            ' track louder"],
         ["Make the 'Kay?' track louder", true, "Make the '    ' track louder"],
