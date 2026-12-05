@@ -13,6 +13,13 @@ const SIGN_MARK = /(?:\b(minus|plus)\s+|([\p{Pd}−])\s*)$/iu;
  */
 const UNREAD_MARK = /[\p{S}\p{P}\p{M}]/u;
 
+/**
+ * Sentence-ending marks a clause closes on ("make it 2 dB!", "make it 2 dB?"). They state no sign or
+ * direction, and the splitter does not cut at them, so only a run at the very end of the clause is
+ * punctuation of the request: one with text after it ("make it 2 dB! forget that") stays an unread mark.
+ */
+const CLOSING_MARKS = /\s*[!?]+\s*$/u;
+
 /** The sign a figure's preceding text closes on, as `SIGN_MARK` reads it, or `null` for none. */
 function readSignBefore(before: string): RegExpExecArray | null {
     return SIGN_MARK.exec(before);
@@ -28,7 +35,7 @@ function readSignBefore(before: string): RegExpExecArray | null {
  */
 function findUnreadMark(text: string): string | null {
     return (
-        Array.from(text.normalize('NFC')).find(
+        Array.from(text.normalize('NFC').replace(CLOSING_MARKS, '')).find(
             (character) => character !== PROJECT_REFERENCE_MASK_GLYPH && UNREAD_MARK.test(character)
         ) ?? null
     );

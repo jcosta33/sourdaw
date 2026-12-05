@@ -112,6 +112,7 @@ import {
 } from './getMidiOverlapTransformPromptScope';
 import { getMutedEmptyTrackDeletionScope } from './getMutedEmptyTrackDeletionScope';
 import { getSidechainRoutingPromptScope } from './getSidechainRoutingPromptScope';
+import { getStatedNames } from './getStatedNames';
 import {
     getSyncopatedArpeggioPromptScope,
     type SyncopatedArpeggioRequestScope,
@@ -131,6 +132,7 @@ import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeO
 import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
+import { findInlineLevelRange } from './groundingStrategies/findInlineLevelRange';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
 import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPromptEvidence';
@@ -152,6 +154,7 @@ import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueCli
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
 import { isNegatedIntent } from './groundingStrategies/isNegatedIntent';
+import { maskObjectNames } from './groundingStrategies/maskObjectNames';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
@@ -176,12 +179,15 @@ import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutRefe
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
 import { isBatchLocalDeviceParameterTarget } from './isBatchLocalDeviceParameterTarget';
+import { popQualifiedLevelScope } from './popQualifiedLevelScope';
 import { projectBatchLocalCreation } from './projectBatchLocalCreation';
 import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
+import { readStatedName } from './readStatedName';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
+import { readUngroundedReason } from './readUngroundedReason';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
 import { refinementCourtesy } from './refinementCourtesy';
@@ -347,6 +353,7 @@ type ResolveActionPromptScopeInput = {
     context: ProjectContext;
     prompt: string;
     plannedActionNames: readonly string[];
+    ranges: string[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
     workflowCapabilityId?: WorkflowCapabilityId;
@@ -1046,6 +1053,7 @@ type ActionCancellationInput = {
     context: ProjectContext;
     prompt: string;
     plannedActionNames: readonly string[];
+    statedNames: readonly string[];
 };
 
 /**
@@ -1059,10 +1067,11 @@ function isActionCancelledByPrompt({
     context,
     prompt,
     plannedActionNames,
+    statedNames,
 }: ActionCancellationInput): boolean {
     const cancellationPrompt = actionName === 'glueClips' ? maskGlueQuotedLabels(prompt) : prompt;
     let hasActionCancellation = hasTrailingIntentCancellation(
-        cancellationPrompt,
+        maskObjectNames(cancellationPrompt, context, statedNames),
         actionName,
         catalog,
         plannedActionNames
@@ -1675,6 +1684,39 @@ function resolveCompiledClauseGroup(input: {
     return assigned.size === assertedIds.length ? selected : null;
 }
 
+function recordInlineLevelRange(
+    ranges: string[],
+    input: {
+        actionName: string;
+        catalog: GroundingCatalog;
+        clause: PromptClause;
+        context: ProjectContext;
+    }
+): void {
+    const inlineRange = findInlineLevelRange({
+        actionName: input.actionName,
+        clause: input.clause,
+        context: input.context,
+        entry: input.catalog.find((candidate) => candidate.actionType === input.actionName),
+    });
+    if (inlineRange !== null) {
+        ranges.push(inlineRange);
+    }
+}
+
+function retainsCourtesyLevelContinuation(
+    continuesScope: boolean,
+    maskedClause: string,
+    decibelLevelForms: readonly unknown[]
+): boolean {
+    return (
+        continuesScope &&
+        decibelLevelForms.length > 0 &&
+        !/□/u.test(maskedClause) &&
+        refinementCourtesy.strict.has(normalizePromptText(maskedClause))
+    );
+}
+
 function resolveActionPromptScope({
     actionName,
     actionOrdinal,
@@ -1686,6 +1728,7 @@ function resolveActionPromptScope({
     context,
     prompt,
     plannedActionNames,
+    ranges,
     sameActionAssertedArguments,
     sameActionCallCount,
     workflowCapabilityId,
@@ -1702,6 +1745,7 @@ function resolveActionPromptScope({
         context,
         prompt,
         plannedActionNames,
+        statedNames: [assertedArguments, ...sameActionAssertedArguments].flatMap(readStatedName),
     });
     if (!groundingRules) {
         return null;
@@ -1804,6 +1848,7 @@ function resolveActionPromptScope({
                     continue;
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
+                    recordInlineLevelRange(ranges, { actionName, catalog, clause, context });
                     continue;
                 }
                 const sendSetScope = getSendSetScope({
@@ -1850,6 +1895,7 @@ function resolveActionPromptScope({
             takesContinuation = true;
             continue;
         }
+        popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)
@@ -1857,7 +1903,9 @@ function resolveActionPromptScope({
                 : null;
         if (directionalIntentPhrase) {
             matchingScopes.push({ ...clause, directional: true, matchedIntentPhrase: directionalIntentPhrase });
+            continue;
         }
+        takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
     }
     const appliesOneExplicitScopeToCompilerExpansion = compilerExpandedTargets && matchingScopes.length === 1;
     const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
@@ -4929,6 +4977,7 @@ function groundToolCall({
      * below have nothing left to protect for the parts it covers.
      */
     const admitsCreativeCall = creativeAdmission?.status === 'admitted';
+    const ranges: string[] = [];
     const resolvedActionScope = resolveActionPromptScope({
         actionName: call.name,
         actionOrdinal,
@@ -4940,6 +4989,7 @@ function groundToolCall({
         context,
         prompt,
         plannedActionNames,
+        ranges,
         sameActionAssertedArguments,
         sameActionCallCount,
         workflowCapabilityId,
@@ -4958,7 +5008,7 @@ function groundToolCall({
         (admitsPlanCreatedObject || admitsCreativeWholePrompt ? buildWholePromptActionScope(prompt, context) : null);
     const instruction = getInstructionRange(resolvedActionScope);
     if (!actionScope) {
-        return rejection(index, call.name, 'Provider action is not grounded in the user request');
+        return rejection(index, call.name, readUngroundedReason(call.name, ranges));
     }
     const clipRenameCarrier = call.name === 'renameClip' ? getClipRenameCarrier(actionScope, context) : null;
     if (clipRenameCarrier?.kind === 'invalid') {
@@ -6931,7 +6981,7 @@ function bridgeRefinedLlmToolCalls(
     if (repeated !== null) {
         return refuseRefinement(repeated);
     }
-    const unreadMark = refinementClauseReader.unreadMark({ text: prompt, context });
+    const unreadMark = refinementClauseReader.unreadMark({ text: prompt, context, statedNames: getStatedNames(calls) });
     if (unreadMark !== null) {
         return {
             actions: [],
