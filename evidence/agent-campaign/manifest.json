@@ -3,7 +3,7 @@
     "campaign": "sourdaw-agent-production-system",
     "thresholds": {
         "path": "docs/architecture/agent-release-gates.md",
-        "digest": "35faaee18b8fe576447d4c13684839b9f3713eecdab71ac2962a2b31b701b25a"
+        "digest": "4c4625ce18ccc62fef77379d93d503b9d2a52c0452870b2c50ce01503d9a06ce"
     },
     "capabilityInventory": {
         "source": "src/app/getAgentProtocolManifest.ts",
@@ -778,7 +778,7 @@
             "id": "AC-054",
             "task": "TASK-SA-09-evidence",
             "kind": "unit",
-            "command": "pnpm test:run src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts && node --experimental-strip-types scripts/agent-campaign/run-evidence-gate.ts --release --manifest evidence/agent-campaign/manifest.json",
+            "command": "pnpm test:run src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts",
             "fixtures": [
                 {
                     "path": "evidence/agent-campaign/corpora/development.json",
@@ -791,10 +791,6 @@
                 {
                     "path": "evidence/agent-campaign/corpora/held-out.json",
                     "digest": "d389e137cd50c585dbc5dd4f400c1e4a9f59481b0176c7107ad80da6530c0af6"
-                },
-                {
-                    "path": "scripts/agent-campaign/run-evidence-gate.ts",
-                    "digest": "a712dbc0ac4275ec37de3ad1c5f71bb4033b3fddb6c9300b8e2c8b84b8eb082e"
                 },
                 {
                     "path": "src/modules/AiRuntime/__tests__/acceptanceFixtureLifetime.ts",
@@ -822,11 +818,19 @@
             "id": "AC-056",
             "task": "TASK-SA-09-evidence",
             "kind": "unit",
-            "command": "pnpm test:run src/app/__tests__/agentSourceExamples.spec.ts",
+            "command": "pnpm test:run src/app/__tests__/agentSourceExamples.spec.ts && pnpm test:run src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts -t 'MF-02 Create a parallel-compression bus fed post-fader from the Drum Bus at -12 dB$' && pnpm test:run src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts -t 'MF-04 Lower the parallel-compression bus by 1\\.5 dB$'",
             "fixtures": [
                 {
+                    "path": "evidence/agent-campaign/corpora/source-examples.json",
+                    "digest": "fcad019637c269932fbe7f9216ee8c023e92f1ed5af14f2e1fdbb925159810f8"
+                },
+                {
                     "path": "src/app/__tests__/agentSourceExamples.spec.ts",
-                    "digest": "9011efdd509d2055acd52200a599d5230208ee1c46d139cfab33a3e402ee444a"
+                    "digest": "125b82ad7a7902cd0ac93285f0209042c2192439ba53da28986e9a16316d0868"
+                },
+                {
+                    "path": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
+                    "digest": "2b5e3e150c96b4dc235e13c7d15153920424dfe1fa7a2e69f478f204a6308a32"
                 }
             ]
         },
@@ -878,11 +882,11 @@
             "fixtures": [
                 {
                     "path": "scripts/agent-campaign/run-evidence-gate.ts",
-                    "digest": "a712dbc0ac4275ec37de3ad1c5f71bb4033b3fddb6c9300b8e2c8b84b8eb082e"
+                    "digest": "b06f498af10d70346f3dc584adce49fc081f4006193c11f5d8a7ecd892e267eb"
                 },
                 {
                     "path": "src/app/__tests__/agentCampaignBaseline.spec.ts",
-                    "digest": "93db87a9f5af3d5aeb762b58e5ee210096c72068b85819a6812b16a8a9cb5059"
+                    "digest": "442250f9f04065c96120ab75b38ba65ab44a07c11a5c4b4a31a0d77f7ddcfd1e"
                 }
             ]
         },
@@ -924,10 +928,6 @@
         }
     ],
     "collisions": [
-        {
-            "path": "scripts/agent-campaign/run-evidence-gate.ts",
-            "suites": ["AC-054", "AC-060"]
-        },
         {
             "path": "src/modules/AiRuntime/useCases/__tests__/agentRunRecovery.spec.ts",
             "suites": ["AC-019", "AC-024"]
