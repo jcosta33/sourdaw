@@ -421,7 +421,7 @@ describe('AdjustmentLayerStrip', () => {
                         ...layerWithRegion(),
                         name: `${effectType} inspector`,
                         effectType: effectType as AdjustmentEffectType,
-                        parameters: parameters.map((parameter) => ({ ...parameter })),
+                        parameters,
                     },
                 ];
                 const view = renderStrip();
