@@ -404,6 +404,8 @@ type RunScheduleInput = {
     abortSignal?: AbortSignal;
     /** Places notes through the groove projector the composition root injects, loop folding included. */
     productionProjection?: boolean;
+    /** The track's MIDI FX chain. */
+    midiFx?: Track['midiFx'];
 };
 
 async function runSchedule({
@@ -430,9 +432,13 @@ async function runSchedule({
     notes,
     abortSignal,
     productionProjection = false,
+    midiFx,
 }: RunScheduleInput = {}): Promise<PendingWorkletEvent[]> {
     const offlineCtx = makeOfflineCtx();
     const track = makeMidiTrack();
+    if (midiFx) {
+        track.midiFx = midiFx;
+    }
     if (clipEndBeat !== undefined) {
         track.clips[0]!.endBeat = clipEndBeat;
     }
@@ -4237,5 +4243,166 @@ describe('scheduleTrackClips — the receiving instrument', () => {
         expect(events).toEqual([]);
         expect(mocks.scheduleNoteOffline).toHaveBeenCalledTimes(1);
         expect(mocks.scheduleNoteOffline.mock.calls[0]?.[2]).toBe(60);
+    });
+});
+
+describe('scheduleTrackClips — track MIDI FX', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.takeLaneValue.value = null;
+        mocks.automationValue.value = null;
+        mocks.getCompensationDelay.mockReturnValue(0);
+        mocks.projection.startOffset = 0;
+        mocks.projection.velocity = null;
+        mocks.projection.yeastTranspose = 0;
+        mocks.evaluateAutomationValue.mockReturnValue(null);
+        mocks.shouldPlayMidiEvent.mockImplementation(({ probabilityPercent }) => probabilityPercent > 0);
+    });
+
+    const chord = [
+        { id: 'c4', pitch: 60, startBeat: 1, duration: 1, velocity: 100 },
+        { id: 'e4', pitch: 64, startBeat: 1, duration: 1, velocity: 100 },
+    ];
+
+    function device(
+        type: 'arp' | 'velocity' | 'probability',
+        parameterValues: Record<string, number>,
+        bypassed = false
+    ) {
+        return { id: `fx-${type}`, name: type, type, bypassed, parameterValues };
+    }
+
+    /** [pitch, startBeat, durationBeats, velocity] per note, at 120 bpm where one beat is half a second. */
+    function playedNotes(events: PendingWorkletEvent[]): number[][] {
+        const voices = events.filter(isPendingNoteWorkletEvent);
+        const ons = voices.filter((event) => event.type === 'on');
+        const notes = ons.map((on) => {
+            const off = voices.find(
+                (event) => event.type === 'off' && event.pitch === on.pitch && event.time > on.time
+            );
+            return [on.pitch, on.time * 2, ((off?.time ?? on.time) - on.time) * 2, on.velocity];
+        });
+        return notes.sort((left, right) => (left[1] ?? 0) - (right[1] ?? 0) || (left[0] ?? 0) - (right[0] ?? 0));
+    }
+
+    // The live route spec (`scheduleMidiNotesTrackMidiFx.spec.ts`) pins the same table, so the two are the parity.
+    it.each([
+        {
+            name: 'no device',
+            midiFx: [],
+            expected: [
+                [60, 1, 1, 100],
+                [64, 1, 1, 100],
+            ],
+        },
+        {
+            name: 'an arpeggiator',
+            midiFx: [device('arp', { rate: 0.5, mode: 0 })],
+            expected: [
+                [60, 1, 0.5, 100],
+                [64, 1.5, 0.5, 100],
+            ],
+        },
+        {
+            name: 'a velocity device',
+            midiFx: [device('velocity', { scale: 0.5, offset: 10 })],
+            expected: [
+                [60, 1, 1, 60],
+                [64, 1, 1, 60],
+            ],
+        },
+        { name: 'a probability device at 0 percent', midiFx: [device('probability', { chance: 0 })], expected: [] },
+        {
+            name: 'a bypassed arpeggiator',
+            midiFx: [device('arp', { rate: 0.5, mode: 0 }, true)],
+            expected: [
+                [60, 1, 1, 100],
+                [64, 1, 1, 100],
+            ],
+        },
+    ])('renders $name as the law says', async ({ midiFx, expected }) => {
+        const events = await runSchedule({ notes: chord, midiFx });
+
+        expect(playedNotes(events)).toEqual(expected);
+    });
+
+    it('applies the chain to the notes a Yeast rack is handed', async () => {
+        await runSchedule({ notes: chord, withYeast: true, midiFx: [device('arp', { rate: 0.5, mode: 0 })] });
+
+        const handed = mocks.processYeastMidi.mock.calls[0]![0] as Parameters<OfflineYeastMidiProcessor>[0];
+        const noteOns = handed.events.filter((event) => event.kind.type === 'noteOn');
+        expect(noteOns.map((event) => [event.kind.type === 'noteOn' ? event.kind.note : -1, event.timePpq])).toEqual([
+            [60, 1],
+            [64, 1.5],
+        ]);
+    });
+});
+
+describe('scheduleTrackClips — track MIDI FX on a frozen take', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.automationValue.value = null;
+        mocks.getCompensationDelay.mockReturnValue(0);
+        mocks.projection.startOffset = 0;
+        mocks.projection.velocity = null;
+        mocks.projection.yeastTranspose = 0;
+        mocks.evaluateAutomationValue.mockReturnValue(null);
+        mocks.shouldPlayMidiEvent.mockReturnValue(true);
+        mocks.takeLaneValue.value = {
+            lanes: [
+                {
+                    id: 'lane-midi',
+                    trackId: 'track-inst',
+                    takes: [
+                        {
+                            id: 'selected',
+                            clipId: 'clip-1',
+                            name: 'Selected',
+                            startBeat: 0,
+                            endBeat: 4,
+                            selected: true,
+                            sourceOffsetBeats: 5,
+                            recordingPassIndex: 1,
+                            midiSource: {
+                                sourceClipId: 'clip-1',
+                                sourceEntryBeat: 5,
+                                sourceEndBeat: 9,
+                                phaseHeadBeat: 0,
+                                passLengthBeats: 4,
+                                rows: {
+                                    notes: {
+                                        present: true,
+                                        value: [
+                                            {
+                                                id: 'selected-row',
+                                                pitch: 67,
+                                                startBeat: 5.5,
+                                                duration: 1,
+                                                velocity: 100,
+                                                recordingPassIndex: 1,
+                                            },
+                                        ],
+                                    },
+                                    controlChanges: { present: false, value: [] },
+                                    pitchBends: { present: false, value: [] },
+                                },
+                            },
+                        },
+                    ],
+                    activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'selected' }],
+                },
+            ],
+        };
+    });
+
+    it('applies the chain to the notes of the selected frozen source', async () => {
+        const midiFx: Track['midiFx'] = [
+            { id: 'fx-velocity', name: 'velocity', type: 'velocity', bypassed: false, parameterValues: { scale: 0.5 } },
+        ];
+
+        const events = await runSchedule({ midiFx });
+
+        const velocities = events.filter(isPendingNoteWorkletEvent).filter((event) => event.type === 'on');
+        expect(velocities.map((event) => [event.pitch, event.velocity])).toEqual([[67, 50]]);
     });
 });
