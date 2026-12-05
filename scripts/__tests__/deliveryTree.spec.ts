@@ -1,10 +1,11 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
 const root = process.cwd();
-const temp = mkdtempSync('/Volumes/Development/.agents/artifacts/sourdaw/delivery-tree-test-');
+const temp = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-tree-'));
 const primary = join(temp, 'primary');
 const lane = join(temp, 'lane');
 const store = join(temp, 'store');
@@ -85,6 +86,9 @@ describe('delivery entry points', () => {
         git(primary, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
         git(primary, 'worktree', 'add', '-b', 'feat/example', lane);
         git(primary, 'worktree', 'lock', '--reason', 'active:sourdaw-author', lane);
+        expect(() => cli('worker', 'resume', 'worker', {}, join(lane, 'mistaken-store'))).toThrow(
+            'store must be outside all registered worktrees'
+        );
         writeFileSync(join(lane, 'example'), 'change\n');
         git(lane, 'add', 'example');
         git(lane, 'commit', '-m', 'change');
@@ -99,7 +103,7 @@ describe('delivery entry points', () => {
         ).toBe(true);
         expect(cli('worker', 'standalone', 'worker', { projectId: 'project', sliceId: 'slice' }).resumed).toBe(true);
         expect(cli('worker', 'resume', 'worker').slices).toHaveLength(1);
-        expect(cli('coder', 'resume', 'coder').slices).toEqual([{ id: 'slice' }]);
+        expect(cli('coder', 'resume', 'coder').slices).toEqual([{ id: 'slice', lane, branch: 'feat/example' }]);
         expect(() =>
             cli('worker', 'blind', 'worker', {
                 sliceId: 'slice',
@@ -169,7 +173,7 @@ describe('delivery entry points', () => {
                 stance: 'correctness',
                 bundle: temp,
             })
-        ).toThrow();
+        ).toThrow('fresh exact-head worker signoff required');
         const managed = join(temp, 'managed');
         expect(cli('manager', 'init', 'manager', { projectId: 'managed-project' }, managed).created).toBe(true);
         expect(cli('manager', 'init', 'manager', { projectId: 'managed-project' }, managed).resumed).toBe(true);
@@ -233,7 +237,7 @@ describe('delivery entry points', () => {
             join(bundle, 'manifest.json'),
             JSON.stringify({ pr: 42, baseRefName: 'main', baseSha: 'stale', headSha: next.headSha })
         );
-        expect(() => cli('worker', 'blind', 'worker', blind, managed)).toThrow();
+        expect(() => cli('worker', 'blind', 'worker', blind, managed)).toThrow('bundle does not match lane');
         writeFileSync(
             join(bundle, 'manifest.json'),
             JSON.stringify({ pr: 42, baseRefName: 'main', baseSha: next.baseSha, headSha: next.headSha })

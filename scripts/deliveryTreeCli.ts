@@ -1,10 +1,19 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { AUTHOR_LOCK_REASON } from './githubAppIdentity.ts';
 import { reviewBundlePath } from './reviewBundleLocator.ts';
-import { create, load, required, update, type Slice, type Dispatch, type ExactRange } from './deliveryTree.ts';
+import {
+    create,
+    load,
+    required,
+    update,
+    type Slice,
+    type Dispatch,
+    type ExactRange,
+    type Handoff,
+} from './deliveryTree.ts';
 
 function parseInput(text: string) {
     const value: unknown = text ? JSON.parse(text) : {};
@@ -74,6 +83,24 @@ function git(path: string, ...args: string[]): string {
 function fail(message: string): never {
     throw new Error(message);
 }
+function canonical(path: string): string {
+    const target = resolve(path);
+    let ancestor = target;
+    while (true) {
+        try {
+            return resolve(realpathSync(ancestor), relative(ancestor, target));
+        } catch (error: unknown) {
+            if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') throw error;
+            const next = dirname(ancestor);
+            if (next === ancestor) throw error;
+            ancestor = next;
+        }
+    }
+}
+function contains(root: string, path: string): boolean {
+    const offset = relative(root, path);
+    return offset === '' || (offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset));
+}
 function current(slice: Slice): ExactRange & { patch: string } {
     const path = realpathSync(slice.lane);
     const common = realpathSync(resolve(path, git(path, 'rev-parse', '--git-common-dir')));
@@ -115,6 +142,33 @@ function id(value: unknown): string {
         fail('invalid stable ID');
     return value;
 }
+function ownsSlice(slice: Slice, role: string | undefined, actor: string): boolean {
+    if (role === 'manager') return true;
+    if (role === 'lead') return slice.lead === actor;
+    if (role === 'worker') return slice.worker === actor;
+    return role === 'coder' && slice.coder === actor;
+}
+function sliceView(slice: Slice, role: string | undefined): object {
+    if (role === 'coder') return { id: slice.id, lane: slice.lane, branch: slice.branch };
+    if (role === 'lead')
+        return {
+            id: slice.id,
+            state: slice.state,
+            priority: slice.priority,
+            budget: slice.budget,
+            worker: slice.worker,
+        };
+    if (role === 'manager')
+        return {
+            id: slice.id,
+            state: slice.state,
+            priority: slice.priority,
+            budget: slice.budget,
+            lead: slice.lead,
+            dependencies: slice.dependencies,
+        };
+    return slice;
+}
 function same(a: ExactRange, b: ExactRange): boolean {
     return a.baseSha === b.baseSha && a.headSha === b.headSha && a.digest === b.digest;
 }
@@ -128,47 +182,32 @@ try {
     const repo = realpathSync(git(process.cwd(), 'rev-parse', '--show-toplevel'));
     const common = realpathSync(resolve(repo, git(repo, 'rev-parse', '--git-common-dir')));
     const primary = dirname(common);
-    const target = resolve(store);
-    if (target === primary || target.startsWith(primary + sep)) fail('store must be outside the primary and all lanes');
+    const target = canonical(store);
+    const worktrees = git(repo, 'worktree', 'list', '--porcelain', '-z')
+        .split('\0')
+        .filter((entry) => entry.startsWith('worktree '))
+        .map((entry) => canonical(entry.slice('worktree '.length)));
+    if (worktrees.some((worktree) => contains(worktree, target)))
+        fail('store must be outside all registered worktrees');
     let ancestor = target;
     while (true) {
         try {
             statSync(ancestor);
             break;
-        } catch {
+        } catch (error: unknown) {
+            if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') throw error;
             const next = dirname(ancestor);
-            if (next === ancestor) throw new Error('store parent missing');
+            if (next === ancestor) throw error;
             ancestor = next;
         }
     }
-    const resolvedTarget = resolve(realpathSync(ancestor), target.slice(ancestor.length + 1));
-    if (resolvedTarget === primary || resolvedTarget.startsWith(primary + sep))
-        fail('store resolves inside the primary');
     if (statSync(ancestor).dev !== statSync(primary).dev) fail('store must be on the repository volume');
     if (action === 'resume') {
         const tree = load(store) ?? fail('project missing');
         if (role === 'manager' && tree.manager !== actor) fail('not project manager');
         const slices = Object.values(tree.slices)
-            .filter(
-                (s) =>
-                    role === 'manager' || (role === 'lead' ? s.lead : role === 'worker' ? s.worker : s.coder) === actor
-            )
-            .map((s) =>
-                role === 'coder'
-                    ? { id: s.id }
-                    : role === 'lead'
-                      ? { id: s.id, state: s.state, priority: s.priority, budget: s.budget, worker: s.worker }
-                      : role === 'manager'
-                        ? {
-                              id: s.id,
-                              state: s.state,
-                              priority: s.priority,
-                              budget: s.budget,
-                              lead: s.lead,
-                              dependencies: s.dependencies,
-                          }
-                        : s
-            );
+            .filter((slice) => ownsSlice(slice, role, actor))
+            .map((slice) => sliceView(slice, role));
         console.log(
             JSON.stringify({
                 version: 1,
@@ -269,7 +308,7 @@ try {
                     )
                         fail('handoff must be between adjacent owners');
                     if (tree.handoffs.some((h) => h.id === input.id)) fail('handoff ID exists');
-                    tree.handoffs.push({
+                    const handoff: Handoff = {
                         version: 1,
                         id: input.id,
                         projectId: tree.projectId,
@@ -280,16 +319,15 @@ try {
                         decisions: input.decisions,
                         evidence: input.evidence,
                         risks: input.risks,
-                        ...(role === 'worker' && input.to === s.coder
-                            ? {
-                                  files: input.files,
-                                  symbols: input.symbols,
-                                  patterns: input.patterns,
-                                  invariants: input.invariants,
-                                  validation: input.validation,
-                              }
-                            : {}),
-                    });
+                    };
+                    if (role === 'worker' && input.to === s.coder) {
+                        handoff.files = input.files;
+                        handoff.symbols = input.symbols;
+                        handoff.patterns = input.patterns;
+                        handoff.invariants = input.invariants;
+                        handoff.validation = input.validation;
+                    }
+                    tree.handoffs.push(handoff);
                 } else if (action === 'signoff') {
                     if (role !== 'worker' || s.worker !== actor) fail('only assigned worker can sign off');
                     required(input, 'digest', 'baseSha', 'headSha', 'evidence');
