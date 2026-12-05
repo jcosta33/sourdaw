@@ -94,7 +94,7 @@ diversity rules.
 
 ### Headless reviewer dispatch
 
-When the harness cannot select subagent models, run each stance on another agent harness headlessly: one stance per dispatch, read-only, without credentials, with the report returned as text. `reviewerModel` records the model actually run; dispatch never enters the trusted snapshot. If no model permitted by root [Review policy](../../../../AGENTS.md#review) is available, report the blocker.
+Use one blind stance per fresh session, without credentials and outside the trusted snapshot. Record the actual model in `reviewerModel` and provide evidence under the pinned [Review policy](../../../../AGENTS.md#review). Mutation probes require exclusive handoff of the clean, committed author lane under the pinned isolation rules. If no permitted model is available, report the blocker.
 
 ## Risk classes
 

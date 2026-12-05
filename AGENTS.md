@@ -139,9 +139,8 @@ attempt failed, and the remedy is a new push.
 
 ## Delegation
 
-The orchestrator specifies and dispatches all implementation. It owns the outcome, findings,
-global review, and approval and merge decisions. Each agent executes one precise task and returns
-evidence to the orchestrator. Agents neither contact the user nor own those decisions.
+The orchestrator owns findings, global review, approval and merge decisions. Preserve owned lanes,
+write-disjoint work, and real stack dependencies under [Worktrees](#worktrees) and [Delivery](#delivery).
 
 Use the cheapest adequate tier for the task, independent of the orchestrator's model. Economy
 fits bounded mechanical work with a decisive check. Standard fits ordinary behavior and
@@ -156,20 +155,10 @@ profiles for mappings. Without one, give the capability basis and mark the choic
 Use the harness default where it cannot set reasoning effort. Diversify among equally adequate
 models at the cheapest adequate tier. Apply the reviewer diversity rule below.
 
-Design the whole outcome before dispatch. Specify the objective, lane, branch, paths, exclusions,
-dependencies, preservation guarantees, acceptance conditions, integration observable, and exact
-checks for each independently safe slice. Trace each observable to its producer and each required
-mechanism to all its routes. For handwritten paths under `src/modules/`, `src/components/`, or
-`electron/`, specify user-observable How to test steps. Give reviewers only neutral conditions
-from the request and governing contract with the fixed head, bundle, and stance. Brief authors
-and repair agents on the approach, code, and sequence. Keep that reasoning away from reviewers
-and PR bodies. [Dispatch briefs](./.agents/skills/delivery-orchestration/SKILL.md#briefs)
-
-Default to one PR for a cohesive change, including callers and tests. Split independently useful
-outcomes when review benefits and each slice can land safely. Stack only on a real dependency.
-Size alone never decides a split. When distinct outcomes must land together, name the invariant
-or dependency. Reassess scope before a repair introduces a new mechanism or outcome. Parallelize
-only write-disjoint tasks within a lane and follow [Delivery](#delivery) for overlaps across lanes.
+For handwritten paths under `src/modules/`, `src/components/`, or `electron/`, specify
+user-observable How to test steps. Give reviewers only neutral conditions from the request and
+governing contract with the fixed head, bundle, and stance. Keep author and repair reasoning away
+from reviewers and PR bodies. [Dispatch briefs](./.agents/skills/delivery-orchestration/SKILL.md#briefs)
 
 ## Review
 
@@ -227,8 +216,8 @@ a model within the cost ceiling remains the orchestrator's duty.
 
 For the delivery-orchestration pilot, the senior worker reviews the entire exact coder diff and
 records sign-off with evidence before blind dispatch. A changed head requires fresh applicable
-sign-off. The worker adjudicates findings and owns rework; the lead receives summaries and intervenes
-by exception. The policy change itself remains subject to its governing merge-base rules.
+sign-off. The worker adjudicates findings and owns rework. The policy change itself remains subject to its
+governing merge-base rules.
 
 Every reviewer tries to break the change and reports the strongest surviving failure with concrete
 input, state, or mutation and observed result, or reports none. For each existing check, determine
