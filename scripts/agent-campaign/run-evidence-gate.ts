@@ -32,6 +32,7 @@ import {
     EVIDENCE_RECORDS_DIRECTORY,
     EVIDENCE_SCHEMA_VERSION,
     EVIDENCE_THRESHOLDS_PATH,
+    asRecord as asJsonRecord,
     computeFixtureDigest,
     newEvidenceRecord,
     parseEvidenceManifest,
@@ -47,6 +48,9 @@ import {
     type EvidenceSuite,
     type EvidenceSuiteKind,
 } from './evidenceManifest.ts';
+import { readSourceExampleReleaseBlockers } from './sourceExamplesCorpus.ts';
+
+export { SOURCE_EXAMPLES_CORPUS_PATH } from './sourceExamplesCorpus.ts';
 
 export {
     EVIDENCE_MANIFEST_PATH,
@@ -337,137 +341,12 @@ export function evaluateRelease(
     return { blockers };
 }
 
-/** The AC-056 corpus is pinned in the manifest and also read by release evaluation. */
-export const SOURCE_EXAMPLES_CORPUS_PATH = 'evidence/agent-campaign/corpora/source-examples.json';
-
-const SOURCE_EXAMPLE_DISPOSITIONS = ['recovered', 'adopted', 'withdrawn', 'deferred', 'unrecovered'] as const;
-
-type SourceExampleDisposition = (typeof SOURCE_EXAMPLE_DISPOSITIONS)[number];
-
-type SourceExample = { id: string; disposition: SourceExampleDisposition };
-
-function asJsonRecord(value: unknown, label: string): Record<string, unknown> {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-        throw new TypeError(`${label}: expected an object`);
-    }
-    return value as Record<string, unknown>;
-}
-
-function isNonemptyText(value: unknown): value is string {
-    return typeof value === 'string' && value.trim().length > 0;
-}
-
-function validateSourceExampleDecision(value: unknown, label: string): void {
-    const { issue, date } = asJsonRecord(value, label);
-    if (typeof issue !== 'number' || !Number.isSafeInteger(issue) || issue < 1) {
-        throw new TypeError(`${label}.issue: expected a positive issue number`);
-    }
-    if (
-        typeof date !== 'string' ||
-        !/^\d{4}-\d{2}-\d{2}$/u.test(date) ||
-        new Date(`${date}T00:00:00Z`).toJSON()?.slice(0, 10) !== date
-    ) {
-        throw new TypeError(`${label}.date: expected a calendar date in YYYY-MM-DD form`);
-    }
-}
-
-function validateAdoptedSourceExample(entry: Record<string, unknown>, label: string): void {
-    validateSourceExampleDecision(entry.decision, `${label}.decision`);
-    if (!isNonemptyText(entry.prompt)) {
-        throw new TypeError(`${label}.prompt: expected the adopted request text`);
-    }
-    const command = EVIDENCE_SUITE_COMMANDS['AC-056'];
-    if (
-        typeof entry.spec !== 'string' ||
-        !entry.spec.endsWith('.spec.ts') ||
-        command === undefined ||
-        !commandFixturePaths(command).includes(entry.spec)
-    ) {
-        throw new TypeError(`${label}.spec: expected a scenario spec run by AC-056`);
-    }
-    if (
-        !Array.isArray(entry.actionTypes) ||
-        entry.actionTypes.length === 0 ||
-        !entry.actionTypes.every(isNonemptyText)
-    ) {
-        throw new TypeError(`${label}.actionTypes: expected at least one command name`);
-    }
-    if (
-        !Array.isArray(entry.risk) ||
-        entry.risk.length !== entry.actionTypes.length ||
-        !entry.risk.every(isNonemptyText)
-    ) {
-        throw new TypeError(`${label}.risk: expected one descriptor risk per action`);
-    }
-}
-
-function validateWithdrawnSourceExample(entry: Record<string, unknown>, label: string): void {
-    validateSourceExampleDecision(entry.decision, `${label}.decision`);
-    if (!isNonemptyText(entry.reason)) {
-        throw new TypeError(`${label}.reason: expected the reason for withdrawal`);
-    }
-    if (
-        entry.spec !== null ||
-        !Array.isArray(entry.actionTypes) ||
-        entry.actionTypes.length > 0 ||
-        !Array.isArray(entry.risk) ||
-        entry.risk.length > 0 ||
-        entry.prompt !== undefined
-    ) {
-        throw new TypeError(`${label}: a withdrawn example must carry no prompt, spec, actions or risks`);
-    }
-}
-
-function parseSourceExample(value: unknown, label: string): SourceExample {
-    const entry = asJsonRecord(value, label);
-    if (typeof entry.id !== 'string' || !/^(?:EX|MF)-\d{2,}$/u.test(entry.id)) {
-        throw new TypeError(`${label}.id: expected an EX or MF example ID`);
-    }
-    const disposition = SOURCE_EXAMPLE_DISPOSITIONS.find((candidate) => candidate === entry.disposition);
-    if (disposition === undefined) {
-        throw new Error(`${label}.disposition: unknown disposition ${JSON.stringify(entry.disposition)}`);
-    }
-    if (disposition === 'adopted') {
-        validateAdoptedSourceExample(entry, label);
-    }
-    if (disposition === 'withdrawn') {
-        validateWithdrawnSourceExample(entry, label);
-    }
-    return { id: entry.id, disposition };
-}
-
-/** Parses the corpus with the same strict, throw-on-shape-mismatch style as `evidenceManifest.ts`. */
-function parseSourceExamplesCorpus(text: string): readonly SourceExample[] {
-    const root = asJsonRecord(JSON.parse(text), SOURCE_EXAMPLES_CORPUS_PATH);
-    if (root.schemaVersion !== 2) {
-        throw new TypeError(`${SOURCE_EXAMPLES_CORPUS_PATH}.schemaVersion: expected 2`);
-    }
-    if (!Array.isArray(root.examples) || root.examples.length === 0) {
-        throw new TypeError(`${SOURCE_EXAMPLES_CORPUS_PATH}.examples: expected a nonempty array`);
-    }
-    const ids = new Set<string>();
-    return root.examples.map((example, index) => {
-        const label = `${SOURCE_EXAMPLES_CORPUS_PATH}.examples[${index}]`;
-        const parsed = parseSourceExample(example, label);
-        if (ids.has(parsed.id)) {
-            throw new TypeError(`${label}: duplicate source example ID ${parsed.id}`);
-        }
-        ids.add(parsed.id);
-        return parsed;
-    });
-}
-
-/**
- * Undecided source examples and an absent corpus block release in addition to the suite records.
- */
 export function sourceExampleReleaseBlockers(root: string): readonly string[] {
-    const absolute = resolve(root, SOURCE_EXAMPLES_CORPUS_PATH);
-    if (!existsSync(absolute)) {
-        return ['source examples corpus missing'];
+    const command = EVIDENCE_SUITE_COMMANDS['AC-056'];
+    if (command === undefined) {
+        throw new Error('The evidence contract is missing the AC-056 scenario command');
     }
-    return parseSourceExamplesCorpus(readFileSync(absolute, 'utf8'))
-        .filter((example) => example.disposition === 'unrecovered')
-        .map((example) => `source-example ${example.id}: unrecovered`);
+    return readSourceExampleReleaseBlockers(root, commandFixturePaths(command));
 }
 
 /**

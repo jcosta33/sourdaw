@@ -556,6 +556,19 @@ describe('acceptance corpora sealing', () => {
 });
 
 describe('suite command contract', () => {
+    it('runs AC-054 independently and requires its record in standalone release evaluation', async () => {
+        const { manifest, manifestPath } = fixture();
+        const suite = suiteOf(manifest, { task: 'TASK-SA-09-evidence', gate: 'AC-054' });
+
+        expect(suite.command).toBe('pnpm test:run src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts');
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        await expect(main(['--release', '--manifest', manifestPath])).resolves.toBe(1);
+        expect(errorSpy.mock.calls.flat()).toContainEqual(
+            'AC-054: no record at evidence/agent-campaign/records/AC-054.json'
+        );
+        errorSpy.mockRestore();
+    });
+
     it('refuses a manifest whose suite command departs from the frozen contract, without spawning it', async () => {
         const { root, manifest, manifestPath } = fixture();
         const suite = suiteOf(manifest, DRIFTING_GATE);

@@ -47,6 +47,10 @@ unreachable. An `unrecovered` entry records the absence of a source definition a
 On 2026-12-05 the owner adopted MF-02 and MF-04 as new requirements and withdrew EX-09 and MF-05
 because the four original definitions were unavailable. [#7521](https://github.com/jcosta33/sourdaw/issues/7521)
 
+AC-056 runs the corpus checks and selects each adopted case by name in a separate test invocation.
+The zero-test guard requires each invocation to execute a case. The full drum workflow suite in
+unit CI owns EX-11 coverage.
+
 ## Prompt classes
 
 Every corpus case also declares one prompt class: the shape of the request, independent of the
@@ -305,9 +309,9 @@ every suite, leaving the collision census meaningless. A record carries the clos
 instead, and release readiness recomputes it against the live tree.
 
 Path reads the closure cannot see stay a known limit: a file a spec locates through data at run time
-(such as a recovered example's spec that AC-056 does not run), and a file a crate's `#[cfg(test)]` code embeds from
-outside its own tree with `include_str!` or `include_bytes!`, unless a suite's filtered tests reach
-it and the suite declares it.
+(such as a recovered example's spec), and a file a crate's `#[cfg(test)]` code embeds from outside
+its own tree with `include_str!` or `include_bytes!`, unless a suite's filtered tests reach it and
+the suite declares it.
 
 `kind` records the command's shape: `unit`, `unit+rust`, or `rust+unit` by which runner the command
 reaches first, or `manual` for a suite whose verification is not a runnable command. The runner
@@ -330,6 +334,9 @@ are not committed.
 
 `scripts/agent-campaign/run-evidence-gate.ts` is the only program that runs a gate or decides release
 readiness. Every mode requires `--manifest <path>`.
+
+Produce each suite's record first, including the AC-054 acceptance record. Run standalone
+`--release` after the per-suite runs so it can evaluate their exact-revision evidence together.
 
 - No mode flag — validate the manifest's structure, then compare the threshold and fixture digests
   against the live tree. Print each problem; exit 1 when any exists.

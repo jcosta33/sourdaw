@@ -155,6 +155,9 @@ describe('agent source examples corpus (AC-056)', () => {
         ]);
         const source = specSource(DRUM_BUS_WORKFLOW_SPEC);
         for (const example of adopted) {
+            if (example.prompt === undefined) {
+                throw new Error(`${example.id}: an adopted example must carry its prompt`);
+            }
             expect(source).toContain(`it('${example.id} ${example.prompt}'`);
         }
     });

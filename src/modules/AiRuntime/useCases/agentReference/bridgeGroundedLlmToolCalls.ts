@@ -1735,10 +1735,12 @@ function resolveActionPromptScope({
     if (override.status === 'denied') {
         return null;
     }
-    let projectMaskedPrompt =
-        groundingRules.targetRules.length === 0
-            ? prompt
-            : maskProjectReferences(prompt, context, { includeQualifiedBusNames: actionName === 'setTrackGain' });
+    let projectMaskedPrompt = prompt;
+    if (groundingRules.targetRules.length > 0) {
+        projectMaskedPrompt = maskProjectReferences(prompt, context, {
+            includeQualifiedBusNames: actionName === 'setTrackGain',
+        });
+    }
     if (actionName === 'renameClip') {
         projectMaskedPrompt = restoreClipRenameIntentCarrier(prompt, projectMaskedPrompt);
     }

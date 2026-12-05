@@ -121,6 +121,10 @@ describe('literal parallel compression bus', () => {
         ['wrong source', [create, insert, { ...send, arguments: { ...send.arguments, trackId: vocals.id } }]],
         ['wrong level', [create, insert, { ...send, arguments: { ...send.arguments, levelDb: -1 } }]],
         ['pre-fader send', [create, insert, { ...send, arguments: { ...send.arguments, preFader: true } }]],
+        [
+            'extra send argument',
+            [create, insert, { ...send, arguments: { ...send.arguments, preFader: false, deltaDb: -1 } }],
+        ],
         ['extra command', [...calls, { name: 'muteTrack', arguments: { trackId: vocals.id, muted: true } }]],
     ])('refuses an exact recipe proposal with %s', (_label, invalidCalls) => {
         const parsed = bridge(invalidCalls, prompt, context);

@@ -3490,7 +3490,7 @@ describe('drum bus prompt workflow', () => {
                     },
                     {
                         name: 'addSend',
-                        arguments: { trackId: drums.id, busId: '$parallel', levelDb: -12 },
+                        arguments: { trackId: drums.id, busId: '$parallel', levelDb: -12, preFader: false },
                     },
                 ])
             )
