@@ -50,6 +50,15 @@ describe('app action execution policy', () => {
         }
     );
 
+    it('allows executable addTrack as bounded-reversible without confirmation', () => {
+        expect(getAppActionExecutionPolicy('addTrack')).toEqual({
+            classification: 'explicit',
+            risk: 'bounded-reversible',
+            requiresConfirmation: false,
+            reason: null,
+        });
+    });
+
     it.each(['setCountInBars', 'setPreRollBars'] as const)(
         'uses the bounded policy for %s without confirmation',
         (type) => {
@@ -67,6 +76,7 @@ describe('app action execution policy', () => {
     });
 
     it('matches every registered executable descriptor risk', () => {
+        // Observe public routing: executable registration risk bypasses unused policy-table placeholders.
         expect(executableAppActionDescriptors.length).toBeGreaterThan(0);
         for (const descriptor of executableAppActionDescriptors) {
             expect(getAppActionExecutionPolicy(descriptor.actionType).risk).toBe(descriptor.risk);
