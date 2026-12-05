@@ -411,6 +411,10 @@ pub(crate) enum GraphRefusal {
         device_id: String,
         key: String,
     },
+    NoStockEqParameter {
+        device_id: String,
+        key: String,
+    },
     KneadUnmapped {
         device_id: String,
         key: String,
@@ -864,6 +868,9 @@ impl fmt::Display for GraphRefusal {
                 f,
                 "device '{device_id}' has no Transient Shaper parameter '{key}'"
             ),
+            Self::NoStockEqParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock EQ parameter '{key}'")
+            }
             Self::KneadUnmapped { device_id, key } => write!(
                 f,
                 "device '{device_id}' carries parameter '{key}', which knead does not map"

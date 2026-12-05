@@ -147,6 +147,21 @@ describe('updateDeviceParam', () => {
         });
     });
 
+    it('writes the same stock EQ value under the Web Audio and carried native parameter names', () => {
+        projectHolding(createDevice({ id: 'd1', type: 'builtin-eq' }));
+        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
+        vi.mocked(clampDeviceParamWrite).mockReturnValue(24);
+
+        updateDeviceParam('t1', 'd1', 'eq-high-gain', 30);
+
+        expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'eq-high-gain', 24);
+        expect(sendNativeDeviceParameters).toHaveBeenCalledWith({
+            trackId: 't1',
+            deviceId: 'd1',
+            values: { high_gain: 24 },
+        });
+    });
+
     // A device the session is not carrying is still Web Audio's to sound, and
     // a write taken away from it is a control the musician cannot hear move.
     it('keeps the web write for a built-in no native session is carrying', () => {

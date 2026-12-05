@@ -326,7 +326,30 @@ const SCORING_ENGINE_PARAM_NAMES: ReadonlySet<string> = new Set([
     'mute',
 ]);
 
+const STOCK_EQ_PARAM_NAMES = new Map([
+    ['eq-low-gain', 'low_gain'],
+    ['eq-low-freq', 'low_freq'],
+    ['eq-low-q', 'low_q'],
+    ['eq-mid-gain', 'mid_gain'],
+    ['eq-mid-freq', 'mid_freq'],
+    ['eq-mid-q', 'mid_q'],
+    ['eq-high-gain', 'high_gain'],
+    ['eq-high-freq', 'high_freq'],
+    ['eq-high-q', 'high_q'],
+]);
+
 const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
+    [
+        'builtin-eq',
+        {
+            soundsNotes: false,
+            parameterName: (paramId) => STOCK_EQ_PARAM_NAMES.get(paramId) ?? paramId,
+            projectPatch: tablePatch(({ paramId }) => STOCK_EQ_PARAM_NAMES.get(paramId) ?? null),
+            addressesParameter: (paramId) => STOCK_EQ_PARAM_NAMES.has(paramId),
+            takesClipNoteReleases: true,
+            latencyCompensatedByEngine: false,
+        },
+    ],
     [
         'knead',
         {

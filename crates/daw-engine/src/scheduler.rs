@@ -20,6 +20,7 @@ use crate::plugin_slot::{
     CaptureInputBlock, MidiChannelMessage, MidiControlEvent, MidiNoteEvent, NativePlugin,
     TransportState,
 };
+pub use crate::stock_eq::StockEqBody;
 #[cfg(test)]
 use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
@@ -317,6 +318,7 @@ pub enum BuiltinEffectType {
     Levain,
     Scoring,
     TransientShaper,
+    StockEq,
 }
 
 impl BuiltinEffectType {
@@ -338,6 +340,7 @@ impl BuiltinEffectType {
             Self::Levain => "levain",
             Self::Scoring => "native-scoring",
             Self::TransientShaper => "transient-shaper",
+            Self::StockEq => "builtin-eq",
         }
     }
 
@@ -359,6 +362,7 @@ impl BuiltinEffectType {
             "levain" => Some(Self::Levain),
             "native-scoring" => Some(Self::Scoring),
             "transient-shaper" => Some(Self::TransientShaper),
+            "builtin-eq" => Some(Self::StockEq),
             _ => None,
         }
     }
@@ -398,6 +402,7 @@ impl BuiltinEffectType {
             // pitch it heard into a reading, so it sounds nothing of its own.
             Self::Scoring => false,
             Self::TransientShaper => false,
+            Self::StockEq => false,
         }
     }
 
@@ -424,7 +429,11 @@ impl BuiltinEffectType {
             Self::DutchOven => DUTCH_OVEN_PATCH_PRECEDENCE,
             Self::Toaster => TOASTER_PATCH_PRECEDENCE,
             Self::Levain => LEVAIN_PATCH_PRECEDENCE,
-            Self::Knead | Self::GrandBoule | Self::Scoring | Self::TransientShaper => &[],
+            Self::Knead
+            | Self::GrandBoule
+            | Self::Scoring
+            | Self::TransientShaper
+            | Self::StockEq => &[],
         }
     }
 }
@@ -1196,6 +1205,7 @@ pub enum PluginCore {
     Levain(Box<LevainBody>),
     Scoring(Box<ScoringBody>),
     TransientShaper(Box<TransientShaperBody>),
+    StockEq(Box<StockEqBody>),
     Native(Box<dyn NativePlugin>),
 }
 
@@ -1242,6 +1252,7 @@ impl PluginCore {
             BuiltinEffectType::TransientShaper => {
                 Self::transient_shaper_with_patch(sample_rate, &[])?
             }
+            BuiltinEffectType::StockEq => Self::stock_eq_with_patch(sample_rate, &[]),
         })
     }
 
@@ -1473,6 +1484,16 @@ impl PluginCore {
         Ok(Self::TransientShaper(Box::new(body)))
     }
 
+    pub fn stock_eq_with_patch(sample_rate: f32, patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockEqBody::new(sample_rate);
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockEq(Box::new(body))
+    }
+
     /// The detection channel of the Tuner this core is, or `None` for every
     /// other core.
     ///
@@ -1487,6 +1508,7 @@ impl PluginCore {
             Self::Scoring(body) => Some(body.telemetry()),
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
@@ -1519,6 +1541,7 @@ impl PluginCore {
             Self::Levain(_) => Some(BuiltinEffectType::Levain),
             Self::Scoring(_) => Some(BuiltinEffectType::Scoring),
             Self::TransientShaper(_) => Some(BuiltinEffectType::TransientShaper),
+            Self::StockEq(_) => Some(BuiltinEffectType::StockEq),
             Self::Native(_) => None,
         }
     }
@@ -1550,6 +1573,7 @@ impl PluginCore {
             // notes alone.
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1588,6 +1612,7 @@ impl PluginCore {
             // hold nothing a note-off cannot release.
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1614,6 +1639,7 @@ impl PluginCore {
             Self::Native(plugin) => plugin.runs_while_detached(),
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
@@ -1667,6 +1693,7 @@ impl PluginCore {
             Self::DutchOven(body) => Some(body.latency_samples() as usize),
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Toaster(_)
@@ -4816,6 +4843,7 @@ fn apply_builtin_named_param(instance: &mut PluginCore, name: &str, value: f32) 
         }
         PluginCore::Proof(body) => body.set_param(name, value),
         PluginCore::TransientShaper(body) => body.set_param(name, value),
+        PluginCore::StockEq(body) => body.set_param(name, value),
         PluginCore::Scoring(body) => {
             body.set_param(name, value);
             true
@@ -8998,6 +9026,9 @@ fn process_device(
         PluginCore::TransientShaper(body) => {
             body.process(left, right, frames);
         }
+        PluginCore::StockEq(body) => {
+            body.process(left, right, frames);
+        }
         PluginCore::Knead(engine) => {
             engine.process_block(left, right);
         }
@@ -10125,6 +10156,7 @@ mod tests {
             BuiltinEffectType::Levain,
             BuiltinEffectType::Scoring,
             BuiltinEffectType::TransientShaper,
+            BuiltinEffectType::StockEq,
         ] {
             // No wildcard: a variant added to the registry and forgotten in
             // the list above fails to compile here rather than going unpinned.
@@ -10141,7 +10173,8 @@ mod tests {
                 | BuiltinEffectType::Toaster
                 | BuiltinEffectType::Levain
                 | BuiltinEffectType::Scoring
-                | BuiltinEffectType::TransientShaper => {}
+                | BuiltinEffectType::TransientShaper
+                | BuiltinEffectType::StockEq => {}
             }
             assert_eq!(
                 BuiltinEffectType::from_name(builtin.name()),
@@ -29948,6 +29981,69 @@ mod timeline_tests {
         harness.send(insert_track_device(1, effect(7), 0));
         harness.playing();
         harness
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn stock_eq_live_named_writes_and_processing_do_not_allocate() {
+        let mut harness = Harness::new(16);
+        harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
+        harness.send(GraphCommand::AddClip(
+            1,
+            TimelineClip::new(
+                9,
+                [0.5, 0.0, 0.0, 0.0].repeat(3).into(),
+                [].into(),
+                placement(0, 0, 12),
+                ClipPlayback::at_gain(1.0),
+            ),
+        ));
+        let eq = PluginCore::builtin(BuiltinEffectType::StockEq, 48_000.0).unwrap();
+        assert_eq!(eq.declared_latency_frames(), None);
+        harness.send(GraphCommand::AddDetachedEffect(7, eq, None));
+        harness.send(insert_track_device(1, effect(7), 0));
+        harness.playing();
+
+        let mut left = [0.0; 4];
+        let mut right = [0.0; 4];
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.scheduler.process_block(&mut left, &mut right, 4);
+        });
+        assert_eq!(left, [0.5, 0.0, 0.0, 0.0], "default gain is unity");
+        assert_eq!(right, left);
+
+        let high_gain = DeviceParam::BuiltinNamed(BuiltinParamName::parse("high_gain").unwrap());
+        assert!(harness
+            .command_tx
+            .push(GraphCommand::SetParam(7, high_gain, 12.0))
+            .is_ok());
+        left.fill(0.0);
+        right.fill(0.0);
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.scheduler.update_graph();
+            harness.scheduler.process_block(&mut left, &mut right, 4);
+        });
+        assert!((left[0] - 0.765_794).abs() < 1e-6);
+        assert_eq!(right, left);
+
+        assert!(harness
+            .command_tx
+            .push(GraphCommand::AutomateDeviceParam {
+                effect_id: 7,
+                param: DeviceParamTarget::Builtin(high_gain),
+                value: -12.0,
+                at_frame: 8,
+            })
+            .is_ok());
+        left.fill(0.0);
+        right.fill(0.0);
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.scheduler.update_graph();
+            harness.scheduler.process_block(&mut left, &mut right, 4);
+        });
+        // The -12 dB coefficients work with the +12 dB band's actual history.
+        assert!((left[0] - 0.156_415_92).abs() < 1e-6);
+        assert_eq!(right, left);
     }
 
     #[test]
