@@ -1,15 +1,32 @@
 import { load } from '@automerge/automerge';
 
+import { logger } from '#/infra/logger/appLogger';
+import {
+    flushAutomergeStorageWrites,
+    resetAutomergeStorageProjections,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 
-import { automergeRepository } from '../repositories/automergeRepository';
-import { loadPersistenceSnapshotFromIdb } from '../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
-import { EMPTY_PERSISTENCE_AUTHORITY } from '../repositories/crdtPersistence/persistenceAuthorityModel';
+import { type DocumentBundle } from '../models/CrdtDocumentTypes';
+import { DEFAULT_CRDT_ROOT_LINEAGE } from '../models/CrdtRootLineage';
+import { automergeRepository, type DecodedBundle } from '../repositories/automergeRepository';
+import { branchStateAuthority, type BranchResetHandle } from '../repositories/branchStateAuthority';
+import { advancePersistenceAuthority } from '../repositories/crdtPersistence/advancePersistenceAuthority';
+import { type CrdtPersistenceAuthority } from '../repositories/crdtPersistence/persistenceAuthorityModel';
+import { agentProjectRepairStateStore } from '../stores/agentProjectRepairStateStore';
+import { branchStore, createDefaultBranchStoreState, type BranchStoreState } from '../stores/branchStore';
 
+import { beginPersistenceReplacement } from './beginPersistenceReplacement';
+import { committedPersistenceAuthority } from './committedPersistenceAuthority';
 import { DOC_PREFIX_ROOT } from './crdtDocumentTypes';
-import { runCrdtPersistenceLoad } from './runCrdtPersistenceLoad';
+import { readDurablePersistenceAuthority } from './readDurablePersistenceAuthority';
+import { type CrdtProjectResetResult } from './resetCrdtProject';
 import { decodeSdawFile } from './sdawFileFormat/decodeSdawFile';
-import { whenBranchStateSettled } from './whenBranchStateSettled';
+
+type CommitExternalProjectDocumentInput = {
+    onAuthorityReplaced?: () => void;
+    isQuietAtSwitch?: () => boolean;
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -23,12 +40,134 @@ function readProjectRoot(bytes: Uint8Array, projectId: string): Record<string, u
     return root;
 }
 
+async function withdrawBegunReset(handle: BranchResetHandle): Promise<void> {
+    const outcome = await branchStateAuthority.abortReset(handle);
+    if (outcome !== 'aborted' && outcome !== 'superseded') {
+        logger.warn(
+            `[prepareExternalProjectDocument] Could not withdraw the recorded reset (${outcome}); the retry settles it.`
+        );
+    }
+}
+
+function isTransportActive(isQuietAtSwitch: (() => boolean) | undefined): boolean {
+    return isQuietAtSwitch !== undefined && !isQuietAtSwitch();
+}
+
+function installPreparedDirectoryBundle(
+    decoded: DecodedBundle,
+    switchState: { installed: boolean; authorityReported: boolean },
+    {
+        epoch,
+        old,
+        branchState,
+        reportAuthorityReplaced,
+    }: {
+        epoch: string;
+        old: CrdtPersistenceAuthority;
+        branchState: BranchStoreState;
+        reportAuthorityReplaced: () => void;
+    }
+): void {
+    // Drain writes owned by the outgoing repository and install the incoming
+    // decoded bundle in one synchronous turn after `beginReset` so branch
+    // hydrations never project Main over a live outgoing project.
+    flushAutomergeStorageWrites();
+    automergeRepository.installPrepared(decoded, () => {
+        switchState.installed = true;
+        beginPersistenceReplacement({ epoch, old });
+        resetAutomergeStorageProjections(DOC_PREFIX_ROOT);
+        agentProjectRepairStateStore.set(null);
+        reportAuthorityReplaced();
+        resetActionReplayAuthority();
+        // The directory bundle's root is its saved active project. Branch
+        // metadata is stored separately and may still name the outgoing
+        // project, so project the default Main list recorded in the reset.
+        branchStore.set(branchState);
+    });
+}
+
+async function commitExternalProjectBundle(
+    bundle: DocumentBundle,
+    { onAuthorityReplaced, isQuietAtSwitch }: CommitExternalProjectDocumentInput = {}
+): Promise<CrdtProjectResetResult> {
+    // Decode before recording the durable branch reset marker so the outgoing
+    // project stays untouched and branch hydrations keep its live branch list
+    // while worker decoding runs.
+    const decoded = await automergeRepository.prepareLoad({ bundle });
+    if (!decoded) {
+        throw new Error('Project directory document is empty');
+    }
+    if (isTransportActive(isQuietAtSwitch)) {
+        return { status: 'transport-active' };
+    }
+
+    let old: CrdtPersistenceAuthority;
+    try {
+        old = await readDurablePersistenceAuthority();
+    } catch (error) {
+        logger.error(
+            new Error('[prepareExternalProjectDocument] Could not read the durable persistence authority', {
+                cause: error,
+            })
+        );
+        return { status: 'refused', reason: 'authority-unavailable' };
+    }
+
+    const epoch = crypto.randomUUID();
+    // The exact authority the replacement's first full save will commit:
+    // the compare-and-swap claims `old`, so the record can name its
+    // result before the save runs, and that is what makes a crash
+    // classifiable and prevents cross-project merges.
+    const target = advancePersistenceAuthority(old, epoch, DEFAULT_CRDT_ROOT_LINEAGE);
+    const branchState = createDefaultBranchStoreState();
+
+    const begun = await branchStateAuthority.beginReset({ old, target, intended: branchState });
+    if (begun.status === 'refused') {
+        return { status: 'refused', reason: begun.reason };
+    }
+
+    if (isTransportActive(isQuietAtSwitch)) {
+        await withdrawBegunReset(begun.handle);
+        return { status: 'transport-active' };
+    }
+
+    const switchState = { installed: false, authorityReported: false };
+    function reportAuthorityReplaced(): void {
+        if (switchState.authorityReported) {
+            return;
+        }
+        switchState.authorityReported = true;
+        onAuthorityReplaced?.();
+    }
+
+    try {
+        installPreparedDirectoryBundle(decoded, switchState, {
+            epoch,
+            old,
+            branchState,
+            reportAuthorityReplaced,
+        });
+    } catch (error) {
+        if (switchState.installed) {
+            reportAuthorityReplaced();
+            throw error;
+        }
+        await withdrawBegunReset(begun.handle);
+        throw error;
+    }
+
+    return {
+        status: 'replaced',
+        finalize: () => branchStateAuthority.finalizeReset(begun.handle, committedPersistenceAuthority()),
+    };
+}
+
 /** Decode and verify external project truth before the current document can be replaced. */
 export async function prepareExternalProjectDocument(
     bytes: Uint8Array,
     projectId: string
 ): Promise<{
-    commit: (shouldContinue: () => boolean) => Promise<boolean>;
+    commit: (input?: CommitExternalProjectDocumentInput) => Promise<CrdtProjectResetResult>;
     rootMediaSlots: { tracks: unknown; arrangements: unknown };
 }> {
     const bundle = decodeSdawFile(bytes);
@@ -43,31 +182,6 @@ export async function prepareExternalProjectDocument(
 
     return {
         rootMediaSlots: { tracks: root.tracks ?? null, arrangements: root.arrangements ?? null },
-        commit: (shouldContinue) =>
-            runCrdtPersistenceLoad(async ({ shouldCommit }) => {
-                const canCommit = () => shouldCommit() && shouldContinue();
-                if (!canCommit()) {
-                    return { loaded: false, snapshot: null };
-                }
-                const previous = await loadPersistenceSnapshotFromIdb();
-                if (!canCommit()) {
-                    return { loaded: false, snapshot: null };
-                }
-                const loaded = await automergeRepository.loadAll({ bundle, shouldCommit: canCommit });
-                if (!loaded || !canCommit()) {
-                    return { loaded: false, snapshot: null };
-                }
-                resetActionReplayAuthority();
-                await whenBranchStateSettled();
-                if (!canCommit()) {
-                    return { loaded: false, snapshot: null };
-                }
-                // The directory bundle's root is its saved active project. Branch
-                // metadata is stored separately and may still name the outgoing project.
-                return {
-                    loaded: true,
-                    snapshot: { authority: previous?.authority ?? EMPTY_PERSISTENCE_AUTHORITY, bundle },
-                };
-            }),
+        commit: (input) => commitExternalProjectBundle(bundle, input),
     };
 }

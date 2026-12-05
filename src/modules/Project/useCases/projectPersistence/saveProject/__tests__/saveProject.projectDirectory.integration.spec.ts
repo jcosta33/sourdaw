@@ -1342,9 +1342,9 @@ describe('project directory save and cold Recent open', () => {
                     await hold();
                 });
             } else if (boundary === 'unload') {
-                const unload = runtime.plugins.unloadPlugin;
-                vi.spyOn(runtime.plugins, 'unloadPlugin').mockImplementationOnce(async (...args) => {
-                    await unload(...args);
+                const unload = runtime.plugins.unloadPluginsBeforeProjectSwitch;
+                vi.spyOn(runtime.plugins, 'unloadPluginsBeforeProjectSwitch').mockImplementationOnce(async () => {
+                    await unload();
                     await hold();
                 });
             } else {
