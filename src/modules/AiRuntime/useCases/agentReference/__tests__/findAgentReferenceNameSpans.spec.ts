@@ -69,7 +69,15 @@ describe('findAgentReferenceNameSpans unindexed names', () => {
 
         expect(findAgentReferenceNameSpans(fixture.digitRequest, fixture.name, 'exact', siblings)).toEqual(expected);
         expect(findAgentReferenceNameSpans(fixture.request, fixture.name, 'exact', siblings)).toEqual(expected);
-        expect(findAgentReferenceNameSpans(fixture.request, fixture.otherName, 'exact', [fixture.name])).toEqual([]);
+    });
+
+    it('refuses a different index beside the same name', () => {
+        const request = 'mute 02 kick';
+
+        expect(findAgentReferenceNameSpans(request, '01 Kick', 'exact', ['02 Kick'])).toEqual([]);
+        expect(findAgentReferenceNameSpans(request, '02 Kick', 'exact', ['01 Kick'])).toEqual([
+            { start: 5, end: 12, closeness: 'typed' },
+        ]);
     });
 
     it('does not read a numbered marker on the next line as a position beside the name', () => {
@@ -81,6 +89,19 @@ describe('findAgentReferenceNameSpans unindexed names', () => {
         expect(findAgentReferenceNameSpans(request, '02 Snare', 'exact', ['01 Kick'])).toEqual([
             { start: 21, end: 26, closeness: 'without-index' },
         ]);
+        expect(findAgentReferenceNameSpans('1. mute kick\n2. snare', '02 Snare', 'exact', ['01 Kick'])).toEqual([
+            { start: 16, end: 21, closeness: 'without-index' },
+        ]);
+        expect(findAgentReferenceNameSpans('mute kick 2\nsnare', '02 Snare', 'exact', ['01 Kick'])).toEqual([
+            { start: 12, end: 17, closeness: 'without-index' },
+        ]);
+    });
+
+    it('does not read a number sign on the next line as a position beside the name', () => {
+        expect(
+            findAgentReferenceNameSpans('1. mute kick track\n2. solo snare', '01 Kick', 'exact', ['02 Snare'])
+        ).toEqual([{ start: 8, end: 12, closeness: 'without-index' }]);
+        expect(findAgentReferenceNameSpans('mute kick track 2', '01 Kick', 'exact', ['02 Kick'])).toEqual([]);
     });
 
     it.each(['mute kick two', 'mute kick second', 'mute kick 2'])(

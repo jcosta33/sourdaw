@@ -58,9 +58,6 @@ const ANY_OR_NO_JOINER = '([^\\p{L}\\p{N}]*)';
  */
 const ADJACENT_WORD_WINDOW = 64;
 
-/** The word opening the text past any punctuation or space before it, and what follows that word. */
-const WORD_AFTER = /^[^\p{L}\p{N}]*([\p{L}\p{N}]+)(.*)$/su;
-
 /**
  * The word closing the text past any space or punctuation after it, short of a sentence stop, a
  * list comma or a line break, which part a name from the word beyond them ("track 2, kick").
@@ -446,7 +443,7 @@ function readsAsPosition(word: string, rest: string): boolean {
     if (!NUMBER_SIGN_WORDS.includes(word)) {
         return false;
     }
-    const next = WORD_AFTER.exec(rest);
+    const next = NEIGHBOUR_AFTER.exec(rest);
     return next !== null && readsAsPositionWord(next[1] ?? '', next[2] ?? '');
 }
 
