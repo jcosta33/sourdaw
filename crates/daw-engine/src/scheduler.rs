@@ -40,7 +40,7 @@ use daw_dsp::grinder::engine::GrinderEngine;
 use daw_dsp::grinder::nam::native_admission::{NativeGrinderModelRequest, NativePreparedNam};
 use daw_dsp::knead::engine::KneadEngine;
 use daw_dsp::levain::{LevainInstance, LEVAIN_BLOCK_FRAMES};
-use daw_dsp::primitives::sanitize::sanitize_block;
+use daw_dsp::primitives::{db_to_linear, sanitize::sanitize_block};
 use daw_dsp::proof::chain::ProofChain;
 use daw_dsp::proof::parameter_registry::{self as proof_parameters, NativeAdmission};
 use daw_dsp::toaster::transient::TransientShaperError;
@@ -319,6 +319,7 @@ pub enum BuiltinEffectType {
     Scoring,
     TransientShaper,
     StockEq,
+    StockGain,
 }
 
 impl BuiltinEffectType {
@@ -341,6 +342,7 @@ impl BuiltinEffectType {
             Self::Scoring => "native-scoring",
             Self::TransientShaper => "transient-shaper",
             Self::StockEq => "builtin-eq",
+            Self::StockGain => "builtin-gain",
         }
     }
 
@@ -363,6 +365,7 @@ impl BuiltinEffectType {
             "native-scoring" => Some(Self::Scoring),
             "transient-shaper" => Some(Self::TransientShaper),
             "builtin-eq" => Some(Self::StockEq),
+            "builtin-gain" => Some(Self::StockGain),
             _ => None,
         }
     }
@@ -403,6 +406,7 @@ impl BuiltinEffectType {
             Self::Scoring => false,
             Self::TransientShaper => false,
             Self::StockEq => false,
+            Self::StockGain => false,
         }
     }
 
@@ -433,7 +437,8 @@ impl BuiltinEffectType {
             | Self::GrandBoule
             | Self::Scoring
             | Self::TransientShaper
-            | Self::StockEq => &[],
+            | Self::StockEq
+            | Self::StockGain => &[],
         }
     }
 }
@@ -1206,6 +1211,7 @@ pub enum PluginCore {
     Scoring(Box<ScoringBody>),
     TransientShaper(Box<TransientShaperBody>),
     StockEq(Box<StockEqBody>),
+    StockGain(StockGainBody),
     Native(Box<dyn NativePlugin>),
 }
 
@@ -1253,6 +1259,7 @@ impl PluginCore {
                 Self::transient_shaper_with_patch(sample_rate, &[])?
             }
             BuiltinEffectType::StockEq => Self::stock_eq_with_patch(sample_rate, &[]),
+            BuiltinEffectType::StockGain => Self::stock_gain_with_patch(&[]),
         })
     }
 
@@ -1494,6 +1501,16 @@ impl PluginCore {
         Self::StockEq(Box::new(body))
     }
 
+    pub fn stock_gain_with_patch(patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockGainBody { amplitude: 1.0 };
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockGain(body)
+    }
+
     /// The detection channel of the Tuner this core is, or `None` for every
     /// other core.
     ///
@@ -1509,6 +1526,7 @@ impl PluginCore {
             Self::Knead(_)
             | Self::TransientShaper(_)
             | Self::StockEq(_)
+            | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
@@ -1542,6 +1560,7 @@ impl PluginCore {
             Self::Scoring(_) => Some(BuiltinEffectType::Scoring),
             Self::TransientShaper(_) => Some(BuiltinEffectType::TransientShaper),
             Self::StockEq(_) => Some(BuiltinEffectType::StockEq),
+            Self::StockGain(_) => Some(BuiltinEffectType::StockGain),
             Self::Native(_) => None,
         }
     }
@@ -1574,6 +1593,7 @@ impl PluginCore {
             Self::Knead(_)
             | Self::TransientShaper(_)
             | Self::StockEq(_)
+            | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1613,6 +1633,7 @@ impl PluginCore {
             Self::Knead(_)
             | Self::TransientShaper(_)
             | Self::StockEq(_)
+            | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1640,6 +1661,7 @@ impl PluginCore {
             Self::Knead(_)
             | Self::TransientShaper(_)
             | Self::StockEq(_)
+            | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
@@ -1694,6 +1716,7 @@ impl PluginCore {
             Self::Knead(_)
             | Self::TransientShaper(_)
             | Self::StockEq(_)
+            | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Toaster(_)
@@ -4748,6 +4771,36 @@ impl TransientShaperBody {
     }
 }
 
+/// The native stock Gain insert caches the amplitude for its `gain-level` dB control.
+pub struct StockGainBody {
+    amplitude: f32,
+}
+
+impl StockGainBody {
+    pub fn addresses_parameter(name: &str) -> bool {
+        name == "gain_db"
+    }
+
+    /// Clamp to the descriptor range before the mapper narrows a wire value.
+    pub fn clamp_parameter(name: &str, value: f64) -> Option<f64> {
+        (Self::addresses_parameter(name) && value.is_finite()).then(|| value.clamp(-60.0, 24.0))
+    }
+
+    fn set_param(&mut self, name: &str, value: f32) -> bool {
+        let Some(db) = Self::clamp_parameter(name, f64::from(value)) else {
+            return false;
+        };
+        self.amplitude = db_to_linear(db as f32);
+        true
+    }
+
+    fn process(&self, left: &mut [f32], right: &mut [f32], frames: usize) {
+        for sample in left[..frames].iter_mut().chain(&mut right[..frames]) {
+            *sample *= self.amplitude;
+        }
+    }
+}
+
 /// Apply an addressed device parameter to the built-in body it names,
 /// answering whether the address and the body agreed.
 ///
@@ -4844,6 +4897,7 @@ fn apply_builtin_named_param(instance: &mut PluginCore, name: &str, value: f32) 
         PluginCore::Proof(body) => body.set_param(name, value),
         PluginCore::TransientShaper(body) => body.set_param(name, value),
         PluginCore::StockEq(body) => body.set_param(name, value),
+        PluginCore::StockGain(body) => body.set_param(name, value),
         PluginCore::Scoring(body) => {
             body.set_param(name, value);
             true
@@ -9029,6 +9083,9 @@ fn process_device(
         PluginCore::StockEq(body) => {
             body.process(left, right, frames);
         }
+        PluginCore::StockGain(body) => {
+            body.process(left, right, frames);
+        }
         PluginCore::Knead(engine) => {
             engine.process_block(left, right);
         }
@@ -10157,6 +10214,7 @@ mod tests {
             BuiltinEffectType::Scoring,
             BuiltinEffectType::TransientShaper,
             BuiltinEffectType::StockEq,
+            BuiltinEffectType::StockGain,
         ] {
             // No wildcard: a variant added to the registry and forgotten in
             // the list above fails to compile here rather than going unpinned.
@@ -10174,7 +10232,8 @@ mod tests {
                 | BuiltinEffectType::Levain
                 | BuiltinEffectType::Scoring
                 | BuiltinEffectType::TransientShaper
-                | BuiltinEffectType::StockEq => {}
+                | BuiltinEffectType::StockEq
+                | BuiltinEffectType::StockGain => {}
             }
             assert_eq!(
                 BuiltinEffectType::from_name(builtin.name()),
@@ -30043,6 +30102,62 @@ mod timeline_tests {
         });
         // The -12 dB coefficients work with the +12 dB band's actual history.
         assert!((left[0] - 0.156_415_92).abs() < 1e-6);
+        assert_eq!(right, left);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn stock_gain_live_named_writes_and_processing_do_not_allocate() {
+        let mut harness = Harness::new(16);
+        track_with_constant_clip(&mut harness, 1, 9, 0.5, 8);
+        let kind = BuiltinEffectType::from_name("builtin-gain").expect("stock Gain is registered");
+        let gain = PluginCore::builtin(kind, 48_000.0).unwrap();
+        assert_eq!(gain.declared_latency_frames(), None);
+        harness.send(GraphCommand::AddDetachedEffect(7, gain, None));
+        harness.send(insert_track_device(1, effect(7), 0));
+        harness.playing();
+
+        let param = DeviceParam::BuiltinNamed(BuiltinParamName::parse("gain_db").unwrap());
+        let stages = [
+            (GraphCommand::SetParam(7, param, 20.0), 5.0),
+            (
+                GraphCommand::AutomateDeviceParam {
+                    effect_id: 7,
+                    param: DeviceParamTarget::Builtin(param),
+                    value: 0.0,
+                    at_frame: 4,
+                },
+                0.5,
+            ),
+        ];
+        for (command, expected) in stages {
+            assert!(harness.command_tx.push(command).is_ok());
+            let mut left = [0.0; 4];
+            let mut right = [0.0; 4];
+            assert_no_alloc::assert_no_alloc(|| {
+                harness.scheduler.update_graph();
+                harness.scheduler.process_block(&mut left, &mut right, 4);
+            });
+            assert_eq!(left, [expected; 4]);
+            assert_eq!(right, left);
+        }
+    }
+
+    #[test]
+    fn stock_gain_applies_to_the_master_insert_mix() {
+        let mut harness = Harness::new(16);
+        track_with_constant_clip(&mut harness, 1, 9, 0.03125, 4);
+        track_with_constant_clip(&mut harness, 2, 10, 0.015625, 4);
+        let param = BuiltinParamName::parse("gain_db").unwrap();
+        harness.send(GraphCommand::AddEffect(
+            7,
+            PluginCore::stock_gain_with_patch(&[(param, 20.0)]),
+            None,
+        ));
+        harness.playing();
+
+        let (left, right) = harness.render(4);
+        assert_eq!(left, [0.46875; 4]);
         assert_eq!(right, left);
     }
 

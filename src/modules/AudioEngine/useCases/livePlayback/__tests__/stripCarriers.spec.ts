@@ -341,6 +341,32 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('audio-1')).toEqual({ carrier: 'native' });
     });
 
+    it('keeps a clip and attached effect on the native carrier through stock Gain on a downstream send return', () => {
+        const carriers = carriersOf({
+            stripTracks: [
+                createTrack({
+                    id: 'audio-1',
+                    outputId: 'bus-1',
+                    devices: [pluginDevice({ id: 'plugin', name: 'Harness Effect', instanceId: 'i1' })],
+                }),
+                createTrack({
+                    id: 'bus-1',
+                    kind: 'bus',
+                    sends: [{ busId: 'return', level: 0.5, preFader: false }],
+                }),
+                createTrack({
+                    id: 'return',
+                    kind: 'bus',
+                    devices: [createDevice({ id: 'gain', type: 'builtin-gain', parameterValues: { 'gain-level': 6 } })],
+                }),
+            ],
+            attachedInstanceIds: new Set(['i1']),
+            programme: programmeFor(['audio-1']),
+        });
+
+        expect(carriers.get('audio-1')).toEqual({ carrier: 'native' });
+    });
+
     // Rule 2. The live input reaches the Web Audio strip and nothing else, so
     // gating that strip would take a musician's own signal out of their
     // headphones mid-take.

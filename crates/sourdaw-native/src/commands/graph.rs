@@ -181,7 +181,7 @@ use daw_engine::plugin_slot::{
 use daw_engine::scheduler::{
     precedence_first, BuiltinEffectType, GrandBoulePreviewEvent, GraphCommand,
     GraphProgressSnapshot, GrinderModelUpdate, PluginCore, ScoringReading, ScoringTelemetry,
-    StockEqBody, TIMELINE_CHAIN_SLOT_BUDGET,
+    StockEqBody, StockGainBody, TIMELINE_CHAIN_SLOT_BUDGET,
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipFade,
@@ -2844,6 +2844,16 @@ fn stock_eq_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, Gr
     builtin_named_parameter(key, device_id)
 }
 
+fn stock_gain_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, GraphRefusal> {
+    if !StockGainBody::addresses_parameter(key) {
+        return Err(GraphRefusal::NoStockGainParameter {
+            device_id: device_id.to_string(),
+            key: key.to_string(),
+        });
+    }
+    builtin_named_parameter(key, device_id)
+}
+
 fn normalized_builtin_parameter_value(
     builtin: Option<BuiltinEffectType>,
     key: &str,
@@ -2859,6 +2869,11 @@ fn normalized_builtin_parameter_value(
                 }
             })
         }
+        Some(BuiltinEffectType::StockGain) => StockGainBody::clamp_parameter(key, value)
+            .ok_or_else(|| GraphRefusal::NoStockGainParameter {
+                device_id: device_id.to_string(),
+                key: key.to_string(),
+            }),
         Some(BuiltinEffectType::TransientShaper) => Ok(value.clamp(0.0, 2.0)),
         _ => Ok(value),
     }
@@ -3031,6 +3046,9 @@ fn builtin_parameter(
         }
         BuiltinEffectType::StockEq => {
             stock_eq_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
+        }
+        BuiltinEffectType::StockGain => {
+            stock_gain_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
         }
         BuiltinEffectType::Knead => {
             DeviceParam::from_name(key).ok_or_else(|| GraphRefusal::KneadUnmapped {
@@ -3858,6 +3876,10 @@ fn map_device(
                     Vec::new(),
                 )
             })
+        }
+        BuiltinEffectType::StockGain => {
+            resolved_param_writes(device, |key| stock_gain_parameter(key, &device.id))
+                .map(|patch| (PluginCore::stock_gain_with_patch(&patch), Vec::new()))
         }
         BuiltinEffectType::Scoring => {
             resolved_param_writes(device, |key| builtin_named_parameter(key, &device.id)).map(
@@ -15826,6 +15848,185 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct RunningHostedEffect {
+        processed_frames: usize,
+    }
+
+    impl daw_engine::plugin_slot::NativePlugin for RunningHostedEffect {
+        fn process_audio(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
+            for frame in 0..frames {
+                let phase = self.processed_frames as f32;
+                left[frame] += (phase + 17.0) / 8192.0;
+                right[frame] -= (phase * 3.0 + 7.0) / 8192.0;
+                self.processed_frames += 1;
+            }
+        }
+
+        fn name(&self) -> &str {
+            "Running Hosted Effect Fixture"
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn stock_gain_splices_into_a_rolling_send_return_without_interrupting_the_hosted_effect() {
+        // The direct copy stays dry and the send carries half the signal.
+        assert_rolling_stock_gain("return", |gain| 1.0 + 0.5 * gain);
+    }
+
+    #[test]
+    fn stock_gain_splices_into_the_rolling_project_master_without_interrupting_the_hosted_effect() {
+        // Both copies pass through the Master rack.
+        assert_rolling_stock_gain("master", |gain| 1.5 * gain);
+    }
+
+    fn assert_rolling_stock_gain(strip_id: &str, mix_gain: impl Fn(f32) -> f32) {
+        const RATE: f32 = 48_000.0;
+        const BLOCK: usize = 8;
+        const FRAMES: usize = 5 * BLOCK;
+        const HOSTED_ID: usize = 1_007;
+
+        let mut samples = TimelineSamplePool::default();
+        samples.insert(
+            "phase".to_string(),
+            TimelineSample {
+                left: (1..=FRAMES)
+                    .map(|frame| frame as f32 / 8192.0)
+                    .collect::<Vec<_>>()
+                    .into(),
+                right: (0..FRAMES)
+                    .map(|frame| -((2 * frame + 1) as f32) / 8192.0)
+                    .collect::<Vec<_>>()
+                    .into(),
+                sample_rate: RATE,
+            },
+        );
+        let mut registry = GraphRegistry::default();
+        let mut renderer = OfflineRenderer::new(RATE, 128);
+        // Replace only the external plugin at its existing engine registration
+        // seam. Mapping and the running scheduler still own its placement.
+        renderer
+            .push(GraphCommand::AddHostedPlugin(
+                HOSTED_ID,
+                Box::new(RunningHostedEffect::default()),
+                MidiNoteStore::new(),
+            ))
+            .unwrap();
+        let mut setup = hosted_plugin_strip(true, false);
+        setup[0]["state"] = strip_state(1.0);
+        let commands = setup.as_array_mut().unwrap();
+        commands.insert(
+            0,
+            json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+        );
+        commands.extend([
+            json!({ "kind": "create-track-strip", "trackId": "master", "name": "Master",
+                    "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                    "contributesAudio": false }),
+            json!({ "kind": "create-bus-strip", "busId": "routed", "name": "Routed",
+                    "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                    "contributesAudio": false }),
+            json!({ "kind": "create-bus-strip", "busId": "return", "name": "Return",
+                    "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                    "contributesAudio": false }),
+            json!({ "kind": "set-track-output", "trackId": "lead",
+                    "target": { "kind": "bus", "busId": "routed" } }),
+            json!({ "kind": "set-track-output", "trackId": "routed",
+                    "target": { "kind": "track", "trackId": "master" } }),
+            json!({ "kind": "add-send", "trackId": "routed", "busId": "return",
+                    "tap": "post-fader", "level": 0.5 }),
+            json!({ "kind": "set-track-output", "trackId": "return",
+                    "target": { "kind": "track", "trackId": "master" } }),
+            json!({ "kind": "set-track-output", "trackId": "master", "target": { "kind": "master" } }),
+            json!({ "kind": "schedule-clip", "playback": {
+                        "trackId": "lead", "source": { "sourceId": "phase" },
+                        "startTime": 0, "sourceOffsetSeconds": 0,
+                        "durationSeconds": FRAMES as f64 / f64::from(RATE),
+                        "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+                    } }),
+        ]);
+        let mapped = map_bound_batch(
+            &batch(setup),
+            &mut registry,
+            &samples,
+            RATE,
+            &attached("inst-1", HOSTED_ID),
+        )
+        .expect("the clip, attached effect and send route must map before the edit");
+        send_mapped(&mut renderer, mapped.ops);
+
+        let stages = [
+            ("before", None, 1.0),
+            (
+                "insert",
+                Some(
+                    json!({ "kind": "insert-device", "trackId": strip_id, "index": 0,
+                    "device": { "id": "gain", "type": "builtin-gain", "bypassed": false,
+                                "parameterValues": { "gain_db": 20 } } }),
+                ),
+                10.0,
+            ),
+            (
+                "bypass",
+                Some(json!({ "kind": "set-device-bypass", "trackId": strip_id,
+                             "deviceId": "gain", "bypassed": true })),
+                1.0,
+            ),
+            (
+                "enable before removing",
+                Some(json!({ "kind": "set-device-bypass", "trackId": strip_id,
+                             "deviceId": "gain", "bypassed": false })),
+                10.0,
+            ),
+            (
+                "remove",
+                Some(json!({ "kind": "remove-device", "trackId": strip_id, "deviceId": "gain" })),
+                1.0,
+            ),
+        ];
+        for (index, (stage, command, gain)) in stages.into_iter().enumerate() {
+            if let Some(command) = command {
+                admit_and_send(&mut registry, &mut renderer, json!([command]), &samples)
+                    .unwrap_or_else(|reason| panic!("{stage} must map: {reason}"));
+            }
+            let (left, right) = renderer.render(BLOCK);
+            let position = renderer.transport_position();
+            assert!(position.playing, "{stage}");
+            assert_eq!(
+                position.playhead_frame,
+                ((index + 1) * BLOCK) as u64,
+                "{stage}"
+            );
+            assert_eq!(renderer.master_summing_depth(), 0, "{stage}");
+            let mix = mix_gain(gain);
+            for offset in 0..BLOCK {
+                let frame = (index * BLOCK + offset) as f32;
+                assert_eq!(
+                    left[offset],
+                    (2.0 * frame + 18.0) / 8192.0 * mix,
+                    "{stage} left frame {frame}"
+                );
+                assert_eq!(
+                    right[offset],
+                    -(5.0 * frame + 8.0) / 8192.0 * mix,
+                    "{stage} right frame {frame}"
+                );
+            }
+        }
+        assert_eq!(
+            renderer.timeline_diagnostics(),
+            TimelineRtDiagnosticsSnapshot::default()
+        );
+    }
+
     #[test]
     fn offline_stock_eq_and_hosted_effect_render_in_rack_order() {
         const HOSTED_ID: usize = 1_007;
@@ -16346,6 +16547,110 @@ mod tests {
             refusal.contains("device 'd-eq' has no stock EQ parameter 'other_gain'"),
             "{refusal}"
         );
+    }
+
+    #[test]
+    fn stock_gain_refuses_an_unknown_patch_parameter_naming_the_device() {
+        let refusal = map_unbound_batch(
+            &batch(strip_with_device(
+                "d-gain",
+                "builtin-gain",
+                json!({ "level": 3 }),
+            )),
+            &mut GraphRegistry::default(),
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect_err("stock Gain rejects names outside its vocabulary");
+        assert!(
+            refusal.contains("device 'd-gain' has no stock Gain parameter 'level'"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn stock_gain_applies_default_saved_immediate_and_stamped_db_values_offline() {
+        use daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+
+        const RATE: f32 = 48_000.0;
+        let after_stamp = OFFLINE_BLOCK_FRAMES + 2;
+        let ceiling = 0.5 * 10.0_f32.powf(24.0 / 20.0);
+        let cases = [
+            ("unity default", json!({}), None, 0.5, 0.5),
+            (
+                "saved ceiling",
+                json!({ "gain_db": f64::MAX }),
+                None,
+                ceiling,
+                ceiling,
+            ),
+            (
+                "immediate floor",
+                json!({}),
+                Some(
+                    json!({ "kind": "set-device-parameters", "trackId": "t1", "deviceId": "d-gain",
+                             "values": { "gain_db": -f64::MAX } }),
+                ),
+                0.0005,
+                0.0005,
+            ),
+            (
+                "stamped ceiling at the next render block",
+                json!({ "gain_db": -20 }),
+                Some(json!({ "kind": "write-device-parameter",
+                    "target": { "kind": "device-parameter", "trackId": "t1", "deviceId": "d-gain",
+                                "parameterId": "gain_db" },
+                    "write": { "shape": "step", "time": OFFLINE_BLOCK_FRAMES as f64 / f64::from(RATE),
+                               "value": f64::MAX }
+                })),
+                0.05,
+                ceiling,
+            ),
+        ];
+        let samples = sample_pool();
+        for (route, patch, write, first_block, next_block) in cases {
+            let mut commands = strip_with_device("d-gain", "builtin-gain", patch);
+            let commands_list = commands.as_array_mut().unwrap();
+            commands_list.extend(write);
+            commands_list.push(json!({
+                "kind": "schedule-clip",
+                "playback": {
+                    "trackId": "t1", "source": { "sourceId": "source-a" },
+                    "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 0.1,
+                    "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+                }
+            }));
+            let ops = map_offline_batch(
+                &batch(commands),
+                &samples,
+                &mut LevainBankStore::default(),
+                RATE,
+                &mut HostedInstances::default(),
+            )
+            .unwrap_or_else(|refusal| panic!("{route} must map offline: {refusal}"));
+            let (left, right) = render_offline_ops(
+                ops,
+                after_stamp,
+                OfflineRenderHead::EngineFrameZero,
+                RATE,
+                None,
+                &InFlightRender::uncancellable(),
+            )
+            .unwrap();
+            assert_eq!(left, right, "{route}");
+            assert_eq!(left.len(), after_stamp, "{route}");
+            for (frame, sample) in left.into_iter().enumerate() {
+                let expected = if frame < OFFLINE_BLOCK_FRAMES {
+                    first_block
+                } else {
+                    next_block
+                };
+                assert!(
+                    (sample - expected).abs() < 1e-6,
+                    "{route} frame {frame}: {sample} != {expected}"
+                );
+            }
+        }
     }
 
     #[test]

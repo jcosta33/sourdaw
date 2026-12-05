@@ -166,6 +166,18 @@ describe('projectDeviceForNativeBody', () => {
         expect(body.addressesParameter('unknown')).toBe(false);
     });
 
+    it('projects the saved stock Gain level in decibels', () => {
+        const projected = projectDeviceForNativeBody(
+            createDevice({
+                id: 'device-a',
+                type: 'builtin-gain',
+                parameterValues: { 'gain-level': -20, unknown: 42 },
+            })
+        );
+
+        expect(projected.parameterValues).toEqual({ gain_db: -20 });
+    });
+
     it('returns a device of a type the engine builds no body for exactly as it stands', () => {
         const device = createDevice({ id: 'device-a', type: 'builtin-filter', parameterValues: { oscEngine: 2 } });
 
