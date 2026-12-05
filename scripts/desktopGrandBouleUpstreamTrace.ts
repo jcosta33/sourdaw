@@ -15,6 +15,8 @@ export type UpstreamAudioTrace = {
     faultCount: number;
     faults: Fault[];
 };
+type UpstreamTraceFailure =
+    'marker-missing' | 'marker-invalid' | 'upstream-events-invalid' | 'capture-callbacks-missing';
 
 const MAX_FAULT_ROWS = 64;
 const MAX_BLOCK_SIZES = 16;
@@ -156,7 +158,10 @@ export function collectGrandBouleUpstreamTrace(markerName: string) {
                 recordAudioFault(summary, lastCallback.get(thread), location, event.name, args);
             }
         },
-        finish(complete: boolean, markedRendererMs: number | undefined): UpstreamAudioTrace {
+        finish(
+            complete: boolean,
+            markedRendererMs: number | undefined
+        ): { summary: UpstreamAudioTrace; failure: UpstreamTraceFailure | null } {
             const traceRendererMs = summary.rendererClock?.rendererMs;
             if (
                 markers !== 1 ||
@@ -167,8 +172,18 @@ export function collectGrandBouleUpstreamTrace(markerName: string) {
             ) {
                 summary.rendererClock = null;
             }
-            summary.status = complete && !malformed && summary.rendererClock ? 'complete' : 'incomplete';
-            return summary;
+            let failure: UpstreamTraceFailure | null = null;
+            if (markers === 0) {
+                failure = 'marker-missing';
+            } else if (!summary.rendererClock) {
+                failure = 'marker-invalid';
+            } else if (malformed) {
+                failure = 'upstream-events-invalid';
+            } else if (summary.captureCallbacks === 0) {
+                failure = 'capture-callbacks-missing';
+            }
+            summary.status = complete && !failure ? 'complete' : 'incomplete';
+            return { summary, failure };
         },
     };
 }
