@@ -368,6 +368,47 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
     });
 
     it.each([
+        ['duplicate Forget That', [{ name: 'duplicateTrack', arguments: { trackId: 'track-forget-that' } }]],
+        [
+            'turn up Forget That 2 dB',
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-forget-that', deltaDb: 2 } }],
+        ],
+    ] as const)('still grounds valid command %j targeting a track named "Forget That"', (prompt, calls) => {
+        const namedContext: ProjectContext = {
+            ...context,
+            tracks: [...context.tracks, createTrack({ id: 'track-forget-that', name: 'Forget That' })],
+        };
+        const result = bridgeGroundedLlmToolCalls({
+            calls,
+            prompt,
+            context: namedContext,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toHaveLength(1);
+    });
+
+    it.each([
+        ['turn Vocals down 2 dB at bar 5', { trackId: 'track-vocals', deltaDb: -2 }],
+        ['set Vocals volume to 75% at bar 5', { trackId: 'track-vocals', gain: 0.75 }],
+    ] as const)('names "at bar 5" when refusing %j', (prompt, args) => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [{ name: 'setTrackGain', arguments: args }],
+            prompt,
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: describeRangeRefusal('at bar 5') },
+        ]);
+    });
+
+    it.each([
         ['turn Vocals down 2 dB, in the chorus alone', 'in the chorus alone'],
         ['turn Vocals down 2 dB, over 4 bars as is', 'over 4 bars as is'],
         ['turn Vocals down 2 dB, in the chorus as is', 'in the chorus as is'],

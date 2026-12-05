@@ -10,6 +10,7 @@ import { statesLevelRange } from './statesLevelRange';
 type GroundingCatalogEntry = ReturnType<typeof getExecutableAppActionGroundingCatalog>[number];
 
 const LEVEL_RANGE_OPENER = /\b(?:in|during|over|across|from|for)\b/giu;
+const FALLBACK_RANGE_OPENER = /\b(?:at|on)\b/giu;
 const TRAILING_SEPARATORS = /[\s\-–—:/~*([]+$/u;
 
 function hasLevelFigure(masked: string): boolean {
@@ -33,6 +34,29 @@ function findFigureEnd(masked: string): number | null {
     return lastEnd;
 }
 
+function findRangeWithOpener(input: {
+    clause: LevelClause;
+    context: ProjectContext;
+    entry: GroundingCatalogEntry;
+    figureEnd: number;
+    opener: RegExp;
+}): string | null {
+    const { clause, context, entry, figureEnd, opener } = input;
+    const afterFigure = clause.masked.slice(figureEnd);
+    for (const match of afterFigure.matchAll(opener)) {
+        const cut = figureEnd + match.index;
+        const rangeClause: LevelClause = {
+            text: clause.text.slice(cut),
+            masked: clause.masked.slice(cut),
+        };
+        const prefixMasked = clause.masked.slice(0, cut).replace(TRAILING_SEPARATORS, '');
+        if (hasLevelFigure(prefixMasked) && statesLevelRange({ clause: rangeClause, context, entry })) {
+            return rangeClause.text.trim();
+        }
+    }
+    return null;
+}
+
 /**
  * When a `setTrackGain` clause carrying a target and a level figure (`%` or `dB`) fails level reading
  * because a trailing range or song-stretch phrase ("in the chorus", "from bar 5") limits it to part of
@@ -52,17 +76,8 @@ export function findInlineLevelRange(input: {
     if (figureEnd === null) {
         return null;
     }
-    const afterFigure = clause.masked.slice(figureEnd);
-    for (const match of afterFigure.matchAll(LEVEL_RANGE_OPENER)) {
-        const cut = figureEnd + match.index;
-        const rangeClause: LevelClause = {
-            text: clause.text.slice(cut),
-            masked: clause.masked.slice(cut),
-        };
-        const prefixMasked = clause.masked.slice(0, cut).replace(TRAILING_SEPARATORS, '');
-        if (hasLevelFigure(prefixMasked) && statesLevelRange({ clause: rangeClause, context, entry })) {
-            return rangeClause.text.trim();
-        }
-    }
-    return null;
+    return (
+        findRangeWithOpener({ clause, context, entry, figureEnd, opener: LEVEL_RANGE_OPENER }) ??
+        findRangeWithOpener({ clause, context, entry, figureEnd, opener: FALLBACK_RANGE_OPENER })
+    );
 }

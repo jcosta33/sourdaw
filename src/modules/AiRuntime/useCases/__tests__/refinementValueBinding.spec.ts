@@ -7507,6 +7507,40 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
 
             expect(result).toEqual({ status: 'removes' });
         });
+
+        it.each(['Oops Pad', 'No Wait FX'])(
+            'removes a non-creation command when a stored card also removes pending created track %s',
+            (name) => {
+                const addCreated = { type: 'addTrack' as const, payload: { name, kind: 'audio' as const } };
+                const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+                const bassPan = { type: 'setTrackPan' as const, payload: { trackId: 'track-bass', pan: -20 } };
+
+                const result = readStoredCardRemoval({
+                    prompt: `turn Vocals down 3 dB, remove the Bass pan and remove the ${name} track`,
+                    command: bassPan,
+                    pendingActions: [addCreated, vocalsCut, bassPan],
+                    actions: [vocalsCut],
+                    context: CONTEXT,
+                });
+
+                expect(result).toEqual({ status: 'removes' });
+            }
+        );
+
+        it('removes a non-creation command when a stored card preserves a pending created track named "Oops Pad"', () => {
+            const addCreated = { type: 'addTrack' as const, payload: { name: 'Oops Pad', kind: 'audio' as const } };
+            const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+
+            const result = readStoredCardRemoval({
+                prompt: 'keep the Oops Pad track and remove the Vocals gain',
+                command: vocalsCut,
+                pendingActions: [addCreated, vocalsCut],
+                actions: [addCreated],
+                context: CONTEXT,
+            });
+
+            expect(result).toEqual({ status: 'removes' });
+        });
     });
 
     it.each([

@@ -584,7 +584,7 @@ type ClauseBesideRemoval = {
 
 function maskRemovalClauseForCues(clause: ClauseReading, statedNames: readonly string[]): string {
     const withCreatedMasked = clause.masked.split('');
-    if (clause.directives.some((directive) => directive.intention === 'remove')) {
+    if (clause.directives.some((directive) => directive.intention === 'remove' || directive.intention === 'preserve')) {
         for (const mention of clause.mentions) {
             if (mention.id?.startsWith('created:')) {
                 withCreatedMasked.fill(PROJECT_REFERENCE_MASK_GLYPH, mention.start, mention.end);
@@ -666,11 +666,10 @@ export const readStoredCardRemoval: ReadCommandRemoval = ({ prompt, command, pen
     if (targetIds.length === 0 || operation === null) {
         return { status: 'keeps' };
     }
-    const reading = readRequest(
-        prompt,
-        context,
-        targetIds.map((id) => ({ name: id, id }))
+    const creationExtra = readPendingCreations(pendingActions, context).flatMap((creation) =>
+        creation.names.map((name) => ({ name, id: createdNameId(name) }))
     );
+    const reading = readRequest(prompt, context, [...targetIds.map((id) => ({ name: id, id })), ...creationExtra]);
     const removes = targetIds.every((id) => removesMentioned(readMentionIntentions(reading, id, operation)));
     if (!removes) {
         return { status: 'keeps' };
