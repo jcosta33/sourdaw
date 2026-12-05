@@ -79,7 +79,7 @@ const NO_AUTOMATION: LiveAutomationWrites = { entries: [], exclusions: [] };
 /** The hosted devices the engine is sounding on one strip, in that strip's chain order. */
 function carriedHostedDevices(track: Track): readonly StripAutomationDeviceEntry[] {
     return track.devices.flatMap((device) =>
-        device.externalInstanceId !== undefined && isDeviceCarriedByNativeSession(track.id, device.id)
+        device.externalInstanceId !== undefined && isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
             ? [{ deviceId: device.id, deviceType: device.type, externalInstanceId: device.externalInstanceId }]
             : []
     );
@@ -88,7 +88,7 @@ function carriedHostedDevices(track: Track): readonly StripAutomationDeviceEntry
 /** The built-ins the engine is sounding on one strip, in that strip's chain order. */
 function carriedBuiltinDevices(track: Track): readonly StripAutomationDeviceEntry[] {
     return track.devices.flatMap((device) =>
-        nativeBuiltinBody(device.type) !== null && isDeviceCarriedByNativeSession(track.id, device.id)
+        nativeBuiltinBody(device.type) !== null && isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
             ? [{ deviceId: device.id, deviceType: device.type }]
             : []
     );

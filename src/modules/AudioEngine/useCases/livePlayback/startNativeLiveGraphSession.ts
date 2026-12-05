@@ -229,7 +229,7 @@ function claimInitialNativeCarriers(prepared: PreparedSession): void {
         return;
     }
     const audible = prepared.monitor === 'audible';
-    claimCarriedStrips(audible ? carriedStripIds(prepared.firstCommands) : new Set());
+    claimCarriedStrips(audible ? carriedStripIds(prepared.firstCommands) : new Set(), prepared.firstCommands);
     if (audible) {
         replaceNativeChains(projectedChainReports(prepared.firstCommands));
     }
@@ -317,7 +317,7 @@ function claimCarriersOf(input: {
     programme: LiveGraphProgramme;
     inputMonitoredTrackIds: ReadonlySet<string>;
 }): void {
-    claimCarriedStrips(carriedStripIds(input.commands));
+    claimCarriedStrips(carriedStripIds(input.commands), input.commands);
     notifySilentHostedPlugins({
         stripTracks: input.stripTracks,
         carriers: projectStripCarriers({
@@ -1160,6 +1160,10 @@ export function startNativeLiveGraphSession(
                         attachedInstanceIds: installed.attachedInstanceIds,
                         programme: installed.programme,
                     });
+                } else if (monitor === 'shadowed' && waitsForModels) {
+                    // The model wait skipped the early claim; the admitted shadowed
+                    // topology has now replaced whichever sources were carried before it.
+                    releaseCarriedStrips();
                 }
                 await installRolledSession({
                     session: input,
