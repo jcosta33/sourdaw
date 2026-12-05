@@ -10631,9 +10631,6 @@
         }
     },
     "src/modules/Automation/useCases/modulation/applyModulation.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
@@ -13799,9 +13796,6 @@
     "src/modules/Grinder/models/GrinderPatch.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 4
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 5
@@ -18761,9 +18755,6 @@
         }
     },
     "src/modules/Yeast/models/YeastProcessorProjection.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         },
@@ -18819,9 +18810,6 @@
     },
     "src/modules/Yeast/presentations/hooks/useYeastParamActions.ts": {
         "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
@@ -18881,9 +18869,6 @@
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         },
         "sourdaw-craft/no-useless-clone-spread": {

@@ -133,6 +133,10 @@ describe('useYeastParamActions knob settle coalescing (#2111)', () => {
             actions!.applyParam('arp-1', 'gate', 1.3, true);
         });
         expect(actions!.displayValue('arp-1', 'gate', 0.8)).toBe(1.3);
+        expect(actions!.displayParams('arp-1', undefined)).toEqual({ gate: 1.3 });
+        const committed = { gate: 0.8, swing: 0 };
+        expect(actions!.displayParams('arp-1', committed)).toEqual({ gate: 1.3, swing: 0 });
+        expect(committed).toEqual({ gate: 0.8, swing: 0 });
         expect(yeastStore.value?.processors[0]?.params?.gate).toBe(0.8);
 
         // Settle: the overlay holds until the dispatch lands, then yields.
@@ -143,5 +147,8 @@ describe('useYeastParamActions knob settle coalescing (#2111)', () => {
             expect(yeastStore.value?.processors[0]?.params?.gate).toBe(1.2);
         });
         expect(actions!.displayValue('arp-1', 'gate', 1.2)).toBe(1.2);
+        await waitFor(() => {
+            expect(actions!.displayParams('arp-1', committed)).toBe(committed);
+        });
     });
 });
