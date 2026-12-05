@@ -4125,6 +4125,150 @@ fn a_default_active_bus_skipped_by_an_earlier_restart_error_still_requires_deact
     );
 }
 
+/// Once a secondary bus is explicitly deactivated with `kResultOk`, its bit in
+/// `active_output_buses` must be cleared so a later `kIoChanged` that turns it
+/// into an inactive `kAux` (`flags = 0`) whose `activateBus` returns
+/// `kNotImplemented` still restarts cleanly instead of refusing as if the bus
+/// were still active.
+#[test]
+fn a_deactivated_secondary_bus_that_becomes_inactive_aux_on_io_changed_stays_accepted() {
+    let state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    );
+    let mut wrapper = load(&state, COMBINED_CID);
+    render(&mut wrapper, 1.0, 8);
+    assert_eq!(
+        state.active_buses(BusDirections_::kOutput as int32),
+        vec![true, false]
+    );
+
+    state.buses.lock().expect("bus mutex").outputs = vec![
+        FakeBus::main(SpeakerArr::kStereo),
+        FakeBus::aux(SpeakerArr::kStereo),
+    ];
+    state
+        .activate_bus_result
+        .store(kNotImplemented, Ordering::Release);
+    state.request_io_changed();
+
+    assert_eq!(wrapper.apply_component_restart().ok(), Some(true));
+    assert!(wrapper.activated);
+    render(&mut wrapper, 1.0, 8);
+    assert_eq!(state.observed_outputs(), vec![fed(2), unfed(2)]);
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+}
+
+/// Calling `activate_audio_buses` directly without a prior `negotiate_bus_layout`
+/// pass must still seed every `default_active` bus bit into `previously_active`
+/// up front, including a tolerated 0-channel bus and any `default_active` bus
+/// appearing after an early deactivation refusal.
+#[test]
+fn activate_audio_buses_seeds_default_active_bits_without_prior_negotiation() {
+    let state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kEmpty),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    );
+    state
+        .activate_bus_result
+        .store(kNotImplemented, Ordering::Release);
+    let component = ComWrapper::new(FakeCombined {
+        state: Arc::clone(&state),
+    })
+    .to_com_ptr::<IComponent>()
+    .expect("IComponent");
+
+    let tolerated_empty_secondary = [
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+            default_active: true,
+            channels_known: true,
+        },
+        BusGeometry {
+            channels: 0,
+            is_main: false,
+            default_active: true,
+            channels_known: true,
+        },
+    ];
+    let mut active_mask = 0u64;
+    // SAFETY: `component` is a live inactive fake component and `buses` matches its layout.
+    let result = unsafe {
+        activate_audio_buses(
+            &component,
+            BusDirection::Output,
+            &tolerated_empty_secondary,
+            &mut active_mask,
+            "Fake Plugin",
+        )
+    };
+    assert!(result.is_ok(), "unexpected error: {result:?}");
+    assert_eq!(
+        active_mask, 0b11,
+        "default-active bus 1 must stay seeded when deactivation returns kNotImplemented"
+    );
+
+    let early_refusal_before_bus_2 = [
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+            default_active: true,
+            channels_known: true,
+        },
+        BusGeometry {
+            channels: 2,
+            is_main: false,
+            default_active: true,
+            channels_known: true,
+        },
+        BusGeometry {
+            channels: 2,
+            is_main: false,
+            default_active: true,
+            channels_known: true,
+        },
+    ];
+    let mut active_mask = 0u64;
+    // SAFETY: `component` is a live inactive fake component and `buses` matches its layout.
+    let error = unsafe {
+        activate_audio_buses(
+            &component,
+            BusDirection::Output,
+            &early_refusal_before_bus_2,
+            &mut active_mask,
+            "Fake Plugin",
+        )
+    }
+    .expect_err("bus 1 refusal must return UnstoppableSecondaryBus");
+    assert!(
+        matches!(
+            &error,
+            BusLayoutError::UnstoppableSecondaryBus {
+                direction: BusDirection::Output,
+                bus_index: 1,
+                channels: 2,
+                ..
+            }
+        ),
+        "unexpected error: {error}"
+    );
+    assert_eq!(
+        active_mask, 0b111,
+        "default-active bus 2 must be seeded before bus 1 returns early"
+    );
+}
+
 /// Even if a forged `BusGeometry` slice violates the single-main or
 /// `HOST_CHANNELS` invariant, `point_buses_at_scratch` never hands `scratch`
 /// to a second main bus or to any bus wider than `HOST_CHANNELS`.
