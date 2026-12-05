@@ -2417,8 +2417,11 @@ describe('shellPort postReview state verification', () => {
             ]);
             expect(port.sameModelBlindSessionsPolicy!(runGit(root, ['rev-parse', 'HEAD']))).toBe(false);
         } finally {
-            if (previous === undefined) delete process.env.SOURDAW_TRUSTED_ORIGIN_COMMIT;
-            else process.env.SOURDAW_TRUSTED_ORIGIN_COMMIT = previous;
+            if (previous === undefined) {
+                delete process.env.SOURDAW_TRUSTED_ORIGIN_COMMIT;
+            } else {
+                process.env.SOURDAW_TRUSTED_ORIGIN_COMMIT = previous;
+            }
             removeTemporaryDirectory(root);
         }
     });
@@ -5885,11 +5888,23 @@ describe('fresh reviewer dossier publication', () => {
             }
         });
 
+        const stanceVariants = ['correctness', 'CORRECTNESS', 'Correctness'];
+
         it.each([
             [
                 'missing receipt',
                 (draws: ReviewDraw[]): ReviewDraw[] =>
-                    draws.map((draw, i) => (i === 0 ? { ...defaultDraws[0]! } : draw)),
+                    draws.map((draw, index) => {
+                        if (index !== 0) {
+                            return draw;
+                        }
+                        return {
+                            stance: draw.stance,
+                            reviewerModel: draw.reviewerModel,
+                            tier: draw.tier,
+                            outcome: draw.outcome,
+                        };
+                    }),
                 true,
                 /distinct private sessions/u,
             ],
@@ -5915,7 +5930,7 @@ describe('fresh reviewer dossier publication', () => {
                 (draws: ReviewDraw[]): ReviewDraw[] =>
                     draws.map((draw, i) => ({
                         ...draw,
-                        stance: i === 1 ? 'CORRECTNESS' : i === 2 ? 'Correctness' : draw.stance,
+                        stance: stanceVariants[i] ?? draw.stance,
                     })),
                 true,
                 /distinct stances/u,

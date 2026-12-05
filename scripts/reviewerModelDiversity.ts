@@ -66,8 +66,10 @@ export function assertReviewerModelDiversity(input: {
     // label (#4296), so the set the pull request wears names the model its latest publish
     // declared. A matching reviewer invokes the governing same-model policy.
     const models = [reviewerModel, ...(input.document.draws ?? []).map((draw) => draw.reviewerModel)];
-    const matchingModels = [...new Set(models.map(modelToken))].filter((model) => authorModels.includes(model));
-    if (matchingModels.length === 0) return;
+    const matchingModels = new Set(models.map(modelToken).filter((model) => authorModels.includes(model)));
+    if (matchingModels.size === 0) {
+        return;
+    }
     const blindSessions = input.blindSessions?.();
     for (const model of matchingModels) {
         assertSameModelDisclosed(input.document, model, authorModels, blindSessions !== undefined);

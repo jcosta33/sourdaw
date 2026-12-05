@@ -3,13 +3,17 @@ import {
     REQUIRED_REPOSITORY,
     REQUIRED_BASE_BRANCH,
     parseJson,
+    githubAuthorizationGitEnv,
+    ORCHESTRATOR_USER_NODE_ID,
     type GhSession,
     type spawnCapture,
     spawnCaptureBytes,
 } from './githubAppIdentity.ts';
 import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
-import { fail, PR_STATE } from './prContract.ts';
+import { fail, PR_STATE, TRUSTED_ORIGIN_COMMIT_ENV } from './prContract.ts';
 import { readReviewBundleContext, reviewBundlePath, type ReviewBundleContext } from './prepareReview.ts';
+import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
+import { prepareReviewDossierPublication } from './reviewPublicationBinding.ts';
 import {
     assertLandedStackParent,
     parseStackParents,
@@ -19,7 +23,88 @@ import {
 } from './stackedLanes.ts';
 
 import type { PublishReviewPort, ReviewDocument } from './publishReview.ts';
-import type { AuthorshipLabel } from './reviewerModelDiversity.ts';
+
+/** Read the opt-in from the verified base and its unique trusted-pin ancestor. */
+export function readSameModelBlindSessionsPolicy(
+    primaryRoot: string,
+    base: string,
+    capture: typeof spawnCapture
+): boolean {
+    const pin = process.env[TRUSTED_ORIGIN_COMMIT_ENV];
+    if (!/^[0-9a-f]{40,64}$/u.test(base) || pin === undefined || !/^[0-9a-f]{40,64}$/u.test(pin)) {
+        return false;
+    }
+    const env = githubAuthorizationGitEnv();
+    let ancestor: string;
+    try {
+        ancestor = capture('git', ['merge-base', '--all', base, pin], { cwd: primaryRoot, env });
+    } catch {
+        return false;
+    }
+    if (!/^[0-9a-f]{40,64}$/u.test(ancestor)) {
+        return false;
+    }
+    const marked = (sha: string) =>
+        capture('git', ['show', `${sha}:AGENTS.md`], { cwd: primaryRoot, env })
+            .split(/\r?\n/u)
+            .includes('<!-- sourdaw-review-same-model-blind-sessions-v1 -->');
+    return marked(ancestor) && (ancestor === base || marked(base));
+}
+
+/** Apply fresh reviewer admission after the plan's live comparison is verified. */
+export function prepareReviewerPolicyDossier(input: {
+    number: number;
+    head: string;
+    createdAt?: string;
+    labels: readonly AuthorshipLabel[];
+    bundle: string;
+    document: ReviewDocument;
+    port: PublishReviewPort;
+    actorNodeId: string;
+    approvalContext?: ReviewBundleContext;
+    replaysRecordedPublication: boolean;
+}): string | undefined {
+    const {
+        number,
+        head,
+        createdAt,
+        labels,
+        bundle,
+        document,
+        port,
+        actorNodeId,
+        approvalContext,
+        replaysRecordedPublication,
+    } = input;
+    if (actorNodeId === ORCHESTRATOR_USER_NODE_ID) {
+        return undefined;
+    }
+    let blindSessionBase: string | undefined;
+    let freshAdmission: ((base: string | undefined) => void) | undefined;
+    if (!replaysRecordedPublication) {
+        freshAdmission = (base) => {
+            assertReviewerModelDiversity({
+                actorNodeId,
+                authorLabels: labels,
+                document,
+                blindSessions: () => {
+                    if (base !== undefined && port.sameModelBlindSessionsPolicy?.(base) === true) {
+                        if (document.event === 'APPROVE' && approvalContext?.baseSha !== base) {
+                            fail('approval context does not match the verified governing merge base');
+                        }
+                        if (document.event === 'REQUEST_CHANGES') {
+                            blindSessionBase = base;
+                        }
+                        return { head };
+                    }
+                    return undefined;
+                },
+            });
+        };
+    }
+    prepareReviewDossierPublication({ number, head, createdAt, bundle, document, port, freshAdmission });
+    return blindSessionBase;
+}
 
 export function assertSameApprovalContext(
     expected: ReviewBundleContext | undefined,
