@@ -324,10 +324,13 @@ unsafe fn declared_buses(component: &ComPtr<IComponent>, direction: int32) -> Ve
             } else {
                 reported.map_or(0, arrangement_channels)
             };
+            // The flag constant is `c_int` on Windows and `c_uint` elsewhere,
+            // while `BusInfo::flags` is always `u32`.
+            let default_active_flag = u32::from_ne_bytes(BusFlags_::kDefaultActive.to_ne_bytes());
             let is_main = described && info.busType == BusTypes_::kMain as int32;
             let default_active = !described
                 || info.busType != BusTypes_::kAux as int32
-                || (info.flags & BusFlags_::kDefaultActive as u32) != 0;
+                || (info.flags & default_active_flag) != 0;
             DeclaredBus {
                 channels,
                 is_main,

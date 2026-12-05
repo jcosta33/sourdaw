@@ -408,7 +408,7 @@ impl FakeBus {
         Self {
             arrangement,
             bus_type: BusTypes_::kAux as int32,
-            flags: BusFlags_::kDefaultActive as uint32,
+            flags: uint32::from_ne_bytes(BusFlags_::kDefaultActive.to_ne_bytes()),
             describe_result: kResultOk,
             active: true,
         }
