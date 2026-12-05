@@ -76,6 +76,12 @@ function toMidiFanOutCopy(
         copy.frozenSource = resolved.midiTakeSource;
         copy.fragmentStartBeat = resolved.startBeat;
         copy.fragmentEndBeat = resolved.endBeat;
+        if (resolved.loopEnabled !== undefined) {
+            copy.loopEnabled = resolved.loopEnabled;
+        }
+        if (resolved.loopLength !== undefined) {
+            copy.loopLength = resolved.loopLength;
+        }
     }
     return copy;
 }

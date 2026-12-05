@@ -1,20 +1,13 @@
 import { type MidiClipGlueActionSnapshot } from '#/modules/Arrangement/events';
 import { DEFAULT_NOTE_PROBABILITY } from '#/utils/midiData';
-import { isPedalControllerLift } from '#/utils/pianoPedalController';
 
 import { type MidiClipDataActionSnapshot, type MidiTakeSourceSnapshot } from '../../events/midiClipDataSnapshots';
 import { type MidiCC, type MidiNote, type MidiPitchBend } from '../../models/MidiNote';
-import { SAME_BEAT_TOLERANCE } from '../../models/SameBeatTolerance';
-import { projectMidiClipWindow } from '../../services/projectMidiClipWindow';
-import {
-    isRegisteredParameterController,
-    reconcileRegisteredParameterMessages,
-} from '../../services/registeredParameterState';
-import { sliceMidiNoteExtent } from '../../services/sliceMidiNoteExtent';
 import { isFrozenMidiTakeSource } from '../../stores/isFrozenMidiTakeSource';
 import { midiStore, type MidiStoreState } from '../../stores/midiStore';
 import { selectMidiNotesForRecordingPass } from '../../stores/selectMidiNotesForRecordingPass';
 
+import { materializeFrozenMidiTakeRows } from './materializeFrozenMidiTakeRows';
 import { snapshotMidiClipData } from './snapshotMidiClipData';
 
 type MidiClipFanOutCopy = {
@@ -24,9 +17,12 @@ type MidiClipFanOutCopy = {
     recordingPassIndex?: number;
     /** Frozen MIDI take source for this fragment; materialized instead of live store rows. */
     frozenSource?: MidiTakeSourceSnapshot;
-    /** Fragment timeline span, used alongside `frozenSource` when source read bounds apply. */
+    /** Fragment timeline span, used alongside `frozenSource` for read-bound and RPN projection. */
     fragmentStartBeat?: number;
     fragmentEndBeat?: number;
+    /** Fragment loop geometry, used alongside `frozenSource` when the fragment repeats. */
+    loopEnabled?: boolean;
+    loopLength?: number;
 };
 
 type PrepareMidiClipFanOutStateInput = {
@@ -55,6 +51,32 @@ function hasIdentityDependentProbability(probability: number | undefined): boole
     return resolved > 0 && resolved < 100;
 }
 
+function isValidFragmentLoopFields(copy: MidiClipFanOutCopy): boolean {
+    if (copy.loopEnabled !== undefined && typeof copy.loopEnabled !== 'boolean') {
+        return false;
+    }
+    if (
+        copy.loopLength !== undefined &&
+        (typeof copy.loopLength !== 'number' || !Number.isFinite(copy.loopLength) || copy.loopLength <= 0)
+    ) {
+        return false;
+    }
+    return true;
+}
+
+function isValidFragmentSpan(copy: MidiClipFanOutCopy): boolean {
+    if (copy.fragmentStartBeat === undefined && copy.fragmentEndBeat === undefined) {
+        return true;
+    }
+    return (
+        typeof copy.fragmentStartBeat === 'number' &&
+        Number.isFinite(copy.fragmentStartBeat) &&
+        typeof copy.fragmentEndBeat === 'number' &&
+        Number.isFinite(copy.fragmentEndBeat) &&
+        copy.fragmentStartBeat < copy.fragmentEndBeat
+    );
+}
+
 function isValidCopyDescriptor(copy: MidiClipFanOutCopy, sourceClipIds: readonly string[]): boolean {
     if (!sourceClipIds.includes(copy.sourceClipId)) {
         return false;
@@ -65,16 +87,7 @@ function isValidCopyDescriptor(copy: MidiClipFanOutCopy, sourceClipIds: readonly
     if (copy.frozenSource !== undefined && !isFrozenMidiTakeSource(copy.frozenSource)) {
         return false;
     }
-    if (copy.fragmentStartBeat !== undefined || copy.fragmentEndBeat !== undefined) {
-        return (
-            typeof copy.fragmentStartBeat === 'number' &&
-            Number.isFinite(copy.fragmentStartBeat) &&
-            typeof copy.fragmentEndBeat === 'number' &&
-            Number.isFinite(copy.fragmentEndBeat) &&
-            copy.fragmentStartBeat < copy.fragmentEndBeat
-        );
-    }
-    return true;
+    return isValidFragmentLoopFields(copy) && isValidFragmentSpan(copy);
 }
 
 function hasMalformedSourceRows(source: MidiClipDataActionSnapshot): boolean {
@@ -99,88 +112,6 @@ function hasIdentityDependentNotes(notes: readonly MidiNote[]): boolean {
     return notes.some((note) => hasIdentityDependentProbability(note.probability));
 }
 
-function clipNoteToReadBounds(note: MidiNote, readStart: number, readEnd: number): MidiNote | null {
-    if (note.duration === 0) {
-        return note.startBeat >= readStart && note.startBeat < readEnd ? note : null;
-    }
-    const clippedStart = Math.max(note.startBeat, readStart);
-    const clippedEnd = Math.min(note.startBeat + note.duration, readEnd);
-    if (clippedEnd <= clippedStart) {
-        return null;
-    }
-    return {
-        ...sliceMidiNoteExtent(note, {
-            fromOffset: clippedStart - note.startBeat,
-            duration: clippedEnd - clippedStart,
-        }),
-        startBeat: clippedStart,
-    };
-}
-
-function filterBoundedControlAndBendRows(
-    source: MidiTakeSourceSnapshot,
-    copy: MidiClipFanOutCopy
-): { controlChanges: readonly MidiCC[]; pitchBends: readonly MidiPitchBend[] } {
-    const beatOffset = source.phaseHeadBeat - source.sourceEntryBeat;
-    const fragmentStartInSource =
-        copy.fragmentStartBeat !== undefined ? copy.fragmentStartBeat - beatOffset : undefined;
-    const fragmentEndInSource = copy.fragmentEndBeat !== undefined ? copy.fragmentEndBeat - beatOffset : undefined;
-    const readEnd = source.readEndBeat ?? Number.POSITIVE_INFINITY;
-    const closingLineAtReadEnd =
-        source.readEndBeat !== undefined &&
-        fragmentEndInSource !== undefined &&
-        Math.abs(source.readEndBeat - fragmentEndInSource) <= SAME_BEAT_TOLERANCE;
-
-    const endFilteredCcs = source.rows.controlChanges.value.filter((row) => {
-        if (row.beat < readEnd - SAME_BEAT_TOLERANCE) {
-            return true;
-        }
-        return (
-            closingLineAtReadEnd &&
-            Math.abs(row.beat - readEnd) <= SAME_BEAT_TOLERANCE &&
-            isPedalControllerLift(row.controller, row.value)
-        );
-    });
-    const endFilteredBends = source.rows.pitchBends.value.filter((row) => row.beat < readEnd - SAME_BEAT_TOLERANCE);
-
-    if (
-        source.readStartBeat === undefined ||
-        fragmentStartInSource === undefined ||
-        fragmentStartInSource >= source.readStartBeat - SAME_BEAT_TOLERANCE
-    ) {
-        return { controlChanges: endFilteredCcs, pitchBends: endFilteredBends };
-    }
-
-    const readStart = source.readStartBeat;
-    const projected = projectMidiClipWindow({
-        notes: [],
-        controlChanges: endFilteredCcs,
-        pitchBends: endFilteredBends,
-        window: {
-            beatOffset: 0,
-            timelineStartBeat: readStart,
-            visibleStartBeat: readStart,
-            visibleEndBeat: readEnd,
-            closingLineBeat: closingLineAtReadEnd ? readEnd : undefined,
-        },
-        carriesRegisteredParameterLanes: false,
-    });
-    const rpnBefore = endFilteredCcs
-        .filter((row) => row.beat < readStart && isRegisteredParameterController(row.controller))
-        .toSorted((left, right) => left.beat - right.beat);
-    const syntheticRpns: MidiCC[] = reconcileRegisteredParameterMessages({ current: [], target: rpnBefore }).map(
-        (message) => ({
-            ...message,
-            id: `cc-dup-${crypto.randomUUID()}`,
-            beat: readStart,
-        })
-    );
-    return {
-        controlChanges: [...syntheticRpns, ...projected.controlChanges, ...projected.closingControlChanges],
-        pitchBends: projected.pitchBends,
-    };
-}
-
 function duplicateNote(note: MidiNote): MidiNote {
     const cloned = structuredClone(note);
     delete cloned.recordingPassIndex;
@@ -202,21 +133,27 @@ function materializeCopyData(state: MidiStoreState, copy: MidiClipFanOutCopy): M
         return null;
     }
 
-    let notes = selectMidiNotesForRecordingPass(source.notes.value, copy.recordingPassIndex);
-    let controlChanges: readonly MidiCC[] = source.controlChanges.value;
-    let pitchBends: readonly MidiPitchBend[] = source.pitchBends.value;
+    let notes: readonly MidiNote[];
+    let controlChanges: readonly MidiCC[];
+    let pitchBends: readonly MidiPitchBend[];
 
-    if (
-        copy.frozenSource &&
-        (copy.frozenSource.readStartBeat !== undefined || copy.frozenSource.readEndBeat !== undefined)
-    ) {
-        const readStart = copy.frozenSource.readStartBeat ?? Number.NEGATIVE_INFINITY;
-        const readEnd = copy.frozenSource.readEndBeat ?? Number.POSITIVE_INFINITY;
-        notes = notes.flatMap((note) => {
-            const clipped = clipNoteToReadBounds(note, readStart, readEnd);
-            return clipped ? [clipped] : [];
+    if (copy.frozenSource) {
+        const materialized = materializeFrozenMidiTakeRows({
+            source: copy.frozenSource,
+            recordingPassIndex: copy.recordingPassIndex,
+            fragmentStartBeat: copy.fragmentStartBeat,
+            fragmentEndBeat: copy.fragmentEndBeat,
+            loopEnabled: copy.loopEnabled,
+            loopLength: copy.loopLength,
         });
-        ({ controlChanges, pitchBends } = filterBoundedControlAndBendRows(copy.frozenSource, copy));
+        if (!materialized) {
+            return null;
+        }
+        ({ notes, controlChanges, pitchBends } = materialized);
+    } else {
+        notes = selectMidiNotesForRecordingPass(source.notes.value, copy.recordingPassIndex);
+        controlChanges = source.controlChanges.value;
+        pitchBends = source.pitchBends.value;
     }
 
     if (hasIdentityDependentNotes(notes)) {

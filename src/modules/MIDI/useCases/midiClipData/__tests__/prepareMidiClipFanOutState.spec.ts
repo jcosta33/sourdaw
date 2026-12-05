@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { midiStore } from '../../../stores/midiStore';
 import { prepareMidiClipFanOutState } from '../prepareMidiClipFanOutState';
+import { projectChannelBend } from '../projectChannelBend';
+import { projectClipControllerEvents } from '../projectClipControllerEvents';
 import { restoreMidiClipGlueState } from '../restoreMidiClipGlueState';
 
 const EMPTY_STATE = { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} };
@@ -366,9 +368,14 @@ describe('prepareMidiClipFanOutState', () => {
                 controlChanges: {
                     present: true,
                     value: [
+                        // Two distinct RPN writes before readStartBeat (4): RPN 0:0 = ±12 at beat 1,
+                        // followed by Null RPN (101=127, 100=127) at beat 2. Naive last-value CC
+                        // carry would collapse to 101=127, 100=127, 6=12 and lose the RPN 0:0 range.
                         { id: 'cc-rpn-msb', controller: 101, value: 0, beat: 1, channel: 0 },
                         { id: 'cc-rpn-lsb', controller: 100, value: 0, beat: 1, channel: 0 },
                         { id: 'cc-data-msb', controller: 6, value: 12, beat: 1, channel: 0 },
+                        { id: 'cc-null-msb', controller: 101, value: 127, beat: 2, channel: 0 },
+                        { id: 'cc-null-lsb', controller: 100, value: 127, beat: 2, channel: 0 },
                         { id: 'cc-mod-carry', controller: 1, value: 64, beat: 2, channel: 0 },
                         { id: 'cc-closing-lift', controller: 64, value: 0, beat: 7, channel: 0 },
                         { id: 'cc-after', controller: 1, value: 127, beat: 7.5, channel: 0 },
@@ -420,23 +427,450 @@ describe('prepareMidiClipFanOutState', () => {
             },
         ]);
         expect(frozenData.notes.value[0]!.id).not.toBe('f-p1-cross');
-        // No raw CC before readStartBeat (4) leaks; carried mod wheel + reconciled RPN land at 4, closing lift at 7.
-        expect(frozenData.controlChanges.value.every((row) => row.beat >= 4 && row.beat <= 7)).toBe(true);
-        expect(frozenData.controlChanges.value).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({ controller: 6, value: 12, beat: 4 }),
-                expect.objectContaining({ controller: 1, value: 64, beat: 4 }),
-                expect.objectContaining({ controller: 64, value: 0, beat: 7 }),
-            ])
-        );
+        // No raw CC before readStartBeat (4) leaks; reconciled RPN sequence declares RPN 0:0 = ±12
+        // THEN selects Null RPN at beat 4, ahead of carried mod wheel and closing pedal lift at 7.
+        expect(
+            frozenData.controlChanges.value.map(({ controller, value, beat }) => ({ controller, value, beat }))
+        ).toEqual([
+            { controller: 101, value: 0, beat: 4 },
+            { controller: 100, value: 0, beat: 4 },
+            { controller: 6, value: 12, beat: 4 },
+            { controller: 38, value: 0, beat: 4 },
+            { controller: 101, value: 127, beat: 4 },
+            { controller: 100, value: 127, beat: 4 },
+            { controller: 1, value: 64, beat: 4 },
+            { controller: 64, value: 0, beat: 7 },
+        ]);
         expect(frozenData.pitchBends.value).toMatchObject([
             { value: 2048, beat: 4 },
             { value: 4096, beat: 5 },
+        ]);
+        // Carried bend still evaluates at ±12 semitones through projectChannelBend.
+        const bends = projectChannelBend({
+            clips: [
+                {
+                    clip: { startBeat: 3, endBeat: 7, midiOffsetBeats: 3 },
+                    controlChanges: frozenData.controlChanges.value,
+                    pitchBends: frozenData.pitchBends.value,
+                },
+            ],
+            frameAtBeat: (beat) => Math.round(beat * 48_000),
+        });
+        expect(bends.map(({ beat, value, rangeSemitones }) => ({ beat, value, rangeSemitones }))).toEqual([
+            { beat: 4, value: 2048, rangeSemitones: 12 },
+            { beat: 5, value: 4096, rangeSemitones: 12 },
         ]);
 
         expect(restoreMidiClipGlueState({ expected: plan!.previous, replacement: plan!.next })).toBe(true);
         expect(restoreMidiClipGlueState({ expected: plan!.next, replacement: plan!.previous })).toBe(true);
         expect(valuesEqual(midiStore.value!, start)).toBe(true);
+    });
+
+    it('reconciles multi-message pre-head RPN/NRPN state on ordinary unbounded frozen takes', () => {
+        midiStore.set(EMPTY_STATE);
+        const unboundedSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: { present: true, value: [note('n-in', 5, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        // Beat 1 sets RPN 0:0 = ±12; Beat 2 sets RPN 0:1 = 64 (fine tuning).
+                        // Naive lane carry on an ordinary flattened clip would drop RPN 0:0 entirely.
+                        { id: 'rpn0-msb', controller: 101, value: 0, beat: 1, channel: 0 },
+                        { id: 'rpn0-lsb', controller: 100, value: 0, beat: 1, channel: 0 },
+                        { id: 'rpn0-data', controller: 6, value: 12, beat: 1, channel: 0 },
+                        { id: 'rpn1-msb', controller: 101, value: 0, beat: 2, channel: 0 },
+                        { id: 'rpn1-lsb', controller: 100, value: 1, beat: 2, channel: 0 },
+                        { id: 'rpn1-data', controller: 6, value: 64, beat: 2, channel: 0 },
+                        { id: 'cc-closing', controller: 64, value: 0, beat: 8, channel: 0 },
+                    ],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-in', value: 4096, beat: 5, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+        };
+
+        const plan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-unbounded',
+                    frozenSource: unboundedSource,
+                    fragmentStartBeat: 4,
+                    fragmentEndBeat: 8,
+                },
+            ],
+        });
+
+        expect(plan).not.toBeNull();
+        const data = plan!.next.clips[1]!.data;
+        expect(data.controlChanges.value.map(({ controller, value, beat }) => ({ controller, value, beat }))).toEqual([
+            { controller: 101, value: 0, beat: 4 },
+            { controller: 100, value: 0, beat: 4 },
+            { controller: 6, value: 12, beat: 4 },
+            { controller: 38, value: 0, beat: 4 },
+            { controller: 101, value: 0, beat: 4 },
+            { controller: 100, value: 1, beat: 4 },
+            { controller: 6, value: 64, beat: 4 },
+            { controller: 38, value: 0, beat: 4 },
+            { controller: 64, value: 0, beat: 8 },
+        ]);
+
+        // Playback of the flattened ordinary clip replays the full RPN sequence + closing lift + ±12 bend range.
+        const playedCcs = projectClipControllerEvents({
+            controlChanges: data.controlChanges.value,
+            clip: { startBeat: 4, endBeat: 8, midiOffsetBeats: 4 },
+            fromBeat: 0,
+            toBeat: 10,
+        });
+        expect(
+            playedCcs.map(({ controller, value, beat, closesClip }) => ({ controller, value, beat, closesClip }))
+        ).toEqual([
+            { controller: 101, value: 0, beat: 4, closesClip: false },
+            { controller: 100, value: 0, beat: 4, closesClip: false },
+            { controller: 6, value: 12, beat: 4, closesClip: false },
+            { controller: 38, value: 0, beat: 4, closesClip: false },
+            { controller: 101, value: 0, beat: 4, closesClip: false },
+            { controller: 100, value: 1, beat: 4, closesClip: false },
+            { controller: 6, value: 64, beat: 4, closesClip: false },
+            { controller: 38, value: 0, beat: 4, closesClip: false },
+            { controller: 64, value: 0, beat: 8, closesClip: true },
+        ]);
+        const playedBends = projectChannelBend({
+            clips: [
+                {
+                    clip: { startBeat: 4, endBeat: 8, midiOffsetBeats: 4 },
+                    controlChanges: data.controlChanges.value,
+                    pitchBends: data.pitchBends.value,
+                },
+            ],
+            frameAtBeat: (beat) => Math.round(beat * 48_000),
+        });
+        expect(playedBends).toMatchObject([{ beat: 5, value: 4096, rangeSemitones: 12 }]);
+    });
+
+    it('returns empty controllers and pitch bends without fabricating a closing lift when the read window is empty', () => {
+        midiStore.set(EMPTY_STATE);
+        const source = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: { present: true, value: [note('n-1', 5, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-before', controller: 1, value: 90, beat: 1, channel: 0 },
+                        { id: 'cc-lift-before', controller: 64, value: 0, beat: 2, channel: 0 },
+                        { id: 'cc-at-readstart', controller: 64, value: 0, beat: 4, channel: 0 },
+                    ],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-before', value: 2048, beat: 1.5, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+            readStartBeat: 4,
+            readEndBeat: 7,
+        };
+
+        // Fragment [0, 3) lies wholly before readStartBeat (4) -> empty source window.
+        const beforePlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-empty-before',
+                    frozenSource: source,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 3,
+                },
+            ],
+        });
+        expect(beforePlan).not.toBeNull();
+        expect(beforePlan!.next.clips[1]!.data.controlChanges.value).toEqual([]);
+        expect(beforePlan!.next.clips[1]!.data.pitchBends.value).toEqual([]);
+
+        // Fragment [7, 10) starts at readEndBeat (7) -> empty source window.
+        const afterPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-empty-after',
+                    frozenSource: source,
+                    fragmentStartBeat: 7,
+                    fragmentEndBeat: 10,
+                },
+            ],
+        });
+        expect(afterPlan).not.toBeNull();
+        expect(afterPlan!.next.clips[1]!.data.controlChanges.value).toEqual([]);
+        expect(afterPlan!.next.clips[1]!.data.pitchBends.value).toEqual([]);
+    });
+
+    it('preserves loop-end-aligned readEndBeat closing pedal lifts and refuses mid-loop readEndBeat closing lifts', () => {
+        midiStore.set(EMPTY_STATE);
+        const loopEndAlignedSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: { present: true, value: [note('n-1', 1, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 0.5, channel: 0 },
+                        { id: 'cc-lift-end', controller: 64, value: 0, beat: 4, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readEndBeat: 4,
+        };
+
+        // Loop [0, 8) with loopLength 4: Repeat 0 [0, 4) suppresses beat-4 lift on inner seam,
+        // Repeat 1 [4, 8) emits it on closing line beat 8.
+        const alignedPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-loop-aligned',
+                    frozenSource: loopEndAlignedSource,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 8,
+                    loopEnabled: true,
+                    loopLength: 4,
+                },
+            ],
+        });
+        expect(alignedPlan).not.toBeNull();
+        const alignedCcs = alignedPlan!.next.clips[1]!.data.controlChanges.value;
+        expect(alignedCcs).toMatchObject([
+            { controller: 64, value: 127, beat: 0.5 },
+            { controller: 64, value: 0, beat: 4 },
+        ]);
+        const playedAlignedCcs = projectClipControllerEvents({
+            controlChanges: alignedCcs,
+            clip: { startBeat: 0, endBeat: 8, loopEnabled: true, loopLength: 4 },
+            fromBeat: 0,
+            toBeat: 10,
+        });
+        expect(playedAlignedCcs.map(({ value, beat, closesClip }) => ({ value, beat, closesClip }))).toEqual([
+            { value: 127, beat: 0.5, closesClip: false },
+            { value: 127, beat: 4.5, closesClip: false },
+            { value: 0, beat: 8, closesClip: true },
+        ]);
+
+        // Mid-loop readEndBeat (3 < loopLength 4) closing Repeat 1 of [0, 7): Repeat 0 suppresses
+        // beat-3 lift while Repeat 1 emits it at beat 7 — unrepresentable on one looped clip.
+        const midLoopLiftSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: { present: true, value: [note('n-1', 1, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 0.5, channel: 0 },
+                        { id: 'cc-lift-mid', controller: 64, value: 0, beat: 3, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readEndBeat: 3,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-loop-mid',
+                        frozenSource: midLoopLiftSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 7,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+    });
+
+    it('refuses when collapsing a carried pitch bend onto headBeat would change its RPN 0 bend range', () => {
+        midiStore.set(EMPTY_STATE);
+
+        // Case 1: bend recorded under ±12 at beat 2, then RPN 0 changed to ±2 at beat 3 before headBeat 4.
+        const twelveToTwoSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: { present: true, value: [note('n-1', 5, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'rpn-12-msb', controller: 101, value: 0, beat: 1, channel: 0 },
+                        { id: 'rpn-12-lsb', controller: 100, value: 0, beat: 1, channel: 0 },
+                        { id: 'rpn-12-data', controller: 6, value: 12, beat: 1, channel: 0 },
+                        { id: 'rpn-2-msb', controller: 101, value: 0, beat: 3, channel: 0 },
+                        { id: 'rpn-2-lsb', controller: 100, value: 0, beat: 3, channel: 0 },
+                        { id: 'rpn-2-data', controller: 6, value: 2, beat: 3, channel: 0 },
+                    ],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-12', value: 4096, beat: 2, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-12-to-2',
+                        frozenSource: twelveToTwoSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // Case 2: bend recorded under default ±2 at beat 1, then RPN 0 changed to ±12 at beat 2 before readStartBeat 4.
+        const defaultToTwelveSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: { present: true, value: [note('n-1', 5, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'rpn-12-msb', controller: 101, value: 0, beat: 2, channel: 0 },
+                        { id: 'rpn-12-lsb', controller: 100, value: 0, beat: 2, channel: 0 },
+                        { id: 'rpn-12-data', controller: 6, value: 12, beat: 2, channel: 0 },
+                    ],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-default', value: 4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 4,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 4,
+            passLengthBeats: 4,
+            readStartBeat: 4,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-2-to-12',
+                        frozenSource: defaultToTwelveSource,
+                        fragmentStartBeat: 3,
+                        fragmentEndBeat: 8,
+                    },
+                ],
+            })
+        ).toBeNull();
+    });
+
+    it('refuses malformed recordingPassIndex on live midiStore notes without throwing', () => {
+        const corruptedDecimalState = {
+            probabilitySeed: 1,
+            notesByClipId: {
+                'source-live': [{ ...note('n-bad-dec', 1, 60), recordingPassIndex: 1.5 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+        const valueSpy = vi.spyOn(midiStore, 'value', 'get').mockReturnValue(corruptedDecimalState);
+        try {
+            expect(
+                prepareMidiClipFanOutState({
+                    sourceClipIds: ['source-live'],
+                    copies: [{ sourceClipId: 'source-live', targetClipId: 'frag-1', recordingPassIndex: 0 }],
+                })
+            ).toBeNull();
+
+            const corruptedOwnUndefinedState = {
+                probabilitySeed: 1,
+                notesByClipId: {
+                    'source-live': [{ ...note('n-bad-undef', 1, 60), recordingPassIndex: undefined }],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            };
+            valueSpy.mockReturnValue(corruptedOwnUndefinedState);
+            expect(
+                prepareMidiClipFanOutState({
+                    sourceClipIds: ['source-live'],
+                    copies: [{ sourceClipId: 'source-live', targetClipId: 'frag-1', recordingPassIndex: 0 }],
+                })
+            ).toBeNull();
+        } finally {
+            valueSpy.mockRestore();
+        }
+    });
+
+    it('refuses malformed fragment span and loop copy descriptors', () => {
+        midiStore.set({
+            notesByClipId: { 'source-a': [note('n-1', 1, 60)] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        const badDescriptors = [
+            { sourceClipId: 'source-a', targetClipId: 'frag-1', fragmentStartBeat: 0 },
+            { sourceClipId: 'source-a', targetClipId: 'frag-1', fragmentEndBeat: 4 },
+            { sourceClipId: 'source-a', targetClipId: 'frag-1', fragmentStartBeat: Number.NaN, fragmentEndBeat: 4 },
+            { sourceClipId: 'source-a', targetClipId: 'frag-1', fragmentStartBeat: 4, fragmentEndBeat: 4 },
+            { sourceClipId: 'source-a', targetClipId: 'frag-1', fragmentStartBeat: 6, fragmentEndBeat: 4 },
+            {
+                sourceClipId: 'source-a',
+                targetClipId: 'frag-1',
+                loopEnabled: 'true' as unknown as boolean,
+            },
+            { sourceClipId: 'source-a', targetClipId: 'frag-1', loopEnabled: true, loopLength: 0 },
+            { sourceClipId: 'source-a', targetClipId: 'frag-1', loopEnabled: true, loopLength: -4 },
+            { sourceClipId: 'source-a', targetClipId: 'frag-1', loopEnabled: true, loopLength: Number.NaN },
+            {
+                sourceClipId: 'source-a',
+                targetClipId: 'frag-1',
+                loopEnabled: true,
+                loopLength: Number.POSITIVE_INFINITY,
+            },
+        ];
+        for (const descriptor of badDescriptors) {
+            expect(
+                prepareMidiClipFanOutState({
+                    sourceClipIds: ['source-a'],
+                    copies: [descriptor],
+                })
+            ).toBeNull();
+        }
     });
 
     it('refuses a malformed frozenSource or one carrying an identity-dependent probability note', () => {
