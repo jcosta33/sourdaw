@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -317,5 +317,86 @@ describe('delivery entry points', () => {
         );
         expect(cli('worker', 'blind', 'worker', blind, managed).granted).toBe(true);
         expect(cli('worker', 'blind', 'worker', blind, managed).granted).toBe(false);
-    }, 30000);
+        const ordered = join(temp, 'ordered');
+        cli('manager', 'init', 'manager', { projectId: 'ordered-project' }, ordered);
+        for (const [sliceId, dependencies] of [
+            ['a', []],
+            ['b', ['a']],
+            ['c', ['b']],
+        ] as const) {
+            cli(
+                'manager',
+                'register',
+                'manager',
+                {
+                    sliceId,
+                    dependencies,
+                    worker: 'worker',
+                    lead: 'lead',
+                    coder: 'coder',
+                    lane,
+                    branch: 'feat/example',
+                    priority: 'high',
+                    budget: 'small',
+                },
+                ordered
+            );
+        }
+        cli(
+            'worker',
+            'handoff',
+            'worker',
+            {
+                sliceId: 'c',
+                id: 'c-brief',
+                to: 'coder',
+                request: 'Implement',
+                decisions: 'Use pattern',
+                evidence: 'Read files',
+                risks: 'Check state',
+                files: 'example',
+                symbols: 'example',
+                patterns: 'replace line',
+                invariants: 'preserve data',
+                validation: 'run test',
+            },
+            ordered
+        );
+        const done = { decision: 'complete', evidence: 'validated' };
+        expect(() => cli('worker', 'complete', 'worker', { sliceId: 'b', ...done }, ordered)).toThrow(
+            'dependency incomplete'
+        );
+        expect(
+            cli('worker', 'resume', 'worker', {}, ordered).slices.find((slice: { id: string }) => slice.id === 'b')
+                .state
+        ).toBe('active');
+        expect(() => cli('worker', 'reserve', 'worker', { sliceId: 'c', handoffId: 'c-brief' }, ordered)).toThrow(
+            'dependency incomplete'
+        );
+        const legacy = join(temp, 'legacy');
+        mkdirSync(legacy);
+        const latest = readdirSync(ordered)
+            .filter((name) => /^\d{12}\.json$/u.test(name))
+            .sort()
+            .at(-1);
+        if (!latest) {
+            throw new Error('fixture revision missing');
+        }
+        const snapshot = JSON.parse(readFileSync(join(ordered, latest), 'utf8'));
+        snapshot.revision += 1;
+        snapshot.slices.b.state = 'complete';
+        snapshot.slices.b.completion = done;
+        writeFileSync(join(legacy, `${String(snapshot.revision).padStart(12, '0')}.json`), JSON.stringify(snapshot));
+        expect(
+            cli('worker', 'resume', 'worker', {}, legacy).slices.find((slice: { id: string }) => slice.id === 'b').state
+        ).toBe('complete');
+        expect(() => cli('worker', 'reserve', 'worker', { sliceId: 'c', handoffId: 'c-brief' }, legacy)).toThrow(
+            'dependency incomplete'
+        );
+        cli('worker', 'complete', 'worker', { sliceId: 'a', ...done }, ordered);
+        cli('worker', 'complete', 'worker', { sliceId: 'b', ...done }, ordered);
+        expect(cli('worker', 'reserve', 'worker', { sliceId: 'c', handoffId: 'c-brief' }, ordered).granted).toBe(true);
+        cli('worker', 'complete', 'worker', { sliceId: 'a', ...done }, legacy);
+        expect(cli('worker', 'reserve', 'worker', { sliceId: 'c', handoffId: 'c-brief' }, legacy).granted).toBe(true);
+    }, 60000);
 });

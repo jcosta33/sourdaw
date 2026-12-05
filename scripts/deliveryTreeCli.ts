@@ -102,6 +102,22 @@ function id(value: unknown): string {
 function own<TValue>(map: Record<string, TValue>, key: string): TValue | undefined {
     return Object.hasOwn(map, key) ? map[key] : undefined;
 }
+function assertDependenciesComplete(tree: Tree, slice: Slice): void {
+    const pending = [...slice.dependencies];
+    const visited = new Set<string>();
+    while (pending.length > 0) {
+        const dependencyId = pending.pop();
+        if (dependencyId === undefined || visited.has(dependencyId)) {
+            continue;
+        }
+        visited.add(dependencyId);
+        const dependency = own(tree.slices, dependencyId);
+        if (!dependency || dependency.state !== 'complete') {
+            fail('dependency incomplete');
+        }
+        pending.push(...dependency.dependencies);
+    }
+}
 function ownsSlice(slice: Slice, role: string | undefined, actor: string): boolean {
     if (role === 'manager') {
         return true;
@@ -416,10 +432,7 @@ try {
             if (role !== 'worker' || s.worker !== actor) {
                 fail('only assigned worker can reserve');
             }
-            const slices = tree.slices;
-            if (s.dependencies.some((dep: string) => own(slices, dep)?.state !== 'complete')) {
-                fail('dependency incomplete');
-            }
+            assertDependenciesComplete(tree, s);
             let bound: Partial<Dispatch>;
             let natural: unknown[];
             if (kind === 'blind') {
@@ -503,11 +516,12 @@ try {
             }
             d.status = input.outcome;
         }
-        function complete(s: Slice): void {
+        function complete(tree: Tree, s: Slice): void {
             if (role !== 'worker' || s.worker !== actor) {
                 fail('only worker can complete');
             }
             required(input, 'decision', 'evidence');
+            assertDependenciesComplete(tree, s);
             s.completion = { decision: input.decision, evidence: input.evidence };
             s.state = 'complete';
         }
@@ -553,7 +567,7 @@ try {
             } else if (action === 'record-dispatch') {
                 recordDispatch(tree, slice);
             } else if (action === 'complete') {
-                complete(slice);
+                complete(tree, slice);
             } else if (action === 'attach-pr') {
                 attachPr(tree, slice);
             } else if (action === 'prioritize') {
