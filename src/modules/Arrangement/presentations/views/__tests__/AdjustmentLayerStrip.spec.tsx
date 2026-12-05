@@ -3,12 +3,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { playheadPositionRef } from '#/modules/Transport/stores';
 
+import { EFFECT_PRESETS, type AdjustmentEffectType } from '../../../stores/adjustmentLayer';
 import { AdjustmentLayerStrip, EMPTY_RANGE_SENTINEL, DEFAULT_FULL_RANGE_REGION } from '../AdjustmentLayerStrip';
 
 type MockLayer = {
     id: string;
     name: string;
-    effectType: 'eq' | 'volume' | 'pan';
+    effectType: AdjustmentEffectType;
     parameters: Array<{ name: string; value: number; min: number; max: number; unit: string }>;
     affectedTrackIds: string[];
     insertionIndex: number;
@@ -404,6 +405,41 @@ describe('AdjustmentLayerStrip', () => {
             }
             return within(control);
         };
+
+        it('names Mix and every preset slider after its visible label', () => {
+            const expectSliderNameToMatchLabel = (control: ReturnType<typeof within>, label: string) => {
+                const visibleName = control.getByText(label).textContent;
+                if (!visibleName) {
+                    throw new Error(`Missing ${label} visible label`);
+                }
+                expect(control.getByRole('slider', { name: label })).toHaveAccessibleName(visibleName);
+            };
+
+            for (const [effectType, parameters] of Object.entries(EFFECT_PRESETS)) {
+                mocks.layers = [
+                    {
+                        ...layerWithRegion(),
+                        name: `${effectType} inspector`,
+                        effectType: effectType as AdjustmentEffectType,
+                        parameters,
+                    },
+                ];
+                const view = renderStrip();
+                const inspector = openInspector('2.00 to 8.00', `${effectType} inspector`);
+
+                const mixControl = inspector.getByText('Mix').parentElement;
+                if (!mixControl) {
+                    throw new Error('Missing Mix control');
+                }
+                expectSliderNameToMatchLabel(within(mixControl), 'Mix');
+                expect(inspector.getAllByRole('slider')).toHaveLength(parameters.length + 1);
+                for (const preset of parameters) {
+                    expectSliderNameToMatchLabel(parameterControl(inspector, preset.name), preset.name);
+                }
+
+                view.unmount();
+            }
+        });
 
         it('shows saved values and preset defaults for the region opened after dismissal', () => {
             renderStrip();
