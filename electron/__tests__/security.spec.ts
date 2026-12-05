@@ -14,12 +14,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     ALLOWED_PERMISSIONS,
     applyPermissionPolicy,
+    DESKTOP_DEV_ENV,
+    DESKTOP_PROBE_EXIT_MS_ENV,
+    DEV_SERVER_URL_ENV,
     FILE_SYSTEM_PERMISSION,
     type FileSystemAccess,
     isFileSystemAccessAllowed,
     isPermissionAllowed,
     normalizeOrigin,
     type PermissionPolicy,
+    resolveDesktopShellLaunchConfig,
 } from '../security.js';
 
 import type { Session, WebContents } from 'electron';
@@ -351,5 +355,98 @@ describe('main window webPreferences', () => {
             nodeIntegration: false,
             backgroundThrottling: false,
         });
+    });
+});
+
+describe('resolveDesktopShellLaunchConfig', () => {
+    it('ignores all dev launch env vars when packaged', () => {
+        const remoteResult = resolveDesktopShellLaunchConfig({
+            isPackaged: true,
+            env: {
+                [DESKTOP_DEV_ENV]: '1',
+                [DEV_SERVER_URL_ENV]: FOREIGN_ORIGIN,
+                [DESKTOP_PROBE_EXIT_MS_ENV]: '500',
+            },
+        });
+        expect(remoteResult.isDevShell).toBe(false);
+        expect(remoteResult.devServerUrl).toBeUndefined();
+        expect(Number.isNaN(remoteResult.probeExitMs)).toBe(true);
+
+        const loopbackResult = resolveDesktopShellLaunchConfig({
+            isPackaged: true,
+            env: {
+                [DESKTOP_DEV_ENV]: '1',
+                [DEV_SERVER_URL_ENV]: 'http://localhost:5173',
+                [DESKTOP_PROBE_EXIT_MS_ENV]: '500',
+            },
+        });
+        expect(loopbackResult.isDevShell).toBe(false);
+        expect(loopbackResult.devServerUrl).toBeUndefined();
+        expect(Number.isNaN(loopbackResult.probeExitMs)).toBe(true);
+    });
+
+    it('keeps dev server and probe disabled when unpackaged without SOURDAW_DESKTOP_DEV=1', () => {
+        const result = resolveDesktopShellLaunchConfig({
+            isPackaged: false,
+            env: {
+                [DESKTOP_DEV_ENV]: '0',
+                [DEV_SERVER_URL_ENV]: 'http://localhost:5173',
+                [DESKTOP_PROBE_EXIT_MS_ENV]: '500',
+            },
+        });
+        expect(result.isDevShell).toBe(false);
+        expect(result.devServerUrl).toBeUndefined();
+        expect(Number.isNaN(result.probeExitMs)).toBe(true);
+    });
+
+    it.each([
+        { input: 'http://localhost:5173', expected: 'http://localhost:5173/' },
+        { input: 'https://localhost:5173/editor', expected: 'https://localhost:5173/editor' },
+        { input: 'http://127.0.0.1:5173', expected: 'http://127.0.0.1:5173/' },
+        { input: 'https://127.0.0.1:8443/', expected: 'https://127.0.0.1:8443/' },
+        { input: 'http://[::1]:5173', expected: 'http://[::1]:5173/' },
+        { input: 'https://[::1]:5173/', expected: 'https://[::1]:5173/' },
+    ])('admits loopback dev server URL $input when unpackaged in dev mode', ({ input, expected }) => {
+        const result = resolveDesktopShellLaunchConfig({
+            isPackaged: false,
+            env: {
+                [DESKTOP_DEV_ENV]: '1',
+                [DEV_SERVER_URL_ENV]: input,
+                [DESKTOP_PROBE_EXIT_MS_ENV]: '750',
+            },
+        });
+        expect(result).toEqual({
+            isDevShell: true,
+            devServerUrl: expected,
+            probeExitMs: 750,
+        });
+    });
+
+    it.each([
+        'https://attacker.example',
+        'http://attacker.example:5173',
+        'http://localhost.attacker.example:5173',
+        'http://sub.localhost:5173',
+        'http://127.0.0.2:5173',
+        'http://0.0.0.0:5173',
+        'http://user:pass@localhost:5173',
+        'http://localhost:5173@attacker.example',
+        'file:///etc/passwd',
+        'ws://localhost:5173',
+        'javascript:alert(1)',
+        'app://sourdaw/',
+        'not a url',
+        '',
+    ])('rejects non-loopback or unsafe dev server URL %s in dev mode', (candidate) => {
+        const result = resolveDesktopShellLaunchConfig({
+            isPackaged: false,
+            env: {
+                [DESKTOP_DEV_ENV]: '1',
+                [DEV_SERVER_URL_ENV]: candidate,
+            },
+        });
+        expect(result.isDevShell).toBe(true);
+        expect(result.devServerUrl).toBeUndefined();
+        expect(Number.isNaN(result.probeExitMs)).toBe(true);
     });
 });

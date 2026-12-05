@@ -87,7 +87,14 @@ import { registerCommandRouter } from './router.js';
 import { resolveRuntimeScope } from './runtimeScope.js';
 import { createScanSupervisor, type ScanSupervisor } from './scan.js';
 import { publishScanWorkerLaunch } from './scanWorker.js';
-import { applyPermissionPolicy, decideWindowOpen, isNavigationAllowed, trustedFrameGuard } from './security.js';
+import {
+    applyPermissionPolicy,
+    decideWindowOpen,
+    DEV_SERVER_URL_ENV,
+    isNavigationAllowed,
+    resolveDesktopShellLaunchConfig,
+    trustedFrameGuard,
+} from './security.js';
 import { createProductionShellComposition, requestApprovedWindowClose } from './shellComposition.js';
 import { runBeforeQuitCascade, type QuitPreparationOutcome, type ShutdownOutcome } from './shutdown.js';
 import { systemTimers } from './timers.js';
@@ -127,12 +134,24 @@ if (!isPrimaryApplicationInstance) {
 // (crbug 485292589). Re-add it when the engine actually requests a quantum, or
 // drop the idea entirely once Electron ships a Chromium where it is default-on.
 
-/** Set by `pnpm desktop:dev`. Turns on renderer log forwarding and the isolation probe. */
-const isDevShell = process.env.SOURDAW_DESKTOP_DEV === '1';
-/** Optional: load the Vite dev server instead of the built `dist/`. It already sends COOP/COEP. */
-const devServerUrl = isDevShell ? process.env.SOURDAW_DEV_SERVER_URL : undefined;
-/** Verification aid: quit after the isolation probe instead of waiting for a human. */
-const probeExitMs = Number.parseInt(process.env.SOURDAW_DESKTOP_PROBE_EXIT_MS ?? '', 10);
+/**
+ * Dev-shell launch configuration (`SOURDAW_DESKTOP_DEV`, loopback
+ * `SOURDAW_DEV_SERVER_URL`, `SOURDAW_DESKTOP_PROBE_EXIT_MS`). Packaged builds
+ * ignore all three unconditionally so external env vars cannot bypass fuses,
+ * ASAR integrity, `PRODUCTION_CSP`, or origin isolation.
+ */
+const { isDevShell, devServerUrl, probeExitMs } = resolveDesktopShellLaunchConfig({
+    isPackaged: app.isPackaged,
+    env: process.env,
+});
+if (
+    isDevShell &&
+    process.env[DEV_SERVER_URL_ENV] !== undefined &&
+    process.env[DEV_SERVER_URL_ENV] !== '' &&
+    devServerUrl === undefined
+) {
+    console.warn(`[shell] ignored non-loopback or invalid ${DEV_SERVER_URL_ENV}; falling back to ${APP_ENTRY_URL}`);
+}
 
 const entryUrl = devServerUrl ?? APP_ENTRY_URL;
 
@@ -755,8 +774,10 @@ const startNativeSurface = (): void => {
             throw error;
         }
         console.error(
-            `[shell] the native addon at ${addonPath} did not load: ${String(error)}. ` +
-                `Set ${NATIVE_ADDON_PATH_ENV} to a built addon; native commands are unavailable until then.`
+            app.isPackaged
+                ? `[shell] the native addon at ${addonPath} did not load: ${String(error)}. Native commands are unavailable.`
+                : `[shell] the native addon at ${addonPath} did not load: ${String(error)}. ` +
+                      `Set ${NATIVE_ADDON_PATH_ENV} to a built addon; native commands are unavailable until then.`
         );
     }
 

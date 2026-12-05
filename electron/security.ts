@@ -16,6 +16,89 @@ import { APP_HOST } from './protocol.js';
 
 import type { Session, WebContents } from 'electron';
 
+/** Enables dev-shell renderer logging, loopback dev server loading, and the isolation probe when unpackaged. */
+export const DESKTOP_DEV_ENV = 'SOURDAW_DESKTOP_DEV';
+/** Optional loopback Vite dev server URL honored only in an unpackaged dev shell. */
+export const DEV_SERVER_URL_ENV = 'SOURDAW_DEV_SERVER_URL';
+/** Optional delay before quitting after the dev-only isolation probe completes. */
+export const DESKTOP_PROBE_EXIT_MS_ENV = 'SOURDAW_DESKTOP_PROBE_EXIT_MS';
+
+export type ResolveDesktopShellLaunchConfigInput = {
+    readonly isPackaged: boolean;
+    readonly env: Readonly<Record<string, string | undefined>>;
+};
+
+export type DesktopShellLaunchConfig = {
+    readonly isDevShell: boolean;
+    readonly devServerUrl: string | undefined;
+    readonly probeExitMs: number;
+};
+
+const LOOPBACK_DEV_SERVER_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+const parseLoopbackDevServerUrl = (raw: string | undefined): string | undefined => {
+    if (raw === undefined || raw === '') {
+        return undefined;
+    }
+    try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return undefined;
+        }
+        if (parsed.username !== '' || parsed.password !== '') {
+            return undefined;
+        }
+        if (!LOOPBACK_DEV_SERVER_HOSTS.has(parsed.hostname)) {
+            return undefined;
+        }
+        return parsed.href;
+    } catch {
+        return undefined;
+    }
+};
+
+/**
+ * Resolve dev-shell launch overrides from the process environment.
+ *
+ * Packaged builds ignore every development override unconditionally: honoring
+ * `SOURDAW_DESKTOP_DEV`, `SOURDAW_DEV_SERVER_URL`, or
+ * `SOURDAW_DESKTOP_PROBE_EXIT_MS` in a packaged app would let an external
+ * environment redirect a signed, fuse-hardened binary outside `app.asar`, admit
+ * that origin into `allowedOrigins()` (granting native IPC, microphone, MIDI,
+ * and filesystem access), skip `PRODUCTION_CSP`, and execute the isolation
+ * probe.
+ *
+ * Unpackaged builds honor these variables only when `SOURDAW_DESKTOP_DEV=1` and
+ * require `SOURDAW_DEV_SERVER_URL` to be a credential-free loopback HTTP/HTTPS
+ * URL (`localhost`, `127.0.0.1`, or `[::1]`) so an arbitrary remote origin is
+ * never admitted into `allowedOrigins()`.
+ */
+export const resolveDesktopShellLaunchConfig = ({
+    isPackaged,
+    env,
+}: ResolveDesktopShellLaunchConfigInput): DesktopShellLaunchConfig => {
+    if (isPackaged) {
+        return {
+            isDevShell: false,
+            devServerUrl: undefined,
+            probeExitMs: Number.NaN,
+        };
+    }
+    const isDevShell = env[DESKTOP_DEV_ENV] === '1';
+    if (!isDevShell) {
+        return {
+            isDevShell: false,
+            devServerUrl: undefined,
+            probeExitMs: Number.NaN,
+        };
+    }
+    return {
+        isDevShell: true,
+        devServerUrl: parseLoopbackDevServerUrl(env[DEV_SERVER_URL_ENV]),
+        probeExitMs: Number.parseInt(env[DESKTOP_PROBE_EXIT_MS_ENV] ?? '', 10),
+    };
+};
+
 /**
  * The permissions the renderer is allowed to hold, on the app's origin only.
  *
