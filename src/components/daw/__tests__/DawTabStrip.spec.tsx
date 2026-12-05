@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from 'react';
+
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -115,6 +117,86 @@ describe('DawTabStrip semantics', () => {
         fireEvent.click(tab('Alpha'));
 
         expect(onChange.mock.calls).toEqual([['c'], ['a']]);
+    });
+});
+
+describe('DawTabStrip focus recovery', () => {
+    it('moves focus to the active survivor when the focused tab is removed', () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        tab('Beta').focus();
+
+        rerender({ items: ITEMS.filter((item) => item.id !== 'b'), activeId: 'a' });
+
+        expect(tab('Alpha')).toHaveAttribute('tabindex', '0');
+        expect(tab('Alpha')).toHaveFocus();
+    });
+
+    it('moves focus to the fallback survivor when the focused active tab is removed', () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        tab('Beta').focus();
+
+        rerender({ items: ITEMS.filter((item) => item.id !== 'b'), activeId: 'b' });
+
+        expect(tab('Alpha')).toHaveAttribute('tabindex', '0');
+        expect(tab('Alpha')).toHaveFocus();
+    });
+
+    it('keeps focus on the same tab when an unrelated tab is removed', () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        const focusedTab = tab('Beta');
+        focusedTab.focus();
+
+        rerender({ items: ITEMS.slice(1), activeId: 'b' });
+
+        expect(tab('Beta')).toBe(focusedTab);
+        expect(tab('Beta')).toHaveFocus();
+    });
+
+    it('does not reclaim focus deliberately moved outside the strip', () => {
+        const FocusOutside = ({ enabled }: { enabled: boolean }) => {
+            const outsideRef = useRef<HTMLButtonElement>(null);
+            // This earlier sibling runs after the tab unmounts but before DawTabStrip's recovery layout effect.
+            useLayoutEffect(() => {
+                if (enabled) {
+                    outsideRef.current?.focus();
+                }
+            }, [enabled]);
+            return <button ref={outsideRef}>Outside</button>;
+        };
+        const onChange = vi.fn();
+        const view = render(
+            <>
+                <FocusOutside enabled={false} />
+                <DawTabStrip label="Letters" idPrefix="letters-tab" items={ITEMS} activeId="b" onChange={onChange} />
+            </>
+        );
+        tab('Beta').focus();
+
+        view.rerender(
+            <>
+                <FocusOutside enabled />
+                <DawTabStrip
+                    label="Letters"
+                    idPrefix="letters-tab"
+                    items={ITEMS.filter((item) => item.id !== 'b')}
+                    activeId="a"
+                    onChange={onChange}
+                />
+            </>
+        );
+
+        expect(screen.getByRole('button', { name: 'Outside' })).toHaveFocus();
+    });
+
+    it('ignores a stale blur from a previously focused tab', () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        tab('Beta').focus();
+        tab('Gamma').focus();
+        fireEvent.blur(tab('Beta'));
+
+        rerender({ items: ITEMS.slice(0, 2), activeId: 'b' });
+
+        expect(tab('Beta')).toHaveFocus();
     });
 });
 

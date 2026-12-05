@@ -1,9 +1,11 @@
 import {
     type ComponentType,
+    type FocusEvent,
     type KeyboardEvent,
     type ReactElement,
     type RefObject,
     useEffect,
+    useLayoutEffect,
     useRef,
     useState,
 } from 'react';
@@ -134,6 +136,24 @@ const useRevealSelectedTab = (scrollRef: RefObject<HTMLDivElement | null>, activ
     }, [scrollRef, activeId, itemKey]);
 };
 
+const useRecoverTabFocus = (
+    scrollRef: RefObject<HTMLDivElement | null>,
+    focusedTabRef: RefObject<HTMLButtonElement | null>,
+    itemKey: string
+): void => {
+    useLayoutEffect(() => {
+        const focusedTab = focusedTabRef.current;
+        const activeElement = document.activeElement;
+        if (!focusedTab || focusedTab.isConnected) {
+            return;
+        }
+        if (activeElement !== document.body && activeElement !== document.documentElement) {
+            return;
+        }
+        scrollRef.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus();
+    }, [scrollRef, focusedTabRef, itemKey]);
+};
+
 type ScrollEdgeButtonProps = {
     direction: 'left' | 'right';
     visible: boolean;
@@ -187,10 +207,22 @@ export const DawTabStrip = <TId extends string>({
     tabClassName,
 }: DawTabStripProps<TId>): ReactElement => {
     const scrollRef = useRef<HTMLDivElement>(null);
+    const focusedTabRef = useRef<HTMLButtonElement>(null);
     const tabStopId = items.some((item) => item.id === activeId) ? activeId : items[0]?.id;
     const itemKey = items.map((item) => item.id).join('\n');
     const { canScrollLeft, canScrollRight } = useScrollEdges(scrollRef, itemKey);
     useRevealSelectedTab(scrollRef, activeId, itemKey);
+    useRecoverTabFocus(scrollRef, focusedTabRef, itemKey);
+
+    const handleTabFocus = (event: FocusEvent<HTMLButtonElement>): void => {
+        focusedTabRef.current = event.currentTarget;
+    };
+
+    const handleTabBlur = (event: FocusEvent<HTMLButtonElement>): void => {
+        if (focusedTabRef.current === event.currentTarget) {
+            focusedTabRef.current = null;
+        }
+    };
 
     const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
         const scroller = scrollRef.current;
@@ -236,6 +268,8 @@ export const DawTabStrip = <TId extends string>({
                             size="xs"
                             className={cn(tabClassName, item.className, selected ? item.activeClassName : undefined)}
                             onClick={() => onChange(item.id)}
+                            onFocus={handleTabFocus}
+                            onBlur={handleTabBlur}
                             onKeyDown={handleTabKeyDown}
                             {...item.attributes}
                         >
