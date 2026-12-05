@@ -262,15 +262,17 @@ function packageReceipt(head: string, format: Format, status: ReceiptStatus, art
     }
 
     // Only locally defined outcomes reach the receipt. Raw diagnostics stay in the CI log.
-    return {
-        ...receipt,
-        ...(FORMATS[format].platform === 'darwin' ? { minimumSystemVersion: MACOS_MINIMUM_SYSTEM_VERSION } : {}),
+    const launchEvidence = {
         renderer: 'launch-screen',
         rendererUrlPrefix: RENDERER_URL_PREFIX,
         sample: SAMPLE_URL,
         nativeIpc: 'is_scan_path_authorized returned true',
         plugin: { descriptorId: PLUGIN_DESCRIPTOR, format: 'clap', matchesInstalledFixture: true },
     };
+    if (FORMATS[format].platform === 'darwin') {
+        return { ...receipt, minimumSystemVersion: MACOS_MINIMUM_SYSTEM_VERSION, ...launchEvidence };
+    }
+    return { ...receipt, ...launchEvidence };
 }
 
 async function main(): Promise<void> {
