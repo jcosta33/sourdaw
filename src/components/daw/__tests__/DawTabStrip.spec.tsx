@@ -118,6 +118,66 @@ describe('DawTabStrip semantics', () => {
     });
 });
 
+describe('DawTabStrip focus recovery', () => {
+    it('moves focus to the active survivor when the focused tab is removed', () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        tab('Beta').focus();
+
+        rerender({ items: ITEMS.filter((item) => item.id !== 'b'), activeId: 'a' });
+
+        expect(tab('Alpha')).toHaveAttribute('tabindex', '0');
+        expect(tab('Alpha')).toHaveFocus();
+    });
+
+    it('moves focus to the fallback survivor when the focused active tab is removed', () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        tab('Beta').focus();
+
+        rerender({ items: ITEMS.filter((item) => item.id !== 'b'), activeId: 'b' });
+
+        expect(tab('Alpha')).toHaveAttribute('tabindex', '0');
+        expect(tab('Alpha')).toHaveFocus();
+    });
+
+    it('keeps focus on the same tab when an unrelated tab is removed', () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        const focusedTab = tab('Beta');
+        focusedTab.focus();
+
+        rerender({ items: ITEMS.slice(1), activeId: 'b' });
+
+        expect(tab('Beta')).toBe(focusedTab);
+        expect(tab('Beta')).toHaveFocus();
+    });
+
+    it('does not reclaim focus deliberately moved outside the strip', () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        const outside = document.createElement('button');
+        document.body.append(outside);
+        try {
+            tab('Beta').focus();
+            outside.focus();
+
+            rerender({ items: ITEMS.filter((item) => item.id !== 'b'), activeId: 'a' });
+
+            expect(outside).toHaveFocus();
+        } finally {
+            outside.remove();
+        }
+    });
+
+    it('ignores a stale blur from a previously focused tab', () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        tab('Beta').focus();
+        tab('Gamma').focus();
+        fireEvent.blur(tab('Beta'));
+
+        rerender({ items: ITEMS.slice(0, 2), activeId: 'b' });
+
+        expect(tab('Beta')).toHaveFocus();
+    });
+});
+
 describe('DawTabStrip keyboard', () => {
     it('moves focus with the arrow keys and wraps at both ends without selecting', () => {
         const { onChange } = renderStrip({ activeId: 'a' });
