@@ -12,6 +12,7 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStateAuthority } from '../../repositories/branchStateAuthority';
 import { branchStateEnvelopeStorage } from '../../repositories/branchStateEnvelopeStorage';
+import { openDatabase } from '../../repositories/crdtPersistence/helpers';
 import { loadPersistenceSnapshotFromIdb } from '../../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
 import { saveAllToIdb } from '../../repositories/crdtPersistence/saveAllToIdb';
 import { branchStore, createDefaultBranchStoreState } from '../../stores/branchStore';
@@ -48,6 +49,7 @@ describe('external project document preflight and commit', () => {
     });
 
     afterEach(() => {
+        vi.restoreAllMocks();
         automergeRepository.reset();
         beginPersistenceReplacement({ epoch: crypto.randomUUID(), old: null });
         branchStore.set(createDefaultBranchStoreState());
@@ -345,5 +347,120 @@ describe('external project document preflight and commit', () => {
             configureAutomergeStoragePort(null);
             flushAutomergeStorageWrites();
         }
+    });
+
+    it('returns authority-unavailable without replacing the document when reading durable persistence authority fails', async () => {
+        automergeRepository.createProject('incoming-directory');
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+        });
+        const incomingBytes = encodeSdawFile(automergeRepository.saveAll());
+
+        automergeRepository.createProject('outgoing');
+        const before = captureProjectRootIdentity();
+        const prepared = await prepareExternalProjectDocument(incomingBytes, projectId);
+
+        const database = await openDatabase();
+        if (!database) {
+            throw new Error('Expected open IndexedDB instance');
+        }
+        vi.spyOn(database, 'transaction').mockImplementationOnce(() => {
+            throw new Error('indexedDB transaction unavailable');
+        });
+
+        await expect(prepared.commit({ isQuietAtSwitch: () => true })).resolves.toEqual({
+            status: 'refused',
+            reason: 'authority-unavailable',
+        });
+        expect(captureProjectRootIdentity()).toBe(before);
+    });
+
+    it('propagates branchStateAuthority.beginReset refusals before installing the incoming bundle', async () => {
+        automergeRepository.createProject('incoming-directory');
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+        });
+        const incomingBytes = encodeSdawFile(automergeRepository.saveAll());
+
+        automergeRepository.createProject('outgoing');
+        const before = captureProjectRootIdentity();
+        const prepared = await prepareExternalProjectDocument(incomingBytes, projectId);
+
+        vi.stubGlobal('navigator', { ...navigator, locks: undefined });
+
+        await expect(prepared.commit({ isQuietAtSwitch: () => true })).resolves.toEqual({
+            status: 'refused',
+            reason: 'lock-unavailable',
+        });
+        expect(captureProjectRootIdentity()).toBe(before);
+    });
+
+    it('withdraws the durable reset marker and returns transport-active when quiescence drops during loadAll', async () => {
+        await whenBranchStateSettled();
+        branchStateAuthority.hydrateFromDurableState();
+        automergeRepository.createProject('incoming-directory');
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+        });
+        const incomingBytes = encodeSdawFile(automergeRepository.saveAll());
+
+        automergeRepository.createProject('outgoing');
+        const before = captureProjectRootIdentity();
+        const prepared = await prepareExternalProjectDocument(incomingBytes, projectId);
+
+        let checks = 0;
+        const result = await prepared.commit({
+            isQuietAtSwitch: () => {
+                checks += 1;
+                return checks === 1;
+            },
+        });
+
+        expect(result).toEqual({ status: 'transport-active' });
+        expect(checks).toBe(2);
+        expect(branchStateEnvelopeStorage.read()?.reset).toBeNull();
+        expect(captureProjectRootIdentity()).toBe(before);
+    });
+
+    it('keeps the durable reset marker and rethrows without double-reporting when onAuthorityReplaced throws after install', async () => {
+        await whenBranchStateSettled();
+        branchStateAuthority.hydrateFromDurableState();
+        automergeRepository.createProject('incoming-directory');
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+        });
+        const incomingBytes = encodeSdawFile(automergeRepository.saveAll());
+
+        automergeRepository.createProject('outgoing');
+        const prepared = await prepareExternalProjectDocument(incomingBytes, projectId);
+
+        const onAuthorityReplaced = vi.fn(() => {
+            throw new Error('post-install hook failed');
+        });
+        await expect(prepared.commit({ onAuthorityReplaced, isQuietAtSwitch: () => true })).rejects.toThrow(
+            'post-install hook failed'
+        );
+
+        expect(onAuthorityReplaced).toHaveBeenCalledOnce();
+        expect(branchStateEnvelopeStorage.read()?.reset).not.toBeNull();
+    });
+
+    it('logs a warning when withdrawing a begun reset marker cannot write to storage', async () => {
+        await whenBranchStateSettled();
+        branchStateAuthority.hydrateFromDurableState();
+        automergeRepository.createProject('incoming-directory');
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+        });
+        const incomingBytes = encodeSdawFile(automergeRepository.saveAll());
+
+        automergeRepository.createProject('outgoing');
+        const prepared = await prepareExternalProjectDocument(incomingBytes, projectId);
+        const abortSpy = vi.spyOn(branchStateAuthority, 'abortReset').mockResolvedValueOnce('write-failed');
+
+        await expect(prepared.commit({ isQuietAtSwitch: () => false })).resolves.toEqual({
+            status: 'transport-active',
+        });
+        expect(abortSpy).toHaveBeenCalledOnce();
     });
 });

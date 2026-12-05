@@ -67,6 +67,21 @@ async function rememberRecentProjectDirectory(
     }
 }
 
+function isTransactionOnlySuperseded(transaction: ProjectLoadTransaction): boolean {
+    return transaction.signal.aborted || !transaction.canActivate();
+}
+
+function classifyDirectoryLoadError(
+    enteredLoadProject: boolean,
+    transaction: ProjectLoadTransaction,
+    shouldProceed?: () => boolean
+): LoadRecentProjectOutcome {
+    if (enteredLoadProject) {
+        return isTransactionOnlySuperseded(transaction) ? 'aborted' : 'failed';
+    }
+    return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
+}
+
 async function loadRecentProjectDirectory({
     key,
     transaction,
@@ -77,6 +92,7 @@ async function loadRecentProjectDirectory({
     if (typeof window === 'undefined' || typeof window.showDirectoryPicker !== 'function') {
         return null;
     }
+    let enteredLoadProject = false;
     try {
         const binding = await loadProjectDirectoryBinding(`recent:${key}`);
         if (!binding) {
@@ -87,18 +103,26 @@ async function loadRecentProjectDirectory({
         if (!canContinue()) {
             return 'aborted';
         }
+        enteredLoadProject = true;
         const loaded = await loadProject({ directory, transaction, explicit: true, outgoingProject, shouldProceed });
         if (!loaded) {
             return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
         }
-        await rememberRecentProjectDirectory(binding.projectId, binding.root, key);
-        if (requireDurable && projectStore.value?.identityPersistencePending) {
+        // Capture durability and transaction ownership synchronously before
+        // awaiting IndexedDB bookmark persistence, while this load still owns
+        // `projectStore.value`.
+        const durabilityPending = projectStore.value?.identityPersistencePending === true;
+        if (isTransactionOnlySuperseded(transaction)) {
+            return 'aborted';
+        }
+        if (requireDurable && durabilityPending) {
             return 'failed';
         }
+        await rememberRecentProjectDirectory(binding.projectId, binding.root, key);
         return 'committed';
     } catch (error) {
         logger.error(new Error('Failed to read or open recent project directory', { cause: error }));
-        return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
+        return classifyDirectoryLoadError(enteredLoadProject, transaction, shouldProceed);
     }
 }
 

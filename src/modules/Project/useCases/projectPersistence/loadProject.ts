@@ -450,14 +450,13 @@ export async function loadProject({
             }
         }
 
-        if (!(await runLegacyChordTrackMigration(rootDoc, isTransactionCurrent))) {
-            return false;
-        }
-
-        // Start debounced incremental auto-save so edits survive browser crashes.
-        // For directory loads, start autosave only once the branch reset marker
-        // finalized against the committed snapshot authority.
+        // Legacy chord migration writes to CRDT persistence, and autosave
+        // begins incremental persistence; both wait until a directory load has
+        // finalized its replacement durability.
         if (!directory || directoryDurable) {
+            if (!(await runLegacyChordTrackMigration(rootDoc, isTransactionCurrent))) {
+                return false;
+            }
             stopActiveAutoSave();
             setAutoSaveHandle(startCrdtAutoSave());
         }

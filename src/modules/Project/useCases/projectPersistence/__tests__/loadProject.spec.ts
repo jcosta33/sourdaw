@@ -60,6 +60,7 @@ const mocks = vi.hoisted(() => ({
     >(() => Promise.resolve({ cancel: vi.fn(), publish: vi.fn() })),
     clearRuntimeCachedAudioBuffers: vi.fn(() => Promise.resolve()),
     resetAudioGraph: vi.fn(),
+    forgetProjectLatchedPedals: vi.fn(),
     compactProject: vi.fn(() => Promise.resolve()),
     restoreOriginalMedia: vi.fn(() => Promise.resolve()),
     activateOriginalMedia: vi.fn(() => Promise.resolve()),
@@ -95,6 +96,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     importCachedAudioBuffers: mocks.importCachedAudioBuffers,
     clearRuntimeCachedAudioBuffers: mocks.clearRuntimeCachedAudioBuffers,
     resetAudioGraph: mocks.resetAudioGraph,
+    forgetProjectLatchedPedals: mocks.forgetProjectLatchedPedals,
     prepareCachedAudioBuffersFromIdb: mocks.prepareCachedAudioBuffersFromIdb,
     addMidiFxToStrip: vi.fn(),
     analyzePitchForClip: vi.fn(),
@@ -1033,5 +1035,303 @@ describe('loadProject', () => {
             message: expect.any(String),
         });
         expect(startCrdtAutoSave).not.toHaveBeenCalled();
+    });
+
+    it('restores outgoing loading, audio graph, plugin teardown, and autosave when superseded after teardown begins', async () => {
+        const firstTransaction = runProjectLoadTransaction();
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(async () => {
+                // Supersede after stopPlayback, resetAudioGraph, unloadPluginsBeforeProjectSwitch, and claimLoadingTransition ran.
+                const successor = runProjectLoadTransaction();
+                await successor.prepare();
+                successor.activate();
+                return { status: 'transport-active' as const };
+            }),
+        };
+
+        await expect(loadProject({ directory, transaction: firstTransaction, explicit: true })).resolves.toBe(false);
+
+        expect(projectStore.value?.loading).toBe(false);
+        expect(mocks.ensureTrackStrips).toHaveBeenCalledOnce();
+        expect(mocks.settleProjectSwitchPluginTeardown).toHaveBeenCalledExactlyOnceWith('refused');
+        expect(startCrdtAutoSave).toHaveBeenCalledOnce();
+    });
+
+    it('settles the abandoned directory reset when a throw occurs right after replaceCrdtProjectWithTransportStopped returns', async () => {
+        const pedalFailure = new Error('pedal reset failed');
+        const finalize = vi.fn(() => Promise.resolve('authority-mismatch' as const));
+        mocks.forgetProjectLatchedPedals.mockImplementationOnce(() => {
+            throw pedalFailure;
+        });
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn((input?: { onAuthorityReplaced?: () => void }) => {
+                input?.onAuthorityReplaced?.();
+                return Promise.resolve({ status: 'replaced' as const, finalize });
+            }),
+        };
+
+        await expect(loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })).rejects.toBe(
+            pedalFailure
+        );
+
+        expect(finalize).toHaveBeenCalledOnce();
+        expect(projectStore.value?.loading).toBe(false);
+        expect(projectLoadFailureStore.value).toMatchObject({
+            projectName: 'Directory project',
+            message: expect.any(String),
+        });
+    });
+
+    it('skips legacy chord track migration and persistence on a non-durable directory load', async () => {
+        const remove = vi.fn();
+        mocks.readLegacyChordTrackMigration.mockReturnValueOnce({
+            action: { type: 'chordTrack/migrate' },
+            remove,
+        });
+        const finalize = vi.fn(() => Promise.resolve('authority-mismatch' as const));
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>([['hash-1', new Uint8Array([1])]]),
+            commitDocument: vi.fn((input?: { onAuthorityReplaced?: () => void }) => {
+                input?.onAuthorityReplaced?.();
+                return Promise.resolve({ status: 'replaced' as const, finalize });
+            }),
+        };
+
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(true);
+
+        expect(projectStore.value?.identityPersistencePending).toBe(true);
+        expect(mocks.activateOriginalMedia).toHaveBeenCalledOnce();
+        expect(executeAppAction).not.toHaveBeenCalled();
+        expect(persistCrdtProject).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+        expect(startCrdtAutoSave).not.toHaveBeenCalled();
+    });
+
+    it('still settles plugin teardown and surfaces refusal when restorePreviousAudioGraph and startCrdtAutoSave throw', async () => {
+        mocks.ensureTrackStrips.mockImplementationOnce(() => {
+            throw new Error('strip restore failed');
+        });
+        mocks.startCrdtAutoSave.mockImplementationOnce(() => {
+            throw new Error('autosave restart failed');
+        });
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(() =>
+                Promise.resolve({ status: 'refused' as const, reason: 'authority-unavailable' as const })
+            ),
+        };
+
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).rejects.toThrow('Project directory replacement refused (authority-unavailable)');
+
+        expect(mocks.settleProjectSwitchPluginTeardown).toHaveBeenCalledExactlyOnceWith('refused');
+        expect(projectStore.value?.loading).toBe(false);
+    });
+
+    it('aborts and restarts autosave when superseded during stopPlayback or plugin unload', async () => {
+        mocks.stopPlayback.mockImplementationOnce(async () => {
+            const successor = runProjectLoadTransaction();
+            await successor.prepare();
+            successor.activate();
+        });
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        };
+
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(false);
+
+        expect(mocks.resetAudioGraph).not.toHaveBeenCalled();
+        expect(directory.commitDocument).not.toHaveBeenCalled();
+        expect(startCrdtAutoSave).toHaveBeenCalledOnce();
+    });
+
+    it('handles post-switch commitDocument throws for both current and superseded loads', async () => {
+        const commitFailure = new Error('commit blew up after install');
+        const currentDirectory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn((input?: { onAuthorityReplaced?: () => void }) => {
+                input?.onAuthorityReplaced?.();
+                return Promise.reject(commitFailure);
+            }),
+        };
+
+        await expect(
+            loadProject({ directory: currentDirectory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).rejects.toBe(commitFailure);
+        expect(projectLoadFailureStore.value?.projectName).toBe('Directory project');
+
+        projectLoadFailureStore.set(null);
+        const supersededDirectory = {
+            ...currentDirectory,
+            commitDocument: vi.fn(async (input?: { onAuthorityReplaced?: () => void }) => {
+                input?.onAuthorityReplaced?.();
+                const successor = runProjectLoadTransaction();
+                await successor.prepare();
+                successor.activate();
+                throw commitFailure;
+            }),
+        };
+
+        await expect(
+            loadProject({ directory: supersededDirectory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(false);
+        expect(projectLoadFailureStore.value).toBeNull();
+    });
+
+    it('handles pre-switch stopPlayback throw when superseded vs current', async () => {
+        const stopError = new Error('stopPlayback failed');
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        };
+        mocks.stopPlayback.mockImplementationOnce(async () => {
+            const successor = runProjectLoadTransaction();
+            await successor.prepare();
+            successor.activate();
+            throw stopError;
+        });
+
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(false);
+        expect(startCrdtAutoSave).toHaveBeenCalledOnce();
+
+        mocks.stopPlayback.mockRejectedValueOnce(stopError);
+        await expect(loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })).rejects.toBe(
+            stopError
+        );
+    });
+
+    it('handles directory audio preflight failure and supersession before switching', async () => {
+        const mediaError = new Error('original media restore failed');
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn(),
+        };
+
+        mocks.restoreOriginalMedia.mockRejectedValueOnce(mediaError);
+        await expect(loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })).rejects.toBe(
+            mediaError
+        );
+
+        mocks.restoreOriginalMedia.mockImplementationOnce(async () => {
+            const successor = runProjectLoadTransaction();
+            await successor.prepare();
+            successor.activate();
+            throw mediaError;
+        });
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(false);
+
+        mocks.restoreOriginalMedia.mockImplementationOnce(async () => {
+            const successor = runProjectLoadTransaction();
+            await successor.prepare();
+            successor.activate();
+        });
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(false);
+        expect(mocks.importCachedAudioBuffers).not.toHaveBeenCalled();
+    });
+
+    it('finalizes reset and aborts when superseded during compactProject or migrateActiveProjectIdentity', async () => {
+        const finalize = vi.fn(() => Promise.resolve('finalized' as const));
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn((input?: { onAuthorityReplaced?: () => void }) => {
+                input?.onAuthorityReplaced?.();
+                return Promise.resolve({ status: 'replaced' as const, finalize });
+            }),
+        };
+
+        mocks.compactProject.mockImplementationOnce(async () => {
+            const successor = runProjectLoadTransaction();
+            await successor.prepare();
+            successor.activate();
+        });
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(false);
+        expect(finalize).toHaveBeenCalledOnce();
+
+        mocks.migrateActiveProjectIdentity.mockImplementationOnce(async () => {
+            const successor = runProjectLoadTransaction();
+            await successor.prepare();
+            successor.activate();
+            return false;
+        });
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(false);
+    });
+
+    it('acknowledges unsaved closed takes on non-directory discard loads and returns false when loadCrdtProject throws after supersession', async () => {
+        mocks.settledTakes.value += 1;
+        await expect(
+            loadProject({ transaction: runProjectLoadTransaction(), explicit: true, outgoingProject: 'discard' })
+        ).resolves.toBe(true);
+        expect(unsavedClosedTakes.hasUnsaved()).toBe(false);
+
+        mocks.loadCrdtProject.mockImplementationOnce(async () => {
+            const successor = runProjectLoadTransaction();
+            await successor.prepare();
+            successor.activate();
+            throw new Error('crdt load failed after supersession');
+        });
+        await expect(loadProject({ transaction: runProjectLoadTransaction(), explicit: true })).resolves.toBe(false);
     });
 });

@@ -39,6 +39,7 @@ type SwitchState = {
     authorityReplaced: boolean;
     loadingSetByThisLoad: boolean;
     restored: boolean;
+    replaced: ReplacedProject | null;
     previousTransientState: TransientProjectFlags | null;
 };
 
@@ -65,8 +66,14 @@ function restartPreviousProjectPersistence(): void {
     }
 }
 
-function restorePreSwitchState(state: SwitchState, explicit: boolean, isTransactionCurrent: () => boolean): void {
-    if (state.restored || !isTransactionCurrent()) {
+/**
+ * Restore outgoing runtime state torn down while holding `runtimeTransition`.
+ * Runs even when superseded by another transaction so the outgoing project is
+ * never left silent, with autosave stopped, or wedged in `loading: true` if
+ * the successor fails before switching.
+ */
+function restorePreSwitchState(state: SwitchState, explicit: boolean): void {
+    if (state.restored) {
         return;
     }
     state.restored = true;
@@ -82,6 +89,22 @@ function restorePreSwitchState(state: SwitchState, explicit: boolean, isTransact
     }
     if (state.previousPersistenceStopped) {
         restartPreviousProjectPersistence();
+    }
+}
+
+async function settleAbandonedDirectoryReset(replaced: ReplacedProject | null): Promise<void> {
+    if (replaced === null) {
+        return;
+    }
+    try {
+        const outcome = await replaced.finalize();
+        if (outcome !== 'finalized') {
+            logger.error(new Error(`[loadProject] Abandoned directory reset did not finalize (${outcome})`));
+        }
+    } catch (finalizeError) {
+        logger.error(
+            new Error('[loadProject] Abandoned directory reset finalization failed', { cause: finalizeError })
+        );
     }
 }
 
@@ -123,7 +146,7 @@ function claimLoadingTransition(state: SwitchState): void {
     state.loadingSetByThisLoad = true;
 }
 
-function handleDirectorySwitchError(
+async function handleDirectorySwitchError(
     error: unknown,
     state: SwitchState,
     {
@@ -132,8 +155,9 @@ function handleDirectorySwitchError(
         canProceedBeforeSwitch,
         isTransactionCurrent,
     }: Pick<SwitchDirectoryInput, 'directory' | 'explicit' | 'canProceedBeforeSwitch' | 'isTransactionCurrent'>
-): DirectorySwitchOutcome {
+): Promise<DirectorySwitchOutcome> {
     if (state.authorityReplaced) {
+        await settleAbandonedDirectoryReset(state.replaced);
         if (!isTransactionCurrent()) {
             return { status: 'aborted' };
         }
@@ -146,7 +170,7 @@ function handleDirectorySwitchError(
         );
         throw error;
     }
-    restorePreSwitchState(state, explicit, isTransactionCurrent);
+    restorePreSwitchState(state, explicit);
     if (!canProceedBeforeSwitch()) {
         return { status: 'aborted' };
     }
@@ -172,6 +196,7 @@ export async function switchToDirectoryDocument({
         authorityReplaced: false,
         loadingSetByThisLoad: false,
         restored: false,
+        replaced: null,
         previousTransientState: null,
     };
 
@@ -185,7 +210,7 @@ export async function switchToDirectoryDocument({
             state.graphTeardownStarted = true;
         });
         if (!tornDown) {
-            restorePreSwitchState(state, explicit, isTransactionCurrent);
+            restorePreSwitchState(state, explicit);
             return { status: 'aborted' };
         }
         claimLoadingTransition(state);
@@ -200,15 +225,16 @@ export async function switchToDirectoryDocument({
         });
         if (reset.status === 'refused') {
             if (reset.reason === 'superseded' || !canProceedBeforeSwitch()) {
-                restorePreSwitchState(state, explicit, isTransactionCurrent);
+                restorePreSwitchState(state, explicit);
                 return { status: 'aborted' };
             }
             throw new Error(`[loadProject] Project directory replacement refused (${reset.reason})`);
         }
+        state.replaced = reset;
         forgetProjectLatchedPedals();
         return { status: 'replaced', replaced: reset, loadingSetByThisLoad: state.loadingSetByThisLoad };
     } catch (error) {
-        return handleDirectorySwitchError(error, state, {
+        return await handleDirectorySwitchError(error, state, {
             directory,
             explicit,
             canProceedBeforeSwitch,
