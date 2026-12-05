@@ -210,8 +210,25 @@ struct DeclaredBus {
     arrangement: SpeakerArrangement,
 }
 
+/// Record every `default_active` bus in `buses` into `active_mask`.
+///
+/// Called before any early refusal can abort negotiation or activation so the
+/// conservative bitmask remembers every default-active bus until a subsequent
+/// `activateBus(..., 0)` explicitly returns `kResultOk`.
+fn seed_default_active_buses(buses: &[BusGeometry], active_mask: &mut u64) {
+    for (index, bus) in buses.iter().enumerate() {
+        if bus.default_active && index < u64::BITS as usize {
+            *active_mask |= 1u64 << index;
+        }
+    }
+}
+
 /// Read the plugin's audio bus declaration, agree an arrangement the host can
 /// actually feed, and freeze the result.
+///
+/// Seeds `active_inputs` and `active_outputs` with every `default_active` bus
+/// before `refuse_unfeedable_main_bus` can return an error so later restart
+/// passes never lose track of a default-active bus.
 ///
 /// # Safety
 /// `component` must be initialised and inactive, and `processor` must be its
@@ -219,6 +236,8 @@ struct DeclaredBus {
 pub unsafe fn negotiate_bus_layout(
     component: &ComPtr<IComponent>,
     processor: &ComPtr<IAudioProcessor>,
+    active_inputs: &mut u64,
+    active_outputs: &mut u64,
     name: &str,
 ) -> Result<BusLayout, BusLayoutError> {
     // SAFETY: this fn's own contract makes `component` initialised, which is
@@ -241,6 +260,9 @@ pub unsafe fn negotiate_bus_layout(
         },
     };
 
+    seed_default_active_buses(&layout.inputs, active_inputs);
+    seed_default_active_buses(&layout.outputs, active_outputs);
+
     refuse_unfeedable_main_bus(&layout, name)?;
     Ok(layout)
 }
@@ -257,9 +279,10 @@ pub unsafe fn negotiate_bus_layout(
 /// on such a bus whose width is non-zero or unknown refuses activation.
 /// Non-`kResultOk` answers on the main bus or on already-inactive `kAux` buses
 /// remain tolerated so plugins whose `activateBus` returns `kNotImplemented`
-/// keep working. `previously_active` is updated immediately as buses are
-/// activated or deactivated so mid-pass errors and `kIoChanged` /
-/// `kReloadComponent` restarts never lose track of a host-activated bus.
+/// keep working. `previously_active` is seeded with every `default_active` bus
+/// up front and cleared only on a confirmed `kResultOk` deactivation, so
+/// mid-pass errors, confirmed-empty buses that later widen, and `kIoChanged` /
+/// `kReloadComponent` restarts never lose track of a still-active bus.
 /// Driving `activateBus` from the frozen `buses` slice rather than re-querying
 /// the component also eliminates any TOCTOU mismatch if a plugin mutates its
 /// bus info after `setBusArrangements`.
@@ -274,6 +297,8 @@ pub unsafe fn activate_audio_buses(
     previously_active: &mut u64,
     name: &str,
 ) -> Result<(), BusLayoutError> {
+    seed_default_active_buses(buses, previously_active);
+
     let mut seen_main = false;
     for (index, bus) in buses.iter().enumerate() {
         let bit = (index < u64::BITS as usize).then(|| 1u64 << index);

@@ -1730,8 +1730,15 @@ impl Vst3Wrapper {
         // shape is fixed by what the plugin agreed to here.
         // SAFETY: this fn's contract makes the component initialised and
         // inactive and `processor` its own audio processor.
-        let bus_layout =
-            unsafe { negotiate_bus_layout(component, processor, self.instance.name()) }?;
+        let bus_layout = unsafe {
+            negotiate_bus_layout(
+                component,
+                processor,
+                &mut self.active_input_buses,
+                &mut self.active_output_buses,
+                self.instance.name(),
+            )
+        }?;
 
         // SAFETY: the component is initialised and still inactive, the only
         // state in which bus activation is defined, and `bus_layout` was just
