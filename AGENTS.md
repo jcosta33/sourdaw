@@ -42,9 +42,14 @@ leave behind, with enough detail for a new session to act.
 
 ## Worktrees
 
-One change, one owned lane under `.agents/worktrees/`, one PR. Edit tracked files only in that lane.
-The protected primary hosts credentials and gitignored operations, including review bundles and
-their caller documents. Stash, processes, disk, and author locks are shared across worktrees.
+One change, one owned lane under `.agents/worktrees/`, one PR. Edit tracked files only in that lane
+and run local checks there. Keep check outputs in the lane or the designated
+[artifact workspace](#artifacts), and put scratch files in the artifact workspace. Stash, processes,
+disk, and author locks are shared across worktrees.
+
+Reserve the protected primary for trusted delivery operations, their credentials and gitignored
+files (including review bundles and their caller documents), and safe fast-forward synchronization
+of `main` with `origin/main`. Keep loose files out of the primary.
 
 - Survey live lanes, PRs and overlaps before opening. Open with
   `pnpm lane:open [issue] [slug] --type <type> --model <model>`. Use the actual author model and a
@@ -64,7 +69,8 @@ their caller documents. Stash, processes, disk, and author locks are shared acro
 - Give browser verification a lane-unique `SOURDAW_E2E_PORT` derived from the slug. Warmup and
   UI scripts verify the server belongs to your checkout.
 - Delivery queues guarded local cleanup. Consult `pnpm lane:cleanup --status` for pending work.
-  Use native proof before removal, and strand abandoned work to preserve its tip.
+  Clean up finished lanes using native proof before removal, and strand abandoned work to
+  preserve its tip. If cleanup is blocked, hand off the lane path, tip, branch if present, and blocker.
   [Cleanup and preservation procedure](./.agents/skills/delivery-orchestration/references/lane-operations.md#local-cleanup-after-delivery)
 
 ## Resource Safety
