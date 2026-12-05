@@ -373,10 +373,28 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
             'turn up Forget That 2 dB',
             [{ name: 'setTrackGain', arguments: { trackId: 'track-forget-that', deltaDb: 2 } }],
         ],
-    ] as const)('still grounds valid command %j targeting a track named "Forget That"', (prompt, calls) => {
+        [
+            'turn Vocals down 2 dB, but not Forget That',
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+        ],
+        [
+            'turn Vocals down 2 dB, not Oops',
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+        ],
+        [
+            'mute Vocals, excluding No Wait',
+            [{ name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } }],
+        ],
+        ['arm for recording Oops', [{ name: 'armTrack', arguments: { trackId: 'track-oops', armed: true } }]],
+    ] as const)('still grounds valid command %j targeting or excepting a cue-named track', (prompt, calls) => {
         const namedContext: ProjectContext = {
             ...context,
-            tracks: [...context.tracks, createTrack({ id: 'track-forget-that', name: 'Forget That' })],
+            tracks: [
+                ...context.tracks,
+                createTrack({ id: 'track-forget-that', name: 'Forget That' }),
+                createTrack({ id: 'track-no-wait', name: 'No Wait' }),
+                createTrack({ id: 'track-oops', name: 'Oops' }),
+            ],
         };
         const result = bridgeGroundedLlmToolCalls({
             calls,
@@ -388,6 +406,57 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toHaveLength(1);
+    });
+
+    it.each([
+        [
+            'turn Vocals down 2 dB, actually, no',
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+        ],
+        [
+            'turn Vocals down 2 dB, thanks a lot, forget that',
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+        ],
+        [
+            'mute Snare and turn Vocals down 2 dB, thanks a lot, forget that',
+            [
+                { name: 'muteTrack', arguments: { trackId: 'track-snare', muted: true } },
+                { name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } },
+            ],
+        ],
+    ] as const)('grounds nothing for gapped-intent retraction %j', (prompt, calls) => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls,
+            prompt,
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
+    });
+
+    it('grounds nothing for gapped send retraction "lower Vocals send to Reverb by 2 dB - forget that"', () => {
+        const sendContext: ProjectContext = {
+            ...context,
+            tracks: [
+                ...context.tracks.map((track) =>
+                    track.id === 'track-vocals'
+                        ? { ...track, sends: [{ busId: 'track-reverb', gain: 0.5, preFader: false, muted: false }] }
+                        : track
+                ),
+                { ...createTrack({ id: 'track-reverb', name: 'Reverb' }), kind: 'bus' },
+            ],
+        };
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [{ name: 'setSend', arguments: { trackId: 'track-vocals', busId: 'track-reverb', deltaDb: -2 } }],
+            prompt: 'lower Vocals send to Reverb by 2 dB - forget that',
+            context: sendContext,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
     });
 
     it.each([

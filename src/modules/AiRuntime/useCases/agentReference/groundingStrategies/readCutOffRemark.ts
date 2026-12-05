@@ -1,31 +1,15 @@
-import { TRACK_KIND_NOUNS } from '../protectionObjectForms';
 import { protectionSlots } from '../readProtectionSlots';
 import { refinementProtectionForms } from '../refinementProtectionForms';
 import { refinementRequestReading } from '../refinementRequestReading';
 
-import { ARTICLE } from './determinerPattern';
 import { getRetractionCues } from './getRetractionCues';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { normalizePromptText } from './normalizePromptText';
 import { type PromptClause } from './promptScope';
 import { restoreStandaloneRetractionCues } from './restoreStandaloneRetractionCues';
+import { withoutEnclosedNames } from './withoutEnclosedNames';
 
-const NAMED_OBJECT_PHRASE = new RegExp(
-    `(\\b${ARTICLE}\\s+)((?:[\\p{L}\\p{N}]+\\s+){1,3})(?=(?:${[...TRACK_KIND_NOUNS].join('|')})(?![\\p{L}\\p{N}]))`,
-    'giu'
-);
 const RANGE_PREPOSITION_START = /^\s*(?:in|during|over|across|from|for)\b/iu;
-
-/**
- * The words a determiner and a track kind noun enclose ("the Oops Pad track") are the object's name, which
- * the clause masking cannot hide when the project holds no such object, so no cue is read inside them.
- */
-function withoutEnclosedNames(masked: string): string {
-    return masked.replaceAll(
-        NAMED_OBJECT_PHRASE,
-        (_phrase, opening: string, name: string) => opening + PROJECT_REFERENCE_MASK_GLYPH.repeat(name.length)
-    );
-}
 
 function readsExplicitProtection(masked: string): boolean {
     return protectionSlots.read(masked).some((slot) => {

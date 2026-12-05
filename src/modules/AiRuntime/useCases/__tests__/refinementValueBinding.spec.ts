@@ -7346,14 +7346,21 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
                     prompt: `add an audio track named ${name} and turn Vocals down 3 dB`,
                     calls: [addTrackNamed(name), vocalsBy(-3)],
                 };
+                const prompt = `turn Vocals down 3 dB, remove the ${name} track, ${retraction}`;
 
+                expect(refineStoredCard(card, prompt, [vocalsBy(-3)], CONTEXT).status).not.toBe('valid');
+
+                const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+                const addCreated = { type: 'addTrack' as const, payload: { name, kind: 'audio' as const } };
                 expect(
-                    refineStoredCard(
-                        card,
-                        `turn Vocals down 3 dB, remove the ${name} track, ${retraction}`,
-                        [vocalsBy(-3)],
-                        CONTEXT
-                    )
+                    validateRefinedProposalActions({
+                        pendingActions: [addCreated, vocalsCut],
+                        actions: [vocalsCut],
+                        prompt,
+                        context: CONTEXT,
+                        createdObject: proposalCommandShape.createdObject,
+                        readRemoval: readStoredCardRemoval,
+                    })
                 ).toEqual({
                     status: 'refused',
                     reason: expect.stringContaining(`"${retraction}" beside a removal`),
