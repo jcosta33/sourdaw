@@ -1,27 +1,99 @@
 /**
- * Where the shell finds the plugin-scan leaf helper (jcosta33/sourdaw#3488).
+ * Where the shell finds the native addon and the plugin-scan leaf helper (jcosta33/sourdaw#3488).
  *
- * `resolveScanHelperPath` mirrors `resolveNativeAddonPath`'s three branches —
- * env override, packaged, dev — so a rename or a dropped branch here fails a
- * targeted mutation rather than surfacing as a packaged scan that silently
- * finds no helper.
+ * Packaged builds always load both binaries from `resourcesPath` and ignore
+ * environment overrides so an external environment cannot redirect a signed,
+ * fuse-hardened app to untrusted code. Unpackaged builds honor the override
+ * environment variables before falling back to the crate-local artifacts.
  */
+import { join } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+    NATIVE_ADDON_FILE,
+    NATIVE_ADDON_PATH_ENV,
     NATIVE_SCAN_HELPER_FILE,
     NATIVE_SCAN_HELPER_PATH_ENV,
     readGpuMemoryBudget,
+    resolveNativeAddonPath,
     resolveScanHelperPath,
     type NativeAddon,
 } from '../native.js';
 
+describe('resolveNativeAddonPath', () => {
+    it('ignores the env override when packaged and reads from resourcesPath', () => {
+        const resolved = resolveNativeAddonPath({
+            env: { [NATIVE_ADDON_PATH_ENV]: '/custom/sourdaw-native.node' },
+            isPackaged: true,
+            resourcesPath: '/Applications/Sourdaw.app/Contents/Resources',
+            repoRoot: '/repo',
+        });
+
+        expect(resolved).toBe(join('/Applications/Sourdaw.app/Contents/Resources', NATIVE_ADDON_FILE));
+    });
+
+    it('reads the packaged addon from resourcesPath when there is no override', () => {
+        const resolved = resolveNativeAddonPath({
+            env: {},
+            isPackaged: true,
+            resourcesPath: '/Applications/Sourdaw.app/Contents/Resources',
+            repoRoot: '/repo',
+        });
+
+        expect(resolved).toBe(join('/Applications/Sourdaw.app/Contents/Resources', NATIVE_ADDON_FILE));
+    });
+
+    it('honors the env override when unpackaged', () => {
+        const resolved = resolveNativeAddonPath({
+            env: { [NATIVE_ADDON_PATH_ENV]: '/custom/sourdaw-native.node' },
+            isPackaged: false,
+            resourcesPath: '/unused',
+            repoRoot: '/repo',
+        });
+
+        expect(resolved).toBe('/custom/sourdaw-native.node');
+    });
+
+    it('reads the dev addon beside its crate when unpackaged without a non-empty override', () => {
+        expect(
+            resolveNativeAddonPath({
+                env: {},
+                isPackaged: false,
+                resourcesPath: '/unused',
+                repoRoot: '/repo',
+            })
+        ).toBe(join('/repo', 'crates', 'sourdaw-native', NATIVE_ADDON_FILE));
+
+        expect(
+            resolveNativeAddonPath({
+                env: { [NATIVE_ADDON_PATH_ENV]: '' },
+                isPackaged: false,
+                resourcesPath: '/unused',
+                repoRoot: '/repo',
+            })
+        ).toBe(join('/repo', 'crates', 'sourdaw-native', NATIVE_ADDON_FILE));
+    });
+});
+
 describe('resolveScanHelperPath', () => {
-    it('prefers the env override over every other branch', () => {
+    it('ignores the env override when packaged and reads from resourcesPath', () => {
         const resolved = resolveScanHelperPath({
             env: { [NATIVE_SCAN_HELPER_PATH_ENV]: '/custom/sourdaw-plugin-scan-helper' },
             isPackaged: true,
             resourcesPath: '/Applications/Sourdaw.app/Contents/Resources',
+            repoRoot: '/repo',
+            platform: 'darwin',
+        });
+
+        expect(resolved).toBe('/Applications/Sourdaw.app/Contents/Resources/sourdaw-plugin-scan-helper');
+    });
+
+    it('honors the env override when unpackaged', () => {
+        const resolved = resolveScanHelperPath({
+            env: { [NATIVE_SCAN_HELPER_PATH_ENV]: '/custom/sourdaw-plugin-scan-helper' },
+            isPackaged: false,
+            resourcesPath: '/unused',
             repoRoot: '/repo',
             platform: 'darwin',
         });
@@ -41,16 +113,26 @@ describe('resolveScanHelperPath', () => {
         expect(resolved).toBe('/Applications/Sourdaw.app/Contents/Resources/sourdaw-plugin-scan-helper');
     });
 
-    it('reads the dev helper beside its crate when unpackaged', () => {
-        const resolved = resolveScanHelperPath({
-            env: {},
-            isPackaged: false,
-            resourcesPath: '/unused',
-            repoRoot: '/repo',
-            platform: 'darwin',
-        });
+    it('reads the dev helper beside its crate when unpackaged without a non-empty override', () => {
+        expect(
+            resolveScanHelperPath({
+                env: {},
+                isPackaged: false,
+                resourcesPath: '/unused',
+                repoRoot: '/repo',
+                platform: 'darwin',
+            })
+        ).toBe('/repo/crates/sourdaw-native/sourdaw-plugin-scan-helper');
 
-        expect(resolved).toBe('/repo/crates/sourdaw-native/sourdaw-plugin-scan-helper');
+        expect(
+            resolveScanHelperPath({
+                env: { [NATIVE_SCAN_HELPER_PATH_ENV]: '' },
+                isPackaged: false,
+                resourcesPath: '/unused',
+                repoRoot: '/repo',
+                platform: 'darwin',
+            })
+        ).toBe('/repo/crates/sourdaw-native/sourdaw-plugin-scan-helper');
     });
 
     it('appends .exe on win32', () => {
