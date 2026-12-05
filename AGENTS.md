@@ -139,21 +139,21 @@ attempt failed, and the remedy is a new push.
 
 ## Delegation
 
-The orchestrator owns findings, global review, approval and merge decisions. Preserve owned lanes,
-write-disjoint work, and real stack dependencies under [Worktrees](#worktrees) and [Delivery](#delivery).
+Authors commit through the native checkpoint route in their owned lane. The orchestrator owns
+findings, global review, approval and merge decisions, runs native publication, and communicates
+with the user; delegated agents report internally. Preserve owned lanes, write-disjoint work, and
+real stack dependencies under [Worktrees](#worktrees) and [Delivery](#delivery).
 
-Use the cheapest adequate tier for the task, independent of the orchestrator's model. Economy
-fits bounded mechanical work with a decisive check. Standard fits ordinary behavior and
-integration work. Strongest fits architecture, real-time audio, security, data loss, irreversible
-work, and consequential ambiguity. Diagnose blockers before changing tiers. Repair or report
-missing credentials, dependencies, access, capacity, and deterministic environment failures.
-Escalate genuine reasoning failures or disputed interpretations for the affected subproblem,
-then return to the cheapest adequate tier. Reviewers have the separate ceiling below.
+Use the cheapest adequate tier independent of the orchestrator's model: economy for bounded
+mechanical work with a decisive check, standard for ordinary behavior and integration, and strongest
+for architecture, real-time audio, security, data loss, irreversible work, and consequential
+ambiguity. At dispatch select an available model and supported reasoning setting explicitly. Use
+deployment profiles for mappings; without one, give the capability basis and mark the choice
+provisional. Use the harness default where reasoning effort cannot be set. Diversify among equally
+adequate models at the cheapest adequate tier. Apply the separate reviewer ceiling and diversity
+rules in [Review](#review).
 
-At dispatch, explicitly select an available model and supported reasoning setting. Use deployment
-profiles for mappings. Without one, give the capability basis and mark the choice provisional.
-Use the harness default where it cannot set reasoning effort. Diversify among equally adequate
-models at the cheapest adequate tier. Apply the reviewer diversity rule below.
+Give authors and repair agents implementation guidance in prose, with more detail for lower tiers.
 
 For handwritten paths under `src/modules/`, `src/components/`, or `electron/`, specify
 user-observable How to test steps. Give reviewers only neutral conditions from the request and
