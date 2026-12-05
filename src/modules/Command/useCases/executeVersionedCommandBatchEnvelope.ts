@@ -1,3 +1,4 @@
+import { logger } from '#/infra/logger/appLogger';
 import { type AppAction, type ExecuteOptions } from '#/utils/handlerContract';
 
 import { type CommandBatchAuthority } from '../models/VersionedCommandBatchEnvelope';
@@ -566,11 +567,20 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                 runId: parsed.envelope.runId,
             },
         });
-        await commandBatchIdempotencyPort.release({
-            projectId: parsed.envelope.projectId,
-            idempotencyKey: parsed.envelope.idempotencyKey,
-            contentHash: batchContentHash,
-        });
+        try {
+            await commandBatchIdempotencyPort.release({
+                projectId: parsed.envelope.projectId,
+                idempotencyKey: parsed.envelope.idempotencyKey,
+                contentHash: batchContentHash,
+            });
+        } catch (releaseError: unknown) {
+            // The execution error stays the outcome the caller sees; the failed release is reported, not raised.
+            logger.error(
+                new Error('Command batch idempotency release failed after the batch execution failed', {
+                    cause: releaseError,
+                })
+            );
+        }
         activeIdempotencyClaims.delete(`${parsed.envelope.projectId}\u0000${parsed.envelope.idempotencyKey}`);
         throw error;
     }

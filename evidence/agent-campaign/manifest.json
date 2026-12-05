@@ -270,7 +270,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandBatchIdempotency.spec.ts",
-                    "digest": "ee1a712060bbc3b8f302cb93308b4c548464889e603e571b1e3ed87c8a6111ca"
+                    "digest": "79ac5a91142fde3ce92aaca5622878d2d1b52f934ce18c0a2db8a6f37ae1a857"
                 }
             ]
         },
