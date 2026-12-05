@@ -3,7 +3,7 @@
     "campaign": "sourdaw-agent-production-system",
     "thresholds": {
         "path": "docs/architecture/agent-release-gates.md",
-        "digest": "35faaee18b8fe576447d4c13684839b9f3713eecdab71ac2962a2b31b701b25a"
+        "digest": "fb02793fe037a0cd9ee8ae43737c9f47a8ce50ee58405b9a3ef4dc8059900419"
     },
     "capabilityInventory": {
         "source": "src/app/getAgentProtocolManifest.ts",
@@ -794,7 +794,7 @@
                 },
                 {
                     "path": "scripts/agent-campaign/run-evidence-gate.ts",
-                    "digest": "a712dbc0ac4275ec37de3ad1c5f71bb4033b3fddb6c9300b8e2c8b84b8eb082e"
+                    "digest": "84fb516bde1e592b8a9e6fcdbb2942dad941590a48bb63aca7d3bcad3d8bb0dc"
                 },
                 {
                     "path": "src/modules/AiRuntime/__tests__/acceptanceFixtureLifetime.ts",
@@ -822,11 +822,19 @@
             "id": "AC-056",
             "task": "TASK-SA-09-evidence",
             "kind": "unit",
-            "command": "pnpm test:run src/app/__tests__/agentSourceExamples.spec.ts",
+            "command": "pnpm test:run src/app/__tests__/agentSourceExamples.spec.ts src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
             "fixtures": [
                 {
+                    "path": "evidence/agent-campaign/corpora/source-examples.json",
+                    "digest": "fcad019637c269932fbe7f9216ee8c023e92f1ed5af14f2e1fdbb925159810f8"
+                },
+                {
                     "path": "src/app/__tests__/agentSourceExamples.spec.ts",
-                    "digest": "9011efdd509d2055acd52200a599d5230208ee1c46d139cfab33a3e402ee444a"
+                    "digest": "283bb0620785a9f1b26b5c00c24d1c74503b42130a6acf12096b4a41ba1f0707"
+                },
+                {
+                    "path": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
+                    "digest": "5fa9ac0ba179157a2862cb650a96cc6957d11ce7089e7e9834d3a77484f7b0c2"
                 }
             ]
         },
@@ -878,7 +886,7 @@
             "fixtures": [
                 {
                     "path": "scripts/agent-campaign/run-evidence-gate.ts",
-                    "digest": "a712dbc0ac4275ec37de3ad1c5f71bb4033b3fddb6c9300b8e2c8b84b8eb082e"
+                    "digest": "84fb516bde1e592b8a9e6fcdbb2942dad941590a48bb63aca7d3bcad3d8bb0dc"
                 },
                 {
                     "path": "src/app/__tests__/agentCampaignBaseline.spec.ts",

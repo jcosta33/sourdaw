@@ -36,14 +36,16 @@ execution plus receipt and undo conformance. #3840, under #3835, owns manual acc
 project. Planning-only corpus results do not discharge those obligations or the separate reversion
 evidence in the frozen threshold table.
 
-`evidence/agent-campaign/corpora/source-examples.json` is a third register, distinct from the
-scored corpora above: it tracks the normative EX/MF source examples (AC-056) by disposition —
-`recovered`, `deferred`, or `unrecovered` — rather than scoring outcomes. A `recovered` entry binds
-its example to the spec that still exercises its action types, and binds each action type to a
-registered executable command at that command's execution-policy risk. A `deferred` entry binds to
-the spec that proves the capability unreachable. An `unrecovered` entry carries no spec, no action
-types, and the fixed reason no source definition could be found in the repository, artifacts, or
-tracker.
+`evidence/agent-campaign/corpora/source-examples.json` records the disposition of each EX/MF source
+example for AC-056. A `recovered` entry binds its example to a spec and lists its registered
+commands and execution-policy risks. An `adopted` entry records a newly approved requirement,
+its request text, the owner decision's issue and date, and a named scenario that AC-056 runs
+through planning and execution. A `withdrawn` entry retains its ID and records the owner
+decision's issue, date and reason. A `deferred` entry points to the spec that proves the capability
+unreachable. An `unrecovered` entry records the absence of a source definition and blocks release.
+
+On 2026-12-05 the owner adopted MF-02 and MF-04 as new requirements and withdrew EX-09 and MF-05
+because the four original definitions were unavailable. [#7521](https://github.com/jcosta33/sourdaw/issues/7521)
 
 ## Prompt classes
 
@@ -303,7 +305,7 @@ every suite, leaving the collision census meaningless. A record carries the clos
 instead, and release readiness recomputes it against the live tree.
 
 Path reads the closure cannot see stay a known limit: a file a spec locates through data at run time
-(the specs the source-examples corpus names), and a file a crate's `#[cfg(test)]` code embeds from
+(such as a recovered example's spec that AC-056 does not run), and a file a crate's `#[cfg(test)]` code embeds from
 outside its own tree with `include_str!` or `include_bytes!`, unless a suite's filtered tests reach
 it and the suite declares it.
 
@@ -347,7 +349,9 @@ readiness. Every mode requires `--manifest <path>`.
   it; a record without a closure blocks. It never runs a suite. It prints one
   blocker line per unmet suite and exits 1 when any blocker exists. It also reads the source-examples
   register and prints `source examples corpus missing` when the file is absent, or
-  `source-example <id>: unrecovered` for every example still carrying that disposition.
+  `source-example <id>: unrecovered` for every example still carrying that disposition. Adopted
+  entries require a scenario spec in the AC-056 command and withdrawn entries require a recorded
+  decision without test evidence. Both dispositions retain the exact-HEAD suite record requirement.
 - `--write` — regenerate the manifest from the live tree, to refresh digests after a legitimate
   fixture change. It is the only mode that writes the manifest.
   `--capability-digest` and `--census-digest` supply the two application-evaluated digests; without

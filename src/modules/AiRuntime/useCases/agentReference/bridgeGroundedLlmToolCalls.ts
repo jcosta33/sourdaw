@@ -84,6 +84,7 @@ import {
 import { type BoundRefinementValue, type RefinementClause } from './bindRefinementFigure';
 import { bridgeBackingVocalPlatePlan } from './bridgeBackingVocalPlatePlan';
 import { bridgeDrumRenderComparisonPlan } from './bridgeDrumRenderComparisonPlan';
+import { bridgeParallelCompressionBusPlan } from './bridgeParallelCompressionBusPlan';
 import { bridgeSharedVocalFxBusesPlan } from './bridgeSharedVocalFxBusesPlan';
 import { clipProtectionReading } from './clipProtectionReading';
 import {
@@ -1734,7 +1735,10 @@ function resolveActionPromptScope({
     if (override.status === 'denied') {
         return null;
     }
-    let projectMaskedPrompt = groundingRules.targetRules.length === 0 ? prompt : maskProjectReferences(prompt, context);
+    let projectMaskedPrompt =
+        groundingRules.targetRules.length === 0
+            ? prompt
+            : maskProjectReferences(prompt, context, { includeQualifiedBusNames: actionName === 'setTrackGain' });
     if (actionName === 'renameClip') {
         projectMaskedPrompt = restoreClipRenameIntentCarrier(prompt, projectMaskedPrompt);
     }
@@ -7689,6 +7693,27 @@ function bridgeUnrefinedLlmToolCalls(
             projectPunchRegion: createPunchRegionPatch,
             sectionSignatures,
         });
+    }
+    const parallelCompressionBusPlan = bridgeParallelCompressionBusPlan({
+        calls,
+        context,
+        prompt,
+        literal:
+            creativeAuthority === undefined &&
+            compilerEvidence === undefined &&
+            transformProof === undefined &&
+            workflowCapabilityId === undefined,
+    });
+    if (parallelCompressionBusPlan.status === 'rejected') {
+        return { actions: [], rejections: [rejection(0, '<batch>', parallelCompressionBusPlan.reason)] };
+    }
+    if (parallelCompressionBusPlan.status === 'accepted') {
+        return {
+            actions: parallelCompressionBusPlan.actions,
+            batchLocalActionIdentities: parallelCompressionBusPlan.identities,
+            providerKnownTargetIds: [parallelCompressionBusPlan.sourceId],
+            rejections: [],
+        };
     }
     const sharedVocalFxBusesPlan = bridgeSharedVocalFxBusesPlan({
         calls,

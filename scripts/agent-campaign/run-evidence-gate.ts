@@ -337,14 +337,10 @@ export function evaluateRelease(
     return { blockers };
 }
 
-/**
- * The AC-056 source-examples corpus, read beside the manifest when present. The path is fixed here
- * rather than derived from `EVIDENCE_SUITE_COMMANDS`: the corpus is data the release evaluation
- * reads, not a fixture a suite command names.
- */
+/** The AC-056 corpus is pinned in the manifest and also read by release evaluation. */
 export const SOURCE_EXAMPLES_CORPUS_PATH = 'evidence/agent-campaign/corpora/source-examples.json';
 
-const SOURCE_EXAMPLE_DISPOSITIONS = ['recovered', 'deferred', 'unrecovered'] as const;
+const SOURCE_EXAMPLE_DISPOSITIONS = ['recovered', 'adopted', 'withdrawn', 'deferred', 'unrecovered'] as const;
 
 type SourceExampleDisposition = (typeof SOURCE_EXAMPLE_DISPOSITIONS)[number];
 
@@ -357,14 +353,85 @@ function asJsonRecord(value: unknown, label: string): Record<string, unknown> {
     return value as Record<string, unknown>;
 }
 
+function isNonemptyText(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0;
+}
+
+function validateSourceExampleDecision(value: unknown, label: string): void {
+    const { issue, date } = asJsonRecord(value, label);
+    if (typeof issue !== 'number' || !Number.isSafeInteger(issue) || issue < 1) {
+        throw new TypeError(`${label}.issue: expected a positive issue number`);
+    }
+    if (
+        typeof date !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}$/u.test(date) ||
+        new Date(`${date}T00:00:00Z`).toJSON()?.slice(0, 10) !== date
+    ) {
+        throw new TypeError(`${label}.date: expected a calendar date in YYYY-MM-DD form`);
+    }
+}
+
+function validateAdoptedSourceExample(entry: Record<string, unknown>, label: string): void {
+    validateSourceExampleDecision(entry.decision, `${label}.decision`);
+    if (!isNonemptyText(entry.prompt)) {
+        throw new TypeError(`${label}.prompt: expected the adopted request text`);
+    }
+    const command = EVIDENCE_SUITE_COMMANDS['AC-056'];
+    if (
+        typeof entry.spec !== 'string' ||
+        !entry.spec.endsWith('.spec.ts') ||
+        command === undefined ||
+        !commandFixturePaths(command).includes(entry.spec)
+    ) {
+        throw new TypeError(`${label}.spec: expected a scenario spec run by AC-056`);
+    }
+    if (
+        !Array.isArray(entry.actionTypes) ||
+        entry.actionTypes.length === 0 ||
+        !entry.actionTypes.every(isNonemptyText)
+    ) {
+        throw new TypeError(`${label}.actionTypes: expected at least one command name`);
+    }
+    if (
+        !Array.isArray(entry.risk) ||
+        entry.risk.length !== entry.actionTypes.length ||
+        !entry.risk.every(isNonemptyText)
+    ) {
+        throw new TypeError(`${label}.risk: expected one descriptor risk per action`);
+    }
+}
+
+function validateWithdrawnSourceExample(entry: Record<string, unknown>, label: string): void {
+    validateSourceExampleDecision(entry.decision, `${label}.decision`);
+    if (!isNonemptyText(entry.reason)) {
+        throw new TypeError(`${label}.reason: expected the reason for withdrawal`);
+    }
+    if (
+        entry.spec !== null ||
+        !Array.isArray(entry.actionTypes) ||
+        entry.actionTypes.length > 0 ||
+        !Array.isArray(entry.risk) ||
+        entry.risk.length > 0 ||
+        entry.prompt !== undefined
+    ) {
+        throw new TypeError(`${label}: a withdrawn example must carry no prompt, spec, actions or risks`);
+    }
+}
+
 function parseSourceExample(value: unknown, label: string): SourceExample {
     const entry = asJsonRecord(value, label);
-    if (typeof entry.id !== 'string') {
-        throw new TypeError(`${label}.id: expected a string`);
+    if (typeof entry.id !== 'string' || !/^(?:EX|MF)-\d{2,}$/u.test(entry.id)) {
+        throw new TypeError(`${label}.id: expected an EX or MF example ID`);
     }
     const disposition = SOURCE_EXAMPLE_DISPOSITIONS.find((candidate) => candidate === entry.disposition);
     if (disposition === undefined) {
         throw new Error(`${label}.disposition: unknown disposition ${JSON.stringify(entry.disposition)}`);
+    }
+    if (disposition === 'adopted') {
+        validateAdoptedSourceExample(entry, label);
+    }
+    if (disposition === 'withdrawn') {
+        validateWithdrawnSourceExample(entry, label);
     }
     return { id: entry.id, disposition };
 }
@@ -372,18 +439,26 @@ function parseSourceExample(value: unknown, label: string): SourceExample {
 /** Parses the corpus with the same strict, throw-on-shape-mismatch style as `evidenceManifest.ts`. */
 function parseSourceExamplesCorpus(text: string): readonly SourceExample[] {
     const root = asJsonRecord(JSON.parse(text), SOURCE_EXAMPLES_CORPUS_PATH);
-    if (!Array.isArray(root.examples)) {
-        throw new TypeError(`${SOURCE_EXAMPLES_CORPUS_PATH}.examples: expected an array`);
+    if (root.schemaVersion !== 2) {
+        throw new TypeError(`${SOURCE_EXAMPLES_CORPUS_PATH}.schemaVersion: expected 2`);
     }
-    return root.examples.map((example, index) =>
-        parseSourceExample(example, `${SOURCE_EXAMPLES_CORPUS_PATH}.examples[${index}]`)
-    );
+    if (!Array.isArray(root.examples) || root.examples.length === 0) {
+        throw new TypeError(`${SOURCE_EXAMPLES_CORPUS_PATH}.examples: expected a nonempty array`);
+    }
+    const ids = new Set<string>();
+    return root.examples.map((example, index) => {
+        const label = `${SOURCE_EXAMPLES_CORPUS_PATH}.examples[${index}]`;
+        const parsed = parseSourceExample(example, label);
+        if (ids.has(parsed.id)) {
+            throw new TypeError(`${label}: duplicate source example ID ${parsed.id}`);
+        }
+        ids.add(parsed.id);
+        return parsed;
+    });
 }
 
 /**
- * One release blocker per source example the AC-056 corpus still records as unrecovered, plus a
- * standalone blocker when the corpus itself is missing: a release cannot claim AC-056 complete
- * while an example carries no recoverable definition or the corpus that would say so is absent.
+ * Undecided source examples and an absent corpus block release in addition to the suite records.
  */
 export function sourceExampleReleaseBlockers(root: string): readonly string[] {
     const absolute = resolve(root, SOURCE_EXAMPLES_CORPUS_PATH);
