@@ -2040,6 +2040,37 @@ describe('compiled mute and solo targets read every stated numeric track positio
         expect(payloadTargets(result)).toEqual([mixVocals.id, mixKeys.id]);
     });
 
+    it.each([
+        ['Mute tracks 1 and 2.', 'muteTrack', { muted: true }, [mixVocals, mixKeys]],
+        ['Solo tracks 1 and 2.', 'soloTrack', { soloed: true }, [mixVocals, mixKeys]],
+        ['Mute tracks 1, 2, and 3.', 'muteTrack', { muted: true }, [mixVocals, mixKeys, mixDrums]],
+    ] as const)('grounds every shared-list member in "%s"', (prompt, name, arguments_, tracks) => {
+        const result = compileMix(
+            prompt,
+            tracks.map((track) => trackItem(name, track, arguments_))
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(payloadTargets(result)).toEqual(tracks.map((track) => track.id));
+    });
+
+    it('refuses a target unstated by a shared numeric list', () => {
+        const result = compileMix('Mute tracks 1 and 3.', [
+            trackItem('muteTrack', mixVocals, { muted: true }),
+            trackItem('muteTrack', mixKeys, { muted: true }),
+        ]);
+
+        expect(payloadTargets(result)).toEqual([mixVocals.id]);
+        expect(result.rejections).toEqual([{ index: 1, name: 'muteTrack', reason: UNGROUNDED_TRACK }]);
+    });
+
+    it('refuses authority from the integer prefix of a decimal position', () => {
+        const result = compileMix('Mute track 1.5.', [trackItem('muteTrack', mixVocals, { muted: true })]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNGROUNDED_TRACK }]);
+    });
+
     it('grounds both calls in "Mute track 1. Solo track 2."', () => {
         const result = compileMix('Mute track 1. Solo track 2.', [
             trackItem('muteTrack', mixVocals, { muted: true }),
