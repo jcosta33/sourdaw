@@ -1914,6 +1914,20 @@ describe('an owner-track pick answers to a request that names or selects a track
         expect(targetsOf(result, 'deviceId')).toEqual([mixVocalsEq.id]);
     });
 
+    it('grounds the owner track a numeric-only instruction states', () => {
+        const result = compileMix('Bypass the EQ on track 2.', [bypassItem(mixKeysEq, mixKeys.id)]);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result, 'deviceId')).toEqual([mixKeysEq.id]);
+    });
+
+    it('refuses a device owned by a different track than the numeric instruction states', () => {
+        const result = compileMix('Bypass the EQ on track 2.', [bypassItem(mixVocalsEq, mixVocals.id)]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+    });
+
     it('refuses devices off the selected track a request bypasses on the selected track', () => {
         const result = compileAndBridge(
             'Bypass all devices on the selected track',
