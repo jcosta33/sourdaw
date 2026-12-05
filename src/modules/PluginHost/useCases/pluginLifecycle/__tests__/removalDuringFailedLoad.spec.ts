@@ -7,6 +7,7 @@ import {
     type ExternalPluginActivationStatus,
 } from '../../../stores/externalPluginActivationStore';
 import { activateExternalPlugin } from '../activateExternalPlugin';
+import { beginProjectSessionPluginRetirement } from '../beginProjectSessionPluginRetirement';
 import { carriedExternalPluginStates } from '../carriedExternalPluginStates';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
 import { externalPluginActivationOutcomes, externalPluginActivationTasks } from '../externalPluginActivationTasks';
@@ -14,6 +15,8 @@ import { externalPluginRestoreFailures, warnedExternalPluginRestoreFailures } fr
 import { externalPluginServiceMessages } from '../externalPluginServiceMessages';
 import { loadedExternalInstances } from '../loadedExternalInstances';
 import { projectSwitchLostPlugins } from '../projectSwitchLostPlugins';
+import { resetExternalPluginRuntimeForGraphRebuild } from '../resetExternalPluginRuntimeForGraphRebuild';
+import { LIFECYCLE_SETTLEMENT_DEADLINE_MS } from '../serializePluginLifecycle';
 import { unloadPlugin } from '../unloadPlugin';
 import { unloadPluginCarryingLiveState } from '../unloadPluginCarryingLiveState';
 
@@ -43,6 +46,8 @@ vi.mock('#/infra/logger/appLogger', () => ({ logger: { warn: vi.fn() } }));
 const INSTANCE_ID = 'inst-1';
 const PLUGIN_ID = 'synth';
 const LIVE_BYTES = new Uint8Array([108, 105, 118, 101]);
+
+type UnloadReply = Awaited<ReturnType<typeof unloadPluginRepoSignature>>;
 
 function pluginInstance(instanceId: string): PluginInstance {
     return {
@@ -182,6 +187,112 @@ describe('a removal admitted while a load is pending, whose load then fails', ()
             expect(mocks.loadPlugin).toHaveBeenCalledTimes(2);
             expect(slotOf(INSTANCE_ID)).toEqual({ status: 'active' });
             expect(loadedExternalInstances.has(INSTANCE_ID)).toBe(true);
+        });
+
+        it.each([
+            [
+                'graph rebuild',
+                () => {
+                    const rebuild = resetExternalPluginRuntimeForGraphRebuild();
+                    return Promise.resolve(() => rebuild);
+                },
+            ],
+            [
+                'project session retirement',
+                async () => {
+                    const retirement = await beginProjectSessionPluginRetirement();
+                    onTestFinished(() => {
+                        retirement.reopen();
+                    });
+                    const retiring = retirement.retire();
+                    return async () => {
+                        await retiring;
+                        retirement.reopen();
+                    };
+                },
+            ],
+        ])(
+            'forgets the instance with no keyed native unload or carry change when overtaken by %s before the load fails',
+            async (_fenceName, startRebuild) => {
+                const load = holdNextLoad();
+                const bulkUnload = Promise.withResolvers<UnloadReply>();
+                onTestFinished(() => {
+                    bulkUnload.resolve({ unloadedInstanceIds: [], errors: [], reports: [] });
+                });
+                mocks.unloadPlugin.mockImplementation((instanceId) =>
+                    instanceId === undefined
+                        ? bulkUnload.promise
+                        : Promise.resolve({ unloadedInstanceIds: [], errors: [], reports: [] })
+                );
+                const priorCarry = { pluginId: PLUGIN_ID, stateChunk: 'cHJpb3I=' };
+                carriedExternalPluginStates.set(INSTANCE_ID, priorCarry);
+
+                const activation = activate();
+                externalPluginRestoreFailures.add(INSTANCE_ID);
+                warnedExternalPluginRestoreFailures.add(INSTANCE_ID);
+                externalPluginServiceMessages.set(INSTANCE_ID, 'out of service');
+                const removal = unload(INSTANCE_ID);
+                const finishRebuild = await startRebuild();
+
+                load.reject(new Error('load refused'));
+                await expect(activation).resolves.toMatchObject({
+                    status: 'failed',
+                    stage: 'attach',
+                    reason: expect.stringContaining('superseded'),
+                });
+                await removal;
+                // Removal itself must forget the instance before the fence's clear runs.
+                expect(recordedEntries()).toEqual(FORGOTTEN);
+                expect(carriedExternalPluginStates.get(INSTANCE_ID)).toBe(priorCarry);
+
+                bulkUnload.resolve({ unloadedInstanceIds: [], errors: [], reports: [] });
+                await finishRebuild();
+
+                expect(recordedEntries()).toEqual(FORGOTTEN);
+                expect(mocks.unloadPlugin.mock.calls).toEqual([[undefined]]);
+                expect(mocks.getPluginState).not.toHaveBeenCalled();
+                expect(carriedExternalPluginStates.get(INSTANCE_ID)).toBe(priorCarry);
+            }
+        );
+
+        it('leaves a successor activation loaded and active when a let-go load fails after the fence deadline', async () => {
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+            onTestFinished(() => {
+                vi.useRealTimers();
+            });
+            const oldLoad = holdNextLoad();
+            const newLoad = Promise.withResolvers<PluginInstance>();
+            onTestFinished(() => {
+                newLoad.resolve(pluginInstance(INSTANCE_ID));
+            });
+            mocks.loadPlugin.mockReturnValueOnce(newLoad.promise);
+
+            const oldActivation = activate();
+            const removal = unload(INSTANCE_ID);
+            const rebuild = resetExternalPluginRuntimeForGraphRebuild();
+
+            await vi.advanceTimersByTimeAsync(LIFECYCLE_SETTLEMENT_DEADLINE_MS);
+            vi.useRealTimers();
+            await rebuild;
+            expect(loadedExternalInstances.has(INSTANCE_ID)).toBe(false);
+
+            const newActivation = activate();
+            await vi.waitFor(() => expect(mocks.loadPlugin).toHaveBeenCalledTimes(2));
+            expect(loadedExternalInstances.has(INSTANCE_ID)).toBe(true);
+            expect(slotOf(INSTANCE_ID)).toEqual({ status: 'loading' });
+
+            oldLoad.reject(new Error('old load refused'));
+            await expect(oldActivation).resolves.toMatchObject({ status: 'failed', stage: 'load' });
+            await removal;
+
+            expect(loadedExternalInstances.has(INSTANCE_ID)).toBe(true);
+            expect(slotOf(INSTANCE_ID)).toEqual({ status: 'loading' });
+
+            newLoad.resolve(pluginInstance(INSTANCE_ID));
+            await expect(newActivation).resolves.toEqual({ status: 'active' });
+            expect(loadedExternalInstances.has(INSTANCE_ID)).toBe(true);
+            expect(slotOf(INSTANCE_ID)).toEqual({ status: 'active' });
+            expect(mocks.unloadPlugin.mock.calls).toEqual([[undefined]]);
         });
     });
 });
