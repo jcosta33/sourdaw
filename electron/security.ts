@@ -40,21 +40,20 @@ const parseLoopbackDevServerUrl = (raw: string | undefined): string | undefined 
     if (raw === undefined || raw === '') {
         return undefined;
     }
-    try {
-        const parsed = new URL(raw);
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-            return undefined;
-        }
-        if (parsed.username !== '' || parsed.password !== '') {
-            return undefined;
-        }
-        if (!LOOPBACK_DEV_SERVER_HOSTS.has(parsed.hostname)) {
-            return undefined;
-        }
-        return parsed.href;
-    } catch {
+    const parsed = URL.parse(raw);
+    if (parsed === null) {
         return undefined;
     }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return undefined;
+    }
+    if (parsed.username !== '' || parsed.password !== '') {
+        return undefined;
+    }
+    if (!LOOPBACK_DEV_SERVER_HOSTS.has(parsed.hostname)) {
+        return undefined;
+    }
+    return parsed.href;
 };
 
 /**
@@ -103,6 +102,7 @@ const SCAN_WORKER_CONTROLLED_ENV_KEYS: ReadonlySet<string> = new Set([
     DESKTOP_DEV_ENV,
     DEV_SERVER_URL_ENV,
     DESKTOP_PROBE_EXIT_MS_ENV,
+    'SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT',
     'SOURDAW_NATIVE_ADDON',
     'SOURDAW_PLUGIN_SCAN_HELPER',
     'SOURDAW_PLUGIN_SCAN_WORKER_COMMAND',
@@ -111,6 +111,7 @@ const SCAN_WORKER_CONTROLLED_ENV_KEYS: ReadonlySet<string> = new Set([
 export type BuildScanWorkerEnvInput = {
     readonly baseEnv: Readonly<Record<string, string | undefined>>;
     readonly addonPath: string;
+    readonly scanWorkerCommand?: string;
     readonly runtimeScopeEnv?: Readonly<Record<string, string>>;
 };
 
@@ -121,14 +122,17 @@ export type BuildScanWorkerEnvInput = {
  * the resolved addon path through `SOURDAW_NATIVE_ADDON`. On Windows, spreading
  * `process.env` into a plain object keeps each key's original casing, letting a
  * mixed-case `sourdaw_native_addon` (or other colliding override key) survive
- * alongside the canonical uppercase entry in the child environment. Filtering
- * controlled override keys case-insensitively before inserting main's resolved
- * addon path, already-published scan command, and runtime scope prevents
- * case-colliding injection while preserving unrelated environment variables.
+ * alongside the canonical uppercase entry in the child environment — and
+ * re-reading `baseEnv` through Windows's case-insensitive `process.env` proxy
+ * would resurrect stripped lowercase keys. Filtering controlled override keys
+ * case-insensitively and taking main's resolved addon path, explicit scan
+ * command, and runtime scope as arguments prevents case-colliding injection
+ * while preserving unrelated environment variables.
  */
 export const buildScanWorkerEnv = ({
     baseEnv,
     addonPath,
+    scanWorkerCommand,
     runtimeScopeEnv,
 }: BuildScanWorkerEnvInput): Record<string, string | undefined> => {
     const strippedUpperKeys = new Set<string>(SCAN_WORKER_CONTROLLED_ENV_KEYS);
@@ -145,9 +149,8 @@ export const buildScanWorkerEnv = ({
         }
     }
 
-    const publishedScanCommand = baseEnv['SOURDAW_PLUGIN_SCAN_WORKER_COMMAND'];
-    if (publishedScanCommand !== undefined) {
-        result['SOURDAW_PLUGIN_SCAN_WORKER_COMMAND'] = publishedScanCommand;
+    if (scanWorkerCommand !== undefined) {
+        result['SOURDAW_PLUGIN_SCAN_WORKER_COMMAND'] = scanWorkerCommand;
     }
     result['SOURDAW_NATIVE_ADDON'] = addonPath;
     if (runtimeScopeEnv !== undefined) {

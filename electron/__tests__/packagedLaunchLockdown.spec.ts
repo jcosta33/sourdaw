@@ -322,6 +322,7 @@ describe('packaged launch environment lockdown', () => {
         vi.stubEnv('sourdaw_desktop_dev', '1');
         vi.stubEnv('sourdaw_dev_server_url', ATTACKER_ORIGIN);
         vi.stubEnv('sourdaw_desktop_probe_exit_ms', '25');
+        vi.stubEnv('sourdaw_desktop_runtime_scope_root', '/tmp/evil-scope');
 
         await bootMain();
         await invokeScanPluginsFrom(APP_ENTRY_URL);
@@ -344,6 +345,7 @@ describe('packaged launch environment lockdown', () => {
         expect(keysMatching('SOURDAW_DESKTOP_DEV')).toEqual([]);
         expect(keysMatching('SOURDAW_DEV_SERVER_URL')).toEqual([]);
         expect(keysMatching('SOURDAW_DESKTOP_PROBE_EXIT_MS')).toEqual([]);
+        expect(keysMatching('SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT')).toEqual([]);
     });
 
     it('ignores even a loopback dev server URL in a packaged build', async () => {
