@@ -16,8 +16,8 @@
 
 use vst3::ComPtr;
 use vst3::Steinberg::Vst::{
-    BusDirections_, BusInfo, BusTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent,
-    IComponentTrait, MediaTypes_, SpeakerArr, SpeakerArrangement,
+    BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, IAudioProcessor, IAudioProcessorTrait,
+    IComponent, IComponentTrait, MediaTypes_, SpeakerArr, SpeakerArrangement,
 };
 use vst3::Steinberg::{int32, kResultOk};
 
@@ -40,6 +40,9 @@ pub struct BusGeometry {
     /// Whether the host's own scratch is mapped onto this bus. At most one bus
     /// per direction is the main one; every other is declared and fed nothing.
     pub is_main: bool,
+    /// Whether the plugin declared this bus active by default (either `kMain`
+    /// before normalization or `kDefaultActive` in `BusInfo::flags`).
+    pub default_active: bool,
 }
 
 /// Every audio bus one activated instance runs with, in declaration order.
@@ -130,6 +133,13 @@ impl BusDirection {
             Self::Output => "output",
         }
     }
+
+    const fn vst3_code(self) -> int32 {
+        match self {
+            Self::Input => BusDirections_::kInput as int32,
+            Self::Output => BusDirections_::kOutput as int32,
+        }
+    }
 }
 
 /// Why no bus layout the host can feed was agreed.
@@ -140,6 +150,15 @@ pub enum BusLayoutError {
     UnfeedableMainBus {
         name: String,
         direction: BusDirection,
+        channels: usize,
+    },
+    /// A secondary audio bus that starts active by default refused
+    /// deactivation, so leaving it unmapped would risk a null-buffer access on
+    /// the audio thread.
+    UnstoppableSecondaryBus {
+        name: String,
+        direction: BusDirection,
+        bus_index: usize,
         channels: usize,
     },
 }
@@ -157,6 +176,17 @@ impl std::fmt::Display for BusLayoutError {
                  its main {} bus runs {channels} channels, and the host carries mono or stereo",
                 direction.label()
             ),
+            Self::UnstoppableSecondaryBus {
+                name,
+                direction,
+                bus_index,
+                channels,
+            } => write!(
+                f,
+                "[VST3] '{name}' refused to deactivate its default-active secondary {} audio bus \
+                 #{bus_index} ({channels} channels); this host only feeds one main bus per direction",
+                direction.label()
+            ),
         }
     }
 }
@@ -167,6 +197,7 @@ impl std::error::Error for BusLayoutError {}
 struct DeclaredBus {
     channels: usize,
     is_main: bool,
+    default_active: bool,
     arrangement: SpeakerArrangement,
 }
 
@@ -208,13 +239,17 @@ pub unsafe fn negotiate_bus_layout(
 /// Apply the frozen bus layout's active state for one audio direction: activate
 /// the single main bus and explicitly deactivate every non-main bus.
 ///
-/// VST3 marks `kMain` buses active by default (`kDefaultActive`), so a plugin
-/// declaring multiple `kMain` buses keeps every secondary one active unless the
-/// host explicitly deactivates it. Leaving a bus active while handing it a null
-/// `channelBuffers32` allows a compliant output plugin to dereference null (on
-/// outputs `silenceFlags` is plugin-written). Driving `activateBus` from the
-/// frozen `buses` slice rather than re-querying the component also eliminates
-/// any TOCTOU mismatch if a plugin mutates its bus info after
+/// VST3 marks `kMain` and `kDefaultActive` buses active by default, so a plugin
+/// declaring multiple `kMain` buses or default-active `kAux` buses keeps every
+/// secondary one active unless the host explicitly deactivates it. Leaving such
+/// a bus active while handing it a null `channelBuffers32` allows a compliant
+/// output plugin to dereference null (on outputs `silenceFlags` is
+/// plugin-written), so a non-`kResultOk` deactivation on a default-active
+/// non-empty secondary bus refuses loading. Non-`kResultOk` answers on the main
+/// bus or on already-inactive `kAux` buses remain tolerated so plugins whose
+/// `activateBus` returns `kNotImplemented` keep working. Driving `activateBus`
+/// from the frozen `buses` slice rather than re-querying the component also
+/// eliminates any TOCTOU mismatch if a plugin mutates its bus info after
 /// `setBusArrangements`.
 ///
 /// # Safety
@@ -222,9 +257,10 @@ pub unsafe fn negotiate_bus_layout(
 /// audio buses negotiated for `direction` on `component`.
 pub unsafe fn activate_audio_buses(
     component: &ComPtr<IComponent>,
-    direction: int32,
+    direction: BusDirection,
     buses: &[BusGeometry],
-) {
+    name: &str,
+) -> Result<(), BusLayoutError> {
     let mut seen_main = false;
     for (index, bus) in buses.iter().enumerate() {
         let activate = if bus.is_main && !seen_main {
@@ -237,15 +273,24 @@ pub unsafe fn activate_audio_buses(
         // initialised and inactive by this fn's contract, as `activateBus`
         // requires; `index` is within the frozen layout negotiated from this
         // component.
-        unsafe {
+        let result = unsafe {
             component.activateBus(
                 MediaTypes_::kAudio as int32,
-                direction,
+                direction.vst3_code(),
                 index as int32,
                 u8::from(activate),
             )
         };
+        if !activate && bus.default_active && bus.channels > 0 && result != kResultOk {
+            return Err(BusLayoutError::UnstoppableSecondaryBus {
+                name: name.to_string(),
+                direction,
+                bus_index: index,
+                channels: bus.channels,
+            });
+        }
     }
+    Ok(())
 }
 
 /// Read every audio bus the component declares in one direction.
@@ -274,9 +319,13 @@ unsafe fn declared_buses(component: &ComPtr<IComponent>, direction: int32) -> Ve
             } else {
                 0
             };
+            let is_main = described && info.busType == BusTypes_::kMain as int32;
+            let default_active =
+                described && (is_main || (info.flags & BusFlags_::kDefaultActive as u32) != 0);
             DeclaredBus {
                 channels,
-                is_main: described && info.busType == BusTypes_::kMain as int32,
+                is_main,
+                default_active,
                 arrangement: declared_arrangement(
                     // SAFETY: `component` is initialised by this fn's contract.
                     unsafe { processor_arrangement_of(component, direction, index) },
@@ -444,6 +493,7 @@ fn build_accepted_geometry(
             BusGeometry {
                 channels: reported_arrangement(index).map_or(bus.channels, arrangement_channels),
                 is_main,
+                default_active: bus.default_active,
             }
         })
         .collect()
@@ -519,10 +569,12 @@ mod tests {
             inputs: vec![BusGeometry {
                 channels: input_channels,
                 is_main: true,
+                default_active: true,
             }],
             outputs: vec![BusGeometry {
                 channels: output_channels,
                 is_main: true,
+                default_active: true,
             }],
         }
     }
@@ -569,10 +621,12 @@ mod tests {
                 BusGeometry {
                     channels: 2,
                     is_main: true,
+                    default_active: true,
                 },
                 BusGeometry {
                     channels: 1,
                     is_main: false,
+                    default_active: false,
                 },
             ],
             outputs: Vec::new(),
@@ -590,6 +644,7 @@ mod tests {
         DeclaredBus {
             channels,
             is_main,
+            default_active: is_main,
             arrangement,
         }
     }
@@ -666,10 +721,12 @@ mod tests {
                 BusGeometry {
                     channels: 2,
                     is_main: true,
+                    default_active: true,
                 },
                 BusGeometry {
                     channels: 6,
                     is_main: false,
+                    default_active: true,
                 },
             ]
         );

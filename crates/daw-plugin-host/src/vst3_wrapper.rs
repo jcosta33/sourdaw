@@ -26,8 +26,8 @@ use crate::traits::{
     MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use crate::vst3_bus_layout::{
-    activate_audio_buses, negotiate_bus_layout, silent_channel_flags, BusGeometry, BusLayout,
-    BusLayoutError, HOST_CHANNELS,
+    activate_audio_buses, negotiate_bus_layout, silent_channel_flags, BusDirection, BusGeometry,
+    BusLayout, BusLayoutError, HOST_CHANNELS,
 };
 use crate::vst3_class_id::{same_class_id, ClassIdError};
 use crate::vst3_editor::{
@@ -1732,18 +1732,20 @@ impl Vst3Wrapper {
         unsafe {
             activate_audio_buses(
                 component,
-                BusDirections_::kInput as int32,
+                BusDirection::Input,
                 &bus_layout.inputs,
+                self.instance.name(),
             )
-        };
+        }?;
         // SAFETY: as above; the component is initialised and inactive.
         unsafe {
             activate_audio_buses(
                 component,
-                BusDirections_::kOutput as int32,
+                BusDirection::Output,
                 &bus_layout.outputs,
+                self.instance.name(),
             )
-        };
+        }?;
         if self.accepts_midi {
             // SAFETY: as above; the component is initialised and inactive.
             unsafe { activate_first_event_bus(component) };
