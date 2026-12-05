@@ -5817,6 +5817,37 @@ describe('fresh reviewer dossier publication', () => {
             }
         );
 
+        function reviewCliDependencies(root: string, port: PublishReviewPort, onLock: () => void = () => undefined) {
+            const journal = vi.fn();
+            const lock = vi.fn();
+            const dependencies: PublishReviewCoordinatorDependencies = {
+                primaryRoot: () => root,
+                serializeMutation: async (_root, _number, operation) => {
+                    lock();
+                    onLock();
+                    return operation({
+                        ownerOid: 'f'.repeat(40),
+                        journalReviewPublication: journal,
+                        markRemoteMutationAttempt: () => undefined,
+                        markDefinitiveNoMutationHttpStatus: () => undefined,
+                        registerSuccessfulCompletion: () => undefined,
+                    });
+                },
+                authenticateReviewer: async () => ({
+                    minted: { actorNodeId: REVIEWER_BOT_NODE_ID },
+                    session: { configDir: '/tmp', env: {}, dispose: () => undefined },
+                }),
+                repositoryName: () => 'jcosta33/sourdaw',
+                reviewPort: () => port,
+                publish: publishPreparedReview,
+            };
+            return { dependencies, lock, journal };
+        }
+
+        function sessionDraws(): ReviewDraw[] {
+            return defaultDraws.map((draw, index) => ({ ...draw, session: { id: `private-${index}`, headSha: head } }));
+        }
+
         it('publishes fresh same-model blind sessions through the CLI on an opted-in governing base', async () => {
             const draws = defaultDraws.map((draw, index) => ({
                 ...draw,
@@ -5832,30 +5863,14 @@ describe('fresh reviewer dossier publication', () => {
                     draws,
                 },
             });
+            const policy = vi.fn((candidate: string) => candidate === base);
             const port = {
                 ...fixture.port,
                 assertApprovalContext: () => ({ ...approvalContext(head, number), baseSha: base }),
-                sameModelBlindSessionsPolicy: () => true,
+                sameModelBlindSessionsPolicy: policy,
                 liveReviewMergeBase: () => base,
             };
-            const dependencies: PublishReviewCoordinatorDependencies = {
-                primaryRoot: () => fixture.root,
-                serializeMutation: async (_root, _number, operation) =>
-                    operation({
-                        ownerOid: 'f'.repeat(40),
-                        journalReviewPublication: () => undefined,
-                        markRemoteMutationAttempt: () => undefined,
-                        markDefinitiveNoMutationHttpStatus: () => undefined,
-                        registerSuccessfulCompletion: () => undefined,
-                    }),
-                authenticateReviewer: async () => ({
-                    minted: { actorNodeId: REVIEWER_BOT_NODE_ID },
-                    session: { configDir: '/tmp', env: {}, dispose: () => undefined },
-                }),
-                repositoryName: () => 'jcosta33/sourdaw',
-                reviewPort: () => port,
-                publish: publishPreparedReview,
-            };
+            const { dependencies } = reviewCliDependencies(fixture.root, port);
             try {
                 await expect(runPublishReviewCli([String(number)], dependencies)).resolves.toBe(0);
                 expect(fixture.posted.review).toMatchObject({
@@ -5863,6 +5878,7 @@ describe('fresh reviewer dossier publication', () => {
                     event: 'APPROVE',
                     body: 'Reviewed with (gpt-6-luna).',
                 });
+                expect(policy).toHaveBeenCalledExactlyOnceWith(base);
                 expect(JSON.stringify(fixture.readDossier())).not.toContain('private-launch-');
             } finally {
                 removeTemporaryDirectory(fixture.root);
@@ -5872,44 +5888,39 @@ describe('fresh reviewer dossier publication', () => {
         it.each([
             [
                 'missing receipt',
-                (draws: any[]) => {
-                    delete draws[0].session;
-                },
+                (draws: ReviewDraw[]): ReviewDraw[] =>
+                    draws.map((draw, i) => (i === 0 ? { ...defaultDraws[0]! } : draw)),
                 true,
                 /distinct private sessions/u,
             ],
             [
                 'duplicate ID',
-                (draws: any[]) => {
-                    draws[1].session.id = draws[0].session.id;
-                },
+                (draws: ReviewDraw[]): ReviewDraw[] =>
+                    draws.map((draw, i) => (i === 1 ? { ...draw, session: { id: 'private-0', headSha: head } } : draw)),
                 true,
                 /distinct private sessions/u,
             ],
             [
                 'stale head',
-                (draws: any[]) => {
-                    draws[0].session.headSha = 'e'.repeat(40);
-                },
+                (draws: ReviewDraw[]): ReviewDraw[] =>
+                    draws.map((draw, i) =>
+                        i === 0 ? { ...draw, session: { id: 'private-0', headSha: 'e'.repeat(40) } } : draw
+                    ),
                 true,
                 /distinct private sessions/u,
             ],
-            ['old base', (_draws: any[]) => {}, false, /modelExhaustion/u],
+            ['old base', (draws: ReviewDraw[]): ReviewDraw[] => draws, false, /modelExhaustion/u],
             [
                 'insufficient stances',
-                (draws: any[]) => {
-                    draws[1].stance = 'CORRECTNESS';
-                    draws[2].stance = 'Correctness';
-                },
+                (draws: ReviewDraw[]): ReviewDraw[] =>
+                    draws.map((draw, i) => ({
+                        ...draw,
+                        stance: i === 1 ? 'CORRECTNESS' : i === 2 ? 'Correctness' : draw.stance,
+                    })),
                 true,
                 /distinct stances/u,
             ],
-        ])('refuses %s without a POST', (_name, mutate, optedIn, error) => {
-            const draws = defaultDraws.map((draw, index) => ({
-                ...draw,
-                session: { id: `private-${index}`, headSha: head },
-            }));
-            mutate(draws);
+        ])('refuses %s through the CLI before any side effect', async (_name, change, optedIn, error) => {
             const fixture = dossierFixture({
                 plan: riskPlan(),
                 labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
@@ -5917,13 +5928,18 @@ describe('fresh reviewer dossier publication', () => {
                     ...reviewDocument,
                     reviewerModel: 'gpt-6-luna',
                     body: 'Reviewed with (gpt-6-luna).',
-                    draws,
+                    draws: change(sessionDraws()),
                 },
             });
             fixture.port.sameModelBlindSessionsPolicy = () => optedIn;
             fixture.port.assertApprovalContext = () => ({ ...approvalContext(head, number), baseSha: base });
+            const { dependencies, lock, journal } = reviewCliDependencies(fixture.root, fixture.port);
             try {
-                expect(refusedBeforeSideEffects(fixture)).toMatch(error);
+                await expect(runPublishReviewCli([String(number)], dependencies)).rejects.toThrow(error);
+                expect(fixture.writes).toEqual([]);
+                expect(lock).not.toHaveBeenCalled();
+                expect(journal).not.toHaveBeenCalled();
+                expect(fixture.posted.review).toBeUndefined();
             } finally {
                 removeTemporaryDirectory(fixture.root);
             }
@@ -5988,26 +6004,9 @@ describe('fresh reviewer dossier publication', () => {
                     }),
                     liveReviewMergeBase: () => (moved === 'base' ? 'e'.repeat(40) : base),
                 };
-                const dependencies: PublishReviewCoordinatorDependencies = {
-                    primaryRoot: () => fixture.root,
-                    serializeMutation: async (_root, _number, operation) => {
-                        locked = true;
-                        return operation({
-                            ownerOid: 'f'.repeat(40),
-                            journalReviewPublication: () => undefined,
-                            markRemoteMutationAttempt: () => undefined,
-                            markDefinitiveNoMutationHttpStatus: () => undefined,
-                            registerSuccessfulCompletion: () => undefined,
-                        });
-                    },
-                    authenticateReviewer: async () => ({
-                        minted: { actorNodeId: REVIEWER_BOT_NODE_ID },
-                        session: { configDir: '/tmp', env: {}, dispose: () => undefined },
-                    }),
-                    repositoryName: () => 'jcosta33/sourdaw',
-                    reviewPort: () => port,
-                    publish: publishPreparedReview,
-                };
+                const { dependencies } = reviewCliDependencies(fixture.root, port, () => {
+                    locked = true;
+                });
                 try {
                     await expect(runPublishReviewCli([String(number)], dependencies)).rejects.toThrow(/moved/u);
                     expect(fixture.posted.review).toBeUndefined();

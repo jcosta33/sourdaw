@@ -112,12 +112,12 @@ For the delivery-orchestration pilot, the senior worker reviews the whole exact 
 records evidence and sign-off before dispatching blind reviewers. A changed head requires fresh
 applicable sign-off; the worker adjudicates findings and owns rework. The lead receives summaries
 and intervenes by exception. The project manager owns priorities and budgets. The tree CLI supplies
-actual `{sessionId, model}` per stance ticket bound to the exact base and head; use `pnpm
-delivery:worker` actions `review-diff`, `signoff`, and `blind` when available. Dispatch a genuinely
+actual `{sessionId, model}` per stance ticket bound to the exact base and head. Use
+`pnpm delivery:worker` actions `review-diff`, `signoff`, and `blind` when available. Dispatch a genuinely
 fresh blind session with one stance and record its actual model and opaque session ID. Prefer diverse
 eligible models; an opted-in governing base does not require exhausting alternatives. The publisher
 checks receipt structure, not actual isolation or independent stances. Apply the governing revision's
-rules to the policy change itself. Outside the pilot, retain the governing global review procedure.
+rules to the policy change itself.
 
 Dispatch blind reviewers with the [reviewer brief](#reviewer-brief). Outside the pilot, review the
 whole exact head yourself before reading any stance report.
