@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { undoEntryStoresCommandIdByActionType } from '../../models/UndoEntryCommandIdPolicy';
-import { isExecutableAppActionType } from '../executableAppActionRegistry';
+import { executableAppActionDescriptors, isExecutableAppActionType } from '../executableAppActionRegistry';
 import { getAppActionExecutionPolicy } from '../getAppActionExecutionPolicy';
 import { requiresAppActionConfirmation } from '../requiresAppActionConfirmation';
 
@@ -50,8 +50,27 @@ describe('app action execution policy', () => {
         }
     );
 
+    it.each(['setCountInBars', 'setPreRollBars'] as const)(
+        'uses the bounded policy for %s without confirmation',
+        (type) => {
+            expect(getAppActionExecutionPolicy(type)).toEqual({
+                classification: 'explicit',
+                risk: 'bounded-reversible',
+                requiresConfirmation: false,
+                reason: null,
+            });
+        }
+    );
+
     it('does not require confirmation for an empty batch', () => {
         expect(requiresAppActionConfirmation([])).toBe(false);
+    });
+
+    it('matches every registered executable descriptor risk', () => {
+        expect(executableAppActionDescriptors.length).toBeGreaterThan(0);
+        for (const descriptor of executableAppActionDescriptors) {
+            expect(getAppActionExecutionPolicy(descriptor.actionType).risk).toBe(descriptor.risk);
+        }
     });
 
     it('fails closed for an unclassified action type', () => {
@@ -100,6 +119,8 @@ describe('app action execution policy', () => {
                 'setClipLoopLength',
                 'setClipStretchMode',
                 'setClipStretchRatio',
+                'setCountInBars',
+                'setPreRollBars',
                 'setSoloSafe',
                 'setWorkspaceMode',
                 'stopPlayback',
