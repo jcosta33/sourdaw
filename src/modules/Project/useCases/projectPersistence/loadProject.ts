@@ -108,13 +108,7 @@ async function prepareDirectoryAudio(
         // `discardProjectChanges`), matching `replaceProjectData`.
         shouldContinue: isTransactionCurrent,
     });
-    if (!prepared || !canProceedBeforeSwitch()) {
-        if (prepared && 'cancel' in prepared) {
-            prepared.cancel();
-        }
-        return null;
-    }
-    return prepared;
+    return prepared && canProceedBeforeSwitch() ? prepared : null;
 }
 
 type HydrateLoadedProjectInput = {

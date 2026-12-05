@@ -17,7 +17,7 @@ type AutomergeRepository = typeof import('../automergeRepository').automergeRepo
 
 type WorkerExchange = {
     compactRequests: CompactShadowRequest[];
-    loadRetainShadows: boolean[];
+    loadRetainShadows: Array<boolean | undefined>;
     /** Exactly what the worker put on the wire for the last `compactShadow`. */
     lastCompactedBundle: BundleEntry[];
 };
