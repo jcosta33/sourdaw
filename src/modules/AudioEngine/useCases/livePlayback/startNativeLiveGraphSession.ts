@@ -103,6 +103,7 @@ import { armNativeLiveAutomationWriter } from './armNativeLiveAutomationWriter';
 import { armNativeLiveMidiWriter } from './armNativeLiveMidiWriter';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
+import { clipProgrammeSource } from './clipProgrammeSource';
 import { disarmNativeLiveAutomationWriter } from './disarmNativeLiveAutomationWriter';
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
 import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMonitoring';
@@ -991,6 +992,7 @@ async function installRolledSession(input: {
     const reboundStripIds = carriedStripIds(rebound.commands);
     // A model roll defers the programme claim to its admitted roll below.
     nativeLiveGraphSession.compensationDelaysByStripId = installed.programme.compensationDelaysByStripId;
+    nativeLiveGraphSession.clipProgrammeSource = clipProgrammeSource(input);
     nativeLiveGraphSession.programmeCarrier = !input.validateModelRoll && reboundStripIds.size > 0 && !shadowed;
     nativeLiveGraphSession.auditionOutputSuppressed = nativeLiveGraphSession.auditionOwner !== null;
     nativeLiveGraphSession.audibleCarrier =

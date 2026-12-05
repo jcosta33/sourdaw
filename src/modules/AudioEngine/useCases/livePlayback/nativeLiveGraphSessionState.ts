@@ -13,9 +13,24 @@
  * playing a topology the app thinks it stopped.
  */
 
+import { type Track } from '#/modules/Arrangement/stores';
+
 import { type AudioGraphBackend, type AudioGraphGrandBoulePreviewTarget } from '../../models/AudioGraphBackend';
 import { type EngineLoopRegion } from '../../models/EngineTransportPosition';
 import { type NativeRecordingAdmission } from '../../models/NativeRecordingCapture';
+
+/**
+ * What the clip programme of the play now running was read from, so the
+ * programme can be placed again when the loop region moves under it: the
+ * seam law cuts a compensated clip where the loop is.
+ */
+export type NativeClipProgrammeSource = Readonly<{
+    /** The strips the installed topology was built for, in project order. */
+    stripTracks: readonly Track[];
+    sampleRate: number;
+    /** The strips the installed batch scheduled clips on. */
+    scheduledStripIds: ReadonlySet<string>;
+}>;
 
 export type NativeLiveGraphSession = {
     /** Issued capture geometry stays behind its actual audio-thread fence. */
@@ -207,6 +222,8 @@ export type NativeLiveGraphSession = {
      * mid-roll while the clips stay where they were placed.
      */
     compensationDelaysByStripId: ReadonlyMap<string, number>;
+    /** Where the installed clip programme came from; `null` before any install. */
+    clipProgrammeSource: NativeClipProgrammeSource | null;
     /** The tail of this session's serialised command chain. */
     pending: Promise<unknown>;
     /** Settles when the next session command settles, whether queued before or after it is read. */
@@ -243,6 +260,7 @@ export const nativeLiveGraphSession: NativeLiveGraphSession = {
     startsPending: 0,
     carriedStripIds: new Set(),
     compensationDelaysByStripId: new Map(),
+    clipProgrammeSource: null,
     pending: Promise.resolve(),
     commandSettled: Promise.withResolvers<void>(),
 };

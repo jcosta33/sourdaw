@@ -30,6 +30,16 @@
  * applied here — where the span is fixed for the life of the pass — instead
  * of being re-decided on every pump against numbers that cannot have changed.
  *
+ * A compensated strip's loop span is the exception to "dropped" (#7610): its
+ * writes sound a delay late, so the stretch the delay pushes past the loop
+ * end is material from inside the region, and every pass after a wrap hears
+ * it that far past the loop start ({@link wrapDelayedOverhang}). The entry
+ * span still drops it — the entry pass never hears its own overhang — and
+ * still carries what the delay moved in from before the loop start, which
+ * the loop span never reads. The end stamp stays dropped either way: it is
+ * material at the loop end, delayed or not. So does a ramp still gliding at
+ * the loop end: no ramp is split, so its overhang is not carried either.
+ *
  * ── Why it does not await its own first pump ──────────────────────────────
  *
  * Every caller runs inside the session's serialised command chain, and the
@@ -53,6 +63,8 @@ import { type AudioGraphParameterTarget, type AudioGraphParameterWrite } from '.
 
 import { carryQueuedStamps } from './carryQueuedStamps';
 import { currentStripTracks } from './currentStripTracks';
+import { floorDivideFrames } from './floorDivideFrames';
+import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
 import {
     nativeLiveAutomationWriter,
     writeStartSeconds,
@@ -87,7 +99,7 @@ export type ArmNativeLiveAutomationWriterInput = Readonly<{
 }>;
 
 /** One stretch of the engine clock a pass sends writes for. */
-type PassSpan = Readonly<{ startSeconds: number; endSeconds: number; clipsAtEnd: boolean }>;
+type PassSpan = Readonly<{ startSeconds: number; endSeconds: number; clipsAtEnd: boolean; wrapsOverhang: boolean }>;
 
 type PassSpans = Readonly<{ entry: PassSpan; loop: PassSpan | null }>;
 
@@ -100,13 +112,15 @@ function passSpans(input: ArmNativeLiveAutomationWriterInput): PassSpans {
                 startSeconds: input.positionSeconds,
                 endSeconds: input.programmeEndSeconds,
                 clipsAtEnd: false,
+                wrapsOverhang: false,
             },
             loop: null,
         };
     }
+    const { startSeconds, endSeconds } = loopRegion;
     return {
-        entry: { startSeconds: input.positionSeconds, endSeconds: loopRegion.endSeconds, clipsAtEnd: true },
-        loop: { startSeconds: loopRegion.startSeconds, endSeconds: loopRegion.endSeconds, clipsAtEnd: true },
+        entry: { startSeconds: input.positionSeconds, endSeconds, clipsAtEnd: true, wrapsOverhang: false },
+        loop: { startSeconds, endSeconds, clipsAtEnd: true, wrapsOverhang: true },
     };
 }
 
@@ -123,12 +137,66 @@ function secondsToFrames(seconds: number, sampleRate: number): number {
     return Math.round(seconds * sampleRate);
 }
 
+function shiftWrite(write: AudioGraphParameterWrite, bySeconds: number): AudioGraphParameterWrite {
+    if (write.shape === 'ramp-to') {
+        return { ...write, startTime: write.startTime + bySeconds, landTime: write.landTime + bySeconds };
+    }
+    return { ...write, time: write.time + bySeconds };
+}
+
+/**
+ * A compensated strip's loop span as every pass after a wrap hears it: the
+ * region's material, delayed by `delaySeconds`, rotated onto the region.
+ *
+ * The region's own writes start `delaySeconds` in, and the stretch the delay
+ * pushes past the loop end lands that far past the loop start instead — taken
+ * modulo the loop length, so a delay of a loop or more lands each write on the
+ * pass position the delay names. The producer stamps the lane's opening value
+ * twice: undelayed on the loop start, to hold the gap a delayed lane opens on a
+ * pass that starts there, and delayed with the rest. Only the delayed one is
+ * kept: on a pass after a wrap the stretch before it belongs to the previous
+ * pass's overhang. The stamp of the region end itself is dropped by frame: it
+ * is material at the loop end and never plays while looping.
+ *
+ * The fold is made in the engine's whole frames, as the clip split is
+ * (`splitPlaybackAtLoopSeam`): the overhang ends where the delayed loop start
+ * is rounded, so it folds back to meet it, and a write moved by whole laps
+ * moves by whole loop frames rather than by a rounded loop length.
+ */
+function wrapDelayedOverhang(
+    writes: readonly AudioGraphParameterWrite[],
+    span: PassSpan,
+    delaySeconds: number,
+    sampleRate: number
+): readonly AudioGraphParameterWrite[] {
+    const loopStartFrame = secondsToFrames(span.startSeconds, sampleRate);
+    const loopFrames = secondsToFrames(span.endSeconds, sampleRate) - loopStartFrame;
+    // A loop of no length has no seam to carry a write across.
+    if (loopFrames <= 0) {
+        return writes;
+    }
+    const heardFromFrame = secondsToFrames(span.startSeconds + delaySeconds, sampleRate);
+    const delayFrames = heardFromFrame - loopStartFrame;
+    const heardUntilFrame = loopStartFrame + loopFrames + delayFrames;
+    return writes.flatMap((write) => {
+        const startFrame = secondsToFrames(writeStartSeconds(write), sampleRate);
+        if (startFrame < heardFromFrame || startFrame >= heardUntilFrame) {
+            return [];
+        }
+        const laps = floorDivideFrames(startFrame - loopStartFrame, loopFrames);
+        return [shiftWrite(write, (-laps * loopFrames) / sampleRate)];
+    });
+}
+
 function orderedWrites(
     writes: readonly AudioGraphParameterWrite[],
     span: PassSpan,
-    sampleRate: number
+    sampleRate: number,
+    delaySeconds: number
 ): readonly AudioGraphParameterWrite[] {
-    const ordered = [...writes].sort((left, right) => writeStartSeconds(left) - writeStartSeconds(right));
+    const placed =
+        span.wrapsOverhang && delaySeconds > 0 ? wrapDelayedOverhang(writes, span, delaySeconds, sampleRate) : writes;
+    const ordered = [...placed].sort((left, right) => writeStartSeconds(left) - writeStartSeconds(right));
     if (!span.clipsAtEnd) {
         return ordered;
     }
@@ -152,11 +220,12 @@ function readSpan(input: ArmNativeLiveAutomationWriterInput, span: PassSpan): Sp
         regionStartSeconds: span.startSeconds,
         regionEndSeconds: span.endSeconds,
     });
+    const delayOf = span.wrapsOverhang ? liveAutomationCompensationDelay(input.stripTracks) : () => 0;
     const targets = entries
         .map((entry): LiveAutomationWriterTarget => {
             return {
                 target: entry.target,
-                writes: orderedWrites(entry.writes, span, input.sampleRate),
+                writes: orderedWrites(entry.writes, span, input.sampleRate, delayOf(entry.target.trackId)),
                 cursor: 0,
                 queued: [],
             };

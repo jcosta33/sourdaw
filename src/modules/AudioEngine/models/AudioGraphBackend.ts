@@ -386,7 +386,21 @@ export type AudioGraphClipPlayback = Readonly<{
     envelope?: readonly AudioGraphClipEnvelopeAnchor[];
     /** Per-clip fades, and the anti-click floor both of them are held to. */
     fade: AudioGraphClipFade;
+    /**
+     * The loop passes this playback sounds on. Absent means every pass, which
+     * is what an offline render and every playback that never meets a loop
+     * seam ask for. The live producer scopes the parts of a compensated clip
+     * that its delay carries across a seam (`splitPlaybackAtLoopSeam`).
+     */
+    passScope?: AudioGraphClipPassScope;
 }>;
+
+/**
+ * Which passes round an active loop a playback sounds on: every pass, only
+ * the pass the transport entered on (no wrap since play start or a locate),
+ * or only the passes a wrap began. Mirrors native `ClipPassScope`.
+ */
+export type AudioGraphClipPassScope = 'every-pass' | 'entry-pass' | 'after-wrap';
 
 /**
  * One anchor of a clip's gain-envelope curve: when the curve reaches this
@@ -642,6 +656,20 @@ export type AudioGraphSetDeviceModAssignmentsCommand = Readonly<{
 export type AudioGraphScheduleClipCommand = Readonly<{
     kind: 'schedule-clip';
     playback: AudioGraphClipPlayback;
+}>;
+
+/**
+ * Take every clip earlier batches scheduled off a track strip.
+ *
+ * With `schedule-clip` after it in the same batch, this re-places a strip's
+ * programme under a running play without rebuilding the strip: a batch is one
+ * visibility, so no block renders the strip with its clips half replaced. The
+ * live session sends the pair when the loop region moves, because the seam
+ * law cuts a compensated clip where the loop is.
+ */
+export type AudioGraphClearClipsCommand = Readonly<{
+    kind: 'clear-clips';
+    trackId: AudioGraphStripId;
 }>;
 
 /**
@@ -933,6 +961,7 @@ export type AudioGraphCommand =
     | AudioGraphSetDeviceBypassCommand
     | AudioGraphSetDeviceModAssignmentsCommand
     | AudioGraphScheduleClipCommand
+    | AudioGraphClearClipsCommand
     | AudioGraphScheduleMidiCommand
     | AudioGraphSendMidiNoteCommand
     | AudioGraphStartGrandBoulePreviewCommand

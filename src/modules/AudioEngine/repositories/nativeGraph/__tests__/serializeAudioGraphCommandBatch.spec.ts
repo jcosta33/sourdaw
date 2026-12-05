@@ -621,6 +621,37 @@ describe('serializeAudioGraphCommandBatch', () => {
         });
     });
 
+    it('carries a stated clip pass scope and a clip clear onto the graph.rs spellings, and leaves no scope unstated', () => {
+        const playback = {
+            trackId: 'track-1',
+            source: { sourceId: 'take-1' },
+            startTime: 2.25,
+            sourceOffsetSeconds: 0,
+            durationSeconds: 0.25,
+            playbackRate: 1,
+            gain: 1,
+            fade: { microFadeSeconds: 0 },
+        };
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                { kind: 'clear-clips', trackId: 'track-1' },
+                { kind: 'schedule-clip', playback: { ...playback, passScope: 'after-wrap' } },
+                { kind: 'schedule-clip', playback: { ...playback, passScope: 'entry-pass' } },
+                { kind: 'schedule-clip', playback },
+            ],
+        });
+
+        expect(wire.commands.slice(0, 3)).toEqual([
+            { kind: 'clear-clips', trackId: 'track-1' },
+            { kind: 'schedule-clip', playback: { ...playback, passScope: 'after-wrap' } },
+            { kind: 'schedule-clip', playback: { ...playback, passScope: 'entry-pass' } },
+        ]);
+        // Absent is every pass on the Rust side, so the key must not appear.
+        const unscoped = wire.commands[3];
+        expect(unscoped?.kind === 'schedule-clip' && 'passScope' in unscoped.playback).toBe(false);
+    });
+
     /**
      * The bank key is the one device field that is neither project truth nor a
      * parameter: `map_device` looks the staged material up under it, and

@@ -90,6 +90,34 @@ describe('initStalenessDetection', () => {
         unsub();
     });
 
+    it('marks a buffer baked before its compensation window was printed stale (#7387)', async () => {
+        // Version 2 froze up to the region end only, so content the track's latency
+        // compensation pushed into the last window was never printed.
+        const shortFrozenTrack = {
+            id: 't1',
+            sends: [],
+            freezeState: {
+                status: 'frozen',
+                sourceContentHash: 'mock-hash',
+                renderSettings: { ...CURRENT_RENDER_SETTINGS, bakeVersion: 2 },
+            },
+            clips: [],
+            devices: [],
+        };
+        trackStore.set({ tracks: [shortFrozenTrack as any], selectedTrackId: null });
+
+        const unsub = initStalenessDetection();
+        trackStore.set({ tracks: [{ ...shortFrozenTrack, clips: [] } as any], selectedTrackId: null });
+
+        await vi.waitFor(() => expect(updateTrack).toHaveBeenCalledWith('t1', expect.any(Function)));
+        const call = vi.mocked(updateTrack).mock.calls[0];
+        if (!call) {
+            throw new Error('expected the version 2 buffer to be marked stale');
+        }
+        expect(call[1](shortFrozenTrack as any).freezeState.status).toBe('stale');
+        unsub();
+    });
+
     it('leaves a buffer baked under the current freeze rules alone', async () => {
         const currentFrozenTrack = {
             id: 't1',

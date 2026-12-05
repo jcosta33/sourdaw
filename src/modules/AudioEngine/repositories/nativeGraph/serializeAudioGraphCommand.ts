@@ -38,7 +38,9 @@
 
 import {
     type AudioGraphClipFade,
+    type AudioGraphClipPassScope,
     type AudioGraphClipPlayback,
+    type AudioGraphClearClipsCommand,
     type AudioGraphCommand,
     type AudioGraphCorrelation,
     type AudioGraphDevice,
@@ -48,6 +50,7 @@ import {
     type AudioGraphParameterWrite,
     type AudioGraphReleaseGrandBoulePreviewCommand,
     type AudioGraphRouteTarget,
+    type AudioGraphScheduleClipCommand,
     type AudioGraphScheduleMidiCommand,
     type AudioGraphScheduledMidiEvent,
     type AudioGraphSendMidiControlCommand,
@@ -94,6 +97,8 @@ export type NativeGraphWireClipPlayback = Readonly<{
     playbackRate: number;
     gain: number;
     fade: AudioGraphClipFade;
+    /** Absent means every pass, the mirror's default. */
+    passScope?: AudioGraphClipPassScope;
 }>;
 
 /** `MidiNotePayload` in `graph.rs`. */
@@ -143,6 +148,7 @@ export type NativeGraphWireCommand =
     | Readonly<{ kind: 'remove-send'; trackId: string; busId: string }>
     | Readonly<{ kind: 'insert-device'; trackId: string; device: NativeGraphWireDevice; index: number }>
     | Readonly<{ kind: 'remove-device'; trackId: string; deviceId: string }>
+    | Readonly<{ kind: 'clear-clips'; trackId: string }>
     | Readonly<{ kind: 'write-parameter'; target: AudioGraphStripParameterTarget; write: AudioGraphParameterWrite }>
     | Readonly<{
           kind: 'write-device-parameter';
@@ -278,7 +284,7 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
         // laundering into a silently flat file.
         throw new Error('a schedule-clip carrying a gain envelope cannot cross the native wire');
     }
-    return {
+    const wire: NativeGraphWireClipPlayback = {
         trackId: playback.trackId,
         // The one deliberate omission in this file: the buffer stays behind.
         source: { sourceId: playback.source.sourceId },
@@ -289,6 +295,11 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
         gain: playback.gain,
         fade: serializeFade(playback.fade),
     };
+    // Absent is every pass on the Rust side, so only a stated scope travels.
+    if (playback.passScope === undefined) {
+        return wire;
+    }
+    return { ...wire, passScope: playback.passScope };
 }
 
 /** A channel message carries a `message` and a note does not: the shape `graph.rs` tells them apart by. */
@@ -351,6 +362,36 @@ function serializeMidiCommand(
                 // the end of the store" should be able to say so.
                 toTime: command.toTime,
             };
+    }
+    // Unreachable while the switch covers the narrowed union.
+    const unhandled: never = command;
+    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
+}
+
+type AudioGraphTimelineMaterialCommand =
+    | AudioGraphScheduleClipCommand
+    | AudioGraphClearClipsCommand
+    | AudioGraphScheduleMidiCommand
+    | AudioGraphClearMidiCommand;
+
+const TIMELINE_MATERIAL_COMMAND_KINDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<
+    AudioGraphTimelineMaterialCommand['kind']
+>(['schedule-clip', 'clear-clips', 'schedule-midi', 'clear-midi']);
+
+function isTimelineMaterialCommand(command: AudioGraphCommand): command is AudioGraphTimelineMaterialCommand {
+    return TIMELINE_MATERIAL_COMMAND_KINDS.has(command.kind);
+}
+
+/** The clip and MIDI material a strip plays from the timeline, and the clears that retract it. */
+function serializeTimelineMaterial(command: AudioGraphTimelineMaterialCommand): NativeGraphWireCommand {
+    switch (command.kind) {
+        case 'schedule-clip':
+            return { kind: 'schedule-clip', playback: serializePlayback(command.playback) };
+        case 'clear-clips':
+            return { kind: 'clear-clips', trackId: command.trackId };
+        case 'schedule-midi':
+        case 'clear-midi':
+            return serializeMidiCommand(command);
     }
     // Unreachable while the switch covers the narrowed union.
     const unhandled: never = command;
@@ -527,6 +568,9 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
     if (isLiveInputCommand(command)) {
         return serializeLiveInput(command);
     }
+    if (isTimelineMaterialCommand(command)) {
+        return serializeTimelineMaterial(command);
+    }
     switch (command.kind) {
         case 'create-track-strip':
             return {
@@ -569,11 +613,6 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             };
         case 'remove-device':
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
-        case 'schedule-clip':
-            return { kind: 'schedule-clip', playback: serializePlayback(command.playback) };
-        case 'schedule-midi':
-        case 'clear-midi':
-            return serializeMidiCommand(command);
         case 'set-transport':
             return serializeTransport(command);
         case 'set-monitor-shadow':

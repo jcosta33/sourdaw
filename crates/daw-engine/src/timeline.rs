@@ -924,6 +924,46 @@ pub struct ClipPlacement {
     pub length_frames: u64,
 }
 
+/// Where the playhead stands among the passes an active loop makes: on the
+/// pass the transport entered on, or on a pass a loop wrap began.
+///
+/// Play start and a locate begin an entry pass; only a wrap ends it. Nothing
+/// outside an active loop ever wraps, so a session that does not loop renders
+/// every clip on its entry pass.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum LoopPass {
+    #[default]
+    Entry,
+    AfterWrap,
+}
+
+/// Which passes round an active loop a clip sounds on.
+///
+/// A latency-compensated strip plays its material late by its hold, so near
+/// a loop seam one piece of material belongs to only some passes: what the
+/// hold pushes past the loop end lands at the loop start of every pass that
+/// follows a wrap, and what it pulls in from before the loop start sounds
+/// only on the pass the transport entered on. The producer splits a clip by
+/// that law and states the scope of each part; the engine only honours it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ClipPassScope {
+    #[default]
+    EveryPass,
+    EntryPass,
+    AfterWrap,
+}
+
+impl ClipPassScope {
+    pub const fn sounds_on(self, pass: LoopPass) -> bool {
+        matches!(
+            (self, pass),
+            (Self::EveryPass, _)
+                | (Self::EntryPass, LoopPass::Entry)
+                | (Self::AfterWrap, LoopPass::AfterWrap)
+        )
+    }
+}
+
 /// How a clip's level enters and leaves.
 ///
 /// A clip **always** fades, even when the user asked for no fade: a span that
@@ -1066,6 +1106,7 @@ pub struct TimelineClip {
     right: Arc<[f32]>,
     placement: ClipPlacement,
     playback: ClipPlayback,
+    pass_scope: ClipPassScope,
 }
 
 impl TimelineClip {
@@ -1084,7 +1125,14 @@ impl TimelineClip {
             right,
             placement,
             playback,
+            pass_scope: ClipPassScope::EveryPass,
         })
+    }
+
+    /// The same clip, sounding only on the loop passes `scope` names.
+    pub fn with_pass_scope(mut self: Box<Self>, scope: ClipPassScope) -> Box<Self> {
+        self.pass_scope = scope;
+        self
     }
 
     pub const fn clip_id(&self) -> usize {
@@ -1097,6 +1145,10 @@ impl TimelineClip {
 
     pub const fn playback(&self) -> ClipPlayback {
         self.playback
+    }
+
+    pub const fn pass_scope(&self) -> ClipPassScope {
+        self.pass_scope
     }
 
     /// Sum the part of this clip that falls inside `[block_start, block_start +
@@ -2753,11 +2805,16 @@ impl TimelineGraph {
     /// stopped transport: the device chains, the sends, the buses and the
     /// master sum drain the tails of what was already sounding, which is what
     /// a stopped transport does in any DAW.
-    pub(crate) fn render(
+    ///
+    /// `pass` is the loop pass the block belongs to; a clip scoped to other
+    /// passes ([`ClipPassScope`]) stays silent in it.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_on_pass(
         &mut self,
         block_start: u64,
         frames: usize,
         render_clips: bool,
+        pass: LoopPass,
         devices: &mut impl DeviceChain,
         master_left: &mut [f32],
         master_right: &mut [f32],
@@ -2799,7 +2856,7 @@ impl TimelineGraph {
                             track,
                             block_start,
                             frames,
-                            render_clips,
+                            render_clips.then_some(pass),
                             left,
                             right,
                             &mut source_left[..frames],
@@ -2986,6 +3043,29 @@ impl TimelineGraph {
         }
     }
 
+    /// A block on the entry pass, which is every block of a session that
+    /// does not loop.
+    #[cfg(test)]
+    pub(crate) fn render(
+        &mut self,
+        block_start: u64,
+        frames: usize,
+        render_clips: bool,
+        devices: &mut impl DeviceChain,
+        master_left: &mut [f32],
+        master_right: &mut [f32],
+    ) {
+        self.render_on_pass(
+            block_start,
+            frames,
+            render_clips,
+            LoopPass::Entry,
+            devices,
+            master_left,
+            master_right,
+        );
+    }
+
     /// Aim the master fader at a new level, which it approaches from wherever
     /// it stands. Nothing here is stamped, so nothing the transport does to the
     /// playhead reaches it.
@@ -3120,7 +3200,7 @@ fn render_track_source(
     track: &mut TimelineTrack,
     block_start: u64,
     frames: usize,
-    render_clips: bool,
+    clip_pass: Option<LoopPass>,
     left: &mut [f32],
     right: &mut [f32],
     source_left: &mut [f32],
@@ -3131,9 +3211,11 @@ fn render_track_source(
     // is what the rest of the strip does with its tails.
     source_left.fill(0.0);
     source_right.fill(0.0);
-    if render_clips {
+    if let Some(pass) = clip_pass {
         for clip in &track.clips {
-            clip.render_into(block_start, frames, source_left, source_right);
+            if clip.pass_scope.sounds_on(pass) {
+                clip.render_into(block_start, frames, source_left, source_right);
+            }
         }
     }
     track.source_delay.run(source_left, source_right, frames);
