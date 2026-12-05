@@ -21,7 +21,9 @@ for (const viewport of [
 
         const geometry = await panel.evaluate((element, name) => {
             const label = Array.from(element.querySelectorAll('div')).find((item) => item.textContent === name);
-            if (!label) throw new Error('Sample filename missing');
+            if (!label) {
+                throw new Error('Sample filename missing');
+            }
             return {
                 panelWidth: element.clientWidth,
                 panelOuterWidth: element.getBoundingClientRect().width,
@@ -44,7 +46,9 @@ for (const viewport of [
             await button.scrollIntoViewIfNeeded();
             const bounds = await button.evaluate((element) => {
                 const panelElement = element.closest('[aria-label="Crumbs controls"]');
-                if (!panelElement) throw new Error('Crumbs controls missing');
+                if (!panelElement) {
+                    throw new Error('Crumbs controls missing');
+                }
                 const buttonRect = element.getBoundingClientRect();
                 const panelRect = panelElement.getBoundingClientRect();
                 const hit = document.elementFromPoint(
