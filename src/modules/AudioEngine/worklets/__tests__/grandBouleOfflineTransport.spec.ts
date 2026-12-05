@@ -193,7 +193,7 @@ describe('the Grand Boule offline host transport', () => {
         expect(right).toEqual(left);
     });
 
-    it('frees its WASM instance, closes its port, outputs silence, and returns false on dispose', () => {
+    function createInitializedOfflineProcessor() {
         const Processor = processorRegistry.get('grand-boule-offline-processor');
         if (!Processor) {
             throw new Error('grand-boule-offline-processor was not registered');
@@ -206,15 +206,21 @@ describe('the Grand Boule offline host transport', () => {
         } finally {
             pendingProcessorPort = null;
         }
-
         localPort.onmessage?.({ data: { type: 'init' } } as MessageEvent);
         const createdInstance = wasmStub.instances[wasmStub.instances.length - 1];
-        expect(createdInstance).toBeDefined();
+        if (!createdInstance) {
+            throw new Error('grand-boule-offline-processor did not construct a WASM instance');
+        }
+        return { localProcessor, localPort, createdInstance };
+    }
+
+    it('frees its WASM instance, closes its port, outputs silence, and returns false on dispose', () => {
+        const { localProcessor, localPort, createdInstance } = createInitializedOfflineProcessor();
 
         const savedHandler = localPort.onmessage;
         savedHandler?.({ data: { type: 'dispose' } } as MessageEvent);
 
-        expect(createdInstance?.free).toHaveBeenCalledTimes(1);
+        expect(createdInstance.free).toHaveBeenCalledTimes(1);
         expect(localPort.close).toHaveBeenCalledTimes(1);
         expect(localPort.onmessage).toBeNull();
 
@@ -223,7 +229,7 @@ describe('the Grand Boule offline host transport', () => {
         savedHandler?.({ data: { type: 'dispose' } } as MessageEvent);
         savedHandler?.({ data: { type: 'init' } } as MessageEvent);
         savedHandler?.({ data: { type: 'runtimeHealthCheck', requestId: 99 } } as MessageEvent);
-        expect(createdInstance?.free).toHaveBeenCalledTimes(1);
+        expect(createdInstance.free).toHaveBeenCalledTimes(1);
         expect(localPort.close).toHaveBeenCalledTimes(1);
         expect(localPort.postMessage.mock.calls.length).toBe(postsBeforeReplay);
 
@@ -232,5 +238,49 @@ describe('the Grand Boule offline host transport', () => {
         expect(localProcessor.process([], [[left, right]])).toBe(false);
         expect(Array.from(left).every((sample) => sample === 0)).toBe(true);
         expect(Array.from(right).every((sample) => sample === 0)).toBe(true);
+    });
+
+    it('frees its WASM instance, closes its port, outputs silence, and returns false on shutdown', () => {
+        const { localProcessor, localPort, createdInstance } = createInitializedOfflineProcessor();
+
+        localPort.onmessage?.({ data: { type: 'shutdown' } } as MessageEvent);
+
+        expect(createdInstance.free).toHaveBeenCalledTimes(1);
+        expect(localPort.close).toHaveBeenCalledTimes(1);
+        expect(localPort.onmessage).toBeNull();
+
+        const left = new Float32Array(QUANTUM_FRAMES).fill(1);
+        const right = new Float32Array(QUANTUM_FRAMES).fill(-1);
+        expect(localProcessor.process([], [[left, right]])).toBe(false);
+        expect(Array.from(left).every((sample) => sample === 0)).toBe(true);
+        expect(Array.from(right).every((sample) => sample === 0)).toBe(true);
+    });
+
+    it('still closes its port and stops processing if freeing the WASM instance throws during dispose', () => {
+        const { localProcessor, localPort, createdInstance } = createInitializedOfflineProcessor();
+        const freeError = new Error('wasm instance already trapped');
+        createdInstance.free.mockImplementationOnce(() => {
+            throw freeError;
+        });
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        try {
+            expect(() => {
+                localPort.onmessage?.({ data: { type: 'dispose' } } as MessageEvent);
+            }).not.toThrow();
+
+            expect(consoleError).toHaveBeenCalledWith('GrandBouleOfflineProcessor dispose failed:', freeError);
+            expect(createdInstance.free).toHaveBeenCalledTimes(1);
+            expect(localPort.close).toHaveBeenCalledTimes(1);
+            expect(localPort.onmessage).toBeNull();
+
+            const left = new Float32Array(QUANTUM_FRAMES).fill(1);
+            const right = new Float32Array(QUANTUM_FRAMES).fill(-1);
+            expect(localProcessor.process([], [[left, right]])).toBe(false);
+            expect(Array.from(left).every((sample) => sample === 0)).toBe(true);
+            expect(Array.from(right).every((sample) => sample === 0)).toBe(true);
+        } finally {
+            consoleError.mockRestore();
+        }
     });
 });

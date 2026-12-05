@@ -1072,6 +1072,8 @@ describe('createGrandBouleNode', () => {
         expect(nodePostMessage).toHaveBeenCalledWith({ type: 'dispose' });
         expect(nodeClose).toHaveBeenCalledTimes(1);
         expect(workerTerminate).toHaveBeenCalledTimes(1);
+        expect(lastNodePort?.onmessage).toBeNull();
+        expect(lastWorker?.onmessage).toBeNull();
         expect(callOrder).toEqual(['port.postMessage:dispose', 'port.close', 'worker.terminate']);
     });
 
@@ -1146,6 +1148,7 @@ describe('createGrandBouleNode', () => {
         expect(nodePostMessage).toHaveBeenCalledTimes(1);
         expect(nodePostMessage).toHaveBeenCalledWith({ type: 'dispose' });
         expect(nodeClose).toHaveBeenCalledTimes(1);
+        expect(lastNodePort?.onmessage).toBeNull();
         expect(callOrder).toEqual(['port.postMessage:dispose', 'port.close']);
 
         nodePostMessage.mockReset();
