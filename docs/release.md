@@ -149,19 +149,21 @@ directory contains exactly four package files, their four `smokeDesktopPackage.t
 The manifest has `schemaVersion` set to `1`, the release `version`, the full `sourceRevision`, and
 an `assets` array. Each row contains `format`, `platform`, `arch`, the package filename `name`, a
 positive byte `size` below GitHub Releases' 2 GiB per-file limit, and lowercase hexadecimal
-`sha256`. Include one asset for each row below.
+`sha256`. Include one asset for each row below and substitute the expected release version into
+each filename.
 
-| Format     | Platform | Architecture | Extension   |
-| ---------- | -------- | ------------ | ----------- |
-| `dmg`      | `darwin` | `arm64`      | `.dmg`      |
-| `zip`      | `darwin` | `arm64`      | `.zip`      |
-| `nsis`     | `win32`  | `x64`        | `.exe`      |
-| `appimage` | `linux`  | `x64`        | `.AppImage` |
+| Format     | Platform | Architecture | Filename                          |
+| ---------- | -------- | ------------ | --------------------------------- |
+| `dmg`      | `darwin` | `arm64`      | `Sourdaw-<version>-arm64.dmg`     |
+| `zip`      | `darwin` | `arm64`      | `Sourdaw-<version>-arm64-mac.zip` |
+| `nsis`     | `win32`  | `x64`        | `Sourdaw Setup <version>.exe`     |
+| `appimage` | `linux`  | `x64`        | `Sourdaw-<version>.AppImage`      |
 
-The verifier reads local files and checks the package size and SHA-256 against the manifest. Each
-matching receipt must record a successful launch, a bundled sample read, native IPC and CLAP
-fixture discovery on the required platform. Treat a pass as evidence of consistency between the
-files provided. Release admission still requires a trusted producer to authenticate the manifest
-and receipts, platform signature and notarization checks, corresponding source and notices, and
-workflow acceptance after downloading the exact distribution bytes. Those steps and public
-publication are outside this command.
+The verifier checks the package name against the expected release version and the local file's size
+and SHA-256 against the manifest. Each matching receipt must record a successful launch, a bundled
+sample read, native IPC and CLAP fixture discovery on the required platform. Treat a pass as
+evidence of consistency between the filenames, bytes, manifest, and receipts. Release admission
+still requires verifying the version inside each installer, a trusted producer to authenticate
+the manifest and receipts, platform signature and notarization checks, corresponding source and
+notices, and workflow acceptance after downloading the exact distribution bytes. Those steps
+and public publication are outside this command.

@@ -13,8 +13,6 @@ const MAX_JSON_BYTES = 16 * 1024;
 const GITHUB_RELEASE_ASSET_LIMIT_BYTES = 2 * 1024 ** 3;
 const SOURCE_REVISION = /^[0-9a-f]{40}$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
-const SAFE_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,119}$/u;
-const WINDOWS_DEVICE_NAME = /^(?:AUX|CON|NUL|PRN|COM[0-9]|LPT[0-9])(?:[ .]|$)/iu;
 const RENDERER_URL = 'app://sourdaw/';
 
 const TARGETS = [
@@ -22,33 +20,33 @@ const TARGETS = [
         format: 'dmg',
         platform: 'darwin',
         arch: 'arm64',
-        suffix: '.dmg',
+        assetName: (version: string) => `Sourdaw-${version}-arm64.dmg`,
         launchMethod: 'mount read-only and launch Sourdaw.app',
     },
     {
         format: 'zip',
         platform: 'darwin',
         arch: 'arm64',
-        suffix: '.zip',
+        assetName: (version: string) => `Sourdaw-${version}-arm64-mac.zip`,
         launchMethod: 'extract with ditto and launch Sourdaw.app',
     },
     {
         format: 'nsis',
         platform: 'win32',
         arch: 'x64',
-        suffix: '.exe',
+        assetName: (version: string) => `Sourdaw Setup ${version}.exe`,
         launchMethod: 'NSIS silent per-user install and launch Sourdaw.exe',
     },
     {
         format: 'appimage',
         platform: 'linux',
         arch: 'x64',
-        suffix: '.AppImage',
+        assetName: (version: string) => `Sourdaw-${version}.AppImage`,
         launchMethod: 'AppImage --appimage-extract, then AppRun under Xvfb in CI',
     },
 ] as const satisfies readonly (Pick<ElectronReleaseTarget, 'platform' | 'arch'> & {
     format: string;
-    suffix: string;
+    assetName: (version: string) => string;
     launchMethod: string;
 })[];
 
@@ -113,7 +111,7 @@ async function readJson(root: string, name: string): Promise<unknown> {
     return parseJsonWithUniqueKeys<unknown>(source, name);
 }
 
-function readAsset(value: unknown): DesktopAsset {
+function readAsset(value: unknown, version: string): DesktopAsset {
     if (!isRecord(value) || Object.keys(value).length !== 6) {
         fail('manifest asset must contain format, platform, arch, name, size, and sha256');
     }
@@ -125,13 +123,9 @@ function readAsset(value: unknown): DesktopAsset {
     if (platform !== target.platform || arch !== target.arch) {
         fail(`${target.format} asset must target ${target.platform}/${target.arch}`);
     }
-    if (
-        typeof name !== 'string' ||
-        !SAFE_FILENAME.test(name) ||
-        WINDOWS_DEVICE_NAME.test(name) ||
-        !name.endsWith(target.suffix)
-    ) {
-        fail(`${target.format} asset name must be a safe ${target.suffix} filename`);
+    const expectedName = target.assetName(version);
+    if (name !== expectedName) {
+        fail(`${target.format} asset name must be ${expectedName}`);
     }
     if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 1) {
         fail(`${name}: manifest size must be a positive safe integer`);
@@ -156,7 +150,7 @@ function readManifest(value: unknown, version: string, revision: string): Deskto
     if (!Array.isArray(value.assets) || value.assets.length !== TARGETS.length) {
         fail('manifest must describe all four desktop formats');
     }
-    const assets = value.assets.map(readAsset);
+    const assets = value.assets.map((asset: unknown) => readAsset(asset, version));
     const formats = new Set<string>();
     for (const { target } of assets) {
         if (formats.has(target.format)) {

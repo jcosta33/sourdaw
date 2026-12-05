@@ -50,16 +50,16 @@ const PACKAGES = [
     },
 ] as const;
 
-function fixture() {
+function fixture(assetName: (name: string) => string = (name) => name) {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-release-assets-'));
     roots.push(root);
-    const assets = PACKAGES.map(({ launchMethod, ...target }) => {
-        const bytes = Buffer.from(target.format);
+    const assets = PACKAGES.map(({ name: defaultName, format, platform, arch, launchMethod }) => {
+        const bytes = Buffer.from(format);
         const sha256 = createHash('sha256').update(bytes).digest('hex');
-        const { name, format, platform, arch } = target;
+        const name = assetName(defaultName);
         writeFileSync(join(root, name), bytes);
         return {
-            asset: { ...target, sha256, size: bytes.length },
+            asset: { name, format, platform, arch, sha256, size: bytes.length },
             receipt: {
                 head: REVISION,
                 platform,
@@ -194,6 +194,11 @@ describe('desktop release asset verification CLI', () => {
         expectRefusal(root, 'manifest revision does not match', VERSION, OTHER_REVISION);
     });
 
+    it.each(PACKAGES)('refuses a hash-matching $format asset named for the wrong version', ({ name, format }) => {
+        const { root } = fixture((filename) => (filename === name ? filename.replace(VERSION, '0.12.2') : filename));
+        expectRefusal(root, `${format} asset name must be ${name}`);
+    });
+
     it('refuses duplicate JSON keys, even when both values agree', () => {
         const { root, manifest, dmg } = fixture();
         const source = JSON.stringify(manifest).replace(
@@ -239,7 +244,7 @@ describe('desktop release asset verification CLI', () => {
         const { root, manifest, writeManifest, dmg } = fixture();
         manifest.assets[0] = { ...dmg.asset, name: `../${dmg.asset.name}` };
         writeManifest();
-        expectRefusal(root, 'dmg asset name must be a safe .dmg filename');
+        expectRefusal(root, `dmg asset name must be ${dmg.asset.name}`);
         manifest.assets[0] = dmg.asset;
         writeManifest();
         mkdirSync(join(root, 'nested'));
