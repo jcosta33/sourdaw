@@ -114,6 +114,15 @@ struct FakeState {
     /// The audio buses the plugin declares, and the arrangement it currently
     /// runs each of them at.
     buses: Mutex<FakeBuses>,
+    /// Optional replacement bus list installed inside `setBusArrangements` to
+    /// simulate a stateful plugin mutating `getBusCount` / `getBusInfo` after
+    /// negotiation (TOCTOU).
+    buses_after_arrangements: Mutex<Option<FakeBuses>>,
+    /// Every `activateBus(kAudio, dir, index, state)` call received from the host.
+    audio_bus_activations: Mutex<Vec<(int32, int32, bool)>>,
+    /// Set by `fake_process` if any active audio bus with `numChannels > 0`
+    /// is handed a null `channelBuffers32` pointer.
+    active_null_buffer_violation: AtomicBool,
     /// A plugin that will not change a bus arrangement for anybody.
     refuses_arrangements: AtomicBool,
     /// How many times the host stated an arrangement, so a test can prove it
@@ -213,6 +222,23 @@ impl FakeState {
             .lock()
             .expect("observation mutex")
             .clone()
+    }
+
+    fn audio_bus_activations(&self) -> Vec<(int32, int32, bool)> {
+        self.audio_bus_activations
+            .lock()
+            .expect("bus activation mutex")
+            .clone()
+    }
+
+    fn active_buses(&self, direction: int32) -> Vec<bool> {
+        self.buses
+            .lock()
+            .expect("bus mutex")
+            .of(direction)
+            .iter()
+            .map(|bus| bus.active)
+            .collect()
     }
 
     fn controller_notifications(&self) -> Vec<(String, ThreadId)> {
@@ -339,6 +365,9 @@ impl FakeState {
 struct FakeBus {
     arrangement: SpeakerArrangement,
     is_main: bool,
+    /// Current VST3 active state: `kMain` buses default active (`kDefaultActive`),
+    /// `kAux` buses default inactive, and `activateBus` updates this bit.
+    active: bool,
 }
 
 impl FakeBus {
@@ -346,6 +375,7 @@ impl FakeBus {
         Self {
             arrangement,
             is_main: true,
+            active: true,
         }
     }
 
@@ -353,6 +383,7 @@ impl FakeBus {
         Self {
             arrangement,
             is_main: false,
+            active: false,
         }
     }
 
@@ -373,6 +404,14 @@ impl FakeBuses {
             &self.inputs
         } else {
             &self.outputs
+        }
+    }
+
+    fn of_mut(&mut self, direction: int32) -> &mut [FakeBus] {
+        if direction == BusDirections_::kInput as int32 {
+            &mut self.inputs
+        } else {
+            &mut self.outputs
         }
     }
 }
@@ -546,6 +585,41 @@ unsafe fn fake_set_bus_arrangements(
     unsafe { accept_arrangements(&mut buses.inputs, inputs) };
     // SAFETY: likewise `num_outs` equals `buses.outputs.len()` for `outputs`.
     unsafe { accept_arrangements(&mut buses.outputs, outputs) };
+    if let Some(mutated) = state
+        .buses_after_arrangements
+        .lock()
+        .expect("bus mutation mutex")
+        .take()
+    {
+        *buses = mutated;
+    }
+    kResultOk
+}
+
+fn component_activate_bus(
+    state: &FakeState,
+    media: int32,
+    direction: int32,
+    index: int32,
+    active: u8,
+) -> tresult {
+    if media != MediaTypes_::kAudio as int32 {
+        return kResultOk;
+    }
+    let active = active != 0;
+    state
+        .audio_bus_activations
+        .lock()
+        .expect("bus activation mutex")
+        .push((direction, index, active));
+    let mut buses = state.buses.lock().expect("bus mutex");
+    let Ok(slot) = usize::try_from(index) else {
+        return kInvalidArgument;
+    };
+    let Some(bus) = buses.of_mut(direction).get_mut(slot) else {
+        return kInvalidArgument;
+    };
+    bus.active = active;
     kResultOk
 }
 
@@ -713,9 +787,25 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
     let data = unsafe { &mut *data };
 
     // SAFETY: `data.inputs` and `data.numInputs` are the host's matching pair per the contract.
-    unsafe { record_bus_shape(&state.observed_inputs, data.inputs, data.numInputs) };
+    unsafe {
+        record_bus_shape(
+            state,
+            BusDirections_::kInput as int32,
+            &state.observed_inputs,
+            data.inputs,
+            data.numInputs,
+        )
+    };
     // SAFETY: `data.outputs` and `data.numOutputs` are the host's matching pair per the contract.
-    unsafe { record_bus_shape(&state.observed_outputs, data.outputs, data.numOutputs) };
+    unsafe {
+        record_bus_shape(
+            state,
+            BusDirections_::kOutput as int32,
+            &state.observed_outputs,
+            data.outputs,
+            data.numOutputs,
+        )
+    };
 
     state
         .saw_process_context
@@ -856,6 +946,8 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
 /// # Safety
 /// `buses` is null or addresses `count` readable `AudioBusBuffers`.
 unsafe fn record_bus_shape(
+    state: &FakeState,
+    direction: int32,
     into: &Mutex<Vec<ObservedBus>>,
     buses: *mut AudioBusBuffers,
     count: int32,
@@ -865,6 +957,8 @@ unsafe fn record_bus_shape(
     if buses.is_null() {
         return;
     }
+    let fake_buses = state.buses.lock().expect("bus mutex");
+    let declared = fake_buses.of(direction);
     for index in 0..count.max(0) as usize {
         // SAFETY: `buses` is non-null and `index < count`, in range per this fn's contract.
         let bus_ptr = unsafe { buses.add(index) };
@@ -873,6 +967,16 @@ unsafe fn record_bus_shape(
         // SAFETY: reading the pointer union is always initialised; the null test
         // is all this does with it.
         let has_buffers = !unsafe { bus.__field0.channelBuffers32 }.is_null();
+        if declared
+            .get(index)
+            .is_some_and(|declared_bus| declared_bus.active)
+            && bus.numChannels > 0
+            && !has_buffers
+        {
+            state
+                .active_null_buffer_violation
+                .store(true, Ordering::Release);
+        }
         observed.push(ObservedBus {
             channels: bus.numChannels,
             silence_flags: bus.silenceFlags,
@@ -932,12 +1036,12 @@ macro_rules! fake_component_impls {
 
             unsafe fn activateBus(
                 &self,
-                _type: int32,
-                _dir: int32,
-                _index: int32,
-                _state: u8,
+                r#type: int32,
+                dir: int32,
+                index: int32,
+                state: u8,
             ) -> tresult {
-                kResultOk
+                component_activate_bus(&self.state, r#type, dir, index, state)
             }
 
             unsafe fn setActive(&self, state: u8) -> tresult {
@@ -3234,12 +3338,38 @@ fn a_second_surround_main_bus_is_unfed_and_flagged_silent() {
             vec![fed(2), unfed(6)],
             "refuses_arrangements={refuses_arrangements}"
         );
+        assert_eq!(
+            state.active_buses(BusDirections_::kInput as int32),
+            vec![true, false],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert_eq!(
+            state.active_buses(BusDirections_::kOutput as int32),
+            vec![true, false],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert_eq!(
+            state.audio_bus_activations(),
+            vec![
+                (BusDirections_::kInput as int32, 0, true),
+                (BusDirections_::kInput as int32, 1, false),
+                (BusDirections_::kOutput as int32, 0, true),
+                (BusDirections_::kOutput as int32, 1, false),
+            ],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert!(
+            !state.active_null_buffer_violation.load(Ordering::Acquire),
+            "an active bus with channels > 0 received a null channelBuffers32 pointer \
+             (refuses_arrangements={refuses_arrangements})"
+        );
     }
 }
 
 /// A plugin that declares two stereo `kMain` output buses gets the host's output
-/// scratch only on bus zero; mapping both onto the same scratch would let the
-/// second bus alias and overwrite the main output.
+/// scratch only on bus zero; bus one is explicitly deactivated so a compliant
+/// plugin with `kDefaultActive` outputs never writes through a null pointer or
+/// aliases the main output scratch.
 #[test]
 fn a_second_stereo_main_output_bus_does_not_alias_output_scratch() {
     let state = FakeState::with_buses(
@@ -3268,6 +3398,87 @@ fn a_second_stereo_main_output_bus_does_not_alias_output_scratch() {
     );
     assert_eq!(state.observed_inputs(), vec![fed(2)]);
     assert_eq!(state.observed_outputs(), vec![fed(2), unfed(2)]);
+    assert_eq!(
+        state.active_buses(BusDirections_::kOutput as int32),
+        vec![true, false]
+    );
+    assert_eq!(
+        state.audio_bus_activations(),
+        vec![
+            (BusDirections_::kInput as int32, 0, true),
+            (BusDirections_::kOutput as int32, 0, true),
+            (BusDirections_::kOutput as int32, 1, false),
+        ]
+    );
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+}
+
+/// Bus activation must drive `activateBus` strictly from the frozen `BusLayout`
+/// negotiated by `negotiate_bus_layout`, without re-querying `getBusCount` or
+/// `getBusInfo`: a plugin that mutates its bus declarations after
+/// `setBusArrangements` must still have the negotiated main bus activated and
+/// the negotiated non-main bus deactivated.
+#[test]
+fn audio_bus_activation_follows_the_frozen_layout_when_bus_info_changes_after_negotiation() {
+    let state = FakeState::with_buses(
+        vec![
+            FakeBus::aux(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+        vec![
+            FakeBus::aux(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    );
+    *state
+        .buses_after_arrangements
+        .lock()
+        .expect("bus mutation mutex") = Some(FakeBuses {
+        inputs: vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::aux(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+        outputs: vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::aux(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    });
+    let mut wrapper = load(&state, COMBINED_CID);
+
+    render(&mut wrapper, 1.0, 8);
+
+    let expected_frozen = vec![
+        BusGeometry {
+            channels: 2,
+            is_main: false,
+        },
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+        },
+    ];
+    assert_eq!(wrapper.bus_layout.inputs, expected_frozen);
+    assert_eq!(wrapper.bus_layout.outputs, expected_frozen);
+    assert_eq!(
+        state.audio_bus_activations(),
+        vec![
+            (BusDirections_::kInput as int32, 0, false),
+            (BusDirections_::kInput as int32, 1, true),
+            (BusDirections_::kOutput as int32, 0, false),
+            (BusDirections_::kOutput as int32, 1, true),
+        ]
+    );
+    assert_eq!(state.observed_inputs(), vec![unfed(2), fed(2)]);
+    assert_eq!(state.observed_outputs(), vec![unfed(2), fed(2)]);
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
 }
 
 /// Even if a forged `BusGeometry` slice violates the single-main or
@@ -3348,6 +3559,23 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
     assert_eq!(buffers[1].silenceFlags, silent_channel_flags(2));
     // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
     assert!(unsafe { buffers[1].__field0.channelBuffers32 }.is_null());
+
+    // Exact boundary above HOST_CHANNELS (HOST_CHANNELS + 1 = 3): refused and
+    // left null and silent rather than reading past the 2-pointer scratch array.
+    let one_over_host = [BusGeometry {
+        channels: HOST_CHANNELS + 1,
+        is_main: true,
+    }];
+    let mut buffers = empty_bus_buffers(one_over_host.len());
+    // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
+    unsafe { point_buses_at_scratch(&mut buffers, &one_over_host, scratch) };
+    assert_eq!(buffers[0].numChannels, (HOST_CHANNELS + 1) as int32);
+    assert_eq!(
+        buffers[0].silenceFlags,
+        silent_channel_flags(HOST_CHANNELS + 1)
+    );
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert!(unsafe { buffers[0].__field0.channelBuffers32 }.is_null());
 }
 
 // ── Host stream ─────────────────────────────────────────────────────────

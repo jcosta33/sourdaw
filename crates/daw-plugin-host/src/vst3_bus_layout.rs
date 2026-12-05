@@ -205,22 +205,47 @@ pub unsafe fn negotiate_bus_layout(
     Ok(layout)
 }
 
-/// Activate the main bus of one direction, which is the only audio bus this
-/// host puts a signal on. A direction with no bus is not an error — an
-/// instrument has no audio input.
+/// Apply the frozen bus layout's active state for one audio direction: activate
+/// the single main bus and explicitly deactivate every non-main bus.
+///
+/// VST3 marks `kMain` buses active by default (`kDefaultActive`), so a plugin
+/// declaring multiple `kMain` buses keeps every secondary one active unless the
+/// host explicitly deactivates it. Leaving a bus active while handing it a null
+/// `channelBuffers32` allows a compliant output plugin to dereference null (on
+/// outputs `silenceFlags` is plugin-written). Driving `activateBus` from the
+/// frozen `buses` slice rather than re-querying the component also eliminates
+/// any TOCTOU mismatch if a plugin mutates its bus info after
+/// `setBusArrangements`.
 ///
 /// # Safety
-/// `component` must be initialised and inactive.
-pub unsafe fn activate_main_audio_bus(component: &ComPtr<IComponent>, direction: int32) {
-    // SAFETY: `component` is initialised by this fn's contract.
-    let buses = unsafe { declared_buses(component, direction) };
-    let Some(index) = buses.iter().position(|bus| bus.is_main) else {
-        return;
-    };
-    // SAFETY: `component` is a live COM pointer held by the `ComPtr`, and is
-    // initialised and inactive by this fn's contract, as `activateBus` requires;
-    // `index` is a bus the component itself just declared.
-    unsafe { component.activateBus(MediaTypes_::kAudio as int32, direction, index as int32, 1) };
+/// `component` must be initialised and inactive, and `buses` must match the
+/// audio buses negotiated for `direction` on `component`.
+pub unsafe fn activate_audio_buses(
+    component: &ComPtr<IComponent>,
+    direction: int32,
+    buses: &[BusGeometry],
+) {
+    let mut seen_main = false;
+    for (index, bus) in buses.iter().enumerate() {
+        let activate = if bus.is_main && !seen_main {
+            seen_main = true;
+            bus.channels > 0 && bus.channels <= HOST_CHANNELS
+        } else {
+            false
+        };
+        // SAFETY: `component` is a live COM pointer held by the `ComPtr`, and is
+        // initialised and inactive by this fn's contract, as `activateBus`
+        // requires; `index` is within the frozen layout negotiated from this
+        // component.
+        unsafe {
+            component.activateBus(
+                MediaTypes_::kAudio as int32,
+                direction,
+                index as int32,
+                u8::from(activate),
+            )
+        };
+    }
 }
 
 /// Read every audio bus the component declares in one direction.
