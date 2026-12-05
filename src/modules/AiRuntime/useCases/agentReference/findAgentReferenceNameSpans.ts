@@ -70,6 +70,9 @@ const NEIGHBOUR_BEFORE = /([\p{L}\p{N}]+)[^\p{L}\p{N}.!?;,\r\n]*$/u;
  */
 const NEIGHBOUR_AFTER = /^[^\p{L}\p{N}.!?;,\r\n]*([\p{L}\p{N}]+)(.*)$/su;
 
+/** The word after punctuation or space on the same line, and what follows that word. */
+const WORD_AFTER = /^[^\p{L}\p{N}\r\n]*([\p{L}\p{N}]+)(.*)$/su;
+
 /** A figure's digits and any decimal part: "50", "1.5". */
 const FIGURE = /^\p{N}+(?:\.\p{N}+)?/u;
 
@@ -448,7 +451,7 @@ function readsAsPosition(word: string, rest: string): boolean {
     if (!NUMBER_SIGN_WORDS.includes(word)) {
         return false;
     }
-    const next = NEIGHBOUR_AFTER.exec(rest);
+    const next = WORD_AFTER.exec(rest);
     return next !== null && readsAsPositionWord(next[1] ?? '', next[2] ?? '');
 }
 
