@@ -330,9 +330,9 @@ fn record_gui_lifecycle_thread(fixture: &EngineOwnedCommandFixture) {
 
 // SAFETY: the only non-`Send` fields are raw pointers: into this struct's own
 // boxed scratch and host descriptor (heap addresses that move with it), and to
-// the entry, instance and extension structs the plugin owns, which are not tied
-// to the creating thread. CLAP binds each *call* to a thread, not the objects;
-// this type does not enforce that — the embedding host does, by constructing and
+// the instance and extension structs the plugin owns, which are not tied to the
+// creating thread. CLAP binds each *call* to a thread, not the objects; this
+// type does not enforce that — the embedding host does, by constructing and
 // dropping on its UI thread and reaching the wrapper only through its exclusive
 // access seam (`SharedHostedPlugin` in `sourdaw-native`).
 unsafe impl Send for ClapWrapper {}

@@ -976,14 +976,27 @@ mod tests {
             .expect("thread A enters init");
 
         let cache_b = Arc::clone(&cache);
+        let (b_started_tx, b_started_rx) = mpsc::channel();
+        let (b_done_tx, b_done_rx) = mpsc::channel();
         let thread_b = thread::spawn(move || {
-            open_fake(
+            b_started_tx.send(()).unwrap();
+            let result = open_fake(
                 &cache_b,
                 PathBuf::from("/plugins/Flaky.clap"),
                 unchanged,
                 || Ok(FakePayload::empty()),
-            )
+            );
+            b_done_tx.send(()).unwrap();
+            result
         });
+
+        b_started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("thread B starts");
+        assert!(
+            b_done_rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            "thread B must wait while thread A is initializing the same key"
+        );
 
         allow_fail_tx.send(()).unwrap();
         assert!(matches!(

@@ -13,7 +13,7 @@
 mod support;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use daw_plugin_host::clap_wrapper::ClapError;
 use daw_plugin_host::scanner::{extract_clap_instance_metadata, extract_clap_metadata};
@@ -36,7 +36,7 @@ fn enable_lifecycle_log(plugin: &InstalledPlugin) -> PathBuf {
     path
 }
 
-fn read_lifecycle_events(log_path: &PathBuf) -> Vec<String> {
+fn read_lifecycle_events(log_path: &Path) -> Vec<String> {
     fs::read_to_string(log_path)
         .expect("lifecycle log should be readable")
         .lines()
@@ -284,6 +284,11 @@ fn in_process_metadata_scan_shares_the_live_clap_module_and_never_deinits_under_
     );
 }
 
+/// Unix atomic rename over a mapped DSO replaces the file in place with a new
+/// `(dev, ino)` identity; Windows refuses `rename` over a mapped DLL with
+/// `ERROR_ACCESS_DENIED`. Non-Unix size/mtime replacement semantics are covered
+/// in `daw_plugin_host::clap_module::tests`.
+#[cfg(unix)]
 #[test]
 fn replacing_a_clap_binary_while_an_instance_is_live_is_refused_until_all_instances_drop() {
     let plugin = InstalledPlugin::create("clap-replaced-while-live");
@@ -390,5 +395,109 @@ fn concurrent_real_dso_loads_and_drops_serialize_entry_init_and_deinit() {
     assert_eq!(
         inits, deinits,
         "every entry_init must be paired with exactly one entry_deinit: {events:?}"
+    );
+}
+
+#[test]
+fn distinct_path_spellings_of_the_same_clap_binary_share_one_module() {
+    let plugin = InstalledPlugin::create("clap-canonical-path");
+    let log = enable_lifecycle_log(&plugin);
+
+    let first = plugin
+        .clap(CLAP_PLUGIN_ID, ProcessMode::Realtime)
+        .expect("canonical path loads");
+
+    // Non-canonical spelling using an existing subdirectory + `..` traversal,
+    // which resolves to the same binary on every OS (macOS, Linux, Windows).
+    let parent = plugin.clap_path.parent().expect("clap path has a parent");
+    let sub_dir = parent.join("sub");
+    fs::create_dir_all(&sub_dir).expect("subdir should be creatable");
+    let file_name = plugin
+        .clap_path
+        .file_name()
+        .expect("clap path has a file name");
+    let dotdot_path = sub_dir.join("..").join(file_name);
+    assert_ne!(
+        dotdot_path, plugin.clap_path,
+        "non-canonical spelling must differ lexically from canonical path"
+    );
+
+    let mut second = daw_plugin_host::ClapWrapper::new_with_mode(
+        dotdot_path.to_str().expect("dotdot path is UTF-8"),
+        CLAP_PLUGIN_ID,
+        support::SAMPLE_RATE,
+        ProcessMode::Offline,
+    )
+    .expect("non-canonical sibling loads");
+
+    #[cfg(unix)]
+    let third = {
+        let alias = parent.join("HarnessFxAlias.clap");
+        std::os::unix::fs::symlink(&plugin.clap_path, &alias).expect("symlink should be creatable");
+        let alias_log = PathBuf::from(format!("{}.lifecycle", alias.display()));
+        std::os::unix::fs::symlink(&log, &alias_log).expect("log symlink should be creatable");
+        daw_plugin_host::ClapWrapper::new_with_mode(
+            alias.to_str().expect("alias path is UTF-8"),
+            CLAP_PLUGIN_ID,
+            support::SAMPLE_RATE,
+            ProcessMode::Realtime,
+        )
+        .expect("symlinked sibling loads")
+    };
+
+    #[cfg(unix)]
+    assert_eq!(
+        read_lifecycle_events(&log),
+        [
+            "entry_init",
+            "plugin_create",
+            "plugin_create",
+            "plugin_create",
+        ],
+        "canonical, dotdot, and symlink paths to the same DSO must share one entry_init"
+    );
+    #[cfg(not(unix))]
+    assert_eq!(
+        read_lifecycle_events(&log),
+        ["entry_init", "plugin_create", "plugin_create"],
+        "canonical and dotdot paths to the same DSO must share one entry_init"
+    );
+
+    drop(first);
+    #[cfg(unix)]
+    drop(third);
+
+    // Remaining sibling opened through the non-canonical path must still render
+    // cleanly with the shared entry active.
+    let rendered = render_impulse(&mut second);
+    assert_impulse_response(&rendered, GAIN_DEFAULT as f32);
+
+    drop(second);
+
+    #[cfg(unix)]
+    assert_eq!(
+        read_lifecycle_events(&log),
+        [
+            "entry_init",
+            "plugin_create",
+            "plugin_create",
+            "plugin_create",
+            "plugin_destroy",
+            "plugin_destroy",
+            "plugin_destroy",
+            "entry_deinit",
+        ]
+    );
+    #[cfg(not(unix))]
+    assert_eq!(
+        read_lifecycle_events(&log),
+        [
+            "entry_init",
+            "plugin_create",
+            "plugin_create",
+            "plugin_destroy",
+            "plugin_destroy",
+            "entry_deinit",
+        ]
     );
 }

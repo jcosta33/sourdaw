@@ -201,13 +201,13 @@ static PROCESS_WHILE_DEINITED: AtomicU32 = AtomicU32::new(0);
 static LIFECYCLE_LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 fn record_lifecycle_event(event: &str) {
-    let path = LIFECYCLE_LOG_PATH
+    let slot = LIFECYCLE_LOG_PATH
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
-    if let Some(path) = path {
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(path) = slot.as_ref() {
         if let Ok(mut file) = OpenOptions::new().append(true).open(path) {
-            let _ = writeln!(file, "{event}");
+            let line = format!("{event}\n");
+            let _ = file.write_all(line.as_bytes());
         }
     }
 }
