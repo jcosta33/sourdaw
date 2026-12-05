@@ -2091,6 +2091,21 @@ describe('compiled mute and solo targets read every stated numeric track positio
         expect(result.rejections).toEqual([{ index: 1, name: 'soloTrack', reason: UNAUTHORIZED_TRACK }]);
     });
 
+    it('does not let a numeric mute authorize a kind selector in another clause', () => {
+        const result = compileMix('Mute track 2. Solo the audio track.', [
+            trackItem('muteTrack', mixKeys, { muted: true }),
+            roleItem(
+                'soloTrack',
+                { soloed: true },
+                { targetArgument: 'trackId', entity: 'track', where: { kind: 'midi' } },
+                1
+            ),
+        ]);
+
+        expect(payloadTargets(result)).toEqual([mixKeys.id]);
+        expect(result.rejections).toEqual([{ index: 1, name: 'soloTrack', reason: UNGROUNDED_TRACK }]);
+    });
+
     it('refuses a mute targeting a different numeric position', () => {
         const result = compileMix('Mute track 1.', [trackItem('muteTrack', mixKeys, { muted: true })]);
 

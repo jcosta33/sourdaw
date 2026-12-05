@@ -4556,15 +4556,20 @@ function admitsCompiledTargetWithoutReferenceResolution(input: {
     assertedValue: unknown;
     capability: GroundingRules['targetRules'][number]['capability'];
     context: ProjectContext;
+    instructionPrompt: string;
     prompt: string;
+    selectorTerms?: CompiledSelectorTerms;
 }): boolean {
-    const { actionName, assertedValue, capability, context, prompt } = input;
+    const { actionName, assertedValue, capability, context, instructionPrompt, prompt, selectorTerms } = input;
+    // Exact-name picks still face per-instruction numeric evidence in compiled target admission.
+    // Other selector shapes need that scope here because their admission has no name pick to prove.
+    const numericPrompt = selectorTerms?.where?.name === undefined ? instructionPrompt : prompt;
     return (
         admitsCompilerResolvedTargetWithoutReferenceResolution(actionName, prompt) ||
         ((actionName === 'muteTrack' || actionName === 'soloTrack') &&
             capability === 'track' &&
             typeof assertedValue === 'string' &&
-            readNumericTrackPositionIds(prompt, context).includes(assertedValue))
+            readNumericTrackPositionIds(numericPrompt, context).includes(assertedValue))
     );
 }
 
@@ -5306,7 +5311,9 @@ function groundToolCall({
                 assertedValue,
                 capability: targetRule.capability,
                 context,
+                instructionPrompt: targetPrompt,
                 prompt,
+                selectorTerms: compiledSelectorTerms,
             })
         ) {
             if (
