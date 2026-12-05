@@ -96,3 +96,13 @@ consolidated diff; the old pull request closes through `pr:supersede` once the r
 
 The semantic assessment no longer shapes the publication record. A fired signal the orchestrator
 judges real becomes an ordinary finding; one it judges noise costs nothing.
+
+## 2026-12-05 addendum: pinned blind-session opt-in
+
+The same-model `modelExhaustion` requirement described above remains the rule for historical
+governing bases. A governing revision carrying the versioned opt-in in root Review instead admits
+same-model fresh draws with the head-bound blind-session receipts specified there and in the
+[review records](../skills/delivery-orchestration/references/review-records.md). The publisher checks
+receipt structure; the worker ensures actual isolation and independent stances. Public attribution,
+reviewer tier ceilings and stance floors remain in force. The policy change itself follows its
+governing base.
