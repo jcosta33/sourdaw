@@ -31,6 +31,8 @@ import { join } from 'node:path';
 
 import { parseDocument } from 'yaml';
 
+import { LEDGER_MEASUREMENT_STEPS } from './ledgerMeasurementWorkflowContract.ts';
+
 export const HEALTH_GATE_WORKFLOW_FILES = [
     'health-gates.yml',
     'heavy-gates.yml',
@@ -166,21 +168,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Upload package smoke receipts',
         ],
     },
-    'ledger-measurement.yml': {
-        measure: [
-            'Require the pair branch',
-            'Checkout the measured main',
-            'Require the measured commit on main',
-            'Set up pnpm',
-            'Set up Node',
-            'Merge the head into the measured main',
-            'Install dependencies',
-            'Lint',
-            'Size baseline only shrinks',
-            'Validate the dependency graph',
-            'Ledger consistency specs',
-        ],
-    },
+    'ledger-measurement.yml': { measure: LEDGER_MEASUREMENT_STEPS },
     'nightly-evidence-report.yml': {
         validate: [
             'Checkout trusted default-branch reporter',

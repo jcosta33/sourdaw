@@ -17,6 +17,20 @@ export { LEDGER_MEASUREMENT_JOB_NAME };
 /** The file `deliver` looks for runs of, so the contract and the admission cannot name different files. */
 export const LEDGER_MEASUREMENT_WORKFLOW_FILE = LEDGER_MEASUREMENT_WORKFLOW_PATH.slice('.github/workflows/'.length);
 
+export const LEDGER_MEASUREMENT_STEPS = [
+    'Require the pair branch',
+    'Checkout the measured main',
+    'Require the measured commit on main',
+    'Set up pnpm',
+    'Set up Node',
+    'Merge the head into the measured main',
+    'Install dependencies',
+    'Lint',
+    'Size baseline only shrinks',
+    'Validate the dependency graph',
+    'Ledger consistency specs',
+] as const;
+
 const RUN_NAME = `${LEDGER_MEASUREMENT_RUN_NAME_PREFIX}\${{ inputs.head }}`;
 const CONCURRENCY = { group: 'ledger-measurement-${{ inputs.head }}', 'cancel-in-progress': true };
 
