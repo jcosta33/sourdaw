@@ -1533,4 +1533,54 @@ describe('flattenComp', () => {
         expect(laneIds()).toEqual([midLane.id]);
         expect(undoDepth()).toBe(0);
     });
+
+    it('caps looped frozen take notes to loopLength before readStartBeat clipping so flatten preserves exact playback', () => {
+        const clip = ClipDummy.create({
+            id: 'clip-loop-long-note',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 8,
+            loopEnabled: true,
+            loopLength: 4,
+        });
+        seedTrack([clip], 'midi');
+        midiStore.set(EMPTY_MIDI);
+        seedLane(
+            [
+                {
+                    id: 'take-loop-long',
+                    clipId: 'clip-loop-long-note',
+                    startBeat: 0,
+                    endBeat: 8,
+                    midiSource: {
+                        sourceClipId: 'clip-orig',
+                        rows: {
+                            notes: {
+                                present: true,
+                                value: [{ id: 'n-long', pitch: 60, startBeat: 0, duration: 6, velocity: 100 }],
+                            },
+                            controlChanges: { present: false, value: [] },
+                            pitchBends: { present: false, value: [] },
+                        },
+                        sourceEntryBeat: 0,
+                        sourceEndBeat: 4,
+                        phaseHeadBeat: 0,
+                        passLengthBeats: 4,
+                        readStartBeat: 3,
+                    },
+                },
+            ],
+            [{ startBeat: 0, endBeat: 8, takeId: 'take-loop-long' }]
+        );
+
+        const notesBeforeFlatten = projectedProgrammeNotes();
+        expect(notesBeforeFlatten).toEqual([
+            { pitch: 60, startBeat: 3, duration: 1 },
+            { pitch: 60, startBeat: 7, duration: 1 },
+        ]);
+
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        expect(projectedProgrammeNotes()).toEqual(notesBeforeFlatten);
+    });
 });

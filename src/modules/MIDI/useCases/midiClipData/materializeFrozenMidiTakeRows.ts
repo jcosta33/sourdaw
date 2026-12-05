@@ -37,6 +37,18 @@ type FrozenWindowGeometry = {
     readonly emptyRepeats: boolean;
 };
 
+type MaterializedNotePair = {
+    readonly original: MidiNote;
+    readonly next: MidiNote;
+};
+
+function capNoteToLoopLength(note: MidiNote, loopLengthBeats: number): MidiNote {
+    if (note.duration <= loopLengthBeats) {
+        return note;
+    }
+    return sliceMidiNoteExtent(note, { fromOffset: 0, duration: loopLengthBeats });
+}
+
 function clipNoteToReadBounds(note: MidiNote, readStart: number, readEnd: number): MidiNote | null {
     if (note.duration === 0) {
         return note.startBeat >= readStart && note.startBeat < readEnd ? note : null;
@@ -55,6 +67,46 @@ function clipNoteToReadBounds(note: MidiNote, readStart: number, readEnd: number
     };
 }
 
+function resolveLoopCapBeats(
+    input: MaterializeFrozenMidiTakeRowsInput,
+    geometry: FrozenWindowGeometry
+): number | undefined {
+    if (geometry.emptyRepeats) {
+        return undefined;
+    }
+    const firstRepeat = geometry.repeats[0];
+    if (firstRepeat) {
+        return firstRepeat.loops ? firstRepeat.strideBeats : undefined;
+    }
+    if (input.loopEnabled === true && input.loopLength !== undefined) {
+        return input.loopLength;
+    }
+    return undefined;
+}
+
+function materializeFrozenNotePairs(
+    input: MaterializeFrozenMidiTakeRowsInput,
+    geometry: FrozenWindowGeometry
+): MaterializedNotePair[] {
+    const { source, recordingPassIndex } = input;
+    const passNotes = selectMidiNotesForRecordingPass(source.rows.notes.value, recordingPassIndex);
+    if (source.readStartBeat === undefined && source.readEndBeat === undefined) {
+        return passNotes.map((note) => ({ original: note, next: note }));
+    }
+    const readStart = source.readStartBeat ?? Number.NEGATIVE_INFINITY;
+    const readEnd = source.readEndBeat ?? Number.POSITIVE_INFINITY;
+    const loopCapBeats = resolveLoopCapBeats(input, geometry);
+    const pairs: MaterializedNotePair[] = [];
+    for (const note of passNotes) {
+        const capped = loopCapBeats !== undefined ? capNoteToLoopLength(note, loopCapBeats) : note;
+        const clipped = clipNoteToReadBounds(capped, readStart, readEnd);
+        if (clipped) {
+            pairs.push({ original: capped, next: clipped });
+        }
+    }
+    return pairs;
+}
+
 function resolveFrozenWindowGeometry(input: MaterializeFrozenMidiTakeRowsInput): FrozenWindowGeometry {
     const { source, fragmentStartBeat, fragmentEndBeat, loopEnabled, loopLength } = input;
     if (fragmentStartBeat === undefined || fragmentEndBeat === undefined) {
@@ -68,12 +120,13 @@ function resolveFrozenWindowGeometry(input: MaterializeFrozenMidiTakeRowsInput):
     }
     const beatOffset = source.phaseHeadBeat - source.sourceEntryBeat;
     const fragmentStartInSource = fragmentStartBeat - beatOffset;
+    // Drop zero-/float-overshoot trailing repeats (matches `countPasses` in `listClipControllerPasses`).
     const repeats = frozenMidiTakeRepeats(
         source,
         { startBeat: fragmentStartBeat, endBeat: fragmentEndBeat, loopEnabled, loopLength },
         fragmentStartBeat,
         fragmentEndBeat
-    );
+    ).filter((repeat) => repeat.endBeat - repeat.startBeat > SAME_BEAT_TOLERANCE);
     const firstRepeat = repeats[0];
     const lastRepeat = repeats.at(-1);
     if (!firstRepeat || !lastRepeat) {
@@ -85,7 +138,7 @@ function resolveFrozenWindowGeometry(input: MaterializeFrozenMidiTakeRowsInput):
             emptyRepeats: true,
         };
     }
-    const repeatSpanBeats = repeats.length > 1 ? firstRepeat.strideBeats : fragmentEndBeat - fragmentStartBeat;
+    const repeatSpanBeats = repeats.length > 1 ? firstRepeat.strideBeats : firstRepeat.endBeat - firstRepeat.startBeat;
     const repeatMaxEndInSource = fragmentStartInSource + repeatSpanBeats;
     const lastRepeatEndInSource = fragmentStartInSource + (lastRepeat.endBeat - lastRepeat.startBeat);
     return {
@@ -209,9 +262,88 @@ function isClosingLineAtReadEnd(source: MidiTakeSourceSnapshot, geometry: Frozen
     );
 }
 
+function lastOwnBendBeatAt(note: MidiNote, atBeat: number): number | undefined {
+    let bendBeat = note.pitchBend === undefined ? undefined : note.startBeat;
+    for (const point of note.expression?.pitchBend ?? []) {
+        const pointBeat = note.startBeat + point.offsetBeats;
+        if (pointBeat > atBeat + SAME_BEAT_TOLERANCE) {
+            break;
+        }
+        bendBeat = pointBeat;
+    }
+    return bendBeat;
+}
+
+function bendReachesNoteChannel(bend: MidiPitchBend, noteChannel: number | undefined): boolean {
+    return bend.channelScoped !== true || noteChannel === undefined || bend.channel === noteChannel;
+}
+
+function findInForceBendBeatAt(
+    bends: readonly MidiPitchBend[],
+    atBeat: number,
+    noteChannel: number | undefined
+): number | undefined {
+    let bestBeat: number | undefined;
+    for (const bend of bends) {
+        if (bend.beat > atBeat + SAME_BEAT_TOLERANCE || !bendReachesNoteChannel(bend, noteChannel)) {
+            continue;
+        }
+        if (bestBeat === undefined || bend.beat >= bestBeat) {
+            bestBeat = bend.beat;
+        }
+    }
+    return bestBeat;
+}
+
+function channelOwnsBendAtHead(ownBendBeat: number | undefined, channelBeat: number | undefined): boolean {
+    if (channelBeat === undefined) {
+        return false;
+    }
+    return ownBendBeat === undefined || channelBeat > ownBendBeat + SAME_BEAT_TOLERANCE;
+}
+
+function hasBendOwnerInversion({
+    notePairs,
+    sourceBends,
+    nextBends,
+    headBeat,
+}: {
+    notePairs: readonly MaterializedNotePair[];
+    sourceBends: readonly MidiPitchBend[];
+    nextBends: readonly MidiPitchBend[];
+    headBeat: number;
+}): boolean {
+    if (sourceBends.length === 0 && nextBends.length === 0) {
+        return false;
+    }
+    for (const { original, next } of notePairs) {
+        const crossesHead =
+            original.startBeat < headBeat - SAME_BEAT_TOLERANCE &&
+            original.startBeat + original.duration > headBeat + SAME_BEAT_TOLERANCE;
+        if (!crossesHead) {
+            continue;
+        }
+        const origOwnBendBeat = lastOwnBendBeatAt(original, headBeat);
+        const nextOwnBendBeat = lastOwnBendBeatAt(next, headBeat);
+        const origChannelWins = channelOwnsBendAtHead(
+            origOwnBendBeat,
+            findInForceBendBeatAt(sourceBends, headBeat, original.channel)
+        );
+        const nextChannelWins = channelOwnsBendAtHead(
+            nextOwnBendBeat,
+            findInForceBendBeatAt(nextBends, headBeat, next.channel)
+        );
+        if (origChannelWins !== nextChannelWins) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function materializeFrozenControlAndBendRows(
     source: MidiTakeSourceSnapshot,
-    geometry: FrozenWindowGeometry
+    geometry: FrozenWindowGeometry,
+    notePairs: readonly MaterializedNotePair[]
 ): { controlChanges: readonly MidiCC[]; pitchBends: readonly MidiPitchBend[] } | null {
     const readStart = source.readStartBeat ?? Number.NEGATIVE_INFINITY;
     const readEnd = source.readEndBeat ?? Number.POSITIVE_INFINITY;
@@ -238,48 +370,56 @@ function materializeFrozenControlAndBendRows(
     const hasReadStartOverhang =
         source.readStartBeat !== undefined &&
         geometry.fragmentStartInSource < source.readStartBeat - SAME_BEAT_TOLERANCE;
-    if (rpnBeforeHead.length === 0 && !hasReadStartOverhang) {
-        return { controlChanges: endFilteredCcs, pitchBends: endFilteredBends };
-    }
 
-    return projectRowsAtSourceHead({
-        sourceControlChanges: source.rows.controlChanges.value,
-        endFilteredCcs,
-        endFilteredBends,
-        rpnBeforeHead,
-        headBeat,
-        readEnd,
-        closingLineAtReadEnd,
-    });
+    let resolved: { controlChanges: readonly MidiCC[]; pitchBends: readonly MidiPitchBend[] } | null = {
+        controlChanges: endFilteredCcs,
+        pitchBends: endFilteredBends,
+    };
+    if (rpnBeforeHead.length > 0 || hasReadStartOverhang) {
+        resolved = projectRowsAtSourceHead({
+            sourceControlChanges: source.rows.controlChanges.value,
+            endFilteredCcs,
+            endFilteredBends,
+            rpnBeforeHead,
+            headBeat,
+            readEnd,
+            closingLineAtReadEnd,
+        });
+    }
+    if (!resolved) {
+        return null;
+    }
+    if (
+        hasBendOwnerInversion({
+            notePairs,
+            sourceBends: endFilteredBends,
+            nextBends: resolved.pitchBends,
+            headBeat,
+        })
+    ) {
+        return null;
+    }
+    return resolved;
 }
 
 /**
  * Materialize a frozen MIDI take's rows for flattening onto an ordinary clip,
  * or `null` when the fragment's controller/bend semantics cannot be preserved
- * losslessly on one stored clip (mid-loop closing pedal lift, or carried pitch
- * bend whose recorded RPN 0 sensitivity differs from the head's sensitivity).
+ * losslessly on one stored clip (mid-loop closing pedal lift, carried pitch
+ * bend whose recorded RPN 0 sensitivity differs from the head's sensitivity,
+ * or a crossing note whose own-bend vs channel-bend ownership would invert).
  */
 export function materializeFrozenMidiTakeRows(
     input: MaterializeFrozenMidiTakeRowsInput
 ): MaterializedFrozenMidiTakeRows | null {
-    const { source, recordingPassIndex } = input;
-    let notes = selectMidiNotesForRecordingPass(source.rows.notes.value, recordingPassIndex);
-    if (source.readStartBeat !== undefined || source.readEndBeat !== undefined) {
-        const readStart = source.readStartBeat ?? Number.NEGATIVE_INFINITY;
-        const readEnd = source.readEndBeat ?? Number.POSITIVE_INFINITY;
-        notes = notes.flatMap((note) => {
-            const clipped = clipNoteToReadBounds(note, readStart, readEnd);
-            return clipped ? [clipped] : [];
-        });
-    }
-
     const geometry = resolveFrozenWindowGeometry(input);
-    const controlAndBend = materializeFrozenControlAndBendRows(source, geometry);
+    const notePairs = materializeFrozenNotePairs(input, geometry);
+    const controlAndBend = materializeFrozenControlAndBendRows(input.source, geometry, notePairs);
     if (!controlAndBend) {
         return null;
     }
     return {
-        notes,
+        notes: notePairs.map(({ next }) => next),
         controlChanges: controlAndBend.controlChanges,
         pitchBends: controlAndBend.pitchBends,
     };
