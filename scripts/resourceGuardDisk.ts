@@ -1,4 +1,6 @@
-import { statfsSync } from 'node:fs';
+import { realpathSync, statSync, statfsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 export function availableDiskBytes(path: string): number | undefined {
     try {
@@ -33,4 +35,48 @@ export function diskStorageFailure(
         }
     }
     return undefined;
+}
+
+export type StorageRootFilesystem = {
+    device: (path: string) => bigint;
+    home: () => string;
+    realpath: (path: string) => string;
+};
+
+const hostStorageRootFilesystem: StorageRootFilesystem = {
+    device: (path) => statSync(path, { bigint: true }).dev,
+    home: homedir,
+    realpath: (path) => realpathSync(path),
+};
+
+function mountPoint(path: string, device: (path: string) => bigint): string {
+    const volume = device(path);
+    let mount = path;
+    while (mount !== dirname(mount) && device(dirname(mount)) === volume) {
+        mount = dirname(mount);
+    }
+    return mount;
+}
+
+function isWithin(path: string, directory: string): boolean {
+    const offset = relative(directory, path);
+    return offset === '' || (offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset));
+}
+
+// Keeping storage outside the checkout removes it from checkout-scoped editor and indexer activity.
+// That root is the home directory when home shares the drive, otherwise the drive's mount point.
+export function guardStorageRootFor(
+    primary: string,
+    filesystem: StorageRootFilesystem = hostStorageRootFilesystem
+): string {
+    const home = filesystem.realpath(filesystem.home());
+    const sharesHomeDrive = filesystem.device(home) === filesystem.device(primary);
+    const artifactsRoot = sharesHomeDrive ? home : mountPoint(primary, filesystem.device);
+    const storage = join(artifactsRoot, '.agents', 'artifacts', 'sourdaw', 'guard-storage');
+    if (isWithin(storage, primary)) {
+        throw new Error(
+            `guard storage would land inside the checkout ${primary}: its artifacts root ${artifactsRoot} must lie outside every checkout`
+        );
+    }
+    return storage;
 }
