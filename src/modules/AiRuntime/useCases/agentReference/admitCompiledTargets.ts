@@ -25,6 +25,7 @@ import { namesTrackSelectorForm } from './namesTrackSelectorForm';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { readExplicitProtections } from './readExplicitProtections';
 import { readFamilyStatement, type FamilyStatement } from './readFamilyStatement';
+import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
 import { readOnce } from './readOnce';
 import { readStatedNaming, STATED_NAME_FORMS } from './readStatedNaming';
 import { readTrackPosition } from './readTrackPosition';
@@ -673,7 +674,7 @@ function selectsEveryTarget(evidence: EvidenceReading, input: CompiledTargetAuth
 function refersToAnyTrack(text: string, context: ProjectContext): boolean {
     const selectedTrackId = context.selectedTrackId;
     return (
-        namesObjectByName(text, 'track', context) ||
+        namesTrack(text, context) ||
         (selectedTrackId !== null && selectsObject(text, selectedTrackId, 'track', context))
     );
 }
@@ -733,10 +734,13 @@ function readEvidence(input: RequestReadingInput, picks: NamePicks, texts: Evide
     const { capability, context, dependencyId } = input;
     const objectNames = getProjectObjectNames(context);
     const text = texts.scoped;
+    const namedIds =
+        picks.names.length > 0 ? readWithNamedOwners(readStatedIds, text, capability, context, dependencyId) : [];
+    const positionIds =
+        picks.names.length > 0 && capability === 'track' ? readNumericTrackPositionIds(text, context) : [];
     return {
         text,
-        statedIds:
-            picks.names.length > 0 ? readWithNamedOwners(readStatedIds, text, capability, context, dependencyId) : [],
+        statedIds: [...new Set([...namedIds, ...positionIds])],
         nameRanges: readStatedNaming(text, capability, context, dependencyId).nameRanges,
         reachableIds: readReachableOwnedIds(texts, input),
         fragments: picks.fragments.map((fragment) => ({
