@@ -166,6 +166,8 @@ only write-disjoint tasks within a lane and follow [Delivery](#delivery) for ove
 
 ## Review
 
+<!-- sourdaw-review-same-model-blind-sessions-v1 -->
+
 ### Governing revision
 
 Use the bundle's `manifest.json` to distinguish the governing merge base (`baseSha`) from the
@@ -206,12 +208,20 @@ and the human minimum. [Risk classes](./.agents/skills/delivery-orchestration/re
 Use fast, low-cost mid-tier models or below for every stance, including real-time audio, security,
 data loss, irreversible change, and disputed findings. Use economy or standard. Fable, Astra,
 Opus and all Sol models are excluded. Record public model names. Prefer a permitted model
-different from the author's and diversify equally adequate models. If a reviewer matches an
-author, explain the unavailability of every eligible alternative in `modelExhaustion` and name
-the matching model in the published body. The script checks tier and author diversity. Choosing
+different from the author's and diversify equally adequate models. A matching author model may review
+when every completed draw has a distinct private fresh session bound to the reviewed head and each
+matched summary model appears among the draws. Name every matching model in the published body.
+The worker ensures actual fresh, blind dispatch and independent stances; session receipts alone cannot
+prove isolation or the actual model. The publisher checks their structure. Governing revisions without
+this marker retain the `modelExhaustion` fallback. The script checks tier and author diversity. Choosing
 a model within the cost ceiling remains the orchestrator's duty.
 
 ### Evidence and adjudication
+
+For the delivery-orchestration pilot, the senior worker reviews the entire exact coder diff and
+records sign-off with evidence before blind dispatch. A changed head requires fresh applicable
+sign-off. The worker adjudicates findings and owns rework; the lead receives summaries and intervenes
+by exception. The policy change itself remains subject to its governing merge-base rules.
 
 Every reviewer tries to break the change and reports the strongest surviving failure with concrete
 input, state, or mutation and observed result, or reports none. For each existing check, determine

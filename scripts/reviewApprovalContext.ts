@@ -86,6 +86,31 @@ function liveCommands(primaryRoot: string, session: GhSession, capture: typeof s
  */
 export type LiveReviewComparison = { mergeBase: string; patch: string | Buffer; numstat: Buffer };
 
+/** Read the live merge base under the publication lock without rebuilding the patch. */
+export function readLiveReviewMergeBase(
+    primaryRoot: string,
+    number: number,
+    head: string,
+    session: GhSession,
+    capture: typeof spawnCapture
+): string {
+    const { gh, git, fetch } = liveCommands(primaryRoot, session, capture);
+    const pr = parseJson<{ headRefOid?: unknown; baseRefOid?: unknown }>(
+        gh(['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'headRefOid,baseRefOid']),
+        'live review comparison'
+    );
+    if (
+        pr.headRefOid !== head ||
+        !/^[0-9a-f]{40,64}$/u.test(head) ||
+        typeof pr.baseRefOid !== 'string' ||
+        !/^[0-9a-f]{40,64}$/u.test(pr.baseRefOid)
+    ) {
+        fail(`fresh review publication requires pull request #${number} to stand at head ${head}`);
+    }
+    fetch([pr.baseRefOid, head]);
+    return git(['merge-base', pr.baseRefOid, head]);
+}
+
 export function readLiveReviewComparison(
     primaryRoot: string,
     number: number,
@@ -94,21 +119,8 @@ export function readLiveReviewComparison(
     capture: typeof spawnCapture,
     captureBytes: typeof spawnCaptureBytes = spawnCaptureBytes
 ): LiveReviewComparison {
-    const { gh, git, gitUntrimmed, fetch } = liveCommands(primaryRoot, session, capture);
-    const pr = parseJson<{ headRefOid?: unknown; baseRefOid?: unknown }>(
-        gh(['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'headRefOid,baseRefOid']),
-        'live review comparison'
-    );
-    if (
-        pr.headRefOid !== head ||
-        !/^[0-9a-f]{40,64}$/.test(head) ||
-        typeof pr.baseRefOid !== 'string' ||
-        !/^[0-9a-f]{40,64}$/.test(pr.baseRefOid)
-    ) {
-        fail(`fresh review publication requires pull request #${number} to stand at head ${head}`);
-    }
-    fetch([pr.baseRefOid, head]);
-    const mergeBase = git(['merge-base', pr.baseRefOid, head]);
+    const { gitUntrimmed } = liveCommands(primaryRoot, session, capture);
+    const mergeBase = readLiveReviewMergeBase(primaryRoot, number, head, session, capture);
     return {
         mergeBase,
         patch: captureBytes('git', ['diff', `${mergeBase}...${head}`], {

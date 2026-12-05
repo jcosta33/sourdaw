@@ -9,13 +9,14 @@ import {
     ORCHESTRATOR_USER_NODE_ID,
     assertRequiredRepository,
     authenticateRole,
+    githubAuthorizationGitEnv,
     parseJson,
     resolvePrimaryRoot,
     spawnCapture,
     spawnCaptureBytes,
     type GhSession,
 } from './githubAppIdentity.ts';
-import { composeReviewCommentBody, fail, PR_STATE } from './prContract.ts';
+import { composeReviewCommentBody, fail, PR_STATE, TRUSTED_ORIGIN_COMMIT_ENV } from './prContract.ts';
 import { reviewBundlePath, type ReviewBundleContext } from './prepareReview.ts';
 import {
     type PullRequestRemoteMutationBoundary,
@@ -44,6 +45,7 @@ import {
     publicationApprovalContext,
     readLiveApprovalContext,
     readLiveReviewComparison,
+    readLiveReviewMergeBase,
     readPublicationPullRequest,
     type LiveReviewComparison,
 } from './reviewApprovalContext.ts';
@@ -60,6 +62,7 @@ import {
 } from './reviewDocumentParser.ts';
 import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 import {
+    REVIEW_RISK_PLAN_NAME,
     assertAcceptanceAuthorization,
     assertAcceptanceDossierAccounting,
     assertReviewRoundPublicationAdmitted,
@@ -121,6 +124,8 @@ export type PublishReviewPort = {
      * plan-carrying publication binds its plan and `diff.patch` to them before any remote write.
      */
     liveReviewComparison?: (number: number, head: string) => LiveReviewComparison;
+    liveReviewMergeBase?: (number: number, head: string) => string;
+    sameModelBlindSessionsPolicy?: (base: string) => boolean;
     reviewState?: (number: number, expectedHead: string) => ReviewState;
     postReview: (input: {
         number: number;
@@ -217,6 +222,7 @@ export type PreparedReviewPublication = {
     document: ReviewDocument;
     payloadDigest: string;
     approvalContext?: ReviewBundleContext;
+    blindSessionBase?: string;
 };
 
 function prepareReviewPublication(
@@ -242,7 +248,9 @@ function prepareReviewPublication(
     // when the manifest cannot be read (#4754).
     const replaysRecordedPublication = bundleReplaysRecordedPublication(bundle, port);
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID && !replaysRecordedPublication) {
-        assertReviewerModelDiversity({ actorNodeId, authorLabels: pullRequest.labels ?? [], document });
+        if (!port.bundleFileExists(join(bundle, REVIEW_RISK_PLAN_NAME))) {
+            assertReviewerModelDiversity({ actorNodeId, authorLabels: pullRequest.labels ?? [], document });
+        }
         assertReviewRoundPublicationAdmitted({ number, head, bundle, port });
     }
     if (actorNodeId === ORCHESTRATOR_USER_NODE_ID || !replaysRecordedPublication) {
@@ -260,13 +268,41 @@ function prepareReviewPublication(
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID && !replaysRecordedPublication && document.event === 'APPROVE') {
         assertApprovalWithoutOpenThreads(number, head, port);
     }
+    let blindSessionBase: string | undefined;
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID) {
-        prepareReviewDossierPublication({ number, head, createdAt: pullRequest.createdAt, bundle, document, port });
+        prepareReviewDossierPublication({
+            number,
+            head,
+            createdAt: pullRequest.createdAt,
+            bundle,
+            document,
+            port,
+            freshAdmission: replaysRecordedPublication
+                ? undefined
+                : (base) => {
+                      assertReviewerModelDiversity({
+                          actorNodeId,
+                          authorLabels: pullRequest.labels ?? [],
+                          document,
+                          blindSessions: () => {
+                              if (base !== undefined && port.sameModelBlindSessionsPolicy?.(base) === true) {
+                                  if (document.event === 'APPROVE' && approvalContext?.baseSha !== base) {
+                                      fail('approval context does not match the verified governing merge base');
+                                  }
+                                  if (document.event === 'REQUEST_CHANGES') blindSessionBase = base;
+                                  return { head };
+                              }
+                              return undefined;
+                          },
+                      });
+                  },
+        });
     }
     return {
         head,
         document,
         approvalContext,
+        blindSessionBase,
         payloadDigest: reviewPublicationPayloadDigest(
             reviewPublicationPayload({
                 commitId: head,
@@ -291,6 +327,14 @@ function publishPreparedReviewForActor(
     }
     if (pullRequest.head !== prepared.head) {
         fail('pull-request head moved; refusing to post a stale review');
+    }
+    if (prepared.blindSessionBase !== undefined) {
+        if (
+            port.liveReviewMergeBase === undefined ||
+            port.liveReviewMergeBase(number, prepared.head) !== prepared.blindSessionBase
+        ) {
+            fail('review governing merge base moved; refusing to post a stale review');
+        }
     }
     const document =
         actorNodeId === ORCHESTRATOR_USER_NODE_ID
@@ -444,6 +488,24 @@ export function shellPort(
             readLiveApprovalContext(primaryRoot, number, head, bundle, session, capture),
         liveReviewComparison: (number, head) =>
             readLiveReviewComparison(primaryRoot, number, head, session, capture, captureBytes),
+        liveReviewMergeBase: (number, head) => readLiveReviewMergeBase(primaryRoot, number, head, session, capture),
+        sameModelBlindSessionsPolicy: (base) => {
+            const pin = process.env[TRUSTED_ORIGIN_COMMIT_ENV];
+            if (!/^[0-9a-f]{40,64}$/u.test(base) || pin === undefined || !/^[0-9a-f]{40,64}$/u.test(pin)) return false;
+            const env = githubAuthorizationGitEnv();
+            let ancestor: string;
+            try {
+                ancestor = capture('git', ['merge-base', '--all', base, pin], { cwd: primaryRoot, env });
+            } catch {
+                return false;
+            }
+            if (!/^[0-9a-f]{40,64}$/u.test(ancestor)) return false;
+            const marked = (sha: string) =>
+                capture('git', ['show', `${sha}:AGENTS.md`], { cwd: primaryRoot, env })
+                    .split(/\r?\n/u)
+                    .includes('<!-- sourdaw-review-same-model-blind-sessions-v1 -->');
+            return marked(ancestor) && (ancestor === base || marked(base));
+        },
         postReview: ({ number, commitId, event, body, comments }) => {
             const input = reviewPublicationPayload({ commitId, event, body, comments });
             markRemoteMutationAttempt();

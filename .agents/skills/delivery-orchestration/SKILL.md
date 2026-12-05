@@ -108,8 +108,19 @@ Apply the pinned Review rules to derive the stances, including the human minimum
 exception. Use the bundle's `risk-plan.json` with the pinned risk-class rules to determine the
 machine floor. The risk-class table is in the merge-base delivery guidance or the reference it names.
 
-Dispatch blind reviewers with the [reviewer brief](#reviewer-brief). Review the whole exact head
-yourself before reading any stance report.
+For the delivery-orchestration pilot, the senior worker reviews the whole exact coder diff and
+records evidence and sign-off before dispatching blind reviewers. A changed head requires fresh
+applicable sign-off; the worker adjudicates findings and owns rework. The lead receives summaries
+and intervenes by exception. The project manager owns priorities and budgets. The tree CLI supplies
+actual `{sessionId, model}` per stance ticket bound to the exact base and head; use `pnpm
+delivery:worker` actions `review-diff`, `signoff`, and `blind` when available. Dispatch a genuinely
+fresh blind session with one stance and record its actual model and opaque session ID. Prefer diverse
+eligible models; an opted-in governing base does not require exhausting alternatives. The publisher
+checks receipt structure, not actual isolation or independent stances. Apply the governing revision's
+rules to the policy change itself. Outside the pilot, retain the governing global review procedure.
+
+Dispatch blind reviewers with the [reviewer brief](#reviewer-brief). Outside the pilot, review the
+whole exact head yourself before reading any stance report.
 
 ### g. Validate findings
 
@@ -137,8 +148,8 @@ when the broader outcome was unobserved.
 
 - Require `SUCCESS` for the whole exact-head `Health gates` workflow, `MERGEABLE` and
   zero unresolved threads, including CodeQL. Use [repair](#k-repair) to clear eligible findings.
-- Confirm the exact head still passes your global review and the round meets the pinned Review
-  policy from [step f](#f-review-round). Keep the compact body within 600 Unicode code points.
+- Confirm the exact head still passes the applicable exact-head review in [step f](#f-review-round)
+  and the round meets the pinned Review policy. Keep the compact body within 600 Unicode code points.
 
 ### j. Publish the review
 
