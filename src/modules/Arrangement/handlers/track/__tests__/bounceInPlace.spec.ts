@@ -25,12 +25,22 @@ describe('handleBounceInPlace', () => {
             return true;
         });
 
-        const result = await handleBounceInPlace.execute({
-            type: 'bounceInPlace',
+        const controller = new AbortController();
+        const action = {
+            type: 'bounceInPlace' as const,
             payload: { trackId: 't1' },
+        };
+        const result = await handleBounceInPlace.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            signal: controller.signal,
         });
 
-        expect(mocks.bounceInPlace).toHaveBeenCalledWith('t1', { deferUndoEntry: expect.any(Function) });
+        expect(mocks.bounceInPlace).toHaveBeenCalledWith('t1', {
+            signal: controller.signal,
+            deferUndoEntry: expect.any(Function),
+            onCommitValidation: expect.any(Function),
+        });
         if (!result || result.status !== 'written' || !result.afterCommit || !result.afterAmbiguousCommit) {
             throw new Error('expected the written result to carry the post-commit hooks');
         }

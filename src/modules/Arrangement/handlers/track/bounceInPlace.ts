@@ -1,17 +1,23 @@
 import { createHandler } from '#/utils/createHandler';
+import { type HandlerCommitValidation } from '#/utils/handlerContract';
 
 import { bounceInPlace } from '../../useCases/freezeBounce/bounceInPlace';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 export const handleBounceInPlace = createHandler<'bounceInPlace'>({
-    execute: async (action) => {
+    execute: async (action, context) => {
         let fileUndoEntry: (() => void) | undefined;
+        let commitValidation: HandlerCommitValidation | undefined;
         const didWrite = await bounceInPlace(action.payload.trackId, {
+            signal: context?.signal,
             deferUndoEntry: (file) => {
                 fileUndoEntry = file;
             },
+            onCommitValidation: (validation) => {
+                commitValidation = validation;
+            },
         });
-        if (!fileUndoEntry) {
+        if (!didWrite || !fileUndoEntry) {
             // No bounce happened, or the caller owns the undo unit — nothing to pair.
             return toHandlerExecutionResult(didWrite);
         }
@@ -25,6 +31,7 @@ export const handleBounceInPlace = createHandler<'bounceInPlace'>({
         // commit left the write durable, so its entry is filed there too.
         return {
             status: 'written',
+            commitValidation,
             afterCommit: file,
             afterAmbiguousCommit: file,
         };

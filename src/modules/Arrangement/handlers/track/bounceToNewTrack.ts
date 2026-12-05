@@ -1,17 +1,23 @@
 import { createHandler } from '#/utils/createHandler';
+import { type HandlerCommitValidation } from '#/utils/handlerContract';
 
 import { bounceToNewTrack } from '../../useCases/freezeBounce/bounceToNewTrack';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 export const handleBounceToNewTrack = createHandler<'bounceToNewTrack'>({
-    execute: async (action) => {
+    execute: async (action, context) => {
         let fileUndoEntry: (() => void) | undefined;
+        let commitValidation: HandlerCommitValidation | undefined;
         const didWrite = await bounceToNewTrack(action.payload.trackId, {
+            signal: context?.signal,
             deferUndoEntry: (file) => {
                 fileUndoEntry = file;
             },
+            onCommitValidation: (validation) => {
+                commitValidation = validation;
+            },
         });
-        if (!fileUndoEntry) {
+        if (!didWrite || !fileUndoEntry) {
             return toHandlerExecutionResult(didWrite);
         }
         const file = fileUndoEntry;
@@ -21,6 +27,7 @@ export const handleBounceToNewTrack = createHandler<'bounceToNewTrack'>({
         // redo resurrects the new track outside any transaction.
         return {
             status: 'written',
+            commitValidation,
             afterCommit: file,
             afterAmbiguousCommit: file,
         };

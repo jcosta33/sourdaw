@@ -25,12 +25,22 @@ describe('handleBounceToNewTrack', () => {
             return true;
         });
 
-        const result = await handleBounceToNewTrack.execute({
-            type: 'bounceToNewTrack',
+        const controller = new AbortController();
+        const action = {
+            type: 'bounceToNewTrack' as const,
             payload: { trackId: 't1' },
+        };
+        const result = await handleBounceToNewTrack.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            signal: controller.signal,
         });
 
-        expect(mocks.bounceToNewTrack).toHaveBeenCalledWith('t1', { deferUndoEntry: expect.any(Function) });
+        expect(mocks.bounceToNewTrack).toHaveBeenCalledWith('t1', {
+            signal: controller.signal,
+            deferUndoEntry: expect.any(Function),
+            onCommitValidation: expect.any(Function),
+        });
         if (!result || result.status !== 'written' || !result.afterCommit || !result.afterAmbiguousCommit) {
             throw new Error('expected the written result to carry the post-commit hooks');
         }

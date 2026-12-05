@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     bounceInPlace: vi.fn(),
     captureTrackClipStates: vi.fn(),
     removeTakesForClips: vi.fn(),
+    captureBounceTrackSource: vi.fn(),
 }));
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({
@@ -17,6 +18,10 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({
 
 vi.mock('../../../useCases/freezeBounce/bounceInPlace', () => ({
     bounceInPlace: mocks.bounceInPlace,
+}));
+
+vi.mock('../../../useCases/freezeBounce/captureBounceTrackSource', () => ({
+    captureBounceTrackSource: mocks.captureBounceTrackSource,
 }));
 
 vi.mock('../../../useCases/captureTrackClipStates', () => ({
@@ -39,6 +44,12 @@ describe('handleConsolidateAllTracks', () => {
         vi.clearAllMocks();
         mocks.bounceInPlace.mockResolvedValue(true);
         mocks.captureTrackClipStates.mockReturnValue([]);
+        mocks.captureBounceTrackSource.mockReturnValue({
+            track: TrackDummy.create({ id: 't1', kind: 'audio', clips: [ClipDummy.create()] }),
+            isCurrentProject: () => true,
+            matches: () => true,
+            commitValidation: () => undefined,
+        });
     });
 
     describe('execute', () => {
@@ -71,12 +82,58 @@ describe('handleConsolidateAllTracks', () => {
             expect(mocks.bounceInPlace).toHaveBeenNthCalledWith(1, 't1', {
                 recordUndoEntry: false,
                 transactionScope: expect.any(Function),
+                signal: undefined,
+                deferUndoEntry: expect.any(Function),
+                deferTrackWrite: expect.any(Function),
             });
             expect(mocks.bounceInPlace).toHaveBeenNthCalledWith(2, 't2', {
                 recordUndoEntry: false,
                 transactionScope: expect.any(Function),
+                signal: undefined,
+                deferUndoEntry: expect.any(Function),
+                deferTrackWrite: expect.any(Function),
             });
             expect(result).toEqual({ status: 'written' });
+        });
+
+        it('defers per-track buffer publication until afterCommit/afterAmbiguousCommit and forwards AbortSignal', async () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: mixedTracks() });
+            const publishFirst = vi.fn();
+            const publishSecond = vi.fn();
+            mocks.bounceInPlace
+                .mockImplementationOnce(async (_trackId, options) => {
+                    options?.deferUndoEntry?.(publishFirst);
+                    return true;
+                })
+                .mockImplementationOnce(async (_trackId, options) => {
+                    options?.deferUndoEntry?.(publishSecond);
+                    return true;
+                });
+            const controller = new AbortController();
+
+            const action = { type: 'consolidateAllTracks' as const, payload: undefined };
+            const result = await handleConsolidateAllTracks.execute(action, {
+                actions: [action],
+                actionIndex: 0,
+                signal: controller.signal,
+            });
+
+            expect(mocks.bounceInPlace).toHaveBeenNthCalledWith(
+                1,
+                't1',
+                expect.objectContaining({ signal: controller.signal })
+            );
+            expect(publishFirst).not.toHaveBeenCalled();
+            expect(publishSecond).not.toHaveBeenCalled();
+            if (!result || result.status !== 'written' || !result.afterCommit) {
+                throw new Error('expected deferred post-commit publication hooks');
+            }
+            await result.afterCommit();
+            expect(publishFirst).toHaveBeenCalledTimes(1);
+            expect(publishSecond).toHaveBeenCalledTimes(1);
+            await result.afterAmbiguousCommit();
+            expect(publishFirst).toHaveBeenCalledTimes(2);
+            expect(publishSecond).toHaveBeenCalledTimes(2);
         });
 
         it('returns no-write when no track matches the predicate', async () => {
