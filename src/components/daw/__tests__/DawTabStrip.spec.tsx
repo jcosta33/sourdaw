@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -151,19 +152,39 @@ describe('DawTabStrip focus recovery', () => {
     });
 
     it('does not reclaim focus deliberately moved outside the strip', () => {
-        const { rerender } = renderStrip({ activeId: 'b' });
-        const outside = document.createElement('button');
-        document.body.append(outside);
-        try {
-            tab('Beta').focus();
-            outside.focus();
+        const FocusOutside = ({ enabled }: { enabled: boolean }) => {
+            const outsideRef = useRef<HTMLButtonElement>(null);
+            // This earlier sibling runs after the tab unmounts but before DawTabStrip's recovery layout effect.
+            useLayoutEffect(() => {
+                if (enabled) {
+                    outsideRef.current?.focus();
+                }
+            }, [enabled]);
+            return <button ref={outsideRef}>Outside</button>;
+        };
+        const onChange = vi.fn();
+        const view = render(
+            <>
+                <FocusOutside enabled={false} />
+                <DawTabStrip label="Letters" idPrefix="letters-tab" items={ITEMS} activeId="b" onChange={onChange} />
+            </>
+        );
+        tab('Beta').focus();
 
-            rerender({ items: ITEMS.filter((item) => item.id !== 'b'), activeId: 'a' });
+        view.rerender(
+            <>
+                <FocusOutside enabled />
+                <DawTabStrip
+                    label="Letters"
+                    idPrefix="letters-tab"
+                    items={ITEMS.filter((item) => item.id !== 'b')}
+                    activeId="a"
+                    onChange={onChange}
+                />
+            </>
+        );
 
-            expect(outside).toHaveFocus();
-        } finally {
-            outside.remove();
-        }
+        expect(screen.getByRole('button', { name: 'Outside' })).toHaveFocus();
     });
 
     it('ignores a stale blur from a previously focused tab', () => {
