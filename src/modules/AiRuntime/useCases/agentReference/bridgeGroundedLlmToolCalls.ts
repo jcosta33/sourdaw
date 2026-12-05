@@ -1681,6 +1681,39 @@ function resolveCompiledClauseGroup(input: {
     return assigned.size === assertedIds.length ? selected : null;
 }
 
+function recordInlineLevelRange(
+    ranges: string[],
+    input: {
+        actionName: string;
+        catalog: GroundingCatalog;
+        clause: PromptClause;
+        context: ProjectContext;
+    }
+): void {
+    const inlineRange = findInlineLevelRange({
+        actionName: input.actionName,
+        clause: input.clause,
+        context: input.context,
+        entry: input.catalog.find((candidate) => candidate.actionType === input.actionName),
+    });
+    if (inlineRange !== null) {
+        ranges.push(inlineRange);
+    }
+}
+
+function retainsCourtesyLevelContinuation(
+    continuesScope: boolean,
+    maskedClause: string,
+    decibelLevelForms: readonly unknown[]
+): boolean {
+    return (
+        continuesScope &&
+        decibelLevelForms.length > 0 &&
+        !/□/u.test(maskedClause) &&
+        refinementCourtesy.strict.has(normalizePromptText(maskedClause))
+    );
+}
+
 function resolveActionPromptScope({
     actionName,
     actionOrdinal,
@@ -1807,15 +1840,7 @@ function resolveActionPromptScope({
                     continue;
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
-                    const inlineRange = findInlineLevelRange({
-                        actionName,
-                        clause,
-                        context,
-                        entry: catalog.find((candidate) => candidate.actionType === actionName),
-                    });
-                    if (inlineRange !== null) {
-                        ranges.push(inlineRange);
-                    }
+                    recordInlineLevelRange(ranges, { actionName, catalog, clause, context });
                     continue;
                 }
                 const sendSetScope = getSendSetScope({
@@ -1872,13 +1897,7 @@ function resolveActionPromptScope({
             matchingScopes.push({ ...clause, directional: true, matchedIntentPhrase: directionalIntentPhrase });
             continue;
         }
-        if (
-            continuesScope &&
-            !/□/u.test(clause.masked) &&
-            refinementCourtesy.strict.has(normalizePromptText(clause.masked))
-        ) {
-            takesContinuation = decibelLevelForms.length > 0;
-        }
+        takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
     }
     const appliesOneExplicitScopeToCompilerExpansion = compilerExpandedTargets && matchingScopes.length === 1;
     const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);

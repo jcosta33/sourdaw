@@ -314,9 +314,113 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
     });
 
     it.each([
+        [
+            'turn Vocals down 2 dB, and forget that',
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+        ],
+        ['mute Vocals and forget that', [{ name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } }]],
+        [
+            'mute Vocals, forget that, pan Snare 20% left',
+            [{ name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } }],
+        ],
+        [
+            'turn Vocals down 2 dB, forget that please',
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+        ],
+        [
+            'pan Vocals 20% left and forget that',
+            [{ name: 'setTrackPan', arguments: { trackId: 'track-vocals', pan: -20 } }],
+        ],
+    ] as const)('grounds nothing for %j even when a project track is named "Forget That"', (prompt, calls) => {
+        const namedContext: ProjectContext = {
+            ...context,
+            tracks: [...context.tracks, createTrack({ id: 'track-forget-that', name: 'Forget That' })],
+        };
+        const result = bridgeGroundedLlmToolCalls({
+            calls,
+            prompt,
+            context: namedContext,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
+    });
+
+    it('still grounds muting both tracks when a project track is named "Forget That" in "mute Vocals and mute Forget That"', () => {
+        const namedContext: ProjectContext = {
+            ...context,
+            tracks: [...context.tracks, createTrack({ id: 'track-forget-that', name: 'Forget That' })],
+        };
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [
+                { name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } },
+                { name: 'muteTrack', arguments: { trackId: 'track-forget-that', muted: true } },
+            ],
+            prompt: 'mute Vocals and mute Forget That',
+            context: namedContext,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toHaveLength(2);
+    });
+
+    it.each([
+        ['turn Vocals down 2 dB, in the chorus alone', 'in the chorus alone'],
+        ['turn Vocals down 2 dB, over 4 bars as is', 'over 4 bars as is'],
+        ['turn Vocals down 2 dB, in the chorus as is', 'in the chorus as is'],
+    ] as const)('refuses cut-off range with protection-closing wording in %j and names %j', (prompt, range) => {
+        const result = ground(prompt, ['track-vocals']);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: describeRangeRefusal(range) }]);
+    });
+
+    it('grounds nothing for "mute Vocals - forget that please"', () => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [{ name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } }],
+            prompt: 'mute Vocals - forget that please',
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
+    });
+
+    it('still grounds renaming a section to "Forget That" via renameSection newName', () => {
+        const verseSection = { sectionId: 'sec-verse', name: 'Verse', startBeat: 0, endBeat: 16 };
+        const sectionContext: ProjectContext = {
+            ...context,
+            sections: [...(context.sections ?? []), { id: 'sec-verse', name: 'Verse', startBeat: 0, endBeat: 16 }],
+        };
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [
+                {
+                    name: 'renameSection',
+                    arguments: { startBeat: 0, endBeat: 16, name: 'Verse', newName: 'Forget That' },
+                },
+            ],
+            prompt: 'rename section Verse from beat 0 to beat 16 to "Forget That"',
+            context: sectionContext,
+            markerSignatures: [],
+            sectionSignatures: [verseSection],
+        });
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            { type: 'renameSection', payload: { sectionId: 'sec-verse', name: 'Forget That' } },
+        ]);
+    });
+
+    it.each([
         'set Vocals volume to 75% - in the chorus',
         'set Vocals volume to 75% in the chorus',
         'set the volume to 75% on Vocals from bar 5',
+        'set Vocals volume to 75% in the chorus alone',
+        'set Vocals volume to 75% over 4 bars as is',
     ])('refuses non-dB track gain with inline range in %j', (prompt) => {
         const result = bridgeGroundedLlmToolCalls({
             calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.75 } }],
@@ -328,6 +432,18 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
 
         expect(result.actions).toEqual([]);
         expect(result.rejections[0]?.reason).toContain('limits it to part of the song');
+    });
+
+    it('refuses non-dB track gain with negated section range in "set Vocals volume to 75% in the chorus not the verse"', () => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.75 } }],
+            prompt: 'set Vocals volume to 75% in the chorus not the verse',
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
     });
 
     it.each([CUTS, `${CUTS}.`, 'turn Vocals down 2 dB, turn Snare down 2 dB.', `${CUTS}!`])(

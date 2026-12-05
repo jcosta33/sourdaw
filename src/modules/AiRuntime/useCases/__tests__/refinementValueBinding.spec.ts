@@ -7403,31 +7403,25 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
             }
         );
 
-        it.each(['Oops Pad', 'No Wait FX', 'Lead Pad'])(
-            'admits a refinement removing the %s track against a stored card',
-            (
-                name,
-                trackId = name === 'Oops Pad'
-                    ? 'track-oops-pad'
-                    : name === 'No Wait FX'
-                      ? 'track-no-wait-fx'
-                      : 'track-lead-pad'
-            ) => {
-                const card = {
-                    prompt: `add an audio track named Congas, turn Vocals down 3 dB and turn ${name} down 2 dB`,
-                    calls: [addTrackNamed('Congas'), vocalsBy(-3), gainBy(trackId, -2)],
-                };
+        it.each([
+            ['Oops Pad', 'track-oops-pad'],
+            ['No Wait FX', 'track-no-wait-fx'],
+            ['Lead Pad', 'track-lead-pad'],
+        ])('admits a refinement removing the %s track against a stored card', (name, trackId) => {
+            const card = {
+                prompt: `add an audio track named Congas, turn Vocals down 3 dB and turn ${name} down 2 dB`,
+                calls: [addTrackNamed('Congas'), vocalsBy(-3), gainBy(trackId, -2)],
+            };
 
-                expect(
-                    refineStoredCard(
-                        card,
-                        `add an audio track named Congas and turn Vocals down 3 dB, remove the ${name} gain`,
-                        [addTrackNamed('Congas'), vocalsBy(-3)],
-                        NAMED_CONTEXT
-                    )
-                ).toEqual({ status: 'valid', reason: null });
-            }
-        );
+            expect(
+                refineStoredCard(
+                    card,
+                    `add an audio track named Congas and turn Vocals down 3 dB, remove the ${name} gain`,
+                    [addTrackNamed('Congas'), vocalsBy(-3)],
+                    NAMED_CONTEXT
+                )
+            ).toEqual({ status: 'valid', reason: null });
+        });
 
         it.each([
             ['Oops Pad', 'track-oops-pad', 'turn Vocals down 3 dB, remove the Oops Pad track - forget that'],
@@ -7457,6 +7451,61 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
             );
 
             expect(result.status).not.toBe('grounded');
+        });
+
+        it('asks when a stored card removal beside a described addition ends with comma-separated "actually, no"', () => {
+            const bassPan = { type: 'setTrackPan' as const, payload: { trackId: 'track-bass', pan: -20 } };
+            const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+            const renameVocals = { type: 'renameTrack' as const, payload: { trackId: 'track-vocals', name: 'Lead' } };
+
+            const result = readStoredCardRemoval({
+                prompt: 'remove the Bass pan and rename Vocals to "Lead" using the saved mix, actually, no',
+                command: bassPan,
+                pendingActions: [vocalsCut, bassPan],
+                actions: [vocalsCut, renameVocals],
+                context: CONTEXT,
+            });
+
+            expect(result.status).toBe('ambiguous');
+        });
+
+        it('asks when a stored card removal ends with ", and forget that" beside a track named "Forget That"', () => {
+            const forgetContext = projectContext([...BASE_TRACKS, projectTrack('track-forget-that', 'Forget That')]);
+            const bassPan = { type: 'setTrackPan' as const, payload: { trackId: 'track-bass', pan: -20 } };
+            const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+
+            const result = readStoredCardRemoval({
+                prompt: 'remove the Bass pan, and forget that',
+                command: bassPan,
+                pendingActions: [vocalsCut, bassPan],
+                actions: [vocalsCut],
+                context: forgetContext,
+            });
+
+            expect(result.status).toBe('ambiguous');
+        });
+
+        it('does not treat a renameSection replacement name "Forget That" as a retraction beside a stored-card removal', () => {
+            const verseContext: ProjectContext = {
+                ...projectContext(BASE_TRACKS),
+                sections: [{ id: 'sec-verse', name: 'Verse', startBeat: 0, endBeat: 16 }],
+            };
+            const bassPan = { type: 'setTrackPan' as const, payload: { trackId: 'track-bass', pan: -20 } };
+            const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+            const renameVerse = {
+                type: 'renameSection' as const,
+                payload: { sectionId: 'sec-verse', name: 'Forget That' },
+            };
+
+            const result = readStoredCardRemoval({
+                prompt: 'remove the Bass pan and rename section Verse from beat 0 to beat 16 to "Forget That"',
+                command: bassPan,
+                pendingActions: [vocalsCut, bassPan],
+                actions: [vocalsCut, renameVerse],
+                context: verseContext,
+            });
+
+            expect(result).toEqual({ status: 'removes' });
         });
     });
 

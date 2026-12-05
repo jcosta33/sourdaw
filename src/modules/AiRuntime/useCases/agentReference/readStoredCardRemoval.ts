@@ -556,12 +556,21 @@ function statesNoAction(
 function findUnreadQualifier(reading: readonly ClauseReading[], scope: ProtectionScope): ClauseReading | null {
     const catalog = getExecutableAppActionGroundingCatalog();
     let describesAddition = false;
+    let previousMasked: string | null = null;
     for (const clause of reading) {
-        const verdict = readClauseBesideRemoval(clause, describesAddition, scope, catalog);
+        const maskedForCues = maskRemovalClauseForCues(clause, scope.statedNames);
+        if (
+            previousMasked !== null &&
+            getRetractionCues(`${previousMasked}, ${maskedForCues}`.toLocaleLowerCase()).length > 0
+        ) {
+            return clause;
+        }
+        const verdict = readClauseBesideRemoval(clause, describesAddition, scope, catalog, maskedForCues);
         if (verdict.unread) {
             return clause;
         }
         describesAddition = verdict.describesAddition;
+        previousMasked = maskedForCues;
     }
     return null;
 }
@@ -590,11 +599,12 @@ function readClauseBesideRemoval(
     clause: ClauseReading,
     describesAddition: boolean,
     scope: ProtectionScope,
-    catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>
+    catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>,
+    maskedForCues: string
 ): ClauseBesideRemoval {
     // A retraction withdraws the removal and the addition it follows alike, even worded as a removal
     // ("skip it"), and a described addition's continuation ("using the published values") is never one.
-    if (getRetractionCues(maskRemovalClauseForCues(clause, scope.statedNames).toLocaleLowerCase()).length > 0) {
+    if (getRetractionCues(maskedForCues.toLocaleLowerCase()).length > 0) {
         return { unread: true, describesAddition };
     }
     if (clause.directives.some((directive) => directive.intention === 'remove')) {

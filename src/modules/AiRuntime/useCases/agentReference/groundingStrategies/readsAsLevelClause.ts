@@ -7,6 +7,7 @@ import { words } from '../../perceptualConstraints/words';
 import { METRIC_COMPARATORS, readRequestMetricNumbers } from '../../readRequestMetricNumbers';
 import { CONTROL_WORDS, KIND_NOUNS, LEVEL_CONTROL_WORDS } from '../protectionObjectForms';
 import { protectionSlots } from '../readProtectionSlots';
+import { refinementActionWords } from '../refinementActionWords';
 import { refinementCourtesy } from '../refinementCourtesy';
 
 import { AMOUNT_QUALIFIER_PHRASES } from './amountQualifierWords';
@@ -45,7 +46,7 @@ import { readTokens } from './readTokens';
 import { readWords } from './readWords';
 import { CAUSE_OPENER_WORDS, REASON_OPENER_WORDS, SUBJECT_PURPOSE_OPENER_WORDS } from './reasonOpenerWords';
 import { splitPhraseWords } from './splitPhraseWords';
-import { statesLevelQualifier } from './statesLevelQualifier';
+import { statesLevelRange } from './statesLevelRange';
 import { withSingularForm } from './withSingularForm';
 
 type GroundingCatalogEntry = ReturnType<typeof getExecutableAppActionGroundingCatalog>[number];
@@ -602,7 +603,10 @@ function allowsNonDecibelLevelClause(input: {
         text: clause.text.slice(0, closingEnd),
         masked: clause.masked.slice(0, closingEnd),
     };
-    return !statesLevelQualifier({ clause: bodyClause, context, entry });
+    return (
+        !statesLevelRange({ clause: bodyClause, context, entry }) &&
+        !refinementActionWords.levelRestrictionWords.test(normalizePromptText(bodyClause.masked))
+    );
 }
 
 /**
