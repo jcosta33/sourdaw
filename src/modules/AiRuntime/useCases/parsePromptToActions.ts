@@ -122,6 +122,7 @@ import { isBriefWritingRequest } from './isBriefWritingRequest';
 import { type ContinuedFigure } from './lastCommitContinuation/lastCommitOutcome';
 import {
     generateToolPlanningOutcome,
+    type HostedTurnRequest,
     type ProviderAttemptAdmission,
     type ProviderAttemptAdmissionResult,
 } from './llmOrchestration/inference';
@@ -1496,7 +1497,7 @@ const planPromptIntent = inject({ logger })(
                         const systemPrompt = getPlanningSystemPrompt(phase);
                         // A hosted turn repeats the run's first message, with receipts as earlier turns.
                         // The local backend instead reads the receipts restated in its prompt.
-                        const hostedTurn: NonNullable<Parameters<typeof generateToolPlanningOutcome>[9]> = {
+                        const hostedTurn: HostedTurnRequest = {
                             firstUserMessage: initialPlanningContext.message,
                             history,
                             budgetNote,
