@@ -440,11 +440,12 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
         const sendContext: ProjectContext = {
             ...context,
             tracks: [
-                ...context.tracks.map((track) =>
-                    track.id === 'track-vocals'
-                        ? { ...track, sends: [{ busId: 'track-reverb', gain: 0.5, preFader: false, muted: false }] }
-                        : track
-                ),
+                ...context.tracks.map((track) => {
+                    if (track.id === 'track-vocals') {
+                        return { ...track, sends: [{ busId: 'track-reverb', level: 0.5, preFader: false }] };
+                    }
+                    return track;
+                }),
                 { ...createTrack({ id: 'track-reverb', name: 'Reverb' }), kind: 'bus' },
             ],
         };

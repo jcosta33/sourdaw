@@ -15,9 +15,10 @@ const NAMED_OBJECT_PHRASE = new RegExp(
  * retraction cue are blanked, leaving type/descriptor phrases ("an audio track") intact for intent matching.
  */
 export function withoutEnclosedNames(masked: string): string {
-    return masked.replaceAll(NAMED_OBJECT_PHRASE, (phrase, opening: string, name: string) =>
-        getRetractionCues(name.toLocaleLowerCase()).length > 0
-            ? opening + PROJECT_REFERENCE_MASK_GLYPH.repeat(name.length)
-            : phrase
-    );
+    return masked.replaceAll(NAMED_OBJECT_PHRASE, (phrase, opening: string, name: string) => {
+        if (getRetractionCues(name.toLocaleLowerCase()).length > 0) {
+            return opening + PROJECT_REFERENCE_MASK_GLYPH.repeat(name.length);
+        }
+        return phrase;
+    });
 }

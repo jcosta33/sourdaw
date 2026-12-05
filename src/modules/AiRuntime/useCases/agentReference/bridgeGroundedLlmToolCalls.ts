@@ -131,7 +131,6 @@ import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeO
 import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
-import { findInlineLevelRange } from './groundingStrategies/findInlineLevelRange';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
 import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPromptEvidence';
@@ -187,12 +186,14 @@ import { inertProtectionClauses, readExplicitProtections } from './readExplicitP
 import { readStatedName } from './readStatedName';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
+import { recordInlineLevelRange } from './recordInlineLevelRange';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
 import { refinementCourtesy } from './refinementCourtesy';
 import { refinementRequestReading, type ReferenceCandidate } from './refinementRequestReading';
 import { resolveAgentReference, type ResolveAgentReferenceResult } from './resolveAgentReference';
 import { resolveCompleteClipReference } from './resolveCompleteClipReference';
+import { retainsCourtesyLevelContinuation } from './retainsCourtesyLevelContinuation';
 
 type BridgeGroundedLlmToolCallsInput = {
     calls: readonly ToolCallResult[];
@@ -1681,39 +1682,6 @@ function resolveCompiledClauseGroup(input: {
         }
     }
     return assigned.size === assertedIds.length ? selected : null;
-}
-
-function recordInlineLevelRange(
-    ranges: string[],
-    input: {
-        actionName: string;
-        catalog: GroundingCatalog;
-        clause: PromptClause;
-        context: ProjectContext;
-    }
-): void {
-    const inlineRange = findInlineLevelRange({
-        actionName: input.actionName,
-        clause: input.clause,
-        context: input.context,
-        entry: input.catalog.find((candidate) => candidate.actionType === input.actionName),
-    });
-    if (inlineRange !== null) {
-        ranges.push(inlineRange);
-    }
-}
-
-function retainsCourtesyLevelContinuation(
-    continuesScope: boolean,
-    maskedClause: string,
-    decibelLevelForms: readonly unknown[]
-): boolean {
-    return (
-        continuesScope &&
-        decibelLevelForms.length > 0 &&
-        !/□/u.test(maskedClause) &&
-        refinementCourtesy.strict.has(normalizePromptText(maskedClause))
-    );
 }
 
 function resolveActionPromptScope({
