@@ -5,6 +5,7 @@ import { createStripDeviceOperations, type StripDeviceOperationsPorts } from '..
 
 import type { TrackNode } from '../../../engine/TrackNode';
 import type { TrackChannelStrip } from '../../../models/AudioEngineState';
+import type { RuntimeGrinderPresetInput } from '../../../models/RuntimeGrinderPreset';
 
 type FakeDevice = {
     deviceId: string;
@@ -36,7 +37,61 @@ function createOperations(trackNodes: Map<string, TrackNode>, overrides: Partial
     return { operations, runtimeGraph };
 }
 
+const grinderPreset: RuntimeGrinderPresetInput = {
+    parameters: [{ parameterId: 'gain', value: 2 }],
+    overrides: [{ parameterId: 'gain', value: 4 }],
+    neural: { mode: 'builtin' },
+};
+
 describe('createStripDeviceOperations', () => {
+    it('waits for the Grinder preset on the selected strip only', async () => {
+        const installed = Promise.withResolvers<void>();
+        const selected = vi.fn<TrackNode['applyGrinderPreset']>(() => installed.promise);
+        const foreign = vi.fn<TrackNode['applyGrinderPreset']>();
+        const { operations } = createOperations(
+            new Map([
+                ['foreign', fakeTrackNode([], { applyGrinderPreset: foreign })],
+                ['selected', fakeTrackNode([], { applyGrinderPreset: selected })],
+            ])
+        );
+
+        const applying = operations.applyGrinderPreset('selected', 'grinder', grinderPreset);
+
+        expect(selected).toHaveBeenCalledExactlyOnceWith('grinder', grinderPreset);
+        expect(foreign).not.toHaveBeenCalled();
+        await expect(Promise.race([applying, Promise.resolve('pending')])).resolves.toBe('pending');
+        installed.resolve();
+        await expect(applying).resolves.toBeUndefined();
+    });
+
+    it('propagates a delayed rejection from the selected strip', async () => {
+        const installed = Promise.withResolvers<void>();
+        const rejected = new Error('preset installation failed');
+        const applyGrinderPreset = vi.fn<TrackNode['applyGrinderPreset']>(() => installed.promise);
+        const { operations } = createOperations(new Map([['selected', fakeTrackNode([], { applyGrinderPreset })]]));
+
+        const applying = operations.applyGrinderPreset('selected', 'grinder', grinderPreset);
+        const rejections = Promise.all([
+            expect(installed.promise).rejects.toBe(rejected),
+            expect(applying).rejects.toBe(rejected),
+        ]);
+        installed.reject(rejected);
+        await rejections;
+    });
+
+    it('resolves a Grinder preset write on the fallback graph or for a missing strip without applying it', async () => {
+        const applyGrinderPreset = vi.fn<TrackNode['applyGrinderPreset']>();
+        const tracks = new Map([['selected', fakeTrackNode([], { applyGrinderPreset })]]);
+        const fallback = createOperations(tracks, { isFallback: () => true });
+        const live = createOperations(tracks);
+
+        await expect(
+            fallback.operations.applyGrinderPreset('selected', 'grinder', grinderPreset)
+        ).resolves.toBeUndefined();
+        await expect(live.operations.applyGrinderPreset('missing', 'grinder', grinderPreset)).resolves.toBeUndefined();
+        expect(applyGrinderPreset).not.toHaveBeenCalled();
+    });
+
     it('drops every device write on the fallback graph', () => {
         const track = fakeTrackNode([]);
         const { operations } = createOperations(new Map([['t1', track]]), { isFallback: () => true });

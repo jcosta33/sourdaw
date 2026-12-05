@@ -18,6 +18,7 @@ const EXPECTED = new Set<string>([
     'setBacteriaFactoryPatch',
     'setCrustFactoryPreset',
     'setGlutenFactoryPreset',
+    'setGrinderFactoryPreset',
     'setProofPatchSelection',
 ]);
 

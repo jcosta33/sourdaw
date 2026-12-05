@@ -221,10 +221,90 @@ describe('ProcessorParams', () => {
         expect(selectOptionTexts('Feel')).toEqual(['Tight', 'Loose', 'Drunk', 'Rushed', 'Laid Back']);
     });
 
+    it('shows saved humanizer feel and timing settings and routes their edits', () => {
+        const { onSetParam } = renderFor('humanizer', {
+            processorId: 'humanizer-saved',
+            params: { preset: 2, timing_sigma_ms: 7.5, vel_sigma: 14, timing_mean_ms: -3.5 },
+        });
+
+        const feel = screen.getByRole('combobox', { name: 'Feel' });
+        const timing = screen.getByRole('slider', { name: 'Time Jitter' });
+        const velocity = screen.getByRole('slider', { name: 'Vel Jitter' });
+        const offset = screen.getByRole('slider', { name: 'Offset' });
+
+        expect(feel).toHaveDisplayValue('Drunk');
+        expect(timing).toHaveAttribute('aria-valuenow', '7.5');
+        expect(velocity).toHaveAttribute('aria-valuenow', '14');
+        expect(offset).toHaveAttribute('aria-valuenow', '-3.5');
+
+        fireEvent.keyDown(timing, { key: 'ArrowUp' });
+        fireEvent.keyDown(velocity, { key: 'ArrowDown' });
+        fireEvent.keyDown(offset, { key: 'ArrowUp' });
+        fireEvent.change(feel, { target: { value: '4' } });
+
+        expect(onSetParam.mock.calls).toEqual([
+            ['humanizer-saved', 'timing_sigma_ms', 8, false],
+            ['humanizer-saved', 'vel_sigma', 13, false],
+            ['humanizer-saved', 'timing_mean_ms', -3, false],
+            ['humanizer-saved', 'preset', 4],
+        ]);
+    });
+
     it('renders the note filter controls and routes the invert toggle', () => {
         const { onSetParam } = renderFor('filter');
         selectChange('Invert', 'On');
         expect(onSetParam).toHaveBeenCalledWith('p1', 'invert', 1);
+    });
+
+    it('shows the saved note filter ranges and settles each range edit on its own parameter', () => {
+        const onSetParam = vi.fn();
+        const onCommand = vi.fn();
+        const { rerender } = render(
+            <ProcessorParams
+                processorId="filter-saved"
+                processorType="filter"
+                params={{ note_min: 36, note_max: 94, vel_min: 12, vel_max: 103 }}
+                onSetParam={onSetParam}
+                onCommand={onCommand}
+            />
+        );
+
+        const low = screen.getByRole('slider', { name: 'Low' });
+        const high = screen.getByRole('slider', { name: 'High' });
+        const velocityMin = screen.getByRole('slider', { name: 'Vel Min' });
+        const velocityMax = screen.getByRole('slider', { name: 'Vel Max' });
+
+        expect(low).toHaveAttribute('aria-valuenow', '36');
+        expect(high).toHaveAttribute('aria-valuenow', '94');
+        expect(velocityMin).toHaveAttribute('aria-valuenow', '12');
+        expect(velocityMax).toHaveAttribute('aria-valuenow', '103');
+
+        fireEvent.keyDown(low, { key: 'ArrowUp' });
+        fireEvent.keyDown(high, { key: 'ArrowDown' });
+        fireEvent.keyDown(velocityMin, { key: 'ArrowUp' });
+        fireEvent.keyDown(velocityMax, { key: 'ArrowDown' });
+
+        expect(onSetParam.mock.calls).toEqual([
+            ['filter-saved', 'note_min', 37, false],
+            ['filter-saved', 'note_max', 93, false],
+            ['filter-saved', 'vel_min', 13, false],
+            ['filter-saved', 'vel_max', 102, false],
+        ]);
+
+        onSetParam.mockClear();
+        rerender(
+            <ProcessorParams
+                processorId="filter-saved"
+                processorType="filter"
+                params={{ note_min: 0, note_max: 0, vel_min: 12, vel_max: 103 }}
+                onSetParam={onSetParam}
+                onCommand={onCommand}
+            />
+        );
+
+        expect(high).toHaveAttribute('aria-valuenow', '0');
+        fireEvent.keyDown(high, { key: 'ArrowUp' });
+        expect(onSetParam.mock.calls).toEqual([['filter-saved', 'note_max', 1, false]]);
     });
 
     it('renders the transposer controls', () => {

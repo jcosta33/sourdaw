@@ -107,6 +107,7 @@ const tempoScalarTransitionByActionType: {
     setBacteriaFactoryPatch: notATempoAction,
     setCrustFactoryPreset: notATempoAction,
     setGlutenFactoryPreset: notATempoAction,
+    setGrinderFactoryPreset: notATempoAction,
     setProofPatchSelection: notATempoAction,
     createBus: notATempoAction,
     createFolder: notATempoAction,

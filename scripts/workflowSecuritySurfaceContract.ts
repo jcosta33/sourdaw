@@ -63,6 +63,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
     },
     'health-gates.yml': { scope: ['Checkout'], 'e2e-build': ['Checkout'] },
     'heavy-gates.yml': { e2e: ['Checkout'] },
+    'ledger-measurement.yml': { measure: ['Checkout the measured main'] },
     'nightly.yml': {
         unit: ['Checkout'],
         secrets: ['Checkout trusted scanner', 'Checkout scan target'],
@@ -74,6 +75,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
         unit: ['Checkout'],
         'native-macos': ['Checkout'],
         'native-linux': ['Checkout'],
+        'native-windows-crate': ['Checkout'],
         'pr-secrets': ['Checkout trusted scanner', 'Checkout scan target'],
     },
     'wasm-artifacts.yml': { 'build-artifacts': ['Checkout workflow control', 'Checkout source head'] },

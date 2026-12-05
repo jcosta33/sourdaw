@@ -5,10 +5,11 @@ import { findAgentReferenceNameSpans } from './findAgentReferenceNameSpans';
 import { findNamedRoleFamilies } from './findNamedRoleFamilies';
 import { listNameWords } from './listNameWords';
 import { PHRASED_ROLES } from './phrasedRoles';
+import { STATED_NAME_FORMS } from './readStatedNaming';
 import { refinementRequestReading } from './refinementRequestReading';
 
 function statesPhrase(masked: string, phrase: string): boolean {
-    return findAgentReferenceNameSpans(masked, phrase, 'with-number-forms', []).length > 0;
+    return findAgentReferenceNameSpans(masked, phrase, STATED_NAME_FORMS, []).length > 0;
 }
 
 /**

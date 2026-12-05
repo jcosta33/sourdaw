@@ -357,6 +357,7 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         findDeviceOutputNode: devices.findDeviceOutputNode,
         updateDeviceParam: devices.updateDeviceParam,
         updateDevicePatch: devices.updateDevicePatch,
+        applyGrinderPreset: devices.applyGrinderPreset,
         scheduleDeviceParam: (trackId, deviceId, paramId, value, time) =>
             devices.scheduleDeviceParam({ trackId, deviceId, paramId, value, time }),
         scheduleDeviceKeyOn: (trackId, deviceId, pitch, velocity, time) =>

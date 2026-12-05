@@ -81,12 +81,42 @@ export type AuditionOperationFailure = {
 export const MAX_RECEIVER_TRACE_EVENTS = 200_000;
 export type AuditionReceiverIntegrity = {
     status: 'complete' | 'unavailable' | 'incomplete' | 'data-loss';
+    reason:
+        | 'browser-unavailable'
+        | 'attach-failed'
+        | 'attach-timeout'
+        | 'start-failed'
+        | 'start-timeout'
+        | 'marker-evaluation-failed'
+        | 'marker-evaluation-timeout'
+        | 'duration-expired'
+        | 'end-failed'
+        | 'end-timeout'
+        | 'flush-timeout'
+        | 'premature-completion'
+        | 'malformed-completion'
+        | 'reported-data-loss'
+        | 'malformed-events'
+        | 'event-limit'
+        | 'process-limit'
+        | 'buffer-full'
+        | 'detach-failed'
+        | 'detach-timeout'
+        | 'marker-missing'
+        | 'marker-invalid'
+        | 'upstream-events-invalid'
+        | 'capture-callbacks-missing'
+        | 'receiver-callbacks-missing'
+        | null;
+    events: number;
+    peakBufferUsage: number;
     onData: number;
     provideInput: number;
     fifoFull: number;
     underruns: number;
     upstream?: UpstreamAudioTrace;
 };
+type ArmReceiverIntegrity = AuditionReceiverIntegrity & { kind: AuditionTrial['kind'] };
 
 export type AuditionObservations = {
     input: string | null;
@@ -98,7 +128,7 @@ export type AuditionObservations = {
     trials: AuditionTrial[];
     operationFailure: AuditionOperationFailure | null;
     nativeTiming?: GrandBouleNativeTiming[];
-    receiverIntegrity?: AuditionReceiverIntegrity | null;
+    receiverIntegrity: ArmReceiverIntegrity[];
     unavailable: string | null;
     appQuit: boolean;
 };
@@ -115,7 +145,7 @@ export function freshAuditionObservations(): AuditionObservations {
         quiet: null,
         trials: [],
         operationFailure: null,
-        receiverIntegrity: null,
+        receiverIntegrity: [],
         unavailable: null,
         appQuit: false,
     };
@@ -175,21 +205,77 @@ export function auditionFailure(observations: AuditionObservations) {
             return 'reference-continuity-invalid';
         }
     }
-    if (!receiverIntegrityValid(observations.receiverIntegrity)) {
+    if (!receiverIntegrityValid(observations.receiverIntegrity, observations.trials)) {
         return 'receiver-integrity-invalid';
     }
     return previewReleaseFailure(observations.trials, floor);
 }
 
-function receiverIntegrityValid(integrity: AuditionObservations['receiverIntegrity']): boolean {
+function validTraceCount(count: number, maximum: number): boolean {
+    return Number.isSafeInteger(count) && count > 0 && count <= maximum;
+}
+
+function validRendererClock(
+    clock: UpstreamAudioTrace['rendererClock'] | undefined
+): clock is NonNullable<UpstreamAudioTrace['rendererClock']> {
     return (
-        integrity?.status === 'complete' &&
-        [integrity.onData, integrity.provideInput].every(
-            (count) => Number.isSafeInteger(count) && count > 0 && count <= MAX_RECEIVER_TRACE_EVENTS
-        ) &&
-        integrity.fifoFull === 0 &&
-        integrity.underruns === 0
+        !!clock &&
+        Number.isSafeInteger(clock.pid) &&
+        clock.pid > 0 &&
+        Number.isSafeInteger(clock.tid) &&
+        clock.tid > 0 &&
+        Number.isSafeInteger(clock.rendererMs) &&
+        clock.rendererMs >= 0 &&
+        Number.isFinite(clock.traceUs) &&
+        clock.traceUs >= 0
     );
+}
+
+function completeReceiverClock(integrity: ArmReceiverIntegrity, trial: AuditionTrial) {
+    const { upstream, events, peakBufferUsage } = integrity;
+    const clock = upstream?.rendererClock;
+    const complete =
+        integrity.kind === trial.kind &&
+        integrity.status === 'complete' &&
+        integrity.reason === null &&
+        upstream?.status === 'complete' &&
+        validTraceCount(events, MAX_RECEIVER_TRACE_EVENTS) &&
+        Number.isFinite(peakBufferUsage) &&
+        peakBufferUsage >= 0 &&
+        peakBufferUsage < 1 &&
+        validTraceCount(upstream.captureCallbacks, events) &&
+        validTraceCount(integrity.onData, events) &&
+        validTraceCount(integrity.provideInput, events) &&
+        integrity.fifoFull === 0 &&
+        integrity.underruns === 0 &&
+        validRendererClock(clock);
+    return complete ? clock : null;
+}
+
+function receiverIntegrityValid(
+    integrity: AuditionObservations['receiverIntegrity'],
+    trials: AuditionTrial[]
+): boolean {
+    if (!Array.isArray(integrity) || integrity.length !== trials.length) {
+        return false;
+    }
+    let previous: NonNullable<UpstreamAudioTrace['rendererClock']> | null = null;
+    for (const [index, trial] of trials.entries()) {
+        const arm = integrity[index];
+        const clock = arm ? completeReceiverClock(arm, trial) : null;
+        if (
+            !clock ||
+            (previous &&
+                (clock.pid !== previous.pid ||
+                    clock.tid !== previous.tid ||
+                    clock.rendererMs <= previous.rendererMs ||
+                    clock.traceUs <= previous.traceUs))
+        ) {
+            return false;
+        }
+        previous = clock;
+    }
+    return true;
 }
 
 function previewReleaseFailure(trials: AuditionTrial[], floor: number) {
@@ -387,11 +473,22 @@ function measurePreviewWindow(raw: RawSignalWindow, { firstFrame, endFrame }: Fr
     ) {
         return null;
     }
-    const values = raw.values.slice(firstFrame - raw.firstFrame, endFrame - raw.firstFrame);
+    const offset = firstFrame - raw.firstFrame;
+    const values = raw.values.slice(offset, endFrame - raw.firstFrame);
     if (values.length !== endFrame - firstFrame) {
         return null;
     }
-    return { firstFrame, endFrame, frames: values.length, preview: magnitude(values, PREVIEW_HZ, raw.sampleRate) };
+    const reference = fitReferencePhase(raw, { firstFrame, endFrame });
+    if (!reference) {
+        return null;
+    }
+    // The 220 Hz carrier can leak into the short Hann windows even at a deep C4 null.
+    const radiansPerFrame = (2 * Math.PI * REFERENCE_HZ) / raw.sampleRate;
+    const residual = values.map(
+        (sample, index) =>
+            sample - reference.amplitude * Math.sin(radiansPerFrame * (offset + index) + reference.phaseRadians)
+    );
+    return { firstFrame, endFrame, frames: values.length, preview: magnitude(residual, PREVIEW_HZ, raw.sampleRate) };
 }
 
 export function measureEarlyPreview(raw: RawSignalWindow, actionFrame: number): PreviewWindow | null {
