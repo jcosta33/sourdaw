@@ -6,6 +6,11 @@ describe('maskQuotedLabels', () => {
     it.each([
         ["Make 'em louder than the 'Keys' track", "Make 'em louder than the '    ' track"],
         ["Make the drums louder, 'cause the mix is dull", "Make the drums louder, 'cause the mix is dull"],
+        ["Mute 'em and the drums' bus", "Mute 'em and the drums' bus"],
+        [
+            "Make the drums louder, 'cause the drums' level is low",
+            "Make the drums louder, 'cause the drums' level is low",
+        ],
         ["rock 'n' roll the bass", "rock ' ' roll the bass"],
         ["Make the 'Round Robin' track louder", "Make the '           ' track louder"],
         ["Mute the 'Till Dawn!' track", "Mute the '          ' track"],

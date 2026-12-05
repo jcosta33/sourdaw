@@ -40,6 +40,12 @@ describe('prompt quoted text', () => {
     it.each([
         ["Make 'em louder than the 'Keys' track", true, "Make 'em louder than the '    ' track"],
         ["Make the drums louder, 'cause the mix is dull", true, "Make the drums louder, 'cause the mix is dull"],
+        ["Mute 'em and the drums' bus", true, "Mute 'em and the drums' bus"],
+        [
+            "Make the drums louder, 'cause the drums' level is low",
+            true,
+            "Make the drums louder, 'cause the drums' level is low",
+        ],
         ["rock 'n' roll the bass", true, "rock ' ' roll the bass"],
         ["'til the chorus, keep the vocal", true, "'til the chorus, keep the vocal"],
         ["make 'em brighter", true, "make 'em brighter"],

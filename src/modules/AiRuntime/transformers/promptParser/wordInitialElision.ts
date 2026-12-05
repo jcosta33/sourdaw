@@ -25,12 +25,15 @@ function isWordCharacter(character: string | undefined): boolean {
 }
 
 // Classified by shape: in-word (letter on both sides) is skipped, an opener has a word character after it,
-// every other apostrophe is a closer. The first decisive one settles whether a quotation follows.
+// and every other apostrophe except a plural possessive is a closer. The first decisive one settles whether a quotation follows.
 function nextApostropheCloses(value: string, fromIndex: number): boolean {
     for (let index = value.indexOf("'", fromIndex); index !== -1; index = value.indexOf("'", index + 1)) {
         const wordBefore = isWordCharacter(value[index - 1]);
         const wordAfter = isWordCharacter(value[index + 1]);
         if (wordBefore && wordAfter) {
+            continue;
+        }
+        if (value[index - 1]?.toLowerCase() === 's' && /\s/u.test(value[index + 1] ?? '')) {
             continue;
         }
         return !wordAfter;
