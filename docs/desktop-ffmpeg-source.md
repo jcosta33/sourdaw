@@ -57,20 +57,34 @@ names and digests. [Release arguments](https://github.com/electron/electron/blob
 [Shared arguments](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/build/args/all.gn#L48-L50) ·
 [Profile download and verification](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/build/pgo_profiles/README.md)
 
-Run the commands below from the workspace root. Use PowerShell on Windows and
-`--target-cpu arm64` on macOS. Retrieve the library from `src/out/Default/dist.zip`.
-It contains `ffmpeg.dll` on Windows, `libffmpeg.so` on Linux, and
-`libffmpeg.dylib` inside the Electron framework on macOS. The official Linux
-archive includes a stripping step. A local rebuild can produce different
-bytes from the upstream package. Verify that it works in the app using the
-replacement procedure below. [Release build setup](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/.github/workflows/pipeline-segment-electron-build.yml#L211-L233) ·
-[Release build command](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/.github/actions/build-electron/action.yml#L163-L195) ·
-[Distribution rules](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/BUILD.gn#L1888-L1919)
+From the workspace root, configure for your host. Use PowerShell on Windows.
+[Release build setup](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/.github/workflows/pipeline-segment-electron-build.yml#L211-L233)
+
+**Windows x64 and Linux x64**
 
 ```sh
 e init -f --root=. --out=Default release --import release --target-cpu x64
+```
+
+**macOS arm64**
+
+```sh
+e init -f --root=. --out=Default release --import release --target-cpu arm64
+```
+
+After configuring, run the same build command on each platform.
+[Release build command](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/.github/actions/build-electron/action.yml#L163-L195)
+
+```sh
 e build --target electron:release_build
 ```
+
+Retrieve the library from `src/out/Default/dist.zip`. It contains `ffmpeg.dll`
+on Windows, `libffmpeg.so` on Linux, and `libffmpeg.dylib` inside the Electron
+framework on macOS. The official Linux archive includes a stripping step. A
+local rebuild can produce different bytes from the upstream package. Verify
+that it works in the app using the replacement procedure below.
+[Distribution rules](https://github.com/electron/electron/blob/5be310e6f2e0fe786f6496fb7cfbf113f99c8139/BUILD.gn#L1888-L1919)
 
 Electron's standalone `ffmpeg-v<version>-<platform>-<arch>.zip` uses Chromium
 branding and disables proprietary codecs. Expect a different codec set when
