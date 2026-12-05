@@ -4721,10 +4721,10 @@
             "count": 7
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 34
+            "count": 30
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 48
+            "count": 42
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
