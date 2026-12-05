@@ -2,6 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { afterAll, describe, expect, it } from 'vitest';
 
 const root = process.cwd();
@@ -108,11 +109,11 @@ describe('delivery entry points', () => {
             cli('worker', 'blind', 'worker', {
                 sliceId: 'slice',
                 requestId: 'early',
-                headSha: 'bad',
+                headSha: git(lane, 'rev-parse', 'HEAD'),
                 stance: 'correctness',
                 bundle: temp,
             })
-        ).toThrow();
+        ).toThrow('fresh exact-head worker signoff required');
         cli('worker', 'handoff', 'worker', {
             sliceId: 'slice',
             id: 'brief',
@@ -262,6 +263,10 @@ describe('delivery entry points', () => {
         ).toThrow();
         cli('manager', 'attach-pr', 'manager', { sliceId: 'managed-slice', pr: 42 }, managed);
         const next = cli('worker', 'review-diff', 'worker', { sliceId: 'managed-slice' }, managed);
+        const nextHead: unknown = next.headSha;
+        if (typeof nextHead !== 'string') {
+            throw new TypeError('fixture review head is missing');
+        }
         cli(
             'worker',
             'signoff',
@@ -269,24 +274,24 @@ describe('delivery entry points', () => {
             {
                 sliceId: 'managed-slice',
                 baseSha: next.baseSha,
-                headSha: next.headSha,
+                headSha: nextHead,
                 digest: next.digest,
                 reviewedFullDiff: true,
                 evidence: 'read full diff',
             },
             managed
         );
-        const bundle = join(primary, '.agents', 'review-bundles', `42-${next.headSha}`);
+        const bundle = join(primary, '.agents', 'review-bundles', `42-${nextHead}`);
         mkdirSync(bundle, { recursive: true });
-        const blind = { sliceId: 'managed-slice', headSha: next.headSha, stance: 'correctness', bundle };
+        const blind = { sliceId: 'managed-slice', headSha: nextHead, stance: 'correctness', bundle };
         writeFileSync(
             join(bundle, 'manifest.json'),
-            JSON.stringify({ pr: 42, baseRefName: 'main', baseSha: 'stale', headSha: next.headSha })
+            JSON.stringify({ pr: 42, baseRefName: 'main', baseSha: 'stale', headSha: nextHead })
         );
         expect(() => cli('worker', 'blind', 'worker', blind, managed)).toThrow('bundle does not match lane');
         writeFileSync(
             join(bundle, 'manifest.json'),
-            JSON.stringify({ pr: 42, baseRefName: 'main', baseSha: next.baseSha, headSha: next.headSha })
+            JSON.stringify({ pr: 42, baseRefName: 'main', baseSha: next.baseSha, headSha: nextHead })
         );
         expect(cli('worker', 'blind', 'worker', blind, managed).granted).toBe(true);
         expect(cli('worker', 'blind', 'worker', blind, managed).granted).toBe(false);

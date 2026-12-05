@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
     closeSync,
     existsSync,
@@ -11,7 +12,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+
 import { assertPublicationSafeEvidence } from './evidenceSafety.ts';
 
 export type ExactRange = { baseSha: string; headSha: string; digest: string };
@@ -140,26 +141,41 @@ function isTree(value: unknown): value is Tree {
 }
 
 function validate(value: unknown): void {
-    if (typeof value === 'string') assertPublicationSafeEvidence('delivery tree', [value]);
-    else if (Array.isArray(value)) value.forEach(validate);
-    else if (value && typeof value === 'object')
-        Object.entries(value).forEach(([k, v]) => {
-            validate(k);
-            validate(v);
-        });
+    if (typeof value === 'string') {
+        assertPublicationSafeEvidence('delivery tree', [value]);
+        return;
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            validate(item);
+        }
+        return;
+    }
+    if (value && typeof value === 'object') {
+        for (const [key, item] of Object.entries(value)) {
+            validate(key);
+            validate(item);
+        }
+    }
 }
+
 function file(store: string, revision: number): string {
     return join(store, `${String(revision).padStart(12, '0')}.json`);
 }
 export function load(store: string): Tree | undefined {
-    if (!existsSync(store)) return undefined;
+    if (!existsSync(store)) {
+        return undefined;
+    }
     const files = readdirSync(store)
         .filter((f) => /^\d{12}\.json$/u.test(f))
         .sort();
-    if (!files.length) return undefined;
+    if (files.length === 0) {
+        return undefined;
+    }
     const tree: unknown = JSON.parse(readFileSync(join(store, files.at(-1)!), 'utf8'));
-    if (!isTree(tree) || tree.revision !== Number(files.at(-1)!.slice(0, 12)))
+    if (!isTree(tree) || tree.revision !== Number(files.at(-1)!.slice(0, 12))) {
         throw new Error('invalid tree version or revision');
+    }
     return tree;
 }
 export function update(
@@ -170,7 +186,9 @@ export function update(
     for (;;) {
         const old = load(store);
         const { tree, result, changed = true } = fn(old ? structuredClone(old) : undefined);
-        if (!changed) return result;
+        if (!changed) {
+            return result;
+        }
         tree.revision = (old?.revision ?? -1) + 1;
         validate(tree);
         const temp = join(store, `.pending-${randomUUID()}`);
@@ -185,15 +203,88 @@ export function update(
             linkSync(temp, file(store, tree.revision));
             return result;
         } catch (error: unknown) {
-            if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') throw error;
+            if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') {
+                throw error;
+            }
         } finally {
             unlinkSync(temp);
         }
     }
 }
 export function required(input: Record<string, unknown>, ...names: string[]): void {
-    for (const name of names) if (typeof input[name] !== 'string' || !input[name]) throw new Error(`missing ${name}`);
+    for (const name of names) {
+        if (typeof input[name] !== 'string' || !input[name]) {
+            throw new Error(`missing ${name}`);
+        }
+    }
 }
 export function create(projectId: string, manager: string | null): Tree {
     return { version: 1, revision: -1, projectId, manager, slices: {}, handoffs: [], dispatches: {} };
+}
+
+export function parseInput(text: string) {
+    const value: unknown = text ? JSON.parse(text) : {};
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        throw new Error('input must be an object');
+    }
+    const field = (name: string): string => {
+        if (!Object.hasOwn(value, name)) {
+            return '';
+        }
+        const item: unknown = Reflect.get(value, name);
+        if (typeof item !== 'string' || !item) {
+            throw new Error(`invalid ${name}`);
+        }
+        return item;
+    };
+    const dependencies: unknown = Reflect.get(value, 'dependencies');
+    if (
+        dependencies !== undefined &&
+        (!Array.isArray(dependencies) || !dependencies.every((item: unknown) => typeof item === 'string'))
+    ) {
+        throw new Error('invalid dependencies');
+    }
+    const pr: unknown = Reflect.get(value, 'pr');
+    if (pr !== undefined && (typeof pr !== 'number' || !Number.isSafeInteger(pr) || pr <= 0)) {
+        throw new Error('invalid pr');
+    }
+    const reviewedFullDiff: unknown = Reflect.get(value, 'reviewedFullDiff');
+    if (reviewedFullDiff !== undefined && typeof reviewedFullDiff !== 'boolean') {
+        throw new Error('invalid reviewedFullDiff');
+    }
+    return {
+        projectId: field('projectId'),
+        sliceId: field('sliceId'),
+        lane: field('lane'),
+        branch: field('branch'),
+        coder: field('coder'),
+        worker: field('worker'),
+        lead: field('lead'),
+        priority: field('priority'),
+        budget: field('budget'),
+        id: field('id'),
+        to: field('to'),
+        request: field('request'),
+        decisions: field('decisions'),
+        evidence: field('evidence'),
+        risks: field('risks'),
+        files: field('files'),
+        symbols: field('symbols'),
+        patterns: field('patterns'),
+        invariants: field('invariants'),
+        validation: field('validation'),
+        digest: field('digest'),
+        baseSha: field('baseSha'),
+        headSha: field('headSha'),
+        stance: field('stance'),
+        bundle: field('bundle'),
+        handoffId: field('handoffId'),
+        outcome: field('outcome'),
+        sessionId: field('sessionId'),
+        model: field('model'),
+        decision: field('decision'),
+        dependencies: dependencies ?? [],
+        pr: pr ?? 0,
+        reviewedFullDiff: reviewedFullDiff ?? false,
+    };
 }
