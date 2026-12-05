@@ -20,7 +20,7 @@ function parseInput(text: string) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('input must be an object');
     const field = (name: string): string => {
         if (!Object.hasOwn(value, name)) return '';
-        const item = Reflect.get(value, name);
+        const item: unknown = Reflect.get(value, name);
         if (typeof item !== 'string' || !item) throw new Error(`invalid ${name}`);
         return item;
     };
@@ -142,6 +142,9 @@ function id(value: unknown): string {
         fail('invalid stable ID');
     return value;
 }
+function own<T>(map: Record<string, T>, key: string): T | undefined {
+    return Object.hasOwn(map, key) ? map[key] : undefined;
+}
 function ownsSlice(slice: Slice, role: string | undefined, actor: string): boolean {
     if (role === 'manager') return true;
     if (role === 'lead') return slice.lead === actor;
@@ -227,7 +230,7 @@ try {
     } else if (action === 'review-diff') {
         const tree = load(store) ?? fail('project missing');
         id(input.sliceId);
-        const slice = Object.hasOwn(tree.slices, input.sliceId) ? tree.slices[input.sliceId] : fail('slice missing');
+        const slice = own(tree.slices, input.sliceId) ?? fail('slice missing');
         if (role !== 'worker' || slice.worker !== actor) fail('only assigned worker can review');
         process.stdout.write(JSON.stringify(current(slice)) + '\n');
     } else {
@@ -239,8 +242,7 @@ try {
                     if (
                         tree.projectId !== input.projectId ||
                         (action === 'init' && tree.manager !== actor) ||
-                        (action === 'standalone' &&
-                            (!Object.hasOwn(tree.slices, input.sliceId) || tree.slices[input.sliceId].worker !== actor))
+                        (action === 'standalone' && own(tree.slices, input.sliceId)?.worker !== actor)
                     )
                         fail('store already owned');
                     return { tree, result: { resumed: true }, changed: false };
@@ -289,9 +291,7 @@ try {
                 };
             } else {
                 id(input.sliceId);
-                const s = Object.hasOwn(tree.slices, input.sliceId)
-                    ? tree.slices[input.sliceId]
-                    : fail('slice missing');
+                const s = own(tree.slices, input.sliceId) ?? fail('slice missing');
                 if (action === 'handoff') {
                     required(input, 'id', 'to', 'request', 'decisions', 'evidence', 'risks');
                     id(input.id);
@@ -348,7 +348,8 @@ try {
                     };
                 } else if (action === 'reserve' || action === 'blind') {
                     if (role !== 'worker' || s.worker !== actor) fail('only assigned worker can reserve');
-                    if (s.dependencies.some((dep: string) => tree!.slices[dep].state !== 'complete'))
+                    const slices = tree.slices;
+                    if (s.dependencies.some((dep: string) => own(slices, dep)?.state !== 'complete'))
                         fail('dependency incomplete');
                     let bound: Partial<Dispatch> = {};
                     let natural: unknown[];
@@ -414,8 +415,8 @@ try {
                         natural = [tree.projectId, input.sliceId, action, input.handoffId];
                     }
                     const ticketId = createHash('sha256').update(JSON.stringify(natural)).digest('hex');
-                    if (Object.hasOwn(tree.dispatches, ticketId))
-                        return { tree, result: { granted: false, ticket: tree.dispatches[ticketId] }, changed: false };
+                    const existing = own(tree.dispatches, ticketId);
+                    if (existing) return { tree, result: { granted: false, ticket: existing }, changed: false };
                     const ticket: Dispatch = {
                         id: ticketId,
                         sliceId: input.sliceId,
@@ -429,9 +430,7 @@ try {
                 } else if (action === 'record-dispatch') {
                     required(input, 'id', 'outcome');
                     id(input.id);
-                    const d = Object.hasOwn(tree.dispatches, input.id)
-                        ? tree.dispatches[input.id]
-                        : fail('ticket missing');
+                    const d = own(tree.dispatches, input.id) ?? fail('ticket missing');
                     if (
                         role !== 'worker' ||
                         s.worker !== actor ||
