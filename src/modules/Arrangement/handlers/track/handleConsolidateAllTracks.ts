@@ -1,4 +1,6 @@
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+import { arrangementStore, projectStore } from '#/modules/Project/stores';
 import { createHandler } from '#/utils/createHandler';
 
 import { type TrackClipStateSnapshot } from '../../events/arrangementTrackSnapshots';
@@ -66,6 +68,13 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
         // bounce would commit on its own frame — outside the atomic commit the
         // command's undo entry and validators describe.
         const transactionScope = captureAutomergeStorageTransactionScope();
+        const rootIdentity = captureProjectRootIdentity();
+        const projectCreatedAt = projectStore.value?.createdAt;
+        const activeArrangementId = arrangementStore.value?.activeArrangementId;
+        const isCurrentProject = () =>
+            captureProjectRootIdentity() === rootIdentity &&
+            projectStore.value?.createdAt === projectCreatedAt &&
+            arrangementStore.value?.activeArrangementId === activeArrangementId;
 
         const trackIds = resolveEligibleTrackIds();
         if (trackIds.length === 0) {
@@ -81,12 +90,18 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
         let wroteAnyTrack = false;
         const writtenTrackIds: string[] = [];
         for (const trackId of trackIds) {
+            if (!isCurrentProject()) {
+                return { status: 'no-write' };
+            }
             // `recordUndoEntry: false` because this command owns one atomic undo unit for
             // the whole loop. Letting each bounce file its own callback entry would stack
             // them *below* this command's entry, each holding a whole-`tracks` snapshot
             // taken part-way through the loop — so undoing past this command would put the
             // earlier bounces back rather than continue unwinding.
             const wrote = await bounceInPlace(trackId, { recordUndoEntry: false, transactionScope });
+            if (!isCurrentProject()) {
+                return { status: 'no-write' };
+            }
             wroteAnyTrack ||= wrote;
             if (wrote) {
                 writtenTrackIds.push(trackId);

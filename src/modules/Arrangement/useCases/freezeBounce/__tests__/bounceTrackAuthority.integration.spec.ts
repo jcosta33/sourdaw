@@ -1,0 +1,619 @@
+import { clone, getHeads } from '@automerge/automerge';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { cacheAudioBuffer, getCachedAudioBuffer, getCompensationDelay } from '#/modules/AudioEngine/useCases';
+import { automationStore } from '#/modules/Automation/stores';
+import { createAutomationLane } from '#/modules/Automation/useCases';
+import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    redo,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+    undo,
+} from '#/modules/Command/useCases';
+import { actionHistoryStore, getSemanticContext } from '#/modules/CrdtDocument/stores';
+import {
+    clearActionHistory,
+    createCrdtDoc,
+    getCrdtDoc,
+    markActionHistoryEntryReverted,
+    mutateCrdtDoc,
+    recordActionHistoryEntry,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    replaceCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import {
+    arrangementStore,
+    defaultArrangementId,
+    defaultProjectStoreState,
+    projectStore,
+} from '#/modules/Project/stores';
+import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import { setNotificationEventBus, type NotifyPayload } from '#/utils/Notification/notificationEventBus';
+
+import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { type Track } from '../../../models/Track';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../arrangementEventBus';
+import { createTrack } from '../../createTrack';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { bounceTrack, type BounceOptions } from '../bounceTrack';
+import { renderTrackOffline } from '../renderOffline';
+
+const cache = vi.hoisted(() =>
+    vi.fn((input: { buffer: AudioBuffer; bufferId?: string }) => input.bufferId ?? 'rendered-buffer')
+);
+
+vi.mock('#/modules/AudioEngine/useCases', async (original) => {
+    const actual = await original<typeof import('#/modules/AudioEngine/useCases')>();
+    cache.mockImplementation(actual.cacheAudioBuffer);
+    return { ...actual, cacheAudioBuffer: cache };
+});
+
+vi.mock('../renderOffline', () => ({ renderTrackOffline: vi.fn() }));
+
+registerSupportingServicePorts();
+
+const notifications: NotifyPayload[] = [];
+let publicationFault: 'none' | 'late-source' = 'none';
+let publicationFaultCalls = 0;
+
+type RawRoot = { tracks?: { tracks: Track[] } };
+
+const BOUNCE_NEW_TRACK: BounceOptions = {
+    includeInserts: true,
+    includeSends: false,
+    includeAutomation: true,
+    normalization: 'protection',
+    tailHandling: 'off',
+    destination: 'new-track',
+};
+
+const BOUNCE_REPLACE: BounceOptions = {
+    includeInserts: true,
+    includeSends: false,
+    includeAutomation: true,
+    normalization: 'protection',
+    tailHandling: 'off',
+    destination: 'replace',
+};
+
+function rawTracks(): Track[] {
+    return structuredClone(getCrdtDoc<RawRoot>('root')?.tracks?.tracks ?? []);
+}
+
+function updateFixtureTrack(tracks: Track[], id: string, update: (track: Track) => Track): Track[] {
+    return tracks.map((track) => (track.id === id ? update(track) : track));
+}
+
+function pcmBuffer(length = 48000, sampleRate = 48000): AudioBuffer {
+    const data = new Float32Array(length);
+    for (let frame = 0; frame < length; frame++) {
+        data[frame] = 0.25;
+    }
+    return {
+        duration: length / sampleRate,
+        sampleRate,
+        length: data.length,
+        numberOfChannels: 1,
+        getChannelData: () => data,
+        copyFromChannel: (target, _channel, offset = 0) => target.set(data.subarray(offset, offset + target.length)),
+        copyToChannel: (source, _channel, offset = 0) => data.set(source, offset),
+    };
+}
+
+function gateRender() {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<AudioBuffer | null>();
+    vi.mocked(renderTrackOffline).mockImplementationOnce(() => {
+        entered.resolve();
+        return release.promise;
+    });
+    return { entered: entered.promise, release: release.resolve };
+}
+
+function switchToOtherProject(): Track[] {
+    const replacement = createTrack({ id: 'project-b-track', name: 'Project B Track', kind: 'audio' });
+    removeCrdtDoc('root');
+    createCrdtDoc('root');
+    takeLaneStore.hydrate();
+    projectStore.set({ ...structuredClone(defaultProjectStoreState), createdAt: Date.now() + 99_999 });
+    trackStore.set({
+        tracks: [replacement],
+        selectedTrackId: replacement.id,
+        ghostClips: [],
+    });
+    takeLaneStore.set({
+        lanes: [
+            {
+                id: 'project-b-lane',
+                trackId: replacement.id,
+                takes: [{ id: 'take-b', clipId: 'clip-b', name: 'B', startBeat: 0, endBeat: 4, selected: true }],
+                activeCompRegions: [],
+            },
+        ],
+    });
+    clearUndoHistory();
+    flushAutomergeStorageWrites();
+    return rawTracks();
+}
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    publicationFault = 'none';
+    publicationFaultCalls = 0;
+    notifications.length = 0;
+    setNotificationEventBus({
+        emit: async (event, payload) => {
+            if (event === 'ui.notify' && 'message' in payload && 'level' in payload) {
+                notifications.push(payload);
+            }
+        },
+        on: () => () => undefined,
+    });
+
+    configureAutomergeStoragePort(null);
+    resetCrdtProjectAuthority('bounce track async authority test');
+    removeCrdtDoc('root');
+    createCrdtDoc('root');
+    registerCrdtStorageRuntime();
+    configureAutomergeStoragePort({
+        getDoc: (id) => getCrdtDoc(id),
+        getDocHeads: (id) => {
+            const doc = getCrdtDoc(id);
+            return doc ? getHeads(doc) : undefined;
+        },
+        hasDoc: (id) => getCrdtDoc(id) !== undefined,
+        getSemanticMessage: () => getSemanticContext()?.message,
+        mutateDoc: ({ docId, changeFn, beforeChange, changedKeys, message, snapshotTransaction }) => {
+            if (publicationFault === 'late-source') {
+                publicationFaultCalls++;
+                publicationFault = 'none';
+                mutateCrdtDoc<RawRoot>({
+                    id: 'root',
+                    changeFn: (document) => {
+                        const target = document.tracks?.tracks.find((candidate) => candidate.id === 'track-1');
+                        const clip = target?.clips[0];
+                        if (clip) {
+                            clip.audioOffsetSeconds = 4;
+                        }
+                    },
+                });
+            }
+            mutateCrdtDoc({ id: docId, changeFn, beforeChange, localSlots: changedKeys, message, snapshotTransaction });
+        },
+    });
+
+    clearHandlerRegistry();
+    registerHandlerMap(getArrangementHandlers());
+    setArrangementEventBus({ emit: () => Promise.resolve() });
+    clearUndoHistory();
+    resetActionReplayAuthority();
+    setActionHistoryMetadataPort({
+        record: recordActionHistoryEntry,
+        markReverted: markActionHistoryEntryReverted,
+        clear: clearActionHistory,
+    });
+
+    projectStore.set(structuredClone(defaultProjectStoreState));
+    arrangementStore.set({
+        activeArrangementId: defaultArrangementId,
+        arrangements: [
+            {
+                id: defaultArrangementId,
+                name: 'Arrangement 1',
+                tracks: { tracks: [], selectedTrackId: null },
+                automation: { lanes: [] },
+                midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+            },
+        ],
+    });
+    transportStore.set({ ...defaultTransportState, tempo: 120 });
+    tempoMapStore.set({ changes: [] });
+    automationStore.set({ lanes: [] });
+    takeLaneStore.set({ lanes: [] });
+
+    trackStore.set({
+        tracks: [
+            createTrack({ id: 'peer', name: 'Peer', kind: 'audio' }),
+            {
+                ...createTrack({ id: 'track-1', name: 'Source', kind: 'audio' }),
+                gain: 0.5,
+                pan: -20,
+                clips: [
+                    ClipDummy.create({
+                        id: 'source',
+                        trackId: 'track-1',
+                        startBeat: 0,
+                        endBeat: 4,
+                        audioBufferId: 'buffer-1',
+                        audioOffsetSeconds: 1,
+                    }),
+                ],
+                devices: [{ id: 'dev-1', name: 'EQ', type: 'eq', bypassed: false, parameterValues: {} }],
+            },
+        ],
+        selectedTrackId: 'track-1',
+        ghostClips: [],
+    });
+    flushAutomergeStorageWrites();
+    cacheAudioBuffer({ bufferId: 'buffer-1', buffer: pcmBuffer(384000) });
+    cache.mockClear();
+});
+
+afterEach(() => {
+    publicationFault = 'none';
+    vi.restoreAllMocks();
+    flushAutomergeStorageWrites();
+    clearHandlerRegistry();
+    clearUndoHistory();
+    resetActionReplayAuthority();
+    setActionHistoryMetadataPort({
+        record: () => [],
+        markReverted: () => ({ status: 'unavailable' }),
+        clear: () => undefined,
+    });
+    configureAutomergeStoragePort(null);
+    removeCrdtDoc('root');
+});
+
+describe('bounceTrack async authority and source guards', () => {
+    it.each([
+        ['new-track', BOUNCE_NEW_TRACK],
+        ['replace', BOUNCE_REPLACE],
+    ] as const)(
+        'aborts %s bounce without mutating a newly opened project or caching stale buffers',
+        async (_label, options) => {
+            const gate = gateRender();
+            const pending = bounceTrack('track-1', options);
+            await gate.entered;
+
+            const projectBTracks = switchToOtherProject();
+
+            gate.release(pcmBuffer());
+            const didWrite = await pending;
+            flushAutomergeStorageWrites();
+
+            expect(didWrite).toBe(false);
+            expect(rawTracks()).toEqual(projectBTracks);
+            expect(trackStore.value?.tracks).toEqual(projectBTracks);
+            expect(cache).not.toHaveBeenCalled();
+            expect(undoStore.value?.past).toHaveLength(0);
+            expect(notifications).toEqual([
+                { message: 'Bounce cancelled because its source changed during rendering.', level: 'warning' },
+            ]);
+        }
+    );
+
+    it.each(['bounceToNewTrack', 'bounceInPlace'] as const)(
+        'aborts %s command when project root switches during render',
+        async (type) => {
+            const gate = gateRender();
+            const pending = executeAppAction({ type, payload: { trackId: 'track-1' } });
+            await gate.entered;
+
+            const projectBTracks = switchToOtherProject();
+
+            gate.release(pcmBuffer());
+            await pending;
+            flushAutomergeStorageWrites();
+
+            expect(rawTracks()).toEqual(projectBTracks);
+            expect(trackStore.value?.tracks).toEqual(projectBTracks);
+            expect(cache).not.toHaveBeenCalled();
+            expect(undoStore.value?.past).toHaveLength(0);
+        }
+    );
+
+    it.each([
+        ['new-track', BOUNCE_NEW_TRACK],
+        ['replace', BOUNCE_REPLACE],
+    ] as const)(
+        'aborts %s bounce when the target track is deleted during render (never splices at index 0)',
+        async (_label, options) => {
+            const gate = gateRender();
+            const pending = bounceTrack('track-1', options);
+            await gate.entered;
+
+            await executeAppAction({ type: 'removeTrack', payload: { trackId: 'track-1' } });
+            flushAutomergeStorageWrites();
+            const tracksAfterDelete = rawTracks();
+            expect(tracksAfterDelete.map((track) => track.id)).toEqual(['peer']);
+            const undoBefore = undoStore.value?.past.length ?? 0;
+
+            gate.release(pcmBuffer());
+            const didWrite = await pending;
+            flushAutomergeStorageWrites();
+
+            expect(didWrite).toBe(false);
+            expect(rawTracks()).toEqual(tracksAfterDelete);
+            expect(trackStore.value?.tracks).toEqual(tracksAfterDelete);
+            expect(cache).not.toHaveBeenCalled();
+            expect(undoStore.value?.past).toHaveLength(undoBefore);
+            expect(notifications).toEqual([
+                { message: 'Bounce cancelled because its source changed during rendering.', level: 'warning' },
+            ]);
+        }
+    );
+
+    it.each([
+        'clip-edit',
+        'device-edit',
+        'source-aba',
+        'root-replacement',
+        'project-identity',
+        'arrangement',
+        'automation',
+        'buffer',
+        'cancel',
+    ] as const)('refuses held bounceInPlace after %s without mutating tracks or caching buffers', async (change) => {
+        const gate = gateRender();
+        const controller = new AbortController();
+        const pending = executeAppAction(
+            { type: 'bounceInPlace', payload: { trackId: 'track-1' } },
+            { signal: controller.signal }
+        );
+        await gate.entered;
+
+        if (change === 'clip-edit') {
+            await executeAppAction({
+                type: 'slipClipContent',
+                payload: { clipId: 'source', clipType: 'audio', offset: 3 },
+            });
+        } else if (change === 'device-edit') {
+            const state = trackStore.value!;
+            trackStore.set({
+                ...state,
+                tracks: updateFixtureTrack(state.tracks, 'track-1', (track) => ({
+                    ...track,
+                    devices: [{ ...track.devices[0]!, bypassed: true }],
+                })),
+            });
+        } else if (change === 'source-aba') {
+            await executeAppAction({
+                type: 'slipClipContent',
+                payload: { clipId: 'source', clipType: 'audio', offset: 3 },
+            });
+            await executeAppAction({
+                type: 'slipClipContent',
+                payload: { clipId: 'source', clipType: 'audio', offset: 1 },
+            });
+        } else if (change === 'root-replacement') {
+            const doc = getCrdtDoc('root');
+            if (!doc) {
+                throw new Error('Expected root');
+            }
+            replaceCrdtDoc({ id: 'root', doc: clone(doc) });
+        } else if (change === 'project-identity') {
+            projectStore.set({ ...projectStore.value!, createdAt: projectStore.value!.createdAt + 1 });
+        } else if (change === 'arrangement') {
+            arrangementStore.set({
+                activeArrangementId: 'replacement-arrangement',
+                arrangements: [
+                    ...arrangementStore.value!.arrangements,
+                    { ...arrangementStore.value!.arrangements[0]!, id: 'replacement-arrangement' },
+                ],
+            });
+        } else if (change === 'automation') {
+            const lane = createAutomationLane('track-1', 'gain', 'Gain');
+            lane.points = [{ beat: 0, value: 0.25, curve: 'linear', tension: 0 }];
+            automationStore.set({ lanes: [lane] });
+        } else if (change === 'buffer') {
+            cacheAudioBuffer({ bufferId: 'buffer-1', buffer: pcmBuffer(384000) });
+            cache.mockClear();
+        } else {
+            controller.abort();
+        }
+
+        flushAutomergeStorageWrites();
+        const expected = rawTracks();
+        const expectedProjection = structuredClone(trackStore.value?.tracks ?? []);
+        const historyBefore = structuredClone(actionHistoryStore.value?.entries ?? []);
+        const undoBefore = undoStore.value?.past.length ?? 0;
+
+        gate.release(pcmBuffer());
+        await pending;
+        flushAutomergeStorageWrites();
+
+        expect(rawTracks()).toEqual(expected);
+        expect(trackStore.value?.tracks).toEqual(expectedProjection);
+        expect(actionHistoryStore.value?.entries).toEqual(historyBefore);
+        expect(undoStore.value?.past).toHaveLength(undoBefore);
+        expect(cache).not.toHaveBeenCalled();
+        expect(
+            notifications.some(
+                (notice) => notice.message === 'Bounce cancelled because its source changed during rendering.'
+            )
+        ).toBe(true);
+    });
+
+    it('refuses held bounceInPlace when a peer track gains a latency-producing device during render', async () => {
+        const beforeDelay = getCompensationDelay('track-1');
+        const gate = gateRender();
+        const pending = executeAppAction({ type: 'bounceInPlace', payload: { trackId: 'track-1' } });
+        await gate.entered;
+
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: updateFixtureTrack(state.tracks, 'peer', (track) => ({
+                ...track,
+                devices: [
+                    {
+                        id: 'latency-dev',
+                        name: 'Compressor',
+                        type: 'builtin-compressor',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
+                ],
+            })),
+        });
+        flushAutomergeStorageWrites();
+        expect(getCompensationDelay('track-1')).toBeGreaterThan(beforeDelay);
+        const expected = rawTracks();
+        const expectedProjection = structuredClone(trackStore.value?.tracks ?? []);
+
+        gate.release(pcmBuffer());
+        await pending;
+        flushAutomergeStorageWrites();
+
+        expect(rawTracks()).toEqual(expected);
+        expect(trackStore.value?.tracks).toEqual(expectedProjection);
+        expect(cache).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    it.each(['bounceInPlace', 'bounceToNewTrack'] as const)(
+        'refuses late source mutation at CRDT commit for %s without caching buffers or filing undo',
+        async (type) => {
+            const before = rawTracks();
+            const gate = gateRender();
+            const pending = executeAppAction({ type, payload: { trackId: 'track-1' } });
+            await gate.entered;
+            publicationFault = 'late-source';
+            gate.release(pcmBuffer());
+
+            await expect(pending).rejects.toThrow();
+            expect(publicationFaultCalls).toBe(1);
+            expect(cache).not.toHaveBeenCalled();
+            expect(undoStore.value?.past).toHaveLength(0);
+
+            const expected = structuredClone(before);
+            expected[1]!.clips[0]!.audioOffsetSeconds = 4;
+            expect(rawTracks()).toEqual(expected);
+            expect(trackStore.value?.tracks).toEqual(expected);
+        }
+    );
+
+    it('commits bounceToNewTrack after unrelated peer rename and save timestamp, and supports Undo/Redo', async () => {
+        const gate = gateRender();
+        const pending = executeAppAction({ type: 'bounceToNewTrack', payload: { trackId: 'track-1' } });
+        await gate.entered;
+
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: 'peer', name: 'Peer Renamed' } });
+        projectStore.set({ ...projectStore.value!, updatedAt: projectStore.value!.updatedAt + 1000 });
+        flushAutomergeStorageWrites();
+        const before = rawTracks();
+
+        const rendered = pcmBuffer();
+        gate.release(rendered);
+        await pending;
+        flushAutomergeStorageWrites();
+
+        const after = rawTracks();
+        expect(after).toHaveLength(3);
+        expect(after[0]?.name).toBe('Peer Renamed');
+        expect(after[1]?.id).toBe('track-1');
+        expect(after[2]?.name).toBe('Source (bounce)');
+        const bufferId = after[2]?.clips[0]?.audioBufferId;
+        expect(bufferId).toBeDefined();
+        expect(getCachedAudioBuffer({ bufferId: bufferId! })).toBe(rendered);
+        expect(undoStore.value?.past).toHaveLength(2);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(before);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(after);
+    });
+
+    it('commits bounceInPlace with mixer automation retirement and supports full Undo/Redo', async () => {
+        const gainLane = createAutomationLane('track-1', 'gain', 'Gain');
+        gainLane.points = [{ beat: 0, value: 0.5, curve: 'linear', tension: 0 }];
+        automationStore.set({ lanes: [gainLane] });
+        flushAutomergeStorageWrites();
+        const before = rawTracks();
+
+        const gate = gateRender();
+        const pending = executeAppAction({ type: 'bounceInPlace', payload: { trackId: 'track-1' } });
+        await gate.entered;
+
+        const rendered = pcmBuffer();
+        gate.release(rendered);
+        await pending;
+        flushAutomergeStorageWrites();
+
+        const after = rawTracks();
+        expect(after[1]?.gain).toBe(1);
+        expect(after[1]?.pan).toBe(0);
+        expect(after[1]?.devices).toEqual([]);
+        expect(after[1]?.clips).toHaveLength(1);
+        expect(after[1]?.clips[0]?.id).not.toBe('source');
+        expect(automationStore.value?.lanes).toEqual([]);
+        const bufferId = after[1]?.clips[0]?.audioBufferId;
+        expect(getCachedAudioBuffer({ bufferId: bufferId! })).toBe(rendered);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(before);
+        expect(automationStore.value?.lanes).toEqual([gainLane]);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(after);
+        expect(automationStore.value?.lanes).toEqual([]);
+    });
+
+    it('aborts consolidateAllTracks cleanly if project root switches mid-loop', async () => {
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: updateFixtureTrack(state.tracks, 'peer', (track) => ({
+                ...track,
+                clips: [ClipDummy.create({ id: 'peer-clip', trackId: 'peer', startBeat: 0, endBeat: 4 })],
+            })),
+        });
+        takeLaneStore.set({
+            lanes: [
+                {
+                    id: 'lane-peer',
+                    trackId: 'peer',
+                    takes: [
+                        { id: 'take-peer', clipId: 'peer-clip', name: 'P', startBeat: 0, endBeat: 4, selected: true },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+
+        const secondEntered = Promise.withResolvers<void>();
+        const secondRelease = Promise.withResolvers<AudioBuffer | null>();
+        vi.mocked(renderTrackOffline)
+            .mockResolvedValueOnce(pcmBuffer())
+            .mockImplementationOnce(() => {
+                secondEntered.resolve();
+                return secondRelease.promise;
+            });
+
+        const pending = executeAppAction({ type: 'consolidateAllTracks', payload: undefined });
+        await secondEntered.promise;
+
+        const projectBTracks = switchToOtherProject();
+        const projectBLanes = structuredClone(takeLaneStore.value?.lanes ?? []);
+        cache.mockClear();
+
+        secondRelease.resolve(pcmBuffer());
+        await pending;
+        flushAutomergeStorageWrites();
+
+        expect(rawTracks()).toEqual(projectBTracks);
+        expect(trackStore.value?.tracks).toEqual(projectBTracks);
+        expect(takeLaneStore.value?.lanes).toEqual(projectBLanes);
+        expect(cache).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
+});

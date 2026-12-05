@@ -65,8 +65,10 @@ const mocks = vi.hoisted(() => {
     };
 });
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     cacheAudioBuffer: mocks.cacheAudioBuffer,
+    getAudioContext: () => ({ sampleRate: 48000 }),
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
@@ -80,7 +82,8 @@ vi.mock('#/modules/Command/useCases', () => ({
     pushUndoEntry: mocks.pushUndoEntry,
 }));
 
-vi.mock('#/modules/Transport/stores', () => ({
+vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Transport/stores')>()),
     DEFAULT_TEMPO_BPM: 120,
     transportStore: mocks.transportStore,
     readSecondsAtBeat: mocks.readSecondsAtBeat,

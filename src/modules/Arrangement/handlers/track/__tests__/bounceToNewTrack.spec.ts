@@ -30,7 +30,11 @@ describe('handleBounceToNewTrack', () => {
             payload: { trackId: 't1' },
         });
 
-        expect(mocks.bounceToNewTrack).toHaveBeenCalledWith('t1', { deferUndoEntry: expect.any(Function) });
+        expect(mocks.bounceToNewTrack).toHaveBeenCalledWith('t1', {
+            signal: undefined,
+            deferUndoEntry: expect.any(Function),
+            onCommitValidation: expect.any(Function),
+        });
         if (!result || result.status !== 'written' || !result.afterCommit || !result.afterAmbiguousCommit) {
             throw new Error('expected the written result to carry the post-commit hooks');
         }
