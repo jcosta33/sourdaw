@@ -138,6 +138,8 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['setTrackPan', 'track', 'Arrangement'],
     ['setTrackColor', 'track', 'Arrangement'],
     ['hideTrack', 'track', 'Arrangement'],
+    ['disableTrack', 'track', 'Arrangement'],
+    ['setTrackNotes', 'track', 'Arrangement'],
     ['foldTrack', 'track', 'Arrangement'],
     ['setTrackHeight', 'track', 'Arrangement'],
     ['clearSolos', 'track', 'Arrangement'],
@@ -354,13 +356,6 @@ const RUNTIME_ACTION_PACKET = '#6473';
  * record here, never both and never neither, and a record names only live runtime action types.
  */
 export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccountingRecord[] = [
-    {
-        kind: 'interim-unsupported',
-        category: 'track',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Track-level edits whose handlers carry no executable descriptor, target capability, effect declaration or session replay contract yet.',
-        actionTypes: ['disableTrack', 'setTrackNotes'],
-    },
     {
         kind: 'interim-unsupported',
         category: 'project-timeline',

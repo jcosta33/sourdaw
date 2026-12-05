@@ -7,10 +7,10 @@
     },
     "capabilityInventory": {
         "source": "src/app/getAgentProtocolManifest.ts",
-        "digest": "18fff9e5367919c56e3ff239ff42d10bb58f1a7c38e075bfe08582ef77a9ee49"
+        "digest": "0a75e3cd97a914db4b24d413a5ba9444501f5d06347ef0e6f8702aeca423c41c"
     },
     "census": {
-        "digest": "77571eb6a8a8fc4ab35ed5c174abe4a3c3b05ab931a40ea0df045fe55a559db2"
+        "digest": "52b56e2c49ab1d47f7606bd0027b8e0716c67e3e297154ecb28fb80eb3dc9925"
     },
     "environment": ["package.json", "pnpm-lock.yaml", "Cargo.lock", "tsconfig.json", "vite.config.ts"],
     "tasks": [
