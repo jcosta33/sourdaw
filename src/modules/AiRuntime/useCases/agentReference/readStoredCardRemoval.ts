@@ -584,7 +584,7 @@ type ClauseBesideRemoval = {
 
 function maskRemovalClauseForCues(clause: ClauseReading, statedNames: readonly string[]): string {
     const withCreatedMasked = clause.masked.split('');
-    if (clause.directives.some((directive) => directive.intention === 'remove' || directive.intention === 'preserve')) {
+    if (clause.directives.length > 0) {
         for (const mention of clause.mentions) {
             if (mention.id?.startsWith('created:')) {
                 withCreatedMasked.fill(PROJECT_REFERENCE_MASK_GLYPH, mention.start, mention.end);
