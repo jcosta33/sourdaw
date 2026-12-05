@@ -398,6 +398,27 @@ fn concurrent_real_dso_loads_and_drops_serialize_entry_init_and_deinit() {
     );
 }
 
+/// Strip a Windows `\\?\` verbatim prefix before appending `sub/..`, because
+/// Win32 disables `..` normalization on verbatim paths (causing `canonicalize`
+/// and `metadata` to fail with `NotFound`). On non-Windows targets returns the
+/// path unchanged.
+#[cfg(windows)]
+fn non_verbatim_parent(parent: &Path) -> PathBuf {
+    let raw = parent.to_str().expect("temp parent path is UTF-8");
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        PathBuf::from(stripped)
+    } else {
+        parent.to_path_buf()
+    }
+}
+
+#[cfg(not(windows))]
+fn non_verbatim_parent(parent: &Path) -> PathBuf {
+    parent.to_path_buf()
+}
+
 #[test]
 fn distinct_path_spellings_of_the_same_clap_binary_share_one_module() {
     let plugin = InstalledPlugin::create("clap-canonical-path");
@@ -410,7 +431,7 @@ fn distinct_path_spellings_of_the_same_clap_binary_share_one_module() {
     // Non-canonical spelling using an existing subdirectory + `..` traversal,
     // which resolves to the same binary on every OS (macOS, Linux, Windows).
     let parent = plugin.clap_path.parent().expect("clap path has a parent");
-    let sub_dir = parent.join("sub");
+    let sub_dir = non_verbatim_parent(parent).join("sub");
     fs::create_dir_all(&sub_dir).expect("subdir should be creatable");
     let file_name = plugin
         .clap_path
