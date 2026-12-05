@@ -26,14 +26,14 @@ function isWordCharacter(character: string | undefined): boolean {
 
 // Classified by shape: in-word (letter on both sides) is skipped, an opener has a word character after it,
 // and every other apostrophe except a plural possessive is a closer. The first decisive one settles whether a quotation follows.
-function nextApostropheCloses(value: string, fromIndex: number): boolean {
+function nextApostropheCloses(value: string, fromIndex: number, openerFollowsArticle: boolean): boolean {
     for (let index = value.indexOf("'", fromIndex); index !== -1; index = value.indexOf("'", index + 1)) {
         const wordBefore = isWordCharacter(value[index - 1]);
         const wordAfter = isWordCharacter(value[index + 1]);
         if (wordBefore && wordAfter) {
             continue;
         }
-        if (value[index - 1]?.toLowerCase() === 's' && /\s/u.test(value[index + 1] ?? '')) {
+        if (value[index - 1]?.toLowerCase() === 's' && /\s/u.test(value[index + 1] ?? '') && !openerFollowsArticle) {
             continue;
         }
         return !wordAfter;
@@ -48,7 +48,10 @@ export function startsWordInitialElision(value: string, apostropheIndex: number)
     if (word === undefined || !WORD_INITIAL_ELISIONS.has(word.toLowerCase())) {
         return false;
     }
-    return !nextApostropheCloses(value, apostropheIndex + 1 + word.length);
+    // An article distinguishes a quoted label ("the 'Cos' track") from an elision whose later
+    // plural possessive has the same s-apostrophe-space shape.
+    const openerFollowsArticle = /\bthe\s+$/iu.test(value.slice(0, apostropheIndex));
+    return !nextApostropheCloses(value, apostropheIndex + 1 + word.length, openerFollowsArticle);
 }
 
 // One rule for both prompt readers: no word character before the apostrophe, and not an elision.
