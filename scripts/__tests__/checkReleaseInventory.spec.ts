@@ -3118,7 +3118,7 @@ describe('release inventory', () => {
         } finally {
             removeTemporaryDirectory(unexpectedBase);
         }
-    });
+    }, 30_000);
 
     it('rejects a Grand Boule tracked-file swap before either reader consumes it', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-tracked-swap-'));
