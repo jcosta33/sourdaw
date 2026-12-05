@@ -394,7 +394,7 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
         const verseSection = { sectionId: 'sec-verse', name: 'Verse', startBeat: 0, endBeat: 16 };
         const sectionContext: ProjectContext = {
             ...context,
-            sections: [...(context.sections ?? []), { id: 'sec-verse', name: 'Verse', startBeat: 0, endBeat: 16 }],
+            sections: [{ id: 'sec-verse', name: 'Verse', startBeat: 0, endBeat: 16 }],
         };
         const result = bridgeGroundedLlmToolCalls({
             calls: [

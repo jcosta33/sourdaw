@@ -565,7 +565,7 @@ function findUnreadQualifier(reading: readonly ClauseReading[], scope: Protectio
         ) {
             return clause;
         }
-        const verdict = readClauseBesideRemoval(clause, describesAddition, scope, catalog, maskedForCues);
+        const verdict = readClauseBesideRemoval({ clause, describesAddition, scope, catalog, maskedForCues });
         if (verdict.unread) {
             return clause;
         }
@@ -595,13 +595,14 @@ function maskRemovalClauseForCues(clause: ClauseReading, statedNames: readonly s
     return restoreStandaloneRetractionCues(clause.text, statedMasked);
 }
 
-function readClauseBesideRemoval(
-    clause: ClauseReading,
-    describesAddition: boolean,
-    scope: ProtectionScope,
-    catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>,
-    maskedForCues: string
-): ClauseBesideRemoval {
+function readClauseBesideRemoval(input: {
+    clause: ClauseReading;
+    describesAddition: boolean;
+    scope: ProtectionScope;
+    catalog: ReturnType<typeof getExecutableAppActionGroundingCatalog>;
+    maskedForCues: string;
+}): ClauseBesideRemoval {
+    const { clause, describesAddition, scope, catalog, maskedForCues } = input;
     // A retraction withdraws the removal and the addition it follows alike, even worded as a removal
     // ("skip it"), and a described addition's continuation ("using the published values") is never one.
     if (getRetractionCues(maskedForCues.toLocaleLowerCase()).length > 0) {
