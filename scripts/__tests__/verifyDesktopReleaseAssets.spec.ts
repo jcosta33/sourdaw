@@ -14,7 +14,7 @@ const REVISION = 'a'.repeat(40);
 const OTHER_REVISION = 'b'.repeat(40);
 const MANIFEST = 'desktop-release-assets.json';
 const RELEASE_ASSET_LIMIT = 2_147_483_648;
-const STREAM_STARTED = 'test observer: package stream started';
+const STREAM_STARTED = 'test observer: candidate stream started';
 const roots: string[] = [];
 
 type FixtureAsset = { format: string; platform: string; arch: string; name: string; sha256: string; size: number };
@@ -110,7 +110,7 @@ function expectRefusal(root: string, message: string, version = VERSION, revisio
     expectFailure(run(root, version, revision), message);
 }
 
-function observeAssetStream(assetPath: string): string {
+function observeCandidateStream(candidatePath: string): string {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-release-stream-observer-'));
     roots.push(root);
     const preload = join(root, 'observe.mjs');
@@ -123,7 +123,7 @@ import { syncBuiltinESMExports } from 'node:module';
 const open = fs.open;
 fs.open = async (path, ...options) => {
     const file = await open(path, ...options);
-    if (path === ${JSON.stringify(assetPath)}) {
+    if (path === ${JSON.stringify(candidatePath)}) {
         file.createReadStream = () => { throw new Error(${JSON.stringify(STREAM_STARTED)}); };
     }
     return file;
@@ -159,7 +159,7 @@ describe('desktop release asset verification CLI', () => {
     it('refuses a size that differs from the manifest before streaming', () => {
         const { root, dmg } = fixture();
         const path = join(root, dmg.asset.name);
-        const preload = observeAssetStream(path);
+        const preload = observeCandidateStream(path);
         expectFailure(run(root, VERSION, REVISION, preload), STREAM_STARTED);
         writeFileSync(path, 'longer');
         expectFailure(run(root, VERSION, REVISION, preload), `${dmg.asset.name}: size does not match the manifest`);
@@ -178,7 +178,7 @@ describe('desktop release asset verification CLI', () => {
     it.runIf(process.platform !== 'win32')('refuses an actual package at the release ceiling before streaming', () => {
         const { root, manifest, writeManifest, dmg } = fixture();
         const path = join(root, dmg.asset.name);
-        const preload = observeAssetStream(path);
+        const preload = observeCandidateStream(path);
         truncateSync(path, RELEASE_ASSET_LIMIT);
         manifest.assets[0] = { ...dmg.asset, size: RELEASE_ASSET_LIMIT - 1 };
         writeManifest();
@@ -213,14 +213,21 @@ describe('desktop release asset verification CLI', () => {
         expectRefusal(root, 'dmg.json: duplicate key');
     });
 
-    it('bounds manifest and receipt reads', () => {
+    it('refuses oversized manifests and receipts before streaming', () => {
         const { root, manifest, dmg } = fixture();
         const padding = ' '.repeat(64 * 1024);
-        writeFileSync(join(root, MANIFEST), JSON.stringify(manifest) + padding);
-        expectRefusal(root, `${MANIFEST}: exceeds`);
-        writeFileSync(join(root, MANIFEST), JSON.stringify(manifest));
-        writeFileSync(join(root, 'dmg.json'), JSON.stringify(dmg.receipt) + padding);
-        expectRefusal(root, 'dmg.json: exceeds');
+        const manifestPath = join(root, MANIFEST);
+        const manifestPreload = observeCandidateStream(manifestPath);
+        expectFailure(run(root, VERSION, REVISION, manifestPreload), STREAM_STARTED);
+        writeFileSync(manifestPath, JSON.stringify(manifest) + padding);
+        expectFailure(run(root, VERSION, REVISION, manifestPreload), `${MANIFEST}: exceeds`);
+        writeFileSync(manifestPath, JSON.stringify(manifest));
+
+        const receiptPath = join(root, 'dmg.json');
+        const receiptPreload = observeCandidateStream(receiptPath);
+        expectFailure(run(root, VERSION, REVISION, receiptPreload), STREAM_STARTED);
+        writeFileSync(receiptPath, JSON.stringify(dmg.receipt) + padding);
+        expectFailure(run(root, VERSION, REVISION, receiptPreload), 'dmg.json: exceeds');
     });
 
     it('refuses repeated or missing formats', () => {

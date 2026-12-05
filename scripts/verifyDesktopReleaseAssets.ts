@@ -8,6 +8,8 @@ import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
 import type { ElectronReleaseTarget } from './electronRuntimeContract.ts';
 
+const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = constants;
+
 const MANIFEST = 'desktop-release-assets.json';
 const MAX_JSON_BYTES = 16 * 1024;
 const GITHUB_RELEASE_ASSET_LIMIT_BYTES = 2 * 1024 ** 3;
@@ -61,7 +63,7 @@ function fail(message: string): never {
     throw new Error(message);
 }
 
-function checkReleaseAssetLimit(name: string, size: number): void {
+function checkReleaseAssetLimit(name: string, size: number | bigint): void {
     if (size >= GITHUB_RELEASE_ASSET_LIMIT_BYTES) {
         fail(`${name}: GitHub release assets must be smaller than 2 GiB`);
     }
@@ -69,21 +71,29 @@ function checkReleaseAssetLimit(name: string, size: number): void {
 
 async function* readCandidateFile(root: string, name: string, expectedAssetSize?: number): AsyncGenerator<Buffer> {
     const path = join(root, name);
-    if (!(await lstat(path)).isFile()) {
-        fail(`${name}: expected a regular file`);
-    }
-    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const file = await open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     try {
-        const metadata = await file.stat();
+        const metadata = await file.stat({ bigint: true });
         if (!metadata.isFile()) {
             fail(`${name}: expected a regular file`);
         }
-        if (expectedAssetSize !== undefined) {
+        if (O_NOFOLLOW === 0) {
+            const entry = await lstat(path, { bigint: true });
+            if (!entry.isFile() || entry.dev !== metadata.dev || entry.ino !== metadata.ino) {
+                fail(`${name}: expected a regular file`);
+            }
+        }
+        if (expectedAssetSize === undefined) {
+            if (metadata.size > MAX_JSON_BYTES) {
+                fail(`${name}: exceeds ${MAX_JSON_BYTES} bytes`);
+            }
+        } else {
             checkReleaseAssetLimit(name, metadata.size);
-            if (metadata.size !== expectedAssetSize) {
+            if (metadata.size !== BigInt(expectedAssetSize)) {
                 fail(`${name}: size does not match the manifest`);
             }
         }
+        // The inclusive end allows one extra byte to detect growth after stat.
         const end = expectedAssetSize ?? MAX_JSON_BYTES;
         const stream: AsyncIterable<unknown> = file.createReadStream({ start: 0, end, autoClose: false });
         for await (const chunk of stream) {
