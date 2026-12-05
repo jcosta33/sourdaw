@@ -154,27 +154,34 @@ describe('delivery entry points', () => {
             reviewedFullDiff: true,
             evidence: 'read patch',
         });
-        expect(
-            cli('worker', 'blind', 'worker', {
-                sliceId: 'slice',
-                requestId: 'review',
-                headSha: diff.headSha,
-                stance: 'correctness',
-                bundle: temp,
-            }).granted
-        ).toBe(true);
+        const originalBlind = {
+            sliceId: 'slice',
+            requestId: 'review',
+            headSha: diff.headSha,
+            stance: 'correctness',
+            bundle: temp,
+        };
+        expect(cli('worker', 'blind', 'worker', originalBlind).granted).toBe(true);
         writeFileSync(join(lane, 'example'), 'new head\n');
         git(lane, 'add', 'example');
         git(lane, 'commit', '-m', 'new head');
-        expect(() =>
-            cli('worker', 'blind', 'worker', {
-                sliceId: 'slice',
-                requestId: 'review',
-                headSha: diff.headSha,
-                stance: 'correctness',
-                bundle: temp,
-            })
-        ).toThrow('fresh exact-head worker signoff required');
+        const currentHead = git(lane, 'rev-parse', 'HEAD');
+        expect(() => cli('worker', 'blind', 'worker', { ...originalBlind, headSha: currentHead })).toThrow(
+            'fresh exact-head worker signoff required'
+        );
+        const newDiff = cli('worker', 'review-diff', 'worker', { sliceId: 'slice' });
+        expect(newDiff.headSha).toBe(currentHead);
+        cli('worker', 'signoff', 'worker', {
+            sliceId: 'slice',
+            baseSha: newDiff.baseSha,
+            headSha: newDiff.headSha,
+            digest: newDiff.digest,
+            reviewedFullDiff: true,
+            evidence: 'read new full patch',
+        });
+        expect(() => cli('worker', 'blind', 'worker', originalBlind)).toThrow(
+            'fresh exact-head worker signoff required'
+        );
         const managed = join(temp, 'managed');
         expect(cli('manager', 'init', 'manager', { projectId: 'managed-project' }, managed).created).toBe(true);
         expect(cli('manager', 'init', 'manager', { projectId: 'managed-project' }, managed).resumed).toBe(true);
