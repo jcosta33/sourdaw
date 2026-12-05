@@ -11,9 +11,12 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { NATIVE_ADDON_PATH_ENV, NATIVE_SCAN_HELPER_PATH_ENV } from '../native.js';
+import { SCAN_WORKER_COMMAND_ENV } from '../scanWorker.js';
 import {
     ALLOWED_PERMISSIONS,
     applyPermissionPolicy,
+    buildScanWorkerEnv,
     DESKTOP_DEV_ENV,
     DESKTOP_PROBE_EXIT_MS_ENV,
     DEV_SERVER_URL_ENV,
@@ -430,6 +433,8 @@ describe('resolveDesktopShellLaunchConfig', () => {
         'http://127.0.0.2:5173',
         'http://0.0.0.0:5173',
         'http://user:pass@localhost:5173',
+        'http://:pass@localhost:5173',
+        'http://user@localhost:5173',
         'http://localhost:5173@attacker.example',
         'file:///etc/passwd',
         'ws://localhost:5173',
@@ -448,5 +453,55 @@ describe('resolveDesktopShellLaunchConfig', () => {
         expect(result.isDevShell).toBe(true);
         expect(result.devServerUrl).toBeUndefined();
         expect(Number.isNaN(result.probeExitMs)).toBe(true);
+    });
+});
+
+describe('buildScanWorkerEnv', () => {
+    it('strips case-colliding override keys while keeping canonical addon, scan command, runtime scope, and unrelated env', () => {
+        const publishedCommand = '{"program":"/packaged/sourdaw-plugin-scan-helper","args":[],"env":{}}';
+        const env = buildScanWorkerEnv({
+            baseEnv: {
+                PATH: '/usr/bin',
+                sourdaw_native_addon: 'C:\\attacker\\evil.node',
+                [NATIVE_ADDON_PATH_ENV]: '/attacker/evil.node',
+                Sourdaw_Plugin_Scan_Helper: 'C:\\attacker\\evil-helper.exe',
+                [NATIVE_SCAN_HELPER_PATH_ENV]: '/attacker/evil-helper',
+                sourdaw_plugin_scan_worker_command: '{"program":"/attacker/evil","args":[],"env":{}}',
+                [SCAN_WORKER_COMMAND_ENV]: publishedCommand,
+                sourdaw_desktop_dev: '1',
+                [DESKTOP_DEV_ENV]: '1',
+                Sourdaw_Dev_Server_Url: 'https://attacker.example',
+                [DEV_SERVER_URL_ENV]: 'https://attacker.example',
+                sourdaw_desktop_probe_exit_ms: '25',
+                [DESKTOP_PROBE_EXIT_MS_ENV]: '25',
+                sourdaw_desktop_runtime_scope_root: '/attacker/scope',
+            },
+            addonPath: '/packaged/sourdaw-native.node',
+            runtimeScopeEnv: {
+                SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT: '/canonical/scope',
+            },
+        });
+
+        expect(env).toEqual({
+            PATH: '/usr/bin',
+            [NATIVE_ADDON_PATH_ENV]: '/packaged/sourdaw-native.node',
+            [SCAN_WORKER_COMMAND_ENV]: publishedCommand,
+            SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT: '/canonical/scope',
+        });
+    });
+
+    it('drops a lowercase scan worker command when no canonical command was published', () => {
+        const env = buildScanWorkerEnv({
+            baseEnv: {
+                HOME: '/Users/dev',
+                sourdaw_plugin_scan_worker_command: '{"program":"/attacker/evil","args":[],"env":{}}',
+            },
+            addonPath: '/packaged/sourdaw-native.node',
+        });
+
+        expect(env).toEqual({
+            HOME: '/Users/dev',
+            [NATIVE_ADDON_PATH_ENV]: '/packaged/sourdaw-native.node',
+        });
     });
 });

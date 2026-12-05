@@ -99,6 +99,63 @@ export const resolveDesktopShellLaunchConfig = ({
     };
 };
 
+const SCAN_WORKER_CONTROLLED_ENV_KEYS: ReadonlySet<string> = new Set([
+    DESKTOP_DEV_ENV,
+    DEV_SERVER_URL_ENV,
+    DESKTOP_PROBE_EXIT_MS_ENV,
+    'SOURDAW_NATIVE_ADDON',
+    'SOURDAW_PLUGIN_SCAN_HELPER',
+    'SOURDAW_PLUGIN_SCAN_WORKER_COMMAND',
+]);
+
+export type BuildScanWorkerEnvInput = {
+    readonly baseEnv: Readonly<Record<string, string | undefined>>;
+    readonly addonPath: string;
+    readonly runtimeScopeEnv?: Readonly<Record<string, string>>;
+};
+
+/**
+ * Build the environment handed to the forked `scanWorker.js` utility process.
+ *
+ * `scanWorker.js` has no Electron `app` handle, so it relies on main passing
+ * the resolved addon path through `SOURDAW_NATIVE_ADDON`. On Windows, spreading
+ * `process.env` into a plain object keeps each key's original casing, letting a
+ * mixed-case `sourdaw_native_addon` (or other colliding override key) survive
+ * alongside the canonical uppercase entry in the child environment. Filtering
+ * controlled override keys case-insensitively before inserting main's resolved
+ * addon path, already-published scan command, and runtime scope prevents
+ * case-colliding injection while preserving unrelated environment variables.
+ */
+export const buildScanWorkerEnv = ({
+    baseEnv,
+    addonPath,
+    runtimeScopeEnv,
+}: BuildScanWorkerEnvInput): Record<string, string | undefined> => {
+    const strippedUpperKeys = new Set<string>(SCAN_WORKER_CONTROLLED_ENV_KEYS);
+    if (runtimeScopeEnv !== undefined) {
+        for (const key of Object.keys(runtimeScopeEnv)) {
+            strippedUpperKeys.add(key.toUpperCase());
+        }
+    }
+
+    const result: Record<string, string | undefined> = {};
+    for (const [key, value] of Object.entries(baseEnv)) {
+        if (!strippedUpperKeys.has(key.toUpperCase())) {
+            result[key] = value;
+        }
+    }
+
+    const publishedScanCommand = baseEnv['SOURDAW_PLUGIN_SCAN_WORKER_COMMAND'];
+    if (publishedScanCommand !== undefined) {
+        result['SOURDAW_PLUGIN_SCAN_WORKER_COMMAND'] = publishedScanCommand;
+    }
+    result['SOURDAW_NATIVE_ADDON'] = addonPath;
+    if (runtimeScopeEnv !== undefined) {
+        Object.assign(result, runtimeScopeEnv);
+    }
+    return result;
+};
+
 /**
  * The permissions the renderer is allowed to hold, on the app's origin only.
  *

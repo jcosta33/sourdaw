@@ -89,6 +89,7 @@ import { createScanSupervisor, type ScanSupervisor } from './scan.js';
 import { publishScanWorkerLaunch } from './scanWorker.js';
 import {
     applyPermissionPolicy,
+    buildScanWorkerEnv,
     decideWindowOpen,
     DEV_SERVER_URL_ENV,
     isNavigationAllowed,
@@ -699,11 +700,11 @@ const createUtilityScanSupervisor = (addonPath: string): ScanSupervisor =>
             // built, and that one publish is the only place the command is
             // computed.
             const child = utilityProcess.fork(join(import.meta.dirname, 'scanWorker.js'), [], {
-                env: {
-                    ...process.env,
-                    [NATIVE_ADDON_PATH_ENV]: addonPath,
-                    ...runtimeScope?.environment,
-                },
+                env: buildScanWorkerEnv({
+                    baseEnv: process.env,
+                    addonPath,
+                    runtimeScopeEnv: runtimeScope?.environment,
+                }),
                 stdio: 'ignore',
             });
             return {
