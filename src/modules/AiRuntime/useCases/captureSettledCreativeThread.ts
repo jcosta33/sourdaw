@@ -3,7 +3,11 @@ import { captureProjectIdentity, settlePendingProjectWritesAndCaptureRevision } 
 import { MAX_THREAD_REQUEST_LENGTH } from '../models/ThreadContext';
 import { agentRunStore } from '../stores/agentRunStore';
 import { chatStore } from '../stores/chatStore';
-import { readCreativeThreadSession, rememberCreativeThreadOutcome } from '../stores/creativeThreadSessionMirror';
+import {
+    type CreativeThreadOutcome,
+    readCreativeThreadSession,
+    rememberCreativeThreadOutcome,
+} from '../stores/creativeThreadSessionMirror';
 import { type PendingAppActionConfirmation } from '../stores/pendingActionConfirmationStore';
 import { buildThreadContext, readThreadWindow } from '../transformers/buildThreadContext';
 
@@ -15,38 +19,76 @@ type CaptureSettledCreativeThreadInput = {
     disposition: 'committed' | 'cancelled';
 };
 
-export function captureSettledCreativeThread({ confirmation, disposition }: CaptureSettledCreativeThreadInput): void {
-    const projectIdentity = confirmation.approvalSnapshot.commandBatch?.authority.projectId;
-    if (projectIdentity !== captureProjectIdentity()) {
-        return;
-    }
+function readSettledCard(confirmation: PendingAppActionConfirmation) {
     const sources = readChatThreadContextSources({ confirmationId: confirmation.id, runId: confirmation.runId });
     const window = readThreadWindow(sources.messages);
     const messageIndex = window.findIndex((message) => message.id === confirmation.assistantMessageId);
     const message = window[messageIndex];
     if (message?.role !== 'assistant' || message.pendingActionConfirmationId !== confirmation.id) {
-        return;
+        return null;
     }
     const card = sources.confirmations.find((candidate) => candidate.id === confirmation.id);
     const [creativeAuthorityId] = new Set(card?.creativeAuthorityIds);
     if (card === undefined || creativeAuthorityId === undefined) {
-        return;
+        return null;
     }
     const thread = buildThreadContext({
         ...sources,
         messages: [message],
         confirmations: [card],
     });
-    const outcome = disposition === 'committed' ? thread?.lastCommit : thread?.lastCancelled;
-    const run = agentRunStore.value?.runs.find(({ runId }) => runId === confirmation.runId);
-    if (outcome?.creativeInterpretation === undefined || outcome.batchId === undefined || run === undefined) {
-        return;
+    if (thread === null) {
+        return null;
     }
-    const receiptId = disposition === 'committed' ? thread?.lastCommit?.receiptIds[0] : null;
-    if (receiptId === undefined) {
-        return;
-    }
+    return {
+        thread,
+        creativeAuthorityId,
+        newerTurns: window.slice(messageIndex + 1).filter((item) => item.role === 'user').length,
+    };
+}
 
+function projectSettledCreativeOutcome({
+    confirmation,
+    disposition,
+}: CaptureSettledCreativeThreadInput): CreativeThreadOutcome | null {
+    const card = readSettledCard(confirmation);
+    if (card === null) {
+        return null;
+    }
+    const { thread, creativeAuthorityId, newerTurns } = card;
+    const outcome = disposition === 'committed' ? thread.lastCommit : thread.lastCancelled;
+    const receiptId = disposition === 'committed' ? thread.lastCommit?.receiptIds[0] : null;
+    const run = agentRunStore.value?.runs.find(({ runId }) => runId === confirmation.runId);
+    if (
+        outcome?.creativeInterpretation === undefined ||
+        outcome.batchId === undefined ||
+        run === undefined ||
+        receiptId === undefined
+    ) {
+        return null;
+    }
+    return {
+        runId: confirmation.runId,
+        batchId: outcome.batchId,
+        confirmationId: confirmation.id,
+        receiptId,
+        creativeAuthorityId,
+        creativeInterpretation: outcome.creativeInterpretation,
+        request: run.request.slice(0, MAX_THREAD_REQUEST_LENGTH),
+        commands: outcome.commands,
+        newerTurns,
+    };
+}
+
+export function captureSettledCreativeThread({ confirmation, disposition }: CaptureSettledCreativeThreadInput): void {
+    const projectIdentity = confirmation.approvalSnapshot.commandBatch?.authority.projectId;
+    if (projectIdentity !== captureProjectIdentity()) {
+        return;
+    }
+    const outcome = projectSettledCreativeOutcome({ confirmation, disposition });
+    if (outcome === null) {
+        return;
+    }
     try {
         settlePendingProjectWritesAndCaptureRevision();
         const retained = readCreativeThreadSessionForProject(readCreativeThreadSession());
@@ -54,26 +96,13 @@ export function captureSettledCreativeThread({ confirmation, disposition }: Capt
             retained === null ||
             projectIdentity !== captureProjectIdentity() ||
             !chatStore.value?.messages.some(
-                (item) => item.id === message.id && item.pendingActionConfirmationId === confirmation.id
+                (item) =>
+                    item.id === confirmation.assistantMessageId && item.pendingActionConfirmationId === confirmation.id
             )
         ) {
             return;
         }
-        rememberCreativeThreadOutcome(
-            retained.scope,
-            {
-                runId: confirmation.runId,
-                batchId: outcome.batchId,
-                confirmationId: confirmation.id,
-                receiptId,
-                creativeAuthorityId,
-                creativeInterpretation: outcome.creativeInterpretation,
-                request: run.request.slice(0, MAX_THREAD_REQUEST_LENGTH),
-                commands: outcome.commands,
-                newerTurns: window.slice(messageIndex + 1).filter((item) => item.role === 'user').length,
-            },
-            retained.outcomes
-        );
+        rememberCreativeThreadOutcome(retained.scope, outcome, retained.outcomes);
     } catch {
         // A missing document witness must not change the user's completed result.
     }

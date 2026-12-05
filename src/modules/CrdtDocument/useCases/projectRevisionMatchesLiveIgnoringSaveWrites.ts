@@ -1,6 +1,5 @@
-import { rootRevisionMatching } from './projectRevisionMatchesLiveIgnoringCommandCheckpoint';
-
 import { projectDocumentWithoutCommandCheckpointOrSaveWrites } from './projectDocumentWithoutCommandCheckpointOrSaveWrites';
+import { rootRevisionMatching } from './projectRevisionMatchesLiveIgnoringCommandCheckpoint';
 
 /**
  * As `projectRevisionMatchesLiveIgnoringCommandCheckpoint`, and also tolerating what a save writes

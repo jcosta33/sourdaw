@@ -4,10 +4,106 @@ import { readPublicCreativeInterpretation } from '../models/CreativeInterpretati
 import { MAX_THREAD_REQUEST_LENGTH, type ThreadContext } from '../models/ThreadContext';
 import { agentRunStore } from '../stores/agentRunStore';
 import { type CreativeThreadOutcome, readCreativeThreadSession } from '../stores/creativeThreadSessionMirror';
-import { buildThreadContext, readThreadCommitStanding } from '../transformers/buildThreadContext';
+import {
+    buildThreadContext,
+    readThreadCommitStanding,
+    type ThreadContextSources,
+} from '../transformers/buildThreadContext';
 
 import { readChatThreadContextSources } from './readChatThreadContextSources';
 import { readCreativeThreadSessionForProject } from './readCreativeThreadSessionForProject';
+
+type RestoredOutcome =
+    | { kind: 'committed'; entry: NonNullable<ThreadContext['lastCommit']>; request: string }
+    | { kind: 'cancelled'; entry: NonNullable<ThreadContext['lastCancelled']>; request: string };
+
+function canFillMissingOutcome(
+    outcome: CreativeThreadOutcome,
+    live: ThreadContext | null,
+    confirmations: ThreadContextSources['confirmations']
+): boolean {
+    const liveOutcome = outcome.receiptId === null ? live?.lastCancelled : live?.lastCommit;
+    return !liveOutcome && !confirmations.some(({ id }) => id === outcome.confirmationId);
+}
+
+function readScopedOutcomes(
+    live: ThreadContext | null,
+    confirmations: ThreadContextSources['confirmations']
+): CreativeThreadOutcome[] {
+    const saved = readCreativeThreadSession();
+    if (saved === null) {
+        return [];
+    }
+    const candidates = saved.outcomes.filter((outcome) => canFillMissingOutcome(outcome, live, confirmations));
+    if (candidates.length === 0) {
+        return [];
+    }
+    try {
+        settlePendingProjectWritesAndCaptureRevision();
+        return readCreativeThreadSessionForProject({ ...saved, outcomes: candidates })?.outcomes ?? [];
+    } catch {
+        return [];
+    }
+}
+
+function readOutcomeRun(outcome: CreativeThreadOutcome) {
+    const run = agentRunStore.value?.runs.find(({ runId }) => runId === outcome.runId);
+    if (run === undefined || run.request.slice(0, MAX_THREAD_REQUEST_LENGTH) !== outcome.request) {
+        return null;
+    }
+    const interpretation = readPublicCreativeInterpretation(run.plan?.applicationToolReceipts ?? [], [
+        outcome.creativeAuthorityId,
+    ]);
+    return interpretation === outcome.creativeInterpretation ? run : null;
+}
+
+function projectRestoredOutcome(outcome: CreativeThreadOutcome, sources: ThreadContextSources): RestoredOutcome | null {
+    const run = readOutcomeRun(outcome);
+    if (run === null) {
+        return null;
+    }
+    const { runId, batchId, confirmationId, receiptId, creativeInterpretation, commands, request } = outcome;
+    const batch = run.batches.find((candidate) => candidate.batchId === batchId);
+    const receipt = run.receipts.find((candidate) => candidate.workId === batchId);
+    const entry = { runId, batchId, confirmationId, creativeInterpretation, commands };
+    if (receiptId === null) {
+        return batch?.status === 'cancelled' && receipt === undefined ? { kind: 'cancelled', entry, request } : null;
+    }
+    if (
+        batch?.status !== 'committed' ||
+        batch.receiptIdentity !== receiptId ||
+        receipt?.receiptIdentity !== receiptId
+    ) {
+        return null;
+    }
+    return {
+        kind: 'committed',
+        entry: {
+            ...entry,
+            receiptIds: [receiptId],
+            standing: readThreadCommitStanding(receipt, sources),
+            restoredFromSession: true,
+            measuredDeltas: [],
+        },
+        request,
+    };
+}
+
+function mergeRestoredOutcomes(live: ThreadContext | null, restored: readonly RestoredOutcome[]): ThreadContext | null {
+    const newest = restored.at(-1);
+    if (newest === undefined) {
+        return live;
+    }
+    const previous = live ?? { requests: [], pendingProposal: null, lastCommit: null };
+    const cancelled = restored.find((outcome) => outcome.kind === 'cancelled');
+    const committed = restored.find((outcome) => outcome.kind === 'committed');
+    return {
+        ...previous,
+        requests: [newest.request, ...previous.requests],
+        lastCommit: committed?.entry ?? previous.lastCommit,
+        ...(cancelled ? { lastCancelled: cancelled.entry } : {}),
+    };
+}
 
 /**
  * The chat thread's state before the next request joins it. Only live chat can report a pending
@@ -19,85 +115,8 @@ export function readChatThreadContext(): ThreadContext | null {
     if (live?.lastCommit && live.lastCancelled) {
         return live;
     }
-
-    const saved = readCreativeThreadSession();
-    if (
-        saved === null ||
-        !saved.outcomes.some(
-            ({ receiptId, confirmationId }) =>
-                (receiptId === null ? !live?.lastCancelled : !live?.lastCommit) &&
-                !sources.confirmations.some(({ id }) => id === confirmationId)
-        )
-    ) {
-        return live;
-    }
-    let outcomes: CreativeThreadOutcome[];
-    try {
-        settlePendingProjectWritesAndCaptureRevision();
-        outcomes = readCreativeThreadSessionForProject(saved)?.outcomes ?? [];
-    } catch {
-        return live;
-    }
-
-    let lastCommit = live?.lastCommit ?? null;
-    let lastCancelled = live?.lastCancelled;
-    let newestRequest: string | undefined;
-    for (const outcome of outcomes) {
-        const {
-            runId,
-            batchId,
-            confirmationId,
-            receiptId,
-            creativeAuthorityId,
-            creativeInterpretation,
-            commands,
-            request,
-        } = outcome;
-        if (sources.confirmations.some(({ id }) => id === confirmationId)) {
-            continue;
-        }
-        const run = agentRunStore.value?.runs.find((candidate) => candidate.runId === runId);
-        if (
-            run === undefined ||
-            run.request.slice(0, MAX_THREAD_REQUEST_LENGTH) !== request ||
-            readPublicCreativeInterpretation(run.plan?.applicationToolReceipts ?? [], [creativeAuthorityId]) !==
-                creativeInterpretation
-        ) {
-            continue;
-        }
-        const batch = run.batches.find((candidate) => candidate.batchId === batchId);
-        const receipt = run.receipts.find((candidate) => candidate.workId === batchId);
-        if (receiptId === null && !lastCancelled && batch?.status === 'cancelled' && receipt === undefined) {
-            lastCancelled = { runId, batchId, confirmationId, creativeInterpretation, commands };
-            newestRequest = request;
-        } else if (
-            receiptId !== null &&
-            lastCommit === null &&
-            batch?.status === 'committed' &&
-            batch.receiptIdentity === receiptId &&
-            receipt?.receiptIdentity === receiptId
-        ) {
-            lastCommit = {
-                runId,
-                batchId,
-                confirmationId,
-                creativeInterpretation,
-                commands,
-                receiptIds: [receiptId],
-                standing: readThreadCommitStanding(receipt, sources),
-                restoredFromSession: true,
-                measuredDeltas: [],
-            };
-            newestRequest = request;
-        }
-    }
-    if (newestRequest === undefined) {
-        return live;
-    }
-    return {
-        requests: [newestRequest, ...(live?.requests ?? [])],
-        pendingProposal: live?.pendingProposal ?? null,
-        lastCommit,
-        ...(lastCancelled ? { lastCancelled } : {}),
-    };
+    const restored = readScopedOutcomes(live, sources.confirmations)
+        .map((outcome) => projectRestoredOutcome(outcome, sources))
+        .filter((outcome) => outcome !== null);
+    return mergeRestoredOutcomes(live, restored);
 }

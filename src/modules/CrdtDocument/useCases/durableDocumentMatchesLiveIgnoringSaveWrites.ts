@@ -1,5 +1,5 @@
-import { rootRevisionMatching } from './projectRevisionMatchesLiveIgnoringCommandCheckpoint';
 import { projectDocumentWithoutCommandCheckpointOrSaveWrites } from './projectDocumentWithoutCommandCheckpointOrSaveWrites';
+import { rootRevisionMatching } from './projectRevisionMatchesLiveIgnoringCommandCheckpoint';
 
 /**
  * Check a document witness across sessions, where revision epochs cannot survive. Only a forward
