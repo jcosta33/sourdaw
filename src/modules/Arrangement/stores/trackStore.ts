@@ -949,7 +949,7 @@ function encode_track_for_crdt(track: Track): Track {
  * filled legacy value never lands in the document on an unrelated write. See
  * `StoredDeviceParameterMigration`.
  */
-function encode_tracks_for_crdt(tracks: Track[]): Track[] {
+export function encodeTracksForCrdt(tracks: Track[]): Track[] {
     const encoded = tracks.map(encode_track_for_crdt);
     return encoded.every((track, index) => track === tracks[index]) ? tracks : encoded;
 }
@@ -959,7 +959,7 @@ export const trackStore = createStore<TrackStoreState>({
         DOC_PREFIX_ROOT,
         'tracks',
         {
-            toCrdt: ({ tracks }) => ({ tracks: encode_tracks_for_crdt(tracks) }),
+            toCrdt: ({ tracks }) => ({ tracks: encodeTracksForCrdt(tracks) }),
             fromCrdt: sanitize_track_store_state_from_crdt,
             isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) => nextValue.tracks === currentValue.tracks,
             preserveLocalRuntimeStateOnRecompute: true,

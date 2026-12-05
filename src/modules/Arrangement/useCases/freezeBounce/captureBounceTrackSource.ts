@@ -19,7 +19,7 @@ import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
 import { getTrackEligibility } from '../../stores/trackEligibility';
-import { trackStore } from '../../stores/trackStore';
+import { encodeTracksForCrdt, trackStore } from '../../stores/trackStore';
 import { selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
@@ -123,17 +123,18 @@ function collectSourceClipIds(sourceTracks: Track[], lanes: ProjectSource['takeL
 
 function buildLiveSourceDocument(project: ProjectSource, session: SessionSource): Readonly<Record<string, unknown>> {
     return {
-        tracks: project.tracks,
+        tracks: project.tracks ? { ...project.tracks, tracks: encodeTracksForCrdt(project.tracks.tracks) } : null,
         midi: project.midi,
         transport: project.transport,
         tempoMap: project.tempoMap,
         timeSignatureMap: project.timeSignatureMap,
         automation: { lanes: getAutomationLanes() },
         takeLanes: project.takeLanes,
-        gainEnvelopes: project.gainEnvelopes,
+        gainEnvelopes: { envelopes: project.gainEnvelopes },
         sidechainRoutes: project.sidechainRoutes,
         vcaGroups: project.vcaGroups,
         adjustmentLayers: session.adjustmentLayers,
+        modulation: { modulators: session.modulators },
         grooveTemplates: project.grooveTemplates,
         chordTrack: project.chordTrack,
         yeast: project.yeastProcessorsByDevice,
@@ -215,7 +216,7 @@ function buildCommitValidation({
     const projectAfter = selectionBounceSourceProjection(afterTrackIds, afterClipIds);
     const expectedAfter = projectAfter({
         ...root,
-        tracks: { tracks: outcome.replacementTracks },
+        tracks: { tracks: encodeTracksForCrdt(outcome.replacementTracks) },
         automation: resolveExpectedAutomationAfter(root.automation, outcome.retiredAutomationLaneIds),
     });
     return {

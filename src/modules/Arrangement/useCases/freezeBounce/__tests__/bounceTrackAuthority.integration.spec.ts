@@ -7,7 +7,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { cacheAudioBuffer, getCachedAudioBuffer, getCompensationDelay } from '#/modules/AudioEngine/useCases';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { createAutomationLane } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
@@ -42,6 +42,7 @@ import { setNotificationEventBus, type NotifyPayload } from '#/utils/Notificatio
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { type Track } from '../../../models/Track';
+import { gainEnvelopeStore } from '../../../stores/gainEnvelopeStore';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../arrangementEventBus';
@@ -65,10 +66,10 @@ vi.mock('../renderOffline', () => ({ renderTrackOffline: vi.fn() }));
 registerSupportingServicePorts();
 
 const notifications: NotifyPayload[] = [];
-let publicationFault: 'none' | 'late-source' = 'none';
+let publicationFault: 'none' | 'late-source' | 'late-modulation' = 'none';
 let publicationFaultCalls = 0;
 
-type RawRoot = { tracks?: { tracks: Track[] } };
+type RawRoot = { tracks?: { tracks: Track[] }; modulation?: { modulators: unknown[] } };
 
 const BOUNCE_NEW_TRACK: BounceOptions = {
     includeInserts: true,
@@ -189,6 +190,41 @@ beforeEach(() => {
                         }
                     },
                 });
+            } else if (publicationFault === 'late-modulation') {
+                publicationFaultCalls++;
+                publicationFault = 'none';
+                mutateCrdtDoc<RawRoot>({
+                    id: 'root',
+                    changeFn: (document) => {
+                        document.modulation = {
+                            modulators: [
+                                {
+                                    id: 'late-mod',
+                                    name: 'Late LFO',
+                                    trackId: 'track-1',
+                                    kind: 'lfo',
+                                    config: {
+                                        kind: 'lfo',
+                                        waveform: 'sine',
+                                        rate: 2,
+                                        sync: false,
+                                        phase: 0,
+                                        depth: 0.5,
+                                    },
+                                    mappings: [
+                                        {
+                                            targetTrackId: 'track-1',
+                                            targetDeviceId: 'dev-1',
+                                            targetParamId: 'gain',
+                                            amount: 0.5,
+                                        },
+                                    ],
+                                    enabled: true,
+                                },
+                            ],
+                        };
+                    },
+                });
             }
             mutateCrdtDoc({ id: docId, changeFn, beforeChange, localSlots: changedKeys, message, snapshotTransaction });
         },
@@ -221,6 +257,8 @@ beforeEach(() => {
     transportStore.set({ ...defaultTransportState, tempo: 120 });
     tempoMapStore.set({ changes: [] });
     automationStore.set({ lanes: [] });
+    modulationStore.set({ modulators: [] });
+    gainEnvelopeStore.set({ envelopes: {} });
     takeLaneStore.set({ lanes: [] });
 
     trackStore.set({
@@ -349,11 +387,12 @@ describe('bounceTrack async authority and source guards', () => {
     it.each([
         'clip-edit',
         'device-edit',
-        'source-aba',
         'root-replacement',
         'project-identity',
         'arrangement',
         'automation',
+        'gain-envelope',
+        'modulation',
         'buffer',
         'cancel',
     ] as const)('refuses held bounceInPlace after %s without mutating tracks or caching buffers', async (change) => {
@@ -379,15 +418,6 @@ describe('bounceTrack async authority and source guards', () => {
                     devices: [{ ...track.devices[0]!, bypassed: true }],
                 })),
             });
-        } else if (change === 'source-aba') {
-            await executeAppAction({
-                type: 'slipClipContent',
-                payload: { clipId: 'source', clipType: 'audio', offset: 3 },
-            });
-            await executeAppAction({
-                type: 'slipClipContent',
-                payload: { clipId: 'source', clipType: 'audio', offset: 1 },
-            });
         } else if (change === 'root-replacement') {
             const doc = getCrdtDoc('root');
             if (!doc) {
@@ -408,6 +438,37 @@ describe('bounceTrack async authority and source guards', () => {
             const lane = createAutomationLane('track-1', 'gain', 'Gain');
             lane.points = [{ beat: 0, value: 0.25, curve: 'linear', tension: 0 }];
             automationStore.set({ lanes: [lane] });
+        } else if (change === 'gain-envelope') {
+            gainEnvelopeStore.set({
+                envelopes: {
+                    source: {
+                        clipId: 'source',
+                        enabled: true,
+                        points: [{ id: 'pt-1', beatOffset: 1, gainDb: -6 }],
+                    },
+                },
+            });
+        } else if (change === 'modulation') {
+            modulationStore.set({
+                modulators: [
+                    {
+                        id: 'mod-1',
+                        name: 'LFO 1',
+                        trackId: 'track-1',
+                        kind: 'lfo',
+                        config: { kind: 'lfo', waveform: 'sine', rate: 2, sync: false, phase: 0, depth: 0.5 },
+                        mappings: [
+                            {
+                                targetTrackId: 'track-1',
+                                targetDeviceId: 'dev-1',
+                                targetParamId: 'gain',
+                                amount: 0.5,
+                            },
+                        ],
+                        enabled: true,
+                    },
+                ],
+            });
         } else if (change === 'buffer') {
             cacheAudioBuffer({ bufferId: 'buffer-1', buffer: pcmBuffer(384000) });
             cache.mockClear();
@@ -436,6 +497,124 @@ describe('bounceTrack async authority and source guards', () => {
             )
         ).toBe(true);
     });
+
+    it('refuses held bounceInPlace after an equal-state CRDT A-B-A edit via revision history', async () => {
+        const gate = gateRender();
+        const pending = executeAppAction({ type: 'bounceInPlace', payload: { trackId: 'track-1' } });
+        await gate.entered;
+        const before = rawTracks();
+
+        await executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: 'track-1', expectedGain: 0.5, gain: 0.25 },
+        });
+        await executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: 'track-1', expectedGain: 0.25, gain: 0.5 },
+        });
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(before);
+
+        const undoBefore = undoStore.value?.past.length ?? 0;
+        gate.release(pcmBuffer());
+        await pending;
+        flushAutomergeStorageWrites();
+
+        expect(rawTracks()).toEqual(before);
+        expect(cache).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(undoBefore);
+        expect(notifications).toEqual([
+            { message: 'Bounce cancelled because its source changed during rendering.', level: 'warning' },
+        ]);
+    });
+
+    it('refuses held bounceInPlace when a peer leader automation lane linked to the target changes during render', async () => {
+        const peerLeader = createAutomationLane('peer', 'gain', 'Peer Gain');
+        peerLeader.points = [{ beat: 0, value: 0.8, curve: 'linear', tension: 0 }];
+        const targetFollower = {
+            ...createAutomationLane('track-1', 'gain', 'Target Gain'),
+            linkedLaneId: peerLeader.id,
+        };
+        automationStore.set({ lanes: [peerLeader, targetFollower] });
+        flushAutomergeStorageWrites();
+
+        const gate = gateRender();
+        const pending = executeAppAction({ type: 'bounceInPlace', payload: { trackId: 'track-1' } });
+        await gate.entered;
+
+        const updatedLeader = {
+            ...peerLeader,
+            points: [{ beat: 0, value: 0.2, curve: 'linear' as const, tension: 0 }],
+        };
+        automationStore.set({ lanes: [updatedLeader, targetFollower] });
+        flushAutomergeStorageWrites();
+        const expected = rawTracks();
+
+        gate.release(pcmBuffer());
+        await pending;
+        flushAutomergeStorageWrites();
+
+        expect(rawTracks()).toEqual(expected);
+        expect(automationStore.value?.lanes[0]?.points[0]?.value).toBe(0.2);
+        expect(cache).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    it('refuses late pre-hydration root.modulation mutation at CRDT commit for bounceInPlace', async () => {
+        const before = rawTracks();
+        const gate = gateRender();
+        const pending = executeAppAction({ type: 'bounceInPlace', payload: { trackId: 'track-1' } });
+        await gate.entered;
+        publicationFault = 'late-modulation';
+        gate.release(pcmBuffer());
+
+        await expect(pending).rejects.toThrow();
+        expect(publicationFaultCalls).toBe(1);
+        expect(rawTracks()).toEqual(before);
+        expect(cache).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    it.each(['bounceInPlace', 'bounceToNewTrack'] as const)(
+        'commits %s cleanly when tracks hold legacy-filled built-in compressor parameter defaults',
+        async (type) => {
+            const state = trackStore.value!;
+            trackStore.set({
+                ...state,
+                tracks: state.tracks.map((track) => ({
+                    ...track,
+                    devices: [
+                        {
+                            id: `comp-${track.id}`,
+                            name: 'Compressor',
+                            type: 'builtin-compressor',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
+                    ],
+                })),
+            });
+            flushAutomergeStorageWrites();
+            trackStore.hydrate();
+            expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual({ 'comp-auto-makeup': 1 });
+            expect(rawTracks()[0]?.devices[0]?.parameterValues).toEqual({});
+
+            const gate = gateRender();
+            const pending = executeAppAction({ type, payload: { trackId: 'track-1' } });
+            await gate.entered;
+            const rendered = pcmBuffer();
+            gate.release(rendered);
+            await pending;
+            flushAutomergeStorageWrites();
+
+            expect(cache).toHaveBeenCalledTimes(1);
+            expect(undoStore.value?.past).toHaveLength(1);
+            const expectedTrackCount = type === 'bounceToNewTrack' ? 3 : 2;
+            expect(rawTracks()).toHaveLength(expectedTrackCount);
+            const bouncedTrackIndex = type === 'bounceToNewTrack' ? 2 : 1;
+            expect(rawTracks()[bouncedTrackIndex]?.devices).toEqual([]);
+        }
+    );
 
     it('refuses held bounceInPlace when a peer track gains a latency-producing device during render', async () => {
         const beforeDelay = getCompensationDelay('track-1');
@@ -604,7 +783,6 @@ describe('bounceTrack async authority and source guards', () => {
 
         const projectBTracks = switchToOtherProject();
         const projectBLanes = structuredClone(takeLaneStore.value?.lanes ?? []);
-        cache.mockClear();
 
         secondRelease.resolve(pcmBuffer());
         await pending;
@@ -615,5 +793,93 @@ describe('bounceTrack async authority and source guards', () => {
         expect(takeLaneStore.value?.lanes).toEqual(projectBLanes);
         expect(cache).not.toHaveBeenCalled();
         expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    it('aborts consolidateAllTracks without caching buffers when AbortSignal cancels mid-loop', async () => {
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: updateFixtureTrack(state.tracks, 'peer', (track) => ({
+                ...track,
+                clips: [ClipDummy.create({ id: 'peer-clip', trackId: 'peer', startBeat: 0, endBeat: 4 })],
+            })),
+        });
+        flushAutomergeStorageWrites();
+        const before = rawTracks();
+
+        const secondEntered = Promise.withResolvers<void>();
+        const secondRelease = Promise.withResolvers<AudioBuffer | null>();
+        vi.mocked(renderTrackOffline)
+            .mockResolvedValueOnce(pcmBuffer())
+            .mockImplementationOnce(() => {
+                secondEntered.resolve();
+                return secondRelease.promise;
+            });
+
+        const controller = new AbortController();
+        const pending = executeAppAction(
+            { type: 'consolidateAllTracks', payload: undefined },
+            { signal: controller.signal }
+        );
+        await secondEntered.promise;
+        controller.abort();
+        secondRelease.resolve(pcmBuffer());
+        await pending;
+        flushAutomergeStorageWrites();
+
+        expect(rawTracks()).toEqual(before);
+        expect(trackStore.value?.tracks).toEqual(before);
+        expect(cache).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    it('refuses a track inside consolidateAllTracks when its clip gain envelope changes during render', async () => {
+        const gate = gateRender();
+        const pending = executeAppAction({ type: 'consolidateAllTracks', payload: undefined });
+        await gate.entered;
+        const before = rawTracks();
+
+        gainEnvelopeStore.set({
+            envelopes: {
+                source: {
+                    clipId: 'source',
+                    enabled: true,
+                    points: [{ id: 'pt-consolidate', beatOffset: 1, gainDb: -3 }],
+                },
+            },
+        });
+
+        gate.release(pcmBuffer());
+        await pending;
+        flushAutomergeStorageWrites();
+
+        expect(rawTracks()).toEqual(before);
+        expect(cache).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    it('publishes all consolidated track buffers once consolidateAllTracks commits cleanly', async () => {
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: updateFixtureTrack(state.tracks, 'peer', (track) => ({
+                ...track,
+                clips: [ClipDummy.create({ id: 'peer-clip', trackId: 'peer', startBeat: 0, endBeat: 4 })],
+            })),
+        });
+        flushAutomergeStorageWrites();
+
+        const firstBuffer = pcmBuffer();
+        const secondBuffer = pcmBuffer();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(firstBuffer).mockResolvedValueOnce(secondBuffer);
+
+        await executeAppAction({ type: 'consolidateAllTracks', payload: undefined });
+        flushAutomergeStorageWrites();
+
+        const after = rawTracks();
+        expect(cache).toHaveBeenCalledTimes(2);
+        expect(getCachedAudioBuffer({ bufferId: after[0]!.clips[0]!.audioBufferId! })).toBe(firstBuffer);
+        expect(getCachedAudioBuffer({ bufferId: after[1]!.clips[0]!.audioBufferId! })).toBe(secondBuffer);
+        expect(undoStore.value?.past).toHaveLength(1);
     });
 });

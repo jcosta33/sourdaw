@@ -92,7 +92,8 @@ vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
     readBeatAtSamples: mocks.readBeatAtSamples,
 }));
 
-vi.mock('../../../stores/trackStore', () => ({
+vi.mock('../../../stores/trackStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../stores/trackStore')>()),
     trackStore: mocks.trackStore,
 }));
 

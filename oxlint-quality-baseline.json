@@ -7531,11 +7531,6 @@
             "count": 3
         }
     },
-    "src/modules/Arrangement/useCases/freezeBounce/selectionBounceSourceProjection.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/getAgentPresetDiscoveryManifest.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1

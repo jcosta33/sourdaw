@@ -59,8 +59,38 @@ function collectReplacedClipIdsByTrack(): ReadonlyMap<string, readonly string[]>
     return replaced;
 }
 
+function captureConsolidationAuthority(signal?: AbortSignal): () => boolean {
+    const rootIdentity = captureProjectRootIdentity();
+    const projectCreatedAt = projectStore.value?.createdAt;
+    const activeArrangementId = arrangementStore.value?.activeArrangementId;
+    return () =>
+        !signal?.aborted &&
+        captureProjectRootIdentity() === rootIdentity &&
+        projectStore.value?.createdAt === projectCreatedAt &&
+        arrangementStore.value?.activeArrangementId === activeArrangementId;
+}
+
+function toConsolidateResult(wroteAnyTrack: boolean, pendingPublishes: readonly (() => void)[]) {
+    if (!wroteAnyTrack) {
+        return { status: 'no-write' as const };
+    }
+    if (pendingPublishes.length === 0) {
+        return { status: 'written' as const };
+    }
+    const publishAll = () => {
+        for (const publish of pendingPublishes) {
+            publish();
+        }
+    };
+    return {
+        status: 'written' as const,
+        afterCommit: publishAll,
+        afterAmbiguousCommit: publishAll,
+    };
+}
+
 export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>({
-    execute: async (action) => {
+    execute: async (action, context) => {
         // Captured before the loop, while the command's storage transaction is
         // still ambient: only the first `bounceInPlace` runs before `execute`
         // crosses its first `await`, so a capture inside `bounceTrack` would
@@ -68,13 +98,7 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
         // bounce would commit on its own frame — outside the atomic commit the
         // command's undo entry and validators describe.
         const transactionScope = captureAutomergeStorageTransactionScope();
-        const rootIdentity = captureProjectRootIdentity();
-        const projectCreatedAt = projectStore.value?.createdAt;
-        const activeArrangementId = arrangementStore.value?.activeArrangementId;
-        const isCurrentProject = () =>
-            captureProjectRootIdentity() === rootIdentity &&
-            projectStore.value?.createdAt === projectCreatedAt &&
-            arrangementStore.value?.activeArrangementId === activeArrangementId;
+        const isCurrentProject = captureConsolidationAuthority(context?.signal);
 
         const trackIds = resolveEligibleTrackIds();
         if (trackIds.length === 0) {
@@ -89,6 +113,7 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
         // inert undo entry with no change behind it.
         let wroteAnyTrack = false;
         const writtenTrackIds: string[] = [];
+        const pendingPublishes: Array<() => void> = [];
         for (const trackId of trackIds) {
             if (!isCurrentProject()) {
                 return { status: 'no-write' };
@@ -98,7 +123,14 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
             // them *below* this command's entry, each holding a whole-`tracks` snapshot
             // taken part-way through the loop — so undoing past this command would put the
             // earlier bounces back rather than continue unwinding.
-            const wrote = await bounceInPlace(trackId, { recordUndoEntry: false, transactionScope });
+            const wrote = await bounceInPlace(trackId, {
+                recordUndoEntry: false,
+                transactionScope,
+                signal: context?.signal,
+                deferUndoEntry: (publish) => {
+                    pendingPublishes.push(publish);
+                },
+            });
             if (!isCurrentProject()) {
                 return { status: 'no-write' };
             }
@@ -129,7 +161,7 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
 
         // A partial write is still a write: some tracks bounced and their
         // clips changed, so the undo unit has real content to restore.
-        return { status: wroteAnyTrack ? 'written' : 'no-write' };
+        return toConsolidateResult(wroteAnyTrack, pendingPublishes);
     },
     describe: (action) => {
         const trackIds = resolveEligibleTrackIds();
