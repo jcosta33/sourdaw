@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -64,6 +65,10 @@ import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers
 
 import type { TrackRemovedPayload } from '../../../events/TrackRemovedEvent';
 import type { TrackSelectionChangedPayload } from '../../../events/TrackSelectionChangedEvent';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const noActionHistoryMetadataPort = {
     record: () => [],
@@ -273,7 +278,6 @@ describe('setCompRegion command integration', () => {
     });
 
     afterEach(() => {
-        commandProjectRevisionPort.setProvider(null);
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();
         clearUndoHistory();

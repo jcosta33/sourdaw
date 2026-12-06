@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -81,6 +82,7 @@ function sourceEntry(): number {
 describe('public tempo-map musical commands', () => {
     let disposeProjection: (() => void) | undefined;
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         Container.clear();
         setNotificationEventBus(
             createEventBus<{ 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload }>()

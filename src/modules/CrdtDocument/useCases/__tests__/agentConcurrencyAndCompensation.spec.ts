@@ -1,6 +1,7 @@
 import { change, clone, save } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     createAutomergeStorage,
@@ -249,6 +250,7 @@ function prepareTargetCommand() {
 
 describe('agent concurrency and compensation', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
         vi.stubGlobal('navigator', {
             ...navigator,
             locks: {
@@ -286,8 +288,6 @@ describe('agent concurrency and compensation', () => {
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();
         clearUndoHistory();
-        commandProjectRevisionPort.setProvider(null);
-        agentProjectInspectionPort.setProvider(null);
         agentProjectRepairStateStore.set(null);
         automergeRepository.reset();
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');

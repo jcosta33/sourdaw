@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -97,6 +98,10 @@ import { applyMorphedPatch } from '../../../useCases/presetMorph/applyMorphedPat
 import { readFermenterPatchOwner } from '../../../useCases/readFermenterPatchOwner';
 import { selectFermenterFilterChoice } from '../../../useCases/selectFermenterFilterChoice';
 import { FermenterPanel } from '../FermenterPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const audio = vi.hoisted(() => ({
     updateDeviceParam: vi.fn<(trackId: string, deviceId: string, paramId: string, value: number) => void>(),

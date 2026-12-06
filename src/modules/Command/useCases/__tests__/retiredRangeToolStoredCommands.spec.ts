@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -38,6 +39,7 @@ import { clearHandlerRegistry, getHandlerByType, registerHandlerMap } from '../.
 import { undoStore } from '../../stores/undoStore';
 import { clearUndoHistory } from '../clearUndoHistory';
 import { compileCommandArgumentMetadata } from '../commandArgumentMetadata';
+import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
 import { createVersionedCommandEnvelope } from '../createVersionedCommandEnvelope';
 import { executeAppAction } from '../executeAppAction';
 import { executeAppActionBatch } from '../executeAppActionBatch';
@@ -150,6 +152,12 @@ function store(action: AppAction): string {
         })
     );
 }
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+    // Overrides the shared fill's neutral revision, so the stored envelopes match the project they replay into.
+    commandProjectRevisionPort.setProvider(() => 'stored-revision');
+});
 
 describe('a stored command naming a retired range tool', () => {
     beforeEach(() => {

@@ -1,6 +1,7 @@
 import { change, clone, toJS } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -53,6 +54,10 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const runtimeMocks = vi.hoisted(() => ({ setTrackGain: vi.fn(), setTrackMute: vi.fn() }));
 
