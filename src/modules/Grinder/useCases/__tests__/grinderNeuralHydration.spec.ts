@@ -3188,4 +3188,330 @@ describe('live Grinder NAM reload hydration', () => {
         );
         expect(grinderNeuralHydration.isCurrent('grinder-remove-type-filter', token)).toBe(true);
     });
+
+    it('keeps dual unload armed when audioDevice.loaded webOnly reconciles legacy L before dual CRDT reconciliation', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [entryA] });
+        seedProjectDevice('track-1', {
+            id: 'grinder-web-before-dual-legacy',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-before-dual-legacy',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        expect(updateDevicePatch).toHaveBeenCalledTimes(1);
+        vi.mocked(updateDevicePatch).mockClear();
+
+        const legacyParams = {
+            neuralEnabled: 1,
+            engineMode: 1,
+            neuralModelMode: 1,
+            neuralCustomTier: 1,
+            neuralCustomInputDrive: 2.1,
+            neuralCustomAsymmetry: -0.2,
+            neuralCustomOutputTrim: 0.85,
+            neuralCustomContourMix: 0.3,
+            neuralCustomLstmBias: 0.05,
+            neuralCustomModelDigest0: -1,
+            neuralCustomModelDigest1: -1,
+            neuralCustomModelDigest2: -1,
+            neuralCustomModelDigest3: -1,
+        };
+        seedProjectDevice('track-1', {
+            id: 'grinder-web-before-dual-legacy',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: legacyParams,
+        });
+
+        // Web-only reload runs first: unloads Web Audio only, must NOT clear dual loaded state or digest.
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-before-dual-legacy',
+            logger: { warn: loggerWarn },
+            force: true,
+            webOnly: true,
+        });
+        expect(updateDevicePatch).toHaveBeenCalledTimes(1);
+        expect(updateDevicePatch).toHaveBeenLastCalledWith(
+            'track-1',
+            'grinder-web-before-dual-legacy',
+            expect.objectContaining({
+                neuralModelMode: 'imported',
+                profile: expect.objectContaining({ inputDrive: 2.1, modelDigest: null }),
+            }),
+            { webOnly: true }
+        );
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-web-before-dual-legacy')).toBe(
+            entryA.profile.modelDigest
+        );
+        vi.mocked(updateDevicePatch).mockClear();
+
+        // Subsequent dual CRDT reconciliation MUST still push a dual unload (no webOnly option) so Native unloads A.
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-before-dual-legacy',
+            logger: { warn: loggerWarn },
+            force: false,
+            webOnly: false,
+        });
+        expect(updateDevicePatch).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(updateDevicePatch).mock.calls[0]).toHaveLength(3);
+        expect(updateDevicePatch).toHaveBeenLastCalledWith(
+            'track-1',
+            'grinder-web-before-dual-legacy',
+            expect.objectContaining({
+                neuralModelMode: 'imported',
+                profile: expect.objectContaining({ inputDrive: 2.1, modelDigest: null }),
+            })
+        );
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-web-before-dual-legacy')).toBeUndefined();
+
+        // A third reconcile on the same legacy L emits no duplicate patch.
+        vi.mocked(updateDevicePatch).mockClear();
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-before-dual-legacy',
+            logger: { warn: loggerWarn },
+            force: false,
+            webOnly: false,
+        });
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('unloads web-only hydrated NAM A and updates grinderStore when CRDT switches to legacy model-less L', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [entryA] });
+        seedProjectDevice('track-1', {
+            id: 'grinder-web-only-to-legacy',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+
+        // Hydrate A web-only (lastHydratedDigest remains undefined, webLoadedModelDevices tracks A).
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-only-to-legacy',
+            logger: { warn: loggerWarn },
+            force: true,
+            webOnly: true,
+        });
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-web-only-to-legacy')).toBeUndefined();
+        vi.mocked(updateDevicePatch).mockClear();
+
+        // CRDT switches to legacy model-less L -> dual reconcile must unload Web Audio ({ webOnly: true }) and update grinderStore.
+        seedProjectDevice('track-1', {
+            id: 'grinder-web-only-to-legacy',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: {
+                neuralEnabled: 1,
+                engineMode: 1,
+                neuralModelMode: 1,
+                neuralCustomTier: 2,
+                neuralCustomInputDrive: 1.6,
+                neuralCustomAsymmetry: 0.15,
+                neuralCustomOutputTrim: 0.9,
+                neuralCustomContourMix: 0.4,
+                neuralCustomLstmBias: 0,
+            },
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-only-to-legacy',
+            logger: { warn: loggerWarn },
+            force: false,
+            webOnly: false,
+        });
+        expect(updateDevicePatch).toHaveBeenCalledTimes(1);
+        expect(updateDevicePatch).toHaveBeenLastCalledWith(
+            'track-1',
+            'grinder-web-only-to-legacy',
+            expect.objectContaining({
+                neuralModelMode: 'imported',
+                profile: expect.objectContaining({ preferredTier: 'nano', inputDrive: 1.6, modelDigest: null }),
+            }),
+            { webOnly: true }
+        );
+        expect(getGrinderState('grinder-web-only-to-legacy').patch.neuralModelProfile?.inputDrive).toBe(1.6);
+
+        // Follow-up reconcile on same L emits no duplicate patch.
+        vi.mocked(updateDevicePatch).mockClear();
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-only-to-legacy',
+            logger: { warn: loggerWarn },
+            force: false,
+            webOnly: false,
+        });
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('unloads dual NAM A on CRDT legacy L even after an intervening unavailable issue cleared lastHydratedDigest', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const entryB = makeImportedEntry('amp-b', MODEL_B_DOCUMENT);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [entryA] });
+        seedProjectDevice('track-1', {
+            id: 'grinder-issue-then-legacy',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-issue-then-legacy',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        vi.mocked(updateDevicePatch).mockClear();
+
+        // Unavailable B clears lastHydratedDigest via markIssue without unloading A.
+        seedProjectDevice('track-1', {
+            id: 'grinder-issue-then-legacy',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryB),
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-issue-then-legacy',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        expect(loggerWarn).toHaveBeenCalledTimes(1);
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-issue-then-legacy')).toBeUndefined();
+
+        // Switching to legacy model-less L must still push a dual unload to clear A on both Web Audio and Native.
+        seedProjectDevice('track-1', {
+            id: 'grinder-issue-then-legacy',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: {
+                neuralEnabled: 1,
+                engineMode: 1,
+                neuralModelMode: 1,
+                neuralCustomTier: 1,
+                neuralCustomInputDrive: 1.9,
+                neuralCustomAsymmetry: -0.1,
+                neuralCustomOutputTrim: 0.75,
+                neuralCustomContourMix: 0.25,
+                neuralCustomLstmBias: 0,
+            },
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-issue-then-legacy',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        expect(updateDevicePatch).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(updateDevicePatch).mock.calls[0]).toHaveLength(3);
+        expect(updateDevicePatch).toHaveBeenLastCalledWith(
+            'track-1',
+            'grinder-issue-then-legacy',
+            expect.objectContaining({
+                neuralModelMode: 'imported',
+                profile: expect.objectContaining({ inputDrive: 1.9, modelDigest: null }),
+            })
+        );
+        expect(getGrinderState('grinder-issue-then-legacy').patch.neuralModelProfile?.inputDrive).toBe(1.9);
+    });
+
+    it('unloads dual NAM A on CRDT legacy L after a rejected applyRectifierHeavyRuntime rollback', async () => {
+        vi.spyOn(appLogger, 'error').mockImplementation(() => {});
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [entryA] });
+        const encoded = encodeGrinderPatchCommands(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: entryA.profile,
+            })
+        );
+        const importedValues = Object.fromEntries(
+            encoded.flatMap((cmd) => (cmd.kind === 'parameter' ? [[cmd.key, cmd.value]] : []))
+        );
+        const device: Device = {
+            id: 'grinder-reject-then-legacy',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: importedValues,
+        };
+        seedProjectDevice('track-1', device);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [device])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-reject-then-legacy',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        vi.mocked(updateDevicePatch).mockClear();
+
+        // Redo to built-in Rectifier Heavy rejects: rollback must preserve/restore dual loaded state because A was not unloaded.
+        const builtinDevice: Device = { ...device, parameterValues: { neuralModelMode: 0, neuralModelSlot: 0 } };
+        seedProjectDevice('track-1', builtinDevice);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [builtinDevice])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        await applyRectifierHeavyRuntime(
+            {
+                trackId: 'track-1',
+                deviceId: 'grinder-reject-then-legacy',
+                presetId: 'gr-rectifier-heavy' as const,
+                deviceIds: ['grinder-reject-then-legacy'],
+                ownerIncarnation: { trackObjectId: 'track-obj-1', deviceObjectId: 'device-obj-1' },
+                before: importedValues,
+                after: { neuralModelMode: 0, neuralModelSlot: 0 },
+            },
+            {
+                play: vi.fn(async () => {
+                    throw new Error('native refused preset');
+                }),
+                readEffectiveValue: () => undefined,
+            }
+        );
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-reject-then-legacy')).toBeUndefined();
+
+        // CRDT now settles on legacy model-less L -> must push dual unload so both carriers drop A.
+        seedProjectDevice('track-1', {
+            ...device,
+            parameterValues: {
+                neuralEnabled: 1,
+                engineMode: 1,
+                neuralModelMode: 1,
+                neuralCustomTier: 1,
+                neuralCustomInputDrive: 2.3,
+                neuralCustomAsymmetry: 0.05,
+                neuralCustomOutputTrim: 0.8,
+                neuralCustomContourMix: 0.35,
+                neuralCustomLstmBias: -0.05,
+            },
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-reject-then-legacy',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        expect(updateDevicePatch).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(updateDevicePatch).mock.calls[0]).toHaveLength(3);
+        expect(updateDevicePatch).toHaveBeenLastCalledWith(
+            'track-1',
+            'grinder-reject-then-legacy',
+            expect.objectContaining({
+                neuralModelMode: 'imported',
+                profile: expect.objectContaining({ inputDrive: 2.3, modelDigest: null }),
+            })
+        );
+        expect(getGrinderState('grinder-reject-then-legacy').patch.neuralModelProfile?.inputDrive).toBe(2.3);
+    });
 });

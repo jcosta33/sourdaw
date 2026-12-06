@@ -8,7 +8,11 @@ import { type GrinderFactoryPresetAction } from '../../events/grinderAppActions'
 import { resolveGrinderImportedNeuralPatch } from '../../models/GrinderNeuralModelContent';
 import { grinderNeuralLibraryStore } from '../../stores/grinderNeuralLibraryStore';
 import { getGrinderState, replaceGrinderProjectParameters } from '../../stores/grinderStore';
-import { grinderNeuralHydration, type GrinderExplicitSyncToken } from '../grinderNeuralHydrationState';
+import {
+    grinderNeuralHydration,
+    type GrinderExplicitSyncToken,
+    type GrinderLoadedModelSnapshot,
+} from '../grinderNeuralHydrationState';
 
 import { buildRectifierHeavyPlayback } from './buildRectifierHeavyPlayback';
 import { getRectifierHeavyPresetImage } from './getRectifierHeavyPresetImage';
@@ -62,7 +66,8 @@ function readPlaybackNeuralDigest(values: Readonly<Record<string, number>>, mode
 function rollbackSyncOnFailure(
     deviceId: string,
     syncToken: GrinderExplicitSyncToken | null,
-    keepImportedActive: boolean
+    keepImportedActive: boolean,
+    priorLoadedModels: GrinderLoadedModelSnapshot
 ): boolean {
     if (syncToken === null) {
         return true;
@@ -71,7 +76,7 @@ function rollbackSyncOnFailure(
         return false;
     }
     if (keepImportedActive) {
-        grinderNeuralHydration.rollbackExplicitImportedSync(deviceId);
+        grinderNeuralHydration.rollbackExplicitImportedSync(deviceId, priorLoadedModels);
     }
     return true;
 }
@@ -88,6 +93,7 @@ export async function applyRectifierHeavyRuntime(
     const installation = {};
     rectifierHeavyInstallations.set(deviceId, installation);
     const hadImportedActive = grinderNeuralHydration.needsBuiltinRevert(deviceId);
+    const priorLoadedModels = grinderNeuralHydration.snapshotLoadedModels(deviceId);
     let targetIsImported = false;
     let syncToken: GrinderExplicitSyncToken | null = null;
     try {
@@ -108,7 +114,7 @@ export async function applyRectifierHeavyRuntime(
         replaceGrinderProjectParameters(deviceId, values, name);
         await installed;
     } catch (error) {
-        if (!rollbackSyncOnFailure(deviceId, syncToken, hadImportedActive || targetIsImported)) {
+        if (!rollbackSyncOnFailure(deviceId, syncToken, hadImportedActive || targetIsImported, priorLoadedModels)) {
             return;
         }
         if (rectifierHeavyInstallations.get(deviceId) !== installation) {

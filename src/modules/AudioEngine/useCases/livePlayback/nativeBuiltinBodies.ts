@@ -34,6 +34,11 @@
  */
 
 import { projectBacteriaParameters } from '#/utils/bacteriaParameterReplay';
+import {
+    GRINDER_NEURAL_CUSTOM_PARAM_PREFIX,
+    GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD,
+    GRINDER_NEURAL_MODEL_SLOT_KEY,
+} from '#/utils/grinderNeuralParameterLaw';
 
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { mapCrustParamToDspParam } from '../../models/CrustDspParamNames';
@@ -177,10 +182,11 @@ function grinderNeuralPatch(patch: Readonly<Record<string, unknown>>): string | 
 
 function grinderNeuralSourceOnly(patch: Readonly<Record<string, unknown>>): Readonly<Record<string, number>> {
     const shaped = shapedNumericParametersOnly(patch);
-    const importedIsLive = patch.neuralModelMode === 'imported' || (shaped.neuralModelMode ?? 0) > 0.5;
+    const importedIsLive =
+        patch.neuralModelMode === 'imported' || (shaped.neuralModelMode ?? 0) > GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD;
     return Object.fromEntries(
         Object.entries(shaped).filter(([key]) =>
-            importedIsLive ? key !== 'neuralModelSlot' : !key.startsWith('neuralCustom')
+            importedIsLive ? key !== GRINDER_NEURAL_MODEL_SLOT_KEY : !key.startsWith(GRINDER_NEURAL_CUSTOM_PARAM_PREFIX)
         )
     );
 }

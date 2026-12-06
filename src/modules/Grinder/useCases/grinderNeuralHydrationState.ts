@@ -18,6 +18,13 @@ const syncGenerationByDevice = new Map<string, number>();
 const lastHydratedDigestByDevice = new Map<string, string>();
 const lastIssueKeyByDevice = new Map<string, string>();
 const importedActiveDevices = new Set<string>();
+const webLoadedModelDevices = new Set<string>();
+const dualLoadedModelDevices = new Set<string>();
+
+export type GrinderLoadedModelSnapshot = Readonly<{
+    web: boolean;
+    dual: boolean;
+}>;
 
 function bumpChannelGeneration(map: Map<string, number>, deviceId: string): number {
     const next = (map.get(deviceId) ?? 0) + 1;
@@ -36,10 +43,12 @@ function invalidateDeviceState(deviceId: string): void {
     lastHydratedDigestByDevice.delete(deviceId);
     lastIssueKeyByDevice.delete(deviceId);
     importedActiveDevices.delete(deviceId);
+    webLoadedModelDevices.delete(deviceId);
+    dualLoadedModelDevices.delete(deviceId);
 }
 
 function collectTrackedDeviceIds(): Set<string> {
-    const ids = new Set<string>(importedActiveDevices);
+    const ids = new Set<string>([...importedActiveDevices, ...webLoadedModelDevices, ...dualLoadedModelDevices]);
     const maps: ReadonlyArray<ReadonlyMap<string, unknown>> = [
         webGenerationByDevice,
         dualGenerationByDevice,
@@ -93,7 +102,18 @@ export const grinderNeuralHydration = {
         return lastIssueKeyByDevice.get(deviceId);
     },
     needsBuiltinRevert(deviceId: string): boolean {
-        return lastHydratedDigestByDevice.has(deviceId) || importedActiveDevices.has(deviceId);
+        return (
+            lastHydratedDigestByDevice.has(deviceId) ||
+            importedActiveDevices.has(deviceId) ||
+            webLoadedModelDevices.has(deviceId) ||
+            dualLoadedModelDevices.has(deviceId)
+        );
+    },
+    snapshotLoadedModels(deviceId: string): GrinderLoadedModelSnapshot {
+        return {
+            web: webLoadedModelDevices.has(deviceId),
+            dual: dualLoadedModelDevices.has(deviceId),
+        };
     },
     markImportedPending(deviceId: string): void {
         importedActiveDevices.add(deviceId);
@@ -103,29 +123,50 @@ export const grinderNeuralHydration = {
         lastHydratedDigestByDevice.set(deviceId, modelDigest);
         lastIssueKeyByDevice.delete(deviceId);
         importedActiveDevices.add(deviceId);
+        webLoadedModelDevices.add(deviceId);
+        dualLoadedModelDevices.add(deviceId);
     },
     markWebHydrated(deviceId: string): void {
         lastIssueKeyByDevice.delete(deviceId);
         importedActiveDevices.add(deviceId);
+        webLoadedModelDevices.add(deviceId);
     },
     markIssue(deviceId: string, issueKey: string): void {
         lastHydratedDigestByDevice.delete(deviceId);
         lastIssueKeyByDevice.set(deviceId, issueKey);
         importedActiveDevices.add(deviceId);
     },
-    clearHydratedDigestOnly(deviceId: string): void {
+    consumeWebLoadedModel(deviceId: string): boolean {
+        const hadWebModel = webLoadedModelDevices.has(deviceId);
+        webLoadedModelDevices.delete(deviceId);
+        return hadWebModel;
+    },
+    clearDualLoadedModelOnLegacyNone(deviceId: string): { hadDualModel: boolean; hadWebModel: boolean } {
+        const hadDualModel = dualLoadedModelDevices.has(deviceId);
+        const hadWebModel = webLoadedModelDevices.has(deviceId);
         lastHydratedDigestByDevice.delete(deviceId);
         lastIssueKeyByDevice.delete(deviceId);
+        webLoadedModelDevices.delete(deviceId);
+        dualLoadedModelDevices.delete(deviceId);
         importedActiveDevices.add(deviceId);
+        return { hadDualModel, hadWebModel };
     },
-    rollbackExplicitImportedSync(deviceId: string): void {
+    rollbackExplicitImportedSync(deviceId: string, priorLoadedModels?: GrinderLoadedModelSnapshot): void {
         lastHydratedDigestByDevice.delete(deviceId);
         importedActiveDevices.add(deviceId);
+        if (priorLoadedModels?.web) {
+            webLoadedModelDevices.add(deviceId);
+        }
+        if (priorLoadedModels?.dual) {
+            dualLoadedModelDevices.add(deviceId);
+        }
     },
     clearHydrated(deviceId: string): void {
         lastHydratedDigestByDevice.delete(deviceId);
         lastIssueKeyByDevice.delete(deviceId);
         importedActiveDevices.delete(deviceId);
+        webLoadedModelDevices.delete(deviceId);
+        dualLoadedModelDevices.delete(deviceId);
     },
     recordExplicitSync(
         deviceId: string,
@@ -138,6 +179,8 @@ export const grinderNeuralHydration = {
         lastIssueKeyByDevice.delete(deviceId);
         if (modelDigest === null) {
             lastHydratedDigestByDevice.delete(deviceId);
+            webLoadedModelDevices.delete(deviceId);
+            dualLoadedModelDevices.delete(deviceId);
             if (options?.importedActive) {
                 importedActiveDevices.add(deviceId);
             } else {
@@ -146,6 +189,8 @@ export const grinderNeuralHydration = {
         } else {
             lastHydratedDigestByDevice.set(deviceId, modelDigest);
             importedActiveDevices.add(deviceId);
+            webLoadedModelDevices.add(deviceId);
+            dualLoadedModelDevices.add(deviceId);
         }
         return { projectEpoch, syncGeneration };
     },
@@ -157,5 +202,7 @@ export const grinderNeuralHydration = {
         lastHydratedDigestByDevice.clear();
         lastIssueKeyByDevice.clear();
         importedActiveDevices.clear();
+        webLoadedModelDevices.clear();
+        dualLoadedModelDevices.clear();
     },
 };

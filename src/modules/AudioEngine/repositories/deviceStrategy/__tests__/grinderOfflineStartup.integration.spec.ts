@@ -495,4 +495,26 @@ describe('offline Grinder startup consumption', () => {
         expect(grinderSetParamCalls.some(({ name }) => name.startsWith('neuralCustom'))).toBe(false);
         strategy.destroy();
     });
+
+    it('treats exact neuralModelMode 0.5 boundary as built-in offline replay, dropping neuralCustom* keys', async () => {
+        const building = buildStrategy({
+            neuralModelMode: 0.5,
+            neuralModelSlot: 2,
+            neuralCustomTier: 1,
+            neuralCustomInputDrive: 2.2,
+        });
+
+        await vi.waitFor(() => expect(queued).toHaveLength(3));
+        while (queued.length > 0) {
+            consumeNext();
+        }
+        const strategy = await building;
+
+        expect(grinderSetParamCalls).toEqual([
+            { name: 'neuralModelMode', value: 0.5 },
+            { name: 'neuralModelSlot', value: 2 },
+        ]);
+        expect(grinderSetParamCalls.some(({ name }) => name.startsWith('neuralCustom'))).toBe(false);
+        strategy.destroy();
+    });
 });

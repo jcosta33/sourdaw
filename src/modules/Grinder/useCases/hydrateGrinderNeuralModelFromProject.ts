@@ -116,7 +116,9 @@ function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: bo
         return;
     }
     const builtinParameters = { ...live.parameterValues, [GRINDER_NEURAL_MODEL_MODE_KEY]: 0 };
-    if (!options.webOnly) {
+    if (options.webOnly) {
+        grinderNeuralHydration.consumeWebLoadedModel(live.deviceId);
+    } else {
         grinderNeuralHydration.recordExplicitSync(live.deviceId, null);
     }
     replaceGrinderProjectParameters(live.deviceId, builtinParameters);
@@ -131,9 +133,21 @@ function handleNoneHydration(live: LiveGrinderTarget, webOnly: boolean): void {
         grinderNeuralHydration.clearHydrated(live.deviceId);
         return;
     }
-    const hadHydratedModel = grinderNeuralHydration.lastHydratedDigest(live.deviceId) !== undefined;
-    grinderNeuralHydration.clearHydratedDigestOnly(live.deviceId);
-    if (!hadHydratedModel) {
+    if (webOnly) {
+        const hadWebModel = grinderNeuralHydration.consumeWebLoadedModel(live.deviceId);
+        if (!hadWebModel) {
+            return;
+        }
+        const recordProfile = grinderNeuralProfileFromParamValues(live.parameterValues);
+        if (!recordProfile) {
+            return;
+        }
+        replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
+        pushNeuralPatch(live, { neuralModelMode: 'imported', profile: recordProfile }, true);
+        return;
+    }
+    const { hadDualModel, hadWebModel } = grinderNeuralHydration.clearDualLoadedModelOnLegacyNone(live.deviceId);
+    if (!hadDualModel && !hadWebModel) {
         return;
     }
     const recordProfile = grinderNeuralProfileFromParamValues(live.parameterValues);
@@ -141,7 +155,7 @@ function handleNoneHydration(live: LiveGrinderTarget, webOnly: boolean): void {
         return;
     }
     replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
-    pushNeuralPatch(live, { neuralModelMode: 'imported', profile: recordProfile }, webOnly);
+    pushNeuralPatch(live, { neuralModelMode: 'imported', profile: recordProfile }, !hadDualModel);
 }
 
 function applyResolvedHydration(

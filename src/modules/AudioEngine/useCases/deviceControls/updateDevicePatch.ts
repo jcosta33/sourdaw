@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { projectGrinderNeuralProfileParameters } from '#/utils/grinderNeuralParameterLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { extractBacteriaModAssignments } from '../../engine/BacteriaNode';
@@ -39,6 +40,18 @@ function reportNativeGrinderRefusal(error: unknown): void {
     notifyUser('Native Grinder could not confirm the model change. Stop to hear the Web Audio version.', 'warning');
 }
 
+function buildNativeGrinderPatchValues(
+    patch: Readonly<Record<string, unknown>>,
+    values: Readonly<Record<string, number>>,
+    modelJson: string | null
+): Record<string, number> {
+    const neuralModelMode = patch.neuralModelMode === 'imported' || modelJson !== null ? 1 : 0;
+    if (patch.neuralModelMode === 'imported' && modelJson === null) {
+        return { ...projectGrinderNeuralProfileParameters(patch.profile), ...values, neuralModelMode };
+    }
+    return { ...values, neuralModelMode };
+}
+
 export function updateDevicePatch(
     trackId: string,
     deviceId: string,
@@ -58,13 +71,12 @@ export function updateDevicePatch(
         try {
             const modelJson = body.neuralPatch(patch);
             if (modelJson !== undefined) {
-                const neuralModelMode = patch.neuralModelMode === 'imported' || modelJson !== null ? 1 : 0;
                 void sendNativeGrinderNeuralPatch({
                     kind: 'write',
                     trackId,
                     deviceId,
                     modelJson,
-                    values: { ...values, neuralModelMode },
+                    values: buildNativeGrinderPatchValues(patch, values, modelJson),
                 }).catch(reportNativeGrinderRefusal);
                 return;
             }

@@ -55,3 +55,74 @@ export const GRINDER_NEURAL_LEGACY_SCALAR_PARAM_KEYS = [
     'neuralCustomContourMix',
     'neuralCustomLstmBias',
 ] as const;
+
+const GRINDER_NEURAL_MAX_CONV_LAYERS = 10;
+
+const GRINDER_NEURAL_TIER_INDEX: Readonly<Record<string, number>> = {
+    standard: 0,
+    lite: 1,
+    nano: 2,
+    recurrent: 3,
+};
+
+const GRINDER_NEURAL_PROFILE_SCALAR_FIELDS = [
+    ['inputDrive', 'neuralCustomInputDrive'],
+    ['asymmetry', 'neuralCustomAsymmetry'],
+    ['outputTrim', 'neuralCustomOutputTrim'],
+    ['contourMix', 'neuralCustomContourMix'],
+    ['recurrentBias', 'neuralCustomLstmBias'],
+] as const;
+
+function isFiniteNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+    return Array.isArray(value);
+}
+
+function addGrinderProfileConvWeights(convWeights: unknown, target: Record<string, number>): void {
+    if (!isUnknownArray(convWeights)) {
+        return;
+    }
+    const layerCount = Math.min(convWeights.length, GRINDER_NEURAL_MAX_CONV_LAYERS);
+    for (let layer = 0; layer < layerCount; layer++) {
+        const weights = convWeights[layer];
+        if (!isUnknownArray(weights) || weights.length !== 3) {
+            continue;
+        }
+        const [first, second, third] = weights;
+        if (!isFiniteNumber(first) || !isFiniteNumber(second) || !isFiniteNumber(third)) {
+            continue;
+        }
+        target[`neuralCustomConvWeight${layer}_0`] = first;
+        target[`neuralCustomConvWeight${layer}_1`] = second;
+        target[`neuralCustomConvWeight${layer}_2`] = third;
+    }
+}
+
+/**
+ * Project a structured imported Grinder profile onto the flat `neuralCustom*`
+ * parameter map accepted by native `set-grinder-model` (`NeuralCapture`).
+ */
+export function projectGrinderNeuralProfileParameters(profile: unknown): Record<string, number> {
+    if (typeof profile !== 'object' || profile === null || Array.isArray(profile)) {
+        return {};
+    }
+    const record = profile as Record<string, unknown>;
+    const projected: Record<string, number> = {};
+    const preferredTier = record.preferredTier;
+    if (typeof preferredTier === 'string' && Object.hasOwn(GRINDER_NEURAL_TIER_INDEX, preferredTier)) {
+        projected.neuralCustomTier = GRINDER_NEURAL_TIER_INDEX[preferredTier] ?? 0;
+    } else if (preferredTier === undefined) {
+        projected.neuralCustomTier = 0;
+    }
+    for (const [field, parameterName] of GRINDER_NEURAL_PROFILE_SCALAR_FIELDS) {
+        const value = record[field];
+        if (typeof value === 'number' && Number.isFinite(value)) {
+            projected[parameterName] = value;
+        }
+    }
+    addGrinderProfileConvWeights(record.convWeights, projected);
+    return projected;
+}
