@@ -25,7 +25,7 @@ function makeImportedEntry(name: string, document: typeof MODEL_A_DOCUMENT) {
 }
 
 function makeScalarOnlyParams(entry: ReturnType<typeof makeImportedEntry>): Record<string, number> {
-    const entries = grinderNeuralProfileParams({ ...entry.profile, modelDigest: null });
+    const entries = grinderNeuralProfileParams({ ...entry.profile, model: null, modelDigest: null });
     return {
         neuralEnabled: 1,
         engineMode: 1,
@@ -229,6 +229,46 @@ describe('resolveGrinderImportedNeuralPatch', () => {
         expect(digestedFirst.status === 'resolved' ? digestedFirst.patch.profile.modelDigest : null).toBe(
             entryA.profile.modelDigest
         );
+    });
+
+    it('matches a digested project record against a pre-digest modeled library entry via derived canonical digest while rejecting wrong-model and model-less pre-digest entries', () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const entryB = makeImportedEntry('amp-b', MODEL_B_DOCUMENT);
+        const preDigestModeledB = {
+            ...entryB,
+            id: 'pre-digest-modeled-b',
+            profile: { ...entryB.profile, modelDigest: null },
+        };
+        const preDigestModeledA = {
+            ...entryA,
+            id: 'pre-digest-modeled-a',
+            profile: { ...entryA.profile, modelDigest: null },
+        };
+        const preDigestModelLessB = {
+            ...entryB,
+            id: 'pre-digest-model-less-b',
+            profile: { ...entryB.profile, model: null, modelDigest: null },
+        };
+        const digestBParams = makeSavedParams(entryB);
+
+        const resolved = resolveGrinderImportedNeuralPatch(digestBParams, [
+            preDigestModelLessB,
+            preDigestModeledA,
+            preDigestModeledB,
+        ]);
+        expect(resolved.status).toBe('resolved');
+        expect(resolved.status === 'resolved' ? resolved.modelDigest : null).toBe(entryB.profile.modelDigest);
+        expect(resolved.status === 'resolved' ? resolved.patch.profile.modelDigest : null).toBe(
+            entryB.profile.modelDigest
+        );
+        expect(JSON.parse(resolved.status === 'resolved' ? resolved.patch.modelJson : 'null')).toEqual(
+            MODEL_B_DOCUMENT
+        );
+
+        expect(resolveGrinderImportedNeuralPatch(digestBParams, [preDigestModelLessB, preDigestModeledA])).toEqual({
+            status: 'unavailable',
+            reason: 'Imported Grinder NAM content is unavailable in the neural library',
+        });
     });
 
     it('treats Digest1..3-only partial digests omitting Digest0 as requiring library restore and unavailable', () => {

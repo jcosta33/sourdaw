@@ -506,6 +506,84 @@ describe('prepareOfflineDeviceSetup — hydration table routing', () => {
         expect(applyPatch).not.toHaveBeenCalled();
     });
 
+    it('keeps explicit null captured Grinder distinct from live trackStore without hydrating from live state', async () => {
+        const model = {
+            architecture: 'Linear' as const,
+            version: '0.5.4',
+            sampleRate: 48_000,
+            config: { receptive_field: 2, bias: false },
+            weights: [0.25, -0.5],
+        };
+        const digest = '0102-0304-0506-0708';
+        vi.mocked(getTrackStoreState).mockReturnValue({
+            tracks: [
+                {
+                    ...createTrack({ name: 'Guitar', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: 'grinder-explicit-null',
+                            name: 'Grinder',
+                            type: 'grinder',
+                            bypassed: false,
+                            parameterValues: {
+                                neuralModelMode: 1,
+                                neuralCustomModelDigest0: 0x0102,
+                                neuralCustomModelDigest1: 0x0304,
+                                neuralCustomModelDigest2: 0x0506,
+                                neuralCustomModelDigest3: 0x0708,
+                            },
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: null,
+        });
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [
+                {
+                    id: 'imported-live-only',
+                    source: 'imported',
+                    name: 'Live Amp',
+                    family: 'NAM import',
+                    placement: 'amp-capture',
+                    description: 'Live',
+                    importedAt: 1,
+                    sourceFileName: 'live.nam',
+                    sourceFileText: null,
+                    profile: {
+                        derivedFrom: 'nam',
+                        sourceArchitecture: 'Linear',
+                        sourceSampleRate: 48_000,
+                        sourceWeightCount: 2,
+                        preferredTier: 'standard',
+                        inputDrive: 1,
+                        asymmetry: 0,
+                        outputTrim: 1,
+                        contourMix: 0.2,
+                        recurrentBias: 0,
+                        convWeights: [[0.1, 0.2, 0.3]],
+                        model,
+                        modelDigest: digest,
+                    },
+                },
+            ],
+        });
+        const applyPatch = vi.fn();
+        const { port } = makePort();
+
+        await prepareOfflineDeviceSetup({
+            deviceId: 'grinder-explicit-null',
+            deviceType: 'grinder',
+            captured: { kind: 'grinder', value: null },
+            port,
+            applyPatch,
+        });
+
+        expect(applyPatch).not.toHaveBeenCalled();
+    });
+
     // Pins the table entry itself, not just the module function behind it. Written
     // after a mutation check: reverting `toaster` to `null` in the table produced
     // no red at all, because the Toaster spec calls `prepareOfflineToaster`

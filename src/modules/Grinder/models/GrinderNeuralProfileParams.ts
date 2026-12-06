@@ -120,8 +120,9 @@ export function grinderNeuralProfileParams(profile: GrinderNeuralProfile): Grind
         [biasKey, profile.recurrentBias],
         ...convWeightParams(profile.convWeights),
     ];
-    if (profile.modelDigest !== null) {
-        params.push(...digestToParams(profile.modelDigest));
+    const digest = profile.modelDigest || (profile.model ? grinderNeuralModelDigest(profile.model) : null);
+    if (digest !== null) {
+        params.push(...digestToParams(digest));
     }
     return params;
 }

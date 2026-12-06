@@ -602,6 +602,29 @@ describe('createGrinderNode', () => {
         expect(cancelRaf).not.toHaveBeenCalled();
     });
 
+    it('delivers builtin neuralModelSlot atomically via setPatch even when reloaded imported target parameterIds omit neuralModelSlot', async () => {
+        const node = await createGrinderNode(makeCtx(), undefined, undefined, {
+            trackId: 'track-1',
+            deviceId: 'grinder-reloaded-nam',
+            deviceType: 'grinder',
+            parameterIds: ['neuralModelMode', 'neuralCustomOutputTrim'],
+        });
+        postMessage.mockClear();
+
+        // Standalone setParam('neuralModelSlot', 0) is dropped because neuralModelSlot is source-sensitive and absent from captured parameterIds.
+        node.setParam('neuralModelSlot', 0);
+        expect(postMessage).not.toHaveBeenCalled();
+
+        // Carrying neuralModelSlot on the builtin structured neural patch delivers slot 0 atomically to the worklet.
+        node.setPatch({ neuralModelMode: 'builtin', neuralModelSlot: 0 });
+        expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                command: 'apply-grinder-neural-patch',
+                patch: { neuralModelMode: 'builtin', neuralModelSlot: 0 },
+            })
+        );
+    });
+
     it('posts offline controls immediately even when animation frames are available', async () => {
         makeCtx();
         class FakeOfflineAudioContext {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
+import { createOfflineGrinderSetupError } from '../../errors/OfflineGrinderSetupError';
 import { type Device } from '../../models/TrackViewTypes';
 import { buildDeviceChain } from '../buildDeviceChain';
 
@@ -767,6 +768,39 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
             failureKind: 'offline-grinder-setup',
             cause: expect.objectContaining({ message: 'Fallback Grinder NAM missing' }),
         });
+        expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('rethrows an existing OfflineGrinderSetupError on the fallback Grinder path without double-wrapping', async () => {
+        const destroy = vi.fn();
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            destroy,
+        });
+        const originalError = createOfflineGrinderSetupError(new Error('already wrapped fallback Grinder error'));
+        setAudioDeviceRuntimeSink({
+            prepareOfflineInstrument: () => Promise.reject(originalError),
+        });
+        const { input, output } = makeChainEnds();
+
+        const caught = await buildDeviceChain(
+            {} as BaseAudioContext,
+            [
+                {
+                    id: 'grinder-fallback-existing-error',
+                    name: 'Grinder',
+                    type: 'grinder',
+                    bypassed: false,
+                    parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                },
+            ],
+            input,
+            output,
+            { contributesAudio: true }
+        ).catch((error: unknown) => error);
+
+        expect(caught).toBe(originalError);
         expect(destroy).toHaveBeenCalledTimes(1);
     });
 

@@ -71,9 +71,7 @@ function rollbackSyncOnFailure(
         return false;
     }
     if (keepImportedActive) {
-        grinderNeuralHydration.clearHydratedDigestOnly(deviceId);
-    } else {
-        grinderNeuralHydration.clearHydrated(deviceId);
+        grinderNeuralHydration.rollbackExplicitImportedSync(deviceId);
     }
     return true;
 }

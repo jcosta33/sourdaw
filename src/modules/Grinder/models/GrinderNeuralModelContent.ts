@@ -93,6 +93,13 @@ function resolveCandidateMatches(
     return buildResolvedPatch(matches, firstWithModel.profile, firstWithModel.profile.model, modelJson);
 }
 
+function canonicalEntryDigest(entry: GrinderImportedNeuralModel): string | null {
+    if (entry.profile.modelDigest) {
+        return entry.profile.modelDigest;
+    }
+    return entry.profile.model ? grinderNeuralModelDigest(entry.profile.model) : null;
+}
+
 /** Resolve the imported NAM audio patch from project parameters and neural library entries. */
 export function resolveGrinderImportedNeuralPatch(
     parameterValues: Readonly<Record<string, unknown>>,
@@ -108,7 +115,7 @@ export function resolveGrinderImportedNeuralPatch(
         if (!digest) {
             return { status: 'unavailable', reason: UNAVAILABLE_REASON };
         }
-        const matches = libraryEntries.filter((entry) => entry.profile.modelDigest === digest);
+        const matches = libraryEntries.filter((entry) => canonicalEntryDigest(entry) === digest);
         return resolveCandidateMatches(matches, true);
     }
     if (!recordProfile) {

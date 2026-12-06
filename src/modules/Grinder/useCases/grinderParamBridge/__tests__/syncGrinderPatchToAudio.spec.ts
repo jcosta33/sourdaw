@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
 import { grinderNeuralModelDigest } from '../../../models/GrinderNeuralProfileParams';
-import { DEFAULT_PATCH, migrateGrinderPatch, type GrinderPatch } from '../../../models/GrinderPatch';
+import {
+    DEFAULT_PATCH,
+    GRINDER_NEURAL_LIBRARY,
+    migrateGrinderPatch,
+    type GrinderPatch,
+} from '../../../models/GrinderPatch';
 import { parseGrinderNamFile } from '../../../services/parseGrinderNamFile';
 import {
     DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
@@ -293,7 +298,7 @@ mic2Gain=0`.split('\n');
         expect(commands.some((command) => command.kind === 'parameter' && command.key === 'gain')).toBe(false);
         expect(commands.slice(modeIndex, modeIndex + 3)).toEqual([
             { kind: 'parameter', key: 'neuralModelMode', value: 0 },
-            { kind: 'neural', patch: { neuralModelMode: 'builtin' } },
+            { kind: 'neural', patch: { neuralModelMode: 'builtin', neuralModelSlot: 1 } },
             { kind: 'parameter', key: 'neuralModelSlot', value: 1 },
         ]);
     });
@@ -668,48 +673,95 @@ mic2Gain=0`.split('\n');
         expect(grinderNeuralHydration.lastHydratedDigest(ref.deviceId)).toBeUndefined();
     });
 
-    it('derives and stamps the canonical digest for a pre-digest modeled entry without mutating caller profile or triggering duplicate reconciliation', () => {
-        const document = {
+    it('carries neuralModelSlot atomically on builtin patches including slot 0 while persisting neuralModelSlot', () => {
+        const slotZeroId = GRINDER_NEURAL_LIBRARY[0]?.id;
+        if (!slotZeroId) {
+            throw new Error('Expected built-in neural slot 0 in GRINDER_NEURAL_LIBRARY');
+        }
+        run(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'builtin',
+                neuralModelId: slotZeroId,
+            })
+        );
+
+        expect(update_device_patch).toHaveBeenCalledExactlyOnceWith('track-1', 'device-1', {
+            neuralModelMode: 'builtin',
+            neuralModelSlot: 0,
+        });
+        expect(persist_device_param).toHaveBeenCalledWith('device-1', 'neuralModelSlot', 0);
+    });
+
+    it('derives and persists canonical digest for a pre-digest modeled entry, overwrites stale digestA, and does not revert on reconcile', () => {
+        const documentA = {
             architecture: 'Linear',
             version: '0.5.4',
             sample_rate: 48_000,
             config: { receptive_field: 2, bias: false },
             weights: [0.25, -0.5],
         };
-        const entry = parseGrinderNamFile({ file_name: 'pre-digest.nam', file_text: JSON.stringify(document) });
-        const preDigestProfile = { ...entry.profile, modelDigest: null };
-        const expectedDigest = grinderNeuralModelDigest(entry.profile.model!);
+        const documentB = {
+            architecture: 'Linear',
+            version: '0.5.4',
+            sample_rate: 48_000,
+            config: { receptive_field: 2, bias: false },
+            weights: [0.75, 0.125],
+        };
+        const entryA = parseGrinderNamFile({ file_name: 'amp-a.nam', file_text: JSON.stringify(documentA) });
+        const entryB = parseGrinderNamFile({ file_name: 'pre-digest-b.nam', file_text: JSON.stringify(documentB) });
+        const preDigestProfileB = { ...entryB.profile, modelDigest: null };
+        const expectedDigestB = grinderNeuralModelDigest(entryB.profile.model!);
 
         grinderNeuralLibraryStore.set({
             ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
             hydrated: true,
-            entries: [{ ...entry, profile: preDigestProfile }],
+            entries: [entryA, { ...entryB, profile: preDigestProfileB }],
         });
 
+        // First persist entryA so project truth holds digestA words additively.
         run(
             migrateGrinderPatch({
                 ...DEFAULT_PATCH,
                 neuralModelSource: 'imported',
-                neuralModelProfile: preDigestProfile,
+                neuralModelProfile: entryA.profile,
             })
         );
+        const persistedValues: Record<string, number> = {};
+        for (const [, key, value] of persist_device_param.mock.calls) {
+            persistedValues[key] = value;
+        }
+        const staleDigest0 = persistedValues.neuralCustomModelDigest0;
+        expect(staleDigest0).toBeDefined();
 
-        // Caller profile remains unmutated while both hydration state and outgoing patch carry the canonical digest.
-        expect(preDigestProfile.modelDigest).toBeNull();
-        expect(grinderNeuralHydration.lastHydratedDigest(ref.deviceId)).toBe(expectedDigest);
+        // Now switch to pre-digest modeled entryB; additive persistence must overwrite digestA with entryB's canonical digest.
+        persist_device_param.mockClear();
+        update_device_patch.mockClear();
+        run(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: preDigestProfileB,
+            })
+        );
+        for (const [, key, value] of persist_device_param.mock.calls) {
+            persistedValues[key] = value;
+        }
+
+        // Caller profile remains unmutated while hydration state, outgoing patch, and persisted params carry canonical digestB.
+        expect(preDigestProfileB.modelDigest).toBeNull();
+        expect(grinderNeuralHydration.lastHydratedDigest(ref.deviceId)).toBe(expectedDigestB);
         const sentPatch = update_device_patch.mock.calls[0]?.[2] as {
             neuralModelMode?: string;
             profile?: { modelDigest?: string | null };
             modelJson?: string;
         };
         expect(sentPatch.neuralModelMode).toBe('imported');
-        expect(sentPatch.profile?.modelDigest).toBe(expectedDigest);
-        expect(JSON.parse(sentPatch.modelJson ?? 'null')).toEqual(document);
+        expect(sentPatch.profile?.modelDigest).toBe(expectedDigestB);
+        expect(JSON.parse(sentPatch.modelJson ?? 'null')).toEqual(documentB);
+        expect(persistedValues.neuralCustomModelDigest0).toBe(parseInt(expectedDigestB.split('-')[0]!, 16));
+        expect(persistedValues.neuralCustomModelDigest0).not.toBe(staleDigest0);
 
-        // Project truth mirrors the persisted scalar-only params from syncGrinderPatchToAudio.
-        const persistedValues = Object.fromEntries(
-            persist_device_param.mock.calls.map(([, key, value]) => [key, value])
-        );
         mocks.resolveEligibleDeviceWriteTarget.mockReturnValue({
             status: 'eligible',
             trackId: ref.trackId,
@@ -736,17 +788,19 @@ mic2Gain=0`.split('\n');
         });
         mocks.updateDevicePatch.mockClear();
 
-        // Subsequent reconciliation sees the matching canonical digest and no-ops without sending a duplicate patch.
+        // Subsequent reconciliation sees matching canonical digestB and neither sends a duplicate patch nor reverts to entryA.
         reconcileGrinderNeuralModelsFromProject();
         expect(mocks.updateDevicePatch).not.toHaveBeenCalled();
 
-        // Positive control: clearing hydration state proves the mocked reconciliation wiring actually dispatches.
+        // Positive control: clearing hydration state proves reconciliation resolves entryB (never stale entryA).
         grinderNeuralHydration.resetForProject();
         reconcileGrinderNeuralModelsFromProject();
         expect(mocks.updateDevicePatch).toHaveBeenCalledTimes(1);
         const reconciledPatch = mocks.updateDevicePatch.mock.calls[0]?.[2] as {
             profile?: { modelDigest?: string | null };
+            modelJson?: string;
         };
-        expect(reconciledPatch.profile?.modelDigest).toBe(expectedDigest);
+        expect(reconciledPatch.profile?.modelDigest).toBe(expectedDigestB);
+        expect(JSON.parse(reconciledPatch.modelJson ?? 'null')).toEqual(documentB);
     });
 });

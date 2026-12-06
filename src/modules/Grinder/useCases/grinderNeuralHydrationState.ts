@@ -90,6 +90,10 @@ export const grinderNeuralHydration = {
         lastIssueKeyByDevice.delete(deviceId);
         importedActiveDevices.add(deviceId);
     },
+    rollbackExplicitImportedSync(deviceId: string): void {
+        lastHydratedDigestByDevice.delete(deviceId);
+        importedActiveDevices.add(deviceId);
+    },
     clearHydrated(deviceId: string): void {
         lastHydratedDigestByDevice.delete(deviceId);
         lastIssueKeyByDevice.delete(deviceId);
