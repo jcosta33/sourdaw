@@ -75,16 +75,6 @@ describe('updateDeviceParam', () => {
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'gain', 0.75);
     });
 
-    it('writes only Web Audio and skips native delivery when webOnly is true', () => {
-        projectHolding(createDevice({ id: 'd-grinder', type: 'grinder' }));
-        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
-
-        updateDeviceParam('t1', 'd-grinder', 'neuralModelSlot', 2, undefined, { webOnly: true });
-
-        expect(audioEngine.updateDeviceParam).toHaveBeenCalledExactlyOnceWith('t1', 'd-grinder', 'neuralModelSlot', 2);
-        expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
-    });
-
     it('asks the declared-range law about the write it is making', () => {
         updateDeviceParam('t1', 'd1', 'mix', 4.2);
 

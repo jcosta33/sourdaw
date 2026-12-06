@@ -42,12 +42,40 @@ function currentProjectValues(payload: Payload): Record<string, number> | null {
     return getEligibleDeviceParameterValues(deviceId);
 }
 
+function isImportedNeuralPatch(neural: unknown): boolean {
+    return (
+        typeof neural === 'object' &&
+        neural !== null &&
+        'neuralModelMode' in neural &&
+        neural.neuralModelMode === 'imported'
+    );
+}
+
 function readPlaybackNeuralDigest(values: Readonly<Record<string, number>>, modelJson: string | null): string | null {
     if (!modelJson) {
         return null;
     }
     const resolved = resolveGrinderImportedNeuralPatch(values, grinderNeuralLibraryStore.value?.entries ?? []);
     return resolved.status === 'resolved' ? resolved.modelDigest : null;
+}
+
+function rollbackSyncOnFailure(
+    deviceId: string,
+    syncToken: GrinderExplicitSyncToken | null,
+    keepImportedActive: boolean
+): boolean {
+    if (syncToken === null) {
+        return true;
+    }
+    if (!grinderNeuralHydration.isExplicitSyncCurrent(deviceId, syncToken)) {
+        return false;
+    }
+    if (keepImportedActive) {
+        grinderNeuralHydration.clearHydratedDigestOnly(deviceId);
+    } else {
+        grinderNeuralHydration.clearHydrated(deviceId);
+    }
+    return true;
 }
 
 export async function applyRectifierHeavyRuntime(
@@ -61,15 +89,19 @@ export async function applyRectifierHeavyRuntime(
     const { deviceId } = payload;
     const installation = {};
     rectifierHeavyInstallations.set(deviceId, installation);
+    const hadImportedActive = grinderNeuralHydration.needsBuiltinRevert(deviceId);
+    let targetIsImported = false;
     let syncToken: GrinderExplicitSyncToken | null = null;
     try {
         const playback = buildRectifierHeavyPlayback(payload, values, readEffectiveValue);
         for (const { parameterId } of playback.web.parameters) {
             paramBatcher.cancel(`${deviceId}:${parameterId}`);
         }
+        targetIsImported = isImportedNeuralPatch(playback.web.neural);
         syncToken = grinderNeuralHydration.recordExplicitSync(
             deviceId,
-            readPlaybackNeuralDigest(values, playback.native.modelJson)
+            readPlaybackNeuralDigest(values, playback.native.modelJson),
+            { importedActive: targetIsImported }
         );
         const previous = getGrinderState(deviceId);
         const name =
@@ -78,11 +110,8 @@ export async function applyRectifierHeavyRuntime(
         replaceGrinderProjectParameters(deviceId, values, name);
         await installed;
     } catch (error) {
-        if (syncToken !== null && !grinderNeuralHydration.isExplicitSyncCurrent(deviceId, syncToken)) {
+        if (!rollbackSyncOnFailure(deviceId, syncToken, hadImportedActive || targetIsImported)) {
             return;
-        }
-        if (syncToken !== null) {
-            grinderNeuralHydration.clearHydrated(deviceId);
         }
         if (rectifierHeavyInstallations.get(deviceId) !== installation) {
             return;

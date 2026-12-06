@@ -8,7 +8,6 @@ export type GrinderHydrationToken = Readonly<{
 
 export type GrinderExplicitSyncToken = Readonly<{
     projectEpoch: number;
-    webGeneration: number;
     dualGeneration: number;
 }>;
 
@@ -98,7 +97,7 @@ export const grinderNeuralHydration = {
         modelDigest: string | null,
         options?: { importedActive?: boolean }
     ): GrinderExplicitSyncToken {
-        const webGeneration = bumpChannelGeneration(webGenerationByDevice, deviceId);
+        bumpChannelGeneration(webGenerationByDevice, deviceId);
         const dualGeneration = bumpChannelGeneration(dualGenerationByDevice, deviceId);
         lastIssueKeyByDevice.delete(deviceId);
         if (modelDigest === null) {
@@ -112,7 +111,7 @@ export const grinderNeuralHydration = {
             lastHydratedDigestByDevice.set(deviceId, modelDigest);
             importedActiveDevices.add(deviceId);
         }
-        return { projectEpoch, webGeneration, dualGeneration };
+        return { projectEpoch, dualGeneration };
     },
     resetForProject(): void {
         projectEpoch += 1;

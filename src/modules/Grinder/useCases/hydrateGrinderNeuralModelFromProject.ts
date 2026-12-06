@@ -1,7 +1,7 @@
 import { type Logger } from '#/infra/logger/types';
 import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { getEligibleDeviceParameterValues } from '#/modules/Arrangement/useCases';
-import { updateDeviceParam, updateDevicePatch } from '#/modules/AudioEngine/useCases';
+import { updateDeviceParam, updateDevicePatch, updateWebDeviceParam } from '#/modules/AudioEngine/useCases';
 import { GRINDER_NEURAL_DIGEST_PARAM_KEYS, GRINDER_NEURAL_MODEL_MODE_KEY } from '#/utils/grinderNeuralParameterLaw';
 
 import {
@@ -42,16 +42,16 @@ function pushNeuralPatch(live: LiveGrinderTarget, patch: Record<string, unknown>
 }
 
 function pushBuiltinSlot(live: LiveGrinderTarget, slot: number, webOnly: boolean): void {
-    const args: [string, string, string, number, symbol?, { webOnly?: boolean }?] = [
-        live.trackId,
-        live.deviceId,
-        'neuralModelSlot',
-        slot,
-    ];
     if (webOnly) {
-        args.push(undefined, { webOnly: true });
+        updateWebDeviceParam({
+            trackId: live.trackId,
+            deviceId: live.deviceId,
+            paramId: 'neuralModelSlot',
+            value: slot,
+        });
+        return;
     }
-    updateDeviceParam(...args);
+    updateDeviceParam(live.trackId, live.deviceId, 'neuralModelSlot', slot);
 }
 
 function readLiveGrinderTarget(deviceId: string): LiveGrinderTarget | null {
@@ -84,15 +84,23 @@ function readDigestSignature(parameterValues: Readonly<Record<string, number>>):
     }).join(',');
 }
 
+function buildHydrationIssueDetail(reason: string): string {
+    const libraryError = grinderNeuralLibraryStore.value?.error;
+    return libraryError ? `${reason}: ${libraryError}` : reason;
+}
+
+function buildHydrationIssueKey(parameterValues: Readonly<Record<string, number>>, detail: string): string {
+    return `${readDigestSignature(parameterValues)}::${detail}`;
+}
+
 function reportHydrationIssue(
     live: LiveGrinderTarget,
     reason: string,
     force: boolean,
     logger: Pick<Logger, 'warn'>
 ): void {
-    const libraryError = grinderNeuralLibraryStore.value?.error;
-    const detail = libraryError ? `${reason}: ${libraryError}` : reason;
-    const issueKey = `${readDigestSignature(live.parameterValues)}::${detail}`;
+    const detail = buildHydrationIssueDetail(reason);
+    const issueKey = buildHydrationIssueKey(live.parameterValues, detail);
     if (!force && grinderNeuralHydration.lastIssueKey(live.deviceId) === issueKey) {
         return;
     }
@@ -176,6 +184,34 @@ async function restoreLibraryAndReReadTarget(
     return { live: current, resolved };
 }
 
+function canSkipHydrationBeforeBegin(
+    live: LiveGrinderTarget,
+    resolved: GrinderImportedNeuralPatchResolution,
+    force: boolean
+): boolean {
+    if (
+        !force &&
+        resolved.status === 'resolved' &&
+        grinderNeuralHydration.lastHydratedDigest(live.deviceId) === resolved.modelDigest
+    ) {
+        return true;
+    }
+    if (shouldAwaitLibraryRestore(resolved)) {
+        return false;
+    }
+    if (resolved.status === 'none') {
+        grinderNeuralHydration.clearHydratedDigestOnly(live.deviceId);
+        return true;
+    }
+    if (!force && (resolved.status === 'unavailable' || resolved.status === 'ambiguous')) {
+        const detail = buildHydrationIssueDetail(resolved.reason);
+        return (
+            grinderNeuralHydration.lastIssueKey(live.deviceId) === buildHydrationIssueKey(live.parameterValues, detail)
+        );
+    }
+    return false;
+}
+
 /**
  * Hydrate a live Grinder node with its persisted imported `.nam` neural model
  * from project truth without requiring `GrinderPanel` to mount. Restores the
@@ -203,11 +239,7 @@ export async function hydrateGrinderNeuralModelFromProject({
     grinderNeuralHydration.markImportedPending(deviceId);
     let live = initial;
     let resolved = resolveGrinderImportedNeuralPatch(live.parameterValues, readLibraryEntries());
-    if (
-        !force &&
-        resolved.status === 'resolved' &&
-        grinderNeuralHydration.lastHydratedDigest(deviceId) === resolved.modelDigest
-    ) {
+    if (canSkipHydrationBeforeBegin(live, resolved, force)) {
         return;
     }
 

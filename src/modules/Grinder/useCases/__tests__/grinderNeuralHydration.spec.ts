@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger as appLogger } from '#/infra/logger/appLogger';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 import { createTrack, getEligibleDeviceParameterValues, getTrackStoreState } from '#/modules/Arrangement/useCases';
-import { updateDeviceParam, updateDevicePatch } from '#/modules/AudioEngine/useCases';
+import { updateDeviceParam, updateDevicePatch, updateWebDeviceParam } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { grinderNeuralProfileParams } from '../../models/GrinderNeuralProfileParams';
@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
     getTrackStoreState: vi.fn(),
     updateDeviceParam: vi.fn(),
     updateDevicePatch: vi.fn(),
+    updateWebDeviceParam: vi.fn(),
     restoreGrinderNeuralLibraryResult: vi.fn(),
 }));
 
@@ -57,6 +58,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         ...actual,
         updateDeviceParam: mocks.updateDeviceParam,
         updateDevicePatch: mocks.updateDevicePatch,
+        updateWebDeviceParam: mocks.updateWebDeviceParam,
     };
 });
 
@@ -1383,8 +1385,11 @@ describe('live Grinder NAM reload hydration', () => {
             { neuralModelMode: 'builtin' },
             { webOnly: true }
         );
-        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'grinder-1', 'neuralModelSlot', 2, undefined, {
-            webOnly: true,
+        expect(updateWebDeviceParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            deviceId: 'grinder-1',
+            paramId: 'neuralModelSlot',
+            value: 2,
         });
         expect(updateDevicePatch).toHaveBeenCalledWith('track-1', 'grinder-1', { neuralModelMode: 'builtin' });
         expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'grinder-1', 'neuralModelSlot', 2);
@@ -1461,6 +1466,230 @@ describe('live Grinder NAM reload hydration', () => {
         pendingPlay.reject(new Error('live audio refused undo'));
         await applying;
         expect(grinderNeuralHydration.lastHydratedDigest('grinder-1')).toBeUndefined();
+        expect(notifyUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('retains importedActive across legacy scalar-only applyRectifierHeavyRuntime undo so subsequent CRDT builtin revert fires', async () => {
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
+        const legacyBefore = {
+            neuralEnabled: 1,
+            engineMode: 1,
+            neuralModelMode: 1,
+            neuralModelSlot: 2,
+            neuralCustomTier: 0,
+            neuralCustomInputDrive: 1.2,
+            neuralCustomAsymmetry: 0.1,
+            neuralCustomOutputTrim: 0,
+            neuralCustomContourMix: 0.5,
+            neuralCustomLstmBias: 0,
+        };
+        const device: Device = {
+            id: 'grinder-legacy-undo',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: legacyBefore,
+        };
+        seedProjectDevice('track-1', device);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [device])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        await applyRectifierHeavyRuntime(
+            {
+                trackId: 'track-1',
+                deviceId: 'grinder-legacy-undo',
+                presetId: 'gr-rectifier-heavy' as const,
+                direction: 'undo' as const,
+                deviceIds: ['grinder-legacy-undo'],
+                ownerIncarnation: { trackObjectId: 'track-obj-1', deviceObjectId: 'device-obj-1' },
+                before: legacyBefore,
+                after: { neuralModelMode: 0, neuralModelSlot: 0 },
+            },
+            { play: vi.fn(async () => undefined), readEffectiveValue: () => undefined }
+        );
+        expect(grinderNeuralHydration.needsBuiltinRevert('grinder-legacy-undo')).toBe(true);
+
+        // Subsequent CRDT revert to built-in must still push builtin + slot.
+        seedProjectDevice('track-1', {
+            ...device,
+            parameterValues: { neuralModelMode: 0, neuralModelSlot: 2 },
+        });
+        reconcileGrinderNeuralModelsFromProject();
+        await vi.waitFor(() => expect(updateDevicePatch).toHaveBeenCalledTimes(1));
+        expect(updateDevicePatch).toHaveBeenCalledWith('track-1', 'grinder-legacy-undo', {
+            neuralModelMode: 'builtin',
+        });
+        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'grinder-legacy-undo', 'neuralModelSlot', 2);
+    });
+
+    it('preserves importedActive when applyRectifierHeavyRuntime rejects switching imported to builtin so CRDT revert still fires', async () => {
+        vi.spyOn(appLogger, 'error').mockImplementation(() => {});
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [entryA] });
+        const afterBuiltin = { neuralModelMode: 0, neuralModelSlot: 1 };
+        const device: Device = {
+            id: 'grinder-reject-revert',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: afterBuiltin,
+        };
+        seedProjectDevice('track-1', device);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [device])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        // Device was previously hydrated with an imported model before the preset switch to builtin.
+        grinderNeuralHydration.markHydrated('grinder-reject-revert', entryA.profile.modelDigest ?? 'digest-a');
+
+        await applyRectifierHeavyRuntime(
+            {
+                trackId: 'track-1',
+                deviceId: 'grinder-reject-revert',
+                presetId: 'gr-rectifier-heavy' as const,
+                deviceIds: ['grinder-reject-revert'],
+                ownerIncarnation: { trackObjectId: 'track-obj-1', deviceObjectId: 'device-obj-1' },
+                before: makeSavedParams(entryA),
+                after: afterBuiltin,
+            },
+            {
+                play: vi.fn(async () => {
+                    throw new Error('live audio refused builtin switch');
+                }),
+                readEffectiveValue: () => undefined,
+            }
+        );
+
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-reject-revert')).toBeUndefined();
+        expect(grinderNeuralHydration.needsBuiltinRevert('grinder-reject-revert')).toBe(true);
+        expect(notifyUser).toHaveBeenCalledTimes(1);
+
+        // Next CRDT reconcile sees builtin project truth and still forces builtin + slot onto live audio.
+        reconcileGrinderNeuralModelsFromProject();
+        await vi.waitFor(() => expect(updateDevicePatch).toHaveBeenCalledTimes(1));
+        expect(updateDevicePatch).toHaveBeenCalledWith('track-1', 'grinder-reject-revert', {
+            neuralModelMode: 'builtin',
+        });
+        expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'grinder-reject-revert', 'neuralModelSlot', 1);
+    });
+
+    it('does not bump dualGeneration on warm-library legacy none reconciliation while applyRectifierHeavyRuntime is pending', async () => {
+        const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => {});
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
+        const legacyValues = {
+            neuralEnabled: 1,
+            engineMode: 1,
+            neuralModelMode: 1,
+            neuralModelSlot: 1,
+            neuralCustomTier: 0,
+            neuralCustomInputDrive: 1.2,
+            neuralCustomAsymmetry: 0.1,
+            neuralCustomOutputTrim: 0,
+            neuralCustomContourMix: 0.5,
+            neuralCustomLstmBias: 0,
+        };
+        const device: Device = {
+            id: 'grinder-warm-none-race',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: legacyValues,
+        };
+        seedProjectDevice('track-1', device);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [device])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        const pendingPlay = Promise.withResolvers<void>();
+        const applying = applyRectifierHeavyRuntime(
+            {
+                trackId: 'track-1',
+                deviceId: 'grinder-warm-none-race',
+                presetId: 'gr-rectifier-heavy' as const,
+                direction: 'undo' as const,
+                deviceIds: ['grinder-warm-none-race'],
+                ownerIncarnation: { trackObjectId: 'track-obj-1', deviceObjectId: 'device-obj-1' },
+                before: legacyValues,
+                after: { neuralModelMode: 0, neuralModelSlot: 0 },
+            },
+            { play: () => pendingPlay.promise, readEffectiveValue: () => undefined }
+        );
+
+        // Warm-library legacy 'none' reconcile must short-circuit before begin() and keep dualGeneration intact.
+        reconcileGrinderNeuralModelsFromProject();
+        await Promise.resolve();
+
+        pendingPlay.reject(new Error('live audio refused legacy undo'));
+        await applying;
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(notifyUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not bump dualGeneration on warm-library duplicate unavailable reconciliation while applyRectifierHeavyRuntime is pending', async () => {
+        const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => {});
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [entryA] });
+        const encoded = encodeGrinderPatchCommands(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: entryA.profile,
+            })
+        );
+        const importedValues = Object.fromEntries(
+            encoded.flatMap((cmd) => (cmd.kind === 'parameter' ? [[cmd.key, cmd.value]] : []))
+        );
+        const device: Device = {
+            id: 'grinder-warm-dup-issue',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: importedValues,
+        };
+        seedProjectDevice('track-1', device);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [device])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        const bus = createEventBus();
+        disposeSubscribers = initGrinderSubscribers({ eventBus: bus, logger: { warn: loggerWarn } });
+
+        const pendingPlay = Promise.withResolvers<void>();
+        const applying = applyRectifierHeavyRuntime(
+            {
+                trackId: 'track-1',
+                deviceId: 'grinder-warm-dup-issue',
+                presetId: 'gr-rectifier-heavy' as const,
+                direction: 'undo' as const,
+                deviceIds: ['grinder-warm-dup-issue'],
+                ownerIncarnation: { trackObjectId: 'track-obj-1', deviceObjectId: 'device-obj-1' },
+                before: importedValues,
+                after: { neuralModelMode: 0, neuralModelSlot: 0 },
+            },
+            { play: () => pendingPlay.promise, readEffectiveValue: () => undefined }
+        );
+
+        // Library loses entryA while play() is pending; web-only reload records the unavailable issue key
+        // without touching dualGeneration.
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
+        bus.emit('audioDevice.loaded', { deviceId: 'grinder-warm-dup-issue', deviceType: 'grinder' });
+        await vi.waitFor(() => expect(grinderNeuralHydration.lastIssueKey('grinder-warm-dup-issue')).toBeDefined());
+
+        // Subsequent !force CRDT reconcile for the same unavailable issue must short-circuit before begin().
+        reconcileGrinderNeuralModelsFromProject();
+        await Promise.resolve();
+
+        pendingPlay.reject(new Error('live audio refused missing undo'));
+        await applying;
+        expect(errorSpy).toHaveBeenCalledTimes(1);
         expect(notifyUser).toHaveBeenCalledTimes(1);
     });
 });

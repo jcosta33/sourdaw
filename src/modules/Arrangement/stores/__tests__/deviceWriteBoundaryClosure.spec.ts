@@ -84,7 +84,7 @@ const SINK_DEFINITIONS: Record<SinkFamily, SinkDefinition> = {
     'persistence-runtime': {
         // Bare identifiers intentionally catch imports, property aliases, and calls.
         pattern:
-            /\b(?:persistDeviceParam|persistDevicePatch|updateDeviceParam|updateDeviceParameters|updateDevicePatch)\b/g,
+            /\b(?:persistDeviceParam|persistDevicePatch|updateDeviceParam|updateDeviceParameters|updateDevicePatch|updateWebDeviceParam)\b/g,
         includes: includeAllPaths,
     },
     'strip-add': {
@@ -197,10 +197,12 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/AudioEngine/useCases/deviceControls/updateDeviceParam.ts': 1,
         'src/modules/AudioEngine/useCases/deviceControls/updateDeviceParameters.ts': 1,
         'src/modules/AudioEngine/useCases/deviceControls/updateDevicePatch.ts': 2,
+        // Web-only scalar door sharing the clamped Web Audio writer without touching native.
+        'src/modules/AudioEngine/useCases/deviceControls/updateWebDeviceParam.ts': 1,
         // The scalar Web Audio call moved from updateDeviceParam into this helper.
         'src/modules/AudioEngine/useCases/deviceControls/writeWebDeviceParam.ts': 1,
         // The batch adds one named export and one matching module specifier.
-        'src/modules/AudioEngine/useCases/index.ts': 6,
+        'src/modules/AudioEngine/useCases/index.ts': 8,
         // Count provenance: pre-#597 this file scored 2 — a doc-comment mention
         // plus the single canonical updateDeviceParam call site. #597
         // (canonicalize device targets) rewrote the doc comment, and #609
@@ -316,10 +318,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderMicParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderPedalParamWithAudio.ts': 2,
-        // Count provenance: measured 4 — `updateDevicePatch` + `updateDeviceParam`
-        // imports and their single runtime hydration calls pushing a persisted
-        // imported `.nam` model (or reverting to built-in + slot) onto a live Grinder.
-        'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts': 4,
+        // Count provenance: measured 6 — `updateDevicePatch`, `updateDeviceParam`,
+        // and `updateWebDeviceParam` imports plus their single runtime hydration
+        // calls pushing a persisted imported `.nam` model (or reverting to built-in
+        // + slot on dual or web-only channels) onto a live Grinder.
+        'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts': 6,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `persistDevicePatch` as the reason this codec for Levain's
         // `Device.deviceState` chunk exists: it keeps only finite numbers, so
@@ -1527,6 +1530,7 @@ const CENSUS_TOKENS = [
     'persistDevicePatch',
     'updateDeviceParam',
     'updateDevicePatch',
+    'updateWebDeviceParam',
     'addDeviceToStrip',
     'setParam',
     'setPadParam',

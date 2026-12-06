@@ -1136,4 +1136,67 @@ describe('GrinderNode setParam coalescing', () => {
         );
         expect(paramPosts.length).toBe(2);
     });
+
+    it('flushes coalesced live params strictly before posting apply-grinder-neural-patch so rAF cannot clobber the model', async () => {
+        const ctx = Object.assign(new EventTarget(), {
+            currentTime: 0,
+            state: 'running',
+        }) as unknown as BaseAudioContext;
+        const node = await createGrinderNode(ctx, undefined, undefined, {
+            trackId: 'track-1',
+            deviceId: 'grinder-1',
+            deviceType: 'grinder',
+            parameterIds: ['neuralModelSlot', 'preOverdriveDrive'],
+        });
+        postMessage.mockClear();
+
+        node.setParam('neuralModelSlot', 1);
+        expect(postMessage).not.toHaveBeenCalled();
+        expect(rafCallbacks).toHaveLength(1);
+
+        node.setPatch({
+            neuralModelMode: 'imported',
+            profile: {
+                preferredTier: 'standard',
+                inputDrive: 1,
+                asymmetry: 0,
+                outputTrim: 0,
+                contourMix: 0.5,
+                recurrentBias: 0,
+                convWeights: [],
+            },
+            modelJson: '{"architecture":"Linear","weights":[0.5]}',
+        });
+
+        const commandsBeforeRaf = postMessage.mock.calls.map(
+            (call) =>
+                call[0] as {
+                    command?: string;
+                    target?: { parameterId?: string };
+                    value?: number;
+                    correlation?: { controlSequence?: number };
+                }
+        );
+        expect(commandsBeforeRaf).toHaveLength(2);
+        expect(commandsBeforeRaf[0]).toEqual(
+            expect.objectContaining({
+                command: 'set-fallback-param',
+                target: expect.objectContaining({ parameterId: 'neuralModelSlot' }),
+                value: 1,
+                correlation: expect.objectContaining({ controlSequence: 1 }),
+            })
+        );
+        expect(commandsBeforeRaf[1]).toEqual(
+            expect.objectContaining({
+                command: 'apply-grinder-neural-patch',
+                correlation: expect.objectContaining({ controlSequence: 2 }),
+            })
+        );
+        expect(globalThis.cancelAnimationFrame).toHaveBeenCalledWith(1);
+
+        // Even if the stale rAF fires, pendingParamPosts was already drained and must not post again.
+        postMessage.mockClear();
+        flushFrame();
+        expect(postMessage).not.toHaveBeenCalled();
+    });
 });
