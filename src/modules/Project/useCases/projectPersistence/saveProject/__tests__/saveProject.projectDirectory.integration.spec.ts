@@ -721,7 +721,7 @@ describe('project directory save and cold Recent open', () => {
             pcm.readRange = undefined;
         }
         expect({ largestRead, peak }).toEqual({ largestRead: windowBytes, peak: 1 });
-        expect([...ranges.values()].map((windows) => windows.length).sort()).toEqual([3, 4, 4]);
+        expect(Array.from(ranges.values(), (windows) => windows.length).sort()).toEqual([3, 4, 4]);
         for (const [name, windows] of ranges) {
             let offset = 0;
             for (const [start, end] of windows) {
@@ -750,7 +750,7 @@ describe('project directory save and cold Recent open', () => {
                 const bytes = Uint8Array.from(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength));
                 const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
                 const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
-                expect(sha256).toBe('sha256:' + hex);
+                expect(sha256).toBe(`sha256:${hex}`);
             }
         }
         const selected = reopenedClips.find((clip) => clip.id === stereoClip.id);

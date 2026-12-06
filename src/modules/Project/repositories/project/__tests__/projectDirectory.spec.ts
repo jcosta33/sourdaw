@@ -218,37 +218,40 @@ describe('project directory reopen PCM', () => {
             const allReads: [number, number][] = [];
             pcm.backingRead = async (file, start, end) => {
                 if (file !== name) {
-                    return;
+                    return end;
                 }
                 allReads.push([start, end]);
-                if (start === WINDOW_BYTES * 2) {
-                    if (failure === 'unreadable snapshot') {
-                        throw new DOMException('Backing changed', 'NotReadableError');
-                    }
-                    if (failure === 'short window') {
-                        return end - 4;
-                    }
+                if (start !== WINDOW_BYTES * 2) {
+                    return end;
                 }
+                if (failure === 'unreadable snapshot') {
+                    throw new DOMException('Backing changed', 'NotReadableError');
+                }
+                return failure === 'short window' ? end - 4 : end;
             };
             if (failure === 'short file') {
                 pcm.files.set(name, bytes.subarray(0, -4));
             } else if (failure === 'same-size byte change') {
-                bytes[bytes.length - 1] ^= 1;
+                const last = bytes.at(-1);
+                if (last === undefined) {
+                    throw new Error('Expected a PCM byte to corrupt');
+                }
+                bytes[bytes.length - 1] = last ^ 1;
             }
             const reopened = await projectDirectory.readForReopen(directory, projectId, () => true, createPcm);
             expect(reopened.manifest.generation).toBe(first.generation);
             expect([...reopened.pcm.decoded.keys()]).toEqual(['take']);
             const samples = reopened.pcm.decoded.get('take')!.getChannelData(0);
             expect(await hash(new Uint8Array(samples.buffer))).toBe(first.pcm[0]!.channels[0]!.sha256);
-            if (failure === 'short file') {
-                expect(allReads).toEqual([]);
-            } else {
-                expect(allReads).toEqual([
+            const expectedReads: [number, number][] = [];
+            if (failure !== 'short file') {
+                expectedReads.push(
                     [0, WINDOW_BYTES],
                     [WINDOW_BYTES, WINDOW_BYTES * 2],
-                    [WINDOW_BYTES * 2, channel.byteLength],
-                ]);
+                    [WINDOW_BYTES * 2, channel.byteLength]
+                );
             }
+            expect(allReads).toEqual(expectedReads);
         }
     );
 
@@ -332,7 +335,10 @@ describe('project directory reopen PCM', () => {
                 return createPcm(...args);
             }
         );
-        const withdrawn = expect(old).rejects.toThrow('superseded');
+        const oldOutcome = old.then(
+            () => undefined,
+            (error: unknown) => error
+        );
         const successor = (async () => {
             try {
                 await Promise.race([firstRead.promise, old]);
@@ -345,7 +351,9 @@ describe('project directory reopen PCM', () => {
                 release.resolve();
             }
         })();
-        const [reopened] = await Promise.all([successor, withdrawn]);
+        const [reopened, oldError] = await Promise.all([successor, oldOutcome]);
+        expect(oldError).toBeInstanceOf(Error);
+        expect(oldError).toMatchObject({ message: 'Project directory read was superseded' });
         expect(attempts).toBe(0);
         expect(ranges).toEqual([
             [0, WINDOW_BYTES],

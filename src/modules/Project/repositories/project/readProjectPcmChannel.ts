@@ -16,7 +16,10 @@ export async function readProjectPcmChannel(
     checkCurrent: () => void,
     copy: (frames: Float32Array<ArrayBuffer>, startFrame: number) => void
 ): Promise<void> {
-    const integrityError = () => new Error(`Project file failed integrity verification: ${entry.path}`);
+    function integrityError(): Error {
+        return new Error(`Project file failed integrity verification: ${entry.path}`);
+    }
+
     const fileSize = file.size;
     if (fileSize !== undefined && fileSize !== entry.byteLength) {
         throw integrityError();

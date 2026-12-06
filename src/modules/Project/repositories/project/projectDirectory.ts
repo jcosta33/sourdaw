@@ -468,7 +468,7 @@ async function readProjectDirectory(
     directory: ProjectDirectoryHandle,
     projectId: string
 ): Promise<ProjectDirectoryContent> {
-    const checkCurrent = () => {};
+    function checkCurrent(): void {}
     return readDirectoryGeneration(
         directory,
         projectId,
@@ -489,11 +489,12 @@ async function readProjectDirectoryForReopen(
     shouldContinue: () => boolean,
     createBuffer: CreateAudioBuffer
 ): Promise<ProjectDirectoryGeneration<ReopenedPcm>> {
-    const checkCurrent = () => {
+    function checkCurrent(): void {
         if (!shouldContinue()) {
             throw new Error('Project directory read was superseded');
         }
-    };
+    }
+
     return readDirectoryGeneration(
         directory,
         projectId,

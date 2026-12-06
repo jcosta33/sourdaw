@@ -742,7 +742,7 @@ test.describe('Offline project smoke', () => {
             const pcmFolder = join(savedFolder, 'pcm');
             const channels = await readdir(pcmFolder);
             expect(channels).toHaveLength(1);
-            const pcm = await readFile(join(pcmFolder, channels[0]!));
+            const pcm = await readFile(join(pcmFolder, channels[0]));
             expect(pcm.byteLength).toBeGreaterThan(windowBytes * 3);
             expect(pcm.byteLength % windowBytes).toBeGreaterThan(0);
             await startBlankProject(page);
