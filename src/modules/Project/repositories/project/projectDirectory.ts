@@ -361,7 +361,10 @@ async function writePcmFiles(
     freezeProjectIdByBufferId: ReadonlyMap<string, number> | undefined,
     isCurrent: () => boolean
 ): Promise<ProjectPcmBuffer[]> {
-    const checkCurrent = () => requireProjectWriteAuthority(isCurrent);
+    function checkCurrent(): void {
+        requireProjectWriteAuthority(isCurrent);
+    }
+
     checkCurrent();
     const pcmDirectory = await directory.getDirectoryHandle('pcm', { create: true });
     checkCurrent();
@@ -556,7 +559,10 @@ async function writeProjectDirectory({
     freezeProjectIdByBufferId,
     isCurrent,
 }: WriteProjectDirectoryInput): Promise<ProjectDirectoryManifest> {
-    const checkCurrent = () => requireProjectWriteAuthority(isCurrent);
+    function checkCurrent(): void {
+        requireProjectWriteAuthority(isCurrent);
+    }
+
     const encoder = new TextEncoder();
     const snapshotBytes = encoder.encode(snapshot);
     const documentHash = await hashBytes(document);

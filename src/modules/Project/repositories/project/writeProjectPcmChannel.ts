@@ -129,15 +129,17 @@ async function stageNewPcmFile({
         checkCurrent();
         await writer.close();
     } catch (error) {
-        await writer?.abort().catch(() => undefined);
         try {
+            await writer?.abort();
             // A folder Save holds the project audio storage lock through cleanup.
             // getFileHandle creates an empty entry before the writer opens.
             if (!existingContent) {
                 await removeEmptyPcmFile(directory, name, file);
             }
         } catch (cleanupError) {
-            throw new AggregateError([error, cleanupError], `Project PCM write and cleanup failed: ${name}`);
+            throw new AggregateError([error, cleanupError], `Project PCM write and cleanup failed: ${name}`, {
+                cause: cleanupError,
+            });
         }
         throw error;
     }

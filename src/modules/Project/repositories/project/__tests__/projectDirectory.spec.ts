@@ -10,6 +10,7 @@ class MemoryDirectory implements ProjectDirectoryHandle {
     sliceable = true;
     readonly closed: string[] = [];
     readonly aborted: string[] = [];
+    abortFailure?: { name: string; error: Error };
     beforeWrite?: (name: string, offset: number) => Promise<void>;
     onSnapshotSize?: (name: string) => void;
     backingRead?: (name: string, start: number, end: number) => Promise<number | void>;
@@ -69,6 +70,9 @@ class MemoryDirectory implements ProjectDirectoryHandle {
                     },
                     abort: async () => {
                         this.aborted.push(name);
+                        if (this.abortFailure?.name === name) {
+                            throw this.abortFailure.error;
+                        }
                         pending.length = 0;
                     },
                 };
@@ -233,6 +237,37 @@ describe('project directory manifest commit', () => {
         }
         directory.files.set('manifest.previous.json', previousManifest);
         expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(first.generation);
+    });
+
+    it('keeps an uncertain new PCM entry and reports both failures when abort rejects', async () => {
+        const directory = new MemoryDirectory();
+        const previous = await write(directory, projectId, 'previous', new Map(), new Map([['take', makePcm()]]));
+        const manifestBefore = directory.files.get('manifest.json');
+        const pcm = await directory.getDirectoryHandle('pcm');
+        const samples = longPcm(1);
+        const digest = await hash(new Uint8Array(samples.buffer));
+        const name = `channel.${digest.slice(7)}.f32le`;
+        const writeError = new DOMException('Quota', 'QuotaExceededError');
+        const abortError = new DOMException('Writer did not confirm abort', 'InvalidStateError');
+        pcm.beforeWrite = async (writing, offset) => {
+            if (writing === name && offset === WINDOW_BYTES) {
+                throw writeError;
+            }
+        };
+        pcm.abortFailure = { name, error: abortError };
+
+        await expect(
+            write(directory, projectId, 'candidate', new Map(), new Map([['take', makePcm(samples)]]))
+        ).rejects.toMatchObject({
+            name: 'AggregateError',
+            errors: [writeError, abortError],
+            cause: abortError,
+        });
+        expect(pcm.aborted).toContain(name);
+        expect(pcm.closed).not.toContain(name);
+        expect(pcm.files.get(name)?.byteLength).toBe(0);
+        expect(directory.files.get('manifest.json')).toBe(manifestBefore);
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(previous.generation);
     });
 
     it('rejects a wrong same-length stored digest and refuses to replace the existing content', async () => {
