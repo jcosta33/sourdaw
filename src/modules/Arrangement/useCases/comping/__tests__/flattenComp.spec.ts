@@ -2444,4 +2444,67 @@ describe('flattenComp', () => {
             endBeat: 4,
         });
     });
+
+    it('flattens MIDI comp clips carrying non-positive loopLength or inactive loopOriginBeat without false refusal', () => {
+        // 1. MIDI clip with loopEnabled: false, loopLength: 0, and stale loopOriginBeat: 2
+        const unloopedZeroClip = ClipDummy.create({
+            id: 'midi-unlooped-loop0',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 4,
+            loopEnabled: false,
+            loopLength: 0,
+            loopOriginBeat: 2,
+        });
+        seedTrack([unloopedZeroClip], 'midi');
+        midiStore.set({
+            notesByClipId: {
+                [unloopedZeroClip.id]: [{ id: 'n-unlooped', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        seedLane(
+            [{ id: 'take-unlooped-loop0', clipId: unloopedZeroClip.id, startBeat: 0, endBeat: 4 }],
+            [{ startBeat: 0, endBeat: 4, takeId: 'take-unlooped-loop0' }]
+        );
+
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        const unloopedFragments = liveClips();
+        expect(unloopedFragments).toHaveLength(1);
+        expect(midiStore.value!.notesByClipId[unloopedFragments[0]!.id]).toMatchObject([
+            { pitch: 60, startBeat: 1, duration: 1 },
+        ]);
+
+        // 2. MIDI clip with loopEnabled: true and loopLength: 0 (treated as unconfigured loop length)
+        const loopedZeroClip = ClipDummy.create({
+            id: 'midi-looped-loop0',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 4,
+            loopEnabled: true,
+            loopLength: 0,
+        });
+        seedTrack([loopedZeroClip], 'midi');
+        midiStore.set({
+            notesByClipId: {
+                [loopedZeroClip.id]: [{ id: 'n-loop0', pitch: 64, startBeat: 0.5, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        seedLane(
+            [{ id: 'take-looped-loop0', clipId: loopedZeroClip.id, startBeat: 0, endBeat: 4 }],
+            [{ startBeat: 0, endBeat: 4, takeId: 'take-looped-loop0' }]
+        );
+
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        const loopedFragments = liveClips();
+        expect(loopedFragments).toHaveLength(1);
+        expect(midiStore.value!.notesByClipId[loopedFragments[0]!.id]).toMatchObject([
+            { pitch: 64, startBeat: 0.5, duration: 1 },
+        ]);
+    });
 });

@@ -5673,4 +5673,324 @@ describe('prepareMidiClipFanOutState', () => {
         expect(touchingPlan).not.toBeNull();
         expect(touchingPlan!.next.clips[1]!.data.notes.value).toEqual([]);
     });
+
+    it('preserves channelScoped isolation and clipOrder tie-breaking across all pre- and post-flatten bend projections', () => {
+        // 1. `collectPreFlattenAllRepeatBends` (`channelScoped: bend.channelScoped === true`):
+        // Copy 0 (frozen [0, 8), readStartBeat 4) carries a channelScoped ch-1 bend at beat 3 (collapses to 4).
+        // Copy 1 (non-frozen [4, 8), midiOffsetBeats 4) has a ch-0 crossing note (`ownBendBeat = 2 < 3`).
+        // Channel-1 scoped bend must not reach ch-0 in pre-flatten bends -> lossless flatten succeeds.
+        const preScopedFrozenSource = {
+            sourceClipId: 'orig-pre-scoped-ch1',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-ch1-scoped', value: -4096, beat: 3, channel: 1, channelScoped: true }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+            readStartBeat: 4,
+        };
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [{ ...note('n-ch0-cross', 2, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-pre-scoped-0',
+                        frozenSource: preScopedFrozenSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 8,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-pre-scoped-1',
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                        midiOffsetBeats: 4,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // 2. `projectCopyPitchBends` (`channelScoped: bend.channelScoped === true`):
+        // Copy 0 (non-frozen [0, 4)) carries a channelScoped ch-1 bend at beat 3.
+        // Copy 1 (frozen [0, 8), readStartBeat 4) clips a ch-0 note (`startBeat: 2 -> 4`), advancing its
+        // ownBendBeat from 2 to 4 across beat 3. Because Copy 0's bend is scoped to ch-1, ch-0 is unaffected.
+        const downstreamFrozenCh0Source = {
+            sourceClipId: 'orig-downstream-ch0',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-f-ch0', 2, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+            readStartBeat: 4,
+        };
+        midiStore.set({
+            notesByClipId: { 'clip-0': [], 'clip-1': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-0': [{ id: 'pb-nf-ch1', value: -4096, beat: 3, channel: 1, channelScoped: true }],
+                'clip-1': [],
+            },
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-proj-scoped-0',
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4,
+                        midiOffsetBeats: 0,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-proj-scoped-1',
+                        frozenSource: downstreamFrozenCh0Source,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 8,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // 3. `collectPostFlattenRepeats` (`channelScoped: bend.channelScoped === true`):
+        // Single frozen copy [4, 8) without readStartBeat carries a crossing ch-0 note (`ownBendBeat = 2`)
+        // alongside a channelScoped ch-1 bend at beat 3 (`recordedBeat = 3 > 2`). Post-flatten repeats
+        // must keep `channelScoped: true` so the ch-1 bend never captures the ch-0 note.
+        const selfScopedFrozenSource = {
+            sourceClipId: 'orig-self-scoped-ch1',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-ch0-own', 2, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-self-ch1', value: -4096, beat: 3, channel: 1, channelScoped: true }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+        };
+        midiStore.set({
+            notesByClipId: { 'host-clip': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-self-scoped',
+                        frozenSource: selfScopedFrozenSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // 4. `projectNonFrozenOwnBends` (`channelScoped: bend.channelScoped === true`):
+        // Copy 0 (frozen [0, 8), readStartBeat 4) collapses a ch-0 bend from beat 1 onto beat 4.
+        // Copy 1 (non-frozen [5, 8), midiOffsetBeats 5) holds an affected ch-0 crossing note (`ownBendBeat = 2`)
+        // AND a later channelScoped ch-1 own bend at beat 4.5 (carried onto 5). The ch-1 bend must not mask
+        // Copy 0's ch-0 inversion, so flatten must refuse (`null`).
+        const collapsingCh0Source = {
+            sourceClipId: 'orig-ch0-collapse',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-ch0-collapse', value: -4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+            readStartBeat: 4,
+        };
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [{ ...note('n-ch0-affected', 2, 60), duration: 5, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-0': [],
+                'clip-1': [{ id: 'pb-own-ch1-scoped', value: 4096, beat: 4.5, channel: 1, channelScoped: true }],
+            },
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-nf-own-scoped-0',
+                        frozenSource: collapsingCh0Source,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 8,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-nf-own-scoped-1',
+                        fragmentStartBeat: 5,
+                        fragmentEndBeat: 8,
+                        midiOffsetBeats: 5,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 5. `collectPreFlattenRepeats` & `collectPostFlattenRepeats` (`clipOrder: input.clipOrder`):
+        // Copy 0 occupies index 0. Copy 1 (non-frozen [0, 8), index 1) emits a bend at beat 4 (`recordedBeat = 4`).
+        // Copy 2 (frozen [4, 8), index 2) carries its own bend onto beat 4 (`recordedBeat = 1`) and a crossing note
+        // (`ownBendBeat = 2`). Index 2 beats index 1 on both pre and post repeats -> lossless flatten succeeds;
+        // mutating either pre or post `clipOrder` to 0 lets Copy 1 beat Copy 2 on one side only and falsely refuses.
+        const copy2FrozenTieSource = {
+            sourceClipId: 'orig-copy2-tie',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-copy2', 2, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-copy2', value: 4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+        };
+        midiStore.set({
+            notesByClipId: { 'clip-0': [], 'clip-1': [], 'clip-2': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-0': [],
+                'clip-1': [{ id: 'pb-copy1', value: -4096, beat: 4, channel: 0 }],
+                'clip-2': [],
+            },
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1', 'clip-2'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-tie-pad-0',
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 1,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-tie-ext-1',
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 8,
+                        midiOffsetBeats: 0,
+                    },
+                    {
+                        sourceClipId: 'clip-2',
+                        targetClipId: 'frag-tie-frozen-2',
+                        frozenSource: copy2FrozenTieSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // 6. `projectNonFrozenOwnBends` (`clipOrder: input.clipOrder`):
+        // Copy 0 occupies index 0. Copy 1 (frozen [0, 8), index 1, readStartBeat 4) collapses a bend from beat 1
+        // onto beat 4. Copy 2 (non-frozen [4, 8), index 2, midiOffsetBeats 4) carries its own bend onto beat 4
+        // (`recordedBeat = 3`) over a crossing note (`ownBendBeat = 2`). Index 2 beats index 1 in both pre and post
+        // so Copy 1's collapse is masked -> lossless flatten succeeds; mutating `:367` to 0 lets Copy 1 win and refuses.
+        const copy1CollapseSource = {
+            sourceClipId: 'orig-copy1-collapse',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-f-copy1', value: -4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+            readStartBeat: 4,
+        };
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [],
+                'clip-2': [{ ...note('n-nf-copy2', 2, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-0': [],
+                'clip-1': [],
+                'clip-2': [{ id: 'pb-own-copy2', value: 4096, beat: 3, channel: 0 }],
+            },
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1', 'clip-2'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-nf-order-0',
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 1,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-nf-order-1',
+                        frozenSource: copy1CollapseSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 8,
+                    },
+                    {
+                        sourceClipId: 'clip-2',
+                        targetClipId: 'frag-nf-order-2',
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                        midiOffsetBeats: 4,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+    });
 });

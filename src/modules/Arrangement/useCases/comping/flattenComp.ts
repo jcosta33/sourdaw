@@ -62,6 +62,24 @@ function toStoredClip(resolved: ResolvedClip): Clip {
     return stored;
 }
 
+function assignMidiLoopFields(
+    copy: Parameters<typeof prepareMidiClipFanOutState>[0]['copies'][number],
+    resolved: ResolvedClip
+): void {
+    if (resolved.loopEnabled !== undefined) {
+        copy.loopEnabled = resolved.loopEnabled;
+    }
+    if (resolved.loopEnabled !== true) {
+        return;
+    }
+    if (resolved.loopLength !== undefined && resolved.loopLength > 0) {
+        copy.loopLength = resolved.loopLength;
+    }
+    if (resolved.loopOriginBeat !== undefined) {
+        copy.loopOriginBeat = resolved.loopOriginBeat;
+    }
+}
+
 function toMidiFanOutCopy(
     resolved: ResolvedClip,
     fragment: Clip
@@ -83,15 +101,7 @@ function toMidiFanOutCopy(
     } else if (fragment.midiOffsetBeats !== undefined) {
         copy.midiOffsetBeats = fragment.midiOffsetBeats;
     }
-    if (resolved.loopEnabled !== undefined) {
-        copy.loopEnabled = resolved.loopEnabled;
-    }
-    if (resolved.loopLength !== undefined) {
-        copy.loopLength = resolved.loopLength;
-    }
-    if (resolved.loopOriginBeat !== undefined) {
-        copy.loopOriginBeat = resolved.loopOriginBeat;
-    }
+    assignMidiLoopFields(copy, resolved);
     if (resolved.muted) {
         copy.muted = true;
     }
