@@ -2282,4 +2282,43 @@ describe('bounceTrack async authority and source guards', () => {
         expect(undoStore.value?.past).toHaveLength(undoBefore);
         expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
     });
+
+    it('suppresses render onWarning and rejection notifications after replaceCrdtDoc with same projectStore.createdAt and unaborted signal', async () => {
+        const controller = new AbortController();
+        const createdAtBefore = projectStore.value?.createdAt;
+        const arrangementBefore = arrangementStore.value?.activeArrangementId;
+        let capturedOnWarning: ((message: string) => void) | undefined;
+        let rejectRender: ((error: Error) => void) | undefined;
+        let markEntered: (() => void) | undefined;
+        const entered = new Promise<void>((resolve) => {
+            markEntered = resolve;
+        });
+
+        vi.mocked(renderTrackOffline).mockImplementationOnce((_track, _start, _end, options) => {
+            capturedOnWarning = options?.onWarning;
+            markEntered?.();
+            return new Promise<AudioBuffer>((_resolve, reject) => {
+                rejectRender = reject;
+            });
+        });
+
+        const pending = bounceTrack('track-1', { ...BOUNCE_REPLACE, signal: controller.signal });
+        await entered;
+
+        const doc = getCrdtDoc('root');
+        expect(doc).toBeDefined();
+        replaceCrdtDoc({ id: 'root', doc: clone(doc!) });
+
+        expect(controller.signal.aborted).toBe(false);
+        expect(projectStore.value?.createdAt).toBe(createdAtBefore);
+        expect(arrangementStore.value?.activeArrangementId).toBe(arrangementBefore);
+
+        capturedOnWarning?.('Stale root warning');
+        rejectRender?.(new Error('Stale root render error'));
+
+        const didWrite = await pending;
+        expect(didWrite).toBe(false);
+        expect(notifications).toEqual([]);
+        expect(cache).not.toHaveBeenCalled();
+    });
 });
