@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { type captureOfflineRenderRuntimeInput } from '#/modules/AudioEngine/useCases';
 import { defaultTransportState } from '#/modules/Transport/stores';
@@ -32,9 +33,14 @@ const mockState = vi.hoisted(
 
 vi.mock('#/modules/AudioEngine/useCases', async (original) => {
     const actual = await original<typeof import('#/modules/AudioEngine/useCases')>();
+    const { createMockAudioContext } = await import('#/helpers/__tests__/audioContext.mock');
     return {
         ...actual,
-        getAudioContext: () => ({ sampleRate: mockState.sampleRate }) as unknown as AudioContext,
+        getAudioContext: () => {
+            const context = createMockAudioContext();
+            context.sampleRate = mockState.sampleRate;
+            return context;
+        },
         captureOfflineRenderProjectSource: () => ({
             tracks: null,
             midi: null,
@@ -62,7 +68,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => {
 });
 
 function fakeBuffer(): AudioBuffer {
-    return { length: 128, sampleRate: 48000, numberOfChannels: 2 } as unknown as AudioBuffer;
+    return MockAudioBuffer.create(2, 128, 48000);
 }
 
 function makeFixtureTracks(options: { frozenBufferId?: string } = {}): {
@@ -179,6 +185,19 @@ describe('captureBounceSourceWitnessFacts', () => {
         expect(witness.runtimeMatches(tracks)).toBe(false);
     });
 
+    it('detects scheduleGrainMs drift after capture', () => {
+        const { tracks, renderTracks, sourceTracks } = makeFixtureTracks();
+        const witness = captureBounceSourceWitnessFacts({
+            tracks,
+            renderTracks,
+            sourceTracks,
+            takeLanes: null,
+        });
+
+        mockState.scheduleGrainMs = 25;
+        expect(witness.runtimeMatches(tracks)).toBe(false);
+    });
+
     it('detects deviceLatencyMs drift while tracks and devices remain unchanged', () => {
         const { tracks, renderTracks, sourceTracks } = makeFixtureTracks();
         const witness = captureBounceSourceWitnessFacts({
@@ -255,6 +274,42 @@ describe('captureBounceSourceWitnessFacts', () => {
         });
 
         publicationById.set('clip-buf-1', 2);
+        expect(witness.runtimeMatches(tracks)).toBe(false);
+    });
+
+    it('detects a clip buffer absent at capture becoming populated afterward', () => {
+        buffersById.delete('clip-buf-1');
+        publicationById.delete('clip-buf-1');
+        const { tracks, renderTracks, sourceTracks } = makeFixtureTracks();
+        const witness = captureBounceSourceWitnessFacts({
+            tracks,
+            renderTracks,
+            sourceTracks,
+            takeLanes: null,
+        });
+
+        expect(witness.runtimeMatches(tracks)).toBe(true);
+
+        buffersById.set('clip-buf-1', fakeBuffer());
+        expect(witness.runtimeMatches(tracks)).toBe(false);
+    });
+
+    it('detects replacement or eviction of a buffer whose runtime publication is undefined', () => {
+        publicationById.delete('clip-buf-1');
+        const { tracks, renderTracks, sourceTracks } = makeFixtureTracks();
+        const witness = captureBounceSourceWitnessFacts({
+            tracks,
+            renderTracks,
+            sourceTracks,
+            takeLanes: null,
+        });
+
+        expect(witness.runtimeMatches(tracks)).toBe(true);
+
+        buffersById.set('clip-buf-1', fakeBuffer());
+        expect(witness.runtimeMatches(tracks)).toBe(false);
+
+        buffersById.delete('clip-buf-1');
         expect(witness.runtimeMatches(tracks)).toBe(false);
     });
 

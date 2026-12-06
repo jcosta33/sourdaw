@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -2320,5 +2321,62 @@ describe('bounceTrack async authority and source guards', () => {
         expect(didWrite).toBe(false);
         expect(notifications).toEqual([]);
         expect(cache).not.toHaveBeenCalled();
+    });
+
+    it('skips deferTrackWrite and warns when the bounce source changes mid-render', async () => {
+        const gate = gateRender();
+        const deferTrackWrite = vi.fn();
+        const pending = bounceTrack('track-1', { ...BOUNCE_REPLACE, deferTrackWrite });
+        await gate.entered;
+
+        await executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: 'track-1', expectedGain: 0.5, gain: 0.25 },
+        });
+        flushAutomergeStorageWrites();
+
+        gate.release(pcmBuffer());
+        const didWrite = await pending;
+
+        expect(didWrite).toBe(false);
+        expect(deferTrackWrite).not.toHaveBeenCalled();
+        expect(cache).not.toHaveBeenCalled();
+        expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
+    });
+
+    it('notifies source-changed warning rather than silent-bake error when a silent render returns after a mid-render source edit', async () => {
+        let resolveRender: ((buffer: AudioBuffer) => void) | undefined;
+        let markEntered: (() => void) | undefined;
+        const entered = new Promise<void>((resolve) => {
+            markEntered = resolve;
+        });
+
+        vi.mocked(renderTrackOffline).mockImplementationOnce((_track, _start, _end, options) => {
+            options?.onScheduled?.({
+                scheduledNotes: 1,
+                scheduledBuffers: [],
+                withheldDeviceTypes: [],
+            });
+            markEntered?.();
+            return new Promise<AudioBuffer>((resolve) => {
+                resolveRender = resolve;
+            });
+        });
+
+        const pending = bounceTrack('track-1', BOUNCE_REPLACE);
+        await entered;
+
+        await executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: 'track-1', expectedGain: 0.5, gain: 0.25 },
+        });
+        flushAutomergeStorageWrites();
+
+        resolveRender?.(MockAudioBuffer.create(2, 48000, 48000));
+        const didWrite = await pending;
+
+        expect(didWrite).toBe(false);
+        expect(cache).not.toHaveBeenCalled();
+        expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
     });
 });
