@@ -1014,10 +1014,14 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
     if input_row >= data.numInputs as usize || output_row >= data.numOutputs as usize {
         return kResultOk;
     }
-    // SAFETY: the tables are non-null and both rows are within their host-supplied counts.
-    let input = unsafe { &*data.inputs.add(input_row) };
-    // SAFETY: as above for the output row.
-    let output = unsafe { &*data.outputs.add(output_row) };
+    // SAFETY: the input table is non-null and the row is within its host-supplied count.
+    let input_bus = unsafe { data.inputs.add(input_row) };
+    // SAFETY: the selected row is readable for the duration of this call.
+    let input = unsafe { &*input_bus };
+    // SAFETY: the output table is non-null and the row is within its host-supplied count.
+    let output_bus = unsafe { data.outputs.add(output_row) };
+    // SAFETY: the selected row is readable for the duration of this call.
+    let output = unsafe { &*output_bus };
     // SAFETY: this fake only accepts `kSample32` (`canProcessSampleSize`), so the
     // host fills the `channelBuffers32` variant; a pointer union read is always initialised.
     let in_buffers = unsafe { input.__field0.channelBuffers32 };

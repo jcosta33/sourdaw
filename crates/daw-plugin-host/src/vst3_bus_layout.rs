@@ -317,14 +317,17 @@ pub(crate) unsafe fn negotiate_bus_layout(
     };
     let layout = if !inputs_readable || !outputs_readable {
         Err(AudioPortLayoutUnavailable::UnreadableMetadata { legacy_programme })
-    // SAFETY: the component is still initialised and inactive by this fn's contract.
-    } else if !unsafe {
-        descriptions_match(component, BusDirection::Input, &inputs)
-            && descriptions_match(component, BusDirection::Output, &outputs)
-    } {
-        Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation { legacy_programme })
     } else {
-        Ok(())
+        // SAFETY: the component is still initialised and inactive by this fn's contract.
+        let inputs_match = unsafe { descriptions_match(component, BusDirection::Input, &inputs) };
+        // SAFETY: the component remains initialised and inactive for the output check.
+        let layout_matches = inputs_match
+            && unsafe { descriptions_match(component, BusDirection::Output, &outputs) };
+        if layout_matches {
+            Ok(())
+        } else {
+            Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation { legacy_programme })
+        }
     };
     let (input_programme, output_programme, ports) = match layout {
         Ok(()) => {
