@@ -7,6 +7,7 @@ import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
+    hasForeignPendingWritesForOwner,
     hasOwnedPendingAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
@@ -1351,6 +1352,10 @@ describe('bounceTrack async authority and source guards', () => {
                 tracks: updateFixtureTrack(state.tracks, 'track-1', (track) => ({ ...track, name: 'Tx1 Pending' })),
             });
             expect(hasOwnedPendingAutomergeStorageWrites('root')).toBe(true);
+            expect(hasOwnedPendingAutomergeStorageWrites('other-doc')).toBe(false);
+            expect(hasForeignPendingWritesForOwner('root', undefined)).toBe(true);
+            expect(hasForeignPendingWritesForOwner('other-doc', undefined)).toBe(false);
+            expect(hasForeignPendingWritesForOwner('other-doc', {})).toBe(false);
         });
         if (tx1.status === 'threw') {
             throw tx1.error;
@@ -2831,4 +2836,55 @@ describe('bounceTrack async authority and source guards', () => {
         expect(rawTracks()[2]?.gain).toBe(0.2);
         expect(notifications).toEqual([]);
     });
+
+    it.each(['signal-abort', 'root-replace', 'project-created-at', 'active-arrangement'] as const)(
+        'rejects commitValidation.beforeCommit when isCurrentProject fails via %s while CRDT content and runtime stay unchanged',
+        (kind) => {
+            const controller = new AbortController();
+            const rootBefore = getCrdtDoc<Record<string, unknown>>('root')!;
+            const source = captureBounceTrackSource({
+                trackId: 'track-1',
+                includeSends: false,
+                signal: controller.signal,
+            });
+            expect(source).not.toBeNull();
+
+            const replacementClip = ClipDummy.create({
+                id: 'bounced-before-commit-clip',
+                trackId: 'track-1',
+                startBeat: 0,
+                endBeat: 4,
+                audioBufferId: 'expected-buffer',
+            });
+            const replacementTracks = updateFixtureTrack(
+                structuredClone(trackStore.value!.tracks),
+                'track-1',
+                (track) => ({
+                    ...track,
+                    clips: [replacementClip],
+                    devices: [],
+                    gain: 1,
+                    pan: 0,
+                })
+            );
+            const validation = source!.commitValidation({
+                replacementTracks,
+                addedClipIds: [replacementClip.id],
+            });
+            expect(validation).toBeDefined();
+            expect(validation!.beforeCommit()).toBeNull();
+
+            if (kind === 'signal-abort') {
+                controller.abort();
+            } else if (kind === 'root-replace') {
+                replaceCrdtDoc({ id: 'root', doc: clone(rootBefore) });
+            } else if (kind === 'project-created-at') {
+                projectStore.set({ ...projectStore.value!, createdAt: projectStore.value!.createdAt + 1 });
+            } else {
+                arrangementStore.set({ ...arrangementStore.value!, activeArrangementId: 'other-arrangement' });
+            }
+
+            expect(validation!.beforeCommit()).toBe(BOUNCE_SOURCE_CHANGED_REASON);
+        }
+    );
 });
