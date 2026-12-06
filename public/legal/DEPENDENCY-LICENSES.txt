@@ -7,10 +7,10 @@ Generation fails when configured records are missing or inconsistent.
 
 Source graph digests:
 - Cargo.lock sha256:5729d6db4b5c20c657398ebbac0cea7556d20f5b3dfc81d17c15f4379d3d577b
-- pnpm-lock.yaml sha256:20b511235bb20ef715ed1600d29cbe3e1d6f38f0c5d19096885d8e0a87d22cb5
+- pnpm-lock.yaml sha256:5a75a67b011c3c853f95594ff7050869b7c01c1a1c90aff2473bfae7e8220c32
 - server/package-lock.json sha256:a94654faf2322892cd82b403a21b97fe3d8c88df091e1724c685bc6217eb6550
 
-Package inventory: 357 npm, 322 Cargo
+Package inventory: 358 npm, 322 Cargo
 
 cargo:alsa@0.11.0 | Apache-2.0/MIT | sha256:0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594,sha256:3cc33f8e76680b9cba2e2a5bc94de5a92420045863ab2fadbef290a55b4d8530 | Cargo.lock
 cargo:alsa-sys@0.4.0 | MIT | sha256:219766b3420f49f6204143c5f3ef750888fb6de29ce5f63e909f146e90b375a2 | Cargo.lock
@@ -345,6 +345,7 @@ npm:@mlc-ai/web-llm@0.2.88 | Apache-2.0 | sha256:87935f332472db09253871326ef23d5
 npm:@mlc-ai/web-runtime@0.28.0-dev2 | Apache-2.0 | sha256:6b687b21f55cd56be644302076cbd681c157a1ce415c2c54309c8e43946b7c65 | pnpm-lock.yaml
 npm:@mlc-ai/web-tokenizers@0.1.6 | Apache-2.0 | sha256:6dcbf29764255bd987a6d41d53560788cae6b3796233a8a717757845b3a4cab5 | pnpm-lock.yaml
 npm:@mlc-ai/web-xgrammar@0.1.27 | Apache-2.0 | sha256:83e01518856b4e55e790d0426f20d9de1e0b2381ec7d660ce62ecb8089a75d98 | pnpm-lock.yaml
+npm:@noble/hashes@1.8.0 | MIT | sha256:4f221aee6e072336700c408c68ab3b96a3fc09f6aebe6f48f1bd99e5ef13faec | pnpm-lock.yaml
 npm:@protobufjs/aspromise@1.1.2 | BSD-3-Clause | sha256:a67b34a24a5daddcce46aea68c5004e4442bbfb63690329fa607bf4de4269794 | pnpm-lock.yaml
 npm:@protobufjs/base64@1.1.2 | BSD-3-Clause | sha256:a67b34a24a5daddcce46aea68c5004e4442bbfb63690329fa607bf4de4269794 | pnpm-lock.yaml
 npm:@protobufjs/codegen@2.0.5 | BSD-3-Clause | sha256:a67b34a24a5daddcce46aea68c5004e4442bbfb63690329fa607bf4de4269794 | pnpm-lock.yaml
@@ -9871,6 +9872,34 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ===== end sha256:4eeb3271453a891df609e5a9f4ee79a68307f730c13417a3bfeffa604ac8cf25 =====
+===== sha256:4f221aee6e072336700c408c68ab3b96a3fc09f6aebe6f48f1bd99e5ef13faec =====
+Evidence labels: LICENSE
+Packages:
+- npm:@noble/hashes@1.8.0
+
+The MIT License (MIT)
+
+Copyright (c) 2022 Paul Miller (https://paulmillr.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the “Software”), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+===== end sha256:4f221aee6e072336700c408c68ab3b96a3fc09f6aebe6f48f1bd99e5ef13faec =====
 ===== sha256:4f42a296eee4f5ae3a8dadba94c2b0b5fb57662b96b8749f4d5288d4629b6240 =====
 Evidence labels: README.md
 Packages:

@@ -6,9 +6,9 @@ export function advanceSchedulerDiscontinuityEpoch(): number {
         schedulerSession.discontinuityEpoch >= Number.MAX_SAFE_INTEGER
     ) {
         schedulerSession.discontinuityEpoch = 1;
-        return schedulerSession.discontinuityEpoch;
+    } else {
+        schedulerSession.discontinuityEpoch += 1;
     }
-
-    schedulerSession.discontinuityEpoch += 1;
+    schedulerSession.observeTempoPreviewClock?.();
     return schedulerSession.discontinuityEpoch;
 }
