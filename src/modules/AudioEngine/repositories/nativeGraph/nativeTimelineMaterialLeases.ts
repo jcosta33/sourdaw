@@ -15,15 +15,26 @@ type CapturedMaterial = Readonly<{
     buffer: AudioBuffer;
     isCurrent: () => boolean;
 }>;
+type SourceSpan = Readonly<{ start: number; end: number }>;
+type Material = Readonly<{
+    parent: CapturedMaterial;
+    descriptor: NativeTimelineMaterialDescriptor;
+    span: SourceSpan;
+}>;
+type Placement = Readonly<{ parent: CapturedMaterial; span: SourceSpan; index: number }>;
+type PlacementBinding = Readonly<{ materialVersion: string; sourceOffsetSeconds?: number }>;
 type Claim = Readonly<{
     lease: string;
-    versions: ReadonlyMap<string, string>;
-    sources: ReadonlyMap<string, CapturedMaterial>;
+    placements: ReadonlyMap<number, PlacementBinding>;
+    sources: ReadonlyMap<string, Material>;
+    parents: ReadonlyMap<string, CapturedMaterial>;
+    requireCurrent: ReadonlyMap<string, CapturedMaterial>;
     sampleIds: readonly string[];
 }>;
 type MaterialConsumer = Readonly<{
     capture(commands: readonly AudioGraphCommand[]): ReadonlyMap<string, CapturedMaterial>;
     assertOpen(): void;
+    assertCurrent(claim: Claim): void;
     isClosed(): boolean;
     run<Result>(operation: () => Promise<Result>): Promise<Result>;
     prepare(
@@ -36,8 +47,10 @@ type MaterialConsumer = Readonly<{
     context(): Readonly<{ lease: string }>;
     dispose(): void;
 }>;
+type ConsumerMode = 'whole' | 'live' | 'prime';
 type Owner = {
     closed: boolean;
+    primed?: Claim;
     native?: Promise<string>;
     transport?: NativeGraphTransport;
     pending: Set<Promise<unknown>>;
@@ -48,6 +61,12 @@ type Owner = {
 // Only the real synchronous snapshot producer (and owned fixtures) can issue
 // this witness. A bare mutable AudioBuffer is never an immutable-content claim.
 const ownedSnapshots = new WeakMap<object, Readonly<{ sourceId: string; version: string; owner: Owner }>>();
+// Fenced native prepare limits in timeline_sample_lifecycle.rs.
+const MAX_MATERIALS = 8_192;
+const MAX_MATERIAL_FRAMES = 48_000 * 600;
+// The native mapper rounds both the source/device ratio and the composed rate
+// to f32. Four f32 units of roundoff cover both roundings and the f64 math.
+const RATE_ROUNDING_HEADROOM = 1 + 2 ** -22;
 const RETIREMENT_TIMEOUT_MS = 10_000;
 const RETIREMENT_POLL_MS = 20;
 
@@ -158,7 +177,7 @@ function captureMaterial(sourceId: string, buffer: AudioBuffer, owner: Owner): C
 function captureSources(
     commands: readonly AudioGraphCommand[],
     owner: Owner,
-    closed: boolean
+    closed = false
 ): ReadonlyMap<string, CapturedMaterial> {
     requireOpen(owner, closed);
     const captured = new Map<string, CapturedMaterial>();
@@ -177,44 +196,266 @@ function captureSources(
     return captured;
 }
 
+function assertCurrent(captured: ReadonlyMap<string, CapturedMaterial>): void {
+    for (const [sourceId, row] of captured) {
+        if (!row.isCurrent()) {
+            throw new Error(`Native clip source "${sourceId}" publication changed before admission`);
+        }
+    }
+}
+
+function wholeSource(parent: CapturedMaterial): SourceSpan {
+    return { start: 0, end: parent.descriptor.frames };
+}
+
+function sourceSpan(
+    parent: CapturedMaterial,
+    playback: Extract<AudioGraphCommand, { kind: 'schedule-clip' }>['playback']
+): SourceSpan {
+    const rate = Math.fround(parent.descriptor.sampleRate);
+    const start = Math.round(playback.sourceOffsetSeconds * rate);
+    if (
+        !(playback.sourceOffsetSeconds >= 0) ||
+        !Number.isSafeInteger(start) ||
+        start >= parent.descriptor.frames ||
+        !(playback.durationSeconds > 0) ||
+        !(playback.playbackRate > 0)
+    ) {
+        // Keep the original native validation and past-EOF silence.
+        return wholeSource(parent);
+    }
+
+    // An active device frame is below round(duration * deviceRate), so its
+    // time is strictly below duration. Bound the parent read on the source
+    // grid independent of the projector or actual device rate. Seam fragments
+    // keep the parent offset and duration. Include the right interpolation
+    // neighbour, then stop at real EOF so the renderer keeps its EOF hold.
+    const travel = playback.durationSeconds * playback.playbackRate * rate;
+    if (!Number.isFinite(travel)) {
+        return wholeSource(parent);
+    }
+    return {
+        start,
+        end: Math.min(parent.descriptor.frames, Math.ceil(start + travel * RATE_ROUNDING_HEADROOM) + 1),
+    };
+}
+
+function materialForSpan(parent: CapturedMaterial, span: SourceSpan): Material {
+    const descriptor = parent.descriptor;
+    if (span.start === 0 && span.end === descriptor.frames) {
+        return { parent, descriptor, span };
+    }
+    return {
+        parent,
+        span,
+        descriptor: {
+            ...descriptor,
+            version: `${descriptor.version}:frames:${String(span.start)}:${String(span.end)}`,
+            frames: span.end - span.start,
+        },
+    };
+}
+
+function indexMaterials(materials: Iterable<Material>): ReadonlyMap<string, Material[]> {
+    const bySource = new Map<string, Material[]>();
+    for (const material of materials) {
+        const id = material.descriptor.sourceId;
+        const rows = bySource.get(id);
+        if (rows) {
+            rows.push(material);
+        } else {
+            bySource.set(id, [material]);
+        }
+    }
+    return bySource;
+}
+
+function coveringMaterial(
+    materials: readonly Material[],
+    parent: CapturedMaterial,
+    span: SourceSpan
+): Material | undefined {
+    let best: Material | undefined;
+    for (const material of materials) {
+        if (
+            material.parent.descriptor.version === parent.descriptor.version &&
+            material.span.start <= span.start &&
+            material.span.end >= span.end &&
+            (!best || material.descriptor.frames < best.descriptor.frames)
+        ) {
+            best = material;
+        }
+    }
+    return best;
+}
+
+function placeMaterial(material: Material, placement: Placement, placements: Map<number, PlacementBinding>): void {
+    placements.set(placement.index, {
+        materialVersion: material.descriptor.version,
+        ...(material.span.start === 0
+            ? {}
+            : {
+                  sourceOffsetSeconds:
+                      (placement.span.start - material.span.start) / Math.fround(material.descriptor.sampleRate),
+              }),
+    });
+}
+
+function planSourceMaterials(
+    group: Placement[],
+    accepted: readonly Material[],
+    primed: readonly Material[],
+    sources: Map<string, Material>,
+    placements: Map<number, PlacementBinding>
+): void {
+    const unresolved: Placement[] = [];
+    for (const placement of group) {
+        const { parent, span } = placement;
+        const resident = coveringMaterial(accepted, parent, span) ?? coveringMaterial(primed, parent, span);
+        if (resident) {
+            sources.set(materialKey(resident.descriptor), resident);
+            placeMaterial(resident, placement, placements);
+        } else {
+            if (!parent.isCurrent()) {
+                throw new Error(
+                    `Native clip source "${parent.descriptor.sourceId}" publication changed outside its accepted material`
+                );
+            }
+            unresolved.push(placement);
+        }
+    }
+
+    // Merge overlapping new requirements. Repeated and split placements share
+    // one immutable allocation, while gaps between trims are never uploaded.
+    unresolved.sort((a, b) => a.span.start - b.span.start || b.span.end - a.span.end);
+    let first = 0;
+    while (first < unresolved.length) {
+        const { parent, span } = unresolved[first]!;
+        let end = span.end;
+        let next = first + 1;
+        while (next < unresolved.length) {
+            const candidate = unresolved[next]!.span;
+            const joinedEnd = Math.max(end, candidate.end);
+            if (candidate.start >= end || joinedEnd - span.start > MAX_MATERIAL_FRAMES) {
+                break;
+            }
+            end = joinedEnd;
+            next++;
+        }
+        const row = materialForSpan(parent, { start: span.start, end });
+        sources.set(materialKey(row.descriptor), row);
+        for (let index = first; index < next; index++) {
+            placeMaterial(row, unresolved[index]!, placements);
+        }
+        first = next;
+    }
+}
+
+function fitMaterialCount(
+    sources: Map<string, Material>,
+    groups: ReadonlyMap<string, readonly Placement[]>,
+    placements: Map<number, PlacementBinding>
+): void {
+    const eligible = [...indexMaterials(sources.values()).values()].filter((rows) => {
+        const frames = rows[0]!.parent.descriptor.frames;
+        return rows.length > 1 && Number.isSafeInteger(frames) && frames > 0 && frames <= MAX_MATERIAL_FRAMES;
+    });
+    // Collapse the fewest parent sources. For equal savings, widen the
+    // smaller whole PCM allocation first.
+    eligible.sort((a, b) => {
+        const parentA = a[0]!.parent.descriptor;
+        const parentB = b[0]!.parent.descriptor;
+        return b.length - a.length || parentA.frames * parentA.channels - parentB.frames * parentB.channels;
+    });
+
+    let excess = sources.size - MAX_MATERIALS;
+    let count = 0;
+    while (excess > 0) {
+        const rows = eligible[count];
+        if (!rows) {
+            return;
+        }
+        excess -= rows.length - 1;
+        count++;
+    }
+    for (const rows of eligible.slice(0, count)) {
+        const { parent } = rows[0]!;
+        const whole = materialForSpan(parent, wholeSource(parent));
+        for (const row of rows) {
+            sources.delete(materialKey(row.descriptor));
+        }
+        sources.set(materialKey(whole.descriptor), whole);
+        for (const placement of groups.get(whole.descriptor.sourceId) ?? []) {
+            placeMaterial(whole, placement, placements);
+        }
+    }
+}
+
 function prepareSources(
     commands: readonly AudioGraphCommand[],
     replace: boolean,
     accepted: Claim | undefined,
-    captured: ReadonlyMap<string, CapturedMaterial>
+    captured: ReadonlyMap<string, CapturedMaterial>,
+    mode: ConsumerMode,
+    primed: Claim | undefined
 ) {
-    const sources = new Map<string, CapturedMaterial>(replace ? [] : accepted?.sources);
-    const versions = new Map<string, string>();
-    // Capture object/version identity before opening an owner or preparing
-    // a lease. A bare id can only reuse this consumer's accepted material.
-    for (const command of commands) {
+    const sources = new Map<string, Material>(replace ? undefined : accepted?.sources);
+    const parents = new Map<string, CapturedMaterial>(replace ? undefined : accepted?.parents);
+    const groups = new Map<string, Placement[]>();
+    const placements = new Map<number, PlacementBinding>();
+    for (const [index, command] of commands.entries()) {
         if (command.kind !== 'schedule-clip') {
             continue;
         }
         const { sourceId, buffer } = command.playback.source;
-        let source: CapturedMaterial | undefined;
-        if (buffer) {
-            source = captured.get(sourceId);
-        } else {
-            source = [...sources.values()].findLast((row) => row.descriptor.sourceId === sourceId);
-        }
-        if (!source) {
+        const parent = buffer ? captured.get(sourceId) : parents.get(sourceId);
+        if (!parent) {
             throw new Error(`Native clip source "${sourceId}" needs its exact decoded material`);
         }
-        const prior = versions.get(sourceId);
-        if (prior && prior !== source.descriptor.version) {
+        const group = groups.get(sourceId);
+        if (group && group[0]?.parent.descriptor.version !== parent.descriptor.version) {
             throw new Error(`Native batch carries conflicting versions of "${sourceId}"`);
         }
-        if (buffer && !source.isCurrent()) {
+        if (buffer && !parent.isCurrent()) {
             throw new Error(`Native clip source "${sourceId}" publication changed before preparation`);
         }
-        sources.set(materialKey(source.descriptor), source);
-        versions.set(sourceId, source.descriptor.version);
+        parents.set(sourceId, parent);
+        const span = mode === 'whole' ? wholeSource(parent) : sourceSpan(parent, command.playback);
+        if (group) {
+            group.push({ parent, span, index });
+        } else {
+            groups.set(sourceId, [{ parent, span, index }]);
+        }
     }
-    return { sources, versions };
+    const known = indexMaterials(replace ? [] : (accepted?.sources.values() ?? []));
+    const primedBySource = indexMaterials(mode === 'live' ? (primed?.sources.values() ?? []) : []);
+    for (const [sourceId, group] of groups) {
+        const prior = known.get(sourceId) ?? [];
+        // A bare placement can replay its own consumer's pinned history. A
+        // retired publication does not gain new authority from a sibling prime.
+        const primedRows = group[0]!.parent.isCurrent() ? (primedBySource.get(sourceId) ?? []) : [];
+        planSourceMaterials(group, prior, primedRows, sources, placements);
+    }
+
+    // A fresh topology can fall back to a whole source at descriptor
+    // pressure. Additive updates leave their accepted history pinned.
+    if (mode !== 'whole' && (replace || !accepted) && sources.size > MAX_MATERIALS) {
+        fitMaterialCount(sources, groups, placements);
+    }
+
+    const requireCurrent = new Map(captured);
+    for (const [key, row] of sources) {
+        const { sourceId } = row.descriptor;
+        // A bare placement may ask for a new interval of the accepted
+        // parent. Fence it too, even if a prime supplied all of its bytes.
+        if (!accepted?.sources.has(key) && !requireCurrent.has(sourceId)) {
+            requireCurrent.set(sourceId, row.parent);
+        }
+    }
+    return { sources, parents, placements, requireCurrent };
 }
 
-function readMissingMaterial(value: unknown, sources: ReadonlyMap<string, CapturedMaterial>, seen: Set<string>) {
+function readMissingMaterial(value: unknown, sources: ReadonlyMap<string, Material>, seen: Set<string>) {
     const row = record(value);
     const sourceId = token(row.sourceId);
     const version = token(row.version);
@@ -233,13 +474,15 @@ function readMissingMaterial(value: unknown, sources: ReadonlyMap<string, Captur
     return { sourceId, version, source };
 }
 
-function prepareMaterialUpload(lease: string, sourceId: string, version: string, source: CapturedMaterial) {
-    if (!source.isCurrent()) {
+function prepareMaterialUpload(lease: string, sourceId: string, version: string, source: Material) {
+    if (!source.parent.isCurrent()) {
         throw new Error(`Native clip source "${sourceId}" publication changed before upload`);
     }
     // No await between authentication, reading PCM and handing the
     // owned raw bytes to IPC. Native material is immutable afterward.
-    const material = interleaveAudioBufferPcm({ sourceId, buffer: source.buffer });
+    const { parent, span } = source;
+    const window = span.start === 0 && span.end === parent.descriptor.frames ? undefined : span;
+    const material = interleaveAudioBufferPcm({ sourceId, buffer: parent.buffer, window });
     return {
         lease,
         sampleId: sourceId,
@@ -265,7 +508,11 @@ function readAcceptedContext(owner: Owner, closed: boolean, accepted: Claim | un
     return { lease: accepted.lease };
 }
 
-function createConsumer(transport: NativeGraphTransport, owner: Owner = currentOwner): MaterialConsumer {
+function createConsumer(
+    transport: NativeGraphTransport,
+    owner: Owner = currentOwner,
+    mode: ConsumerMode = 'whole'
+): MaterialConsumer {
     let closed = false;
     let accepted: Claim | undefined;
     const claims = new Set<Claim>();
@@ -278,6 +525,10 @@ function createConsumer(transport: NativeGraphTransport, owner: Owner = currentO
             return captureSources(commands, owner, closed);
         },
         assertOpen: (): void => requireOpen(owner, closed),
+        assertCurrent(claim: Claim): void {
+            requireOpen(owner, closed);
+            assertCurrent(claim.requireCurrent);
+        },
         isClosed: (): boolean => owner.closed || closed,
         run<Result>(operation: () => Promise<Result>): Promise<Result> {
             // Admission is visible to project retirement before queued work awaits.
@@ -294,7 +545,14 @@ function createConsumer(transport: NativeGraphTransport, owner: Owner = currentO
             captured: ReadonlyMap<string, CapturedMaterial> = consumer.capture(commands)
         ): Promise<Claim> {
             requireOpen(owner, closed);
-            const { sources, versions } = prepareSources(commands, replace, accepted, captured);
+            const { sources, parents, placements, requireCurrent } = prepareSources(
+                commands,
+                replace,
+                accepted,
+                captured,
+                mode,
+                owner.primed
+            );
             const nativeOwner = await open(owner, transport);
             requireOpen(owner, closed);
             const receipt = await control(transport, {
@@ -303,8 +561,9 @@ function createConsumer(transport: NativeGraphTransport, owner: Owner = currentO
                 materials: Array.from(sources.values(), (row) => row.descriptor),
             });
             const lease = token(receipt.lease);
-            const sent: string[] = [];
-            const claim: Claim = { lease, sources, versions, sampleIds: sent };
+            const sent = new Set<string>();
+            const sampleIds: string[] = [];
+            const claim: Claim = { lease, sources, parents, placements, requireCurrent, sampleIds };
             claims.add(claim);
             try {
                 requireOpen(owner, closed);
@@ -328,8 +587,9 @@ function createConsumer(transport: NativeGraphTransport, owner: Owner = currentO
                         );
                     }
                     requireOpen(owner, closed);
-                    sent.push(sourceId);
+                    sent.add(sourceId);
                 }
+                sampleIds.push(...sent);
                 return claim;
             } catch (error) {
                 await release(claim);
@@ -338,11 +598,22 @@ function createConsumer(transport: NativeGraphTransport, owner: Owner = currentO
         },
         async accept(claim: Claim): Promise<void> {
             requireOpen(owner, closed);
+            if (mode === 'prime') {
+                assertCurrent(claim.requireCurrent);
+            }
             const previous = accepted;
             if (previous) {
+                accepted = undefined;
+                if (mode === 'prime') {
+                    owner.primed = undefined;
+                }
                 await release(previous);
             }
             requireOpen(owner, closed);
+            if (mode === 'prime') {
+                assertCurrent(claim.requireCurrent);
+                owner.primed = claim;
+            }
             accepted = claim;
         },
         decline: release,
@@ -353,6 +624,9 @@ function createConsumer(transport: NativeGraphTransport, owner: Owner = currentO
             }
             closed = true;
             accepted = undefined;
+            if (mode === 'prime') {
+                owner.primed = undefined;
+            }
             owner.consumers.delete(consumer);
             // Each release is tracked, so project completion cannot hide a failed
             // bridge cleanup behind a fire-and-forget dispose signature.
@@ -432,6 +706,7 @@ function retire(owner: Owner = currentOwner): Promise<void> {
 export const nativeTimelineMaterialLeases = {
     captureOwner: (): Owner => currentOwner,
     ownSnapshot,
+    capture: captureSources,
     createConsumer,
     retire,
 };

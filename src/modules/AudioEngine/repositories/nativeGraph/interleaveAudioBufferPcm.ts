@@ -21,8 +21,12 @@ export type InterleavedPcm = Readonly<{
  * wider throws here, with the source's name, instead of crossing the wire to
  * be refused by a message that no longer knows which clip it was.
  */
-export function interleaveAudioBufferPcm(input: { sourceId: string; buffer: AudioBuffer }): InterleavedPcm {
-    const { sourceId, buffer } = input;
+export function interleaveAudioBufferPcm(input: {
+    sourceId: string;
+    buffer: AudioBuffer;
+    window?: Readonly<{ start: number; end: number }>;
+}): InterleavedPcm {
+    const { sourceId, buffer, window } = input;
     if (buffer.numberOfChannels !== 1 && buffer.numberOfChannels !== 2) {
         throw new Error(
             `clip source "${sourceId}" carries ${String(buffer.numberOfChannels)} channels; ` +
@@ -30,15 +34,20 @@ export function interleaveAudioBufferPcm(input: { sourceId: string; buffer: Audi
         );
     }
     const channels = buffer.numberOfChannels;
-    const frames = buffer.length;
+    const frames = window ? window.end - window.start : buffer.length;
     const bytes = new Uint8Array(frames * channels * BYTES_PER_SAMPLE);
     const view = new DataView(bytes.buffer);
-    const left = buffer.getChannelData(0);
-    const right = channels === 2 ? buffer.getChannelData(1) : undefined;
-    for (let frame = 0; frame < frames; frame++) {
-        view.setFloat32(frame * channels * BYTES_PER_SAMPLE, left[frame] ?? 0, true);
-        if (right) {
-            view.setFloat32((frame * channels + 1) * BYTES_PER_SAMPLE, right[frame] ?? 0, true);
+    const scratch = window ? new Float32Array(frames) : undefined;
+    for (let channel = 0; channel < channels; channel++) {
+        let samples;
+        if (window && scratch) {
+            buffer.copyFromChannel(scratch, channel, window.start);
+            samples = scratch;
+        } else {
+            samples = buffer.getChannelData(channel);
+        }
+        for (let frame = 0; frame < frames; frame++) {
+            view.setFloat32((frame * channels + channel) * BYTES_PER_SAMPLE, samples[frame] ?? 0, true);
         }
     }
     return { channels, frames, pcm: bytes };
