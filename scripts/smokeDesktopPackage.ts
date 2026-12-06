@@ -16,6 +16,7 @@ import { type Diagnostics, emptyDiagnostics, printDiagnostics } from './desktopL
 import { waitForVisibleLaunchScreen } from './desktopLatencyLaunch.ts';
 import {
     ELECTRON_RUNTIME_CONTRACT,
+    MACOS_ELECTRON_FFMPEG_PATH,
     MACOS_MINIMUM_SYSTEM_VERSION,
     type ElectronReleaseTarget,
     type ElectronRuntimeContract,
@@ -51,7 +52,7 @@ type PackagedRuntimeProvenance = {
 };
 
 const PACKAGED_FFMPEG_PATHS = {
-    darwin: 'Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Libraries/libffmpeg.dylib',
+    darwin: MACOS_ELECTRON_FFMPEG_PATH,
     win32: 'ffmpeg.dll',
     linux: 'libffmpeg.so',
 } as const;

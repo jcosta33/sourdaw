@@ -186,7 +186,7 @@ describe('installed desktop runtime provenance', () => {
             arch: 'arm64',
             launch: 'Contents/MacOS/Sourdaw',
             formats: ['dmg', 'zip'],
-            library: 'Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Libraries/libffmpeg.dylib',
+            library: 'Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib',
             legal: 'Contents/Resources/legal',
         },
         {
