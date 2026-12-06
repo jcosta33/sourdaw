@@ -2076,15 +2076,22 @@ impl Vst3Wrapper {
     /// audio thread cannot run concurrently — which is also why the stop here
     /// uses the counted off-audio-thread route.
     pub fn reactivate_for_latency(&mut self) -> Result<u32, Vst3Error> {
-        let Some(processor) = self.processor.clone() else {
-            return Ok(0);
-        };
         // An instance a component restart took out of service holds a layout
         // the host refused; only a restart that routes can bring it back.
         if self.layout_refusal.is_some() {
             return Ok(0);
         }
+        if self.detector.is_some() {
+            // Refresh the layout and deactivate the auxiliary bus before the
+            // next activation. The prior graph token must remain silent
+            // until the caller explicitly selects an endpoint again.
+            self.restart_component(0)?;
+            return Ok(self.latency_samples());
+        }
 
+        let Some(processor) = self.processor.clone() else {
+            return Ok(0);
+        };
         if self.activated {
             self.force_stop_processing_off_audio_thread();
         }

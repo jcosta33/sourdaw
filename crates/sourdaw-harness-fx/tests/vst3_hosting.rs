@@ -883,6 +883,76 @@ fn a_write_whose_flush_the_processor_refuses_lands_on_the_next_block() {
     );
 }
 
+#[test]
+fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection() {
+    use daw_plugin_host::traits::{AudioPortIdentity, Vst3LiveAudioPortId};
+    use daw_plugin_host::{HostedDetectorBinding, HostedRuntime};
+    use sourdaw_harness_fx::VST3_DETECTOR_CLASS_ID;
+
+    let plugin = InstalledPlugin::create("vst3-detector-latency-restart");
+    let mut runtime =
+        HostedRuntime::from(plugin.vst3_class(&VST3_DETECTOR_CLASS_ID, ProcessMode::Realtime));
+    let key_b = |runtime: &HostedRuntime| {
+        let port = runtime
+            .audio_ports()
+            .unwrap()
+            .iter()
+            .find(|port| port.name.as_deref() == Some("Key B"))
+            .expect("the fixture declares Key B");
+        let Ok(AudioPortIdentity::Vst3Live(identity)) = port.availability else {
+            panic!("Key B has a live identity");
+        };
+        identity
+    };
+    let programme = [[0.125; 8], [-0.25; 8]];
+    let mut key = [0.0; 8];
+    key[3] = 0.0625;
+    key[5] = -0.125;
+    let render = |runtime: &mut HostedRuntime, identity: Vst3LiveAudioPortId| {
+        let mut left = [0.0; 8];
+        let mut right = [0.0; 8];
+        runtime.process_with_detector(
+            &[&programme[0], &programme[1]],
+            &mut [&mut left, &mut right],
+            8,
+            &[],
+            &[],
+            Some((HostedDetectorBinding::Vst3(identity.token()), &key)),
+        );
+        [left, right]
+    };
+
+    let selected = key_b(&runtime);
+    let active = runtime
+        .prepare_vst3_detector_input(selected)
+        .unwrap()
+        .unwrap()
+        .identity();
+    let mut wet = programme;
+    wet[1][3] = 0.0;
+    wet[1][5] = -0.75;
+    assert_eq!(render(&mut runtime, active), wet);
+
+    let HostedRuntime::Vst3(wrapper) = &mut runtime else {
+        panic!("the runtime was constructed from a VST3 wrapper");
+    };
+    assert_eq!(wrapper.reactivate_for_latency().unwrap(), 0);
+    assert_eq!(render(&mut runtime, active), programme);
+    assert!(runtime
+        .prepare_vst3_detector_input(active)
+        .unwrap()
+        .is_none());
+
+    let selected = key_b(&runtime);
+    let fresh = runtime
+        .prepare_vst3_detector_input(selected)
+        .unwrap()
+        .unwrap()
+        .identity();
+    assert_eq!(render(&mut runtime, active), programme);
+    assert_eq!(render(&mut runtime, fresh), wet);
+}
+
 /// `setProcessing` answering the SDK's default `kNotImplemented` is a plugin
 /// that processes, not one that refused: its blocks are rendered.
 #[test]

@@ -4873,7 +4873,6 @@ fn connect_detector(
     Ok(())
 }
 
-#[allow(clippy::too_many_lines)]
 fn disconnect_detector(
     target: DetectorTarget,
     registry: &mut GraphRegistry,
@@ -4891,6 +4890,7 @@ fn disconnect_detector(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 fn map_command(
     command: &GraphCommandPayload,
     registry: &mut GraphRegistry,
