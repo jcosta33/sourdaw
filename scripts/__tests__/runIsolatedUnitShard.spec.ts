@@ -1,5 +1,15 @@
 import { spawnSync, ChildProcess } from 'node:child_process';
-import { accessSync, constants, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import {
+    accessSync,
+    constants,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    statSync,
+    utimesSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 
@@ -15,7 +25,8 @@ import {
     type UnitIsolationPorts,
 } from '../runIsolatedUnitShard';
 import { ownCheckoutDirectories, type DirectoryPorts } from '../unitShardCheckoutOwnership';
-import { sweepIsolatedAccount } from '../unitShardExecution';
+import { readIsolatedVitestProgress, sweepIsolatedAccount } from '../unitShardExecution';
+import { recordVitestProgressAt } from '../vitestProgressDiagnostics';
 import { appendUnitShardExclusions } from '../vitestUnitShardExclusions';
 
 const root = '/checkout';
@@ -1173,7 +1184,7 @@ describe('monitored unit phase watchdog and signal diagnostics', () => {
         ];
         const psDetailOutput =
             options?.psDetailOutput ??
-            '777 1 1001 00:05 Ss node\n4242 4200 20000 10:05 S vitest\n4243 4242 20000 09:59 R node\n';
+            '777 1 1001 00:05 Ss runner-node\n4242 4200 20000 10:05 S vitest\t::error::x\n4243 4242 20000 09:59 R node\n';
         const psSweepOutputs = options?.psSweepOutputs ?? [
             '777 1001 00:05 node\n4242 20000 10:05 vitest\n',
             '777 1001 00:05 node\n',
@@ -1308,7 +1319,9 @@ describe('monitored unit phase watchdog and signal diagnostics', () => {
 
         const dump = harness.errors.join('\n');
         expect(dump).toContain('stalled for 1 s without progress');
-        expect(dump).toContain('pid=4242 ppid=4200 elapsed=10:05 state=S cmd=vitest');
+        expect(dump).not.toContain('pid=777');
+        expect(dump).not.toContain('runner-node');
+        expect(dump).toContain('pid=4242 ppid=4200 elapsed=10:05 state=S cmd=vitest?::error::x');
         expect(dump).toContain('src/slow.spec.ts, src/second?spec.ts');
         expect(dump).toContain('src/done.spec.ts (2026-12-06T12:00:00.000Z)');
         expect(dump).toContain('hangs forever?case (2026-12-06T12:00:01.000Z)');
@@ -1347,7 +1360,9 @@ describe('monitored unit phase watchdog and signal diagnostics', () => {
 
             const dump = harness.errors.join('\n');
             expect(dump).toContain(`interrupted by ${signal}`);
-            expect(dump).toContain('pid=4242 ppid=4200 elapsed=10:05 state=S cmd=vitest');
+            expect(dump).not.toContain('pid=777');
+            expect(dump).not.toContain('runner-node');
+            expect(dump).toContain('pid=4242 ppid=4200 elapsed=10:05 state=S cmd=vitest?::error::x');
             expect(dump).toContain('src/slow.spec.ts');
             expect(dump).toContain('src/done.spec.ts (2026-12-06T12:00:00.000Z)');
             expect(dump).toContain('hangs forever?case');
@@ -1364,7 +1379,8 @@ describe('monitored unit phase watchdog and signal diagnostics', () => {
                 { progressDir: dir, newestMtimeMs: 100, inFlightModules: ['src/a.spec.ts'] },
                 { progressDir: dir, newestMtimeMs: 100, inFlightModules: ['src/a.spec.ts'] },
                 { progressDir: dir, newestMtimeMs: 700, inFlightModules: ['src/b.spec.ts'] },
-                { progressDir: dir, newestMtimeMs: 1_100, inFlightModules: [] },
+                // Keep newestMtimeMs unchanged at 700 so the poll reaches the silence check (1100 - 700 = 400 < 600).
+                { progressDir: dir, newestMtimeMs: 700, inFlightModules: ['src/b.spec.ts'] },
             ],
         });
 
@@ -1376,6 +1392,7 @@ describe('monitored unit phase watchdog and signal diagnostics', () => {
         // Total elapsed is 700 > stallTimeoutMs (600), but progress moved from 100 -> 700, resetting silence.
         harness.setNow(700);
         harness.tickPoll();
+        // Elapsed is now 1100 >= 600, while silence since the t=700 reset is only 400 < 600.
         harness.setNow(1_100);
         harness.tickPoll();
         expect(harness.child.signals).toEqual([]);
@@ -1391,5 +1408,95 @@ describe('monitored unit phase watchdog and signal diagnostics', () => {
             expect.any(String),
             0o600
         );
+    });
+
+    it('executes READ_PROGRESS_SCRIPT against real progress files under dropped-identity node and returns undefined when absent', () => {
+        const tempHome = mkdtempSync(join(tmpdir(), 'sourdaw-progress-reader-'));
+        try {
+            const realHomeContext: UnitIsolationContext = {
+                ...context,
+                home: tempHome,
+            };
+            const { ports, run } = setupPorts();
+            run.mockImplementation((file, args, options) => {
+                expect(file).toBe('/usr/bin/sudo');
+                expect(options?.cwd).toBe('/');
+                expect(options?.maxBuffer).toBeGreaterThan(0);
+                const envIdx = args.indexOf('/usr/bin/env');
+                expect(envIdx).toBeGreaterThan(-1);
+                expect(args.slice(0, envIdx)).toEqual(
+                    expect.arrayContaining([
+                        '/usr/bin/setpriv',
+                        `--reuid=${realHomeContext.uid}`,
+                        `--regid=${realHomeContext.gid}`,
+                        '--no-new-privs',
+                    ])
+                );
+                expect(args[envIdx + 1]).toBe('-i');
+                expect(args[envIdx + 2]).toBe(realHomeContext.node);
+                expect(args[envIdx + 3]).toBe('-e');
+                const script = args[envIdx + 4] ?? '';
+                const argHome = args[envIdx + 5] ?? '';
+                expect(argHome).toBe(tempHome);
+                const res = spawnSync(process.execPath, ['-e', script, argHome], {
+                    encoding: 'utf8',
+                    maxBuffer: options?.maxBuffer,
+                });
+                return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+            });
+
+            // Negative control: no progress directory exists yet.
+            expect(readIsolatedVitestProgress(ports, realHomeContext)).toBeUndefined();
+
+            const cacheRoot = join(tempHome, '.cache', 'sourdaw', 'vitest-progress');
+            const olderDir = join(cacheRoot, 'vitest-progress-older');
+            const progressDir = join(cacheRoot, 'vitest-progress-newer');
+            mkdirSync(olderDir, { recursive: true });
+            mkdirSync(progressDir, { recursive: true });
+            recordVitestProgressAt(olderDir, 'case-ready', 'stale case');
+            const past = new Date(Date.now() - 60_000);
+            utimesSync(join(olderDir, 'case-ready.json'), past, past);
+            utimesSync(olderDir, past, past);
+
+            recordVitestProgressAt(progressDir, 'modules-in-flight', '', undefined, undefined, [
+                'src/one.spec.ts',
+                'src/two.spec.ts',
+            ]);
+            recordVitestProgressAt(progressDir, 'module-ended', 'src/finished.spec.ts');
+            recordVitestProgressAt(progressDir, 'case-ready', 'current active case');
+            recordVitestProgressAt(progressDir, 'run-end', 'remaining=2');
+
+            const endedJson: { recordedAt: string } = JSON.parse(
+                readFileSync(join(progressDir, 'module-ended.json'), 'utf8')
+            );
+            const caseJson: { recordedAt: string } = JSON.parse(
+                readFileSync(join(progressDir, 'case-ready.json'), 'utf8')
+            );
+            const runEndJson: { recordedAt: string } = JSON.parse(
+                readFileSync(join(progressDir, 'run-end.json'), 'utf8')
+            );
+            const newestMtimeMs = Math.max(
+                statSync(progressDir).mtimeMs,
+                statSync(join(progressDir, 'modules-in-flight.json')).mtimeMs,
+                statSync(join(progressDir, 'module-ended.json')).mtimeMs,
+                statSync(join(progressDir, 'case-ready.json')).mtimeMs,
+                statSync(join(progressDir, 'run-end.json')).mtimeMs
+            );
+
+            const progress = readIsolatedVitestProgress(ports, realHomeContext);
+            expect(progress).toEqual({
+                progressDir,
+                newestMtimeMs,
+                inFlightModules: ['src/one.spec.ts', 'src/two.spec.ts'],
+                lastCompletedFile: 'src/finished.spec.ts',
+                lastCompletedAt: endedJson.recordedAt,
+                activeCase: 'current active case',
+                activeCaseAt: caseJson.recordedAt,
+                runEndDetail: 'remaining=2',
+                runEndAt: runEndJson.recordedAt,
+            });
+        } finally {
+            rmSync(tempHome, { recursive: true, force: true });
+        }
     });
 });

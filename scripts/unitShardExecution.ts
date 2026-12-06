@@ -282,7 +282,7 @@ export function readIsolatedVitestProgress(
         parsed = JSON.parse(raw);
     } catch (error) {
         console.error(
-            `vitest progress output could not be parsed: ${error instanceof Error ? error.message : String(error)}`
+            `vitest progress output could not be parsed: ${printable(error instanceof Error ? error.message : String(error))}`
         );
         return undefined;
     }
