@@ -61,19 +61,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
         commitPitchEdit: vi.fn(),
-        captureOfflineRenderSessionSource: vi.fn(() => {
-            throw new Error('Unexpected selection render capture in this fixture');
-        }),
+        captureOfflineRenderSessionSource: actual.captureOfflineRenderSessionSource,
         describeSubgraphPrintInput: vi.fn(),
         readLiveOfflineRenderProjectModels: vi.fn(),
         readLiveOfflineRenderSessionModels: vi.fn(),
         selectSubgraphPrintInput: vi.fn(),
-        captureOfflineRenderProjectSource: vi.fn(() => {
-            throw new Error('Unexpected selection render capture in this fixture');
-        }),
-        captureOfflineRenderRuntimeInput: vi.fn(() => {
-            throw new Error('Unexpected selection render capture in this fixture');
-        }),
+        captureOfflineRenderProjectSource: actual.captureOfflineRenderProjectSource,
+        captureOfflineRenderRuntimeInput: actual.captureOfflineRenderRuntimeInput,
         builtinSynthVoice: { read: vi.fn() },
         rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
         startFaustNote: vi.fn(),
