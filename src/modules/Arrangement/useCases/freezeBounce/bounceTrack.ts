@@ -24,7 +24,7 @@ import { resolveBouncedClipEndBeat } from './resolveBouncedClipEndBeat';
 const COMMITTED_FADER_GAIN = 1;
 /** Pan position of a track whose mixer moves now live in its bounced samples. */
 const COMMITTED_PAN = 0;
-const BOUNCE_SOURCE_CHANGED_MESSAGE = 'Bounce cancelled because its source changed during rendering.';
+export const BOUNCE_SOURCE_CHANGED_MESSAGE = 'Bounce cancelled because its source changed during rendering.';
 
 /**
  * Re-enters an open storage transaction. Structural twin of the type in

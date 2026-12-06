@@ -55,7 +55,7 @@ import { createTrack } from '../../createTrack';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { bounceInPlace } from '../bounceInPlace';
 import { bounceTrack, type BounceOptions } from '../bounceTrack';
-import { captureBounceTrackSource } from '../captureBounceTrackSource';
+import { BOUNCE_SOURCE_CHANGED_REASON, captureBounceTrackSource } from '../captureBounceTrackSource';
 import { renderTrackOffline } from '../renderOffline';
 
 const cache = vi.hoisted(() =>
@@ -1846,6 +1846,76 @@ describe('bounceTrack async authority and source guards', () => {
             { startBeat: 4, endBeat: 6, takeId: 'take-missing' },
         ]);
     });
+
+    it('rejects open-transaction commit when source audioBufferCache entry changes between execute and commit', async () => {
+        const handlers = getArrangementHandlers();
+        const before = rawTracks();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+
+        const renameAction = {
+            type: 'renameTrack' as const,
+            payload: { trackId: 'track-1', name: 'Renamed Source', expectedName: 'Source' },
+        };
+        const bounceAction = { type: 'bounceInPlace' as const, payload: { trackId: 'track-1' } };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            (async () => {
+                await scope(() =>
+                    handlers.renameTrack.execute(renameAction, {
+                        actions: [renameAction, bounceAction],
+                        actionIndex: 0,
+                    })
+                );
+                return scope(() =>
+                    handlers.bounceInPlace.execute(bounceAction, {
+                        actions: [renameAction, bounceAction],
+                        actionIndex: 1,
+                    })
+                );
+            })()
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        const execution = await tx.value;
+        const guard = execution?.commitValidation;
+        expect(guard).toBeDefined();
+
+        const currentDoc = getCrdtDoc<Record<string, unknown>>('root')!;
+        expect(guard!.beforeCommit()).toBeNull();
+        expect(guard!.beforeMutation?.(currentDoc)).toBeNull();
+
+        cacheAudioBuffer({ bufferId: 'buffer-1', buffer: pcmBuffer(384000) });
+
+        expect(guard!.beforeCommit()).toBe(BOUNCE_SOURCE_CHANGED_REASON);
+        expect(guard!.beforeMutation?.(currentDoc)).toBe(BOUNCE_SOURCE_CHANGED_REASON);
+        tx.validateCommit(() => guard!.beforeCommit());
+        tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
+        expect(() => tx.commit()).toThrow(BOUNCE_SOURCE_CHANGED_REASON);
+        tx.abort();
+        flushAutomergeStorageWrites();
+
+        expect(rawTracks()).toEqual(before);
+    });
+
+    it.each(['bounceInPlace', 'bounceToNewTrack'] as const)(
+        'returns conflicted verification outcome from singleton executeAppActionBatch on late source conflict for %s',
+        async (type) => {
+            const gate = gateRender();
+            const pending = executeAppActionBatch([{ type, payload: { trackId: 'track-1' } }]);
+            await gate.entered;
+            publicationFault = 'late-source';
+            gate.release(pcmBuffer());
+
+            const result = await pending;
+            expect(result).toMatchObject({
+                status: 'conflicted',
+                failureKind: 'verification',
+            });
+            expect(publicationFaultCalls).toBe(1);
+            expect(cache).not.toHaveBeenCalled();
+            expect(undoStore.value?.past).toHaveLength(0);
+        }
+    );
 
     it('rejects a divergent post-mutation document in validateDocument', () => {
         const source = captureBounceTrackSource({ trackId: 'track-1', includeSends: false });

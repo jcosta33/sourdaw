@@ -10,7 +10,7 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
 import { captureTrackClipStates } from '../../useCases/captureTrackClipStates';
 import { removeTakesForClips } from '../../useCases/comping/removeTakesForClips';
 import { bounceInPlace } from '../../useCases/freezeBounce/bounceInPlace';
-import { type PreparedBounceTrackWrite } from '../../useCases/freezeBounce/bounceTrack';
+import { BOUNCE_SOURCE_CHANGED_MESSAGE, type PreparedBounceTrackWrite } from '../../useCases/freezeBounce/bounceTrack';
 import { captureBounceTrackSource } from '../../useCases/freezeBounce/captureBounceTrackSource';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
@@ -135,7 +135,7 @@ async function renderConsolidationTracks(input: {
         });
         if (!input.source.matches()) {
             if (wrote) {
-                notifyUser('Bounce cancelled because its source changed during rendering.', 'warning');
+                notifyUser(BOUNCE_SOURCE_CHANGED_MESSAGE, 'warning');
             }
             return null;
         }

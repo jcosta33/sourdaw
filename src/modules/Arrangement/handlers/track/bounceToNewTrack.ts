@@ -37,5 +37,7 @@ export const handleBounceToNewTrack = createHandler<'bounceToNewTrack'>({
         };
     },
     describe: () => ({ label: 'Bounce to new track' }),
+    previewExecution: 'unsupported-external',
+    requiresAbortCompensation: false,
     undoable: false,
 });

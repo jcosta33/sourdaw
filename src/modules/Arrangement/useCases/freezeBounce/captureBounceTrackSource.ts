@@ -37,7 +37,7 @@ import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipB
 
 import { selectionBounceSourceProjection } from './selectionBounceSourceProjection';
 
-const SOURCE_CHANGED = 'Bounce source changed while rendering';
+export const BOUNCE_SOURCE_CHANGED_REASON = 'Bounce source changed while rendering';
 
 type ProjectSource = ReturnType<typeof captureOfflineRenderProjectSource>;
 type SessionSource = ReturnType<typeof captureOfflineRenderSessionSource>;
@@ -266,20 +266,23 @@ type BuildCommitValidationInput = {
 };
 
 function buildOpenTransactionCommitValidation(
-    input: Pick<BuildCommitValidationInput, 'witness' | 'expectedDocSource' | 'commitMatches'>
+    input: Pick<BuildCommitValidationInput, 'witness' | 'expectedDocSource' | 'commitMatches' | 'runtimeMatches'>
 ): HandlerCommitValidation {
-    const { witness, expectedDocSource, commitMatches } = input;
+    const { witness, expectedDocSource, commitMatches, runtimeMatches } = input;
     return {
         documentId: 'root',
-        beforeCommit: () => (commitMatches() ? null : SOURCE_CHANGED),
+        beforeCommit: () => (commitMatches() ? null : BOUNCE_SOURCE_CHANGED_REASON),
         beforeMutation: (document) =>
             !witness.signal?.aborted &&
             captureProjectRootIdentity() === witness.rootIdentity &&
-            valuesEqual(witness.projectSource(document), expectedDocSource)
+            valuesEqual(witness.projectSource(document), expectedDocSource) &&
+            runtimeMatches(witness.initialTracks)
                 ? null
-                : SOURCE_CHANGED,
+                : BOUNCE_SOURCE_CHANGED_REASON,
         validateDocument: () =>
-            !witness.signal?.aborted && captureProjectRootIdentity() === witness.rootIdentity ? null : SOURCE_CHANGED,
+            !witness.signal?.aborted && captureProjectRootIdentity() === witness.rootIdentity
+                ? null
+                : BOUNCE_SOURCE_CHANGED_REASON,
         release: () => undefined,
     };
 }
@@ -313,14 +316,14 @@ function buildCommitValidation(input: BuildCommitValidationInput): HandlerCommit
     });
     return {
         documentId: 'root',
-        beforeCommit: () => (commitMatches() ? null : SOURCE_CHANGED),
+        beforeCommit: () => (commitMatches() ? null : BOUNCE_SOURCE_CHANGED_REASON),
         beforeMutation: (document) =>
             !witness.signal?.aborted &&
             captureProjectRootIdentity() === witness.rootIdentity &&
             valuesEqual(witness.projectSource(document), expectedDocSource) &&
             runtimeMatches(readDocumentTracks(document))
                 ? null
-                : SOURCE_CHANGED,
+                : BOUNCE_SOURCE_CHANGED_REASON,
         validateDocument: (document) => {
             const actual = projectAfter(document);
             const changed = Object.keys(expectedAfter).filter((key) => !valuesEqual(actual[key], expectedAfter[key]));
@@ -440,10 +443,11 @@ function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSou
             return false;
         }
         const currentRoot = getCrdtDoc('root');
-        return (
-            currentRoot !== undefined &&
-            (witness.withinOpenTransaction || runtimeMatches(readDocumentTracks(currentRoot)))
-        );
+        if (currentRoot === undefined) {
+            return false;
+        }
+        const runtimeTracks = witness.withinOpenTransaction ? witness.initialTracks : readDocumentTracks(currentRoot);
+        return runtimeMatches(runtimeTracks);
     }
 
     function matches(): boolean {
@@ -495,6 +499,13 @@ function readRootPendingFlags() {
     };
 }
 
+function readScopedPendingFlags(transactionScope: CaptureBounceTrackSourceInput['transactionScope']) {
+    if (transactionScope) {
+        return transactionScope(readRootPendingFlags);
+    }
+    return readRootPendingFlags();
+}
+
 function resolveTransactionCapture(input: {
     hasRoot: boolean;
     transactionScope: CaptureBounceTrackSourceInput['transactionScope'];
@@ -503,8 +514,7 @@ function resolveTransactionCapture(input: {
     if (!input.hasRoot) {
         return { commitOwner: undefined, withinOpenTransaction: input.withinOpenTransaction };
     }
-    const read = input.transactionScope ?? ((callback: () => ReturnType<typeof readRootPendingFlags>) => callback());
-    const flags = read(readRootPendingFlags);
+    const flags = readScopedPendingFlags(input.transactionScope);
     if (flags.hasForeignPending) {
         return null;
     }

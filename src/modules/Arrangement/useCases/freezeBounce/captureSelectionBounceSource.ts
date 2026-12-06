@@ -20,9 +20,8 @@ import { type Track } from '../../models/Track';
 import { selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
+import { BOUNCE_SOURCE_CHANGED_REASON } from './captureBounceTrackSource';
 import { selectionBounceSourceProjection } from './selectionBounceSourceProjection';
-
-const SOURCE_CHANGED = 'Bounce source changed while rendering';
 
 function captureRuntimeFacts(currentTracks: readonly Track[], renderTracks: readonly Track[]) {
     const runtime = captureOfflineRenderRuntimeInput(currentTracks);
@@ -154,14 +153,14 @@ export function captureSelectionBounceSource(track: Track, signal?: AbortSignal)
             });
             return {
                 documentId: 'root',
-                beforeCommit: () => (matches() ? null : SOURCE_CHANGED),
+                beforeCommit: () => (matches() ? null : BOUNCE_SOURCE_CHANGED_REASON),
                 beforeMutation: (document) =>
                     !signal?.aborted &&
                     captureProjectRootIdentity() === rootIdentity &&
                     valuesEqual(projectSource(document), expectedSource) &&
                     runtimeMatches()
                         ? null
-                        : SOURCE_CHANGED,
+                        : BOUNCE_SOURCE_CHANGED_REASON,
                 validateDocument: (document) => {
                     const actual = projectAfter(document);
                     const changed = Object.keys(expectedAfter).filter(
