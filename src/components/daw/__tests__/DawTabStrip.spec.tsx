@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DawTabStrip, getDawTabId, type DawTabStripItem } from '../DawTabStrip';
@@ -131,6 +131,19 @@ describe('DawTabStrip focus recovery', () => {
         expect(tab('Alpha')).toHaveFocus();
     });
 
+    it('moves focus to the active survivor when the browser blurs the focused tab as it is removed (Chromium)', () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        tab('Beta').focus();
+
+        act(() => {
+            // Chromium blurs the focused element (relatedTarget null) during removal before layout effects run.
+            tab('Beta').blur();
+            rerender({ items: ITEMS.filter((item) => item.id !== 'b'), activeId: 'a' });
+        });
+
+        expect(tab('Alpha')).toHaveFocus();
+    });
+
     it('moves focus to the fallback survivor when the focused active tab is removed', () => {
         const { rerender } = renderStrip({ activeId: 'b' });
         tab('Beta').focus();
@@ -248,10 +261,11 @@ describe('DawTabStrip focus recovery', () => {
         expect(document.body).toHaveFocus();
     });
 
-    it('does not reclaim focus when the focused tab blurred to document.body before unmount', () => {
+    it('does not reclaim focus when the focused tab blurred to document.body before unmount', async () => {
         const { rerender } = renderStrip({ activeId: 'b' });
         tab('Beta').focus();
         tab('Beta').blur();
+        await act(async () => {});
         expect(document.body).toHaveFocus();
 
         rerender({ items: ITEMS.filter((item) => item.id !== 'b'), activeId: 'a' });

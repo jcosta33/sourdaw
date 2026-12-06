@@ -220,9 +220,28 @@ export const DawTabStrip = <TId extends string>({
     };
 
     const handleTabBlur = (event: FocusEvent<HTMLButtonElement>): void => {
-        if (focusedTabRef.current === event.currentTarget) {
-            focusedTabRef.current = null;
+        const blurredTab = event.currentTarget;
+        if (focusedTabRef.current !== blurredTab) {
+            return;
         }
+        if (event.relatedTarget !== null) {
+            focusedTabRef.current = null;
+            return;
+        }
+        // Chromium fires blur (relatedTarget null) on a focused element as it is
+        // removed from the DOM, before React's layout effect runs. Defer clearing
+        // to a microtask so an unmounted tab is disconnected by then while
+        // useRecoverTabFocus has already used the ref, whereas an intentional blur
+        // to the page leaves the tab connected and clears the ref.
+        queueMicrotask(() => {
+            if (
+                focusedTabRef.current === blurredTab &&
+                blurredTab.isConnected &&
+                document.activeElement !== blurredTab
+            ) {
+                focusedTabRef.current = null;
+            }
+        });
     };
 
     const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
