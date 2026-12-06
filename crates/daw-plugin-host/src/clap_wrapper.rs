@@ -63,10 +63,10 @@ use crate::scanner::{category_from_clap_features, owned_feature_list, ScanError}
 use crate::traits::{
     signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
     AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortLayoutUnavailable,
-    AudioPortRole, AudioPortUnavailable, EditorClosed, EditorVisibility, EditorWindowAsks,
-    EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime,
-    PluginError, PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding,
-    ServiceChange, SharedEditorWindow, MAX_MIDI_EVENTS_PER_BLOCK,
+    AudioPortRole, AudioPortUnavailable, ClapDetectorBinding, EditorClosed, EditorVisibility,
+    EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport,
+    HostedPluginRuntime, PluginError, PluginHostRequestNotifier, ProcessMode, ProcessingGate,
+    ProgrammeBinding, ServiceChange, SharedEditorWindow, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::entry::clap_plugin_entry;
@@ -110,6 +110,7 @@ use std::ffi::{c_void, CStr, CString};
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 #[cfg(feature = "engine-owned-command-fixture")]
 use std::sync::Mutex;
@@ -367,6 +368,8 @@ type PortBuffers = (Box<[f32]>, Vec<*mut f32>, Vec<clap_audio_buffer>);
 /// ports" — the spec's own words — so it is handed zero buffers and its slot
 /// passes audio through, which is the truthful treatment of a note effect.
 struct AudioBusLayout {
+    generation: u64,
+    previous_detector_channel: Option<usize>,
     ports: Vec<AudioPort>,
     programme_input: Option<ClapProgramme>,
     programme_output: Option<ClapProgramme>,
@@ -419,10 +422,14 @@ impl ClapProgramme {
     }
 }
 
+static NEXT_AUDIO_LAYOUT: AtomicU64 = AtomicU64::new(1);
+
 impl AudioBusLayout {
     /// The layout of a plugin that declares no audio ports.
     fn portless() -> Self {
         Self {
+            generation: 0,
+            previous_detector_channel: None,
             ports: Vec::new(),
             programme_input: None,
             programme_output: None,
@@ -505,6 +512,8 @@ impl AudioBusLayout {
         );
         input_descriptions.extend(output_descriptions);
         Ok(Self {
+            generation: NEXT_AUDIO_LAYOUT.fetch_add(1, Ordering::Relaxed),
+            previous_detector_channel: None,
             ports: input_descriptions,
             programme_input,
             programme_output,
@@ -2901,6 +2910,46 @@ impl ClapWrapper {
         self.process_with_midi_and_parameters(inputs, outputs, num_samples, &[], parameter_updates);
     }
 
+    /// Resolve an independent mono input on the currently activated layout.
+    /// This is a control-side lookup. The callback receives only its address.
+    pub(crate) fn resolve_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
+        if !self.activated
+            || !self
+                .audio
+                .programme_input
+                .as_ref()
+                .is_some_and(|port| port.channels == 2)
+            || !self
+                .audio
+                .programme_output
+                .as_ref()
+                .is_some_and(|port| port.channels == 2)
+        {
+            return None;
+        }
+        let binding = ProgrammeBinding::resolve(
+            AudioPortDirection::Input,
+            &self.audio.ports,
+            &AudioPortIdentity::Clap(port_id),
+        )?;
+        let port = &self.audio.ports[binding.row];
+        if port.role != Some(AudioPortRole::Auxiliary)
+            || port.connection != AudioPortConnection::Disconnected
+            || binding.channels != 1
+            || self.audio.input_buffers.get(binding.row)?.channel_count != 1
+        {
+            return None;
+        }
+        let channel = self.audio.input_buffers[..binding.row]
+            .iter()
+            .map(|input| input.channel_count as usize)
+            .sum();
+        Some(ClapDetectorBinding {
+            layout: self.audio.generation,
+            channel,
+        })
+    }
+
     /// Process audio with MIDI and CLAP parameter events.
     ///
     /// RT-safe: reuses preallocated MIDI and parameter scratch vectors. Values beyond
@@ -2929,6 +2978,25 @@ impl ClapWrapper {
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
     ) {
+        self.process_with_detector(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+            None,
+        );
+    }
+
+    pub(crate) fn process_with_detector(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        detector: Option<(ClapDetectorBinding, &[f32])>,
+    ) {
         if !self.activated
             || self.plugin.is_null()
             || (midi_events.is_empty()
@@ -2941,6 +3009,7 @@ impl ClapWrapper {
                 num_samples,
                 &EMPTY_INPUT_EVENTS,
                 BlockHostWrites::NONE,
+                detector,
             );
             return;
         }
@@ -3059,7 +3128,14 @@ impl ClapWrapper {
             events: parameter_events_ptr,
             count: parameter_events_count as usize,
         };
-        self.process_audio_internal(inputs, outputs, num_samples, &input_events, host_writes);
+        self.process_audio_internal(
+            inputs,
+            outputs,
+            num_samples,
+            &input_events,
+            host_writes,
+            detector,
+        );
     }
 
     /// The processing gate shared with this plugin's runtime owner. Clone it to
@@ -3180,6 +3256,7 @@ impl ClapWrapper {
         num_samples: usize,
         in_events: &clap_input_events,
         host_writes: BlockHostWrites,
+        detector: Option<(ClapDetectorBinding, &[f32])>,
     ) {
         if !self.activated || self.plugin.is_null() {
             copy_inputs_to_outputs(inputs, outputs, num_samples);
@@ -3271,6 +3348,7 @@ impl ClapWrapper {
         // rest as the silence they were zeroed to at load, and one declaring
         // fewer reads the leading channels. No allocation on the RT path.
         fill_input_scratch(&mut self.audio, inputs, n_samp);
+        fill_detector_scratch(&mut self.audio, detector, n_samp);
         // Zero the whole output scratch: the plugin is not obliged to write
         // every channel it was handed, and the previous block's audio must not
         // leak into this one.
@@ -3492,15 +3570,8 @@ fn silence_outputs(outputs: &mut [&mut [f32]], num_samples: usize) {
 
 /// Copy the engine's stereo channels into the declared input scratch.
 ///
-/// Only the first declared port is connected to the engine's bus — the DAW
-/// convention for sidechain and auxiliary input ports is that an unconnected
-/// port gets silence, and this host has nothing to feed one with. Engine
-/// channel *i* therefore lands in the first port's channel *i*; every channel
-/// past the first port's count belongs to a later port and keeps its load-time
-/// zeros, which is sound because the plugin may not write input buffers. A
-/// former bug wired the engine's right channel into a `[1, 1]` bundle's second
-/// port — the sidechain detector of a compressor tracking the very signal it
-/// was meant to duck against.
+/// Programme is confined to its own confirmed or legacy input row. The
+/// other rows hold silence unless addressed by a separate detector binding.
 fn fill_input_scratch(audio: &mut AudioBusLayout, inputs: &[&[f32]], n_samp: usize) {
     let Some(programme) = &audio.programme_input else {
         return;
@@ -3512,6 +3583,33 @@ fn fill_input_scratch(audio: &mut AudioBusLayout, inputs: &[&[f32]], n_samp: usi
         let len = source.len().min(n_samp);
         destination[..len].copy_from_slice(&source[..len]);
         destination[len..].fill(0.0);
+    }
+}
+
+fn fill_detector_scratch(
+    audio: &mut AudioBusLayout,
+    detector: Option<(ClapDetectorBinding, &[f32])>,
+    frames: usize,
+) {
+    let detector = detector.filter(|(binding, _)| {
+        binding.layout == audio.generation
+            && binding.channel < audio.input_scratch.len() / MAX_BUFFER
+    });
+    let channel = detector.map(|(binding, _)| binding.channel);
+    if let Some(previous) = audio
+        .previous_detector_channel
+        .filter(|previous| Some(*previous) != channel)
+    {
+        let offset = previous * MAX_BUFFER;
+        audio.input_scratch[offset..][..MAX_BUFFER].fill(0.0);
+    }
+    audio.previous_detector_channel = channel;
+    if let Some((binding, samples)) = detector {
+        let offset = binding.channel * MAX_BUFFER;
+        let destination = &mut audio.input_scratch[offset..][..frames];
+        let count = samples.len().min(frames);
+        destination[..count].copy_from_slice(&samples[..count]);
+        destination[count..].fill(0.0);
     }
 }
 

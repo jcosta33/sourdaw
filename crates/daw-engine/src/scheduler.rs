@@ -17,8 +17,8 @@ use crate::midi_fx::{
 };
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
 use crate::plugin_slot::{
-    CaptureInputBlock, MidiChannelMessage, MidiControlEvent, MidiNoteEvent, NativePlugin,
-    TransportState,
+    CaptureInputBlock, DetectorInput, MidiChannelMessage, MidiControlEvent, MidiNoteEvent,
+    NativePlugin, TransportState,
 };
 pub use crate::stock_eq::StockEqBody;
 pub use crate::stock_filter::StockFilterBody;
@@ -26,10 +26,10 @@ pub use crate::stock_filter::StockFilterBody;
 use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
     AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipPlacement, ClipPlayback,
-    CompensationDevices, DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue,
-    DeviceParamTarget, LoopPass, MonitorInput, RetiredTimelineObject, RouteTarget, SendTap,
-    TimelineBus, TimelineClip, TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack,
-    MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
+    CompensationDevices, DetectorRoute, DeviceChain, DeviceParam, DeviceParamEvent,
+    DeviceParamQueue, DeviceParamTarget, LoopPass, MonitorInput, RetiredTimelineObject,
+    RouteTarget, SendTap, TimelineBus, TimelineClip, TimelineGraph, TimelineRtDiagnosticsSnapshot,
+    TimelineTrack, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
 use daw_dsp::bacteria::engine::BacteriaEngine;
@@ -788,6 +788,7 @@ pub enum GraphCommand {
     /// placed again or removed, rather than falling back onto the master mix.
     RemoveTrack(usize),
     SetTrackOutput(usize, RouteTarget),
+    SetDetectorRoute(Option<DetectorRoute>),
     /// Include the native capture feed at this track's input.
     SetTrackInputMonitoring(usize, bool),
     ReleaseTrackInputCarrier(usize),
@@ -1074,6 +1075,7 @@ impl GraphCommand {
             | Self::AddTrack(..)
             | Self::RemoveTrack(..)
             | Self::SetTrackOutput(..)
+            | Self::SetDetectorRoute(..)
             | Self::SetTrackInputMonitoring(..)
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
@@ -1177,6 +1179,7 @@ impl GraphCommand {
             | Self::SetMonitorShadow(..)
             | Self::BeginBatch { .. }
             | Self::SwapCommandChannel { .. }
+            | Self::SetDetectorRoute(..)
             | Self::SetTrackInputMonitoring(..)
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
@@ -6988,6 +6991,7 @@ impl AudioScheduler {
                     self.add_builtin_effect(id, instance, notes, EffectPlacement::Detached)
                 }
                 GraphCommand::RemovePlugin(id) => {
+                    self.timeline.clear_detector_for_effect(id);
                     self.remove_effect(id).map(RetiredGraphObjects::effect)
                 }
                 GraphCommand::SetGrinderModel {
@@ -7362,6 +7366,10 @@ impl AudioScheduler {
                             _track: track,
                         })
                     })
+                }
+                GraphCommand::SetDetectorRoute(route) => {
+                    self.timeline.set_detector_route(route);
+                    None
                 }
                 GraphCommand::SetTrackOutput(id, target) => {
                     self.timeline.set_track_output(id, target);
@@ -8945,9 +8953,12 @@ impl AudioScheduler {
                 &self.transport,
                 self.sample_rate,
                 &mut self.midi_rt_diagnostics,
-                left,
-                right,
-                frames,
+                DeviceAudioSpan {
+                    left,
+                    right,
+                    frames,
+                    detector: None,
+                },
             );
         }
 
@@ -8992,9 +9003,12 @@ impl AudioScheduler {
                 &self.transport,
                 self.sample_rate,
                 &mut self.midi_rt_diagnostics,
-                discard_left,
-                discard_right,
-                frames,
+                DeviceAudioSpan {
+                    left: discard_left,
+                    right: discard_right,
+                    frames,
+                    detector: None,
+                },
             );
         }
 
@@ -9133,6 +9147,13 @@ struct TrackDeviceChain<'a> {
     sample_rate: f32,
 }
 
+struct DeviceAudioSpan<'a> {
+    left: &'a mut [f32],
+    right: &'a mut [f32],
+    frames: usize,
+    detector: Option<DetectorInput<'a>>,
+}
+
 /// Run a device's own pass: the MIDI it is holding, then its audio.
 ///
 /// The dry line is not touched here. What a device's line holds is decided by
@@ -9145,9 +9166,12 @@ fn process_device(
     transport: &TransportState,
     sample_rate: f32,
     midi_rt_diagnostics: &mut ActiveMidiRtDiagnostics,
-    left: &mut [f32],
-    right: &mut [f32],
-    frames: usize,
+    DeviceAudioSpan {
+        left,
+        right,
+        frames,
+        detector,
+    }: DeviceAudioSpan<'_>,
 ) {
     effect.probability_evaluator.process_midi_with_diagnostics(
         &mut effect.pending_midi,
@@ -9251,12 +9275,13 @@ fn process_device(
             // playhead moves. The event slice is the block's honest set —
             // empty most blocks for an effect — so transport delivery never
             // rides a dummy note.
-            plugin.process_with_events(
+            plugin.process_with_detector(
                 left,
                 right,
                 frames,
                 effect.pending_midi.as_slice(),
                 transport,
+                detector,
             );
             effect.pending_midi.clear();
         }
@@ -9280,7 +9305,14 @@ fn resolve_effect<'a>(
 }
 
 impl DeviceChain for TrackDeviceChain<'_> {
-    fn run_device(&mut self, effect_id: usize, left: &mut [f32], right: &mut [f32], frames: usize) {
+    fn run_device(
+        &mut self,
+        effect_id: usize,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        detector: Option<DetectorInput<'_>>,
+    ) {
         let Some(effect) = resolve_effect(self.effects, self.effect_index, effect_id) else {
             return;
         };
@@ -9310,9 +9342,12 @@ impl DeviceChain for TrackDeviceChain<'_> {
             &self.transport,
             self.sample_rate,
             self.midi_rt_diagnostics,
-            left,
-            right,
-            frames,
+            DeviceAudioSpan {
+                left,
+                right,
+                frames,
+                detector,
+            },
         );
     }
 
@@ -9354,9 +9389,12 @@ impl DeviceChain for TrackDeviceChain<'_> {
                 &self.transport,
                 self.sample_rate,
                 self.midi_rt_diagnostics,
-                scratch_left,
-                scratch_right,
-                frames,
+                DeviceAudioSpan {
+                    left: scratch_left,
+                    right: scratch_right,
+                    frames,
+                    detector: None,
+                },
             );
         }
 

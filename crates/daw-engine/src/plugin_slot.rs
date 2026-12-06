@@ -175,6 +175,14 @@ pub struct CaptureInputBlock<'a> {
     pub position_frames: u64,
 }
 
+/// A mono detector buffer addressed to one activated plugin input.
+#[derive(Clone, Copy)]
+pub struct DetectorInput<'a> {
+    pub layout: u64,
+    pub channel: usize,
+    pub samples: &'a [f32],
+}
+
 /// Trait for a plugin that can process audio on the real-time thread.
 pub trait NativePlugin: Any + Send {
     /// Process a block of stereo audio in-place.
@@ -203,6 +211,20 @@ pub trait NativePlugin: Any + Send {
         _transport: &TransportState,
     ) {
         self.process_audio(left, right, num_samples);
+    }
+
+    /// The hosted detector route is optional. Slots that only handle programme
+    /// retain their established process entry point.
+    fn process_with_detector(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        num_samples: usize,
+        midi_events: &[MidiNoteEvent],
+        transport: &TransportState,
+        _detector: Option<DetectorInput<'_>>,
+    ) {
+        self.process_with_events(left, right, num_samples, midi_events, transport);
     }
 
     /// Receive one chunk of the engine's native input tap — real audio from
