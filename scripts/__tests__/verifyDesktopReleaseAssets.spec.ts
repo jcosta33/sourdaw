@@ -67,6 +67,7 @@ function fixture(assetName: (name: string) => string = (name) => name) {
                 format,
                 launchMethod,
                 status: 'passed',
+                minimumSystemVersion: platform === 'darwin' ? '13.0' : undefined,
                 artifact: { name, sha256 },
                 renderer: 'launch-screen',
                 rendererUrlPrefix: 'app://sourdaw/',
@@ -283,9 +284,27 @@ describe('desktop release asset verification CLI', () => {
         expectRefusal(root, 'dmg.json: smoke receipt has the wrong source revision');
         writeFileSync(path, JSON.stringify(zip.receipt));
         expectRefusal(root, 'dmg.json: smoke receipt has the wrong format, platform, architecture, or launch method');
-        writeFileSync(path, JSON.stringify({ ...dmg.receipt, status: 'failed' }));
+        writeFileSync(path, JSON.stringify({ ...dmg.receipt, status: 'failed', minimumSystemVersion: undefined }));
         expectRefusal(root, 'dmg.json: smoke did not pass');
     });
+
+    it.each([
+        { format: 'dmg', minimumSystemVersion: undefined, evidence: 'missing' },
+        { format: 'zip', minimumSystemVersion: undefined, evidence: 'missing' },
+        { format: 'dmg', minimumSystemVersion: '11.0', evidence: 'stale' },
+        { format: 'zip', minimumSystemVersion: '11.0', evidence: 'stale' },
+        { format: 'dmg', minimumSystemVersion: '13.0.0', evidence: 'noncanonical' },
+        { format: 'zip', minimumSystemVersion: '13.0.0', evidence: 'noncanonical' },
+    ] as const)(
+        'refuses a successful $format smoke receipt with $evidence macOS minimum version evidence',
+        ({ format, minimumSystemVersion }) => {
+            const candidate = fixture();
+            const { root } = candidate;
+            const { receipt } = candidate[format];
+            writeFileSync(join(root, `${format}.json`), JSON.stringify({ ...receipt, minimumSystemVersion }));
+            expectRefusal(root, `${format}.json: smoke receipt must report minimumSystemVersion 13.0`);
+        }
+    );
 
     it('refuses an asset or basic smoke observation missing from the receipt', () => {
         const { root, dmg, zip } = fixture();

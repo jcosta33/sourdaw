@@ -14,6 +14,7 @@ import { type SourdawBridge } from '../electron/channels.ts';
 
 import { type Diagnostics, emptyDiagnostics, printDiagnostics } from './desktopLatencyDiagnostics.ts';
 import { waitForVisibleLaunchScreen } from './desktopLatencyLaunch.ts';
+import { MACOS_MINIMUM_SYSTEM_VERSION } from './electronRuntimeContract.ts';
 import { harnessPluginDestination } from './installHarnessPlugin.ts';
 import { launchPackagedApp, step } from './packagedAppSession.ts';
 
@@ -69,7 +70,26 @@ async function sha256(path: string): Promise<string> {
     return hash.digest('hex');
 }
 
-const macExecutable = (directory: string): string => join(directory, 'Sourdaw.app', 'Contents', 'MacOS', 'Sourdaw');
+async function verifyMacApp(directory: string, verify: (binary: string) => Promise<void>): Promise<void> {
+    const contents = join(directory, 'Sourdaw.app', 'Contents');
+    const minimumSystemVersion = execFileSync(
+        '/usr/bin/plutil',
+        [
+            '-extract',
+            'LSMinimumSystemVersion',
+            'raw',
+            '-expect',
+            'string',
+            '-n',
+            '-o',
+            '-',
+            join(contents, 'Info.plist'),
+        ],
+        { encoding: 'utf8', timeout: INSTALL_TIMEOUT_MS }
+    );
+    assert.equal(minimumSystemVersion, MACOS_MINIMUM_SYSTEM_VERSION, 'unexpected packaged LSMinimumSystemVersion');
+    await verify(join(contents, 'MacOS', 'Sourdaw'));
+}
 
 async function withInstalledPackage(
     format: Format,
@@ -84,14 +104,14 @@ async function withInstalledPackage(
             await mkdir(installed);
             execFileSync('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', installed, artifact], options);
             try {
-                await verify(macExecutable(installed));
+                await verifyMacApp(installed, verify);
             } finally {
                 execFileSync('hdiutil', ['detach', installed], options);
             }
             break;
         case 'zip':
             execFileSync('ditto', ['-x', '-k', artifact, installed], options);
-            await verify(macExecutable(installed));
+            await verifyMacApp(installed, verify);
             break;
         case 'nsis': {
             // NSIS reads /D from the raw command line. Quote the executable and leave /D unquoted.
@@ -242,14 +262,17 @@ function packageReceipt(head: string, format: Format, status: ReceiptStatus, art
     }
 
     // Only locally defined outcomes reach the receipt. Raw diagnostics stay in the CI log.
-    return {
-        ...receipt,
+    const launchEvidence = {
         renderer: 'launch-screen',
         rendererUrlPrefix: RENDERER_URL_PREFIX,
         sample: SAMPLE_URL,
         nativeIpc: 'is_scan_path_authorized returned true',
         plugin: { descriptorId: PLUGIN_DESCRIPTOR, format: 'clap', matchesInstalledFixture: true },
     };
+    if (FORMATS[format].platform === 'darwin') {
+        return { ...receipt, minimumSystemVersion: MACOS_MINIMUM_SYSTEM_VERSION, ...launchEvidence };
+    }
+    return { ...receipt, ...launchEvidence };
 }
 
 async function main(): Promise<void> {

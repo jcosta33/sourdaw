@@ -3,10 +3,9 @@ import { constants } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { MACOS_MINIMUM_SYSTEM_VERSION, type ElectronReleaseTarget } from './electronRuntimeContract.ts';
 import { formatSemanticVersion, parseSemanticVersion } from './releaseVersion.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
-
-import type { ElectronReleaseTarget } from './electronRuntimeContract.ts';
 
 const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = constants;
 
@@ -191,6 +190,29 @@ async function checkCandidateFiles(root: string, assets: readonly DesktopAsset[]
     }
 }
 
+function checkSmokeObservations(
+    receipt: Record<string, unknown>,
+    platform: DesktopTarget['platform'],
+    label: string
+): void {
+    const { plugin } = receipt;
+    if (
+        receipt.renderer !== 'launch-screen' ||
+        receipt.rendererUrlPrefix !== RENDERER_URL ||
+        receipt.sample !== `${RENDERER_URL}samples/levain/bassoon/PSBassoon_A1_v1_1.wav` ||
+        receipt.nativeIpc !== 'is_scan_path_authorized returned true' ||
+        !isRecord(plugin) ||
+        plugin.descriptorId !== 'com.sourdaw.harness-tone' ||
+        plugin.format !== 'clap' ||
+        plugin.matchesInstalledFixture !== true
+    ) {
+        fail(`${label}: basic smoke observations are incomplete`);
+    }
+    if (platform === 'darwin' && receipt.minimumSystemVersion !== MACOS_MINIMUM_SYSTEM_VERSION) {
+        fail(`${label}: smoke receipt must report minimumSystemVersion ${MACOS_MINIMUM_SYSTEM_VERSION}`);
+    }
+}
+
 function checkReceipt(receipt: unknown, asset: DesktopAsset, revision: string): void {
     const { target, name, sha256 } = asset;
     const label = `${target.format}.json`;
@@ -208,22 +230,11 @@ function checkReceipt(receipt: unknown, asset: DesktopAsset, revision: string): 
     ) {
         fail(`${label}: smoke receipt has the wrong format, platform, architecture, or launch method`);
     }
-    const { artifact, plugin } = receipt;
+    const { artifact } = receipt;
     if (!isRecord(artifact) || artifact.name !== name || artifact.sha256 !== sha256) {
         fail(`${label}: artifact identity does not match the manifest`);
     }
-    if (
-        receipt.renderer !== 'launch-screen' ||
-        receipt.rendererUrlPrefix !== RENDERER_URL ||
-        receipt.sample !== `${RENDERER_URL}samples/levain/bassoon/PSBassoon_A1_v1_1.wav` ||
-        receipt.nativeIpc !== 'is_scan_path_authorized returned true' ||
-        !isRecord(plugin) ||
-        plugin.descriptorId !== 'com.sourdaw.harness-tone' ||
-        plugin.format !== 'clap' ||
-        plugin.matchesInstalledFixture !== true
-    ) {
-        fail(`${label}: basic smoke observations are incomplete`);
-    }
+    checkSmokeObservations(receipt, target.platform, label);
 }
 
 async function checkAsset(root: string, asset: DesktopAsset): Promise<void> {
