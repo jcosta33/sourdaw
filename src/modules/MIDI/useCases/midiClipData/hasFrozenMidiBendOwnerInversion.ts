@@ -64,6 +64,16 @@ function bendReachesNoteChannel(bend: TimelineChannelBend, noteChannel: number |
     return !bend.channelScoped || noteChannel === undefined || bend.channel === noteChannel;
 }
 
+function supersedesTimelineBend(candidate: TimelineChannelBend, current: TimelineChannelBend | undefined): boolean {
+    if (!current) {
+        return true;
+    }
+    if (candidate.beat > current.beat + SAME_BEAT_TOLERANCE) {
+        return true;
+    }
+    return Math.abs(candidate.beat - current.beat) <= SAME_BEAT_TOLERANCE && candidate.clipOrder >= current.clipOrder;
+}
+
 function findInForceTimelineBend(
     bends: readonly TimelineChannelBend[],
     atBeat: number,
@@ -71,7 +81,11 @@ function findInForceTimelineBend(
 ): TimelineChannelBend | undefined {
     let best: TimelineChannelBend | undefined;
     for (const bend of bends) {
-        if (bend.beat <= atBeat + SAME_BEAT_TOLERANCE && bendReachesNoteChannel(bend, noteChannel)) {
+        if (
+            bend.beat <= atBeat + SAME_BEAT_TOLERANCE &&
+            bendReachesNoteChannel(bend, noteChannel) &&
+            supersedesTimelineBend(bend, best)
+        ) {
             best = bend;
         }
     }

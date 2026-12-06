@@ -887,39 +887,95 @@ describe('prepareMidiClipFanOutState', () => {
         ).toBeNull();
     });
 
-    it('refuses malformed recordingPassIndex on live midiStore notes without throwing', () => {
-        const corruptedDecimalState = {
-            probabilitySeed: 1,
-            notesByClipId: {
-                'source-live': [{ ...note('n-bad-dec', 1, 60), recordingPassIndex: 1.5 }],
+    it('refuses malformed recordingPassIndex and non-finite or negative live midiStore rows without throwing', () => {
+        const corruptedStates: NonNullable<typeof midiStore.value>[] = [
+            {
+                probabilitySeed: 1,
+                notesByClipId: {
+                    'source-live': [{ ...note('n-bad-dec', 1, 60), recordingPassIndex: 1.5 }],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
             },
-            ccByClipId: {},
-            pitchBendByClipId: {},
-        };
-        const valueSpy = vi.spyOn(midiStore, 'value', 'get').mockReturnValue(corruptedDecimalState);
-        try {
-            expect(
-                prepareMidiClipFanOutState({
-                    sourceClipIds: ['source-live'],
-                    copies: [{ sourceClipId: 'source-live', targetClipId: 'frag-1', recordingPassIndex: 0 }],
-                })
-            ).toBeNull();
-
-            const corruptedOwnUndefinedState = {
+            {
                 probabilitySeed: 1,
                 notesByClipId: {
                     'source-live': [{ ...note('n-bad-undef', 1, 60), recordingPassIndex: undefined }],
                 },
                 ccByClipId: {},
                 pitchBendByClipId: {},
-            };
-            valueSpy.mockReturnValue(corruptedOwnUndefinedState);
+            },
+            {
+                probabilitySeed: 1,
+                notesByClipId: {
+                    'source-live': [note('n-bad-start', Number.NaN, 60)],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            },
+            {
+                probabilitySeed: 1,
+                notesByClipId: {
+                    'source-live': [{ ...note('n-bad-dur-inf', 1, 60), duration: Number.POSITIVE_INFINITY }],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            },
+            {
+                probabilitySeed: 1,
+                notesByClipId: {
+                    'source-live': [{ ...note('n-bad-dur-neg', 1, 60), duration: -0.5 }],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            },
+            {
+                probabilitySeed: 1,
+                notesByClipId: { 'source-live': [note('n-ok', 1, 60)] },
+                ccByClipId: {
+                    'source-live': [{ id: 'cc-bad-beat', controller: 64, value: 127, beat: Number.NaN, channel: 0 }],
+                },
+                pitchBendByClipId: {},
+            },
+            {
+                probabilitySeed: 1,
+                notesByClipId: { 'source-live': [note('n-ok', 1, 60)] },
+                ccByClipId: {},
+                pitchBendByClipId: {
+                    'source-live': [{ id: 'pb-bad-beat', value: 1024, beat: Number.NEGATIVE_INFINITY, channel: 0 }],
+                },
+            },
+        ];
+        const valueSpy = vi.spyOn(midiStore, 'value', 'get');
+        try {
+            for (const corruptedState of corruptedStates) {
+                valueSpy.mockReturnValue(corruptedState);
+                expect(
+                    prepareMidiClipFanOutState({
+                        sourceClipIds: ['source-live'],
+                        copies: [{ sourceClipId: 'source-live', targetClipId: 'frag-1', recordingPassIndex: 0 }],
+                    })
+                ).toBeNull();
+            }
+
+            valueSpy.mockReturnValue({
+                probabilitySeed: 1,
+                notesByClipId: {
+                    'source-live': [{ ...note('n-zero-dur', 1, 60), duration: 0, recordingPassIndex: 0 }],
+                },
+                ccByClipId: {
+                    'source-live': [{ id: 'cc-ok', controller: 64, value: 127, beat: 1, channel: 0 }],
+                },
+                pitchBendByClipId: {
+                    'source-live': [{ id: 'pb-ok', value: 1024, beat: 1, channel: 0 }],
+                },
+            });
             expect(
                 prepareMidiClipFanOutState({
                     sourceClipIds: ['source-live'],
                     copies: [{ sourceClipId: 'source-live', targetClipId: 'frag-1', recordingPassIndex: 0 }],
                 })
-            ).toBeNull();
+            ).not.toBeNull();
         } finally {
             valueSpy.mockRestore();
         }
@@ -3508,5 +3564,358 @@ describe('prepareMidiClipFanOutState', () => {
                 ],
             })
         ).not.toBeNull();
+    });
+
+    it('unifies closing-line parity across collapsed partial repeats, dropped overshoot repeats, non-dyadic unbounded takes, and pre-readEnd last repeats', () => {
+        midiStore.set(EMPTY_STATE);
+
+        // 1. Collapsed partial last repeat via readStartBeat: Repeat 0 plays carried CC 64 = 0 at headBeat = 2,
+        // while Repeat 1 ([4, 6), visibleStart 2 >= visibleEnd 2) is empty pre-flatten; post-flatten Pass 1 would
+        // emit a phantom closing lift at beat 6 -> must refuse (both carried lift at 0.5 and native lift at 2).
+        for (const liftBeat of [0.5, 2]) {
+            const collapsedRepeatSource = {
+                sourceClipId: `orig-collapsed-${liftBeat}`,
+                rows: {
+                    notes: { present: true, value: [note('n-1', 2.5, 60)] },
+                    controlChanges: {
+                        present: true,
+                        value: [
+                            { id: 'cc-lift', controller: 64, value: 0, beat: liftBeat, channel: 0 },
+                            { id: 'cc-press', controller: 64, value: 127, beat: 3, channel: 0 },
+                        ],
+                    },
+                    pitchBends: { present: false, value: [] },
+                },
+                sourceEntryBeat: 0,
+                sourceEndBeat: 4,
+                phaseHeadBeat: 0,
+                passLengthBeats: 4,
+                readStartBeat: 2,
+            };
+            expect(
+                prepareMidiClipFanOutState({
+                    sourceClipIds: ['host-clip'],
+                    copies: [
+                        {
+                            sourceClipId: 'host-clip',
+                            targetClipId: 'frag-collapsed',
+                            frozenSource: collapsedRepeatSource,
+                            fragmentStartBeat: 0,
+                            fragmentEndBeat: 6,
+                            loopEnabled: true,
+                            loopLength: 4,
+                        },
+                    ],
+                })
+            ).toBeNull();
+        }
+        // Positive control: replacing the lift with a non-lift press allows flattening cleanly.
+        const collapsedNonLiftSource = {
+            sourceClipId: 'orig-collapsed-press',
+            rows: {
+                notes: { present: true, value: [note('n-1', 2.5, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 0.5, channel: 0 },
+                        { id: 'cc-mod', controller: 1, value: 64, beat: 3, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 2,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-collapsed-ok',
+                        frozenSource: collapsedNonLiftSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 6,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // 2. Dropped trailing float-overshoot repeat: [0, 8 + 5e-10) drops Repeat 2 ([8, 8 + 5e-10)), so pre-flatten
+        // Repeat 1 has no closing line; post-flatten promotes Pass 1 to closing pass, so cc-lift at 4 must be filtered.
+        const overshootLiftSource = {
+            sourceClipId: 'orig-overshoot-lift',
+            rows: {
+                notes: { present: true, value: [note('n-1', 1, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 1, channel: 0 },
+                        { id: 'cc-lift', controller: 64, value: 0, beat: 4, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+        };
+        const overshootLiftPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-overshoot-lift',
+                    frozenSource: overshootLiftSource,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 8 + 5e-10,
+                    loopEnabled: true,
+                    loopLength: 4,
+                },
+            ],
+        });
+        expect(overshootLiftPlan).not.toBeNull();
+        expect(overshootLiftPlan!.next.clips[1]!.data.controlChanges.value).toMatchObject([
+            { controller: 64, value: 127, beat: 1 },
+        ]);
+
+        // 3. Non-dyadic frozen take without readEndBeat (and with readEndBeat > lastRepeatEndInSource):
+        // beatOffset = 1 - 1/3, visibleEndBeat = 3, 3 + beatOffset !== 11/3 -> pre-flatten drops cc-lift at 3,
+        // so post-flatten must filter cc-lift at 3 to avoid a phantom closing lift.
+        for (const readEndBeat of [undefined, 5]) {
+            const baseSource = {
+                sourceClipId: `orig-nondyadic-unbounded-${readEndBeat ?? 'none'}`,
+                rows: {
+                    notes: { present: true, value: [note('n-1', 1, 60)] },
+                    controlChanges: {
+                        present: true,
+                        value: [
+                            { id: 'cc-press', controller: 64, value: 127, beat: 1, channel: 0 },
+                            { id: 'cc-lift', controller: 64, value: 0, beat: 3, channel: 0 },
+                        ],
+                    },
+                    pitchBends: { present: false, value: [] },
+                },
+                sourceEntryBeat: 1 / 3,
+                sourceEndBeat: 10 / 3,
+                phaseHeadBeat: 1,
+                passLengthBeats: 4,
+            };
+            const nonDyadicUnboundedSource = readEndBeat === undefined ? baseSource : { ...baseSource, readEndBeat };
+            const plan = prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-nondyadic-unbounded',
+                        frozenSource: nonDyadicUnboundedSource,
+                        fragmentStartBeat: 1,
+                        fragmentEndBeat: 11 / 3,
+                    },
+                ],
+            });
+            expect(plan).not.toBeNull();
+            expect(plan!.next.clips[1]!.data.controlChanges.value).toMatchObject([
+                { controller: 64, value: 127, beat: 1 },
+            ]);
+        }
+
+        // 4. Defect 5: lastRepeat ends strictly before readEndBeat (3 < 3.5), so cc-lift at 3.5 is inaudible on
+        // both repeats pre-flatten -> must NOT falsely refuse and must drop cc-lift at 3.5.
+        const preReadEndLastRepeatSource = {
+            sourceClipId: 'orig-pre-readend-last',
+            rows: {
+                notes: { present: true, value: [note('n-1', 1, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 1, channel: 0 },
+                        { id: 'cc-lift', controller: 64, value: 0, beat: 3.5, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readEndBeat: 3.5,
+        };
+        const preReadEndPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-pre-readend',
+                    frozenSource: preReadEndLastRepeatSource,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 7,
+                    loopEnabled: true,
+                    loopLength: 4,
+                },
+            ],
+        });
+        expect(preReadEndPlan).not.toBeNull();
+        expect(preReadEndPlan!.next.clips[1]!.data.controlChanges.value).toMatchObject([
+            { controller: 64, value: 127, beat: 1 },
+        ]);
+    });
+
+    it('breaks sub-tolerance non-dyadic bend ties by clipOrder and drops sub-tolerance CCs and bends at readEndBeat (D6)', () => {
+        // 1. Sub-tolerance clipOrder tie-breaking: Copy 0 emits pb-0 at 20/3 (6.666666666666667), Copy 1 (frozen)
+        // emits pb-1 at 4 + (3 - 1/3) = 6.666666666666666 (1 ULP earlier). Same sample frame -> clipOrder 1 wins!
+        // Pre-flatten pb-1 recordedBeat = 1 + (3 - 1/3) = 3.667 < ownBendBeat (5) -> note wins.
+        // Post-flatten pb-1 recordedBeat = 6.666 > ownBendBeat (5) -> channel wins -> must refuse!
+        const nonDyadicFrozenTieSource = {
+            sourceClipId: 'orig-tie-1',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-1', value: -4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 1 / 3,
+            sourceEndBeat: 13 / 3,
+            phaseHeadBeat: 3,
+            passLengthBeats: 4,
+            readStartBeat: 4,
+        };
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [],
+                'clip-2': [{ ...note('n-tie', 5, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-0': [{ id: 'pb-0', value: 4096, beat: 20 / 3, channel: 0 }],
+                'clip-1': [],
+                'clip-2': [],
+            },
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1', 'clip-2'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-tie-0',
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 10,
+                        midiOffsetBeats: 0,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-tie-1',
+                        frozenSource: nonDyadicFrozenTieSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 10,
+                    },
+                    {
+                        sourceClipId: 'clip-2',
+                        targetClipId: 'frag-tie-2',
+                        fragmentStartBeat: 7,
+                        fragmentEndBeat: 10,
+                        midiOffsetBeats: 7,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // Positive control: when Copy 2's note starts at 7 (ownBendBeat = 7 > 6.667), note wins both before & after.
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [],
+                'clip-2': [{ ...note('n-tie-ok', 7, 60), duration: 2, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-0': [{ id: 'pb-0', value: 4096, beat: 20 / 3, channel: 0 }],
+                'clip-1': [],
+                'clip-2': [],
+            },
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1', 'clip-2'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-tie-0',
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 10,
+                        midiOffsetBeats: 0,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-tie-1',
+                        frozenSource: nonDyadicFrozenTieSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 10,
+                    },
+                    {
+                        sourceClipId: 'clip-2',
+                        targetClipId: 'frag-tie-2',
+                        fragmentStartBeat: 7,
+                        fragmentEndBeat: 10,
+                        midiOffsetBeats: 7,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // 2. Probe D6: non-lift CC and pitch bend within SAME_BEAT_TOLERANCE below readEndBeat must both be dropped.
+        midiStore.set(EMPTY_STATE);
+        const d6Source = {
+            sourceClipId: 'orig-d6',
+            rows: {
+                notes: { present: true, value: [note('n-d6', 1, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-keep', controller: 74, value: 40, beat: 1, channel: 0 },
+                        { id: 'cc-subtol-end', controller: 74, value: 99, beat: 7 - 5e-10, channel: 0 },
+                    ],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [
+                        { id: 'pb-keep', value: 1024, beat: 1, channel: 0 },
+                        { id: 'pb-subtol-end', value: -2048, beat: 7 - 5e-10, channel: 0 },
+                    ],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+            readEndBeat: 7,
+        };
+        const d6Plan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-d6',
+                    frozenSource: d6Source,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 8,
+                },
+            ],
+        });
+        expect(d6Plan).not.toBeNull();
+        expect(d6Plan!.next.clips[1]!.data.controlChanges.value).toMatchObject([
+            { controller: 74, value: 40, beat: 1 },
+        ]);
+        expect(d6Plan!.next.clips[1]!.data.pitchBends.value).toMatchObject([{ value: 1024, beat: 1 }]);
     });
 });

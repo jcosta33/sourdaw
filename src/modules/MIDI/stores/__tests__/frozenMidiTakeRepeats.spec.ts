@@ -123,7 +123,8 @@ describe('frozen MIDI take source beat', () => {
         };
         // 4/3 - (0.2 - 0.1) === 1.2333333333333332, whereas 0.1 + (4/3 - 0.2) === 1.2333333333333334.
         expect(frozenMidiTakeSourceBeat(nonDyadic, 4 / 3)).toBe(1.2333333333333332);
-        // Explicit passHeadBeat uses the exact same subtraction order.
-        expect(frozenMidiTakeSourceBeat(nonDyadic, 0.7, 0.2)).toBe(0.6);
+        // Explicit passHeadBeat overrides source.phaseHeadBeat and uses the exact same subtraction order.
+        expect(frozenMidiTakeSourceBeat({ ...nonDyadic, phaseHeadBeat: 5 }, 0.7, 0.2)).toBe(0.6);
+        expect(frozenMidiTakeSourceBeat({ ...nonDyadic, phaseHeadBeat: 5 }, 4 / 3, 0.2)).toBe(1.2333333333333332);
     });
 });

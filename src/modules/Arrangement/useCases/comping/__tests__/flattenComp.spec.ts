@@ -2037,6 +2037,7 @@ describe('flattenComp', () => {
             value,
             channel,
         }));
+        expect(expectedCcs).toEqual([{ controller: 64, value: 127, channel: 0 }]);
 
         expect(flattenComp(TRACK_ID)).toBe(true);
         const flattened = liveClips()[0]!;
@@ -2051,5 +2052,253 @@ describe('flattenComp', () => {
             toBeat: flattened.endBeat,
         });
         expect(postCcs.map(({ controller, value, channel }) => ({ controller, value, channel }))).toEqual(expectedCcs);
+    });
+
+    it('preserves closing-line parity across collapsed partial repeats, dropped overshoot repeats, non-dyadic unbounded takes, and pre-readEnd last repeats', () => {
+        // 1. Blocker 1: collapsed partial last repeat with carried pedal lift -> refuses flatten without mutating state.
+        const collapsedClip = ClipDummy.create({
+            id: 'clip-collapsed-lift',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 6,
+            loopEnabled: true,
+            loopLength: 4,
+        });
+        seedTrack([collapsedClip], 'midi');
+        midiStore.set(EMPTY_MIDI);
+        const collapsedSource = {
+            sourceClipId: 'clip-orig-collapsed',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ id: 'n-1', pitch: 60, startBeat: 2.5, duration: 1, velocity: 100 }],
+                },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-lift', controller: 64, value: 0, beat: 0.5, channel: 0 },
+                        { id: 'cc-press', controller: 64, value: 127, beat: 3, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 2,
+        };
+        const collapsedLane = seedLane(
+            [
+                {
+                    id: 'take-collapsed',
+                    clipId: 'clip-collapsed-lift',
+                    startBeat: 0,
+                    endBeat: 6,
+                    midiSource: collapsedSource,
+                },
+            ],
+            [{ startBeat: 0, endBeat: 6, takeId: 'take-collapsed' }]
+        );
+        expect(flattenComp(TRACK_ID)).toBe(false);
+        expect(laneIds()).toEqual([collapsedLane.id]);
+
+        // 2. Blocker 2: dropped trailing float-overshoot repeat [0, 8 + 5e-10) -> filters cc-lift at 4.
+        const overshootClip = ClipDummy.create({
+            id: 'clip-overshoot-lift',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 8 + 5e-10,
+            loopEnabled: true,
+            loopLength: 4,
+        });
+        seedTrack([overshootClip], 'midi');
+        midiStore.set(EMPTY_MIDI);
+        const overshootSource = {
+            sourceClipId: 'clip-orig-overshoot',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ id: 'n-1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }],
+                },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 1, channel: 0 },
+                        { id: 'cc-lift', controller: 64, value: 0, beat: 4, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+        };
+        seedLane(
+            [
+                {
+                    id: 'take-overshoot',
+                    clipId: 'clip-overshoot-lift',
+                    startBeat: 0,
+                    endBeat: 8 + 5e-10,
+                    midiSource: overshootSource,
+                },
+            ],
+            [{ startBeat: 0, endBeat: 8 + 5e-10, takeId: 'take-overshoot' }]
+        );
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        const flattenedOvershoot = liveClips()[0]!;
+        const postOvershootCcs = projectClipControllerEvents({
+            controlChanges: midiStore.value!.ccByClipId[flattenedOvershoot.id] ?? [],
+            clip: {
+                startBeat: flattenedOvershoot.startBeat,
+                endBeat: flattenedOvershoot.endBeat,
+                midiOffsetBeats: flattenedOvershoot.midiOffsetBeats,
+                loopEnabled: flattenedOvershoot.loopEnabled,
+                loopLength: flattenedOvershoot.loopLength,
+            },
+            fromBeat: Number.NEGATIVE_INFINITY,
+            toBeat: flattenedOvershoot.endBeat,
+        });
+        expect(postOvershootCcs.map(({ controller, value, beat }) => ({ controller, value, beat }))).toEqual([
+            { controller: 64, value: 127, beat: 1 },
+            { controller: 64, value: 127, beat: 5 },
+        ]);
+
+        // 3. Blocker 3: non-dyadic unbounded take [1, 11/3) -> filters cc-lift at 3 to match pre-flatten.
+        const nonDyadicClip = ClipDummy.create({
+            id: 'clip-nondyadic-unbounded',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 1,
+            endBeat: 11 / 3,
+        });
+        seedTrack([nonDyadicClip], 'midi');
+        midiStore.set(EMPTY_MIDI);
+        const nonDyadicSource = {
+            sourceClipId: 'clip-orig-nondyadic-unbounded',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ id: 'n-1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }],
+                },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 1, channel: 0 },
+                        { id: 'cc-lift', controller: 64, value: 0, beat: 3, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 1 / 3,
+            sourceEndBeat: 10 / 3,
+            phaseHeadBeat: 1,
+            passLengthBeats: 4,
+        };
+        seedLane(
+            [
+                {
+                    id: 'take-nondyadic-unbounded',
+                    clipId: 'clip-nondyadic-unbounded',
+                    startBeat: 1,
+                    endBeat: 11 / 3,
+                    midiSource: nonDyadicSource,
+                },
+            ],
+            [{ startBeat: 1, endBeat: 11 / 3, takeId: 'take-nondyadic-unbounded' }]
+        );
+        const preNonDyadic = projectFrozenMidiTakeWindow({
+            source: nonDyadicSource,
+            fragment: { startBeat: 1, endBeat: 11 / 3 },
+            absoluteOccurrenceIndex: 0,
+            fromBeat: 1,
+            toBeat: 11 / 3,
+        });
+        expect(preNonDyadic).not.toBeNull();
+        expect(preNonDyadic!.closingControlChanges).toEqual([]);
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        const flattenedNonDyadic = liveClips()[0]!;
+        const postNonDyadicCcs = projectClipControllerEvents({
+            controlChanges: midiStore.value!.ccByClipId[flattenedNonDyadic.id] ?? [],
+            clip: {
+                startBeat: flattenedNonDyadic.startBeat,
+                endBeat: flattenedNonDyadic.endBeat,
+                midiOffsetBeats: flattenedNonDyadic.midiOffsetBeats,
+            },
+            fromBeat: Number.NEGATIVE_INFINITY,
+            toBeat: flattenedNonDyadic.endBeat,
+        });
+        expect(postNonDyadicCcs.map(({ controller, value, channel }) => ({ controller, value, channel }))).toEqual([
+            { controller: 64, value: 127, channel: 0 },
+        ]);
+
+        // 4. Defect 5: lastRepeat ends before readEndBeat (3 < 3.5) -> flattens cleanly and drops cc-lift at 3.5.
+        const preReadEndClip = ClipDummy.create({
+            id: 'clip-pre-readend',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 7,
+            loopEnabled: true,
+            loopLength: 4,
+        });
+        seedTrack([preReadEndClip], 'midi');
+        midiStore.set(EMPTY_MIDI);
+        const preReadEndSource = {
+            sourceClipId: 'clip-orig-pre-readend',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ id: 'n-1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }],
+                },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 1, channel: 0 },
+                        { id: 'cc-lift', controller: 64, value: 0, beat: 3.5, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readEndBeat: 3.5,
+        };
+        seedLane(
+            [
+                {
+                    id: 'take-pre-readend',
+                    clipId: 'clip-pre-readend',
+                    startBeat: 0,
+                    endBeat: 7,
+                    midiSource: preReadEndSource,
+                },
+            ],
+            [{ startBeat: 0, endBeat: 7, takeId: 'take-pre-readend' }]
+        );
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        const flattenedPreReadEnd = liveClips()[0]!;
+        const postPreReadEndCcs = projectClipControllerEvents({
+            controlChanges: midiStore.value!.ccByClipId[flattenedPreReadEnd.id] ?? [],
+            clip: {
+                startBeat: flattenedPreReadEnd.startBeat,
+                endBeat: flattenedPreReadEnd.endBeat,
+                midiOffsetBeats: flattenedPreReadEnd.midiOffsetBeats,
+                loopEnabled: flattenedPreReadEnd.loopEnabled,
+                loopLength: flattenedPreReadEnd.loopLength,
+            },
+            fromBeat: Number.NEGATIVE_INFINITY,
+            toBeat: flattenedPreReadEnd.endBeat,
+        });
+        expect(postPreReadEndCcs.map(({ controller, value, beat }) => ({ controller, value, beat }))).toEqual([
+            { controller: 64, value: 127, beat: 1 },
+            { controller: 64, value: 127, beat: 5 },
+        ]);
     });
 });

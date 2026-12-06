@@ -340,15 +340,79 @@ function hasPartialOrDroppedSubToleranceControls(
     return false;
 }
 
-function isClosingLineAtReadEnd(input: MaterializeFrozenMidiTakeRowsInput, geometry: FrozenWindowGeometry): boolean {
+function resolvePreFlattenClosingLine(
+    input: MaterializeFrozenMidiTakeRowsInput,
+    geometry: FrozenWindowGeometry,
+    readEnd: number
+): { granted: boolean; lastVisibleEnd: number | undefined } {
     const { source, fragmentEndBeat } = input;
     const lastRepeat = geometry.repeats.at(-1);
-    if (source.readEndBeat === undefined || fragmentEndBeat === undefined || !lastRepeat) {
-        return false;
+    if (fragmentEndBeat === undefined || !lastRepeat) {
+        return { granted: false, lastVisibleEnd: undefined };
     }
     const beatOffset = lastRepeat.passHeadBeat - source.sourceEntryBeat;
-    const visibleEndBeat = Math.min(lastRepeat.endBeat - beatOffset, source.readEndBeat);
-    return lastRepeat.endBeat === fragmentEndBeat && visibleEndBeat + beatOffset === fragmentEndBeat;
+    const lastVisibleStart = Math.max(
+        lastRepeat.startBeat - beatOffset,
+        source.readStartBeat ?? Number.NEGATIVE_INFINITY
+    );
+    const lastVisibleEnd = Math.min(lastRepeat.endBeat - beatOffset, readEnd);
+    const granted =
+        lastRepeat.endBeat === fragmentEndBeat &&
+        lastVisibleStart < lastVisibleEnd &&
+        lastVisibleEnd + beatOffset === fragmentEndBeat;
+    return { granted, lastVisibleEnd };
+}
+
+function isClosingLineAtReadEnd(
+    source: MidiTakeSourceSnapshot,
+    closingLine: { granted: boolean; lastVisibleEnd: number | undefined }
+): boolean {
+    return (
+        closingLine.granted &&
+        source.readEndBeat !== undefined &&
+        closingLine.lastVisibleEnd !== undefined &&
+        Math.abs(closingLine.lastVisibleEnd - source.readEndBeat) <= SAME_BEAT_TOLERANCE
+    );
+}
+
+function isPostFlattenClosingLift(row: MidiCC, fragmentStartInSource: number, lastRepeatEndInSource: number): boolean {
+    return (
+        row.beat >= fragmentStartInSource &&
+        Math.abs(row.beat - lastRepeatEndInSource) <= SAME_BEAT_TOLERANCE &&
+        isPedalControllerLift(row.controller, row.value)
+    );
+}
+
+function reconcileClosingLine({
+    resolved,
+    closingLineGranted,
+    geometry,
+    maxWindowEnd,
+}: {
+    resolved: { controlChanges: readonly MidiCC[]; pitchBends: readonly MidiPitchBend[] } | null;
+    closingLineGranted: boolean;
+    geometry: FrozenWindowGeometry;
+    maxWindowEnd: number;
+}): { controlChanges: readonly MidiCC[]; pitchBends: readonly MidiPitchBend[] } | null {
+    const { lastRepeatEndInSource, fragmentStartInSource } = geometry;
+    if (!resolved || closingLineGranted || lastRepeatEndInSource === undefined) {
+        return resolved;
+    }
+    const hasClosingLift = resolved.controlChanges.some((row) =>
+        isPostFlattenClosingLift(row, fragmentStartInSource, lastRepeatEndInSource)
+    );
+    if (!hasClosingLift) {
+        return resolved;
+    }
+    if (geometry.repeats.length > 1 && lastRepeatEndInSource < maxWindowEnd - SAME_BEAT_TOLERANCE) {
+        return null;
+    }
+    return {
+        controlChanges: resolved.controlChanges.filter(
+            (row) => !isPostFlattenClosingLift(row, fragmentStartInSource, lastRepeatEndInSource)
+        ),
+        pitchBends: resolved.pitchBends,
+    };
 }
 
 function resolveHeadControlAndBendRows({
@@ -417,11 +481,18 @@ function materializeFrozenControlAndBendRows(
         return null;
     }
 
-    const closingLineAtReadEnd = isClosingLineAtReadEnd(input, geometry);
+    const closingLine = resolvePreFlattenClosingLine(input, geometry, readEnd);
+    const closingLineAtReadEnd = isClosingLineAtReadEnd(source, closingLine);
     if (hasMidLoopClosingLiftConflict(source, geometry, closingLineAtReadEnd)) {
         return null;
     }
-    return resolveHeadControlAndBendRows({ source, geometry, headBeat, readEnd, closingLineAtReadEnd });
+    const resolved = resolveHeadControlAndBendRows({ source, geometry, headBeat, readEnd, closingLineAtReadEnd });
+    return reconcileClosingLine({
+        resolved,
+        closingLineGranted: closingLine.granted,
+        geometry,
+        maxWindowEnd,
+    });
 }
 
 function collectPreFlattenAllRepeatBends(
