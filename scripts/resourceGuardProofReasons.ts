@@ -21,6 +21,12 @@ export function areTransientProofReasons(reasons: readonly string[]): boolean {
     );
 }
 
+export function isDarwinExternalBorrowerProof(reasons: readonly string[]): boolean {
+    return (
+        reasons.length === 1 && /^darwin-external-file-holders:pid=[1-9]\d*(?:,[1-9]\d*){0,3}$/.test(reasons[0] ?? '')
+    );
+}
+
 type CensusVerdict = 'alive' | 'dead' | 'unknown';
 
 export function storageReleaseFailure(
