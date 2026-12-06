@@ -1236,6 +1236,24 @@ const bacteriaDescriptor: WasmDeviceDescriptor = {
     },
 };
 
+function forwardGrinderTelemetry(
+    deviceId: string,
+    data: Parameters<Parameters<GrinderNodeResult['onMeterData']>[0]>[0]
+): void {
+    getAudioDeviceRuntimeSink().updateGrinderTelemetry(deviceId, {
+        inputDb: data.inputDb,
+        preampDb: data.preampDb,
+        powerAmpDb: data.powerAmpDb,
+        outputDb: data.outputDb,
+        gateOpen: data.gateOpen,
+        gateEnvelopeDb: data.gateEnvelopeDb,
+        sagVoltage: data.sagVoltage,
+        latency: data.latency,
+        neuralCpuPercent: data.neuralCpuPercent,
+        neuralWarmupProgress: data.neuralWarmupProgress,
+    });
+}
+
 const grinderDescriptor: WasmDeviceDescriptor = {
     requiresContent: false,
     matches: isGrinderDevice,
@@ -1356,18 +1374,7 @@ const grinderDescriptor: WasmDeviceDescriptor = {
                     collaborators.reportLatency(deviceId, (latency / context.sampleRate) * 1000);
                 });
                 result.onMeterData((data) => {
-                    getAudioDeviceRuntimeSink().updateGrinderTelemetry(deviceId, {
-                        inputDb: data.inputDb,
-                        preampDb: data.preampDb,
-                        powerAmpDb: data.powerAmpDb,
-                        outputDb: data.outputDb,
-                        gateOpen: data.gateOpen,
-                        gateEnvelopeDb: data.gateEnvelopeDb,
-                        sagVoltage: data.sagVoltage,
-                        latency: data.latency,
-                        neuralCpuPercent: data.neuralCpuPercent,
-                        neuralWarmupProgress: data.neuralWarmupProgress,
-                    });
+                    forwardGrinderTelemetry(deviceId, data);
                 });
                 if (pendingBypass) {
                     result.setBypass(true);
@@ -1402,6 +1409,10 @@ const grinderDescriptor: WasmDeviceDescriptor = {
                 }
                 publishedNode = loadedNode;
                 applyRuntimeFailure();
+                if (runtimeFailureHandled) {
+                    return;
+                }
+                getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
                 return;
             })
             .catch((error) => {

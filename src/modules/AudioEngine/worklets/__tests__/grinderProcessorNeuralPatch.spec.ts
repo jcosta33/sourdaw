@@ -64,6 +64,32 @@ describe('GrinderProcessor neural patch (applyNeuralPatch)', () => {
         expect(m.neuralCustomInputDrive).toBeUndefined();
     });
 
+    it.each([0, 2])(
+        'applies neuralModelMode 0 followed by neuralModelSlot %i for an atomic builtin revert patch',
+        async (neuralModelSlot) => {
+            const processor = await createReadyGrinderProcessor();
+            patch(processor, { neuralModelMode: 'builtin', neuralModelSlot });
+
+            expect(grinderSetParamCalls).toEqual([
+                { name: 'neuralModelMode', value: 0 },
+                { name: 'neuralModelSlot', value: neuralModelSlot },
+            ]);
+        }
+    );
+
+    it.each([
+        ['negative slot', { neuralModelMode: 'builtin', neuralModelSlot: -1 }],
+        ['fractional slot', { neuralModelMode: 'builtin', neuralModelSlot: 1.5 }],
+        ['NaN slot', { neuralModelMode: 'builtin', neuralModelSlot: Number.NaN }],
+        ['extra key with slot', { neuralModelMode: 'builtin', neuralModelSlot: 2, unexpected: true }],
+        ['extra key without slot', { neuralModelMode: 'builtin', unexpected: true }],
+    ])('drops a malformed builtin patch with %s', async (_label, neuralPatch) => {
+        const processor = await createReadyGrinderProcessor();
+        patch(processor, neuralPatch);
+
+        expect(grinderSetParamCalls).toEqual([]);
+    });
+
     it('writes nothing when neuralModelMode is "imported" but no profile object is provided', async () => {
         const processor = await createReadyGrinderProcessor();
         patch(processor, { neuralModelMode: 'imported' });

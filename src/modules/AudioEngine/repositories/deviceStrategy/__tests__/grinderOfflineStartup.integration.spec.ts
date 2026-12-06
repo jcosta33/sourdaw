@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createGrinderNode } from '../../../engine/GrinderNode';
+import { createOfflineGrinderSetupError } from '../../../errors/OfflineGrinderSetupError';
 import {
     loadGrinderProcessorConstructor,
+    grinderLoadModelCalls,
     grinderSetParamCalls,
     resetGrinderProcessorCalls,
+    setGrinderLatencySamplesAfterLoadModel,
+    setGrinderLatencySamplesAfterSetParam,
+    setGrinderModelRejection,
     type GrinderProcessorLike,
 } from '../../../testing/grinderProcessorTestHarness';
 import { createNativeDspStrategy } from '../NativeDspDeviceStrategy';
@@ -38,6 +43,7 @@ const target = {
 
 describe('offline Grinder startup consumption', () => {
     let queued: unknown[];
+    let postedKinds: string[];
     let processor: GrinderProcessorLike;
     let worklets: Array<{
         port: { onmessage: ((event: MessageEvent<unknown>) => void) | null; close: ReturnType<typeof vi.fn> };
@@ -52,6 +58,7 @@ describe('offline Grinder startup consumption', () => {
         vi.stubGlobal('AudioContext', class {});
         vi.stubGlobal('OfflineAudioContext', OfflineContext);
         queued = [];
+        postedKinds = [];
         worklets = [];
         const Processor = await loadGrinderProcessorConstructor();
         class WorkletNode {
@@ -67,6 +74,13 @@ describe('offline Grinder startup consumption', () => {
                 removeEventListener: (_type: string, listener: (event: MessageEvent<unknown>) => void) =>
                     this.listeners.delete(listener),
                 postMessage: (data: unknown) => {
+                    if (typeof data === 'object' && data !== null) {
+                        if ('command' in data && typeof data.command === 'string') {
+                            postedKinds.push(data.command);
+                        } else if ('type' in data && typeof data.type === 'string') {
+                            postedKinds.push(data.type);
+                        }
+                    }
                     if (
                         typeof data === 'object' &&
                         data !== null &&
@@ -287,5 +301,147 @@ describe('offline Grinder startup consumption', () => {
         expect(queued).toHaveLength(2);
         node.destroy();
         expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('applies an offline NAM neural patch before completeOfflineSetup and queries post-hydration latency before admission', async () => {
+        setGrinderLatencySamplesAfterSetParam(32);
+        setGrinderLatencySamplesAfterLoadModel(192);
+        const modelJson = '{"architecture":"Linear","config":{"receptive_field":2,"bias":false},"weights":[0.25,-0.5]}';
+        let admitted = false;
+        const building = createNativeDspStrategy(
+            new OfflineContext() as unknown as BaseAudioContext,
+            {
+                id: 'grinder-1',
+                name: 'Grinder',
+                type: 'grinder',
+                bypassed: false,
+                parameterValues: { neuralModelMode: 1, neuralCustomOutputTrim: 0.2 },
+            },
+            async ({ applyPatch }) => {
+                expect(applyPatch).toBeTypeOf('function');
+                applyPatch?.({
+                    neuralModelMode: 'imported',
+                    profile: { preferredTier: 'standard', outputTrim: 0.2, modelDigest: 'digest-1' },
+                    modelJson,
+                });
+            }
+        ).then((strategy) => {
+            admitted = true;
+            return strategy;
+        });
+
+        await vi.waitFor(() => expect(queued).toHaveLength(4));
+        expect(queued.map((message) => record(message).command)).toEqual([
+            'set-fallback-param',
+            'set-fallback-param',
+            'apply-grinder-neural-patch',
+            'complete-offline-grinder-setup',
+        ]);
+        expect(postedKinds).not.toContain('report-latency');
+
+        // Replayed params alone do not admit rendering, load the model, or query latency.
+        consumeNext();
+        consumeNext();
+        expect(grinderLoadModelCalls).toEqual([]);
+        expect(postedKinds).not.toContain('report-latency');
+        expect(admitted).toBe(false);
+
+        // Neural patch loads the real NAM model before setup completes; latency query still waits for setup completion.
+        consumeNext();
+        expect(grinderLoadModelCalls).toEqual([modelJson]);
+        expect(postedKinds).not.toContain('report-latency');
+        expect(admitted).toBe(false);
+
+        // Setup acknowledgement now triggers report-latency and admits rendering with the post-hydration NAM latency.
+        consumeNext();
+        const strategy = await building;
+        expect(admitted).toBe(true);
+        const patchIdx = postedKinds.indexOf('apply-grinder-neural-patch');
+        const setupIdx = postedKinds.indexOf('complete-offline-grinder-setup');
+        const latencyIdx = postedKinds.indexOf('report-latency');
+        expect(patchIdx).toBeGreaterThanOrEqual(0);
+        expect(setupIdx).toBeGreaterThan(patchIdx);
+        expect(latencyIdx).toBeGreaterThan(setupIdx);
+        expect(strategy.offlineLatencySamples).toBe(192);
+        strategy.destroy();
+    });
+
+    it('fails fast with OfflineGrinderSetupError when the offline worklet rejects corrupt NAM JSON', async () => {
+        setGrinderModelRejection('unsupported NAM architecture "Corrupt"');
+        const building = createNativeDspStrategy(
+            new OfflineContext() as unknown as BaseAudioContext,
+            {
+                id: 'grinder-1',
+                name: 'Grinder',
+                type: 'grinder',
+                bypassed: false,
+                parameterValues: { neuralModelMode: 1 },
+            },
+            async ({ applyPatch }) => {
+                applyPatch?.({
+                    neuralModelMode: 'imported',
+                    profile: { preferredTier: 'standard' },
+                    modelJson: '{"architecture":"Corrupt"}',
+                });
+            }
+        );
+        const rejected = expect(building).rejects.toMatchObject({
+            failureKind: 'offline-grinder-setup',
+            cause: expect.objectContaining({ message: expect.stringContaining('unsupported NAM architecture') }),
+        });
+
+        await vi.waitFor(() => expect(queued).toHaveLength(3));
+        consumeNext();
+        consumeNext();
+        await rejected;
+        expect(worklets[0]!.port.close).toHaveBeenCalledOnce();
+        expect(worklets[0]!.disconnect).toHaveBeenCalledOnce();
+    });
+
+    it('fails fast with OfflineGrinderSetupError and destroys the node when pre-setup hydration rejects', async () => {
+        const building = createNativeDspStrategy(
+            new OfflineContext() as unknown as BaseAudioContext,
+            {
+                id: 'grinder-1',
+                name: 'Grinder',
+                type: 'grinder',
+                bypassed: false,
+                parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+            },
+            async () => {
+                throw new Error('Imported Grinder NAM content is unavailable in the neural library');
+            }
+        );
+
+        await expect(building).rejects.toMatchObject({
+            failureKind: 'offline-grinder-setup',
+            cause: expect.objectContaining({
+                message: 'Imported Grinder NAM content is unavailable in the neural library',
+            }),
+        });
+        expect(worklets[0]!.port.close).toHaveBeenCalledOnce();
+        expect(worklets[0]!.disconnect).toHaveBeenCalledOnce();
+    });
+
+    it('preserves an existing OfflineGrinderSetupError without double-wrapping it on pre-setup hydration failure', async () => {
+        const originalError = createOfflineGrinderSetupError(new Error('already wrapped NAM error'));
+        const building = createNativeDspStrategy(
+            new OfflineContext() as unknown as BaseAudioContext,
+            {
+                id: 'grinder-1',
+                name: 'Grinder',
+                type: 'grinder',
+                bypassed: false,
+                parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+            },
+            async () => {
+                throw originalError;
+            }
+        );
+
+        const caught = await building.catch((error: unknown) => error);
+        expect(caught).toBe(originalError);
+        expect(worklets[0]!.port.close).toHaveBeenCalledOnce();
+        expect(worklets[0]!.disconnect).toHaveBeenCalledOnce();
     });
 });

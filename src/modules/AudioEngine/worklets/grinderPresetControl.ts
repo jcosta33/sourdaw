@@ -13,7 +13,7 @@ const MAX_NEURAL_CONV_LAYERS = 10;
 type UnknownRecord = Record<string, unknown>;
 
 type GrinderNeuralPatch =
-    | { neuralModelMode: 'builtin' }
+    | { neuralModelMode: 'builtin'; neuralModelSlot?: number }
     | {
           neuralModelMode: 'imported';
           profile: {
@@ -98,6 +98,9 @@ function applyNeuralControls(
     if (patch.neuralModelMode === 'builtin') {
         loadedModelDigest.current = null;
         instance.set_param('neuralModelMode', 0);
+        if (patch.neuralModelSlot !== undefined) {
+            instance.set_param('neuralModelSlot', patch.neuralModelSlot);
+        }
         return;
     }
 
@@ -172,12 +175,21 @@ function isGrinderNeuralProfile(profile: UnknownRecord): boolean {
     );
 }
 
+function isBuiltinNeuralPatch(value: UnknownRecord): boolean {
+    if (value.neuralModelSlot === undefined) {
+        return hasOnlyKeys(value, ['neuralModelMode']);
+    }
+    return (
+        hasOnlyKeys(value, ['neuralModelMode', 'neuralModelSlot']) && isNonNegativeSafeInteger(value.neuralModelSlot)
+    );
+}
+
 export function isGrinderNeuralPatch(value: unknown): value is GrinderNeuralPatch {
     if (!isRecord(value)) {
         return false;
     }
     if (value.neuralModelMode === 'builtin') {
-        return Object.keys(value).length === 1;
+        return isBuiltinNeuralPatch(value);
     }
     const payloadKeys = ['neuralModelMode', 'profile'];
     if (value.modelJson !== undefined) {

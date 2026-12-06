@@ -39,8 +39,16 @@ function reportNativeGrinderRefusal(error: unknown): void {
     notifyUser('Native Grinder could not confirm the model change. Stop to hear the Web Audio version.', 'warning');
 }
 
-export function updateDevicePatch(trackId: string, deviceId: string, patch: Record<string, unknown>): void {
+export function updateDevicePatch(
+    trackId: string,
+    deviceId: string,
+    patch: Record<string, unknown>,
+    options?: { webOnly?: boolean }
+): void {
     audioEngine.updateDevicePatch(trackId, deviceId, patch);
+    if (options?.webOnly) {
+        return;
+    }
     const body = nativeBuiltinWriteTarget(trackId, deviceId);
     if (!body) {
         return;

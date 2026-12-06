@@ -1,3 +1,8 @@
+import {
+    GRINDER_NEURAL_DIGEST_PARAM_KEYS,
+    GRINDER_NEURAL_LEGACY_SCALAR_PARAM_KEYS,
+} from '#/utils/grinderNeuralParameterLaw';
+
 import { type GrinderNeuralModel, type GrinderNeuralProfile, type GrinderNeuralTier } from './GrinderPatch';
 
 // Mirrors the worklet's own table (`grinderProcessor.ts` `NEURAL_TIER_INDEX`
@@ -70,19 +75,18 @@ function canonicalJson(value: unknown): string {
     return JSON.stringify(value) ?? 'null';
 }
 
-const DIGEST_PARAM_COUNT = 4;
-
 function digestToParams(digest: string): GrinderNeuralProfileParam[] {
     const words = digest.split('-');
-    return words
-        .slice(0, DIGEST_PARAM_COUNT)
-        .map((word, index) => [`neuralCustomModelDigest${index}`, parseInt(word, 16)]);
+    return GRINDER_NEURAL_DIGEST_PARAM_KEYS.flatMap((key, index): GrinderNeuralProfileParam[] => {
+        const word = words[index];
+        return word === undefined ? [] : [[key, parseInt(word, 16)]];
+    });
 }
 
 function digestFromParams(values: Readonly<Record<string, unknown>>): string | null {
     const words: string[] = [];
-    for (let index = 0; index < DIGEST_PARAM_COUNT; index += 1) {
-        const raw = values[`neuralCustomModelDigest${index}`];
+    for (const key of GRINDER_NEURAL_DIGEST_PARAM_KEYS) {
+        const raw = values[key];
         if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0 || raw > 0xffff || !Number.isInteger(raw)) {
             return null;
         }
@@ -106,13 +110,14 @@ function convWeightParams(convWeights: GrinderNeuralProfile['convWeights']): Gri
  * that holds the model asset.
  */
 export function grinderNeuralProfileParams(profile: GrinderNeuralProfile): GrinderNeuralProfileParam[] {
+    const [tierKey, driveKey, asymKey, trimKey, contourKey, biasKey] = GRINDER_NEURAL_LEGACY_SCALAR_PARAM_KEYS;
     const params: GrinderNeuralProfileParam[] = [
-        ['neuralCustomTier', NEURAL_TIER_INDEX[profile.preferredTier]],
-        ['neuralCustomInputDrive', profile.inputDrive],
-        ['neuralCustomAsymmetry', profile.asymmetry],
-        ['neuralCustomOutputTrim', profile.outputTrim],
-        ['neuralCustomContourMix', profile.contourMix],
-        ['neuralCustomLstmBias', profile.recurrentBias],
+        [tierKey, NEURAL_TIER_INDEX[profile.preferredTier]],
+        [driveKey, profile.inputDrive],
+        [asymKey, profile.asymmetry],
+        [trimKey, profile.outputTrim],
+        [contourKey, profile.contourMix],
+        [biasKey, profile.recurrentBias],
         ...convWeightParams(profile.convWeights),
     ];
     if (profile.modelDigest !== null) {
@@ -142,27 +147,28 @@ type ProfileScalars = {
 };
 
 function readProfileScalars(values: Readonly<Record<string, unknown>>): ProfileScalars | null {
-    const tierIndex = readFiniteNumber(values, 'neuralCustomTier');
+    const [tierKey, driveKey, asymKey, trimKey, contourKey, biasKey] = GRINDER_NEURAL_LEGACY_SCALAR_PARAM_KEYS;
+    const tierIndex = readFiniteNumber(values, tierKey);
     if (tierIndex === null) {
         return null;
     }
-    const inputDrive = readFiniteNumber(values, 'neuralCustomInputDrive');
+    const inputDrive = readFiniteNumber(values, driveKey);
     if (inputDrive === null) {
         return null;
     }
-    const asymmetry = readFiniteNumber(values, 'neuralCustomAsymmetry');
+    const asymmetry = readFiniteNumber(values, asymKey);
     if (asymmetry === null) {
         return null;
     }
-    const outputTrim = readFiniteNumber(values, 'neuralCustomOutputTrim');
+    const outputTrim = readFiniteNumber(values, trimKey);
     if (outputTrim === null) {
         return null;
     }
-    const contourMix = readFiniteNumber(values, 'neuralCustomContourMix');
+    const contourMix = readFiniteNumber(values, contourKey);
     if (contourMix === null) {
         return null;
     }
-    const recurrentBias = readFiniteNumber(values, 'neuralCustomLstmBias');
+    const recurrentBias = readFiniteNumber(values, biasKey);
     if (recurrentBias === null) {
         return null;
     }

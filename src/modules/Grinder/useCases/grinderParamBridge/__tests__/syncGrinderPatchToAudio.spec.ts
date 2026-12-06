@@ -1,18 +1,43 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createTrack } from '#/modules/Arrangement/useCases';
+
+import { grinderNeuralModelDigest } from '../../../models/GrinderNeuralProfileParams';
 import { DEFAULT_PATCH, migrateGrinderPatch, type GrinderPatch } from '../../../models/GrinderPatch';
 import { parseGrinderNamFile } from '../../../services/parseGrinderNamFile';
+import {
+    DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+    grinderNeuralLibraryStore,
+} from '../../../stores/grinderNeuralLibraryStore';
+import { grinderNeuralHydration } from '../../grinderNeuralHydrationState';
 import { GRINDER_PRESETS } from '../../grinderPresets';
+import { reconcileGrinderNeuralModelsFromProject } from '../../reconcileGrinderNeuralModelsFromProject';
 import { encodeGrinderPatchCommands } from '../encodeGrinderPatchCommands';
 import { syncGrinderPatchToAudio } from '../syncGrinderPatchToAudio';
 
-vi.mock('#/modules/Arrangement/stores', () => ({
-    persistDeviceParam: vi.fn(),
+const mocks = vi.hoisted(() => ({
+    resolveEligibleDeviceWriteTarget: vi.fn(),
+    getEligibleDeviceParameterValues: vi.fn(),
+    getTrackStoreState: vi.fn(),
+    updateDevicePatch: vi.fn(),
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
+    persistDeviceParam: vi.fn(),
+    resolveEligibleDeviceWriteTarget: mocks.resolveEligibleDeviceWriteTarget,
+}));
+
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
+    getEligibleDeviceParameterValues: mocks.getEligibleDeviceParameterValues,
+    getTrackStoreState: mocks.getTrackStoreState,
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     updateDeviceParam: vi.fn(),
-    updateDevicePatch: vi.fn(),
+    updateDevicePatch: mocks.updateDevicePatch,
 }));
 
 describe('syncGrinderPatchToAudio', () => {
@@ -99,6 +124,13 @@ describe('syncGrinderPatchToAudio', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        grinderNeuralHydration.resetForProject();
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+    });
+
+    afterEach(() => {
+        grinderNeuralHydration.resetForProject();
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
     });
 
     it('writes the Rectifier Heavy factory preset in its original order', () => {
@@ -576,5 +608,145 @@ mic2Gain=0`.split('\n');
         expect(persistNeuralIdx).toBeGreaterThanOrEqual(0);
         expect(persistEngineIdx).toBeGreaterThanOrEqual(0);
         expect(persistNeuralIdx).toBeLessThan(persistEngineIdx);
+    });
+
+    it('records explicit neural sync and invalidates in-flight hydration tokens on imported and builtin writes', () => {
+        grinderNeuralHydration.resetForProject();
+        const inFlightToken = grinderNeuralHydration.begin(ref.deviceId);
+        const entry = parseGrinderNamFile({
+            file_name: 'explicit.nam',
+            file_text: JSON.stringify({
+                architecture: 'Linear',
+                version: '0.5.4',
+                sample_rate: 48_000,
+                config: { receptive_field: 2, bias: false },
+                weights: [0.25, -0.5],
+            }),
+        });
+
+        run(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: entry.profile,
+            })
+        );
+
+        expect(grinderNeuralHydration.isCurrent(ref.deviceId, inFlightToken)).toBe(false);
+        expect(grinderNeuralHydration.lastHydratedDigest(ref.deviceId)).toBe(entry.profile.modelDigest);
+
+        const nextToken = grinderNeuralHydration.begin(ref.deviceId);
+        run(migrateGrinderPatch({ ...DEFAULT_PATCH, neuralModelSource: 'builtin' }));
+
+        expect(grinderNeuralHydration.isCurrent(ref.deviceId, nextToken)).toBe(false);
+        expect(grinderNeuralHydration.lastHydratedDigest(ref.deviceId)).toBeUndefined();
+    });
+
+    it('invalidates the hydration token without marking a digest when an imported profile lacks modelJson', () => {
+        grinderNeuralHydration.resetForProject();
+        const inFlightToken = grinderNeuralHydration.begin(ref.deviceId);
+        const entry = parseGrinderNamFile({
+            file_name: 'model-less.nam',
+            file_text: JSON.stringify({
+                architecture: 'Linear',
+                version: '0.5.4',
+                sample_rate: 48_000,
+                config: { receptive_field: 2, bias: false },
+                weights: [0.25, -0.5],
+            }),
+        });
+
+        run(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: { ...entry.profile, model: null },
+            })
+        );
+
+        expect(grinderNeuralHydration.isCurrent(ref.deviceId, inFlightToken)).toBe(false);
+        expect(grinderNeuralHydration.lastHydratedDigest(ref.deviceId)).toBeUndefined();
+    });
+
+    it('derives and stamps the canonical digest for a pre-digest modeled entry without mutating caller profile or triggering duplicate reconciliation', () => {
+        const document = {
+            architecture: 'Linear',
+            version: '0.5.4',
+            sample_rate: 48_000,
+            config: { receptive_field: 2, bias: false },
+            weights: [0.25, -0.5],
+        };
+        const entry = parseGrinderNamFile({ file_name: 'pre-digest.nam', file_text: JSON.stringify(document) });
+        const preDigestProfile = { ...entry.profile, modelDigest: null };
+        const expectedDigest = grinderNeuralModelDigest(entry.profile.model!);
+
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [{ ...entry, profile: preDigestProfile }],
+        });
+
+        run(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: preDigestProfile,
+            })
+        );
+
+        // Caller profile remains unmutated while both hydration state and outgoing patch carry the canonical digest.
+        expect(preDigestProfile.modelDigest).toBeNull();
+        expect(grinderNeuralHydration.lastHydratedDigest(ref.deviceId)).toBe(expectedDigest);
+        const sentPatch = update_device_patch.mock.calls[0]?.[2] as {
+            neuralModelMode?: string;
+            profile?: { modelDigest?: string | null };
+            modelJson?: string;
+        };
+        expect(sentPatch.neuralModelMode).toBe('imported');
+        expect(sentPatch.profile?.modelDigest).toBe(expectedDigest);
+        expect(JSON.parse(sentPatch.modelJson ?? 'null')).toEqual(document);
+
+        // Project truth mirrors the persisted scalar-only params from syncGrinderPatchToAudio.
+        const persistedValues = Object.fromEntries(
+            persist_device_param.mock.calls.map(([, key, value]) => [key, value])
+        );
+        mocks.resolveEligibleDeviceWriteTarget.mockReturnValue({
+            status: 'eligible',
+            trackId: ref.trackId,
+            deviceId: ref.deviceId,
+        });
+        mocks.getEligibleDeviceParameterValues.mockReturnValue(persistedValues);
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    ...createTrack({ id: ref.trackId, name: 'Guitar', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: ref.deviceId,
+                            name: 'Grinder',
+                            type: 'grinder',
+                            bypassed: false,
+                            parameterValues: persistedValues,
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: ref.trackId,
+            ghostClips: [],
+        });
+        mocks.updateDevicePatch.mockClear();
+
+        // Subsequent reconciliation sees the matching canonical digest and no-ops without sending a duplicate patch.
+        reconcileGrinderNeuralModelsFromProject();
+        expect(mocks.updateDevicePatch).not.toHaveBeenCalled();
+
+        // Positive control: clearing hydration state proves the mocked reconciliation wiring actually dispatches.
+        grinderNeuralHydration.resetForProject();
+        reconcileGrinderNeuralModelsFromProject();
+        expect(mocks.updateDevicePatch).toHaveBeenCalledTimes(1);
+        const reconciledPatch = mocks.updateDevicePatch.mock.calls[0]?.[2] as {
+            profile?: { modelDigest?: string | null };
+        };
+        expect(reconciledPatch.profile?.modelDigest).toBe(expectedDigest);
     });
 });

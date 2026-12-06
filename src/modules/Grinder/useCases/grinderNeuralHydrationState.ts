@@ -1,0 +1,129 @@
+type GrinderHydrationChannel = 'web' | 'dual';
+
+export type GrinderHydrationToken = Readonly<{
+    projectEpoch: number;
+    channel: GrinderHydrationChannel;
+    generation: number;
+}>;
+
+export type GrinderExplicitSyncToken = Readonly<{
+    projectEpoch: number;
+    syncGeneration: number;
+}>;
+
+let projectEpoch = 0;
+const webGenerationByDevice = new Map<string, number>();
+const dualGenerationByDevice = new Map<string, number>();
+const syncGenerationByDevice = new Map<string, number>();
+const lastHydratedDigestByDevice = new Map<string, string>();
+const lastIssueKeyByDevice = new Map<string, string>();
+const importedActiveDevices = new Set<string>();
+
+function bumpChannelGeneration(map: Map<string, number>, deviceId: string): number {
+    const next = (map.get(deviceId) ?? 0) + 1;
+    map.set(deviceId, next);
+    return next;
+}
+
+function generationMapFor(channel: GrinderHydrationChannel): Map<string, number> {
+    return channel === 'web' ? webGenerationByDevice : dualGenerationByDevice;
+}
+
+/**
+ * Runtime coordination state for live Grinder `.nam` model hydration.
+ * Isolates Web-only (`audioDevice.loaded`) and dual CRDT reconciliation
+ * fences so concurrent cold restores do not cancel one another, preserves
+ * imported-active tracking across unavailable/ambiguous issues, legacy
+ * scalar-only captures, model-less syncs, and reloads, and fences stale async
+ * completions across explicit writes, device removal, and project switches.
+ */
+export const grinderNeuralHydration = {
+    begin(deviceId: string, channel: GrinderHydrationChannel = 'dual'): GrinderHydrationToken {
+        const generation = bumpChannelGeneration(generationMapFor(channel), deviceId);
+        return { projectEpoch, channel, generation };
+    },
+    isCurrent(deviceId: string, token: GrinderHydrationToken): boolean {
+        return (
+            token.projectEpoch === projectEpoch && generationMapFor(token.channel).get(deviceId) === token.generation
+        );
+    },
+    isExplicitSyncCurrent(deviceId: string, token: GrinderExplicitSyncToken): boolean {
+        return token.projectEpoch === projectEpoch && syncGenerationByDevice.get(deviceId) === token.syncGeneration;
+    },
+    invalidateDevice(deviceId: string): void {
+        bumpChannelGeneration(webGenerationByDevice, deviceId);
+        bumpChannelGeneration(dualGenerationByDevice, deviceId);
+        bumpChannelGeneration(syncGenerationByDevice, deviceId);
+        lastHydratedDigestByDevice.delete(deviceId);
+        lastIssueKeyByDevice.delete(deviceId);
+        importedActiveDevices.delete(deviceId);
+    },
+    lastHydratedDigest(deviceId: string): string | undefined {
+        return lastHydratedDigestByDevice.get(deviceId);
+    },
+    lastIssueKey(deviceId: string): string | undefined {
+        return lastIssueKeyByDevice.get(deviceId);
+    },
+    needsBuiltinRevert(deviceId: string): boolean {
+        return lastHydratedDigestByDevice.has(deviceId) || importedActiveDevices.has(deviceId);
+    },
+    markImportedPending(deviceId: string): void {
+        importedActiveDevices.add(deviceId);
+    },
+    markHydrated(deviceId: string, modelDigest: string): void {
+        bumpChannelGeneration(syncGenerationByDevice, deviceId);
+        lastHydratedDigestByDevice.set(deviceId, modelDigest);
+        lastIssueKeyByDevice.delete(deviceId);
+        importedActiveDevices.add(deviceId);
+    },
+    markWebHydrated(deviceId: string): void {
+        lastIssueKeyByDevice.delete(deviceId);
+        importedActiveDevices.add(deviceId);
+    },
+    markIssue(deviceId: string, issueKey: string): void {
+        lastHydratedDigestByDevice.delete(deviceId);
+        lastIssueKeyByDevice.set(deviceId, issueKey);
+        importedActiveDevices.add(deviceId);
+    },
+    clearHydratedDigestOnly(deviceId: string): void {
+        lastHydratedDigestByDevice.delete(deviceId);
+        lastIssueKeyByDevice.delete(deviceId);
+        importedActiveDevices.add(deviceId);
+    },
+    clearHydrated(deviceId: string): void {
+        lastHydratedDigestByDevice.delete(deviceId);
+        lastIssueKeyByDevice.delete(deviceId);
+        importedActiveDevices.delete(deviceId);
+    },
+    recordExplicitSync(
+        deviceId: string,
+        modelDigest: string | null,
+        options?: { importedActive?: boolean }
+    ): GrinderExplicitSyncToken {
+        bumpChannelGeneration(webGenerationByDevice, deviceId);
+        bumpChannelGeneration(dualGenerationByDevice, deviceId);
+        const syncGeneration = bumpChannelGeneration(syncGenerationByDevice, deviceId);
+        lastIssueKeyByDevice.delete(deviceId);
+        if (modelDigest === null) {
+            lastHydratedDigestByDevice.delete(deviceId);
+            if (options?.importedActive) {
+                importedActiveDevices.add(deviceId);
+            } else {
+                importedActiveDevices.delete(deviceId);
+            }
+        } else {
+            lastHydratedDigestByDevice.set(deviceId, modelDigest);
+            importedActiveDevices.add(deviceId);
+        }
+        return { projectEpoch, syncGeneration };
+    },
+    resetForProject(): void {
+        projectEpoch += 1;
+        webGenerationByDevice.clear();
+        dualGenerationByDevice.clear();
+        syncGenerationByDevice.clear();
+        lastHydratedDigestByDevice.clear();
+        lastIssueKeyByDevice.clear();
+        importedActiveDevices.clear();
+    },
+};
