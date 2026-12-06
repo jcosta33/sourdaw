@@ -273,15 +273,60 @@ describe('DawTabStrip focus recovery', () => {
         expect(document.body).toHaveFocus();
     });
 
-    it('ignores a stale blur from a previously focused tab', () => {
+    it('ignores a stale blur from a previously focused tab', async () => {
         const { rerender } = renderStrip({ activeId: 'b' });
         tab('Beta').focus();
-        tab('Gamma').focus();
         fireEvent.blur(tab('Beta'));
+        tab('Gamma').focus();
+        await act(async () => {});
+        fireEvent.blur(tab('Beta'), { relatedTarget: tab('Gamma') });
 
         rerender({ items: ITEMS.slice(0, 2), activeId: 'b' });
 
         expect(tab('Beta')).toHaveFocus();
+    });
+
+    it('keeps recovery armed if the tab regains focus before the blur microtask runs', async () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        tab('Beta').focus();
+        tab('Beta').blur();
+        tab('Beta').focus();
+        await act(async () => {});
+
+        rerender({ items: ITEMS.filter((item) => item.id !== 'b'), activeId: 'a' });
+
+        expect(tab('Alpha')).toHaveFocus();
+    });
+
+    it('clears focus tracking immediately when blurring to another element', () => {
+        const onChange = vi.fn();
+        const view = render(
+            <>
+                <button type="button">Outside</button>
+                <DawTabStrip label="Letters" idPrefix="letters-tab" items={ITEMS} activeId="b" onChange={onChange} />
+            </>
+        );
+        const outside = screen.getByRole('button', { name: 'Outside' });
+        tab('Beta').focus();
+        fireEvent.blur(tab('Beta'), { relatedTarget: outside });
+        outside.focus();
+        outside.blur();
+        expect(document.body).toHaveFocus();
+
+        view.rerender(
+            <>
+                <button type="button">Outside</button>
+                <DawTabStrip
+                    label="Letters"
+                    idPrefix="letters-tab"
+                    items={ITEMS.filter((item) => item.id !== 'b')}
+                    activeId="a"
+                    onChange={onChange}
+                />
+            </>
+        );
+
+        expect(document.body).toHaveFocus();
     });
 });
 
