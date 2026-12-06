@@ -111,6 +111,7 @@ import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
 import { type LiveGraphMonitorMode } from './projectLiveGraphTopology';
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { readSessionProgramme } from './readSessionProgramme';
+import { releaseStagedNativeInputs } from './releaseStagedNativeInputs';
 import { replaceNativeChains } from './replaceNativeChains';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
 import { restoreNativeChains } from './restoreNativeChains';
@@ -496,10 +497,10 @@ async function applyTopologyBatch(input: {
         try {
             await sendNativeGrinderNeuralPatch({ kind: 'drain', backend, result, session });
             if (trackStore.value !== project) {
-                return { outcome: 'refused', reason: 'Native NAM project changed during callback drain' };
+                return { outcome: 'unreconciled', reason: 'Native NAM project changed during callback drain' };
             }
         } catch (error) {
-            return { outcome: 'refused', reason: reasonOf(error) };
+            return { outcome: 'unreconciled', reason: reasonOf(error) };
         }
     }
     // Replaced rather than merged: this batch tore every strip down inside its
@@ -595,7 +596,7 @@ function abandonSessionStart(backend: ReturnType<typeof createNativeLiveGraphBac
     // A topology batch may already have written its chains before the throw,
     // and they describe a graph this start is walking away from.
     clearNativeChains();
-    if (nativeLiveGraphSession.backend !== backend) {
+    if (nativeLiveGraphSession.backend !== backend && nativeLiveGraphSession.orphanedBackend !== backend) {
         // Thrown before this handle was adopted, so nothing else will ever
         // close it.
         backend.dispose();
@@ -787,7 +788,7 @@ async function installRolledSession(input: {
     monitor: LiveGraphMonitorMode;
     validateModelRoll?: () => void;
     validateInputMonitor?: () => void;
-}): Promise<void> {
+}): Promise<string | null> {
     const { session, backend, topology, installed, rebound, monitor } = input;
     // Its admission already preempted older gestures. Installing that request
     // is not a new gesture over an audition admitted while this start waited.
@@ -858,47 +859,43 @@ async function installRolledSession(input: {
         // whole take. The session itself stands: its handle, its topology and
         // its plugin hosting are what stop, reposition and re-map still need.
         // Only the audio goes back.
-        await releaseInputMonitoring(backend, monitorTrackIds);
+        const released = await releaseStagedNativeInputs(backend, monitorTrackIds);
         releaseCarriedStrips();
         nativeLiveGraphSession.audibleCarrier = false;
         nativeLiveGraphSession.programmeCarrier = false;
         notifyNativeDecline(parkedReason);
+        if (!released) {
+            return parkedReason;
+        }
     }
     startNativeEnginePlayheadFeed();
     // The session stands parked or rolling either way, and a stall is a fact
     // about the engine under both — so the watch runs whichever this session is.
     startNativeEngineLivenessWatch();
+    return null;
 }
 
-async function releaseInputMonitoring(
+async function declineUnreconciledStart(
     backend: ReturnType<typeof createNativeLiveGraphBackend>,
-    trackIds: readonly string[]
-): Promise<void> {
-    if (trackIds.length === 0) {
-        return;
+    stagedMonitors: readonly string[],
+    reason: string
+): Promise<NativeLiveGraphSessionResult> {
+    await releaseStagedNativeInputs(backend, stagedMonitors);
+    releaseCarriedStrips();
+    if (nativeLiveGraphSession.orphanedBackend !== backend) {
+        backend.dispose();
     }
-    const result = await backend.apply({
-        schemaVersion: 1,
-        commands: trackIds.map((trackId) => ({ kind: 'set-track-input-monitoring', trackId, enabled: false })),
-    });
-    if (result.application === 'applied') {
-        nativeLiveGraphSession.inputMonitorTrackIds = [];
-    } else {
-        logger.warn(`[AudioEngine] could not release staged native inputs: ${result.reason}`);
-    }
+    clearNativeChains();
+    notifyNativeDecline(reason);
+    return { outcome: 'declined', reason };
 }
 
 async function cleanUpFailedStart(
     backend: ReturnType<typeof createNativeLiveGraphBackend>,
     stagedMonitors: readonly string[]
 ): Promise<void> {
-    try {
-        await releaseInputMonitoring(backend, stagedMonitors);
-    } catch (error) {
-        logger.error(new Error('Could not release staged native inputs', { cause: error }));
-    } finally {
-        abandonSessionStart(backend);
-    }
+    await releaseStagedNativeInputs(backend, stagedMonitors);
+    abandonSessionStart(backend);
 }
 
 async function settleInputMonitorStart(input: {
@@ -936,7 +933,7 @@ async function settleInputMonitorStart(input: {
             const commands = prepared.projectTopology(installed.attachedInstanceIds, programme, false);
             const fallback = await applyTopologyBatch({ transport, backend: prepared.backend, commands });
             if (fallback.outcome !== 'applied') {
-                await releaseInputMonitoring(prepared.backend, monitorTracks);
+                await releaseStagedNativeInputs(prepared.backend, monitorTracks);
                 abandonSessionStart(prepared.backend);
                 notifyNativeDecline(fallback.reason);
                 return { outcome: 'declined', reason: fallback.reason };
@@ -946,7 +943,7 @@ async function settleInputMonitorStart(input: {
         }
     }
     reconcileStartedCarriers(prepared, rebound.commands, installed);
-    await installRolledSession({
+    const abandonedReason = await installRolledSession({
         session,
         backend: prepared.backend,
         topology: prepared.topology,
@@ -956,6 +953,9 @@ async function settleInputMonitorStart(input: {
         validateInputMonitor,
         validateModelRoll: prepared.validateModelRoll,
     });
+    if (abandonedReason !== null) {
+        return { outcome: 'declined', reason: abandonedReason };
+    }
     return {
         outcome: 'started',
         runtimeRevision: rebound.result.runtimeRevision,
@@ -1021,9 +1021,14 @@ export function startNativeLiveGraphSession(
                     commands: firstCommands,
                 });
                 if (started.outcome !== 'applied') {
+                    if (started.outcome === 'unreconciled') {
+                        await releaseStagedNativeInputs(backend, stagedMonitors);
+                    }
                     releaseCarriedStrips();
-                    backend.dispose();
-                    settleRefusedStartRecord(chainsTheStartFound);
+                    if (nativeLiveGraphSession.orphanedBackend !== backend) {
+                        backend.dispose();
+                        settleRefusedStartRecord(chainsTheStartFound);
+                    }
                     notifyNativeDecline(started.reason);
                     return { outcome: 'declined', reason: started.reason };
                 }
@@ -1037,18 +1042,7 @@ export function startNativeLiveGraphSession(
                     projectTopology,
                 });
                 if (resent.outcome === 'unreconciled') {
-                    // Half of a topology replacement is neither this batch's graph nor
-                    // the one the first batch installed, so there is nothing left to
-                    // keep.
-                    await releaseInputMonitoring(backend, stagedMonitors);
-                    releaseCarriedStrips();
-                    backend.dispose();
-                    // The first batch's chains were recorded and are now describing
-                    // a graph that is half of two topologies and reachable through
-                    // no handle.
-                    clearNativeChains();
-                    notifyNativeDecline(resent.reason);
-                    return { outcome: 'declined', reason: resent.reason };
+                    return await declineUnreconciledStart(backend, stagedMonitors, resent.reason);
                 }
                 if (resent.outcome === 'refused') {
                     // Nothing moved: the first batch's topology is still installed and
