@@ -5442,13 +5442,17 @@ mod capture_render_tests {
         (writer, CaptureFeed::new(reader, channels))
     }
 
-    fn fill_monitor_feed() -> (CaptureFeed, usize) {
+    fn fill_monitor_feed() -> (CaptureFeed, CaptureRingWriter, usize) {
         let (mut recorder, mut feed) = capture_feed(OUTPUT_CHANNELS);
         let (mut monitor, monitor_feed) = capture_feed(OUTPUT_CHANNELS);
         write_blocks(&mut recorder, OUTPUT_CHANNELS, BLOCKS_AT_START);
         write_monitor_blocks(&mut monitor, OUTPUT_CHANNELS, BLOCKS_AT_START);
         feed.monitor_reader = Some(monitor_feed.reader);
-        (feed, BLOCKS_AT_START * DEVICE_BLOCK - CALLBACK_FRAMES)
+        (
+            feed,
+            monitor,
+            BLOCKS_AT_START * DEVICE_BLOCK - CALLBACK_FRAMES,
+        )
     }
 
     /// The device's own sample for one channel of one absolute frame. Distinct
@@ -5519,7 +5523,7 @@ mod capture_render_tests {
             hold: None,
         });
 
-        let (feed, newest_block_start) = fill_monitor_feed();
+        let (feed, mut monitor, newest_block_start) = fill_monitor_feed();
         harness.feed_tx.write(Some(feed));
         let mut output = [0.0; 2 * CALLBACK_FRAMES];
         assert_no_alloc::assert_no_alloc(|| {
@@ -5537,6 +5541,11 @@ mod capture_render_tests {
         }
 
         harness.send(GraphCommand::SetTrackInputMonitoring(1, false));
+        write_monitor_blocks(
+            &mut monitor,
+            OUTPUT_CHANNELS,
+            CALLBACK_FRAMES / DEVICE_BLOCK,
+        );
         assert_no_alloc::assert_no_alloc(|| {
             harness.renderer.render(&mut output, OUTPUT_CHANNELS, 0)
         });
@@ -5562,7 +5571,7 @@ mod capture_render_tests {
         });
         harness.send(GraphCommand::SeekFrames(256));
 
-        let (feed, newest_block_start) = fill_monitor_feed();
+        let (feed, _monitor, newest_block_start) = fill_monitor_feed();
         harness.feed_tx.write(Some(feed));
         let mut output = [0.0; 2 * CALLBACK_FRAMES];
         assert_no_alloc::assert_no_alloc(|| {
