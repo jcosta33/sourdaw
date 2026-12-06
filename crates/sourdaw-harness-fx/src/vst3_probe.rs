@@ -22,10 +22,10 @@
 //! Like the rest of the crate, test-only.
 
 use crate::vst3_front::{write_chunk, write_tchar};
+use std::cell::Cell;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
-use std::thread::{self, ThreadId};
 use vst3::Steinberg::Vst::{
     BusDirection, BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, IAudioProcessor,
     IAudioProcessorTrait, IComponent, IComponentHandler, IComponentHandlerTrait, IComponentTrait,
@@ -140,8 +140,18 @@ pub(crate) fn create(class_id: &TUID) -> Option<ComPtr<FUnknown>> {
     ComWrapper::new(Probe::new(inputs, outputs, detector)).to_com_ptr::<FUnknown>()
 }
 
+thread_local! {
+    // The fixture is a dlopened cdylib. A const marker with no destructor
+    // distinguishes threads without scheduling cleanup after the module unloads.
+    static THREAD_MARKER: Cell<u8> = const { Cell::new(0) };
+}
+
+fn current_thread_marker() -> usize {
+    THREAD_MARKER.with(|marker| ptr::from_ref(marker).addr())
+}
+
 struct DetectorProbe {
-    ui_thread: ThreadId,
+    ui_thread: usize,
     active_buses: AtomicUsize,
     component_active: AtomicBool,
     setup_complete: AtomicBool,
@@ -177,7 +187,7 @@ impl Probe {
     fn new(inputs: usize, outputs: usize, detector: bool) -> Self {
         Self {
             detector: detector.then(|| DetectorProbe {
-                ui_thread: thread::current().id(),
+                ui_thread: current_thread_marker(),
                 active_buses: AtomicUsize::new(0),
                 component_active: AtomicBool::new(false),
                 setup_complete: AtomicBool::new(false),
@@ -209,7 +219,7 @@ impl Probe {
     fn detector_on_wrong_thread(&self) -> bool {
         self.detector
             .as_ref()
-            .is_some_and(|detector| detector.ui_thread != thread::current().id())
+            .is_some_and(|detector| detector.ui_thread != current_thread_marker())
     }
 
     fn audio_bus_count(&self, direction: BusDirection) -> int32 {

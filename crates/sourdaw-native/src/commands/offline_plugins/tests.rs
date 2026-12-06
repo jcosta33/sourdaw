@@ -2464,6 +2464,18 @@ fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
         .expect("settle the fresh detector selection");
     assert_applied(apply(vec![play()]));
     assert_detector_callback_pcm::<BLOCK>(&mut output, &wet);
+
+    // Release the command producer, then the callback's owner. The fixture's
+    // last reference takes component and module teardown back to its UI thread.
+    drop(state);
+    drop(output);
+    assert_eq!(Arc::strong_count(&hosted), 1);
+    let ui_thread = ui.thread_id;
+    call_on_ui_thread(&ui, move || {
+        assert_eq!(thread::current().id(), ui_thread);
+        drop(hosted);
+    })
+    .expect("release the VST3 fixture on its construction thread");
 }
 
 fn mixed_rack_device_output_matches_export(format: Format) {
