@@ -3019,6 +3019,21 @@ describe('compiled mute and solo targets read every stated numeric track positio
             expect(result.rejections).toEqual([{ index: 1, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
         });
 
+        it('applies a leading restriction in a later sentence in "Mute Vocals. Not including track 2, set the volume of every track to -6 dB."', () => {
+            const result = compileAndBridge(
+                'Mute Vocals. Not including track 2, set the volume of every track to -6 dB.',
+                [
+                    trackItem('muteTrack', vocals, { muted: true }),
+                    everyObjectItem('setTrackGain', { gainDb: -6 }, 'track', 4),
+                ],
+                [],
+                unmasteredContext
+            );
+
+            expect(payloadTargets(result)).toEqual([vocals.id, vocals.id, drums.id, bass.id]);
+            expect(result.rejections).toEqual([{ index: 2, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+        });
+
         it('excludes tracks 2 and 3 in "Set the volume of every track to -6 dB and do not turn track 2 and track 3 down."', () => {
             const result = compileAndBridge(
                 'Set the volume of every track to -6 dB and do not turn track 2 and track 3 down.',

@@ -31,7 +31,10 @@ export function getInstructionRestrictionRanges(input: {
         return (
             !SENTENCE_BOUNDARY_PATTERN.test(maskedPrompt.slice(range.start, instruction.start)) &&
             !clauses.some(
-                (clause) => clause.start < range.start && resolveClauseActionIntent(clause.masked, catalog) !== null
+                (clause) =>
+                    clause.start < range.start &&
+                    !SENTENCE_BOUNDARY_PATTERN.test(maskedPrompt.slice(clause.start, range.start)) &&
+                    resolveClauseActionIntent(clause.masked, catalog) !== null
             )
         );
     });
