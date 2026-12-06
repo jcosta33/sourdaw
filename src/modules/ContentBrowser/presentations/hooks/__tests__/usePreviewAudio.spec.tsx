@@ -178,9 +178,15 @@ describe('usePreviewAudio', () => {
         fresh.release();
     });
 
-    it.each(['stop', 'supersede', 'unmount'] as const)(
-        'schedules each synced segment at its declared frame and cancels it on %s before launch',
-        async (cancel) => {
+    const unmountedPreview = Symbol('unmounted preview');
+
+    it.each([
+        { cancel: 'stop', expectedPlayingId: null },
+        { cancel: 'supersede', expectedPlayingId: 'other sample' },
+        { cancel: 'unmount', expectedPlayingId: unmountedPreview },
+    ] as const)(
+        'schedules each synced segment at its declared frame and cancels it on $cancel before launch',
+        async ({ cancel, expectedPlayingId }) => {
             const { ctx, gain, sources } = mockContext;
             const sampleRate = ctx.sampleRate;
             const startFrame = 115_203;
@@ -239,6 +245,8 @@ describe('usePreviewAudio', () => {
             expect(dispose).toHaveBeenCalledOnce();
             const replacementStarts = sources.slice(2).map(({ start }) => start.mock.calls);
             expect(replacementStarts).toEqual(cancel === 'supersede' ? [[[]]] : []);
+            const observedPlayingId = cancel === 'unmount' ? unmountedPreview : result.current.playingId;
+            expect(observedPlayingId).toBe(expectedPlayingId);
         }
     );
 
