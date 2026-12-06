@@ -126,6 +126,63 @@ function precedingBendsDiffer(pre: readonly TimelineChannelBend[], post: readonl
     return false;
 }
 
+function findLatestOverlappingExternalBendBeat(
+    preBends: readonly TimelineChannelBend[],
+    postBends: readonly TimelineChannelBend[],
+    clipEndBeat: number
+): number | undefined {
+    let latest: number | undefined;
+    for (const bend of [...preBends, ...postBends]) {
+        if (bend.beat <= clipEndBeat + SAME_BEAT_TOLERANCE && (latest === undefined || bend.beat > latest)) {
+            latest = bend.beat;
+        }
+    }
+    return latest;
+}
+
+function resolveCheckedNonFrozenPassCount({
+    firstPassStartBeat,
+    loopLengthBeats,
+    passCount,
+    latestExternalBeat,
+}: {
+    firstPassStartBeat: number;
+    loopLengthBeats: number;
+    passCount: number;
+    latestExternalBeat: number | undefined;
+}): number {
+    let required = 2;
+    if (
+        latestExternalBeat !== undefined &&
+        loopLengthBeats > 0 &&
+        latestExternalBeat >= firstPassStartBeat - SAME_BEAT_TOLERANCE
+    ) {
+        const passContainingBend = Math.floor(
+            (latestExternalBeat - firstPassStartBeat + SAME_BEAT_TOLERANCE) / loopLengthBeats
+        );
+        required = Math.max(2, passContainingBend + 2);
+    }
+    return Math.min(passCount, required);
+}
+
+function resolveCheckedFrozenRepeatCount(
+    repeats: readonly FrozenMidiTakeRepeat[],
+    latestExternalBeat: number | undefined
+): number {
+    let required = 2;
+    if (latestExternalBeat !== undefined) {
+        let lastOverlapIndex = -1;
+        for (let index = 0; index < repeats.length; index++) {
+            const repeat = repeats[index];
+            if (repeat && repeat.startBeat <= latestExternalBeat + SAME_BEAT_TOLERANCE) {
+                lastOverlapIndex = index;
+            }
+        }
+        required = Math.max(2, lastOverlapIndex + 2);
+    }
+    return Math.min(repeats.length, required);
+}
+
 function collectPreFlattenRepeats(
     input: FrozenTakeBendOwnerCheckInput,
     checkedRepeats: readonly FrozenMidiTakeRepeat[]
@@ -251,6 +308,56 @@ function repeatHasBendOwnerMismatch(
     return false;
 }
 
+function projectNonFrozenOwnBends(
+    input: NonFrozenClipBendOwnerCheckInput,
+    checkedEndBeat: number,
+    loopLengthBeats: number
+): TimelineChannelBend[] {
+    return projectClipPitchBendEvents({
+        pitchBends: input.pitchBends,
+        clip: {
+            startBeat: input.startBeat,
+            endBeat: checkedEndBeat,
+            midiOffsetBeats: input.midiOffsetBeats,
+            loopEnabled: input.loopEnabled,
+            loopLength: loopLengthBeats,
+            loopOriginBeat: input.loopOriginBeat,
+        },
+        fromBeat: Number.NEGATIVE_INFINITY,
+        toBeat: checkedEndBeat,
+    }).map((bend) => ({
+        beat: bend.beat,
+        recordedBeat: bend.recordedBeat,
+        channel: bend.channel,
+        channelScoped: bend.channelScoped === true,
+    }));
+}
+
+function segmentsFlipBendOwner(
+    segments: readonly ProjectedSegment<MidiNote>[],
+    preBends: readonly TimelineChannelBend[],
+    postBends: readonly TimelineChannelBend[]
+): boolean {
+    for (const segment of segments) {
+        const ownBendBeat = projectedSegmentOwnBendBeat(segment);
+        if (ownBendBeat === undefined) {
+            continue;
+        }
+        const preChannelWins = channelOwnsBend(
+            ownBendBeat,
+            findInForceTimelineBend(preBends, segment.startBeat, segment.channel)
+        );
+        const postChannelWins = channelOwnsBend(
+            ownBendBeat,
+            findInForceTimelineBend(postBends, segment.startBeat, segment.channel)
+        );
+        if (preChannelWins !== postChannelWins) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function hasNonFrozenClipBendOwnerInversion(input: NonFrozenClipBendOwnerCheckInput): boolean {
     if (
         input.notes.length === 0 ||
@@ -271,7 +378,17 @@ function hasNonFrozenClipBendOwnerInversion(input: NonFrozenClipBendOwnerCheckIn
         loopLengthBeats: expansion.loopLengthBeats,
         iterationCount: expansion.iterationCount,
     });
-    const checkedPassCount = Math.min(loopPassGrid.passCount, 2);
+    const latestExternalBeat = findLatestOverlappingExternalBendBeat(
+        input.prePrecedingPitchBends,
+        input.postPrecedingPitchBends,
+        input.endBeat
+    );
+    const checkedPassCount = resolveCheckedNonFrozenPassCount({
+        firstPassStartBeat: loopPassGrid.firstPassStartBeat,
+        loopLengthBeats: expansion.loopLengthBeats,
+        passCount: loopPassGrid.passCount,
+        latestExternalBeat,
+    });
     if (checkedPassCount <= 0) {
         return false;
     }
@@ -279,24 +396,7 @@ function hasNonFrozenClipBendOwnerInversion(input: NonFrozenClipBendOwnerCheckIn
         input.endBeat,
         loopPassGrid.firstPassStartBeat + checkedPassCount * expansion.loopLengthBeats
     );
-    const ownBends = projectClipPitchBendEvents({
-        pitchBends: input.pitchBends,
-        clip: {
-            startBeat: input.startBeat,
-            endBeat: checkedEndBeat,
-            midiOffsetBeats: input.midiOffsetBeats,
-            loopEnabled: input.loopEnabled,
-            loopLength: expansion.loopLengthBeats,
-            loopOriginBeat: input.loopOriginBeat,
-        },
-        fromBeat: Number.NEGATIVE_INFINITY,
-        toBeat: checkedEndBeat,
-    }).map((bend) => ({
-        beat: bend.beat,
-        recordedBeat: bend.recordedBeat,
-        channel: bend.channel,
-        channelScoped: bend.channelScoped === true,
-    }));
+    const ownBends = projectNonFrozenOwnBends(input, checkedEndBeat, expansion.loopLengthBeats);
     const preBends = [...input.prePrecedingPitchBends, ...ownBends].toSorted((left, right) => left.beat - right.beat);
     const postBends = [...input.postPrecedingPitchBends, ...ownBends].toSorted((left, right) => left.beat - right.beat);
     for (let iteration = 0; iteration < checkedPassCount; iteration++) {
@@ -311,39 +411,33 @@ function hasNonFrozenClipBendOwnerInversion(input: NonFrozenClipBendOwnerCheckIn
             loopEnabled: input.loopEnabled,
             loopOriginBeat: input.loopOriginBeat,
         });
-        for (const segment of segments) {
-            const ownBendBeat = projectedSegmentOwnBendBeat(segment);
-            if (ownBendBeat === undefined) {
-                continue;
-            }
-            const preChannelWins = channelOwnsBend(
-                ownBendBeat,
-                findInForceTimelineBend(preBends, segment.startBeat, segment.channel)
-            );
-            const postChannelWins = channelOwnsBend(
-                ownBendBeat,
-                findInForceTimelineBend(postBends, segment.startBeat, segment.channel)
-            );
-            if (preChannelWins !== postChannelWins) {
-                return true;
-            }
+        if (segmentsFlipBendOwner(segments, preBends, postBends)) {
+            return true;
         }
     }
     return false;
 }
 
-function hasFrozenTakeBendOwnerInversion(input: FrozenTakeBendOwnerCheckInput): boolean {
-    const hasAnyBends =
+function hasAnyFrozenBendInput(input: FrozenTakeBendOwnerCheckInput): boolean {
+    return (
         input.source.rows.pitchBends.value.length > 0 ||
         input.nextPitchBends.length > 0 ||
         input.prePrecedingPitchBends.length > 0 ||
-        input.postPrecedingPitchBends.length > 0;
-    if (!hasAnyBends || input.repeats.length === 0) {
+        input.postPrecedingPitchBends.length > 0
+    );
+}
+
+function hasFrozenTakeBendOwnerInversion(input: FrozenTakeBendOwnerCheckInput): boolean {
+    if (!hasAnyFrozenBendInput(input) || input.repeats.length === 0) {
         return false;
     }
-    // Repeat 0 observes preceding clips + Repeat 0; Repeat 1 observes Repeat 0's
-    // trailing bends + Repeat 1. Every later repeat shifts Repeat 1 identically.
-    const checkedRepeats = input.repeats.slice(0, 2);
+    const latestExternalBeat = findLatestOverlappingExternalBendBeat(
+        input.prePrecedingPitchBends,
+        input.postPrecedingPitchBends,
+        input.fragment.endBeat
+    );
+    const checkedCount = resolveCheckedFrozenRepeatCount(input.repeats, latestExternalBeat);
+    const checkedRepeats = input.repeats.slice(0, checkedCount);
     const lastChecked = checkedRepeats.at(-1);
     if (!lastChecked) {
         return false;
@@ -366,11 +460,11 @@ function hasFrozenTakeBendOwnerInversion(input: FrozenTakeBendOwnerCheckInput): 
 }
 
 /**
- * Checks whether flattening a frozen MIDI take (or a downstream non-frozen MIDI
- * fragment observing an earlier frozen take's collapsed channel bends) would
- * invert `startNoteExpression`'s note-own vs channel pitch-bend ownership on
- * any audible note segment, by comparing the exact pre-flatten projection
- * against the exact post-flatten projection across the first two passes.
+ * Checks whether flattening a frozen MIDI take (or a downstream/overlapping
+ * non-frozen MIDI fragment observing another frozen take's collapsed channel
+ * bends) would invert `startNoteExpression`'s note-own vs channel pitch-bend
+ * ownership on any audible note segment, comparing the exact pre-flatten and
+ * post-flatten projections across the deciding passes.
  */
 export function hasFrozenMidiBendOwnerInversion(input: HasFrozenMidiBendOwnerInversionInput): boolean {
     if (input.kind === 'clip') {

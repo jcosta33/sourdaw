@@ -2774,4 +2774,375 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).toBeNull();
     });
+
+    it('collects all pre-flatten repeats symmetrically, checks overlapping later-starting clips, and extends past Pass 1 on overlapping external bends', () => {
+        // 1A. Lossless overlapping 3-repeat frozen take [0, 12) (loopLength: 4) + [2, 4) non-frozen clip:
+        // Repeat 0 emits pb at beat 1 both pre and post (uncollapsed). Slicing pre bends to (-2) would drop
+        // Repeat 0 and spuriously refuse clip-1's crossing note [0, 3) -> must succeed.
+        const threeRepeatLosslessSource = {
+            sourceClipId: 'orig-3rep-lossless',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-r0', value: -4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+        };
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [{ ...note('n-overlap-ok', 0, 60), duration: 3, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-3rep-ok-0',
+                        frozenSource: threeRepeatLosslessSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 12,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-3rep-ok-1',
+                        fragmentStartBeat: 2,
+                        fragmentEndBeat: 4,
+                        midiOffsetBeats: 2,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // 1B. Counterexample B: clip-neg [0, 2) has pb at 1.25 (> note ownBendBeat 1), while 3-repeat frozen
+        // clip-0 [0, 12) collapses pb at 0.75 onto readStartBeat 1.5 (Repeat 0 pre 0.75 < 1 vs post 1.5 > 1).
+        // Slicing pre bends to (-2) would drop Repeat 0 and fall back to clip-neg (1.25 > 1), missing the inversion -> must refuse.
+        const threeRepeatCollapsedSource = {
+            sourceClipId: 'orig-3rep-collapsed',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-r0-collapsed', value: -4096, beat: 0.75, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 1.5,
+        };
+        midiStore.set({
+            notesByClipId: {
+                'clip-neg': [],
+                'clip-0': [],
+                'clip-1': [{ ...note('n-overlap-inv', 1, 60), duration: 2, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-neg': [{ id: 'pb-neg', value: 2048, beat: 1.25, channel: 0 }],
+            },
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-neg', 'clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-neg',
+                        targetClipId: 'frag-neg',
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 2,
+                    },
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-3rep-inv-0',
+                        frozenSource: threeRepeatCollapsedSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 12,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-3rep-inv-1',
+                        fragmentStartBeat: 2,
+                        fragmentEndBeat: 4,
+                        midiOffsetBeats: 2,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 2. Overlapping later-starting clip: clip-0 [0, 8) frozen (readStartBeat: 4, note [1, 6)) overlaps
+        // later-starting non-frozen clip-1 [2, 6) carrying pb at timeline beat 3 (pre 3 > 1 channel vs post 3 < 4 note).
+        // Two-pass bend collection catches the inversion even though clip-1 starts after clip-0 -> must refuse.
+        const earlierWideFrozenSource = {
+            sourceClipId: 'orig-wide-0',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-wide-cross', 1, 60), duration: 5, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+            readStartBeat: 4,
+        };
+        midiStore.set({
+            notesByClipId: { 'clip-0': [], 'clip-1': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-1': [{ id: 'pb-later-start', value: -4096, beat: 3, channel: 0 }],
+            },
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-wide-0',
+                        frozenSource: earlierWideFrozenSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 8,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-later-start-1',
+                        fragmentStartBeat: 2,
+                        fragmentEndBeat: 6,
+                        midiOffsetBeats: 2,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 3. Pass-2 overlap inversion (both non-frozen AND frozen 3-pass clip-1 [4, 16) loopLength: 4):
+        // clip-0 [0, 11) collapses pb at 2 onto readStartBeat 10.5. Passes 0 ([4, 8)) and 1 ([8, 12)) only start
+        // segments at beats 4, 5, 8, 9 (< 10.5), while Pass 2 wraps onto beat 12 with ownBendBeat 9
+        // (pre 2 < 9 note vs post 10.5 > 9 channel) -> both non-frozen and frozen clip-1 must refuse.
+        const pass2ExternalSource = {
+            sourceClipId: 'orig-pass2-ext',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-pass2-ext', value: -4096, beat: 2, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 11,
+            phaseHeadBeat: 0,
+            passLengthBeats: 11,
+            readStartBeat: 10.5,
+        };
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [{ ...note('n-pass2-nf', 5, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-pass2-ext-0',
+                        frozenSource: pass2ExternalSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 11,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-pass2-nf-1',
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 16,
+                        midiOffsetBeats: 4,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        const pass2FrozenTargetSource = {
+            sourceClipId: 'orig-pass2-frozen',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-pass2-fr', 5, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 4,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 4,
+            passLengthBeats: 4,
+        };
+        midiStore.set(EMPTY_STATE);
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-pass2-ext-0',
+                        frozenSource: pass2ExternalSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 11,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-pass2-fr-1',
+                        frozenSource: pass2FrozenTargetSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 16,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+    });
+
+    it('refuses non-empty sub-tolerance frozen control/bend windows and micro-fragments while allowing empty ones', () => {
+        midiStore.set(EMPTY_STATE);
+
+        // readStartBeat: 4 - 5e-10 on [0, 4) leaves a strictly non-empty sub-tolerance window [4 - 5e-10, 4):
+        // pre-flatten emits carried CC 64 / pitch bend at headBeat, whereas post-flatten would drop them -> refuse.
+        const subTolCcSource = {
+            sourceClipId: 'orig-subtol-cc',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-sustain', controller: 64, value: 127, beat: 1, channel: 0 }],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 4 - 5e-10,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-subtol-cc',
+                        frozenSource: subTolCcSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        const subTolBendSource = {
+            ...subTolCcSource,
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-carry', value: 2048, beat: 1, channel: 0 }],
+                },
+            },
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-subtol-pb',
+                        frozenSource: subTolBendSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // Same sub-tolerance window with NO CCs or pitch bends emits nothing pre-flatten -> succeeds with empty rows.
+        const subTolEmptySource = {
+            ...subTolCcSource,
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+        };
+        const subTolEmptyPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-subtol-empty',
+                    frozenSource: subTolEmptySource,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 4,
+                },
+            ],
+        });
+        expect(subTolEmptyPlan).not.toBeNull();
+        expect(subTolEmptyPlan!.next.clips[1]!.data.controlChanges.value).toEqual([]);
+        expect(subTolEmptyPlan!.next.clips[1]!.data.pitchBends.value).toEqual([]);
+
+        // Unlooped micro-fragment [0, 5e-10) carrying CC 64 at beat -1: Pass 0 must stay retained and refuse.
+        const microFragmentSource = {
+            sourceClipId: 'orig-micro-frag',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-micro', controller: 64, value: 127, beat: -1, channel: 0 }],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-micro-cc',
+                        frozenSource: microFragmentSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 5e-10,
+                    },
+                ],
+            })
+        ).toBeNull();
+    });
 });

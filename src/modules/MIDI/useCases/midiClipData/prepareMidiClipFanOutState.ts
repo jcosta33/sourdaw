@@ -13,13 +13,25 @@ import { materializeFrozenMidiTakeRows } from './materializeFrozenMidiTakeRows';
 import { projectClipPitchBendEvents } from './projectClipPitchBendEvents';
 import { snapshotMidiClipData } from './snapshotMidiClipData';
 
-type PrecedingTimelineBend = NonNullable<
-    Parameters<typeof materializeFrozenMidiTakeRows>[0]['prePrecedingPitchBends']
->[number];
+type PrecedingTimelineBend = Parameters<typeof hasFrozenMidiBendOwnerInversion>[0]['prePrecedingPitchBends'][number];
 
 type PrecedingPitchBendHistory = {
     readonly pre: readonly PrecedingTimelineBend[];
     readonly post: readonly PrecedingTimelineBend[];
+};
+
+type MaterializedCopyEntry = {
+    readonly index: number;
+    readonly copy: MidiClipFanOutCopy;
+    readonly data: MidiClipDataActionSnapshot;
+    readonly rawNotes: readonly MidiNote[];
+    readonly rawPitchBends: readonly MidiPitchBend[];
+    readonly frozenMeta: Pick<
+        NonNullable<ReturnType<typeof materializeFrozenMidiTakeRows>>,
+        'fragmentStartInSource' | 'repeats'
+    > | null;
+    readonly preBends: readonly PrecedingTimelineBend[];
+    readonly postBends: readonly PrecedingTimelineBend[];
 };
 
 type MidiClipFanOutCopy = {
@@ -184,14 +196,29 @@ function projectCopyPitchBends(
     }));
 }
 
-function hasNonFrozenCopyBendInversion(
-    copy: MidiClipFanOutCopy,
-    notes: readonly MidiNote[],
-    pitchBends: readonly MidiPitchBend[],
-    precedingBends: PrecedingPitchBendHistory
-): boolean {
+function hasCopyBendOwnerInversion(entry: MaterializedCopyEntry, otherBends: PrecedingPitchBendHistory): boolean {
+    const { copy, rawNotes, rawPitchBends, frozenMeta } = entry;
     if (copy.fragmentStartBeat === undefined || copy.fragmentEndBeat === undefined) {
         return false;
+    }
+    if (copy.frozenSource && frozenMeta) {
+        return hasFrozenMidiBendOwnerInversion({
+            kind: 'frozen',
+            source: copy.frozenSource,
+            recordingPassIndex: copy.recordingPassIndex,
+            fragment: {
+                startBeat: copy.fragmentStartBeat,
+                endBeat: copy.fragmentEndBeat,
+                loopEnabled: copy.loopEnabled,
+                loopLength: copy.loopLength,
+            },
+            fragmentStartInSource: frozenMeta.fragmentStartInSource,
+            repeats: frozenMeta.repeats,
+            nextNotes: rawNotes,
+            nextPitchBends: rawPitchBends,
+            prePrecedingPitchBends: otherBends.pre,
+            postPrecedingPitchBends: otherBends.post,
+        });
     }
     return hasFrozenMidiBendOwnerInversion({
         kind: 'clip',
@@ -202,26 +229,27 @@ function hasNonFrozenCopyBendInversion(
         loopEnabled: copy.loopEnabled ?? false,
         loopLength: copy.loopLength,
         loopOriginBeat: copy.loopOriginBeat,
-        notes,
-        pitchBends,
-        prePrecedingPitchBends: precedingBends.pre,
-        postPrecedingPitchBends: precedingBends.post,
+        notes: rawNotes,
+        pitchBends: rawPitchBends,
+        prePrecedingPitchBends: otherBends.pre,
+        postPrecedingPitchBends: otherBends.post,
     });
 }
 
-function materializeCopyData(
+function materializeCopyEntry(
     state: MidiStoreState,
     copy: MidiClipFanOutCopy,
-    precedingBends: PrecedingPitchBendHistory
-): { data: MidiClipDataActionSnapshot; preFlattenBends: readonly PrecedingTimelineBend[] } | null {
+    index: number
+): MaterializedCopyEntry | null {
     const source = copy.frozenSource ? copy.frozenSource.rows : snapshotMidiClipData(state, copy.sourceClipId);
     if (hasMalformedSourceRows(source)) {
         return null;
     }
 
-    let notes: readonly MidiNote[];
+    let rawNotes: readonly MidiNote[];
     let controlChanges: readonly MidiCC[];
-    let pitchBends: readonly MidiPitchBend[];
+    let rawPitchBends: readonly MidiPitchBend[];
+    let frozenMeta: MaterializedCopyEntry['frozenMeta'] = null;
     let preFlattenBends: readonly PrecedingTimelineBend[] = [];
 
     if (copy.frozenSource) {
@@ -232,31 +260,32 @@ function materializeCopyData(
             fragmentEndBeat: copy.fragmentEndBeat,
             loopEnabled: copy.loopEnabled,
             loopLength: copy.loopLength,
-            prePrecedingPitchBends: precedingBends.pre,
-            postPrecedingPitchBends: precedingBends.post,
         });
         if (!materialized) {
             return null;
         }
-        ({ notes, controlChanges, pitchBends } = materialized);
+        rawNotes = materialized.notes;
+        ({ controlChanges } = materialized);
+        rawPitchBends = materialized.pitchBends;
+        frozenMeta = {
+            fragmentStartInSource: materialized.fragmentStartInSource,
+            repeats: materialized.repeats,
+        };
         preFlattenBends = copy.muted ? [] : materialized.preFlattenPitchBends;
     } else {
-        notes = selectMidiNotesForRecordingPass(source.notes.value, copy.recordingPassIndex);
+        rawNotes = selectMidiNotesForRecordingPass(source.notes.value, copy.recordingPassIndex);
         controlChanges = source.controlChanges.value;
-        pitchBends = source.pitchBends.value;
-        if (hasNonFrozenCopyBendInversion(copy, notes, pitchBends, precedingBends)) {
-            return null;
-        }
+        rawPitchBends = source.pitchBends.value;
     }
 
-    if (hasIdentityDependentNotes(notes)) {
+    if (hasIdentityDependentNotes(rawNotes)) {
         return null;
     }
 
     const data: MidiClipDataActionSnapshot = {
         notes: {
             present: source.notes.present,
-            value: notes.map(duplicateNote),
+            value: rawNotes.map(duplicateNote),
         },
         controlChanges: {
             present: source.controlChanges.present || controlChanges.length > 0,
@@ -264,10 +293,20 @@ function materializeCopyData(
         },
         pitchBends: {
             present: source.pitchBends.present,
-            value: pitchBends.map(duplicatePitchBend),
+            value: rawPitchBends.map(duplicatePitchBend),
         },
     };
-    return { data, preFlattenBends };
+    const postBends = projectCopyPitchBends(copy, data.pitchBends.value);
+    return {
+        index,
+        copy,
+        data,
+        rawNotes,
+        rawPitchBends,
+        frozenMeta,
+        preBends: copy.frozenSource ? preFlattenBends : postBends,
+        postBends,
+    };
 }
 
 /**
@@ -330,34 +369,52 @@ function sortCopiesInTimelineOrder(
         });
 }
 
+function collectOtherCopyBends(
+    timelineEntries: readonly MaterializedCopyEntry[],
+    excludedIndex: number
+): PrecedingPitchBendHistory {
+    const pre: PrecedingTimelineBend[] = [];
+    const post: PrecedingTimelineBend[] = [];
+    for (const entry of timelineEntries) {
+        if (entry.index === excludedIndex) {
+            continue;
+        }
+        pre.push(...entry.preBends);
+        post.push(...entry.postBends);
+    }
+    pre.sort((left, right) => left.beat - right.beat);
+    post.sort((left, right) => left.beat - right.beat);
+    return { pre, post };
+}
+
 function materializeAllCopies(
     state: MidiStoreState,
     copies: readonly MidiClipFanOutCopy[]
 ): { clipId: string; data: MidiClipDataActionSnapshot }[] | null {
-    const results = new Map<number, { clipId: string; data: MidiClipDataActionSnapshot }>();
-    const prePrecedingPitchBends: PrecedingTimelineBend[] = [];
-    const postPrecedingPitchBends: PrecedingTimelineBend[] = [];
+    // Pass 1: materialize every copy's rows and collect full-track pre/post channel bends.
+    const timelineEntries: MaterializedCopyEntry[] = [];
     for (const { copy, index } of sortCopiesInTimelineOrder(copies)) {
-        const result = materializeCopyData(state, copy, { pre: prePrecedingPitchBends, post: postPrecedingPitchBends });
-        if (!result) {
-            return null;
-        }
-        results.set(index, { clipId: copy.targetClipId, data: result.data });
-        const postBends = projectCopyPitchBends(copy, result.data.pitchBends.value);
-        postPrecedingPitchBends.push(...postBends);
-        if (copy.frozenSource) {
-            prePrecedingPitchBends.push(...result.preFlattenBends);
-        } else {
-            prePrecedingPitchBends.push(...postBends);
-        }
-    }
-    const ordered: { clipId: string; data: MidiClipDataActionSnapshot }[] = [];
-    for (let index = 0; index < copies.length; index++) {
-        const entry = results.get(index);
+        const entry = materializeCopyEntry(state, copy, index);
         if (!entry) {
             return null;
         }
-        ordered.push(entry);
+        timelineEntries.push(entry);
+    }
+    // Pass 2: check every copy against all other copies' bends (including overlapping clips).
+    for (const entry of timelineEntries) {
+        const otherBends = collectOtherCopyBends(timelineEntries, entry.index);
+        if (hasCopyBendOwnerInversion(entry, otherBends)) {
+            return null;
+        }
+    }
+    const byIndex = new Map(timelineEntries.map((entry) => [entry.index, entry]));
+    const ordered: { clipId: string; data: MidiClipDataActionSnapshot }[] = [];
+    for (let index = 0; index < copies.length; index++) {
+        const entry = byIndex.get(index);
+        if (!entry) {
+            return null;
+        }
+        ordered.push({ clipId: entry.copy.targetClipId, data: entry.data });
     }
     return ordered;
 }

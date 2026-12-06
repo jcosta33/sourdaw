@@ -18,7 +18,7 @@ import { projectFrozenMidiTakeWindow } from '../../stores/projectFrozenMidiTakeW
 import { selectMidiNotesForRecordingPass } from '../../stores/selectMidiNotesForRecordingPass';
 
 import { createStoredBendRangeReader } from './createStoredBendRangeReader';
-import { hasFrozenMidiBendOwnerInversion } from './hasFrozenMidiBendOwnerInversion';
+import { type hasFrozenMidiBendOwnerInversion } from './hasFrozenMidiBendOwnerInversion';
 
 type PrecedingTimelineBend = Parameters<typeof hasFrozenMidiBendOwnerInversion>[0]['prePrecedingPitchBends'][number];
 
@@ -29,14 +29,14 @@ type MaterializeFrozenMidiTakeRowsInput = {
     readonly fragmentEndBeat?: number;
     readonly loopEnabled?: boolean;
     readonly loopLength?: number;
-    readonly prePrecedingPitchBends?: readonly PrecedingTimelineBend[];
-    readonly postPrecedingPitchBends?: readonly PrecedingTimelineBend[];
 };
 
 type MaterializedFrozenMidiTakeRows = {
     readonly notes: readonly MidiNote[];
     readonly controlChanges: readonly MidiCC[];
     readonly pitchBends: readonly MidiPitchBend[];
+    readonly fragmentStartInSource: number;
+    readonly repeats: readonly FrozenMidiTakeRepeat[];
     readonly preFlattenPitchBends: readonly PrecedingTimelineBend[];
 };
 
@@ -122,13 +122,14 @@ function resolveFrozenWindowGeometry(input: MaterializeFrozenMidiTakeRowsInput):
         };
     }
     const fragmentStartInSource = frozenMidiTakeSourceBeat(source, fragmentStartBeat);
-    // Drop zero-/float-overshoot trailing repeats (matches `countPasses` in `listClipControllerPasses`).
+    // Drop zero-/float-overshoot trailing repeats (matches `countPasses` in `listClipControllerPasses`),
+    // while keeping Pass 0 so sub-tolerance micro-fragments are checked for emitted controls.
     const repeats = frozenMidiTakeRepeats(
         source,
         { startBeat: fragmentStartBeat, endBeat: fragmentEndBeat, loopEnabled, loopLength },
         fragmentStartBeat,
         fragmentEndBeat
-    ).filter((repeat) => repeat.endBeat - repeat.startBeat > SAME_BEAT_TOLERANCE);
+    ).filter((repeat, index) => index === 0 || repeat.endBeat - repeat.startBeat > SAME_BEAT_TOLERANCE);
     const firstRepeat = repeats[0];
     const lastRepeat = repeats.at(-1);
     if (!firstRepeat || !lastRepeat) {
@@ -245,13 +246,49 @@ function filterControlChangesToReadEnd(
     });
 }
 
-function isEmptyFrozenControlWindow(geometry: FrozenWindowGeometry, headBeat: number, readEnd: number): boolean {
-    if (geometry.emptyRepeats) {
+function windowEmitsControls(window: ReturnType<typeof projectFrozenMidiTakeWindow>): boolean {
+    if (!window) {
         return true;
     }
-    const maxWindowEnd =
-        geometry.repeatMaxEndInSource === undefined ? readEnd : Math.min(geometry.repeatMaxEndInSource, readEnd);
-    return headBeat >= maxWindowEnd - SAME_BEAT_TOLERANCE;
+    return window.controlChanges.length > 0 || window.closingControlChanges.length > 0 || window.pitchBends.length > 0;
+}
+
+function hasSubToleranceEmittedControls(
+    input: MaterializeFrozenMidiTakeRowsInput,
+    geometry: FrozenWindowGeometry,
+    readEnd: number
+): boolean {
+    const { source, fragmentStartBeat, fragmentEndBeat, loopEnabled, loopLength, recordingPassIndex } = input;
+    if (fragmentStartBeat === undefined || fragmentEndBeat === undefined || geometry.repeats.length === 0) {
+        return (
+            source.rows.controlChanges.value.some((row) => row.beat < readEnd) ||
+            source.rows.pitchBends.value.some((row) => row.beat < readEnd)
+        );
+    }
+    const fragment = { startBeat: fragmentStartBeat, endBeat: fragmentEndBeat, loopEnabled, loopLength };
+    const checkedRepeats = new Set<FrozenMidiTakeRepeat>();
+    const first = geometry.repeats[0];
+    const last = geometry.repeats.at(-1);
+    if (first) {
+        checkedRepeats.add(first);
+    }
+    if (last) {
+        checkedRepeats.add(last);
+    }
+    for (const repeat of checkedRepeats) {
+        const window = projectFrozenMidiTakeWindow({
+            source,
+            fragment,
+            recordingPassIndex,
+            absoluteOccurrenceIndex: repeat.absoluteOccurrenceIndex,
+            fromBeat: fragmentStartBeat,
+            toBeat: fragmentEndBeat,
+        });
+        if (windowEmitsControls(window)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function isClosingLineAtReadEnd(source: MidiTakeSourceSnapshot, geometry: FrozenWindowGeometry): boolean {
@@ -263,13 +300,24 @@ function isClosingLineAtReadEnd(source: MidiTakeSourceSnapshot, geometry: Frozen
 }
 
 function materializeFrozenControlAndBendRows(
-    source: MidiTakeSourceSnapshot,
+    input: MaterializeFrozenMidiTakeRowsInput,
     geometry: FrozenWindowGeometry
 ): { controlChanges: readonly MidiCC[]; pitchBends: readonly MidiPitchBend[] } | null {
+    const { source } = input;
     const readStart = source.readStartBeat ?? Number.NEGATIVE_INFINITY;
     const readEnd = source.readEndBeat ?? Number.POSITIVE_INFINITY;
     const headBeat = Math.max(geometry.fragmentStartInSource, readStart);
-    if (isEmptyFrozenControlWindow(geometry, headBeat, readEnd)) {
+    const maxWindowEnd =
+        geometry.repeatMaxEndInSource === undefined ? readEnd : Math.min(geometry.repeatMaxEndInSource, readEnd);
+    if (geometry.emptyRepeats || headBeat >= maxWindowEnd) {
+        return { controlChanges: [], pitchBends: [] };
+    }
+    // A strictly non-empty window narrower than SAME_BEAT_TOLERANCE emits carried CCs/RPNs/bends
+    // pre-flatten, whereas post-flatten `projectMidiClipWindow` drops rows at `>= visibleEnd - tol`.
+    if (headBeat >= maxWindowEnd - SAME_BEAT_TOLERANCE) {
+        if (hasSubToleranceEmittedControls(input, geometry, readEnd)) {
+            return null;
+        }
         return { controlChanges: [], pitchBends: [] };
     }
 
@@ -306,7 +354,7 @@ function materializeFrozenControlAndBendRows(
     });
 }
 
-function collectPreFlattenTrailingBends(
+function collectPreFlattenAllRepeatBends(
     input: MaterializeFrozenMidiTakeRowsInput,
     geometry: FrozenWindowGeometry
 ): PrecedingTimelineBend[] {
@@ -325,9 +373,7 @@ function collectPreFlattenTrailingBends(
         loopLength: input.loopLength,
     };
     const bends: PrecedingTimelineBend[] = [];
-    // The last two repeats cover every channel's in-force bend at fragment end,
-    // including when the final repeat is partial and inherits from the penultimate full pass.
-    for (const repeat of geometry.repeats.slice(-2)) {
+    for (const repeat of geometry.repeats) {
         const window = projectFrozenMidiTakeWindow({
             source: input.source,
             fragment,
@@ -357,8 +403,7 @@ function collectPreFlattenTrailingBends(
  * or `null` when the fragment's playback semantics cannot be preserved
  * losslessly on one stored clip (mid-loop closing pedal lift, carried pitch
  * bend whose recorded RPN 0 sensitivity differs from the head's sensitivity,
- * wrapped loop tail dropped past loop end, or own-bend vs channel-bend
- * ownership inversion).
+ * wrapped loop tail dropped past loop end, or sub-tolerance emitted controls).
  */
 export function materializeFrozenMidiTakeRows(
     input: MaterializeFrozenMidiTakeRowsInput
@@ -369,36 +414,16 @@ export function materializeFrozenMidiTakeRows(
     if (!notes) {
         return null;
     }
-    const controlAndBend = materializeFrozenControlAndBendRows(input.source, geometry);
+    const controlAndBend = materializeFrozenControlAndBendRows(input, geometry);
     if (!controlAndBend) {
-        return null;
-    }
-    if (
-        input.fragmentStartBeat !== undefined &&
-        input.fragmentEndBeat !== undefined &&
-        hasFrozenMidiBendOwnerInversion({
-            source: input.source,
-            recordingPassIndex: input.recordingPassIndex,
-            fragment: {
-                startBeat: input.fragmentStartBeat,
-                endBeat: input.fragmentEndBeat,
-                loopEnabled: input.loopEnabled,
-                loopLength: input.loopLength,
-            },
-            fragmentStartInSource: geometry.fragmentStartInSource,
-            repeats: geometry.repeats,
-            nextNotes: notes,
-            nextPitchBends: controlAndBend.pitchBends,
-            prePrecedingPitchBends: input.prePrecedingPitchBends ?? [],
-            postPrecedingPitchBends: input.postPrecedingPitchBends ?? [],
-        })
-    ) {
         return null;
     }
     return {
         notes,
         controlChanges: controlAndBend.controlChanges,
         pitchBends: controlAndBend.pitchBends,
-        preFlattenPitchBends: collectPreFlattenTrailingBends(input, geometry),
+        fragmentStartInSource: geometry.fragmentStartInSource,
+        repeats: geometry.repeats,
+        preFlattenPitchBends: collectPreFlattenAllRepeatBends(input, geometry),
     };
 }
