@@ -2531,6 +2531,117 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             }
         });
 
+        it('refuses to undo a setTrackNotes whose notes a later edit reverted, keeping that edit', async () => {
+            expect(
+                await runAsAgent([{ type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'New' } }])
+            ).toMatchObject({ status: 'committed' });
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) =>
+                    track.id === TRACK_ID ? { ...track, notes: '' } : track
+                ),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                expect((await undo()).headConsumed).toBe(false);
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(trackNamed(TRACK_ID).notes).toBe('');
+                expect(undoStore.value?.past).toHaveLength(1);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
+        it('refuses grouped undo of a setTrackNotes batch after peer track removal as a clean conflict', async () => {
+            expect(
+                await runAsAgent([
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'first' } },
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'second' } },
+                ])
+            ).toMatchObject({ status: 'committed' });
+
+            // A collaborator removes the track while the batch sits on past.
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.filter((track) => track.id !== TRACK_ID),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                expect((await undo()).headConsumed).toBe(false);
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(undoStore.value?.past).toHaveLength(2);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
+        it('refuses grouped redo of a setTrackNotes batch after peer track removal as a clean conflict', async () => {
+            expect(
+                await runAsAgent([
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'first' } },
+                    { type: 'setTrackNotes', payload: { trackId: TRACK_ID, notes: 'second' } },
+                ])
+            ).toMatchObject({ status: 'committed' });
+            expect((await undo()).headConsumed).toBe(true);
+            expect(undoStore.value?.future).toHaveLength(2);
+
+            // A collaborator removes the track while the batch sits on future.
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.filter((track) => track.id !== TRACK_ID),
+            });
+            flushAutomergeStorageWrites();
+
+            const notices: NotifyPayload[] = [];
+            const bus = createEventBus<NotificationEvents>();
+            bus.on('ui.notify', (payload) => {
+                notices.push(payload);
+            });
+            const previousBus = Container.get(NotificationEventBus);
+            setNotificationEventBus(bus);
+
+            try {
+                await redo();
+                expect(notices).toEqual([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: expect.stringContaining('project state has changed'),
+                    }),
+                ]);
+                expect(undoStore.value?.future).toHaveLength(2);
+            } finally {
+                setNotificationEventBus(previousBus);
+            }
+        });
+
         it.each([
             [
                 'two heights for one track',

@@ -167,13 +167,29 @@ describe('handleSetTrackNotes', () => {
             expect(handleSetTrackNotes.canReapplyAfterDivergence?.(notesAction('t1', 'a'))).toBe(false);
             expect(handleSetTrackNotes.canReapplyAfterDivergence?.(notesAction('t1', 'a', 'b'))).toBe(true);
         });
+
+        it('returns a null inverse instead of throwing when a guarded replay targets a missing track in a batch', () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+            const guarded = notesAction('ghost', 'Old', 'New');
+            const unguarded = notesAction('ghost', 'New');
+
+            expect(handleSetTrackNotes.describe(guarded, single(guarded))).toEqual({
+                label: 'Set track notes',
+                inverseAction: null,
+            });
+            expect(() => handleSetTrackNotes.describe(unguarded, single(unguarded))).toThrow(
+                'Track "ghost" does not exist'
+            );
+        });
     });
 
     describe('isNoop', () => {
-        it('treats unchanged notes as a no-op and changed notes as a write', () => {
+        it('treats unchanged notes as a no-op and changed or diverged notes as a write', () => {
             mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', notes: 'same' }] });
 
             expect(handleSetTrackNotes.isNoop?.(notesAction('t1', 'same'))).toBe(true);
+            expect(handleSetTrackNotes.isNoop?.(notesAction('t1', 'same', 'same'))).toBe(true);
+            expect(handleSetTrackNotes.isNoop?.(notesAction('t1', 'same', 'other'))).toBe(false);
             expect(handleSetTrackNotes.isNoop?.(notesAction('t1', 'different'))).toBe(false);
         });
     });
