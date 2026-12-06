@@ -15,7 +15,8 @@ export function getMaskedInstructionEnd(
     maskedText: string,
     clauses: readonly MaskedClause[],
     start: number,
-    catalog: GroundingCatalog
+    catalog: GroundingCatalog,
+    negatedStarts?: ReadonlySet<number>
 ): number {
     const sentenceEnd = /[;!?\n]|\.(?!\d)/u.exec(maskedText.slice(start));
     const limit = sentenceEnd === null ? maskedText.length : start + sentenceEnd.index;
@@ -24,7 +25,9 @@ export function getMaskedInstructionEnd(
             clause.start > start &&
             clause.start < limit &&
             (resolveClauseActionIntent(clause.masked, catalog) !== null ||
-                isNegatedActionClause(clause.masked, catalog))
+                (negatedStarts !== undefined
+                    ? negatedStarts.has(clause.start)
+                    : isNegatedActionClause(clause.masked, catalog)))
     );
     return nextBoundary?.start ?? limit;
 }

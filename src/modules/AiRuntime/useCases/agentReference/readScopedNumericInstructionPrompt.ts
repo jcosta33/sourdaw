@@ -4,11 +4,11 @@ import { type ProjectContext } from '../../models/ProjectContext';
 
 import { blankRanges } from './blankRanges';
 import { getMaskedInstructionEnd } from './getMaskedInstructionEnd';
+import { getNegatedActionRanges } from './getNegatedActionRanges';
 import { findTrackControlRestrictionStarts } from './groundingStrategies/findTrackControlRestrictionStarts';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
-import { isNegatedActionClause } from './isNegatedActionClause';
 import { maskNumericTrackNonPositions } from './maskNumericTrackNonPositions';
 import { maskWrittenValues } from './maskWrittenValues';
 
@@ -21,23 +21,21 @@ function blankExcludedInstructionText(
 ): {
     baseMasked: string;
     clauses: ReturnType<typeof getPromptClauses>;
+    negatedStarts: ReadonlySet<number>;
     withoutExcluded: string;
 } {
     const baseMasked = maskQuotedLabels(maskProjectReferences(text, context));
     const clauses = getPromptClauses(text, baseMasked);
+    const negatedRanges = getNegatedActionRanges(baseMasked, clauses, catalog);
+    const negatedStarts = new Set(negatedRanges.map((range) => range.start));
     const restrictionRanges = findTrackControlRestrictionStarts(baseMasked).map((start) => ({
         start,
-        end: getMaskedInstructionEnd(baseMasked, clauses, start, catalog),
+        end: getMaskedInstructionEnd(baseMasked, clauses, start, catalog, negatedStarts),
     }));
-    const negatedRanges = clauses
-        .filter((clause) => isNegatedActionClause(clause.masked, catalog))
-        .map((clause) => ({
-            start: clause.start,
-            end: getMaskedInstructionEnd(baseMasked, clauses, clause.start, catalog),
-        }));
     return {
         baseMasked,
         clauses,
+        negatedStarts,
         withoutExcluded: blankRanges(baseMasked, [...restrictionRanges, ...negatedRanges], ' '),
     };
 }
@@ -70,8 +68,12 @@ export function readScopedNumericInstructionPrompt(input: {
     } else if (instructionRange === undefined) {
         scoped = blankExcludedInstructionText(instructionPrompt, context, catalog).withoutExcluded;
     } else {
-        const { baseMasked, clauses, withoutExcluded } = blankExcludedInstructionText(prompt, context, catalog);
-        const end = getMaskedInstructionEnd(baseMasked, clauses, instructionRange.start, catalog);
+        const { baseMasked, clauses, negatedStarts, withoutExcluded } = blankExcludedInstructionText(
+            prompt,
+            context,
+            catalog
+        );
+        const end = getMaskedInstructionEnd(baseMasked, clauses, instructionRange.start, catalog, negatedStarts);
         scoped = withoutExcluded.slice(instructionRange.start, Math.max(instructionRange.end, end));
     }
     return maskWrittenValues(maskNumericTrackNonPositions(scoped, context), valueTexts, context);

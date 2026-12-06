@@ -1,6 +1,7 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type BoundRequestProtections } from '../../models/ProposalGroundingBasis';
 
+import { getAgentReferenceCapabilityKind } from './agentReferenceCapabilityKinds';
 import { blankRanges } from './blankRanges';
 import { type AgentReferenceTextRange } from './findAgentReferenceNameSpans';
 import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
@@ -39,7 +40,9 @@ function readReferencedIds(
         .candidates.filter((candidate) => candidate.evidence.includes('selection'))
         .map((candidate) => candidate.id);
     const numericTrackIds =
-        capability === 'track' ? readNumericTrackPositionIds(maskNumericTrackNonPositions(text, context), context) : [];
+        getAgentReferenceCapabilityKind(capability) === 'track'
+            ? readNumericTrackPositionIds(maskNumericTrackNonPositions(text, context), context)
+            : [];
     return [
         ...new Set([
             ...readStatedNaming(text, capability, context, dependencyId).ids,

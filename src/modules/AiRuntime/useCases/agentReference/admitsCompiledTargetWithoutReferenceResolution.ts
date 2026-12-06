@@ -6,6 +6,7 @@ import {
 import { type ProjectContext } from '../../models/ProjectContext';
 
 import { type CompiledSelectorTerms } from './admitCompiledTargets';
+import { getAgentReferenceCapabilityKind } from './agentReferenceCapabilityKinds';
 import { getUniversalTrackControlIntentPhrases } from './groundingStrategies/getUniversalTrackControlIntentPhrases';
 import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
 import { readScopedNumericInstructionPrompt } from './readScopedNumericInstructionPrompt';
@@ -57,10 +58,12 @@ export function admitsCompiledTargetWithoutReferenceResolution(input: {
         scopeToInstruction: selectorTerms?.where?.name === undefined,
         valueTexts,
     });
+    const scopedInstructionPrompt =
+        instructionRange === undefined ? instructionPrompt : prompt.slice(instructionRange.start, instructionRange.end);
     return (
-        admitsCompilerResolvedTargetWithoutReferenceResolution(actionName, prompt) ||
+        admitsCompilerResolvedTargetWithoutReferenceResolution(actionName, scopedInstructionPrompt) ||
         ((actionName === 'muteTrack' || actionName === 'soloTrack') &&
-            capability === 'track' &&
+            getAgentReferenceCapabilityKind(capability) === 'track' &&
             typeof assertedValue === 'string' &&
             readNumericTrackPositionIds(numericPrompt, context).includes(assertedValue))
     );

@@ -9,13 +9,14 @@ import {
 } from '../../models/SemanticCommandList';
 import { resolveRoleFamily } from '../canonicalRoleFamilies';
 
+import { getAgentReferenceCapabilityKind } from './agentReferenceCapabilityKinds';
 import { blankRanges } from './blankRanges';
 import { findAgentReferenceNameSpans, type AgentReferenceTextRange } from './findAgentReferenceNameSpans';
 import { DEMONSTRATIVE_TRACK_REFERENCE, findBackReference, SELECTION_PRONOUN } from './findBackReference';
 import { type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
 import { getCompiledTargetProtectedIds } from './getCompiledTargetProtectedIds';
 import { getMaskedInstructionEnd } from './getMaskedInstructionEnd';
-import { getNegatedClauseActionTypes } from './getNegatedClauseActionTypes';
+import { getNegatedActionRanges, type NegatedActionRange } from './getNegatedActionRanges';
 import { getProjectObjectNames } from './getProjectObjectNames';
 import { findTrackControlRestrictionStarts } from './groundingStrategies/findTrackControlRestrictionStarts';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
@@ -264,7 +265,9 @@ function listsSelectionBesideName(text: string, capability: Capability, context:
  */
 function readsSelectionReference(text: string, capability: Capability, context: ProjectContext): boolean {
     const namesObject =
-        capability === 'track' ? namesTrack(text, context) : namesObjectByName(text, capability, context);
+        getAgentReferenceCapabilityKind(capability) === 'track'
+            ? namesTrack(text, context)
+            : namesObjectByName(text, capability, context);
     return !namesObject || listsSelectionBesideName(text, capability, context);
 }
 
@@ -352,27 +355,24 @@ function maskRequest(prompt: string, context: ProjectContext): MaskedRequest {
  * Vocals and Bass" runs whole, "leave Keys alone and set Drums to 50%" stops at the second
  * instruction.
  */
-function getInstructionEnd(request: MaskedRequest, start: number, catalog: GroundingCatalog): number {
-    return getMaskedInstructionEnd(request.maskedPrompt, request.clauses, start, catalog);
-}
-
-type NegatedActionRange = AgentReferenceTextRange & { actionTypes: readonly string[] };
-
-/** Every negated action clause of the request, from its start to the end of its instruction. */
-function getNegatedActionRanges(request: MaskedRequest, catalog: GroundingCatalog): NegatedActionRange[] {
-    return request.clauses.flatMap((clause) => {
-        const actionTypes = getNegatedClauseActionTypes(clause.masked, catalog);
-        return actionTypes.length === 0
-            ? []
-            : [{ start: clause.start, end: getInstructionEnd(request, clause.start, catalog), actionTypes }];
-    });
+function getInstructionEnd(
+    request: MaskedRequest,
+    start: number,
+    catalog: GroundingCatalog,
+    negatedStarts?: ReadonlySet<number>
+): number {
+    return getMaskedInstructionEnd(request.maskedPrompt, request.clauses, start, catalog, negatedStarts);
 }
 
 /** Every restriction of the whole request, from its restriction phrase to the end of its instruction. */
-function getRestrictionRanges(request: MaskedRequest, catalog: GroundingCatalog): AgentReferenceTextRange[] {
+function getRestrictionRanges(
+    request: MaskedRequest,
+    catalog: GroundingCatalog,
+    negatedStarts?: ReadonlySet<number>
+): AgentReferenceTextRange[] {
     return findTrackControlRestrictionStarts(request.maskedPrompt).map((start) => ({
         start,
-        end: getInstructionEnd(request, start, catalog),
+        end: getInstructionEnd(request, start, catalog, negatedStarts),
     }));
 }
 
@@ -428,12 +428,17 @@ function getRequestText(
  * writes and every other instruction naming its own tracks blanked, so a name stated only by another
  * instruction, to protect an object or as a new name is never read as picking a target.
  */
-function getEvidenceText(input: RequestReadingInput, request: MaskedRequest, unwritten: string): string {
+function getEvidenceText(
+    input: RequestReadingInput,
+    request: MaskedRequest,
+    unwritten: string,
+    negatedStarts?: ReadonlySet<number>
+): string {
     if (input.instruction === undefined) {
         return unwritten;
     }
     const { context, catalog } = input;
-    const instruction = extendInstruction(request, input.instruction, catalog);
+    const instruction = extendInstruction(request, input.instruction, catalog, negatedStarts);
     const deviceNames = listActedDeviceNames(input);
     return scopeToInstruction({
         text: unwritten,
@@ -445,7 +450,7 @@ function getEvidenceText(input: RequestReadingInput, request: MaskedRequest, unw
             findBackReference: (text) =>
                 findBackReference(text, maskObjectNames(text, context), (after) => statesTracks(after, context)),
             givesInstruction: (masked) => resolveClauseActionIntent(masked, catalog) !== null,
-            extendInstruction: (clause) => extendInstruction(request, clause, catalog),
+            extendInstruction: (clause) => extendInstruction(request, clause, catalog, negatedStarts),
         },
     });
 }
@@ -457,9 +462,10 @@ function getEvidenceText(input: RequestReadingInput, request: MaskedRequest, unw
 function extendInstruction(
     request: MaskedRequest,
     clause: AgentReferenceTextRange,
-    catalog: GroundingCatalog
+    catalog: GroundingCatalog,
+    negatedStarts?: ReadonlySet<number>
 ): AgentReferenceTextRange {
-    const end = Math.max(clause.end, getInstructionEnd(request, clause.start, catalog));
+    const end = Math.max(clause.end, getInstructionEnd(request, clause.start, catalog, negatedStarts));
     return { start: clause.start, end: extendOverListLines(request, end, catalog) };
 }
 
@@ -681,7 +687,7 @@ function readEvidence(input: RequestReadingInput, picks: NamePicks, texts: Evide
     const namedIds =
         picks.names.length > 0 ? readWithNamedOwners(readStatedIds, text, capability, context, dependencyId) : [];
     const positionIds =
-        picks.names.length > 0 && capability === 'track'
+        picks.names.length > 0 && getAgentReferenceCapabilityKind(capability) === 'track'
             ? readNumericTrackPositionIds(maskNumericTrackNonPositions(text, context), context)
             : [];
     return {
@@ -729,15 +735,17 @@ function holdsStatedRole(id: string, roles: ReadonlySet<string>, context: Projec
 function getInstructionRestrictionRanges(
     input: RequestReadingInput,
     request: MaskedRequest,
-    restrictionRanges: readonly AgentReferenceTextRange[]
+    restrictionRanges: readonly AgentReferenceTextRange[],
+    negatedStarts?: ReadonlySet<number>
 ): readonly AgentReferenceTextRange[] {
     const instruction = input.instruction;
     if (instruction === undefined) {
         return restrictionRanges;
     }
+    const instructionEnd = extendInstruction(request, instruction, input.catalog, negatedStarts).end;
     return restrictionRanges.filter((range) => {
         if (range.end > instruction.start) {
-            return true;
+            return range.start < instructionEnd;
         }
         return !request.clauses.some(
             (clause) => clause.start < range.start && resolveClauseActionIntent(clause.masked, input.catalog) !== null
@@ -747,12 +755,18 @@ function getInstructionRestrictionRanges(
 
 function readRequest(input: RequestReadingInput): RequestReading {
     const request = maskRequest(input.prompt, input.context);
-    const restrictionRanges = getRestrictionRanges(request, input.catalog);
-    const instructionRestrictionRanges = getInstructionRestrictionRanges(input, request, restrictionRanges);
-    const negatedActionRanges = getNegatedActionRanges(request, input.catalog);
+    const negatedActionRanges = getNegatedActionRanges(request.maskedPrompt, request.clauses, input.catalog);
+    const negatedStarts = new Set(negatedActionRanges.map((range) => range.start));
+    const restrictionRanges = getRestrictionRanges(request, input.catalog, negatedStarts);
+    const instructionRestrictionRanges = getInstructionRestrictionRanges(
+        input,
+        request,
+        restrictionRanges,
+        negatedStarts
+    );
     const picks = getNamePicks(input);
     const requestText = readOnce(() => getRequestText(input, request, restrictionRanges, negatedActionRanges));
-    const text = readOnce(() => getEvidenceText(input, request, requestText()));
+    const text = readOnce(() => getEvidenceText(input, request, requestText(), negatedStarts));
     return {
         ...getCompiledTargetProtectedIds({
             actionName: input.actionName,

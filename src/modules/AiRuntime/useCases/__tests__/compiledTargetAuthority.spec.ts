@@ -2802,6 +2802,207 @@ describe('compiled mute and solo targets read every stated numeric track positio
             expect(result.actions).toEqual([]);
             expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNAUTHORIZED_TRACK }]);
         });
+
+        it('grounds specialized track capability in "Arm track 2."', () => {
+            const result = compileMix('Arm track 2.', [trackItem('armTrack', mixKeys, { armed: true })]);
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([mixKeys.id]);
+        });
+
+        it('grounds specialized track capability in "Duplicate track 2."', () => {
+            const result = compileMix('Duplicate track 2.', [trackItem('duplicateTrack', mixKeys, {})]);
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([mixKeys.id]);
+        });
+
+        it('refuses selection fallback for "Arm track 2 to match this track." when Vocals is selected', () => {
+            const result = compileAndBridge(
+                'Arm track 2 to match this track.',
+                [trackItem('armTrack', mixVocals, { armed: true })],
+                [],
+                { ...mixContext, selectedTrackId: mixVocals.id }
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([{ index: 0, name: 'armTrack', reason: UNAUTHORIZED_TRACK }]);
+        });
+
+        it('does not leak a later sentence restriction into "Solo track 2. Set the volume of every track to -6 dB, not including track 2."', () => {
+            const result = compileAndBridge(
+                'Solo track 2. Set the volume of every track to -6 dB, not including track 2.',
+                [
+                    trackItem('soloTrack', keys, { soloed: true }),
+                    everyObjectItem('setTrackGain', { gainDb: -6 }, 'track', 4),
+                ],
+                [],
+                unmasteredContext
+            );
+
+            expect(payloadTargets(result)).toEqual([keys.id, vocals.id, drums.id, bass.id]);
+            expect(result.rejections).toEqual([{ index: 2, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+        });
+
+        it('isolates an earlier restriction in "Set the volume of every track to -6 dB, not including track 2. Solo track 2."', () => {
+            const result = compileAndBridge(
+                'Set the volume of every track to -6 dB, not including track 2. Solo track 2.',
+                [
+                    everyObjectItem('setTrackGain', { gainDb: -6 }, 'track', 4),
+                    trackItem('soloTrack', keys, { soloed: true }),
+                ],
+                [],
+                unmasteredContext
+            );
+
+            expect(payloadTargets(result)).toEqual([vocals.id, drums.id, bass.id, keys.id]);
+            expect(result.rejections).toEqual([{ index: 1, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+        });
+
+        it.each(['track #2', '#2', 'the 2nd track'])('grounds "Bypass the EQ on %s."', (reference) => {
+            const result = compileMix(`Bypass the EQ on ${reference}.`, [bypassItem(mixKeysEq, mixKeys.id)]);
+
+            expect(result.rejections).toEqual([]);
+            expect(targetsOf(result, 'deviceId')).toEqual([mixKeysEq.id]);
+        });
+
+        it('grounds "Mute the 2nd track."', () => {
+            const result = compileMix('Mute the 2nd track.', [trackItem('muteTrack', mixKeys, { muted: true })]);
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([mixKeys.id]);
+        });
+
+        it.each(['track #2', '#2', 'the 2nd track'])(
+            'refuses track 2 in "Mute all tracks and do not mute %s."',
+            (reference) => {
+                const result = compileAndBridge(
+                    `Mute all tracks and do not mute ${reference}.`,
+                    [everyObjectItem('muteTrack', { muted: true }, 'track', 4)],
+                    [],
+                    unmasteredContext
+                );
+
+                expect(payloadTargets(result)).toEqual([vocals.id, drums.id, bass.id]);
+                expect(result.rejections).toEqual([{ index: 1, name: 'muteTrack', reason: UNAUTHORIZED_TRACK }]);
+            }
+        );
+
+        it('grounds selected track in "Rename this track to Track #2."', () => {
+            const result = compileAndBridge(
+                'Rename this track to Track #2.',
+                [trackItem('renameTrack', mixVocals, { name: 'Track #2' })],
+                [],
+                { ...mixContext, selectedTrackId: mixVocals.id }
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([
+                { type: 'renameTrack', payload: { trackId: mixVocals.id, name: 'Track #2' } },
+            ]);
+        });
+
+        it('does not let an earlier universal mute phrase authorize a later numeric selector in "Mute all tracks. Solo track 1."', () => {
+            const result = compileAndBridge(
+                'Mute all tracks. Solo track 1.',
+                [
+                    everyObjectItem('muteTrack', { muted: true }, 'track', 4),
+                    roleItem(
+                        'soloTrack',
+                        { soloed: true },
+                        { targetArgument: 'trackId', entity: 'track', where: { kind: 'midi' } },
+                        1
+                    ),
+                ],
+                [],
+                unmasteredContext
+            );
+
+            expect(payloadTargets(result)).toEqual([vocals.id, keys.id, drums.id, bass.id]);
+            expect(result.rejections).toEqual([{ index: 4, name: 'soloTrack', reason: UNGROUNDED_TRACK }]);
+        });
+
+        it('grounds level reduction with protection and separate solo in "Set the volume of every track to -6 dB, leaving Keys alone. Solo Drums."', () => {
+            const result = compileAndBridge(
+                'Set the volume of every track to -6 dB, leaving Keys alone. Solo Drums.',
+                [
+                    everyObjectItem('setTrackGain', { gainDb: -6 }, 'track', 4),
+                    trackItem('soloTrack', drums, { soloed: true }),
+                ],
+                [],
+                unmasteredContext
+            );
+
+            expect(payloadTargets(result)).toEqual([vocals.id, drums.id, bass.id, drums.id]);
+            expect(result.rejections).toEqual([{ index: 1, name: 'setTrackGain', reason: PROTECTED_TRACK }]);
+        });
+
+        it('grounds universal mute and separate solo in "Mute all tracks. Solo track 2."', () => {
+            const result = compileAndBridge(
+                'Mute all tracks. Solo track 2.',
+                [
+                    everyObjectItem('muteTrack', { muted: true }, 'track', 4),
+                    trackItem('soloTrack', keys, { soloed: true }),
+                ],
+                [],
+                unmasteredContext
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([vocals.id, keys.id, drums.id, bass.id, keys.id]);
+        });
+
+        it('grounds selection in "Mute this track and do not turn tracks 2 and 3 down."', () => {
+            const result = compileAndBridge(
+                'Mute this track and do not turn tracks 2 and 3 down.',
+                [trackItem('muteTrack', mixVocals, { muted: true })],
+                [],
+                { ...mixContext, selectedTrackId: mixVocals.id }
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([mixVocals.id]);
+        });
+
+        it('excludes tracks 2 and 3 in "Set the volume of every track to -6 dB and do not turn tracks 2 and 3 down."', () => {
+            const result = compileAndBridge(
+                'Set the volume of every track to -6 dB and do not turn tracks 2 and 3 down.',
+                [everyObjectItem('setTrackGain', { gainDb: -6 }, 'track', 4)],
+                [],
+                unmasteredContext
+            );
+
+            expect(payloadTargets(result)).toEqual([vocals.id, bass.id]);
+            expect(result.rejections).toEqual([
+                { index: 1, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK },
+                { index: 2, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK },
+            ]);
+        });
+
+        it('scopes per-action negations separately in "Mute all tracks and solo all tracks and do not mute track 2 and do not solo track 3."', () => {
+            const result = compileAndBridge(
+                'Mute all tracks and solo all tracks and do not mute track 2 and do not solo track 3.',
+                [
+                    everyObjectItem('muteTrack', { muted: true }, 'track', 4),
+                    everyObjectItem('soloTrack', { soloed: true }, 'track', 4),
+                ],
+                [],
+                unmasteredContext
+            );
+
+            expect(result.actions).toEqual([
+                { type: 'muteTrack', payload: { trackId: vocals.id, muted: true } },
+                { type: 'muteTrack', payload: { trackId: drums.id, muted: true } },
+                { type: 'muteTrack', payload: { trackId: bass.id, muted: true } },
+                { type: 'soloTrack', payload: { trackId: vocals.id, soloed: true } },
+                { type: 'soloTrack', payload: { trackId: keys.id, soloed: true } },
+                { type: 'soloTrack', payload: { trackId: bass.id, soloed: true } },
+            ]);
+            expect(result.rejections).toEqual([
+                { index: 1, name: 'muteTrack', reason: UNAUTHORIZED_TRACK },
+                { index: 6, name: 'soloTrack', reason: UNAUTHORIZED_TRACK },
+            ]);
+        });
     });
 });
 
