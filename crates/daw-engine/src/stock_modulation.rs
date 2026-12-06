@@ -170,13 +170,13 @@ mod tests {
         let cases = [
             (
                 StockModulationKind::Tremolo,
-                [2.0, 0.0, 0.0, 0.0, 5.0],
-                [f32::MAX, 0.0, 0.0, 0.0, -3.0],
+                [2.0, 0.0, 0.0, 0.0, 5.0, 7.0],
+                [f32::MAX, 0.0, 0.0, 0.0, -3.0, -7.0],
             ),
             (
                 StockModulationKind::AutoPan,
-                [2.0, 0.0, 0.0, 2.0, 5.0],
-                [f32::MAX, -f32::MAX * 0.5, 0.0, -3.0, -3.0],
+                [2.0, 0.0, 0.0, 2.0, 5.0, 7.0],
+                [f32::MAX, -f32::MAX * 0.5, 0.0, -3.0, -3.0, -7.0],
             ),
         ];
 
@@ -185,9 +185,9 @@ mod tests {
             assert!(body.set_param("rate_hz", 1.0));
             assert!(body.set_param("depth", 1.0));
 
-            let mut left = [2.0, f32::MAX, f32::NAN, 4.0, 5.0];
-            let mut right = [f32::MAX, -f32::MAX, f32::NEG_INFINITY, -2.0, -3.0];
-            body.process(&mut left, &mut right, 4);
+            let mut left = [2.0, f32::MAX, f32::NAN, 4.0, 5.0, 7.0];
+            let mut right = [f32::MAX, -f32::MAX, f32::NEG_INFINITY, -2.0, -3.0, -7.0];
+            body.process(&mut left, &mut right, 5);
 
             assert_eq!(left, expected_left, "{kind:?} left");
             assert_eq!(right, expected_right, "{kind:?} right");
