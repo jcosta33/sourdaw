@@ -9,6 +9,7 @@ import { getCancellationCues } from './groundingStrategies/getCancellationCues';
 import { getNearestIntentAction } from './groundingStrategies/getNearestIntentAction';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { getReferencedCancellationAction } from './groundingStrategies/getReferencedCancellationAction';
+import { getRetractionCues } from './groundingStrategies/getRetractionCues';
 import { isNegatedIntent } from './groundingStrategies/isNegatedIntent';
 import { maskObjectNames } from './groundingStrategies/maskObjectNames';
 
@@ -33,7 +34,8 @@ export function refusesCreativeWholePromptScope(input: {
     statedNames: readonly string[];
 }): boolean {
     const searchableText = maskObjectNames(input.prompt, input.context, input.statedNames).toLocaleLowerCase();
-    const withdrawsThisAction = getCancellationCues(searchableText).some((cue) => {
+    const explicitCues = getCancellationCues(searchableText);
+    const withdrawsThisAction = explicitCues.some((cue) => {
         const referencedAction = getReferencedCancellationAction(cue, input.catalog);
         const cancelledAction =
             referencedAction ??
@@ -41,6 +43,23 @@ export function refusesCreativeWholePromptScope(input: {
         return cancelledAction === null || cancelledAction === input.actionName;
     });
     if (withdrawsThisAction) {
+        return true;
+    }
+    const trailingCorrectionWithdrawsThisAction = getRetractionCues(searchableText)
+        .slice(explicitCues.length)
+        .some((cue) => {
+            if (!/^[\p{P}\s]*$/u.test(searchableText.slice(cue.index + cue.text.length))) {
+                return false;
+            }
+            const cancelledAction = getNearestIntentAction(
+                searchableText,
+                input.catalog,
+                cue.index,
+                input.plannedActionNames
+            );
+            return cancelledAction === null || cancelledAction === input.actionName;
+        });
+    if (trailingCorrectionWithdrawsThisAction) {
         return true;
     }
     return getPromptClauses(input.prompt, input.prompt).some((clause) =>

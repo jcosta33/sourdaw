@@ -23,6 +23,7 @@ const HEADLESS_CONNECTIVE_WORDS: ReadonlySet<string> = new Set([
     's',
 ]);
 const HEADLESS_LEAD_PATTERN = /^\s*(?:with\s*)?$/iu;
+const HEADLESS_TOKEN_PATTERN = new RegExp(String.raw`[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]+`, 'gu');
 
 function isHeadlessTargetToken(token: string, index: number, tokens: readonly string[]): boolean {
     if (
@@ -45,7 +46,7 @@ function readsHeadlessProtection(masked: string, slot: Slot): boolean {
     if (refinementProtectionForms.readsRestOfMix(normalizePromptText(target))) {
         return true;
     }
-    const tokens = Array.from(target.matchAll(/[\p{L}\p{N}□]+/gu), (match) => match[0].toLocaleLowerCase());
+    const tokens = Array.from(target.matchAll(HEADLESS_TOKEN_PATTERN), (match) => match[0].toLocaleLowerCase());
     return (
         tokens.some((token) => token.includes(PROJECT_REFERENCE_MASK_GLYPH)) &&
         tokens.every((token, index) => isHeadlessTargetToken(token, index, tokens))

@@ -7654,6 +7654,44 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
                     readRemoval: readStoredCardRemoval,
                 })
             ).toEqual({ status: 'valid' });
+
+            expect(
+                validateRefinedProposalActions({
+                    pendingActions: [vocalsPan, bypassEq],
+                    actions: [],
+                    prompt: 'remove the Vocals pan and the EQ bypass',
+                    context: EQ_CONTEXT,
+                    createdObject: proposalCommandShape.createdObject,
+                    readRemoval: readStoredCardRemoval,
+                })
+            ).toEqual({ status: 'valid' });
+
+            expect(
+                validateRefinedProposalActions({
+                    pendingActions: [vocalsPan, bypassEq],
+                    actions: [vocalsPan],
+                    prompt: 'remove the bypass of EQ',
+                    context: EQ_CONTEXT,
+                    createdObject: proposalCommandShape.createdObject,
+                    readRemoval: readStoredCardRemoval,
+                })
+            ).toEqual({ status: 'valid' });
+
+            const vocalsPanCall: ProviderCall = {
+                name: 'setTrackPan',
+                arguments: { trackId: 'track-vocals', pan: 20 },
+            };
+            const bypassEqCall: ProviderCall = {
+                name: 'bypassDevice',
+                arguments: { deviceId: 'dev-eq-1', bypassed: true },
+            };
+            const eqBasisOutcome = refine(
+                { prompt: 'pan Vocals 20 right and bypass EQ', calls: [vocalsPanCall, bypassEqCall] },
+                'remove the EQ bypass',
+                [vocalsPanCall],
+                EQ_CONTEXT
+            );
+            expect(commandsOf(eqBasisOutcome)).toEqual([{ type: 'setTrackPan', trackId: 'track-vocals', pan: 20 }]);
         });
     });
 

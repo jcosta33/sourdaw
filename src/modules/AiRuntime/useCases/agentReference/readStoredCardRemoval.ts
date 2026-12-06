@@ -59,6 +59,7 @@ const BINDING_WORDS: ReadonlySet<string> = new Set([
     'gain',
     'fader',
     'level',
+    'bypass',
     'from',
     'of',
     'on',

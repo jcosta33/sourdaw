@@ -12,6 +12,7 @@ const SIGN_MARK = /(?:\b(minus|plus)\s+|([\p{Pd}−])\s*)$/iu;
  * out or negate what it marks. The glyph a masked object name is written in is no such mark.
  */
 const UNREAD_MARK = /[\p{S}\p{P}\p{M}]/u;
+const CLAUSE_BODY_CHARACTER = new RegExp(String.raw`[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
 
 /**
  * Sentence-ending marks a clause closes on ("make it 2 dB!", "make it 2 dB?"). They state no sign or
@@ -34,7 +35,7 @@ function scanUnreadMark(composedText: string): string | null {
 }
 
 function stripClosingMarksWhenClauseHasBody(composedText: string): string {
-    if (/[\p{L}\p{N}□]/u.test(composedText)) {
+    if (CLAUSE_BODY_CHARACTER.test(composedText)) {
         return composedText.replace(CLOSING_MARKS, '');
     }
     return composedText;

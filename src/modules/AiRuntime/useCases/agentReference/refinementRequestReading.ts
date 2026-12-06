@@ -85,6 +85,7 @@ const OPERATION_WORDS: Readonly<Record<string, readonly string[]>> = {
     solo: ['soloTrack'],
     arm: ['armTrack'],
     output: ['setTrackOutput'],
+    bypass: ['bypassDevice'],
 };
 /**
  * Every spelling an operation word is read in where a clause states the operation rather than naming its
@@ -99,6 +100,8 @@ const OPERATION_WORD_FORMS: Readonly<Record<string, readonly string[]>> = {
     soloed: ['soloTrack'],
     arming: ['armTrack'],
     armed: ['armTrack'],
+    bypassing: ['bypassDevice'],
+    bypassed: ['bypassDevice'],
 };
 const GENERIC_REFERENCE_NOUNS = /\s+(?:track|channel|bus|change|one)$/u;
 

@@ -184,7 +184,11 @@ import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectFo
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
-import { recordInlineLevelRange } from './recordInlineLevelRange';
+import {
+    applyCoordinatedListClause,
+    recordDroppedCoordinatedListRange,
+    recordInlineLevelRange,
+} from './recordInlineLevelRange';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
 import { refinementCourtesy } from './refinementCourtesy';
@@ -1206,6 +1210,7 @@ function continuesActionFaderLevel(input: {
 }): boolean {
     const { actionName, clause, context } = input;
     return (
+        input.previousScope?.coordinatedTargets === undefined &&
         continuesLevelChange(clause, input.decibelLevelForms, input.previousScope, context) &&
         !namesLevelOutsideActionFader(actionName, clause, context) &&
         !continuesOntoNonTrackObject(input.groundingRules.targetRules[0]?.capability, clause, context)
@@ -1500,6 +1505,7 @@ function getCoordinatedLevelLists(input: {
     groundingRules: GroundingRules;
     maskedPrompt: string;
     prompt: string;
+    ranges?: string[];
 }): CoordinatedLevelList[] {
     const targetRule = getCoordinatedListTargetRule(input.groundingRules, input.decibelLevelForms);
     if (targetRule === undefined) {
@@ -1520,29 +1526,43 @@ function getCoordinatedLevelLists(input: {
         const intent = resolveClauseActionIntent(list.collapsedMasked, input.catalog, input.actionName);
         if (
             intent?.actionType !== input.actionName ||
-            !readsAsCollapsedLevelClause(list, input) ||
             namesLevelOutsideActionFader(input.actionName, clause, input.context)
         ) {
             return [];
         }
+        if (!readsAsCollapsedLevelClause(list, input)) {
+            if (findPromptNumbers(input.clauses[list.firstClauseIndex]!.masked).length === 0) {
+                recordInlineLevelRange(input.ranges, {
+                    actionName: input.actionName,
+                    catalog: input.catalog,
+                    clause: { masked: list.collapsedMasked, text: list.collapsedText },
+                    context: input.context,
+                });
+            }
+            return [];
+        }
         const range = { firstClauseIndex: list.firstClauseIndex, lastClauseIndex: list.lastClauseIndex };
-        if (
-            list.memberIds === null ||
-            list.memberNamedOutsideList ||
-            !list.everyOtherClauseNamesAnotherTrack ||
-            hasCourtesyNamedMember(list, input.prompt)
-        ) {
+        const figureText = declaresRange(input.actionName)
+            ? withoutTrailingRangePhrase(clause, input.context)
+            : clause.masked;
+        const singleFigure = endsOnItsOneFigure(figureText);
+        const validTargets =
+            list.memberIds !== null && !list.memberNamedOutsideList && !hasCourtesyNamedMember(list, input.prompt);
+        if (!validTargets || !list.everyOtherClauseNamesAnotherTrack) {
+            recordDroppedCoordinatedListRange(input.ranges, {
+                actionName: input.actionName,
+                catalog: input.catalog,
+                clauses: input.clauses,
+                context: input.context,
+                eligible: validTargets && targetRule.cardinality !== 'many' && singleFigure,
+                lastClauseIndex: list.lastClauseIndex,
+            });
             return [{ ...range, scope: null }];
         }
         if (targetRule.cardinality === 'many') {
             return [{ ...range, scope: getCoordinatedSetScope(list, clause, intent.phrase) }];
         }
-        const figureText = declaresRange(input.actionName)
-            ? withoutTrailingRangePhrase(clause, input.context)
-            : clause.masked;
-        const scope = endsOnItsOneFigure(figureText)
-            ? getCoordinatedListScope(list, list.memberIds, clause, intent.phrase)
-            : null;
+        const scope = singleFigure ? getCoordinatedListScope(list, list.memberIds!, clause, intent.phrase) : null;
         return [{ ...range, scope }];
     });
 }
@@ -1745,6 +1765,7 @@ function resolveActionPromptScope({
         groundingRules,
         maskedPrompt,
         prompt,
+        ranges,
     });
     const matchingScopes: PromptClauseScope[] = [];
     let takesContinuation = false;
@@ -1755,9 +1776,12 @@ function resolveActionPromptScope({
             (list) => clauseIndex >= list.firstClauseIndex && clauseIndex <= list.lastClauseIndex
         );
         if (coordinatedList) {
-            if (clauseIndex === coordinatedList.firstClauseIndex && coordinatedList.scope) {
-                matchingScopes.push(coordinatedList.scope);
-            }
+            takesContinuation = applyCoordinatedListClause(
+                matchingScopes,
+                coordinatedList,
+                clauseIndex,
+                decibelLevelForms
+            );
             continue;
         }
         const controlTargetReferences = getAssertedControlTargetReferences(

@@ -1,3 +1,4 @@
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { refinementCourtesy } from './refinementCourtesy';
 
@@ -10,7 +11,7 @@ export function retainsCourtesyLevelContinuation(
     return (
         continuesScope &&
         decibelLevelForms.length > 0 &&
-        !/□/u.test(maskedClause) &&
+        !maskedClause.includes(PROJECT_REFERENCE_MASK_GLYPH) &&
         refinementCourtesy.strict.has(normalizePromptText(maskedClause))
     );
 }

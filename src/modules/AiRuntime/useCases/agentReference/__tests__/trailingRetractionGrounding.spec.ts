@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
+import {
+    getExecutableAppActionGroundingCatalog,
+    getExecutableAppActionGroundingRules,
+} from '#/modules/Command/useCases';
+
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
+import { refusesCreativeWholePromptScope } from '../refusesCreativeWholePromptScope';
 
 type ProjectTrack = ProjectContext['tracks'][number];
 
@@ -899,5 +905,139 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
                 expect(result.actions).toHaveLength(1);
             }
         );
+    });
+
+    describe('coordinated track-list level scopes with trailing qualifiers or ranges', () => {
+        const dualContext: ProjectContext = {
+            ...context,
+            tracks: [...context.tracks, createTrack({ id: 'track-chorus', name: 'Chorus' })],
+            sections: [
+                { id: 'section-chorus', name: 'Chorus', startBeat: 16, endBeat: 32 },
+                { id: 'section-kick-in', name: 'Kick-In', startBeat: 32, endBeat: 48 },
+                { id: 'section-drop', name: 'Drop', startBeat: 48, endBeat: 64 },
+            ],
+        };
+        const sectionOnlyContext: ProjectContext = {
+            ...context,
+            sections: dualContext.sections,
+        };
+
+        it('pops coordinated level scope and names "over Kick-In" when a Kick-In section exists', () => {
+            const refused = bridgeGroundedLlmToolCalls({
+                calls: BOTH.map((trackId) => ({ name: 'setTrackGain', arguments: { trackId, deltaDb: -2 } })),
+                prompt: 'turn Vocals and Snare down 2 dB, over Kick-In',
+                context: dualContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+            const grounded = bridgeGroundedLlmToolCalls({
+                calls: BOTH.map((trackId) => ({ name: 'setTrackGain', arguments: { trackId, deltaDb: -2 } })),
+                prompt: 'turn Vocals and Snare down 2 dB, over Kick-In',
+                context,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(refused.actions).toEqual([]);
+            expect(refused.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: describeRangeRefusal('over Kick-In') },
+                { index: 1, name: 'setTrackGain', reason: describeRangeRefusal('over Kick-In') },
+            ]);
+            expect(grounded.rejections).toEqual([]);
+            expect(grounded.actions).toHaveLength(2);
+        });
+
+        it.each([
+            ['turn Vocals and Snare down 2 dB, in the chorus', 'in the chorus'],
+            ['turn Vocals and Snare down 2 dB, please, in the chorus', 'in the chorus'],
+        ] as const)('pops coordinated level scope and names %j for %j', (prompt, range) => {
+            for (const testContext of [dualContext, context]) {
+                const result = bridgeGroundedLlmToolCalls({
+                    calls: BOTH.map((trackId) => ({ name: 'setTrackGain', arguments: { trackId, deltaDb: -2 } })),
+                    prompt,
+                    context: testContext,
+                    markerSignatures: [],
+                    sectionSignatures: [],
+                });
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([
+                    { index: 0, name: 'setTrackGain', reason: describeRangeRefusal(range) },
+                    { index: 1, name: 'setTrackGain', reason: describeRangeRefusal(range) },
+                ]);
+            }
+        });
+
+        it.each([
+            ['lower the volume of Vocals and Snare by 2 dB in the chorus', 'in the chorus'],
+            ['turn Vocals and Snare down 2 dB over Drop', 'over Drop'],
+            ['turn Vocals and Snare down 2 dB, over Drop', 'over Drop'],
+        ] as const)('names inline or dropped coordinated range %j for %j', (prompt, range) => {
+            const result = bridgeGroundedLlmToolCalls({
+                calls: BOTH.map((trackId) => ({ name: 'setTrackGain', arguments: { trackId, deltaDb: -2 } })),
+                prompt,
+                context: sectionOnlyContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: describeRangeRefusal(range) },
+                { index: 1, name: 'setTrackGain', reason: describeRangeRefusal(range) },
+            ]);
+        });
+
+        it('pops coordinated level scope with the generic reason for "turn Vocals and Snare down 2 dB, only for now"', () => {
+            const result = bridgeGroundedLlmToolCalls({
+                calls: BOTH.map((trackId) => ({ name: 'setTrackGain', arguments: { trackId, deltaDb: -2 } })),
+                prompt: 'turn Vocals and Snare down 2 dB, only for now',
+                context: dualContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+                { index: 1, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+            ]);
+        });
+    });
+
+    describe('creative whole-prompt scope with trailing retraction cues', () => {
+        const catalog = getExecutableAppActionGroundingCatalog();
+        const groundingRules = getExecutableAppActionGroundingRules('setTrackGain')!;
+
+        it.each(['warm up Vocals - oops', 'warm up Vocals - just kidding', 'warm up Vocals - no wait'])(
+            'refuses creative whole-prompt scope for %j',
+            (prompt) => {
+                expect(
+                    refusesCreativeWholePromptScope({
+                        actionName: 'setTrackGain',
+                        catalog,
+                        context,
+                        groundingRules,
+                        plannedActionNames: ['setTrackGain'],
+                        prompt,
+                        statedNames: [],
+                    })
+                ).toBe(true);
+            }
+        );
+
+        it('keeps creative whole-prompt scope when a correction is followed by an edit', () => {
+            expect(
+                refusesCreativeWholePromptScope({
+                    actionName: 'setTrackGain',
+                    catalog,
+                    context,
+                    groundingRules,
+                    plannedActionNames: ['setTrackGain'],
+                    prompt: 'warm up Vocals - no wait, make it brighter',
+                    statedNames: [],
+                })
+            ).toBe(false);
+        });
     });
 });
