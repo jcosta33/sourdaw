@@ -872,7 +872,9 @@ pub enum Vst3Error {
     /// The stored blob does not carry this host's magic.
     StateForeign,
     /// The stored blob was written by a newer state version.
-    StateNewerVersion { version: u16 },
+    StateNewerVersion {
+        version: u16,
+    },
     /// The header's lengths overflow.
     StateImpossibleLength,
     /// The blob is shorter than its header declares.
@@ -887,41 +889,75 @@ pub enum Vst3Error {
         descriptor_id: String,
     },
     /// `initialize` refused the host context.
-    InitializeRefused { name: String },
+    InitializeRefused {
+        name: String,
+    },
     /// `createInstance` refused the component.
-    FactoryRefusedComponent { name: String },
+    FactoryRefusedComponent {
+        name: String,
+    },
     /// `createInstance` succeeded with no component.
-    NoComponent { name: String },
+    NoComponent {
+        name: String,
+    },
     /// `createInstance` refused the controller.
-    FactoryRefusedController { name: String },
+    FactoryRefusedController {
+        name: String,
+    },
     /// `createInstance` succeeded with no controller.
-    NoController { name: String },
+    NoController {
+        name: String,
+    },
     /// The component exposes no `IAudioProcessor`.
-    NoAudioProcessor { name: String },
+    NoAudioProcessor {
+        name: String,
+    },
     /// No bus layout the host can feed was agreed.
     BusLayout(BusLayoutError),
-    DeactivationRefused { name: String },
-    DetectorSetupRefused { name: String },
+    DeactivationRefused {
+        name: String,
+    },
+    DetectorSetupRefused {
+        name: String,
+    },
     /// `setupProcessing` refused the host's setup.
-    ProcessingSetupRefused { name: String },
+    ProcessingSetupRefused {
+        name: String,
+    },
     /// `setActive(1)` refused.
-    ActivateRefused { name: String },
+    ActivateRefused {
+        name: String,
+    },
     /// An editor is already open on this instance.
-    EditorAlreadyOpen { name: String },
+    EditorAlreadyOpen {
+        name: String,
+    },
     /// The instance has no edit controller.
-    NoEditController { name: String },
+    NoEditController {
+        name: String,
+    },
     /// The editor refused to open, re-scale or resize.
     Editor(EditorError),
     /// A host-initiated editor operation found no open editor.
-    NoOpenEditor { name: String },
+    NoOpenEditor {
+        name: String,
+    },
     /// `setupProcessing` refused after a latency change.
-    LatencyResetupRefused { name: String },
+    LatencyResetupRefused {
+        name: String,
+    },
     /// `setActive(1)` refused after a latency change.
-    LatencyReactivationRefused { name: String },
+    LatencyReactivationRefused {
+        name: String,
+    },
     /// The component would not write its state.
-    ProcessorStateUnreported { name: String },
+    ProcessorStateUnreported {
+        name: String,
+    },
     /// The component refused the stored state.
-    ProcessorStateRefused { name: String },
+    ProcessorStateRefused {
+        name: String,
+    },
 }
 
 impl std::fmt::Display for Vst3Error {
