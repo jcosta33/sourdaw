@@ -181,7 +181,7 @@ use daw_engine::plugin_slot::{
 use daw_engine::scheduler::{
     precedence_first, BuiltinEffectType, GrandBoulePreviewEvent, GraphCommand,
     GraphProgressSnapshot, GrinderModelUpdate, PluginCore, ScoringReading, ScoringTelemetry,
-    TIMELINE_CHAIN_SLOT_BUDGET,
+    StockEqBody, StockFilterBody, StockGainBody, TIMELINE_CHAIN_SLOT_BUDGET,
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipFade,
@@ -2834,6 +2834,66 @@ fn builtin_named_parameter(key: &str, device_id: &str) -> Result<BuiltinParamNam
     })
 }
 
+fn stock_eq_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, GraphRefusal> {
+    if !StockEqBody::addresses_parameter(key) {
+        return Err(GraphRefusal::NoStockEqParameter {
+            device_id: device_id.to_string(),
+            key: key.to_string(),
+        });
+    }
+    builtin_named_parameter(key, device_id)
+}
+
+fn stock_filter_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, GraphRefusal> {
+    if !StockFilterBody::addresses_parameter(key) {
+        return Err(GraphRefusal::NoStockFilterParameter {
+            device_id: device_id.to_string(),
+            key: key.to_string(),
+        });
+    }
+    builtin_named_parameter(key, device_id)
+}
+
+fn stock_gain_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, GraphRefusal> {
+    if !StockGainBody::addresses_parameter(key) {
+        return Err(GraphRefusal::NoStockGainParameter {
+            device_id: device_id.to_string(),
+            key: key.to_string(),
+        });
+    }
+    builtin_named_parameter(key, device_id)
+}
+
+fn normalized_builtin_parameter_value(
+    builtin: Option<BuiltinEffectType>,
+    key: &str,
+    device_id: &str,
+    value: f64,
+) -> Result<f64, GraphRefusal> {
+    match builtin {
+        Some(BuiltinEffectType::StockEq) => {
+            StockEqBody::clamp_parameter(key, value).ok_or_else(|| {
+                GraphRefusal::NoStockEqParameter {
+                    device_id: device_id.to_string(),
+                    key: key.to_string(),
+                }
+            })
+        }
+        Some(BuiltinEffectType::StockFilter) => StockFilterBody::normalize_parameter(key, value)
+            .ok_or_else(|| GraphRefusal::NoStockFilterParameter {
+                device_id: device_id.to_string(),
+                key: key.to_string(),
+            }),
+        Some(BuiltinEffectType::StockGain) => StockGainBody::clamp_parameter(key, value)
+            .ok_or_else(|| GraphRefusal::NoStockGainParameter {
+                device_id: device_id.to_string(),
+                key: key.to_string(),
+            }),
+        Some(BuiltinEffectType::TransientShaper) => Ok(value.clamp(0.0, 2.0)),
+        _ => Ok(value),
+    }
+}
+
 /// The keys of one wire record, in name order.
 ///
 /// A record off the wire is a `HashMap`, and name order is the one order
@@ -2867,19 +2927,14 @@ fn resolved_param_writes<T>(
     device: &DevicePayload,
     resolve: impl Fn(&str) -> Result<T, GraphRefusal>,
 ) -> Result<Vec<(T, f32)>, GraphRefusal> {
+    let builtin = builtin_device_type(&device.device_type);
     name_ordered_keys(&device.parameter_values)
         .into_iter()
         .map(|key| {
             let param = resolve(key)?;
             let value = device.parameter_values[key];
             let value = finite(value, "device parameter value")?;
-            let value = if builtin_device_type(&device.device_type)
-                == Some(BuiltinEffectType::TransientShaper)
-            {
-                value.clamp(0.0, 2.0)
-            } else {
-                value
-            };
+            let value = normalized_builtin_parameter_value(builtin, key, &device.id, value)?;
             Ok((param, value as f32))
         })
         .collect()
@@ -3004,6 +3059,15 @@ fn builtin_parameter(
             }
             builtin_named_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
         }
+        BuiltinEffectType::StockEq => {
+            stock_eq_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
+        }
+        BuiltinEffectType::StockFilter => {
+            stock_filter_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
+        }
+        BuiltinEffectType::StockGain => {
+            stock_gain_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
+        }
         BuiltinEffectType::Knead => {
             DeviceParam::from_name(key).ok_or_else(|| GraphRefusal::KneadUnmapped {
                 device_id: device_id.to_string(),
@@ -3067,11 +3131,7 @@ fn immediate_device_parameters(
             let param = builtin_parameter(builtin, key, device_id)
                 .map_err(|reason| GraphRefusal::with_command("set-device-parameters", reason))?;
             let value = finite(values[key], &format!("set-device-parameters value '{key}'"))?;
-            let value = if builtin == BuiltinEffectType::TransientShaper {
-                value.clamp(0.0, 2.0)
-            } else {
-                value
-            };
+            let value = normalized_builtin_parameter_value(Some(builtin), key, device_id, value)?;
             Ok((param, value as f32))
         })
         .collect::<Result<Vec<_>, GraphRefusal>>()?;
@@ -3827,6 +3887,28 @@ fn map_device(
                 Vec::new(),
             ))
         }),
+        BuiltinEffectType::StockEq => {
+            resolved_param_writes(device, |key| stock_eq_parameter(key, &device.id)).map(|patch| {
+                (
+                    PluginCore::stock_eq_with_patch(sample_rate, &patch),
+                    Vec::new(),
+                )
+            })
+        }
+        BuiltinEffectType::StockFilter => {
+            resolved_param_writes(device, |key| stock_filter_parameter(key, &device.id)).map(
+                |patch| {
+                    (
+                        PluginCore::stock_filter_with_patch(sample_rate, &patch),
+                        Vec::new(),
+                    )
+                },
+            )
+        }
+        BuiltinEffectType::StockGain => {
+            resolved_param_writes(device, |key| stock_gain_parameter(key, &device.id))
+                .map(|patch| (PluginCore::stock_gain_with_patch(&patch), Vec::new()))
+        }
         BuiltinEffectType::Scoring => {
             resolved_param_writes(device, |key| builtin_named_parameter(key, &device.id)).map(
                 |patch| {
@@ -4930,6 +5012,11 @@ fn map_command(
                 None => DeviceParamTarget::Hosted {
                     id: hosted_parameter_id(parameter_id)?,
                 },
+                Some(BuiltinEffectType::StockFilter) if parameter_id == "filter_type" => {
+                    return Err(GraphRefusal::NoNativeAddress {
+                        parameter_id: parameter_id.clone(),
+                    });
+                }
                 Some(builtin) => DeviceParamTarget::Builtin(
                     builtin_parameter(builtin, parameter_id, device_id).map_err(|_| {
                         GraphRefusal::NoNativeAddress {
@@ -4954,11 +5041,12 @@ fn map_command(
                     let at_frame =
                         seconds_to_frames(*time, sample_rate, "write-device-parameter time")?;
                     let value = finite(*value, "write-device-parameter value")?;
-                    let value = if device.builtin() == Some(BuiltinEffectType::TransientShaper) {
-                        value.clamp(0.0, 2.0)
-                    } else {
-                        value
-                    };
+                    let value = normalized_builtin_parameter_value(
+                        device.builtin(),
+                        parameter_id,
+                        device_id,
+                        value,
+                    )?;
                     budgets
                         .charge_device_param(effect_id, param, at_frame)
                         .map_err(|reason| {
@@ -8571,7 +8659,7 @@ mod tests {
 
         let alien_device = batch(json!([
             { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
-              "devices": [ { "id": "d1", "type": "builtin-eq", "bypassed": false, "parameterValues": {} } ],
+              "devices": [ { "id": "d1", "type": "builtin-autopan", "bypassed": false, "parameterValues": {} } ],
               "honorMuted": true, "contributesAudio": true }
         ]));
         let refusal = map_unbound_batch(
@@ -8589,7 +8677,7 @@ mod tests {
         let batch = batch(json!([
             { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
               "devices": [
-                  { "id": "d1", "type": "builtin-eq", "bypassed": false, "parameterValues": {} },
+                  { "id": "d1", "type": "builtin-autopan", "bypassed": false, "parameterValues": {} },
                   { "id": "d2", "type": "knead", "bypassed": false, "parameterValues": {} }
               ],
               "honorMuted": true, "contributesAudio": false }
@@ -8633,7 +8721,7 @@ mod tests {
         let degraded = map_unbound_batch(
             &batch(json!([
                 { "kind": "insert-device", "trackId": "t1", "index": 0,
-                  "device": { "id": "d-alien", "type": "builtin-eq", "bypassed": false,
+                  "device": { "id": "d-alien", "type": "builtin-autopan", "bypassed": false,
                               "parameterValues": {} } }
             ])),
             &mut registry,
@@ -15771,6 +15859,445 @@ mod tests {
         Ok((ops, hosted.bound()))
     }
 
+    struct HardClipPlugin;
+
+    impl daw_engine::plugin_slot::NativePlugin for HardClipPlugin {
+        fn process_audio(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
+            for sample in left[..frames].iter_mut().chain(&mut right[..frames]) {
+                *sample = sample.clamp(-0.45, 0.45);
+            }
+        }
+
+        fn name(&self) -> &str {
+            "Hard Clip Fixture"
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    #[derive(Default)]
+    struct RunningHostedEffect {
+        processed_frames: usize,
+    }
+
+    impl daw_engine::plugin_slot::NativePlugin for RunningHostedEffect {
+        fn process_audio(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
+            for frame in 0..frames {
+                let phase = self.processed_frames as f32;
+                left[frame] += (phase + 17.0) / 8192.0;
+                right[frame] -= (phase * 3.0 + 7.0) / 8192.0;
+                self.processed_frames += 1;
+            }
+        }
+
+        fn name(&self) -> &str {
+            "Running Hosted Effect Fixture"
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn stock_gain_splices_into_a_rolling_send_return_without_interrupting_the_hosted_effect() {
+        // The direct copy stays dry and the send carries half the signal.
+        assert_rolling_stock_gain("return", |gain| 1.0 + 0.5 * gain);
+    }
+
+    #[test]
+    fn stock_gain_splices_into_the_rolling_project_master_without_interrupting_the_hosted_effect() {
+        // Both copies pass through the Master rack.
+        assert_rolling_stock_gain("master", |gain| 1.5 * gain);
+    }
+
+    fn assert_rolling_stock_gain(strip_id: &str, mix_gain: impl Fn(f32) -> f32) {
+        const RATE: f32 = 48_000.0;
+        const BLOCK: usize = 8;
+        const FRAMES: usize = 5 * BLOCK;
+        const HOSTED_ID: usize = 1_007;
+
+        let mut samples = TimelineSamplePool::default();
+        samples.insert(
+            "phase".to_string(),
+            TimelineSample {
+                left: (1..=FRAMES)
+                    .map(|frame| frame as f32 / 8192.0)
+                    .collect::<Vec<_>>()
+                    .into(),
+                right: (0..FRAMES)
+                    .map(|frame| -((2 * frame + 1) as f32) / 8192.0)
+                    .collect::<Vec<_>>()
+                    .into(),
+                sample_rate: RATE,
+            },
+        );
+        let mut registry = GraphRegistry::default();
+        let mut renderer = OfflineRenderer::new(RATE, 128);
+        // Replace only the external plugin at its existing engine registration
+        // seam. Mapping and the running scheduler still own its placement.
+        renderer
+            .push(GraphCommand::AddHostedPlugin(
+                HOSTED_ID,
+                Box::new(RunningHostedEffect::default()),
+                MidiNoteStore::new(),
+            ))
+            .unwrap();
+        let mut setup = hosted_plugin_strip(true, false);
+        setup[0]["state"] = strip_state(1.0);
+        let commands = setup.as_array_mut().unwrap();
+        commands.insert(
+            0,
+            json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+        );
+        commands.extend([
+            json!({ "kind": "create-track-strip", "trackId": "master", "name": "Master",
+                    "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                    "contributesAudio": false }),
+            json!({ "kind": "create-bus-strip", "busId": "routed", "name": "Routed",
+                    "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                    "contributesAudio": false }),
+            json!({ "kind": "create-bus-strip", "busId": "return", "name": "Return",
+                    "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                    "contributesAudio": false }),
+            json!({ "kind": "set-track-output", "trackId": "lead",
+                    "target": { "kind": "bus", "busId": "routed" } }),
+            json!({ "kind": "set-track-output", "trackId": "routed",
+                    "target": { "kind": "track", "trackId": "master" } }),
+            json!({ "kind": "add-send", "trackId": "routed", "busId": "return",
+                    "tap": "post-fader", "level": 0.5 }),
+            json!({ "kind": "set-track-output", "trackId": "return",
+                    "target": { "kind": "track", "trackId": "master" } }),
+            json!({ "kind": "set-track-output", "trackId": "master", "target": { "kind": "master" } }),
+            json!({ "kind": "schedule-clip", "playback": {
+                        "trackId": "lead", "source": { "sourceId": "phase" },
+                        "startTime": 0, "sourceOffsetSeconds": 0,
+                        "durationSeconds": FRAMES as f64 / f64::from(RATE),
+                        "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+                    } }),
+        ]);
+        let mapped = map_bound_batch(
+            &batch(setup),
+            &mut registry,
+            &samples,
+            RATE,
+            &attached("inst-1", HOSTED_ID),
+        )
+        .expect("the clip, attached effect and send route must map before the edit");
+        send_mapped(&mut renderer, mapped.ops);
+
+        let stages = [
+            ("before", None, 1.0),
+            (
+                "insert",
+                Some(
+                    json!({ "kind": "insert-device", "trackId": strip_id, "index": 0,
+                    "device": { "id": "gain", "type": "builtin-gain", "bypassed": false,
+                                "parameterValues": { "gain_db": 20 } } }),
+                ),
+                10.0,
+            ),
+            (
+                "bypass",
+                Some(json!({ "kind": "set-device-bypass", "trackId": strip_id,
+                             "deviceId": "gain", "bypassed": true })),
+                1.0,
+            ),
+            (
+                "enable before removing",
+                Some(json!({ "kind": "set-device-bypass", "trackId": strip_id,
+                             "deviceId": "gain", "bypassed": false })),
+                10.0,
+            ),
+            (
+                "remove",
+                Some(json!({ "kind": "remove-device", "trackId": strip_id, "deviceId": "gain" })),
+                1.0,
+            ),
+        ];
+        for (index, (stage, command, gain)) in stages.into_iter().enumerate() {
+            if let Some(command) = command {
+                admit_and_send(&mut registry, &mut renderer, json!([command]), &samples)
+                    .unwrap_or_else(|reason| panic!("{stage} must map: {reason}"));
+            }
+            let (left, right) = renderer.render(BLOCK);
+            let position = renderer.transport_position();
+            assert!(position.playing, "{stage}");
+            assert_eq!(
+                position.playhead_frame,
+                ((index + 1) * BLOCK) as u64,
+                "{stage}"
+            );
+            assert_eq!(renderer.master_summing_depth(), 0, "{stage}");
+            let mix = mix_gain(gain);
+            for offset in 0..BLOCK {
+                let frame = (index * BLOCK + offset) as f32;
+                assert_eq!(
+                    left[offset],
+                    (2.0 * frame + 18.0) / 8192.0 * mix,
+                    "{stage} left frame {frame}"
+                );
+                assert_eq!(
+                    right[offset],
+                    -(5.0 * frame + 8.0) / 8192.0 * mix,
+                    "{stage} right frame {frame}"
+                );
+            }
+        }
+        assert_eq!(
+            renderer.timeline_diagnostics(),
+            TimelineRtDiagnosticsSnapshot::default()
+        );
+    }
+
+    #[test]
+    fn stock_filter_saved_and_rolling_writes_change_pcm_after_an_attached_effect() {
+        const RATE: f32 = 48_000.0;
+        const BLOCK: usize = 4;
+        const HOSTED_ID: usize = 1_007;
+        let time = |frame: usize| frame as f64 / f64::from(RATE);
+
+        let mut samples = TimelineSamplePool::default();
+        samples.insert(
+            "pattern".to_string(),
+            TimelineSample {
+                left: vec![
+                    0.625, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.25, 0.0,
+                    0.0,
+                ]
+                .into(),
+                right: vec![
+                    -0.25, 0.125, 0.0, 0.0, 0.0, 0.0, 0.0, -0.25, 0.125, 0.0, 0.0, 0.0, 0.125, 0.0,
+                    0.25, 0.0,
+                ]
+                .into(),
+                sample_rate: RATE,
+            },
+        );
+        let mut registry = GraphRegistry::default();
+        let mut renderer = OfflineRenderer::new(RATE, 128);
+        renderer
+            .push(GraphCommand::AddHostedPlugin(
+                HOSTED_ID,
+                Box::new(HardClipPlugin),
+                MidiNoteStore::new(),
+            ))
+            .unwrap();
+        let mut setup = hosted_plugin_strip(true, false);
+        setup[0]["state"] = strip_state(1.0);
+        setup[0]["devices"].as_array_mut().unwrap().push(json!({
+            "id": "filter", "type": "builtin-filter", "bypassed": false,
+            "parameterValues": { "cutoff_hz": 6000, "resonance": f64::MAX, "filter_type": 0.5 }
+        }));
+        setup.as_array_mut().unwrap().extend([
+            json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+            json!({ "kind": "schedule-clip", "playback": {
+                "trackId": "lead", "source": { "sourceId": "pattern" },
+                "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": time(4 * BLOCK),
+                "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+            } }),
+        ]);
+        let mapped = map_bound_batch(
+            &batch(setup),
+            &mut registry,
+            &samples,
+            RATE,
+            &attached("inst-1", HOSTED_ID),
+        )
+        .expect("the saved Filter and attached effect must map as one rack");
+        assert_eq!(mapped.reports[0].device_ids, ["d-plugin", "filter"]);
+        send_mapped(&mut renderer, mapped.ops);
+
+        // Independent Web Audio recurrence on the clipped inputs: saved
+        // 6 kHz highpass (+20 dB), immediate 16 kHz bandpass (Q=20), then
+        // cutoff at frame 9 and resonance at frame 14. Built-in writes land
+        // at the head of the render span that reaches the stamp.
+        let expected_left = [
+            0.370_982_8,
+            -0.235_232_41,
+            -0.295_972_23,
+            -0.185_107_7,
+            0.469_910_74,
+            -0.282_690_32,
+            -0.178_592_58,
+            0.445_516_74,
+            0.616_634_9,
+            0.176_933_18,
+            -0.426_852_35,
+            -0.587_240_7,
+            -0.376_860_3,
+            -0.234_499_96,
+            -0.279_447_85,
+            -0.402_034_37,
+        ];
+        let expected_right = [
+            -0.206_101_55,
+            0.233_735_46,
+            0.099_086_68,
+            0.020_623_103,
+            -0.115_073_085,
+            0.092_885_46,
+            0.019_278_826,
+            -0.113_116_86,
+            -0.126_532_45,
+            -0.010_230_485,
+            0.108_506_89,
+            0.116_004_31,
+            0.191_104_62,
+            0.108_330_2,
+            0.241_269_81,
+            0.112_947_23,
+        ];
+        let step = |parameter: &str, frame: usize, value: f64| {
+            json!({ "kind": "write-device-parameter",
+                "target": { "kind": "device-parameter", "trackId": "lead", "deviceId": "filter",
+                            "parameterId": parameter },
+                "write": { "shape": "step", "time": time(frame), "value": value }
+            })
+        };
+        let stages = [
+            None,
+            Some(json!([
+                {
+                    "kind": "set-device-parameters", "trackId": "lead", "deviceId": "filter",
+                    "values": { "cutoff_hz": 16_000, "filter_type": 1.5 }
+                },
+                step("cutoff_hz", 9, 8_000.0),
+                step("resonance", 14, -f64::MAX)
+            ])),
+            None,
+            None,
+        ];
+        for (block, commands) in stages.into_iter().enumerate() {
+            if let Some(commands) = commands {
+                admit_and_send(&mut registry, &mut renderer, commands, &samples).unwrap();
+            }
+            let (left, right) = renderer.render(BLOCK);
+            assert_eq!(
+                renderer.transport_position().playhead_frame,
+                ((block + 1) * BLOCK) as u64
+            );
+            for (offset, (left, right)) in left.into_iter().zip(right).enumerate() {
+                let frame = block * BLOCK + offset;
+                assert!(
+                    (left - expected_left[frame]).abs() < 1e-6,
+                    "left frame {frame}: {left}"
+                );
+                assert!(
+                    (right - expected_right[frame]).abs() < 1e-6,
+                    "right frame {frame}: {right}"
+                );
+            }
+        }
+        assert_eq!(
+            renderer.timeline_diagnostics(),
+            TimelineRtDiagnosticsSnapshot::default()
+        );
+        let refusal = admit_and_send(
+            &mut registry,
+            &mut renderer,
+            json!([step("filter_type", 16, 0.0)]),
+            &samples,
+        )
+        .expect_err("Filter Type is not automatable");
+        assert!(refusal.contains("filter_type"), "{refusal}");
+    }
+
+    #[test]
+    fn offline_stock_eq_and_hosted_effect_render_in_rack_order() {
+        const HOSTED_ID: usize = 1_007;
+        let state = state_attaching("inst-1", HOSTED_ID, DeviceKind::Effect);
+        let mut samples = TimelineSamplePool::default();
+        samples.insert(
+            "impulse".to_string(),
+            TimelineSample {
+                left: vec![0.5, 0.0].into(),
+                right: vec![-0.25, 0.0].into(),
+                sample_rate: 48_000.0,
+            },
+        );
+        let render = |eq_first: bool, bypassed: bool| {
+            let mut commands = hosted_plugin_strip(true, false);
+            commands[0]["state"] = strip_state(1.0);
+            commands[0]["devices"].as_array_mut().unwrap().insert(
+                usize::from(!eq_first),
+                json!({
+                    "id": "d-eq", "type": "builtin-eq", "bypassed": bypassed,
+                    "parameterValues": { "high_gain": 12 }
+                }),
+            );
+            commands.as_array_mut().unwrap().push(json!({
+                "kind": "schedule-clip",
+                "playback": {
+                    "trackId": "lead",
+                    "source": { "sourceId": "impulse" },
+                    "startTime": 0,
+                    "sourceOffsetSeconds": 0,
+                    "durationSeconds": 2.0 / 48_000.0,
+                    "playbackRate": 1,
+                    "gain": 1,
+                    "fade": { "microFadeSeconds": 0 }
+                }
+            }));
+            let mut hosted = HostedInstances::offline(&state).unwrap();
+            let mut ops = map_offline_batch(
+                &batch(commands),
+                &samples,
+                &mut LevainBankStore::default(),
+                48_000.0,
+                &mut hosted,
+            )
+            .expect("the attached plugin and stock EQ map together");
+            assert_eq!(hosted.bound().len(), 1);
+            assert_eq!(hosted.bound()[0].engine_plugin_id, HOSTED_ID);
+
+            // Substitute a deterministic nonlinear plugin at the scheduler's
+            // existing hosted registration seam, after real offline mapping.
+            ops.insert(
+                0,
+                GraphCommand::AddHostedPlugin(
+                    HOSTED_ID,
+                    Box::new(HardClipPlugin),
+                    MidiNoteStore::new(),
+                ),
+            );
+            render_offline_ops(
+                ops,
+                2,
+                OfflineRenderHead::MasterCompensationTrimmed,
+                48_000.0,
+                None,
+                &InFlightRender::uncancellable(),
+            )
+            .unwrap()
+        };
+
+        let (eq_first_left, eq_first_right) = render(true, false);
+        let (hosted_first_left, hosted_first_right) = render(false, false);
+        let (bypassed_left, bypassed_right) = render(false, true);
+
+        // First coefficient of an 8 kHz, Q=1 peaking filter with +12 dB gain.
+        let a = 10.0_f32.powf(12.0 / 40.0);
+        let alpha = (std::f32::consts::TAU * 8_000.0 / 48_000.0).sin() / 2.0;
+        let b0 = (1.0 + alpha * a) / (1.0 + alpha / a);
+        assert_eq!(eq_first_left[0], 0.45, "the later plugin clips the boost");
+        assert!((hosted_first_left[0] - 0.45 * b0).abs() < 1e-6);
+        assert!((eq_first_right[0] - -0.25 * b0).abs() < 1e-6);
+        assert_eq!(hosted_first_right, eq_first_right);
+        assert_eq!(bypassed_left, vec![0.45, 0.0]);
+        assert_eq!(bypassed_right, vec![-0.25, 0.0]);
+    }
+
     /// The offline law's refusal side: an instance the engine does not hold
     /// still refuses a sounding strip, by device and instance name.
     #[test]
@@ -16189,6 +16716,190 @@ mod tests {
         }])
     }
 
+    #[test]
+    fn stock_eq_refuses_an_unknown_patch_parameter_naming_the_device() {
+        let refusal = map_unbound_batch(
+            &batch(strip_with_device(
+                "d-eq",
+                "builtin-eq",
+                json!({ "other_gain": 3 }),
+            )),
+            &mut GraphRegistry::default(),
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect_err("stock EQ rejects names outside its vocabulary");
+        assert!(
+            refusal.contains("device 'd-eq' has no stock EQ parameter 'other_gain'"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn stock_gain_refuses_an_unknown_patch_parameter_naming_the_device() {
+        let refusal = map_unbound_batch(
+            &batch(strip_with_device(
+                "d-gain",
+                "builtin-gain",
+                json!({ "level": 3 }),
+            )),
+            &mut GraphRegistry::default(),
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect_err("stock Gain rejects names outside its vocabulary");
+        assert!(
+            refusal.contains("device 'd-gain' has no stock Gain parameter 'level'"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn stock_gain_applies_default_saved_immediate_and_stamped_db_values_offline() {
+        use daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+
+        const RATE: f32 = 48_000.0;
+        let after_stamp = OFFLINE_BLOCK_FRAMES + 2;
+        let ceiling = 0.5 * 10.0_f32.powf(24.0 / 20.0);
+        let cases = [
+            ("unity default", json!({}), None, 0.5, 0.5),
+            (
+                "saved ceiling",
+                json!({ "gain_db": f64::MAX }),
+                None,
+                ceiling,
+                ceiling,
+            ),
+            (
+                "immediate floor",
+                json!({}),
+                Some(
+                    json!({ "kind": "set-device-parameters", "trackId": "t1", "deviceId": "d-gain",
+                             "values": { "gain_db": -f64::MAX } }),
+                ),
+                0.0005,
+                0.0005,
+            ),
+            (
+                "stamped ceiling at the next render block",
+                json!({ "gain_db": -20 }),
+                Some(json!({ "kind": "write-device-parameter",
+                    "target": { "kind": "device-parameter", "trackId": "t1", "deviceId": "d-gain",
+                                "parameterId": "gain_db" },
+                    "write": { "shape": "step", "time": OFFLINE_BLOCK_FRAMES as f64 / f64::from(RATE),
+                               "value": f64::MAX }
+                })),
+                0.05,
+                ceiling,
+            ),
+        ];
+        let samples = sample_pool();
+        for (route, patch, write, first_block, next_block) in cases {
+            let mut commands = strip_with_device("d-gain", "builtin-gain", patch);
+            let commands_list = commands.as_array_mut().unwrap();
+            commands_list.extend(write);
+            commands_list.push(json!({
+                "kind": "schedule-clip",
+                "playback": {
+                    "trackId": "t1", "source": { "sourceId": "source-a" },
+                    "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 0.1,
+                    "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+                }
+            }));
+            let ops = map_offline_batch(
+                &batch(commands),
+                &samples,
+                &mut LevainBankStore::default(),
+                RATE,
+                &mut HostedInstances::default(),
+            )
+            .unwrap_or_else(|refusal| panic!("{route} must map offline: {refusal}"));
+            let (left, right) = render_offline_ops(
+                ops,
+                after_stamp,
+                OfflineRenderHead::EngineFrameZero,
+                RATE,
+                None,
+                &InFlightRender::uncancellable(),
+            )
+            .unwrap();
+            assert_eq!(left, right, "{route}");
+            assert_eq!(left.len(), after_stamp, "{route}");
+            for (frame, sample) in left.into_iter().enumerate() {
+                let expected = if frame < OFFLINE_BLOCK_FRAMES {
+                    first_block
+                } else {
+                    next_block
+                };
+                assert!(
+                    (sample - expected).abs() < 1e-6,
+                    "{route} frame {frame}: {sample} != {expected}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn stock_eq_clamps_saved_immediate_and_stamped_values_before_narrowing() {
+        let value = f64::MAX;
+        let cases = [
+            ("saved patch", json!({ "high_gain": value }), None),
+            (
+                "immediate write",
+                json!({}),
+                Some(json!({
+                    "kind": "set-device-parameters", "trackId": "t1", "deviceId": "d-eq",
+                    "values": { "high_gain": value }
+                })),
+            ),
+            (
+                "stamped write",
+                json!({}),
+                Some(json!({
+                    "kind": "write-device-parameter",
+                    "target": { "kind": "device-parameter", "trackId": "t1", "deviceId": "d-eq",
+                                "parameterId": "high_gain" },
+                    "write": { "shape": "step", "time": 0, "value": value }
+                })),
+            ),
+        ];
+        // The descriptor ceiling (+24 dB) applied to the first sample at 8 kHz.
+        let a = 10.0_f32.powf(24.0 / 40.0);
+        let alpha = (std::f32::consts::TAU * 8_000.0 / 48_000.0).sin() / 2.0;
+        let expected = 0.5 * (1.0 + alpha * a) / (1.0 + alpha / a);
+        for (route, patch, write) in cases {
+            let mut commands = strip_with_device("d-eq", "builtin-eq", patch);
+            let commands_list = commands.as_array_mut().unwrap();
+            commands_list.extend(write);
+            commands_list.push(json!({
+                "kind": "schedule-clip",
+                "playback": {
+                    "trackId": "t1", "source": { "sourceId": "source-a" },
+                    "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 0.1,
+                    "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+                }
+            }));
+            let mapped = map_unbound_batch(
+                &batch(commands),
+                &mut GraphRegistry::default(),
+                &sample_pool(),
+                48_000.0,
+            )
+            .unwrap();
+            let (left, right) = render_offline_ops(
+                mapped.ops,
+                1,
+                OfflineRenderHead::EngineFrameZero,
+                48_000.0,
+                None,
+                &InFlightRender::uncancellable(),
+            )
+            .unwrap();
+            assert!((left[0] - expected).abs() < 1e-6, "{route}: {left:?}");
+            assert_eq!(left, right, "{route}");
+        }
+    }
+
     /// The effect ids a mapping registered a body under, in the order it
     /// registered them. `GraphCommand` carries no `Debug`, so the ids are what
     /// a spec compares two mappings by.
@@ -16283,7 +16994,11 @@ mod tests {
     #[test]
     fn an_unbuildable_device_type_refuses_a_contributing_strip_naming_the_device_and_type() {
         let refusal = map_unbound_batch(
-            &batch(strip_with_device("d-unbuildable", "builtin-eq", json!({}))),
+            &batch(strip_with_device(
+                "d-unbuildable",
+                "builtin-autopan",
+                json!({}),
+            )),
             &mut GraphRegistry::default(),
             &sample_pool(),
             48_000.0,
@@ -16291,7 +17006,7 @@ mod tests {
         .expect_err("a type with no native body must refuse a contributing strip");
 
         assert!(
-            refusal.contains("d-unbuildable") && refusal.contains("builtin-eq"),
+            refusal.contains("d-unbuildable") && refusal.contains("builtin-autopan"),
             "the refusal must name the device and the type it read, got: {refusal}"
         );
     }

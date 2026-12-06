@@ -189,17 +189,10 @@ export type NativeLiveGraphSession = {
      * an epoch that no longer moves and an orphan the start has not reached yet.
      */
     startsPending: number;
-    /**
-     * The strips this session is sounding, as it last claimed them.
-     *
-     * The same set `setNativeCarriedTracks` shuts the Web Audio gates for, held
-     * here because the split has a second reader: the tick path has to know
-     * whether a device's parameters are being stamped by the engine before it
-     * writes them over IPC itself, and asking Web Audio's own gate state would
-     * be asking the consumer of the split what the split is (#3568). Written
-     * only by `claimCarriedStrips`, which is what keeps the two in step.
-     */
+    /** Native source strips, shared with the Web Audio gates and live note source selection. */
     carriedStripIds: ReadonlySet<string>;
+    /** Other strips reached by those sources in the topology recorded by `claimCarriedStrips`. */
+    downstreamStripIds: ReadonlySet<string>;
     /**
      * The compensation the clip programme of the play now running was placed
      * with, per track. The notes and automation of the same play read it back
@@ -242,6 +235,7 @@ export const nativeLiveGraphSession: NativeLiveGraphSession = {
     rearmEpoch: 0,
     startsPending: 0,
     carriedStripIds: new Set(),
+    downstreamStripIds: new Set(),
     compensationDelaysByStripId: new Map(),
     pending: Promise.resolve(),
     commandSettled: Promise.withResolvers<void>(),
