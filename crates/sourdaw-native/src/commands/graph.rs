@@ -7615,6 +7615,8 @@ mod tests {
     use crate::host::plugin_window::NoWindowHost;
     use serde_json::json;
 
+    const UNREGISTERED_DEVICE_TYPE: &str = "test-unregistered-device";
+
     #[test]
     fn audition_incarnation_keeps_its_namespace_until_engine_retirement() {
         let mut registry = GraphRegistry::default();
@@ -9346,7 +9348,7 @@ mod tests {
 
         let alien_device = batch(json!([
             { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
-              "devices": [ { "id": "d1", "type": "builtin-autopan", "bypassed": false, "parameterValues": {} } ],
+              "devices": [ { "id": "d1", "type": UNREGISTERED_DEVICE_TYPE, "bypassed": false, "parameterValues": {} } ],
               "honorMuted": true, "contributesAudio": true }
         ]));
         let refusal = map_unbound_batch(
@@ -9364,7 +9366,7 @@ mod tests {
         let batch = batch(json!([
             { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
               "devices": [
-                  { "id": "d1", "type": "builtin-autopan", "bypassed": false, "parameterValues": {} },
+                  { "id": "d1", "type": UNREGISTERED_DEVICE_TYPE, "bypassed": false, "parameterValues": {} },
                   { "id": "d2", "type": "knead", "bypassed": false, "parameterValues": {} }
               ],
               "honorMuted": true, "contributesAudio": false }
@@ -9408,7 +9410,7 @@ mod tests {
         let degraded = map_unbound_batch(
             &batch(json!([
                 { "kind": "insert-device", "trackId": "t1", "index": 0,
-                  "device": { "id": "d-alien", "type": "builtin-autopan", "bypassed": false,
+                  "device": { "id": "d-alien", "type": UNREGISTERED_DEVICE_TYPE, "bypassed": false,
                               "parameterValues": {} } }
             ])),
             &mut registry,
@@ -17799,7 +17801,7 @@ mod tests {
         let refusal = map_unbound_batch(
             &batch(strip_with_device(
                 "d-unbuildable",
-                "builtin-autopan",
+                UNREGISTERED_DEVICE_TYPE,
                 json!({}),
             )),
             &mut GraphRegistry::default(),
@@ -17809,7 +17811,7 @@ mod tests {
         .expect_err("a type with no native body must refuse a contributing strip");
 
         assert!(
-            refusal.contains("d-unbuildable") && refusal.contains("builtin-autopan"),
+            refusal.contains("d-unbuildable") && refusal.contains(UNREGISTERED_DEVICE_TYPE),
             "the refusal must name the device and the type it read, got: {refusal}"
         );
     }
