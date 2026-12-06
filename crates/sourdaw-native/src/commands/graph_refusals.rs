@@ -214,6 +214,15 @@ pub(crate) enum GraphRefusal {
     TimelineOwnedElsewhere,
     TimelineLeaseRequired,
 
+    DetectorEndpoint,
+    DetectorStale,
+    DetectorPort,
+    DetectorUnavailable,
+    DetectorDuplicate,
+    DetectorRequiresStopped,
+    DetectorArrival,
+    DetectorOfflinePort,
+
     PreviewTargetOffStrip,
     PreviewTargetNotGrandBoule,
     PreviewIncarnationUnavailable,
@@ -630,6 +639,15 @@ impl fmt::Display for GraphRefusal {
             Self::TimelineLeaseRequired => {
                 f.write_str("Graph batch requires a timeline material lease")
             }
+
+            Self::DetectorEndpoint => f.write_str("CLAP detector source, strip or live effect is absent"),
+            Self::DetectorStale => f.write_str("CLAP detector endpoint generation or identity is stale"),
+            Self::DetectorPort => f.write_str("CLAP detector needs a unique mono auxiliary input on a stereo effect"),
+            Self::DetectorUnavailable => f.write_str("CLAP detector target could not be inspected on the control path"),
+            Self::DetectorDuplicate => f.write_str("A CLAP detector route is already connected"),
+            Self::DetectorRequiresStopped => f.write_str("CLAP detector edits require a settled stopped transport"),
+            Self::DetectorArrival => f.write_str("CLAP detector route cannot align this arrival path"),
+            Self::DetectorOfflinePort => f.write_str("Offline CLAP instance could not resolve the detector input"),
 
             Self::PreviewTargetOffStrip => {
                 f.write_str("Grand Boule preview target is not on the requested strip")

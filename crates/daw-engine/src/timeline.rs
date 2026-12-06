@@ -15,6 +15,7 @@ use std::sync::Arc;
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::meter::PeakHold;
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
+use crate::plugin_slot::DetectorInput;
 use crate::scheduler::StripPeak;
 use triple_buffer::{Input, Output};
 
@@ -51,6 +52,34 @@ pub enum RouteTarget {
     Master,
     Bus(usize),
     Track(usize),
+}
+
+/// The stereo source channel copied to the detector input.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DetectorSourceChannel {
+    Left,
+    Right,
+}
+
+/// One ordering edge and its already resolved detector binding.
+#[derive(Clone, Copy, Debug)]
+pub struct DetectorRoute {
+    pub source: RouteTarget,
+    pub source_channel: DetectorSourceChannel,
+    pub target: RouteTarget,
+    pub effect_id: usize,
+    pub port_id: u32,
+    pub input_layout: u64,
+    pub input_channel: usize,
+}
+
+impl DetectorRoute {
+    fn tap(self, left: &[f32], right: &[f32], scratch: &mut [f32]) {
+        scratch.copy_from_slice(match self.source_channel {
+            DetectorSourceChannel::Left => left,
+            DetectorSourceChannel::Right => right,
+        });
+    }
 }
 
 /// Where on the channel strip a send takes its signal.
@@ -1595,7 +1624,14 @@ impl TimelineBus {
 /// than owning it.
 pub(crate) trait DeviceChain {
     /// Run one effect over the chain signal, which it transforms in place.
-    fn run_device(&mut self, effect_id: usize, left: &mut [f32], right: &mut [f32], frames: usize);
+    fn run_device(
+        &mut self,
+        effect_id: usize,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        detector: Option<DetectorInput<'_>>,
+    );
 
     /// Run one generator: it produces its own material into the cleared
     /// scratch pair the caller sums in, and holds the chain signal passing
@@ -1864,6 +1900,8 @@ pub struct TimelineGraph {
     mix_in_degree: Vec<usize>,
     /// Kahn ready-queue scratch for a mix-order rebuild.
     mix_ready: Vec<usize>,
+    detector_route: Option<DetectorRoute>,
+    detector_scratch: Vec<f32>,
     master_gain: RampedParam,
     master_fader: MasterFader,
     scratch_left: Vec<f32>,
@@ -1912,6 +1950,8 @@ impl TimelineGraph {
             mix_order: Vec::with_capacity(MIX_NODE_CAPACITY),
             mix_in_degree: Vec::with_capacity(MIX_NODE_CAPACITY),
             mix_ready: Vec::with_capacity(MIX_NODE_CAPACITY),
+            detector_route: None,
+            detector_scratch: vec![0.0; MAX_CALLBACK_FRAMES],
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
             scratch_left: vec![0.0; MAX_CALLBACK_FRAMES],
@@ -1943,6 +1983,8 @@ impl TimelineGraph {
             mix_order: Vec::new(),
             mix_in_degree: Vec::new(),
             mix_ready: Vec::new(),
+            detector_route: None,
+            detector_scratch: Vec::new(),
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
             scratch_left: Vec::new(),
@@ -2058,6 +2100,12 @@ impl TimelineGraph {
         };
 
         let track = self.tracks.remove(index);
+        if self.detector_route.is_some_and(|route| {
+            let strip = RouteTarget::Track(id);
+            route.source == strip || route.target == strip
+        }) {
+            self.detector_route = None;
+        }
         let _ = self.rebuild_mix_order();
         Some(track)
     }
@@ -2084,8 +2132,66 @@ impl TimelineGraph {
         };
 
         let bus = self.buses.remove(index);
+        if self.detector_route.is_some_and(|route| {
+            let strip = RouteTarget::Bus(id);
+            route.source == strip || route.target == strip
+        }) {
+            self.detector_route = None;
+        }
         let _ = self.rebuild_mix_order();
         Some(bus)
+    }
+
+    pub(crate) fn clear_detector_for_effect(&mut self, effect_id: usize) {
+        if self
+            .detector_route
+            .is_some_and(|route| route.effect_id == effect_id)
+        {
+            self.set_detector_route(None);
+        }
+    }
+
+    pub(crate) fn set_detector_route(&mut self, route: Option<DetectorRoute>) {
+        if let Some(route) = route {
+            if self.detector_route.is_some() {
+                self.diagnostics.record_id_collision();
+                return;
+            }
+            let source = self.strip_chain(route.source);
+            let target = self
+                .strip_chain(route.target)
+                .and_then(|chain| chain.first());
+            if !source.is_some_and(<[_]>::is_empty)
+                || !target.is_some_and(|entry| {
+                    entry.effect_id == route.effect_id && entry.kind == DeviceKind::Effect
+                })
+            {
+                self.diagnostics.record_unknown_target();
+                return;
+            }
+        }
+        let previous = std::mem::replace(&mut self.detector_route, route);
+        if !self.rebuild_mix_order() {
+            self.detector_route = previous;
+            self.diagnostics.record_routing_cycle_refused();
+            let _ = self.rebuild_mix_order();
+        }
+    }
+
+    fn strip_chain(&self, target: RouteTarget) -> Option<&[ChainEntry]> {
+        match target {
+            RouteTarget::Master => None,
+            RouteTarget::Track(id) => self
+                .tracks
+                .iter()
+                .find(|track| track.id == id)
+                .map(|track| track.chain.as_slice()),
+            RouteTarget::Bus(id) => self
+                .buses
+                .iter()
+                .find(|bus| bus.id == id)
+                .map(|bus| bus.chain.as_slice()),
+        }
     }
 
     pub(crate) fn set_track_output(&mut self, id: usize, target: RouteTarget) {
@@ -2209,6 +2315,7 @@ impl TimelineGraph {
         };
 
         track.chain.remove(index);
+        self.clear_detector_for_effect(effect_id);
         true
     }
 
@@ -2255,6 +2362,7 @@ impl TimelineGraph {
         };
 
         bus.chain.remove(index);
+        self.clear_detector_for_effect(effect_id);
         true
     }
 
@@ -2645,13 +2753,22 @@ impl TimelineGraph {
     /// from a bus into a bus that already feeds it is refused as a cycle by the
     /// same walk, and the bus it lands on is ordered after it.
     fn for_each_successor(&self, node: usize, track_count: usize, mut visit: impl FnMut(usize)) {
-        let (output, sends) = if node < track_count {
+        let (strip, output, sends) = if node < track_count {
             let track = &self.tracks[node];
-            (track.output, &track.sends)
+            (RouteTarget::Track(track.id), track.output, &track.sends)
         } else {
             let bus = &self.buses[node - track_count];
-            (bus.output, &bus.sends)
+            (RouteTarget::Bus(bus.id), bus.output, &bus.sends)
         };
+        if let Some(route) = self.detector_route.filter(|route| strip == route.source) {
+            visit_route_target(
+                route.target,
+                &self.tracks,
+                &self.buses,
+                track_count,
+                &mut visit,
+            );
+        }
         visit_route_target(output, &self.tracks, &self.buses, track_count, &mut visit);
         for send in sends {
             visit_route_target(
@@ -2873,6 +2990,8 @@ impl TimelineGraph {
             tracks,
             buses,
             mix_order,
+            detector_route,
+            detector_scratch,
             scratch_left,
             scratch_right,
             generator_left,
@@ -2884,6 +3003,11 @@ impl TimelineGraph {
             diagnostics,
             ..
         } = self;
+
+        let detector_scratch = &mut detector_scratch[..frames];
+        if detector_route.is_some() {
+            detector_scratch.fill(0.0);
+        }
 
         for track in tracks.iter_mut() {
             track.clear_input(frames);
@@ -2914,6 +3038,7 @@ impl TimelineGraph {
                         );
                     }
 
+                    let target = RouteTarget::Track(tracks[index].id);
                     run_device_chain(
                         &tracks[index].chain,
                         devices,
@@ -2922,6 +3047,9 @@ impl TimelineGraph {
                         right,
                         &mut generator_left[..frames],
                         &mut generator_right[..frames],
+                        detector_route
+                            .filter(|route| route.target == target)
+                            .map(|route| (route, &*detector_scratch)),
                     );
 
                     {
@@ -2985,6 +3113,9 @@ impl TimelineGraph {
                         // and solo hand it silence or the glide toward it,
                         // never nothing — so the ring keeps pace with the
                         // strip.
+                        if let Some(route) = detector_route.filter(|route| route.source == target) {
+                            route.tap(left, right, detector_scratch);
+                        }
                         track.output_delay.run(left, right, frames);
                         // What this strip hands its route, after the fader,
                         // pan, mute and output delay above — the same pair
@@ -3018,6 +3149,7 @@ impl TimelineGraph {
 
                     // The bus's inserts run over its summed input and ahead of its
                     // fader, which is where a track's chain sits on its own strip.
+                    let target = RouteTarget::Bus(buses[index].id);
                     run_device_chain(
                         &buses[index].chain,
                         devices,
@@ -3026,6 +3158,9 @@ impl TimelineGraph {
                         right,
                         &mut generator_left[..frames],
                         &mut generator_right[..frames],
+                        detector_route
+                            .filter(|route| route.target == target)
+                            .map(|route| (route, &*detector_scratch)),
                     );
 
                     // Solo-in-place, ahead of both send taps, matching the
@@ -3076,6 +3211,9 @@ impl TimelineGraph {
                     // track's output line is: mute and solo hand the line
                     // silence or the glide toward it, never nothing, so
                     // nothing above skips the line.
+                    if let Some(route) = detector_route.filter(|route| route.source == target) {
+                        route.tap(left, right, detector_scratch);
+                    }
                     buses[index].output_delay.run(left, right, frames);
 
                     route_sum(
@@ -3296,10 +3434,20 @@ fn run_device_chain(
     right: &mut [f32],
     generator_left: &mut [f32],
     generator_right: &mut [f32],
+    detector: Option<(DetectorRoute, &[f32])>,
 ) {
     for entry in chain {
         match entry.kind {
-            DeviceKind::Effect => devices.run_device(entry.effect_id, left, right, frames),
+            DeviceKind::Effect => {
+                let detector = detector
+                    .filter(|(route, _)| route.effect_id == entry.effect_id)
+                    .map(|(route, samples)| DetectorInput {
+                        layout: route.input_layout,
+                        channel: route.input_channel,
+                        samples,
+                    });
+                devices.run_device(entry.effect_id, left, right, frames, detector);
+            }
             DeviceKind::Generator => {
                 generator_left.fill(0.0);
                 generator_right.fill(0.0);
@@ -3643,6 +3791,7 @@ mod tests {
             _left: &mut [f32],
             _right: &mut [f32],
             _frames: usize,
+            _detector: Option<DetectorInput<'_>>,
         ) {
         }
 
@@ -3674,6 +3823,7 @@ mod tests {
             left: &mut [f32],
             right: &mut [f32],
             frames: usize,
+            _detector: Option<DetectorInput<'_>>,
         ) {
             if effect_id != self.scaler_id {
                 return;

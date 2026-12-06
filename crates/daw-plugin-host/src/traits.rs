@@ -818,7 +818,7 @@ impl ProgrammeBinding {
         Some(resolved)
     }
 
-    fn resolve(
+    pub(crate) fn resolve(
         direction: AudioPortDirection,
         ports: &[AudioPort],
         identity: &AudioPortIdentity,
@@ -835,6 +835,13 @@ impl ProgrammeBinding {
             channels: port.channels?,
         })
     }
+}
+
+/// Scratch address valid only for the layout that issued it.
+#[derive(Clone, Copy)]
+pub struct ClapDetectorBinding {
+    pub layout: u64,
+    pub channel: usize,
 }
 
 /// What the shared runtime owner requires of a hosted plugin backend.
@@ -893,6 +900,26 @@ pub trait HostedPluginRuntime: AudioPlugin {
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
     );
+
+    /// Process a block with an optional, control-resolved CLAP detector.
+    #[allow(clippy::too_many_arguments)]
+    fn process_with_detector(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        _detector: Option<(ClapDetectorBinding, &[f32])>,
+    ) {
+        self.process_with_midi_and_parameters(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+        );
+    }
 
     /// Tell the plugin's editor about a parameter the host wrote. Control path
     /// only, and never the audio thread.

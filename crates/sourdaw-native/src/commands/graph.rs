@@ -163,7 +163,7 @@ use crate::commands::offline_plugins::{
 };
 use crate::host::native_bridge::SharedHostedPlugin;
 use crate::host::ui_thread::UiThread;
-use crate::state::{AppState, TimelineSample, TimelineSamplePool};
+use crate::state::{AppState, EnginePluginInstanceData, TimelineSample, TimelineSamplePool};
 use daw_dsp::grand_boule::parameters::midi_to_key;
 use daw_dsp::grinder::nam::native_admission::{
     next_native_nam_request, NativeGrinderModelRequest, NativeNamLease, NativeNamPlan,
@@ -185,13 +185,14 @@ use daw_engine::scheduler::{
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipFade,
-    ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow, DeviceKind, DeviceParam,
-    DeviceParamTarget, RampShape, RouteTarget, TimelineBus, TimelineClip,
+    ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow, DetectorRoute, DetectorSourceChannel,
+    DeviceKind, DeviceParam, DeviceParamTarget, RampShape, RouteTarget, TimelineBus, TimelineClip,
     TimelineRtDiagnosticsSnapshot, TimelineTrack, AUTOMATION_QUEUE_CAPACITY,
     DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
     MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 use daw_engine::GraphBatchError;
+use daw_plugin_host::traits::ClapDetectorBinding;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -200,6 +201,7 @@ use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Weak;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// Headroom the fader allows above unity, in decibels — the mirror of
 /// `FADER_HEADROOM_DB` in `src/utils/audioLevelLaw.ts`, the definition of
@@ -462,6 +464,14 @@ pub enum GraphCommandPayload {
         track_id: String,
         target: RouteTargetPayload,
     },
+    #[serde(rename_all = "camelCase")]
+    ConnectClapDetector {
+        source_strip_id: String,
+        source_channel: DetectorChannelPayload,
+        target: ClapDetectorTargetPayload,
+    },
+    #[serde(rename_all = "camelCase")]
+    DisconnectClapDetector { target: ClapDetectorTargetPayload },
     #[serde(rename_all = "camelCase")]
     AddSend {
         track_id: String,
@@ -892,6 +902,23 @@ pub struct ModAssignmentPayload {
     pub source_id: u8,
     pub target_param: u16,
     pub amount: f32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DetectorChannelPayload {
+    Left,
+    Right,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ClapDetectorTargetPayload {
+    device_id: String,
+    instance_id: String,
+    engine_plugin_id: usize,
+    engine_incarnation: String,
+    port_id: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1458,6 +1485,21 @@ struct StripEntry {
     output: StripOutput,
 }
 
+impl StripEntry {
+    const fn route_target(&self) -> StripOutput {
+        match self.kind {
+            StripKind::Track => StripOutput::Track(self.native_id),
+            StripKind::Bus => StripOutput::Bus(self.native_id),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct AdmittedDetectorRoute {
+    source_strip_id: String,
+    target: ClapDetectorTargetPayload,
+}
+
 /// Where a chain device's effect came from.
 ///
 /// Written at registration from what [`map_device`] actually built, and it is
@@ -1847,6 +1889,7 @@ pub struct GraphRegistry {
     pub(crate) timeline_owner: Option<String>,
     strips: HashMap<String, StripEntry>,
     devices: HashMap<String, DeviceEntry>,
+    detector_route: Option<AdmittedDetectorRoute>,
     track_count: usize,
     bus_count: usize,
     next_node_id: usize,
@@ -1878,6 +1921,7 @@ impl Default for GraphRegistry {
             timeline_owner: None,
             strips: HashMap::new(),
             devices: HashMap::new(),
+            detector_route: None,
             track_count: 0,
             bus_count: 0,
             next_node_id: 1,
@@ -2042,6 +2086,21 @@ impl GraphRegistry {
                 continue;
             };
             stack.push(next.output);
+            if let Some(route) = &self.detector_route {
+                if self
+                    .strips
+                    .get(&route.source_strip_id)
+                    .is_some_and(|source| source.native_id == next_native)
+                {
+                    if let Some(target) = self
+                        .devices
+                        .get(&route.target.device_id)
+                        .and_then(|device| self.strips.get(&device.strip_id))
+                    {
+                        stack.push(target.route_target());
+                    }
+                }
+            }
             // A bus's sends are edges exactly as a track's are.
             for bus_id in &next.send_bus_ids {
                 let Some(bus) = self.strips.get(bus_id) else {
@@ -2051,6 +2110,62 @@ impl GraphRegistry {
             }
         }
         false
+    }
+
+    /// Prove zero arrival independently on both sides of the detector. A
+    /// device anywhere upstream could start declaring latency after admission.
+    /// Check both programme fan-ins and the source strip's own chain.
+    fn validate_detector_arrival(&self) -> Result<(), GraphRefusal> {
+        let Some(route) = &self.detector_route else {
+            return Ok(());
+        };
+        let source = self
+            .strips
+            .get(&route.source_strip_id)
+            .ok_or(GraphRefusal::DetectorEndpoint)?;
+        let device = self
+            .devices
+            .get(&route.target.device_id)
+            .ok_or(GraphRefusal::DetectorEndpoint)?;
+        let target = self
+            .strips
+            .get(&device.strip_id)
+            .ok_or(GraphRefusal::DetectorEndpoint)?;
+        if target.device_ids.first() != Some(&route.target.device_id) {
+            return Err(GraphRefusal::DetectorArrival);
+        }
+
+        let mut pending = vec![source, target];
+        let mut visited = HashSet::new();
+        while let Some(strip) = pending.pop() {
+            if !visited.insert(strip.native_id) {
+                continue;
+            }
+            if strip.native_id != target.native_id && !strip.device_ids.is_empty() {
+                return Err(GraphRefusal::DetectorArrival);
+            }
+            for upstream in self.strips.values() {
+                let sends_here = upstream
+                    .send_bus_ids
+                    .iter()
+                    .filter_map(|id| self.strips.get(id))
+                    .any(|bus| bus.native_id == strip.native_id);
+                if upstream.output == strip.route_target() || sends_here {
+                    pending.push(upstream);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn clear_detector_for_effect(&mut self, effect_id: usize) {
+        if self
+            .detector_route
+            .as_ref()
+            .is_some_and(|route| route.target.engine_plugin_id == effect_id)
+        {
+            self.detector_route = None;
+        }
     }
 
     /// Retire everything this registry built, returning the engine ops that do
@@ -2100,6 +2215,7 @@ impl GraphRegistry {
         self.timeline_owner = None;
         self.strips.clear();
         self.devices.clear();
+        self.detector_route = None;
         self.track_count = 0;
         self.bus_count = 0;
         self.automation_pending.clear();
@@ -2165,6 +2281,7 @@ impl GraphRegistry {
     /// owes the same way `map_batch` builds its own — from the registry as it
     /// stands once the release actually commits.
     pub(crate) fn release_engine_plugin(&mut self, engine_plugin_id: usize) -> EngineReleaseResult {
+        self.clear_detector_for_effect(engine_plugin_id);
         let mut released: Vec<String> = self
             .devices
             .iter()
@@ -3410,6 +3527,7 @@ enum HostedBindingLaw {
 pub(crate) struct HostedInstances {
     law: HostedBindingLaw,
     instances: HashMap<String, HostedInstance>,
+    engine_incarnation: Option<String>,
     /// Instance id → the first device that bound it. Offline only.
     bound: BTreeMap<String, String>,
 }
@@ -3461,6 +3579,7 @@ impl Eq for BoundHostedInstance {}
 
 impl HostedInstances {
     /// The live engine's own instances.
+    #[cfg(test)]
     fn engine(instances: HashMap<String, EngineOwnedDevice>) -> Self {
         Self {
             law: HostedBindingLaw::Engine,
@@ -3477,19 +3596,19 @@ impl HostedInstances {
                     )
                 })
                 .collect(),
+            engine_incarnation: None,
             bound: BTreeMap::new(),
         }
     }
 
-    /// The instances attached to the engine, as an offline render rebinds
-    /// them. Read off `engine_plugins` once, before the batch maps.
-    pub(crate) fn offline(state: &AppState) -> Result<Self, GraphRefusal> {
-        let engine_plugins = state
-            .engine_plugins
-            .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?;
-        Ok(Self {
-            law: HostedBindingLaw::Offline,
+    fn snapshot(
+        law: HostedBindingLaw,
+        engine_incarnation: Option<String>,
+        engine_plugins: &HashMap<String, EnginePluginInstanceData>,
+    ) -> Self {
+        Self {
+            law,
+            engine_incarnation,
             instances: engine_plugins
                 .iter()
                 .map(|(instance_id, instance)| {
@@ -3507,7 +3626,57 @@ impl HostedInstances {
                 })
                 .collect(),
             bound: BTreeMap::new(),
-        })
+        }
+    }
+
+    /// The instances attached to the engine, as an offline render rebinds them.
+    pub(crate) fn offline(state: &AppState) -> Result<Self, GraphRefusal> {
+        let registry = state
+            .graph
+            .lock()
+            .map_err(|error| GraphRefusal::lock_poisoned("graph registry", &error))?;
+        let engine_plugins = state
+            .engine_plugins
+            .lock()
+            .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?;
+        Ok(Self::snapshot(
+            HostedBindingLaw::Offline,
+            registry.engine_incarnation(),
+            &engine_plugins,
+        ))
+    }
+
+    fn resolve_detector(
+        &self,
+        target: &ClapDetectorTargetPayload,
+    ) -> Result<ClapDetectorBinding, GraphRefusal> {
+        if self.engine_incarnation.as_deref() != Some(target.engine_incarnation.as_str()) {
+            return Err(GraphRefusal::DetectorStale);
+        }
+        let instance = self
+            .instances
+            .get(&target.instance_id)
+            .ok_or(GraphRefusal::DetectorEndpoint)?;
+        if instance.device.engine_plugin_id != target.engine_plugin_id {
+            return Err(GraphRefusal::DetectorStale);
+        }
+        if instance.device.chain_kind != DeviceKind::Effect {
+            return Err(GraphRefusal::DetectorPort);
+        }
+        let runtime = instance
+            .live_runtime
+            .upgrade()
+            .ok_or(GraphRefusal::DetectorStale)?;
+        runtime
+            .try_with_control(Duration::from_millis(20), |plugin| {
+                plugin
+                    .resolve_clap_detector_input(target.port_id)
+                    .ok_or(GraphRefusal::DetectorPort)
+            })
+            .map_err(|error| match error {
+                crate::host::native_bridge::PluginControlError::Operation(reason) => reason,
+                _ => GraphRefusal::DetectorUnavailable,
+            })
     }
 
     /// What a device naming `instance_id` splices as, or `None` when it is
@@ -4314,6 +4483,14 @@ pub(crate) fn live_strip_reports(
 /// different id spaces — a hosted plugin's instance id against a Crumbs
 /// device's own id — and a miss in each carries its own reason. It is empty for
 /// every offline path: an offline render builds no Crumbs instance.
+fn is_detector_edit(command: &GraphCommandPayload) -> bool {
+    matches!(
+        command,
+        GraphCommandPayload::ConnectClapDetector { .. }
+            | GraphCommandPayload::DisconnectClapDetector { .. }
+    )
+}
+
 fn map_batch(
     batch: &GraphBatchPayload,
     registry: &mut GraphRegistry,
@@ -4373,7 +4550,15 @@ fn map_batch(
     let mut refusals: Vec<(usize, GraphRefusal)> = Vec::new();
     let mut budgets = QueueBudgets::seeded_from(registry);
 
+    let mut playing = false;
     for (index, command) in batch.commands.iter().enumerate() {
+        if let GraphCommandPayload::SetTransport { playing: next, .. } = command {
+            playing = *next;
+        }
+        if playing && is_detector_edit(command) {
+            refusals.push((index, GraphRefusal::DetectorRequiresStopped));
+            continue;
+        }
         if let Err(reason) = map_command(
             command,
             registry,
@@ -4396,6 +4581,8 @@ fn map_batch(
     if !refusals.is_empty() {
         return Err(GraphRefusal::Commands(refusals));
     }
+
+    registry.validate_detector_arrival()?;
 
     registry.automation_pending = budgets.automation;
     registry.device_param_pending = budgets.device_params;
@@ -4442,6 +4629,64 @@ const fn route_target_for(output: StripOutput) -> RouteTarget {
         StripOutput::Track(native_id) => RouteTarget::Track(native_id),
         StripOutput::Bus(native_id) => RouteTarget::Bus(native_id),
     }
+}
+
+fn connect_clap_detector(
+    source_strip_id: &str,
+    source_channel: DetectorChannelPayload,
+    target: &ClapDetectorTargetPayload,
+    registry: &mut GraphRegistry,
+    hosted: &HostedInstances,
+    ops: &mut Vec<GraphCommand>,
+) -> Result<(), GraphRefusal> {
+    if registry.detector_route.is_some() {
+        return Err(GraphRefusal::DetectorDuplicate);
+    }
+    let source = registry
+        .strips
+        .get(source_strip_id)
+        .ok_or(GraphRefusal::DetectorEndpoint)?;
+    let device = registry
+        .devices
+        .get(&target.device_id)
+        .ok_or(GraphRefusal::DetectorEndpoint)?;
+    if device.origin != DeviceOrigin::Hosted || device.native_effect_id != target.engine_plugin_id {
+        return Err(GraphRefusal::DetectorStale);
+    }
+    let destination = registry
+        .strips
+        .get(&device.strip_id)
+        .ok_or(GraphRefusal::DetectorEndpoint)?;
+    let destination_route = destination.route_target();
+    if registry.would_cycle(source, destination_route) {
+        return Err(GraphRefusal::ClosesCycle {
+            command: "connect-clap-detector",
+            strip_id: source_strip_id.to_owned(),
+        });
+    }
+    let binding = hosted.resolve_detector(target)?;
+    let source_route = source.route_target();
+    registry.detector_route = Some(AdmittedDetectorRoute {
+        source_strip_id: source_strip_id.to_owned(),
+        target: target.clone(),
+    });
+    if let Err(reason) = registry.validate_detector_arrival() {
+        registry.detector_route = None;
+        return Err(reason);
+    }
+    ops.push(GraphCommand::SetDetectorRoute(Some(DetectorRoute {
+        source: route_target_for(source_route),
+        source_channel: match source_channel {
+            DetectorChannelPayload::Left => DetectorSourceChannel::Left,
+            DetectorChannelPayload::Right => DetectorSourceChannel::Right,
+        },
+        target: route_target_for(destination_route),
+        effect_id: target.engine_plugin_id,
+        port_id: target.port_id,
+        input_layout: binding.layout,
+        input_channel: binding.channel,
+    })));
+    Ok(())
 }
 
 #[allow(clippy::too_many_lines)]
@@ -4685,6 +4930,32 @@ fn map_command(
             );
             registry.bus_count += 1;
             touch(touched, bus_id);
+            Ok(())
+        }
+
+        GraphCommandPayload::ConnectClapDetector {
+            source_strip_id,
+            source_channel,
+            target,
+        } => connect_clap_detector(
+            source_strip_id,
+            *source_channel,
+            target,
+            registry,
+            hosted,
+            ops,
+        ),
+
+        GraphCommandPayload::DisconnectClapDetector { target } => {
+            if !registry
+                .detector_route
+                .as_ref()
+                .is_some_and(|route| route.target == *target)
+            {
+                return Err(GraphRefusal::DetectorStale);
+            }
+            registry.detector_route = None;
+            ops.push(GraphCommand::SetDetectorRoute(None));
             Ok(())
         }
 
@@ -4957,6 +5228,7 @@ fn map_command(
             }
             ops.push(remove_device_op(strip.kind, strip.native_id, &device));
             registry.devices.remove(device_id);
+            registry.clear_detector_for_effect(device.native_effect_id);
             // A retirement takes the device's `DeviceParamQueue` with it,
             // pending changes and all, and graph effect ids are never reused
             // (the allocator is monotonic) — so the ledger's window for this
@@ -6388,23 +6660,17 @@ async fn apply_live_batch(
     // lookup and binds on the *next* batch instead. That one-batch lag is the
     // cost of never reporting an engine-owned plugin on a rejected result, and
     // the producer resends its topology on every play.
-    let mut hosted = HostedInstances::engine(
-        state
+    let mut hosted = {
+        let instances = state
             .engine_plugins
             .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?
-            .iter()
-            .map(|(instance_id, instance)| {
-                (
-                    instance_id.clone(),
-                    EngineOwnedDevice {
-                        engine_plugin_id: instance.engine_plugin_id,
-                        chain_kind: instance.chain_kind,
-                    },
-                )
-            })
-            .collect(),
-    );
+            .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?;
+        HostedInstances::snapshot(
+            HostedBindingLaw::Engine,
+            registry_guard.engine_incarnation(),
+            &instances,
+        )
+    };
 
     // The Crumbs instances a device may be spliced onto, read here for the
     // same reason. Unlike hosted plugins, the attach that can add to this
@@ -6457,6 +6723,17 @@ async fn apply_live_batch(
             "Native NAM fence exceeds JSON safe integer range".into(),
         ));
     }
+    // This snapshot pairs stopped state with the fence that published it.
+    // An earlier queued Play is authoritative even before it reaches the callback.
+    let has_detector_edit = batch.commands.iter().any(is_detector_edit);
+    if has_detector_edit {
+        let position = engine.transport_position_snapshot();
+        if position.playing || position.batches_applied != baseline_fence {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::DetectorRequiresStopped.to_string(),
+            ));
+        }
+    }
     let correlation = batch.correlation.clone();
     let mut working = registry_guard.clone();
     let mut mapped = match map_batch(
@@ -6491,7 +6768,7 @@ async fn apply_live_batch(
     // A preview-only batch has nothing to prepare, so its lookup and fence
     // share the same guards. An unrelated batch cannot invalidate an exact
     // release to a Grand Boule it leaves in place.
-    let native_receipts = if preview_only {
+    let native_receipts = if preview_only || (has_detector_edit && native_transaction.is_none()) {
         Vec::new()
     } else {
         drop(engine_guard);
@@ -6553,6 +6830,32 @@ async fn apply_live_batch(
                     attached_crumbs.named_with(&attached_crumbs_this_batch),
                 ),
             );
+        }
+    }
+
+    if has_detector_edit {
+        // If this batch prepared a model, the guards were temporarily released.
+        // Revalidate the actual stopped callback and the still live binding.
+        let position = engine.transport_position_snapshot();
+        if position.playing || position.batches_applied != baseline_fence {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::DetectorRequiresStopped.to_string(),
+            ));
+        }
+        if let Some(route) = &working.detector_route {
+            let binding = match hosted.resolve_detector(&route.target) {
+                Ok(binding) => binding,
+                Err(reason) => {
+                    return result_json(&GraphApplyResultPayload::rejected(reason.to_string()))
+                }
+            };
+            for op in mapped.ops.iter_mut().rev() {
+                if let GraphCommand::SetDetectorRoute(Some(route)) = op {
+                    route.input_layout = binding.layout;
+                    route.input_channel = binding.channel;
+                    break;
+                }
+            }
         }
     }
 
@@ -7267,7 +7570,14 @@ fn render_offline_ops(
             .register(&mut renderer, &scheduled_note_events(&ops))
             .map_err(GraphRefusal::OfflineRender)?;
     }
-    for op in ops {
+    for mut op in ops {
+        if let GraphCommand::SetDetectorRoute(Some(route)) = &mut op {
+            let binding = plugins
+                .and_then(|plugins| plugins.resolve_clap_detector(route.effect_id, route.port_id))
+                .ok_or(GraphRefusal::DetectorOfflinePort)?;
+            route.input_layout = binding.layout;
+            route.input_channel = binding.channel;
+        }
         renderer.push(op).map_err(GraphRefusal::OfflineCommand)?;
     }
     let head_frames = match head {

@@ -14,9 +14,10 @@ use crate::clap_wrapper::ClapWrapper;
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, EditorWindowAsks, EditorWindowResizer,
-    HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime, LatencyChangeNotifier,
-    PluginError, PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
+    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapDetectorBinding, EditorWindowAsks,
+    EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime,
+    LatencyChangeNotifier, PluginError, PluginHostRequestNotifier, ProcessingGate, ServiceChange,
+    SharedEditorWindow,
 };
 use crate::vst3_wrapper::Vst3Wrapper;
 use std::ffi::c_void;
@@ -47,6 +48,15 @@ impl std::error::Error for CommandFixtureError {}
 pub enum HostedRuntime {
     Clap(ClapWrapper),
     Vst3(Vst3Wrapper),
+}
+
+impl HostedRuntime {
+    pub fn resolve_clap_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
+        match self {
+            Self::Clap(plugin) => plugin.resolve_detector_input(port_id),
+            Self::Vst3(_) => None,
+        }
+    }
 }
 
 impl From<ClapWrapper> for HostedRuntime {
@@ -234,6 +244,34 @@ impl HostedPluginRuntime for HostedRuntime {
             midi_events,
             parameter_updates,
         ))
+    }
+
+    fn process_with_detector(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        detector: Option<(ClapDetectorBinding, &[f32])>,
+    ) {
+        match self {
+            Self::Clap(plugin) => plugin.process_with_detector(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+                detector,
+            ),
+            Self::Vst3(plugin) => plugin.process_with_midi_and_parameters(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+            ),
+        }
     }
 
     fn apply_host_parameter_write_to_editor(&mut self, param_id: u32, value: f64) {
