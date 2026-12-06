@@ -22,6 +22,7 @@ import { captureProjectRootIdentity } from '../captureProjectRootIdentity';
 import { compactProject } from '../compactProject';
 import { prepareExternalProjectDocument } from '../prepareExternalProjectDocument';
 import { encodeSdawFile } from '../sdawFileFormat/encodeSdawFile';
+import { sessionUndoWitnessStampPort } from '../sessionUndoWitnessStampPort';
 import { whenBranchStateSettled } from '../whenBranchStateSettled';
 
 class UnavailableWorker {
@@ -34,6 +35,8 @@ const projectId = '00000000-0000-4000-8000-000000000001';
 
 describe('external project document preflight and commit', () => {
     beforeEach(() => {
+        // App boot fills the Command port. This fixture enters persistence directly.
+        vi.spyOn(sessionUndoWitnessStampPort, 'stamp').mockImplementation(() => undefined);
         localStorage.clear();
         vi.stubGlobal('indexedDB', new IDBFactory());
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);

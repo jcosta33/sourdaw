@@ -221,6 +221,10 @@ pub(crate) enum GraphRefusal {
     PreviewLiveOnly,
     PreviewNoteOutOfRange,
     PreviewVelocityOutOfRange,
+    InputMonitorLiveOnly,
+    InputMonitorNeedsCarriedTrack {
+        track_id: String,
+    },
 
     NamAdmission(NamAdmissionError),
     NamPayloadLimit,
@@ -648,6 +652,10 @@ impl fmt::Display for GraphRefusal {
                 f.write_str("Grand Boule preview target generation is stale")
             }
             Self::PreviewLiveOnly => f.write_str(GRAND_BOULE_PREVIEW_LIVE_ONLY),
+            Self::InputMonitorLiveOnly => f.write_str("Track input monitoring needs a live audio device"),
+            Self::InputMonitorNeedsCarriedTrack { track_id } => {
+                write!(f, "Track '{track_id}' needs a carried native rack to monitor input")
+            }
             Self::PreviewNoteOutOfRange => {
                 f.write_str("Grand Boule preview note must be in A0 through C8")
             }
