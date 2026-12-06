@@ -100,6 +100,10 @@ function run(root: string, version = VERSION, revision = REVISION, preload?: str
     return spawnSync(process.execPath, [...nodeArgs, CLI, root, version, revision], { encoding: 'utf8' });
 }
 
+function assemble(root: string, revision = REVISION) {
+    return spawnSync(process.execPath, [CLI, '--print-manifest', root, VERSION, revision], { encoding: 'utf8' });
+}
+
 function expectFailure(result: ReturnType<typeof run>, message: string): void {
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
@@ -139,6 +143,41 @@ afterEach(() => {
     for (const root of roots.splice(0)) {
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+describe('desktop release asset manifest assembly', () => {
+    it('prints a manifest derived from four packages that the verifier accepts', () => {
+        const { root, manifest } = fixture();
+        rmSync(join(root, MANIFEST));
+
+        const result = assemble(root);
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual(manifest);
+        writeFileSync(join(root, MANIFEST), result.stdout, { flag: 'wx' });
+        expect(run(root).status).toBe(0);
+    });
+
+    it('emits no manifest when package bytes disagree with the smoke receipt', () => {
+        const { root, dmg } = fixture();
+        rmSync(join(root, MANIFEST));
+        writeFileSync(join(root, dmg.asset.name), 'DMG');
+
+        expectFailure(assemble(root), 'dmg.json: artifact identity');
+    });
+
+    it('emits no manifest when the smoke receipts belong to another source revision', () => {
+        const { root } = fixture();
+        rmSync(join(root, MANIFEST));
+
+        expectFailure(assemble(root, OTHER_REVISION), 'dmg.json: smoke receipt has the wrong source revision');
+    });
+
+    it('refuses a directory that already contains a manifest', () => {
+        const { root } = fixture();
+
+        expectFailure(assemble(root), `unexpected entry ${MANIFEST}`);
+    });
 });
 
 describe('desktop release asset verification CLI', () => {
