@@ -23,7 +23,7 @@ import { SAMPLE_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { basename_from_path } from '#/utils/path-basename';
 
-import { type FolderNode, type SampleRecord, isBrowserDecodeRisky, toBpm } from '../../models/LibraryTypes';
+import { type Bpm, type FolderNode, type SampleRecord, isBrowserDecodeRisky, toBpm } from '../../models/LibraryTypes';
 import {
     defaultLibraryState,
     libraryStore,
@@ -47,6 +47,33 @@ import { LibraryRootCard } from '../components/LibraryRootCard';
 import { SampleRow } from '../components/SampleRow';
 
 import { SpatialMapRenderer } from './SpatialMapRenderer';
+
+function startSampleDrag(
+    event: React.DragEvent,
+    sample: SampleRecord,
+    sync: boolean,
+    sourceBpm: Bpm | undefined
+): void {
+    const timing = sync ? { mode: 'sync', sourceBpm } : { mode: 'raw' };
+    if (timing.mode === 'sync' && timing.sourceBpm === undefined) {
+        event.preventDefault();
+        notifyUser('Enter a source BPM from 20 to 400, or turn off Sync to place the original audio.', 'warning');
+        return;
+    }
+    event.dataTransfer.setData(
+        SAMPLE_DRAG_MIME_TYPE,
+        JSON.stringify({
+            name: sample.displayName,
+            id: sample.id,
+            path: sample.relativePath,
+            libraryRootId: sample.libraryRootId,
+            bpm: sample.analysis?.bpm,
+            key: sample.analysis?.key,
+            timing,
+        })
+    );
+    event.dataTransfer.effectAllowed = 'copy';
+}
 
 type PreviewSchedule = NonNullable<Parameters<typeof playAudioBufferPreview>[0]['schedule']>;
 
@@ -235,6 +262,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
         const bpm = sample.analysis?.bpm;
         return bpm !== undefined && Number.isFinite(bpm) && bpm > 0 ? String(bpm) : '';
     };
+    const readSourceBpm = (sample: SampleRecord) => toBpm(Number(sourceBpmDraft(sample)));
     const moveListFocus = (next: number): void => {
         const clamped = Math.max(0, Math.min(shownFiles.length - 1, next));
         setActiveIndex(clamped);
@@ -280,7 +308,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
         if (sampleIndex !== -1) {
             setActiveIndex(sampleIndex);
         }
-        const sourceBpm = toBpm(Number(sourceBpmDraft(sample)));
+        const sourceBpm = readSourceBpm(sample);
         if (sourceBpm === undefined) {
             notifyUser('Enter a source BPM from 20 to 400, or turn off Sync to audition in Raw mode.', 'warning');
             return;
@@ -672,19 +700,8 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                                     onToggleFavorite={() => void toggleFavorite(sample.id)}
                                     onFindSimilar={() => handleFindSimilar(sample)}
                                     onAddToTrack={addToTrackHandler(sample)}
-                                    onDragStart={(e) => {
-                                        e.dataTransfer.setData(
-                                            SAMPLE_DRAG_MIME_TYPE,
-                                            JSON.stringify({
-                                                name: sample.displayName,
-                                                id: sample.id,
-                                                path: sample.relativePath,
-                                                libraryRootId: sample.libraryRootId,
-                                                bpm: sample.analysis?.bpm,
-                                                key: sample.analysis?.key,
-                                            })
-                                        );
-                                        e.dataTransfer.effectAllowed = 'copy';
+                                    onDragStart={(event) => {
+                                        startSampleDrag(event, sample, syncToProjectTempo, readSourceBpm(sample));
                                     }}
                                     onClick={() => {
                                         setActiveIndex(index);
