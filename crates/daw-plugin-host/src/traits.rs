@@ -902,7 +902,6 @@ pub trait HostedPluginRuntime: AudioPlugin {
     );
 
     /// Process a block with an optional, control-resolved CLAP detector.
-    #[allow(clippy::too_many_arguments)]
     fn process_with_detector(
         &mut self,
         inputs: &[&[f32]],

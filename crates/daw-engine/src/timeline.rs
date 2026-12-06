@@ -3082,8 +3082,10 @@ impl TimelineGraph {
                         frames,
                         left,
                         right,
-                        &mut generator_left[..frames],
-                        &mut generator_right[..frames],
+                        (
+                            &mut generator_left[..frames],
+                            &mut generator_right[..frames],
+                        ),
                         detector_route
                             .filter(|route| route.target == target)
                             .map(|route| (route, &*detector_scratch)),
@@ -3193,8 +3195,10 @@ impl TimelineGraph {
                         frames,
                         left,
                         right,
-                        &mut generator_left[..frames],
-                        &mut generator_right[..frames],
+                        (
+                            &mut generator_left[..frames],
+                            &mut generator_right[..frames],
+                        ),
                         detector_route
                             .filter(|route| route.target == target)
                             .map(|route| (route, &*detector_scratch)),
@@ -3463,15 +3467,13 @@ fn render_track_source(
 /// so the strip's own material has to leave the device that late as well. That
 /// is what makes the summed declared latency of a chain the arrival its strip
 /// really has.
-#[allow(clippy::too_many_arguments)]
 fn run_device_chain(
     chain: &[ChainEntry],
     devices: &mut impl DeviceChain,
     frames: usize,
     left: &mut [f32],
     right: &mut [f32],
-    generator_left: &mut [f32],
-    generator_right: &mut [f32],
+    (generator_left, generator_right): (&mut [f32], &mut [f32]),
     detector: Option<(DetectorRoute, &[f32])>,
 ) {
     for entry in chain {

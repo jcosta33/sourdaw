@@ -2988,7 +2988,6 @@ impl ClapWrapper {
         );
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn process_with_detector(
         &mut self,
         inputs: &[&[f32]],

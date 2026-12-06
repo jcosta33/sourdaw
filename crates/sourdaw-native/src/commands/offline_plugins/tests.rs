@@ -1829,7 +1829,6 @@ fn a_track_output_reaches_the_hosted_programme_ports_on_the_native_callback() {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
 fn native_clap_detector_preserves_stereo_pcm_across_live_and_offline_blocks() {
     use sourdaw_harness_fx::{CLAP_DETECTOR_PLUGIN_ID, CLAP_DETECTOR_PORT_ID};
 
@@ -1984,7 +1983,12 @@ fn native_clap_detector_preserves_stereo_pcm_across_live_and_offline_blocks() {
     }
     let assert_monitor = |output: &mut daw_engine::CaptureLifecycleDriver,
                           expected: &[[f32; 2]]| {
-        for (block, expected) in expected.chunks_exact(BLOCK).enumerate() {
+        let (blocks, remainder) = expected.as_chunks::<BLOCK>();
+        assert!(
+            remainder.is_empty(),
+            "expected PCM fills whole callback blocks"
+        );
+        for (block, expected) in blocks.iter().enumerate() {
             output.service_owner_commands();
             let pcm = assert_no_alloc::assert_no_alloc(|| output.render_pcm(BLOCK))
                 .expect("native stereo callback PCM");

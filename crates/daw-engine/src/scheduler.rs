@@ -8953,10 +8953,12 @@ impl AudioScheduler {
                 &self.transport,
                 self.sample_rate,
                 &mut self.midi_rt_diagnostics,
-                left,
-                right,
-                frames,
-                None,
+                DeviceAudioSpan {
+                    left,
+                    right,
+                    frames,
+                    detector: None,
+                },
             );
         }
 
@@ -9001,10 +9003,12 @@ impl AudioScheduler {
                 &self.transport,
                 self.sample_rate,
                 &mut self.midi_rt_diagnostics,
-                discard_left,
-                discard_right,
-                frames,
-                None,
+                DeviceAudioSpan {
+                    left: discard_left,
+                    right: discard_right,
+                    frames,
+                    detector: None,
+                },
             );
         }
 
@@ -9143,6 +9147,13 @@ struct TrackDeviceChain<'a> {
     sample_rate: f32,
 }
 
+struct DeviceAudioSpan<'a> {
+    left: &'a mut [f32],
+    right: &'a mut [f32],
+    frames: usize,
+    detector: Option<DetectorInput<'a>>,
+}
+
 /// Run a device's own pass: the MIDI it is holding, then its audio.
 ///
 /// The dry line is not touched here. What a device's line holds is decided by
@@ -9150,16 +9161,17 @@ struct TrackDeviceChain<'a> {
 /// handed, a generator's holds the chain signal the generator never sees — so
 /// each caller takes that line's one pass for the block itself.
 #[inline]
-#[allow(clippy::too_many_arguments)]
 fn process_device(
     effect: &mut ActiveEffect,
     transport: &TransportState,
     sample_rate: f32,
     midi_rt_diagnostics: &mut ActiveMidiRtDiagnostics,
-    left: &mut [f32],
-    right: &mut [f32],
-    frames: usize,
-    detector: Option<DetectorInput<'_>>,
+    DeviceAudioSpan {
+        left,
+        right,
+        frames,
+        detector,
+    }: DeviceAudioSpan<'_>,
 ) {
     effect.probability_evaluator.process_midi_with_diagnostics(
         &mut effect.pending_midi,
@@ -9330,10 +9342,12 @@ impl DeviceChain for TrackDeviceChain<'_> {
             &self.transport,
             self.sample_rate,
             self.midi_rt_diagnostics,
-            left,
-            right,
-            frames,
-            detector,
+            DeviceAudioSpan {
+                left,
+                right,
+                frames,
+                detector,
+            },
         );
     }
 
@@ -9375,10 +9389,12 @@ impl DeviceChain for TrackDeviceChain<'_> {
                 &self.transport,
                 self.sample_rate,
                 self.midi_rt_diagnostics,
-                scratch_left,
-                scratch_right,
-                frames,
-                None,
+                DeviceAudioSpan {
+                    left: scratch_left,
+                    right: scratch_right,
+                    frames,
+                    detector: None,
+                },
             );
         }
 
