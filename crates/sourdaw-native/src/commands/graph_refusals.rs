@@ -415,6 +415,10 @@ pub(crate) enum GraphRefusal {
         device_id: String,
         key: String,
     },
+    NoStockFilterParameter {
+        device_id: String,
+        key: String,
+    },
     NoStockGainParameter {
         device_id: String,
         key: String,
@@ -874,6 +878,9 @@ impl fmt::Display for GraphRefusal {
             ),
             Self::NoStockEqParameter { device_id, key } => {
                 write!(f, "device '{device_id}' has no stock EQ parameter '{key}'")
+            }
+            Self::NoStockFilterParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock Filter parameter '{key}'")
             }
             Self::NoStockGainParameter { device_id, key } => {
                 write!(f, "device '{device_id}' has no stock Gain parameter '{key}'")

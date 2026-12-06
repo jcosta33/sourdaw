@@ -21,6 +21,7 @@ use crate::plugin_slot::{
     TransportState,
 };
 pub use crate::stock_eq::StockEqBody;
+pub use crate::stock_filter::StockFilterBody;
 #[cfg(test)]
 use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
@@ -319,6 +320,7 @@ pub enum BuiltinEffectType {
     Scoring,
     TransientShaper,
     StockEq,
+    StockFilter,
     StockGain,
 }
 
@@ -342,6 +344,7 @@ impl BuiltinEffectType {
             Self::Scoring => "native-scoring",
             Self::TransientShaper => "transient-shaper",
             Self::StockEq => "builtin-eq",
+            Self::StockFilter => "builtin-filter",
             Self::StockGain => "builtin-gain",
         }
     }
@@ -365,6 +368,7 @@ impl BuiltinEffectType {
             "native-scoring" => Some(Self::Scoring),
             "transient-shaper" => Some(Self::TransientShaper),
             "builtin-eq" => Some(Self::StockEq),
+            "builtin-filter" => Some(Self::StockFilter),
             "builtin-gain" => Some(Self::StockGain),
             _ => None,
         }
@@ -406,6 +410,7 @@ impl BuiltinEffectType {
             Self::Scoring => false,
             Self::TransientShaper => false,
             Self::StockEq => false,
+            Self::StockFilter => false,
             Self::StockGain => false,
         }
     }
@@ -438,6 +443,7 @@ impl BuiltinEffectType {
             | Self::Scoring
             | Self::TransientShaper
             | Self::StockEq
+            | Self::StockFilter
             | Self::StockGain => &[],
         }
     }
@@ -1211,6 +1217,7 @@ pub enum PluginCore {
     Scoring(Box<ScoringBody>),
     TransientShaper(Box<TransientShaperBody>),
     StockEq(Box<StockEqBody>),
+    StockFilter(Box<StockFilterBody>),
     StockGain(StockGainBody),
     Native(Box<dyn NativePlugin>),
 }
@@ -1259,6 +1266,7 @@ impl PluginCore {
                 Self::transient_shaper_with_patch(sample_rate, &[])?
             }
             BuiltinEffectType::StockEq => Self::stock_eq_with_patch(sample_rate, &[]),
+            BuiltinEffectType::StockFilter => Self::stock_filter_with_patch(sample_rate, &[]),
             BuiltinEffectType::StockGain => Self::stock_gain_with_patch(&[]),
         })
     }
@@ -1501,6 +1509,16 @@ impl PluginCore {
         Self::StockEq(Box::new(body))
     }
 
+    pub fn stock_filter_with_patch(sample_rate: f32, patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockFilterBody::new(sample_rate);
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockFilter(Box::new(body))
+    }
+
     pub fn stock_gain_with_patch(patch: &[(BuiltinParamName, f32)]) -> Self {
         let mut body = StockGainBody { amplitude: 1.0 };
         for (name, value) in patch {
@@ -1526,6 +1544,7 @@ impl PluginCore {
             Self::Knead(_)
             | Self::TransientShaper(_)
             | Self::StockEq(_)
+            | Self::StockFilter(_)
             | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
@@ -1560,6 +1579,7 @@ impl PluginCore {
             Self::Scoring(_) => Some(BuiltinEffectType::Scoring),
             Self::TransientShaper(_) => Some(BuiltinEffectType::TransientShaper),
             Self::StockEq(_) => Some(BuiltinEffectType::StockEq),
+            Self::StockFilter(_) => Some(BuiltinEffectType::StockFilter),
             Self::StockGain(_) => Some(BuiltinEffectType::StockGain),
             Self::Native(_) => None,
         }
@@ -1593,6 +1613,7 @@ impl PluginCore {
             Self::Knead(_)
             | Self::TransientShaper(_)
             | Self::StockEq(_)
+            | Self::StockFilter(_)
             | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
@@ -1633,6 +1654,7 @@ impl PluginCore {
             Self::Knead(_)
             | Self::TransientShaper(_)
             | Self::StockEq(_)
+            | Self::StockFilter(_)
             | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
@@ -1661,6 +1683,7 @@ impl PluginCore {
             Self::Knead(_)
             | Self::TransientShaper(_)
             | Self::StockEq(_)
+            | Self::StockFilter(_)
             | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
@@ -1716,6 +1739,7 @@ impl PluginCore {
             Self::Knead(_)
             | Self::TransientShaper(_)
             | Self::StockEq(_)
+            | Self::StockFilter(_)
             | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
@@ -4897,6 +4921,7 @@ fn apply_builtin_named_param(instance: &mut PluginCore, name: &str, value: f32) 
         PluginCore::Proof(body) => body.set_param(name, value),
         PluginCore::TransientShaper(body) => body.set_param(name, value),
         PluginCore::StockEq(body) => body.set_param(name, value),
+        PluginCore::StockFilter(body) => body.set_param(name, value),
         PluginCore::StockGain(body) => body.set_param(name, value),
         PluginCore::Scoring(body) => {
             body.set_param(name, value);
@@ -9083,6 +9108,9 @@ fn process_device(
         PluginCore::StockEq(body) => {
             body.process(left, right, frames);
         }
+        PluginCore::StockFilter(body) => {
+            body.process(left, right, frames);
+        }
         PluginCore::StockGain(body) => {
             body.process(left, right, frames);
         }
@@ -10214,6 +10242,7 @@ mod tests {
             BuiltinEffectType::Scoring,
             BuiltinEffectType::TransientShaper,
             BuiltinEffectType::StockEq,
+            BuiltinEffectType::StockFilter,
             BuiltinEffectType::StockGain,
         ] {
             // No wildcard: a variant added to the registry and forgotten in
@@ -10233,6 +10262,7 @@ mod tests {
                 | BuiltinEffectType::Scoring
                 | BuiltinEffectType::TransientShaper
                 | BuiltinEffectType::StockEq
+                | BuiltinEffectType::StockFilter
                 | BuiltinEffectType::StockGain => {}
             }
             assert_eq!(

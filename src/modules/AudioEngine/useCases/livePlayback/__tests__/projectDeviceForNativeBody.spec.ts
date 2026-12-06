@@ -166,6 +166,25 @@ describe('projectDeviceForNativeBody', () => {
         expect(body.addressesParameter('unknown')).toBe(false);
     });
 
+    it('projects the saved Filter controls under the native parameter names', () => {
+        const device = createDevice({
+            id: 'filter',
+            type: 'builtin-filter',
+            parameterValues: {
+                'filter-cutoff': 6000,
+                'filter-resonance': 12,
+                'filter-type': 0.5,
+                unrelated: 42,
+            },
+        });
+
+        expect(projectDeviceForNativeBody(device).parameterValues).toEqual({
+            cutoff_hz: 6000,
+            resonance: 12,
+            filter_type: 0.5,
+        });
+    });
+
     it('projects the saved stock Gain level in decibels', () => {
         const projected = projectDeviceForNativeBody(
             createDevice({
@@ -179,7 +198,7 @@ describe('projectDeviceForNativeBody', () => {
     });
 
     it('returns a device of a type the engine builds no body for exactly as it stands', () => {
-        const device = createDevice({ id: 'device-a', type: 'builtin-filter', parameterValues: { oscEngine: 2 } });
+        const device = createDevice({ id: 'device-a', type: 'builtin-autopan', parameterValues: { oscEngine: 2 } });
 
         expect(projectDeviceForNativeBody(device)).toBe(device);
     });
@@ -280,7 +299,7 @@ describe('projectDeviceForNativeBody', () => {
         });
 
         projectDeviceForNativeBody(
-            createDevice({ id: 'device-a', type: 'builtin-filter', deviceState: A_DEVICE_STATE })
+            createDevice({ id: 'device-a', type: 'builtin-autopan', deviceState: A_DEVICE_STATE })
         );
 
         expect(called).toBe(false);

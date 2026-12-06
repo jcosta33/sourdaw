@@ -367,6 +367,30 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('audio-1')).toEqual({ carrier: 'native' });
     });
 
+    it('carries a Filter and an attached hosted effect through a bus with a Filter', () => {
+        const carriers = carriersOf({
+            stripTracks: [
+                createTrack({
+                    id: 'audio-1',
+                    outputId: 'bus-1',
+                    devices: [
+                        createDevice({ id: 'filter', parameterValues: { 'filter-cutoff': 500, 'filter-type': 1 } }),
+                        pluginDevice({ id: 'plugin', name: 'Harness Effect', instanceId: 'i1' }),
+                    ],
+                }),
+                createTrack({
+                    id: 'bus-1',
+                    kind: 'bus',
+                    devices: [createDevice({ id: 'bus-filter', parameterValues: { 'filter-resonance': 2 } })],
+                }),
+            ],
+            attachedInstanceIds: new Set(['i1']),
+            programme: programmeFor(['audio-1']),
+        });
+
+        expect(carriers.get('audio-1')).toEqual({ carrier: 'native' });
+    });
+
     // Rule 2. The live input reaches the Web Audio strip and nothing else, so
     // gating that strip would take a musician's own signal out of their
     // headphones mid-take.
@@ -387,13 +411,13 @@ describe('projectStripCarriers', () => {
         const carrier = carrierOf(
             {
                 stripTracks: [
-                    createTrack({ id: 'audio-1', devices: [createDevice({ id: 'd', type: 'builtin-filter' })] }),
+                    createTrack({ id: 'audio-1', devices: [createDevice({ id: 'd', type: 'builtin-autopan' })] }),
                 ],
             },
             'audio-1'
         );
 
-        expect(carrier).toEqual({ carrier: 'web', reason: 'device builtin-filter has no native body' });
+        expect(carrier).toEqual({ carrier: 'web', reason: 'device builtin-autopan has no native body' });
     });
 
     it('carries a track whose whole chain the engine builds', () => {
@@ -534,7 +558,9 @@ describe('projectStripCarriers', () => {
 
     it('passes a frozen strip, whose bake replaces the chain rather than feeding it', () => {
         const carriers = carriersOf({
-            stripTracks: [createTrack({ id: 'audio-1', devices: [createDevice({ id: 'd', type: 'builtin-filter' })] })],
+            stripTracks: [
+                createTrack({ id: 'audio-1', devices: [createDevice({ id: 'd', type: 'builtin-autopan' })] }),
+            ],
             attachedInstanceIds: new Set(),
             programme: programmeFor(['audio-1'], ['audio-1']),
             inputMonitoredTrackIds: new Set(),

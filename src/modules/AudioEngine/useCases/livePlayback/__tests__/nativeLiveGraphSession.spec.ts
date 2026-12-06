@@ -2429,7 +2429,13 @@ describe('startNativeLiveGraphSession', () => {
                     kind: 'midi',
                     devices: [
                         { id: 'ferm-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
-                        { id: 'filt-1', name: 'Filter', type: 'builtin-filter', bypassed: false, parameterValues: {} },
+                        {
+                            id: 'pan-1',
+                            name: 'Auto-Pan',
+                            type: 'builtin-autopan',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
                     ],
                     clips: [midiClip('clip-1', 'midi-1')],
                 }),

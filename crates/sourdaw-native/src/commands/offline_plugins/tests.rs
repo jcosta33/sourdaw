@@ -13,12 +13,15 @@
 
 use super::*;
 use crate::block_on_test;
+use crate::commands::crumbs::CrumbsState;
 use crate::commands::graph::{
-    render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest, MAX_OFFLINE_RENDER_FRAMES,
+    apply_graph_commands, render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest,
+    MAX_OFFLINE_RENDER_FRAMES,
 };
 use crate::commands::plugins::{
     create_hosted_runtime, read_plugin_state_chunk, VettedRegistryEntry,
 };
+use crate::host::native_bridge::HostedPluginSlot;
 use crate::host::plugin_folder_grants::grant_at;
 use crate::host::plugin_folder_grants::test_support::TempTree;
 use crate::host::plugin_registry_store::plugin_file_fingerprint;
@@ -1616,6 +1619,236 @@ fn a_clap_instrument_prints_the_notes_scheduled_on_it_on_their_samples() {
 #[test]
 fn a_vst3_instrument_prints_the_notes_scheduled_on_it_on_their_samples() {
     a_hosted_instrument_prints_the_notes_scheduled_on_it(Format::Vst3);
+}
+
+fn mixed_midi_print_preserves_both_instruments_and_rack_timing(format: Format) {
+    const FERMENTER_ON: usize = 480;
+    const FERMENTER_OFF: usize = 2_048;
+    const DRY_MARKER: usize = 1_081;
+    const GAIN_CHANGE: usize = 2 * daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+
+    let fx = InstalledFx::create(&format!("mixed-midi-{format:?}"));
+    let (state, _live_instrument) = state_with_live_instrument(&fx, format);
+    let effect_device = attach_second_live_fx(&fx, &state);
+    let ui = RecordingUiThread::start();
+    let seams = fx.seams();
+
+    let fermenter = vec![
+        strip(
+            "fermenter",
+            json!([{ "id": "d-fermenter", "type": "fermenter", "bypassed": false,
+                     "parameterValues": {} }]),
+        ),
+        json!({ "kind": "schedule-midi", "trackId": "fermenter", "deviceId": "d-fermenter",
+                "probabilitySeed": 0, "notes": [note(FERMENTER_ON, 55, 101, true),
+                                                  note(FERMENTER_OFF, 55, 0, false)] }),
+    ];
+    let dry_fermenter = render(batch(fermenter.clone()), &state, &ui, &seams, None)
+        .expect("the isolated Fermenter note prints");
+    assert!(dry_fermenter[..FERMENTER_ON]
+        .iter()
+        .all(|sample| *sample == 0.0));
+    assert!(
+        dry_fermenter[FERMENTER_ON..HELD_NOTES[0].0]
+            .iter()
+            .any(|sample| *sample != 0.0),
+        "Fermenter sounds before the first hosted note"
+    );
+
+    let mut commands = fermenter;
+    commands.extend(held_note_commands());
+    commands.extend([
+        strip(
+            "midi-rack",
+            json!([
+                { "id": "d-gain", "type": "builtin-gain", "bypassed": false,
+                  "parameterValues": { "gain_db": -20 } },
+                effect_device,
+            ]),
+        ),
+        strip("dry", json!([])),
+        json!({ "kind": "set-track-output", "trackId": "fermenter",
+                "target": { "kind": "track", "trackId": "midi-rack" } }),
+        json!({ "kind": "set-track-output", "trackId": "t1",
+                "target": { "kind": "track", "trackId": "midi-rack" } }),
+        clip("dry", "impulse", DRY_MARKER, 4),
+        json!({ "kind": "write-device-parameter",
+                "target": { "kind": "device-parameter", "trackId": "midi-rack",
+                            "deviceId": "d-gain", "parameterId": "gain_db" },
+                "write": { "shape": "step", "time": GAIN_CHANGE as f64 / EXPORT_RATE,
+                           "value": 0 } }),
+    ]);
+    let print = render(batch(commands), &state, &ui, &seams, None)
+        .expect("the two instruments and their shared rack print offline");
+
+    // The hosted instrument's own fixture law gives exact, distinct held
+    // levels. The Gain step falls inside the first held note. A Gain placed
+    // after the effect would change its two delayed taps too early.
+    let gained: Vec<f32> = dry_fermenter
+        .into_iter()
+        .zip(the_held_notes_printed(format))
+        .enumerate()
+        .map(|(frame, (builtin, hosted))| {
+            let gain = if frame < GAIN_CHANGE { 0.1 } else { 1.0 };
+            (builtin + hosted) * gain
+        })
+        .collect();
+    let mut expected = through_the_effect(&gained, |_| LIVE_GAIN as f32);
+    assert!(
+        expected[FERMENTER_ON + LATENCY_FRAMES..HELD_NOTES[0].0 + LATENCY_FRAMES]
+            .iter()
+            .any(|sample| *sample != 0.0),
+        "an audible built-in voice reaches the effects before the hosted onset"
+    );
+    // The separately routed unity impulse is held by exactly the hosted
+    // effect's latency at the engine's master, with no echo or Gain applied.
+    expected[DRY_MARKER + LATENCY_FRAMES] += 1.0;
+    assert_frames_equal(&print, &expected);
+}
+
+#[test]
+fn mixed_midi_prints_keep_fermenter_and_clap_notes_aligned_through_the_rack() {
+    mixed_midi_print_preserves_both_instruments_and_rack_timing(Format::Clap);
+}
+
+#[test]
+fn mixed_midi_prints_keep_fermenter_and_vst3_notes_aligned_through_the_rack() {
+    mixed_midi_print_preserves_both_instruments_and_rack_timing(Format::Vst3);
+}
+
+fn mixed_rack_device_output_matches_export(format: Format) {
+    const BLOCK_FRAMES: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+    const WET_MARKER: usize = BLOCK_FRAMES + 23;
+    const DRY_MARKER: usize = 2 * BLOCK_FRAMES + 17;
+    const RENDER_FRAMES: usize = 8 * BLOCK_FRAMES;
+
+    let fx = InstalledFx::create(&format!("mixed-rack-monitor-{format:?}"));
+    let (mut engine, mut output) =
+        daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback fixture");
+    // Drop the command producer in AppState before the fixture reclaims its ring.
+    let (state, hosted) = state_with_live_fx(&fx, format);
+    engine
+        .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+        .expect("register the actual hosted effect");
+    engine
+        .set_effect_latency(ENGINE_PLUGIN_ID, LATENCY_FRAMES)
+        .expect("declare the hosted effect's latency");
+    *state.engine.lock().expect("engine") = Some(engine);
+    state.timeline_samples.lock().expect("samples").insert(
+        "stereo".into(),
+        TimelineSample {
+            left: vec![0.75_f32, 0.0].into(),
+            right: vec![-0.25_f32, 0.0].into(),
+            sample_rate: LIVE_RATE as f32,
+        },
+    );
+
+    let schedule_impulse = |track: &str, frame: usize| {
+        json!({ "kind": "schedule-clip", "playback": {
+            "trackId": track, "source": { "sourceId": "stereo" },
+            "startTime": frame as f64 / LIVE_RATE, "sourceOffsetSeconds": 0,
+            "durationSeconds": 2.0 / LIVE_RATE, "playbackRate": 1, "gain": 1,
+            "fade": { "microFadeSeconds": 0 } } })
+    };
+    let arrangement = batch(vec![
+        strip(
+            "wet",
+            json!([
+                { "id": "d-gain", "type": "builtin-gain", "bypassed": false,
+                  "parameterValues": { "gain_db": -20 } },
+                { "id": "d-filter", "type": "builtin-filter", "bypassed": false,
+                  "parameterValues": { "cutoff_hz": 12000 } },
+                fx_device(),
+            ]),
+        ),
+        strip("dry", json!([])),
+        schedule_impulse("wet", WET_MARKER),
+        schedule_impulse("dry", DRY_MARKER),
+        json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+    ]);
+    let result = block_on_test(apply_graph_commands(
+        arrangement.clone(),
+        &state,
+        &CrumbsState::default(),
+    ))
+    .expect("submit the mixed rack through the live graph command");
+    assert_eq!(result["application"], "applied", "{result}");
+
+    let mut monitor = Vec::with_capacity(2 * RENDER_FRAMES);
+    for _ in 0..RENDER_FRAMES / BLOCK_FRAMES {
+        output.service_owner_commands();
+        monitor.extend_from_slice(
+            output
+                .render_pcm(BLOCK_FRAMES)
+                .expect("read stereo PCM from the live device callback"),
+        );
+    }
+
+    let print = block_on_test(render_graph_offline_with(
+        arrangement,
+        OfflineRenderRequest {
+            frames: RENDER_FRAMES as u32,
+            sample_rate: LIVE_RATE,
+            head: OfflineRenderHead::EngineFrameZero,
+        },
+        None,
+        &RecordingUiThread::start(),
+        &state,
+        &fx.seams(),
+    ))
+    .expect("render the same graph through the offline command");
+    let (samples, remainder) = print.as_chunks::<4>();
+    assert!(remainder.is_empty(), "offline output is f32 PCM");
+    let print: Vec<f32> = samples
+        .iter()
+        .map(|bytes| f32::from_le_bytes(*bytes))
+        .collect();
+
+    assert_eq!(monitor.len(), 2 * RENDER_FRAMES);
+    // At one quarter of the sample rate the lowpass has zero one-sample
+    // feedback. Its impulse response then decays on the even and odd frames
+    // independently. Use that special case as an independent audible oracle.
+    let alpha = 0.5 / 10.0_f64.powf(1.0 / 20.0);
+    let feedforward = 0.5 / (1.0 + alpha);
+    let feedback = (alpha - 1.0) / (1.0 + alpha);
+    for (channel, pulse) in [0.75_f32, -0.25].into_iter().enumerate() {
+        let gained = f64::from(pulse * 0.1);
+        let mut filtered = vec![0.0; RENDER_FRAMES];
+        let mut current = gained * feedforward;
+        let mut next = 2.0 * current;
+        filtered[WET_MARKER] = current as f32;
+        filtered[WET_MARKER + 1] = next as f32;
+        current += feedback * current;
+        for frame in filtered.iter_mut().skip(WET_MARKER + 2) {
+            *frame = current as f32;
+            (current, next) = (next * feedback, current);
+        }
+        let mut expected = through_the_effect(&filtered, |_| LIVE_GAIN as f32);
+        expected[DRY_MARKER + LATENCY_FRAMES] += pulse;
+        for (frame, (actual, expected)) in monitor
+            .iter()
+            .skip(channel)
+            .step_by(2)
+            .zip(expected)
+            .enumerate()
+        {
+            assert!(
+                (*actual - expected).abs() <= 1e-7,
+                "channel {channel}, frame {frame}: expected {expected}, got {actual}"
+            );
+        }
+    }
+    assert_frames_equal(&print, &monitor);
+}
+
+#[test]
+fn mixed_rack_device_output_matches_export_with_clap_latency_and_tail() {
+    mixed_rack_device_output_matches_export(Format::Clap);
+}
+
+#[test]
+fn mixed_rack_device_output_matches_export_with_vst3_latency_and_tail() {
+    mixed_rack_device_output_matches_export(Format::Vst3);
 }
 
 /// The notes land on the one device the batch addresses: the same render with

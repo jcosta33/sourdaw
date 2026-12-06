@@ -19,6 +19,11 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { type Device, type Track } from '#/modules/Arrangement/stores';
+import {
+    clampDeviceParameterValue,
+    isDeviceParameterAutomatable,
+    quantiseDeviceParameterValue,
+} from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 
 vi.mock('../../latencyCompensation/compensation/getCompensationDelay', () => ({
@@ -517,6 +522,31 @@ describe('readLiveAutomationWrites — carried built-in devices', () => {
         });
 
         expect(deviceTargets(result)).toEqual([{ deviceId: eq.id, parameterId: 'high_gain' }]);
+    });
+
+    it('stamps Filter Cutoff and Resonance while omitting a stored Type lane', () => {
+        offlineDeviceParameterLawState.isAutomatable = isDeviceParameterAutomatable;
+        offlineDeviceParameterLawState.clampValue = clampDeviceParameterValue;
+        offlineDeviceParameterLawState.quantiseValue = quantiseDeviceParameterValue;
+        const filter: Device = {
+            id: 'filter',
+            name: 'Filter',
+            type: 'builtin-filter',
+            bypassed: false,
+            parameterValues: { 'filter-cutoff': 6000, 'filter-resonance': 3, 'filter-type': 0 },
+        };
+        carry([filter]);
+        automationStore.set({
+            lanes: Object.keys(filter.parameterValues).map((paramId) => {
+                const parameterId = `${filter.id}:${paramId}`;
+                return { ...HOSTED_LANE, id: parameterId, parameterId, parameterName: parameterId };
+            }),
+        });
+
+        expect(deviceTargets(readStrip([filter]))).toEqual([
+            { deviceId: filter.id, parameterId: 'cutoff_hz' },
+            { deviceId: filter.id, parameterId: 'resonance' },
+        ]);
     });
 
     it('admits no built-in lane the seam’s automatable predicate refuses', () => {

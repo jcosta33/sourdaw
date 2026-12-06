@@ -181,7 +181,7 @@ use daw_engine::plugin_slot::{
 use daw_engine::scheduler::{
     precedence_first, BuiltinEffectType, GrandBoulePreviewEvent, GraphCommand,
     GraphProgressSnapshot, GrinderModelUpdate, PluginCore, ScoringReading, ScoringTelemetry,
-    StockEqBody, StockGainBody, TIMELINE_CHAIN_SLOT_BUDGET,
+    StockEqBody, StockFilterBody, StockGainBody, TIMELINE_CHAIN_SLOT_BUDGET,
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipFade,
@@ -2844,6 +2844,16 @@ fn stock_eq_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, Gr
     builtin_named_parameter(key, device_id)
 }
 
+fn stock_filter_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, GraphRefusal> {
+    if !StockFilterBody::addresses_parameter(key) {
+        return Err(GraphRefusal::NoStockFilterParameter {
+            device_id: device_id.to_string(),
+            key: key.to_string(),
+        });
+    }
+    builtin_named_parameter(key, device_id)
+}
+
 fn stock_gain_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, GraphRefusal> {
     if !StockGainBody::addresses_parameter(key) {
         return Err(GraphRefusal::NoStockGainParameter {
@@ -2869,6 +2879,11 @@ fn normalized_builtin_parameter_value(
                 }
             })
         }
+        Some(BuiltinEffectType::StockFilter) => StockFilterBody::normalize_parameter(key, value)
+            .ok_or_else(|| GraphRefusal::NoStockFilterParameter {
+                device_id: device_id.to_string(),
+                key: key.to_string(),
+            }),
         Some(BuiltinEffectType::StockGain) => StockGainBody::clamp_parameter(key, value)
             .ok_or_else(|| GraphRefusal::NoStockGainParameter {
                 device_id: device_id.to_string(),
@@ -3046,6 +3061,9 @@ fn builtin_parameter(
         }
         BuiltinEffectType::StockEq => {
             stock_eq_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
+        }
+        BuiltinEffectType::StockFilter => {
+            stock_filter_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
         }
         BuiltinEffectType::StockGain => {
             stock_gain_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
@@ -3876,6 +3894,16 @@ fn map_device(
                     Vec::new(),
                 )
             })
+        }
+        BuiltinEffectType::StockFilter => {
+            resolved_param_writes(device, |key| stock_filter_parameter(key, &device.id)).map(
+                |patch| {
+                    (
+                        PluginCore::stock_filter_with_patch(sample_rate, &patch),
+                        Vec::new(),
+                    )
+                },
+            )
         }
         BuiltinEffectType::StockGain => {
             resolved_param_writes(device, |key| stock_gain_parameter(key, &device.id))
@@ -4984,6 +5012,11 @@ fn map_command(
                 None => DeviceParamTarget::Hosted {
                     id: hosted_parameter_id(parameter_id)?,
                 },
+                Some(BuiltinEffectType::StockFilter) if parameter_id == "filter_type" => {
+                    return Err(GraphRefusal::NoNativeAddress {
+                        parameter_id: parameter_id.clone(),
+                    });
+                }
                 Some(builtin) => DeviceParamTarget::Builtin(
                     builtin_parameter(builtin, parameter_id, device_id).map_err(|_| {
                         GraphRefusal::NoNativeAddress {
@@ -8626,7 +8659,7 @@ mod tests {
 
         let alien_device = batch(json!([
             { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
-              "devices": [ { "id": "d1", "type": "builtin-filter", "bypassed": false, "parameterValues": {} } ],
+              "devices": [ { "id": "d1", "type": "builtin-autopan", "bypassed": false, "parameterValues": {} } ],
               "honorMuted": true, "contributesAudio": true }
         ]));
         let refusal = map_unbound_batch(
@@ -8644,7 +8677,7 @@ mod tests {
         let batch = batch(json!([
             { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
               "devices": [
-                  { "id": "d1", "type": "builtin-filter", "bypassed": false, "parameterValues": {} },
+                  { "id": "d1", "type": "builtin-autopan", "bypassed": false, "parameterValues": {} },
                   { "id": "d2", "type": "knead", "bypassed": false, "parameterValues": {} }
               ],
               "honorMuted": true, "contributesAudio": false }
@@ -8688,7 +8721,7 @@ mod tests {
         let degraded = map_unbound_batch(
             &batch(json!([
                 { "kind": "insert-device", "trackId": "t1", "index": 0,
-                  "device": { "id": "d-alien", "type": "builtin-filter", "bypassed": false,
+                  "device": { "id": "d-alien", "type": "builtin-autopan", "bypassed": false,
                               "parameterValues": {} } }
             ])),
             &mut registry,
@@ -16028,6 +16061,159 @@ mod tests {
     }
 
     #[test]
+    fn stock_filter_saved_and_rolling_writes_change_pcm_after_an_attached_effect() {
+        const RATE: f32 = 48_000.0;
+        const BLOCK: usize = 4;
+        const HOSTED_ID: usize = 1_007;
+        let time = |frame: usize| frame as f64 / f64::from(RATE);
+
+        let mut samples = TimelineSamplePool::default();
+        samples.insert(
+            "pattern".to_string(),
+            TimelineSample {
+                left: vec![
+                    0.625, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.25, 0.0,
+                    0.0,
+                ]
+                .into(),
+                right: vec![
+                    -0.25, 0.125, 0.0, 0.0, 0.0, 0.0, 0.0, -0.25, 0.125, 0.0, 0.0, 0.0, 0.125, 0.0,
+                    0.25, 0.0,
+                ]
+                .into(),
+                sample_rate: RATE,
+            },
+        );
+        let mut registry = GraphRegistry::default();
+        let mut renderer = OfflineRenderer::new(RATE, 128);
+        renderer
+            .push(GraphCommand::AddHostedPlugin(
+                HOSTED_ID,
+                Box::new(HardClipPlugin),
+                MidiNoteStore::new(),
+            ))
+            .unwrap();
+        let mut setup = hosted_plugin_strip(true, false);
+        setup[0]["state"] = strip_state(1.0);
+        setup[0]["devices"].as_array_mut().unwrap().push(json!({
+            "id": "filter", "type": "builtin-filter", "bypassed": false,
+            "parameterValues": { "cutoff_hz": 6000, "resonance": f64::MAX, "filter_type": 0.5 }
+        }));
+        setup.as_array_mut().unwrap().extend([
+            json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+            json!({ "kind": "schedule-clip", "playback": {
+                "trackId": "lead", "source": { "sourceId": "pattern" },
+                "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": time(4 * BLOCK),
+                "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+            } }),
+        ]);
+        let mapped = map_bound_batch(
+            &batch(setup),
+            &mut registry,
+            &samples,
+            RATE,
+            &attached("inst-1", HOSTED_ID),
+        )
+        .expect("the saved Filter and attached effect must map as one rack");
+        assert_eq!(mapped.reports[0].device_ids, ["d-plugin", "filter"]);
+        send_mapped(&mut renderer, mapped.ops);
+
+        // Independent Web Audio recurrence on the clipped inputs: saved
+        // 6 kHz highpass (+20 dB), immediate 16 kHz bandpass (Q=20), then
+        // cutoff at frame 9 and resonance at frame 14. Built-in writes land
+        // at the head of the render span that reaches the stamp.
+        let expected_left = [
+            0.370_982_8,
+            -0.235_232_41,
+            -0.295_972_23,
+            -0.185_107_7,
+            0.469_910_74,
+            -0.282_690_32,
+            -0.178_592_58,
+            0.445_516_74,
+            0.616_634_9,
+            0.176_933_18,
+            -0.426_852_35,
+            -0.587_240_7,
+            -0.376_860_3,
+            -0.234_499_96,
+            -0.279_447_85,
+            -0.402_034_37,
+        ];
+        let expected_right = [
+            -0.206_101_55,
+            0.233_735_46,
+            0.099_086_68,
+            0.020_623_103,
+            -0.115_073_085,
+            0.092_885_46,
+            0.019_278_826,
+            -0.113_116_86,
+            -0.126_532_45,
+            -0.010_230_485,
+            0.108_506_89,
+            0.116_004_31,
+            0.191_104_62,
+            0.108_330_2,
+            0.241_269_81,
+            0.112_947_23,
+        ];
+        let step = |parameter: &str, frame: usize, value: f64| {
+            json!({ "kind": "write-device-parameter",
+                "target": { "kind": "device-parameter", "trackId": "lead", "deviceId": "filter",
+                            "parameterId": parameter },
+                "write": { "shape": "step", "time": time(frame), "value": value }
+            })
+        };
+        let stages = [
+            None,
+            Some(json!([
+                {
+                    "kind": "set-device-parameters", "trackId": "lead", "deviceId": "filter",
+                    "values": { "cutoff_hz": 16_000, "filter_type": 1.5 }
+                },
+                step("cutoff_hz", 9, 8_000.0),
+                step("resonance", 14, -f64::MAX)
+            ])),
+            None,
+            None,
+        ];
+        for (block, commands) in stages.into_iter().enumerate() {
+            if let Some(commands) = commands {
+                admit_and_send(&mut registry, &mut renderer, commands, &samples).unwrap();
+            }
+            let (left, right) = renderer.render(BLOCK);
+            assert_eq!(
+                renderer.transport_position().playhead_frame,
+                ((block + 1) * BLOCK) as u64
+            );
+            for (offset, (left, right)) in left.into_iter().zip(right).enumerate() {
+                let frame = block * BLOCK + offset;
+                assert!(
+                    (left - expected_left[frame]).abs() < 1e-6,
+                    "left frame {frame}: {left}"
+                );
+                assert!(
+                    (right - expected_right[frame]).abs() < 1e-6,
+                    "right frame {frame}: {right}"
+                );
+            }
+        }
+        assert_eq!(
+            renderer.timeline_diagnostics(),
+            TimelineRtDiagnosticsSnapshot::default()
+        );
+        let refusal = admit_and_send(
+            &mut registry,
+            &mut renderer,
+            json!([step("filter_type", 16, 0.0)]),
+            &samples,
+        )
+        .expect_err("Filter Type is not automatable");
+        assert!(refusal.contains("filter_type"), "{refusal}");
+    }
+
+    #[test]
     fn offline_stock_eq_and_hosted_effect_render_in_rack_order() {
         const HOSTED_ID: usize = 1_007;
         let state = state_attaching("inst-1", HOSTED_ID, DeviceKind::Effect);
@@ -16810,7 +16996,7 @@ mod tests {
         let refusal = map_unbound_batch(
             &batch(strip_with_device(
                 "d-unbuildable",
-                "builtin-filter",
+                "builtin-autopan",
                 json!({}),
             )),
             &mut GraphRegistry::default(),
@@ -16820,7 +17006,7 @@ mod tests {
         .expect_err("a type with no native body must refuse a contributing strip");
 
         assert!(
-            refusal.contains("d-unbuildable") && refusal.contains("builtin-filter"),
+            refusal.contains("d-unbuildable") && refusal.contains("builtin-autopan"),
             "the refusal must name the device and the type it read, got: {refusal}"
         );
     }

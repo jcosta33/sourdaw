@@ -338,6 +338,12 @@ const STOCK_EQ_PARAM_NAMES = new Map([
     ['eq-high-q', 'high_q'],
 ]);
 
+const STOCK_FILTER_PARAM_NAMES = new Map([
+    ['filter-cutoff', 'cutoff_hz'],
+    ['filter-resonance', 'resonance'],
+    ['filter-type', 'filter_type'],
+]);
+
 const STOCK_GAIN_PARAM_NAMES = new Map([['gain-level', 'gain_db']]);
 
 const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
@@ -348,6 +354,17 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
             parameterName: (paramId) => STOCK_EQ_PARAM_NAMES.get(paramId) ?? paramId,
             projectPatch: tablePatch(({ paramId }) => STOCK_EQ_PARAM_NAMES.get(paramId) ?? null),
             addressesParameter: (paramId) => STOCK_EQ_PARAM_NAMES.has(paramId),
+            takesClipNoteReleases: true,
+            latencyCompensatedByEngine: false,
+        },
+    ],
+    [
+        'builtin-filter',
+        {
+            soundsNotes: false,
+            parameterName: (paramId) => STOCK_FILTER_PARAM_NAMES.get(paramId) ?? paramId,
+            projectPatch: tablePatch(({ paramId }) => STOCK_FILTER_PARAM_NAMES.get(paramId) ?? null),
+            addressesParameter: (paramId) => STOCK_FILTER_PARAM_NAMES.has(paramId),
             takesClipNoteReleases: true,
             latencyCompensatedByEngine: false,
         },
