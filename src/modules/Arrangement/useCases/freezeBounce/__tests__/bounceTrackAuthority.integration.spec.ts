@@ -2842,49 +2842,129 @@ describe('bounceTrack async authority and source guards', () => {
         (kind) => {
             const controller = new AbortController();
             const rootBefore = getCrdtDoc<Record<string, unknown>>('root')!;
-            const source = captureBounceTrackSource({
-                trackId: 'track-1',
-                includeSends: false,
-                signal: controller.signal,
+            let txScope: (<Result>(callback: () => Result) => Result) | undefined;
+            const tx = runWithAutomergeStorageTransaction(undefined, (scope) => {
+                txScope = scope;
+                return captureBounceTrackSource({
+                    trackId: 'track-1',
+                    includeSends: false,
+                    signal: controller.signal,
+                    transactionScope: scope,
+                });
             });
-            expect(source).not.toBeNull();
-
-            const replacementClip = ClipDummy.create({
-                id: 'bounced-before-commit-clip',
-                trackId: 'track-1',
-                startBeat: 0,
-                endBeat: 4,
-                audioBufferId: 'expected-buffer',
-            });
-            const replacementTracks = updateFixtureTrack(
-                structuredClone(trackStore.value!.tracks),
-                'track-1',
-                (track) => ({
-                    ...track,
-                    clips: [replacementClip],
-                    devices: [],
-                    gain: 1,
-                    pan: 0,
-                })
-            );
-            const validation = source!.commitValidation({
-                replacementTracks,
-                addedClipIds: [replacementClip.id],
-            });
-            expect(validation).toBeDefined();
-            expect(validation!.beforeCommit()).toBeNull();
-
-            if (kind === 'signal-abort') {
-                controller.abort();
-            } else if (kind === 'root-replace') {
-                replaceCrdtDoc({ id: 'root', doc: clone(rootBefore) });
-            } else if (kind === 'project-created-at') {
-                projectStore.set({ ...projectStore.value!, createdAt: projectStore.value!.createdAt + 1 });
-            } else {
-                arrangementStore.set({ ...arrangementStore.value!, activeArrangementId: 'other-arrangement' });
+            if (tx.status === 'threw') {
+                throw tx.error;
             }
+            try {
+                const source = tx.value;
+                expect(source).not.toBeNull();
 
-            expect(validation!.beforeCommit()).toBe(BOUNCE_SOURCE_CHANGED_REASON);
+                const replacementClip = ClipDummy.create({
+                    id: 'bounced-before-commit-clip',
+                    trackId: 'track-1',
+                    startBeat: 0,
+                    endBeat: 4,
+                    audioBufferId: 'expected-buffer',
+                });
+                const replacementTracks = updateFixtureTrack(
+                    structuredClone(trackStore.value!.tracks),
+                    'track-1',
+                    (track) => ({
+                        ...track,
+                        clips: [replacementClip],
+                        devices: [],
+                        gain: 1,
+                        pan: 0,
+                    })
+                );
+                const validation = source!.commitValidation({
+                    replacementTracks,
+                    addedClipIds: [replacementClip.id],
+                });
+                expect(validation).toBeDefined();
+                expect(validation!.beforeCommit()).toBeNull();
+
+                if (kind === 'signal-abort') {
+                    controller.abort();
+                } else if (kind === 'root-replace') {
+                    replaceCrdtDoc({ id: 'root', doc: clone(rootBefore) });
+                } else if (kind === 'project-created-at') {
+                    txScope!(() => {
+                        projectStore.set({ ...projectStore.value!, createdAt: projectStore.value!.createdAt + 1 });
+                    });
+                } else {
+                    txScope!(() => {
+                        arrangementStore.set({
+                            ...arrangementStore.value!,
+                            activeArrangementId: 'other-arrangement',
+                        });
+                    });
+                }
+
+                expect(validation!.beforeCommit()).toBe(BOUNCE_SOURCE_CHANGED_REASON);
+            } finally {
+                tx.abort();
+            }
         }
     );
+
+    it('returns null without flushing pending root writes when captureBounceTrackSource receives a pre-aborted AbortSignal', () => {
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: updateFixtureTrack(state.tracks, 'track-1', (track) => ({
+                ...track,
+                name: 'Unflushed Pre-Aborted',
+            })),
+        });
+        expect(rawTracks()[1]?.name).toBe('Source');
+
+        const controller = new AbortController();
+        controller.abort();
+        const source = captureBounceTrackSource({
+            trackId: 'track-1',
+            includeSends: false,
+            signal: controller.signal,
+        });
+
+        expect(source).toBeNull();
+        expect(rawTracks()[1]?.name).toBe('Source');
+    });
+
+    it('terminates capture on a cyclic linkedLaneId graph and refuses mid-render edits on the linked peer lane', async () => {
+        const peerLaneBase = createAutomationLane('peer', 'gain', 'Peer Cyclic Gain');
+        const targetLaneBase = createAutomationLane('track-1', 'gain', 'Target Cyclic Gain');
+        const peerLane = {
+            ...peerLaneBase,
+            points: [{ beat: 0, value: 0.9, curve: 'linear' as const, tension: 0 }],
+            linkedLaneId: targetLaneBase.id,
+        };
+        const targetLane = {
+            ...targetLaneBase,
+            linkedLaneId: peerLaneBase.id,
+        };
+        automationStore.set({ lanes: [peerLane, targetLane] });
+        flushAutomergeStorageWrites();
+
+        const gate = gateRender();
+        const pending = bounceTrack('track-1', BOUNCE_REPLACE);
+        await gate.entered;
+
+        const updatedPeerLane = {
+            ...peerLane,
+            points: [{ beat: 0, value: 0.2, curve: 'linear' as const, tension: 0 }],
+        };
+        automationStore.set({ lanes: [updatedPeerLane, targetLane] });
+        flushAutomergeStorageWrites();
+        const expected = rawTracks();
+
+        gate.release(pcmBuffer());
+        const didWrite = await pending;
+        flushAutomergeStorageWrites();
+
+        expect(didWrite).toBe(false);
+        expect(rawTracks()).toEqual(expected);
+        expect(cache).not.toHaveBeenCalled();
+        expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
+    });
 });
