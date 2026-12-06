@@ -110,7 +110,7 @@ function createTrack(overrides?: Partial<Track>): Track {
 function createDevice(overrides: Partial<Device> & { id: string }): Device {
     return {
         name: overrides.id,
-        type: 'builtin-autopan',
+        type: 'builtin-flanger',
         bypassed: false,
         parameterValues: {},
         ...overrides,
@@ -500,7 +500,7 @@ describe('projectLiveGraphTopology', () => {
         // costing the session every strip it has. The clips still go.
         const commands = project({
             stripTracks: [
-                createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'builtin-autopan' })] }),
+                createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'builtin-flanger' })] }),
             ],
             programme: programmeFor(['audio-1']),
         });
@@ -603,7 +603,7 @@ describe('projectLiveGraphTopology', () => {
         expect(creation?.kind === 'create-track-strip' && creation.contributesAudio).toBe(false);
     });
 
-    it('judges the whole chain, so an attached plugin cannot carry a WASM device past the mapper', () => {
+    it('judges the whole chain, so an attached plugin cannot carry a web-only device past the mapper', () => {
         const commands = project({
             stripTracks: [
                 createTrack({
@@ -616,7 +616,7 @@ describe('projectLiveGraphTopology', () => {
                             externalPluginId: 'clap:reverb',
                             externalInstanceId: 'i1',
                         }),
-                        createDevice({ id: 'dev-3', type: 'builtin-autopan' }),
+                        createDevice({ id: 'dev-3', type: 'builtin-flanger' }),
                     ],
                 }),
             ],
@@ -676,7 +676,7 @@ describe('projectLiveGraphTopology', () => {
                 createTrack({
                     id: 'bus-1',
                     kind: 'bus',
-                    devices: [createDevice({ id: 'dev-1', type: 'builtin-autopan' })],
+                    devices: [createDevice({ id: 'dev-1', type: 'builtin-flanger' })],
                 }),
             ],
             programme: programmeFor(['audio-1']),
@@ -692,7 +692,7 @@ describe('projectLiveGraphTopology', () => {
         const commands = project({
             stripTracks: [
                 createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'knead' })] }),
-                createTrack({ id: 'audio-2', devices: [createDevice({ id: 'dev-2', type: 'builtin-autopan' })] }),
+                createTrack({ id: 'audio-2', devices: [createDevice({ id: 'dev-2', type: 'builtin-flanger' })] }),
             ],
             programme: programmeFor(['audio-1', 'audio-2']),
             monitor: 'audible',
@@ -712,7 +712,7 @@ describe('projectLiveGraphTopology', () => {
         const commands = project({
             stripTracks: [
                 createTrack({ id: 'audio-1' }),
-                createTrack({ id: 'audio-2', devices: [createDevice({ id: 'dev-1', type: 'builtin-autopan' })] }),
+                createTrack({ id: 'audio-2', devices: [createDevice({ id: 'dev-1', type: 'builtin-flanger' })] }),
             ],
             programme: programmeFor(['audio-1', 'audio-2']),
         });

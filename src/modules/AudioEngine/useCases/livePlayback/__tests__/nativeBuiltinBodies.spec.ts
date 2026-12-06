@@ -201,8 +201,36 @@ describe('nativeBuiltinBody', () => {
         expect(nativeBuiltinBody('native-scoring')).not.toBeNull();
         expect(nativeBuiltinBody('builtin-eq')).not.toBeNull();
         expect(nativeBuiltinBody('builtin-filter')).not.toBeNull();
-        expect(nativeBuiltinBody('builtin-autopan')).toBeNull();
+        expect(nativeBuiltinBody('builtin-autopan')).not.toBeNull();
+        expect(nativeBuiltinBody('builtin-tremolo')).not.toBeNull();
+        expect(nativeBuiltinBody('builtin-flanger')).toBeNull();
         expect(nativeBuiltinBody('external-plugin')).toBeNull();
+    });
+
+    it.each([
+        ['builtin-tremolo', 'trem'],
+        ['builtin-autopan', 'autopan'],
+    ])('projects every %s parameter and addresses its live write', (deviceType, prefix) => {
+        const body = bodyOf(deviceType);
+        const parameters = new Map([
+            [`${prefix}-rate`, 'rate_hz'],
+            [`${prefix}-depth`, 'depth'],
+            [`${prefix}-shape`, 'shape'],
+        ]);
+        expect(getPluginById(deviceType)?.parameters.map((parameter) => parameter.id)).toEqual([...parameters.keys()]);
+        for (const [parameterId, wireName] of parameters) {
+            expect(body.addressesParameter(parameterId)).toBe(true);
+            expect(body.parameterName(parameterId)).toBe(wireName);
+        }
+        expect(
+            body.projectPatch({
+                [`${prefix}-rate`]: 3.5,
+                [`${prefix}-depth`]: 0.25,
+                [`${prefix}-shape`]: 1,
+                unrelated: 17,
+            })
+        ).toEqual({ rate_hz: 3.5, depth: 0.25, shape: 1 });
+        expect(body.addressesParameter('unrelated')).toBe(false);
     });
 
     // The mapper case-folds a device type before resolving it, because the same

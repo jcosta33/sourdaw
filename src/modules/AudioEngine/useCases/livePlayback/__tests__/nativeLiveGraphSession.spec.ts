@@ -2430,9 +2430,9 @@ describe('startNativeLiveGraphSession', () => {
                     devices: [
                         { id: 'ferm-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
                         {
-                            id: 'pan-1',
-                            name: 'Auto-Pan',
-                            type: 'builtin-autopan',
+                            id: 'flanger-1',
+                            name: 'Flanger',
+                            type: 'builtin-flanger',
                             bypassed: false,
                             parameterValues: {},
                         },
