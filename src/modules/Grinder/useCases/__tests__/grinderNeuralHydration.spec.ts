@@ -362,6 +362,27 @@ describe('prepareOfflineGrinder', () => {
         expect(sent.neuralModelMode).toBe('imported');
         expect(JSON.parse(sent.modelJson)).toEqual(MODEL_A_DOCUMENT);
     });
+
+    it('resolves cleanly without calling applyPatch when a legacy scalar-only imported Grinder is absent from the library', async () => {
+        const entry = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
+        const legacyParams = {
+            neuralEnabled: 1,
+            engineMode: 1,
+            neuralModelMode: 1,
+            ...Object.fromEntries(grinderNeuralProfileParams({ ...entry.profile, modelDigest: null })),
+        };
+        const captured = captureOfflineGrinder({
+            deviceId: 'grinder-legacy-absent',
+            device: { parameterValues: legacyParams },
+        });
+        const applyPatch = vi.fn();
+
+        await expect(
+            prepareOfflineGrinder({ deviceId: 'grinder-legacy-absent', captured, applyPatch })
+        ).resolves.toBeUndefined();
+        expect(applyPatch).not.toHaveBeenCalled();
+    });
 });
 
 describe('live Grinder NAM reload hydration', () => {
@@ -2031,5 +2052,50 @@ describe('live Grinder NAM reload hydration', () => {
         expect(grinderNeuralHydration.needsBuiltinRevert('grinder-removed-fence')).toBe(false);
         expect(errorSpy).not.toHaveBeenCalled();
         expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('re-hydrates live audio when CRDT switches between two pre-digest modeled library entries instead of colliding on empty digest', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const entryB = makeImportedEntry('amp-b', MODEL_B_DOCUMENT);
+        const legacyA = {
+            ...entryA,
+            id: 'legacy-a',
+            profile: { ...entryA.profile, inputDrive: 1.1, modelDigest: null },
+        };
+        const legacyB = {
+            ...entryB,
+            id: 'legacy-b',
+            profile: { ...entryB.profile, inputDrive: 1.7, modelDigest: null },
+        };
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [legacyA, legacyB],
+        });
+
+        seedProjectDevice('track-1', {
+            id: 'grinder-pre-digest-switch',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeLegacyScalarOnlyParams(legacyA),
+        });
+        reconcileGrinderNeuralModelsFromProject();
+        await vi.waitFor(() => expect(updateDevicePatch).toHaveBeenCalledTimes(1));
+        const firstSent = vi.mocked(updateDevicePatch).mock.calls[0]?.[2] as { modelJson: string };
+        expect(JSON.parse(firstSent.modelJson)).toEqual(MODEL_A_DOCUMENT);
+
+        // Switching to a second pre-digest modeled entry must derive a distinct canonical digest and push MODEL_B.
+        seedProjectDevice('track-1', {
+            id: 'grinder-pre-digest-switch',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeLegacyScalarOnlyParams(legacyB),
+        });
+        reconcileGrinderNeuralModelsFromProject();
+        await vi.waitFor(() => expect(updateDevicePatch).toHaveBeenCalledTimes(2));
+        const secondSent = vi.mocked(updateDevicePatch).mock.calls[1]?.[2] as { modelJson: string };
+        expect(JSON.parse(secondSent.modelJson)).toEqual(MODEL_B_DOCUMENT);
     });
 });

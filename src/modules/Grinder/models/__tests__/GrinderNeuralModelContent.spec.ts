@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { parseGrinderNamFile } from '../../services/parseGrinderNamFile';
 import { resolveGrinderImportedNeuralPatch } from '../GrinderNeuralModelContent';
-import { grinderNeuralProfileParams } from '../GrinderNeuralProfileParams';
+import { grinderNeuralModelDigest, grinderNeuralProfileParams } from '../GrinderNeuralProfileParams';
 
 const MODEL_A_DOCUMENT = {
     architecture: 'Linear',
@@ -187,6 +187,83 @@ describe('resolveGrinderImportedNeuralPatch', () => {
         expect(resolveGrinderImportedNeuralPatch(parameterValues, [entryA])).toEqual({
             status: 'unavailable',
             reason: 'Imported Grinder NAM content is unavailable in the neural library',
+        });
+    });
+
+    it('derives a canonical non-empty digest for a pre-digest modeled library entry without mutating it', () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const legacyModeledA = {
+            ...entryA,
+            id: 'legacy-modeled-a',
+            profile: { ...entryA.profile, modelDigest: null },
+        };
+        const expectedDigest = grinderNeuralModelDigest(entryA.profile.model!);
+
+        const result = resolveGrinderImportedNeuralPatch(makeScalarOnlyParams(entryA), [legacyModeledA]);
+
+        expect(result.status).toBe('resolved');
+        expect(result.status === 'resolved' ? result.modelDigest : null).toBe(expectedDigest);
+        expect(result.status === 'resolved' ? result.patch.profile.modelDigest : null).toBe(expectedDigest);
+        expect(legacyModeledA.profile.modelDigest).toBeNull();
+    });
+
+    it('produces identical digest metadata for [legacyModeledA, digestedA] and [digestedA, legacyModeledA]', () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const legacyModeledA = {
+            ...entryA,
+            id: 'legacy-modeled-a',
+            profile: { ...entryA.profile, modelDigest: null },
+        };
+        const legacyParams = makeScalarOnlyParams(entryA);
+
+        const legacyFirst = resolveGrinderImportedNeuralPatch(legacyParams, [legacyModeledA, entryA]);
+        const digestedFirst = resolveGrinderImportedNeuralPatch(legacyParams, [entryA, legacyModeledA]);
+
+        expect(legacyFirst.status).toBe('resolved');
+        expect(digestedFirst.status).toBe('resolved');
+        expect(legacyFirst.status === 'resolved' ? legacyFirst.modelDigest : null).toBe(entryA.profile.modelDigest);
+        expect(digestedFirst.status === 'resolved' ? digestedFirst.modelDigest : null).toBe(entryA.profile.modelDigest);
+        expect(legacyFirst.status === 'resolved' ? legacyFirst.patch.profile.modelDigest : null).toBe(
+            entryA.profile.modelDigest
+        );
+        expect(digestedFirst.status === 'resolved' ? digestedFirst.patch.profile.modelDigest : null).toBe(
+            entryA.profile.modelDigest
+        );
+    });
+
+    it('distinguishes model-less pre-digest entries (none), model-less digested entries (unavailable), and pre-#5209 undefined model entries (ambiguous)', () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const legacyParams = makeScalarOnlyParams(entryA);
+
+        const modelLessPreDigest = {
+            ...entryA,
+            id: 'model-less-pre-digest',
+            profile: { ...entryA.profile, model: null, modelDigest: null },
+        };
+        expect(resolveGrinderImportedNeuralPatch(legacyParams, [modelLessPreDigest])).toEqual({ status: 'none' });
+
+        const modelLessDigested = {
+            ...entryA,
+            id: 'model-less-digested',
+            profile: { ...entryA.profile, model: null, modelDigest: entryA.profile.modelDigest },
+        };
+        expect(resolveGrinderImportedNeuralPatch(legacyParams, [modelLessDigested])).toEqual({
+            status: 'unavailable',
+            reason: 'Imported Grinder NAM content is unavailable in the neural library',
+        });
+
+        const pre5209UndefinedModel = {
+            ...entryA,
+            id: 'pre-5209-undefined',
+            profile: {
+                ...entryA.profile,
+                model: undefined as unknown as null,
+                modelDigest: null,
+            },
+        };
+        expect(resolveGrinderImportedNeuralPatch(legacyParams, [pre5209UndefinedModel, entryA])).toEqual({
+            status: 'ambiguous',
+            reason: 'Imported Grinder NAM identity is ambiguous in the neural library',
         });
     });
 });

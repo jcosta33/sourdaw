@@ -5,7 +5,11 @@ import {
 } from '#/utils/grinderNeuralParameterLaw';
 
 import { grinderNeuralModelJson } from './GrinderNeuralModelJson';
-import { grinderNeuralProfileFromParamValues, grinderNeuralProfilesEqual } from './GrinderNeuralProfileParams';
+import {
+    grinderNeuralModelDigest,
+    grinderNeuralProfileFromParamValues,
+    grinderNeuralProfilesEqual,
+} from './GrinderNeuralProfileParams';
 import { type GrinderImportedNeuralModel, type GrinderNeuralProfile } from './GrinderPatch';
 
 const UNAVAILABLE_REASON = 'Imported Grinder NAM content is unavailable in the neural library';
@@ -42,6 +46,29 @@ export function needsGrinderNeuralLibraryRestore(parameterValues: Readonly<Recor
     );
 }
 
+function buildResolvedPatch(
+    matches: readonly GrinderImportedNeuralModel[],
+    baseProfile: GrinderNeuralProfile,
+    model: NonNullable<GrinderNeuralProfile['model']>,
+    modelJson: string
+): GrinderImportedNeuralPatchResolution {
+    const digestedEntry = matches.find((entry) => Boolean(entry.profile.modelDigest));
+    const modelDigest = digestedEntry?.profile.modelDigest ?? grinderNeuralModelDigest(model);
+    let profile = baseProfile;
+    if (profile.modelDigest !== modelDigest) {
+        profile = { ...profile, modelDigest };
+    }
+    return {
+        status: 'resolved',
+        modelDigest,
+        patch: {
+            neuralModelMode: 'imported',
+            profile,
+            modelJson,
+        },
+    };
+}
+
 function resolveCandidateMatches(
     matches: readonly GrinderImportedNeuralModel[],
     carriesDigest: boolean
@@ -55,7 +82,7 @@ function resolveCandidateMatches(
     if (!carriesDigest && matches.every((entry) => !entry.profile.model && !entry.profile.modelDigest)) {
         return { status: 'none' };
     }
-    const firstWithModel = matches.find((entry) => entry.profile.model !== null);
+    const firstWithModel = matches.find((entry) => Boolean(entry.profile.model));
     if (!firstWithModel?.profile.model) {
         return { status: 'unavailable', reason: UNAVAILABLE_REASON };
     }
@@ -63,15 +90,7 @@ function resolveCandidateMatches(
     if (matches.some((entry) => !entry.profile.model || grinderNeuralModelJson(entry.profile.model) !== modelJson)) {
         return { status: 'ambiguous', reason: AMBIGUOUS_REASON };
     }
-    return {
-        status: 'resolved',
-        modelDigest: firstWithModel.profile.modelDigest ?? '',
-        patch: {
-            neuralModelMode: 'imported',
-            profile: firstWithModel.profile,
-            modelJson,
-        },
-    };
+    return buildResolvedPatch(matches, firstWithModel.profile, firstWithModel.profile.model, modelJson);
 }
 
 /** Resolve the imported NAM audio patch from project parameters and neural library entries. */

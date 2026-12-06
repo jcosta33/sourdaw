@@ -81,7 +81,8 @@ describe('GrinderProcessor neural patch (applyNeuralPatch)', () => {
         ['negative slot', { neuralModelMode: 'builtin', neuralModelSlot: -1 }],
         ['fractional slot', { neuralModelMode: 'builtin', neuralModelSlot: 1.5 }],
         ['NaN slot', { neuralModelMode: 'builtin', neuralModelSlot: Number.NaN }],
-        ['extra key', { neuralModelMode: 'builtin', neuralModelSlot: 2, unexpected: true }],
+        ['extra key with slot', { neuralModelMode: 'builtin', neuralModelSlot: 2, unexpected: true }],
+        ['extra key without slot', { neuralModelMode: 'builtin', unexpected: true }],
     ])('drops a malformed builtin patch with %s', async (_label, neuralPatch) => {
         const processor = await createReadyGrinderProcessor();
         patch(processor, neuralPatch);

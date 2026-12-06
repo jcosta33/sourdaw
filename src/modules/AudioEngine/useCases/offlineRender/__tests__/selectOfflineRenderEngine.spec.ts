@@ -762,6 +762,20 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 ],
                 reason: 'track "Chained A" carries device "grinder" running an imported neural model, which the native render cannot load',
             },
+            {
+                name: 'a Grinder carrying a non-numeric digest word alongside imported mode',
+                devices: [
+                    device({
+                        id: 'grind-non-numeric-digest',
+                        type: 'grinder',
+                        parameterValues: {
+                            neuralModelMode: 1,
+                            neuralCustomModelDigest0: '0102' as unknown as number,
+                        },
+                    }),
+                ],
+                reason: 'track "Chained A" carries device "grinder" running an imported neural model, which the native render cannot load',
+            },
         ];
 
         it('hands a built-in Grinder (including one with stale additive digest words) and a Grinder with no digest or legacy scalar profile to the native engine', async () => {
