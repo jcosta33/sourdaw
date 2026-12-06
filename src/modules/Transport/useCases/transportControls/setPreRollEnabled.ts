@@ -12,11 +12,14 @@ type SetPreRollEnabledResult = {
 
 export function setPreRollEnabled(input: SetPreRollEnabledInput): SetPreRollEnabledResult {
     const state = getTransportState();
-    if (!state || state.preRollEnabled === input.enabled) {
+    if (!state) {
         return { status: 'no-write' };
     }
     if (input.expectedEnabled !== undefined && state.preRollEnabled !== input.expectedEnabled) {
         return { status: 'conflict' };
+    }
+    if (state.preRollEnabled === input.enabled) {
+        return { status: 'no-write' };
     }
     updateTransportState({ preRollEnabled: input.enabled });
     return { status: 'written' };

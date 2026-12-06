@@ -1398,12 +1398,12 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     {
         title: 'toggleCountIn refuses to write against a diverged state',
         actionType: 'toggleCountIn',
-        divergedAction: { type: 'toggleCountIn', payload: { enabled: true, expectedEnabled: true } },
+        divergedAction: { type: 'toggleCountIn', payload: { enabled: false, expectedEnabled: true } },
     },
     {
         title: 'togglePreRoll refuses to write against a diverged state',
         actionType: 'togglePreRoll',
-        divergedAction: { type: 'togglePreRoll', payload: { enabled: true, expectedEnabled: true } },
+        divergedAction: { type: 'togglePreRoll', payload: { enabled: false, expectedEnabled: true } },
     },
     {
         title: 'restoreLoopRegion refuses to write against a collaborator loop edit',

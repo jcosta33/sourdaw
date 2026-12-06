@@ -25,7 +25,13 @@ export const handleTogglePreRoll = createHandler<'togglePreRoll'>({
     },
     isNoop: (action) => {
         const state = getTransportState();
-        return !state || state.preRollEnabled === action.payload.enabled;
+        if (!state) {
+            return true;
+        }
+        if (action.payload.expectedEnabled !== undefined && state.preRollEnabled !== action.payload.expectedEnabled) {
+            return false;
+        }
+        return state.preRollEnabled === action.payload.enabled;
     },
     describe: (action, context) => {
         const live = getTransportState()?.preRollEnabled;

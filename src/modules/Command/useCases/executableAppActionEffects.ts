@@ -1,6 +1,7 @@
 import { type ExecutableAppActionEffect } from '../models/ExecutableAppActionEffect';
 
 import { type ExecutableAppActionType, isExecutableAppActionType } from './executableAppActionRegistry';
+import { transportCountInEffectsByType } from './executableEffects/transportCountInEffects';
 
 export const executableAppActionEffectsByType = {
     importStemSet: {
@@ -420,22 +421,7 @@ export const executableAppActionEffectsByType = {
         dimensions: ['monitoring'],
         scope: 'project',
     },
-    toggleCountIn: {
-        dimensions: ['transport'],
-        scope: 'project',
-    },
-    setCountInBars: {
-        dimensions: ['transport'],
-        scope: 'project',
-    },
-    togglePreRoll: {
-        dimensions: ['transport'],
-        scope: 'project',
-    },
-    setPreRollBars: {
-        dimensions: ['transport'],
-        scope: 'project',
-    },
+    ...transportCountInEffectsByType,
     setMasterGain: {
         dimensions: ['master'],
         scope: 'project',

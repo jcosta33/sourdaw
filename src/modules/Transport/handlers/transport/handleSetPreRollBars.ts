@@ -23,7 +23,18 @@ export const handleSetPreRollBars = createHandler<'setPreRollBars'>({
         const result = setPreRollBars(alpha.payload.bars, alpha.payload.expectedBars);
         return result.status === 'written' ? undefined : result;
     },
-    isNoop: (alpha) => getTransportState()?.preRollBars === alpha.payload.bars,
+    isNoop: (alpha) => {
+        const live = getTransportState()?.preRollBars;
+        if (live === undefined) {
+            return false;
+        }
+        // A diverged guard must reach `execute` to be reported as a conflict;
+        // treating it as a no-op would swallow the divergence silently.
+        if (alpha.payload.expectedBars !== undefined && live !== alpha.payload.expectedBars) {
+            return false;
+        }
+        return live === alpha.payload.bars;
+    },
     describe: (alpha, context) => {
         const live = getTransportState()?.preRollBars;
         const { bars } = alpha.payload;

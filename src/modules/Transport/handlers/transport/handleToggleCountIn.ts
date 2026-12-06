@@ -25,7 +25,13 @@ export const handleToggleCountIn = createHandler<'toggleCountIn'>({
     },
     isNoop: (action) => {
         const state = getTransportState();
-        return !state || state.countInEnabled === action.payload.enabled;
+        if (!state) {
+            return true;
+        }
+        if (action.payload.expectedEnabled !== undefined && state.countInEnabled !== action.payload.expectedEnabled) {
+            return false;
+        }
+        return state.countInEnabled === action.payload.enabled;
     },
     describe: (action, context) => {
         const live = getTransportState()?.countInEnabled;

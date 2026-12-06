@@ -74,12 +74,26 @@ describe('promptParser parsing', () => {
                 playheadPosition: 0,
             };
 
-            const presetContext = buildPresetContext(context);
+            const presetContext = buildPresetContext({
+                ...context,
+                countInEnabled: true,
+                preRollEnabled: false,
+            });
             expect(presetContext.selectedTrackId).toBe('t1');
             expect(presetContext.selectedTrackKind).toBe('audio');
             expect(presetContext.selectedClipId).toBe('c1');
             expect(presetContext.selectedClipType).toBe('audio');
             expect(presetContext.trackCount).toBe(1);
+            expect(presetContext.countInEnabled).toBe(true);
+            expect(presetContext.preRollEnabled).toBe(false);
+
+            const flippedContext = buildPresetContext({
+                ...context,
+                countInEnabled: false,
+                preRollEnabled: true,
+            });
+            expect(flippedContext.countInEnabled).toBe(false);
+            expect(flippedContext.preRollEnabled).toBe(true);
         });
     });
 

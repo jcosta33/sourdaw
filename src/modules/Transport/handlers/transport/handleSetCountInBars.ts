@@ -23,7 +23,18 @@ export const handleSetCountInBars = createHandler<'setCountInBars'>({
         const result = setCountInBars(alpha.payload.bars, alpha.payload.expectedBars);
         return result.status === 'written' ? undefined : result;
     },
-    isNoop: (alpha) => getTransportState()?.countInBars === alpha.payload.bars,
+    isNoop: (alpha) => {
+        const live = getTransportState()?.countInBars;
+        if (live === undefined) {
+            return false;
+        }
+        // A diverged guard must reach `execute` to be reported as a conflict;
+        // treating it as a no-op would swallow the divergence silently.
+        if (alpha.payload.expectedBars !== undefined && live !== alpha.payload.expectedBars) {
+            return false;
+        }
+        return live === alpha.payload.bars;
+    },
     describe: (alpha, context) => {
         const live = getTransportState()?.countInBars;
         const { bars } = alpha.payload;
