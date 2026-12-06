@@ -17,7 +17,11 @@ import {
 
 type NoteEvent = { kind: 'on' | 'off'; note: number; velocity?: number };
 type FermenterProcessorLike = {
-    port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };
+    port: {
+        onmessage: ((event: { data: unknown }) => void) | null;
+        postMessage: ReturnType<typeof vi.fn>;
+        close: ReturnType<typeof vi.fn>;
+    };
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
 
@@ -35,11 +39,14 @@ const paramCalls: Array<{ name: string; value: number }> = [];
 const paramByIdCalls: Array<{ id: number; value: number }> = [];
 const processSizes: number[] = [];
 let advanceSilenceCalls = 0;
+let freeCalls = 0;
 let lifecycleState = 0;
 let pendingBlockEventCount = 0;
 // Flip to simulate a Rust-side panic propagating through the bindgen glue.
 let processShouldThrow = false;
 let pushShouldThrow = false;
+let setParamShouldThrow = false;
+let freeShouldThrow = false;
 
 class FermenterInstanceMock {
     note_on(note: number, velocity: number): void {
@@ -81,6 +88,9 @@ class FermenterInstanceMock {
         return true;
     }
     set_param(name: string, value: number): void {
+        if (setParamShouldThrow) {
+            throw new Error('wasm trap: set_param fault');
+        }
         paramCalls.push({ name, value });
     }
     set_param_by_id(id: number, value: number): void {
@@ -109,6 +119,12 @@ class FermenterInstanceMock {
     }
     advance_silence(): void {
         advanceSilenceCalls++;
+    }
+    free(): void {
+        freeCalls++;
+        if (freeShouldThrow) {
+            throw new Error('wasm trap: free fault');
+        }
     }
 }
 
@@ -143,10 +159,13 @@ function resetRecording(): void {
     paramByIdCalls.length = 0;
     processSizes.length = 0;
     advanceSilenceCalls = 0;
+    freeCalls = 0;
     lifecycleState = 0;
     pendingBlockEventCount = 0;
     processShouldThrow = false;
     pushShouldThrow = false;
+    setParamShouldThrow = false;
+    freeShouldThrow = false;
 }
 
 describe('FermenterProcessor message handling', () => {
@@ -655,48 +674,227 @@ describe('FermenterProcessor message handling', () => {
         // is covered by fermenterProcessorTelemetry.spec — the steady-state branch
         // sends no port message at all, so asserting one here would be vacuous.
 
-        it('reports a caught process fault without terminating graph ownership', async () => {
+        it('terminates on process fault, frees WASM, clears telemetry, silences output, and returns false', async () => {
             const proc = await loadProcessor();
+            const sab = new ArrayBuffer(160 * Float32Array.BYTES_PER_ELEMENT);
+            const seqView = new Int32Array(sab, 0, 160);
+            send(proc, { type: 'init-sab', sab, byteOffset: 0 });
             send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
             resetRecording();
+            const callOrder: string[] = [];
+            proc.port.postMessage.mockImplementation((msg: unknown) => {
+                if (msg !== null && typeof msg === 'object' && 'type' in msg) {
+                    callOrder.push(`postMessage:${String(msg.type)}`);
+                }
+            });
+            proc.port.close.mockImplementation(() => {
+                callOrder.push('close');
+            });
             processShouldThrow = true; // simulate a Rust-side trap propagating to JS
 
-            const ok = proc.process([], makeStereoBlock());
+            const faultingOutput = makeStereoBlock();
+            faultingOutput[0]![0]!.fill(5);
+            faultingOutput[0]![1]!.fill(-5);
+            const ok = proc.process([], faultingOutput);
 
             const errorCalls = proc.port.postMessage.mock.calls.filter(
                 (c) => (c[0] as { type?: string }).type === 'error'
             );
             expect(errorCalls).toHaveLength(1);
             expect((errorCalls[0]![0] as { message: string }).message).toContain('wasm trap');
-            expect(ok).toBe(true);
+            expect(callOrder).toEqual(['postMessage:error', 'close']);
+            expect(ok).toBe(false);
+            expect(freeCalls).toBe(1);
+            expect(proc.port.onmessage).toBeNull();
+            expect(proc.port.close).toHaveBeenCalledTimes(1);
+            expect(Array.from(faultingOutput[0]![0]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+            expect(Array.from(faultingOutput[0]![1]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+            expect(Atomics.load(seqView, 31)).toBe(0);
 
-            // After faulting, a subsequent process() short-circuits (no instance calls).
+            // After faulting, a subsequent process() returns false, silences outputs, and touches no WASM/telemetry.
             processSizes.length = 0;
             processShouldThrow = false;
-            const afterFault = proc.process([], makeStereoBlock());
+            const followUpOutput = makeStereoBlock();
+            followUpOutput[0]![0]!.fill(3);
+            followUpOutput[0]![1]!.fill(-3);
+            const afterFault = proc.process([], followUpOutput);
             expect(processSizes).toEqual([]);
-            expect(afterFault).toBe(true);
+            expect(afterFault).toBe(false);
+            expect(Array.from(followUpOutput[0]![0]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+            expect(Array.from(followUpOutput[0]![1]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+            expect(Atomics.load(seqView, 31)).toBe(0);
         });
 
-        it('faults and posts an error when a scheduled-event push traps', async () => {
+        it('faults, frees WASM, and returns false when a scheduled-event push traps', async () => {
             const proc = await loadProcessor();
             send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
             resetRecording();
             send(proc, { type: 'noteOn', note: 60, velocity: 100, sampleFrame: 64 });
             pushShouldThrow = true;
 
-            const ok = proc.process([], makeStereoBlock());
+            const output = makeStereoBlock();
+            output[0]![0]!.fill(4);
+            output[0]![1]!.fill(-4);
+            const ok = proc.process([], output);
 
             const errorCalls = proc.port.postMessage.mock.calls.filter(
                 (call) => (call[0] as { type?: string }).type === 'error'
             );
             expect(errorCalls).toHaveLength(1);
             expect((errorCalls[0]![0] as { message: string }).message).toContain('queued event');
-            expect(ok).toBe(true);
+            expect(ok).toBe(false);
+            expect(freeCalls).toBe(1);
+            expect(proc.port.onmessage).toBeNull();
+            expect(proc.port.close).toHaveBeenCalledTimes(1);
+            expect(Array.from(output[0]![0]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+            expect(Array.from(output[0]![1]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
 
             pushShouldThrow = false;
-            proc.process([], makeStereoBlock());
+            expect(proc.process([], makeStereoBlock())).toBe(false);
             expect(processSizes).toEqual([]);
+        });
+
+        it('terminates with false from process() after a post-ready onmessage fault', async () => {
+            const proc = await loadProcessor();
+            const sab = new ArrayBuffer(160 * Float32Array.BYTES_PER_ELEMENT);
+            const seqView = new Int32Array(sab, 0, 160);
+            send(proc, { type: 'init-sab', sab, byteOffset: 0 });
+            send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+            resetRecording();
+            setParamShouldThrow = true;
+
+            const savedHandler = proc.port.onmessage;
+            savedHandler?.({ data: { type: 'param', name: 'oscMix', value: 0.5 } });
+
+            const errorCalls = proc.port.postMessage.mock.calls.filter(
+                (call) => (call[0] as { type?: string }).type === 'error'
+            );
+            expect(errorCalls).toHaveLength(1);
+            expect((errorCalls[0]![0] as { message: string }).message).toContain('set_param fault');
+            expect(freeCalls).toBe(1);
+            expect(proc.port.onmessage).toBeNull();
+            expect(proc.port.close).toHaveBeenCalledTimes(1);
+
+            const output = makeStereoBlock();
+            output[0]![0]!.fill(7);
+            output[0]![1]!.fill(-7);
+            expect(proc.process([], output)).toBe(false);
+            expect(Array.from(output[0]![0]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+            expect(Array.from(output[0]![1]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+            expect(processSizes).toEqual([]);
+            expect(Atomics.load(seqView, 31)).toBe(0);
+        });
+    });
+
+    describe('dispose lifecycle', () => {
+        it('frees WASM, clears telemetry and queues, closes port, returns false from process(), and ignores late messages', async () => {
+            const proc = await loadProcessor();
+            const sab = new ArrayBuffer(160 * Float32Array.BYTES_PER_ELEMENT);
+            const seqView = new Int32Array(sab, 0, 160);
+            send(proc, { type: 'init-sab', sab, byteOffset: 0 });
+            send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+            send(proc, { type: 'noteOn', note: 60, velocity: 100, sampleFrame: 256 });
+            send(proc, {
+                type: 'paramAutomation',
+                paramId: 1,
+                segments: [{ startFrame: 0, endFrame: 256, startValue: 100, endValue: 500 }],
+            });
+
+            expect(proc.process([], makeStereoBlock())).toBe(true);
+            const seqBeforeDispose = Atomics.load(seqView, 31);
+            expect(seqBeforeDispose).toBe(2);
+            resetRecording();
+            proc.port.postMessage.mockClear();
+
+            const savedHandler = proc.port.onmessage;
+            savedHandler?.({ data: { type: 'dispose' } });
+
+            expect(freeCalls).toBe(1);
+            expect(proc.port.onmessage).toBeNull();
+            expect(proc.port.close).toHaveBeenCalledTimes(1);
+            expect(proc.port.postMessage).not.toHaveBeenCalled();
+
+            // Late / queued messages arriving after dispose must not double-free, revive, or post.
+            savedHandler?.({ data: { type: 'dispose' } });
+            savedHandler?.({ data: { type: 'init' } });
+            savedHandler?.({ data: { type: 'noteOn', note: 64, velocity: 90 } });
+            savedHandler?.({ data: { type: 'init-sab', sab, byteOffset: 0 } });
+            expect(freeCalls).toBe(1);
+            expect(proc.port.close).toHaveBeenCalledTimes(1);
+            expect(proc.port.postMessage).not.toHaveBeenCalled();
+            expect(noteEvents).toEqual([]);
+
+            const output = makeStereoBlock();
+            output[0]![0]!.fill(5);
+            output[0]![1]!.fill(-5);
+            expect(proc.process([], output)).toBe(false);
+            expect(Array.from(output[0]![0]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+            expect(Array.from(output[0]![1]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+            expect(processSizes).toEqual([]);
+            expect(paramByIdCalls).toEqual([]);
+            expect(Atomics.load(seqView, 31)).toBe(seqBeforeDispose);
+        });
+
+        it('ignores init and returns false when dispose arrives before init', async () => {
+            const { initSync } = await import('../../wasm/daw_dsp.js');
+            vi.mocked(initSync).mockClear();
+            const proc = await loadProcessor();
+            const sab = new ArrayBuffer(160 * Float32Array.BYTES_PER_ELEMENT);
+            send(proc, { type: 'init-sab', sab, byteOffset: 0 });
+
+            const savedHandler = proc.port.onmessage;
+            savedHandler?.({ data: { type: 'dispose' } });
+            savedHandler?.({ data: { type: 'init' } });
+
+            expect(initSync).not.toHaveBeenCalled();
+            expect(freeCalls).toBe(0);
+            expect(proc.port.postMessage).not.toHaveBeenCalled();
+            expect(proc.port.close).toHaveBeenCalledTimes(1);
+            const output = makeStereoBlock();
+            output[0]![0]!.fill(2);
+            output[0]![1]!.fill(-2);
+            expect(proc.process([], output)).toBe(false);
+            expect(Array.from(output[0]![0]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+            expect(Array.from(output[0]![1]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+        });
+
+        it('immediately frees a late WASM instance and never posts ready if disposed during instantiation', async () => {
+            const { initSync } = await import('../../wasm/daw_dsp.js');
+            const proc = await loadProcessor();
+            const savedHandler = proc.port.onmessage;
+            vi.mocked(initSync).mockImplementationOnce(() => {
+                savedHandler?.({ data: { type: 'dispose' } });
+                return { memory } as unknown as ReturnType<typeof initSync>;
+            });
+
+            savedHandler?.({ data: { type: 'init' } });
+
+            expect(freeCalls).toBe(1);
+            expect(proc.port.postMessage).not.toHaveBeenCalled();
+            expect(proc.port.close).toHaveBeenCalledTimes(1);
+            const output = makeStereoBlock();
+            output[0]![0]!.fill(2);
+            expect(proc.process([], output)).toBe(false);
+            expect(Array.from(output[0]![0]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+        });
+
+        it('still closes port and terminates cleanly if instance.free() throws on dispose', async () => {
+            const proc = await loadProcessor();
+            send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+            proc.port.postMessage.mockClear();
+            freeShouldThrow = true;
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            try {
+                expect(() => send(proc, { type: 'dispose' })).not.toThrow();
+                expect(freeCalls).toBe(1);
+                expect(proc.port.onmessage).toBeNull();
+                expect(proc.port.close).toHaveBeenCalledTimes(1);
+                expect(proc.port.postMessage).not.toHaveBeenCalled();
+                expect(proc.process([], makeStereoBlock())).toBe(false);
+            } finally {
+                consoleError.mockRestore();
+            }
         });
     });
 });
