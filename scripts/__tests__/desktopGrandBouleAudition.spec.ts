@@ -1655,6 +1655,7 @@ describe('packaged audition capture admission', () => {
     it.each([
         { route: 'general', contextArguments: [] },
         { route: 'audition', contextArguments: [{ latencyHint: 0.04 }] },
+        { route: 'comparison', contextArguments: [{ latencyHint: 0.04 }] },
     ] as const)(
         'constructs the $route receiver with its own latency through the page evaluation',
         async ({ route, contextArguments }) => {
@@ -1708,19 +1709,23 @@ describe('packaged audition capture admission', () => {
                     await driveDesktopGrandBouleAudition('packaged-binary', observations);
                     return observations.unavailable;
                 },
+                comparison: async () => {
+                    await driveDesktopGrandBouleAudition('packaged-binary', observations, 512 / 48000);
+                    return observations.unavailable;
+                },
             };
 
             expect(await drivers[route]()).toBe('capture-worklet-failed');
             expect(contextOpened).toHaveBeenCalledExactlyOnceWith(...contextArguments);
-            expect(getUserMedia).toHaveBeenCalledExactlyOnceWith({
-                audio: {
-                    deviceId: { exact: 'virtual-id' },
-                    echoCancellation: { exact: false },
-                    noiseSuppression: { exact: false },
-                    autoGainControl: { exact: false },
-                },
-                video: false,
-            });
+            const expectedAudio = {
+                deviceId: { exact: 'virtual-id' },
+                echoCancellation: { exact: false },
+                noiseSuppression: { exact: false },
+                autoGainControl: { exact: false },
+            };
+            const audio =
+                route === 'comparison' ? { ...expectedAudio, latency: { ideal: 512 / 48000 } } : expectedAudio;
+            expect(getUserMedia.mock.calls).toStrictEqual([[{ audio, video: false }]]);
             expect(addModule).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('blob:'));
             expect(stop).toHaveBeenCalledExactlyOnceWith();
             expect(contextClosed).toHaveBeenCalledExactlyOnceWith();
