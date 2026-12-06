@@ -285,7 +285,12 @@ export function createOfflineWorkletRenderHarness(): OfflineWorkletRenderHarness
             readonly numberOfChannels: number,
             readonly length: number,
             readonly sampleRate: number
-        ) {}
+        ) {
+            // A new context's clock starts at frame 0. A processor reads it while
+            // the render posts its part, before the first quantum, so a second
+            // render must not see the frame the previous one ended on.
+            harnessFrame = 0;
+        }
 
         createGain(): HarnessGainNode {
             return new HarnessGainNode();

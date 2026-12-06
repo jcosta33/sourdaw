@@ -14,13 +14,19 @@ type AgentProjectInspectionProvider = (input: AgentProjectInspectionInput) => Ag
 let provider: AgentProjectInspectionProvider | null = null;
 
 export const agentProjectInspectionPort = {
-    inspect(input: AgentProjectInspectionInput): AgentProjectInspection | null {
-        return provider?.(input) ?? null;
+    /**
+     * Returns the registered inspection. A caller that treats a failed inspection as an answer takes
+     * this before its `try`, so a wiring fault is never reported as an inspection that failed.
+     */
+    inspector(): AgentProjectInspectionProvider {
+        if (provider === null) {
+            throw new Error(
+                'agentProjectInspectionPort.inspector: no project inspection provider is registered; call agentProjectInspectionPort.setProvider() from registerCorePorts() in src/app/bootstrap.ts'
+            );
+        }
+        return provider;
     },
-    isConfigured(): boolean {
-        return provider !== null;
-    },
-    setProvider(nextProvider: AgentProjectInspectionProvider | null): void {
+    setProvider(nextProvider: AgentProjectInspectionProvider): void {
         provider = nextProvider;
     },
 };

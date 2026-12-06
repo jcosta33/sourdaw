@@ -1,6 +1,8 @@
 import { clone as cloneDoc } from '@automerge/automerge';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { loadAllFromIdb } from '../../repositories/crdtPersistence/loadAllFromIdb';
 import {
@@ -75,6 +77,7 @@ describe('compactProject', () => {
     let persistence: TransactionalPersistence;
 
     beforeEach(async () => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         persistence = new TransactionalPersistence();
         mocks.openDatabase.mockResolvedValue(persistence.database);

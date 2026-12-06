@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { Container } from '#/infra/di/Container';
 import {
@@ -108,6 +109,10 @@ import {
     nonAcousticMetricIntakeTurn,
     readMetricPublication,
 } from './metricGoalWorkflowFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -680,7 +685,6 @@ describe('high-level intent execution', () => {
         resetActionReplayAuthority();
         clearHandlerRegistry();
         clearMidiTransformRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         clearAiHistory();
         clearPendingActionConfirmations();
         agentRunLifecycle.clear();

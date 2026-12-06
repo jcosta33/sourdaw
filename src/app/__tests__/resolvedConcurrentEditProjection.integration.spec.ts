@@ -22,6 +22,8 @@ import { timeSignatureMapStore } from '#/modules/Transport/stores';
 import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
 import { registerProjectSlotProjections } from '../registerProjectSlotProjections';
 
+import { fillActionDispatchRegisteredPorts } from './fillActionDispatchRegisteredPorts';
+
 // Two collaborators change the same field at once. Automerge resolves the
 // conflict to the same value on every peer, so each peer's stores must show
 // that value and stay editable, with the project inspected the way bootstrap
@@ -119,6 +121,7 @@ describe('a conflict two collaborators create by editing one field at once', () 
             'cancelAnimationFrame',
             vi.fn(() => undefined)
         );
+        fillActionDispatchRegisteredPorts();
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
         agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
@@ -132,7 +135,6 @@ describe('a conflict two collaborators create by editing one field at once', () 
     afterEach(() => {
         flushAutomergeStorageWrites();
         removeCrdtDoc('root');
-        agentProjectInspectionPort.setProvider(null);
         agentProjectRepairStateStore.set(null);
         clearHandlerRegistry();
         clearUndoHistory();

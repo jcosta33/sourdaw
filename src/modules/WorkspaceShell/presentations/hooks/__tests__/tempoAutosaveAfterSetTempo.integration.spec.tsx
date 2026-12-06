@@ -42,6 +42,8 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -66,6 +68,8 @@ describe('tempo edit autosave integration', () => {
     let previousFirstLoadHint: string | null;
 
     beforeEach(() => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         vi.useFakeTimers();
         saveProjectSpy.mockReset();
         saveProjectSpy.mockResolvedValue(true);

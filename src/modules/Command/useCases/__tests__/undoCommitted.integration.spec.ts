@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
@@ -35,6 +36,7 @@ describe('undo and redo committed notifications through real dispatch', () => {
     };
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         setNotificationEventBus({ emit: async () => undefined, on: () => () => undefined });
         applied = 0;
         noWrite = false;

@@ -156,7 +156,7 @@ export function parseReviewLanePrNumber(name: string): number | undefined {
  * Regenerable output rooted at a specific worktree path rather than named anywhere in the tree —
  * `release/` itself, and files like `release/desktop-runtime-material.json`, are tracked and must
  * not match on a bare prefix of `release/desktop`. `.agents/guard-storage-fixtures` is scratch
- * written by the guard storage specs; the real `.agents/guard-storage` is deliberately not listed.
+ * written by the guard storage specs; the legacy `.agents/guard-storage` is deliberately not listed.
  */
 const DISPOSABLE_ROOT_PATHS = ['electron/out', 'release/desktop', '.agents/guard-storage-fixtures'];
 

@@ -18,6 +18,8 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
@@ -77,6 +79,11 @@ import { isMidiNoteEvent } from '../isMidiNoteEvent';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 import { GENERATIVE_MIDI_EXCLUSION_REASON } from '../nativeMidiNoteSink';
 import { projectLiveMidiProgramme, type LiveMidiProgrammeInput } from '../projectLiveMidiProgramme';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillTransportRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 

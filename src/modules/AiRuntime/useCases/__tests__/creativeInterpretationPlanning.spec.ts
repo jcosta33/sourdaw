@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -536,6 +537,7 @@ function correctionRun(creativeAuthority: CreativeRequestAuthority | null) {
 
 describe('creative interpretation in provider planning', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         vi.mocked(generateToolPlanningOutcome).mockReset();
         vi.mocked(querySemanticProject).mockReturnValue({

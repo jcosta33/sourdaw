@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -47,6 +48,10 @@ import { revertAction } from '../revertAction';
 import { stampSessionUndoWitness } from '../stampSessionUndoWitness';
 import { undo } from '../undo';
 import { rebuildTreeFromPast } from '../undoTree/rebuildTreeFromPast';
+
+beforeAll(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('../macro/recording/recordAction', async (importOriginal) => {
@@ -296,7 +301,6 @@ describe('exact row captures through real Command history and persistence (#5695
     });
     afterAll(async () => {
         unsubscribe();
-        sessionUndoWitnessStampPort.setProvider(null);
         setActionHistoryMetadataPort({
             record: () => [],
             markReverted: () => ({ status: 'unavailable' }),

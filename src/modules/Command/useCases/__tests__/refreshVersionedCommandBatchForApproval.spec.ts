@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandProjectDivergencePort } from '../commandProjectDivergencePort';
@@ -12,9 +13,12 @@ import { refreshVersionedCommandBatchForApproval } from '../refreshVersionedComm
 import { serializeVersionedCommandEnvelope } from '../serializeVersionedCommandEnvelope';
 
 describe('refreshVersionedCommandBatchForApproval', () => {
+    beforeEach(() => {
+        fillCommandRegisteredPorts();
+    });
+
     afterEach(() => {
         clearHandlerRegistry();
-        commandProjectRevisionPort.setProvider(null);
     });
 
     it('supplies complete ordered batch context to divergence and live validation', () => {

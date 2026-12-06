@@ -9,6 +9,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
 import {
     clearActionReplayCapabilities,
@@ -20,6 +21,10 @@ import { executeAppAction } from '../executeAppAction';
 
 import type { ActionHandler, AppAction } from '#/utils/handlerContract';
 import type { ActionHistoryMetadata } from '../actionHistoryMetadataPort';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // Audit CC-10 — `runWithAutomergeStorageTransaction` installs the active
 // transaction for the SYNCHRONOUS execution of its callback. An async handler

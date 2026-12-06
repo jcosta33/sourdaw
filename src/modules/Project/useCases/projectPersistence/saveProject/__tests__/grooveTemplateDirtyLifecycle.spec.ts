@@ -1,6 +1,7 @@
 import { change, from, getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import {
     configureAutomergeStoragePort,
@@ -68,6 +69,7 @@ describe('groove template project dirty lifecycle', () => {
     }
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         registerProjectLifecycle();
         publication = 'normal';
         document = from({});

@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -15,6 +16,10 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { aiStore } from '../../../stores/aiStore';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 let handlerMaps: typeof import('#/app/getProductionCommandHandlerMaps');
 let devicePorts: typeof import('#/app/registerDeviceEnginePorts');
