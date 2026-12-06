@@ -241,6 +241,34 @@ describe('nativeBuiltinBody', () => {
         expect(nativeBuiltinBody('Dutch-Oven')).toBe(nativeBuiltinBody('dutch-oven'));
     });
 
+    it('forwards the saved Delay controls and preserves the intentional echo outside PDC', () => {
+        const body = bodyOf('builtin-delay');
+        expect(
+            body.projectPatch({
+                'delay-time': 100.5,
+                'delay-feedback': 0.3,
+                'delay-lowcut': 124,
+                'delay-highcut': 11_000,
+                'delay-mix': 0.75,
+            })
+        ).toEqual({ time_ms: 100.5, feedback: 0.3, lowcut_hz: 124, highcut_hz: 11_000, mix: 0.75 });
+        expect(body.latencyCompensatedByEngine).toBe(false);
+        expect(body.parameterName('delay-time')).toBe('time_ms');
+    });
+
+    it('forwards the saved Bitcrusher quantization and fractional stereo hold multiplier', () => {
+        const body = bodyOf('builtin-bitcrusher');
+        expect(
+            body.projectPatch({
+                'crush-bits': 7,
+                'crush-rate': 2.5,
+                'crush-mix': 0.6,
+            })
+        ).toEqual({ bits: 7, rate: 2.5, mix: 0.6 });
+        expect(body.addressesParameter('crush-rate')).toBe(true);
+        expect(body.parameterName('crush-rate')).toBe('rate');
+    });
+
     // Mirrors `BuiltinEffectType::sounds_notes`, which is what decides whether
     // the engine gives the body a note store.
     it('states which bodies sound notes', () => {

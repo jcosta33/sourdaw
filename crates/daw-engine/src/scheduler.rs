@@ -20,6 +20,8 @@ use crate::plugin_slot::{
     CaptureInputBlock, MidiChannelMessage, MidiControlEvent, MidiNoteEvent, NativePlugin,
     TransportState,
 };
+pub use crate::stock_bitcrusher::StockBitcrusherBody;
+pub use crate::stock_delay::StockDelayBody;
 pub use crate::stock_eq::StockEqBody;
 pub use crate::stock_filter::StockFilterBody;
 pub use crate::stock_modulation::{StockModulationBody, StockModulationKind};
@@ -323,6 +325,8 @@ pub enum BuiltinEffectType {
     StockEq,
     StockFilter,
     StockGain,
+    StockDelay,
+    StockBitcrusher,
     StockModulation(StockModulationKind),
 }
 
@@ -348,6 +352,8 @@ impl BuiltinEffectType {
             Self::StockEq => "builtin-eq",
             Self::StockFilter => "builtin-filter",
             Self::StockGain => "builtin-gain",
+            Self::StockDelay => "builtin-delay",
+            Self::StockBitcrusher => "builtin-bitcrusher",
             Self::StockModulation(StockModulationKind::Tremolo) => "builtin-tremolo",
             Self::StockModulation(StockModulationKind::AutoPan) => "builtin-autopan",
         }
@@ -374,6 +380,8 @@ impl BuiltinEffectType {
             "builtin-eq" => Some(Self::StockEq),
             "builtin-filter" => Some(Self::StockFilter),
             "builtin-gain" => Some(Self::StockGain),
+            "builtin-delay" => Some(Self::StockDelay),
+            "builtin-bitcrusher" => Some(Self::StockBitcrusher),
             "builtin-tremolo" => Some(Self::StockModulation(StockModulationKind::Tremolo)),
             "builtin-autopan" => Some(Self::StockModulation(StockModulationKind::AutoPan)),
             _ => None,
@@ -418,6 +426,7 @@ impl BuiltinEffectType {
             Self::StockEq => false,
             Self::StockFilter => false,
             Self::StockGain => false,
+            Self::StockDelay | Self::StockBitcrusher => false,
             Self::StockModulation(_) => false,
         }
     }
@@ -452,6 +461,8 @@ impl BuiltinEffectType {
             | Self::StockEq
             | Self::StockFilter
             | Self::StockGain
+            | Self::StockDelay
+            | Self::StockBitcrusher
             | Self::StockModulation(_) => &[],
         }
     }
@@ -1227,6 +1238,8 @@ pub enum PluginCore {
     StockEq(Box<StockEqBody>),
     StockFilter(Box<StockFilterBody>),
     StockGain(StockGainBody),
+    StockDelay(Box<StockDelayBody>),
+    StockBitcrusher(StockBitcrusherBody),
     StockModulation(StockModulationBody),
     Native(Box<dyn NativePlugin>),
 }
@@ -1277,6 +1290,8 @@ impl PluginCore {
             BuiltinEffectType::StockEq => Self::stock_eq_with_patch(sample_rate, &[]),
             BuiltinEffectType::StockFilter => Self::stock_filter_with_patch(sample_rate, &[]),
             BuiltinEffectType::StockGain => Self::stock_gain_with_patch(&[]),
+            BuiltinEffectType::StockDelay => Self::stock_delay_with_patch(sample_rate, &[]),
+            BuiltinEffectType::StockBitcrusher => Self::stock_bitcrusher_with_patch(&[]),
             BuiltinEffectType::StockModulation(kind) => {
                 Self::stock_modulation_with_patch(kind, sample_rate, &[])
             }
@@ -1541,6 +1556,26 @@ impl PluginCore {
         Self::StockGain(body)
     }
 
+    pub fn stock_delay_with_patch(sample_rate: f32, patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockDelayBody::new(sample_rate);
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockDelay(Box::new(body))
+    }
+
+    pub fn stock_bitcrusher_with_patch(patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockBitcrusherBody::new();
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockBitcrusher(body)
+    }
+
     pub fn stock_modulation_with_patch(
         kind: StockModulationKind,
         sample_rate: f32,
@@ -1572,6 +1607,8 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
             | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
@@ -1608,6 +1645,8 @@ impl PluginCore {
             Self::StockEq(_) => Some(BuiltinEffectType::StockEq),
             Self::StockFilter(_) => Some(BuiltinEffectType::StockFilter),
             Self::StockGain(_) => Some(BuiltinEffectType::StockGain),
+            Self::StockDelay(_) => Some(BuiltinEffectType::StockDelay),
+            Self::StockBitcrusher(_) => Some(BuiltinEffectType::StockBitcrusher),
             Self::StockModulation(body) => Some(BuiltinEffectType::StockModulation(body.kind)),
             Self::Native(_) => None,
         }
@@ -1643,6 +1682,8 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
             | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
@@ -1685,6 +1726,8 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
             | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
@@ -1715,6 +1758,8 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
             | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
@@ -1772,6 +1817,8 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
             | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
@@ -4955,6 +5002,8 @@ fn apply_builtin_named_param(instance: &mut PluginCore, name: &str, value: f32) 
         PluginCore::StockEq(body) => body.set_param(name, value),
         PluginCore::StockFilter(body) => body.set_param(name, value),
         PluginCore::StockGain(body) => body.set_param(name, value),
+        PluginCore::StockDelay(body) => body.set_param(name, value),
+        PluginCore::StockBitcrusher(body) => body.set_param(name, value),
         PluginCore::StockModulation(body) => body.set_param(name, value),
         PluginCore::Scoring(body) => {
             body.set_param(name, value);
@@ -9180,6 +9229,12 @@ fn process_device(
         PluginCore::StockGain(body) => {
             body.process(left, right, frames);
         }
+        PluginCore::StockDelay(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockBitcrusher(body) => {
+            body.process(left, right, frames);
+        }
         PluginCore::StockModulation(body) => {
             body.process(left, right, frames);
         }
@@ -10313,6 +10368,8 @@ mod tests {
             BuiltinEffectType::StockEq,
             BuiltinEffectType::StockFilter,
             BuiltinEffectType::StockGain,
+            BuiltinEffectType::StockDelay,
+            BuiltinEffectType::StockBitcrusher,
             BuiltinEffectType::StockModulation(StockModulationKind::Tremolo),
             BuiltinEffectType::StockModulation(StockModulationKind::AutoPan),
         ] {
@@ -10335,6 +10392,8 @@ mod tests {
                 | BuiltinEffectType::StockEq
                 | BuiltinEffectType::StockFilter
                 | BuiltinEffectType::StockGain
+                | BuiltinEffectType::StockDelay
+                | BuiltinEffectType::StockBitcrusher
                 | BuiltinEffectType::StockModulation(StockModulationKind::Tremolo)
                 | BuiltinEffectType::StockModulation(StockModulationKind::AutoPan) => {}
             }
