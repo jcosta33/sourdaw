@@ -631,16 +631,16 @@ async function stopChildHandle(child: ChildProcess, graceMs: number): Promise<vo
     if (child.exitCode !== null || child.signalCode !== null) {
         return;
     }
-    const exited = new Promise<true>((resolveExit) => {
-        child.once('exit', () => resolveExit(true));
+    const exited = new Promise<true>((_resolve) => {
+        child.once('exit', () => _resolve(true));
     });
     const waitWithin = async (ms: number): Promise<boolean> => {
         if (child.exitCode !== null || child.signalCode !== null) {
             return true;
         }
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const timedOut = new Promise<false>((resolveTimeout) => {
-            timer = setTimeout(() => resolveTimeout(false), ms);
+        const timedOut = new Promise<false>((_resolve) => {
+            timer = setTimeout(() => _resolve(false), ms);
         });
         try {
             return await Promise.race([exited, timedOut]);
@@ -650,13 +650,19 @@ async function stopChildHandle(child: ChildProcess, graceMs: number): Promise<vo
     };
     try {
         child.kill('SIGTERM');
-    } catch {
+    } catch (error) {
+        console.error(
+            `unit isolation failed to send SIGTERM: ${error instanceof Error ? error.message : String(error)}`
+        );
         return;
     }
     if (!(await waitWithin(graceMs))) {
         try {
             child.kill('SIGKILL');
-        } catch {
+        } catch (error) {
+            console.error(
+                `unit isolation failed to send SIGKILL: ${error instanceof Error ? error.message : String(error)}`
+            );
             return;
         }
         await waitWithin(POST_KILL_WAIT_MS);
@@ -706,7 +712,7 @@ export async function launchMonitoredUnitPhase(
         stdio: 'inherit',
     });
 
-    return await new Promise<number>((resolvePhase, rejectPhase) => {
+    return await new Promise<number>((_resolve, reject) => {
         let settled = false;
         let pollTimer: ReturnType<typeof setInterval> | undefined;
         let aborting: Promise<void> | undefined;
@@ -733,10 +739,10 @@ export async function launchMonitoredUnitPhase(
                     await stopChildHandle(child, killGraceMs);
                     sweepIsolatedAccount(ports, context);
                     settled = true;
-                    resolvePhase(1);
+                    _resolve(1);
                 } catch (error) {
                     settled = true;
-                    rejectPhase(error);
+                    reject(error instanceof Error ? error : new Error(String(error)));
                 }
             })();
         };
@@ -775,9 +781,9 @@ export async function launchMonitoredUnitPhase(
             settled = true;
             cleanup();
             try {
-                resolvePhase(finalizeUnitPhase(ports, context, phase, shard, code, start, now()));
+                _resolve(finalizeUnitPhase(ports, context, phase, shard, code, start, now()));
             } catch (error) {
-                rejectPhase(error);
+                reject(error instanceof Error ? error : new Error(String(error)));
             }
         };
 

@@ -280,7 +280,10 @@ export function readIsolatedVitestProgress(
     let parsed: unknown;
     try {
         parsed = JSON.parse(raw);
-    } catch {
+    } catch (error) {
+        console.error(
+            `vitest progress output could not be parsed: ${error instanceof Error ? error.message : String(error)}`
+        );
         return undefined;
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
@@ -292,12 +295,17 @@ export function readIsolatedVitestProgress(
     if (progressDir === undefined || typeof newestMtimeMs !== 'number' || !Number.isFinite(newestMtimeMs)) {
         return undefined;
     }
-    const inFlightModules = Array.isArray(record.inFlightModules)
-        ? record.inFlightModules
-              .filter((entry): entry is string => typeof entry === 'string')
-              .slice(0, 16)
-              .map((entry) => printable(entry.slice(0, 512)))
-        : [];
+    const inFlightModules: string[] = [];
+    if (Array.isArray(record.inFlightModules)) {
+        for (const entry of record.inFlightModules) {
+            if (typeof entry === 'string') {
+                inFlightModules.push(printable(entry.slice(0, 512)));
+                if (inFlightModules.length >= 16) {
+                    break;
+                }
+            }
+        }
+    }
     return {
         progressDir,
         newestMtimeMs,

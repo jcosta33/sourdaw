@@ -1262,8 +1262,11 @@ describe('monitored unit phase watchdog and signal diagnostics', () => {
                 pollCallback?.();
             },
             emitSignal: (signal: 'SIGINT' | 'SIGTERM') => {
-                for (const listener of [...(signalListeners.get(signal) ?? [])]) {
-                    listener();
+                const listeners = signalListeners.get(signal);
+                if (listeners !== undefined) {
+                    for (const listener of [...listeners]) {
+                        listener();
+                    }
                 }
             },
             wasCleared: () => clearedTimer,
