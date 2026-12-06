@@ -237,12 +237,71 @@ describe('usePreviewAudio', () => {
             expect(first?.disconnect).toHaveBeenCalledOnce();
             expect(second?.disconnect).toHaveBeenCalledOnce();
             expect(dispose).toHaveBeenCalledOnce();
-            if (cancel === 'supersede') {
-                expect(sources[2]?.start).toHaveBeenCalledExactlyOnceWith();
-                expect(result.current.playingId).toBe('other sample');
-            }
+            const replacementStarts = sources.slice(2).map(({ start }) => start.mock.calls);
+            expect(replacementStarts).toEqual(cancel === 'supersede' ? [[[]]] : []);
         }
     );
+
+    it.each(['refuse', 'cancel'] as const)(
+        'returns no playback when the synchronous schedule chooses to %s',
+        (outcome) => {
+            const { source } = mockContext;
+            const dispose = vi.fn();
+            const onEnded = vi.fn();
+            const playback = engineApi.playAudioBufferPreview({
+                buffer: previewBuffer(),
+                onEnded,
+                schedule: ({ stop }) => {
+                    if (outcome === 'refuse') {
+                        return null;
+                    }
+                    stop();
+                    return {
+                        segments: [{ startTime: 1, endTime: 2, sourceOffset: 0, playbackRate: 1 }],
+                        dispose,
+                    };
+                },
+            });
+
+            expect(playback).toBeNull();
+            expect(source.start).not.toHaveBeenCalled();
+            expect(source.disconnect).toHaveBeenCalledOnce();
+            expect(onEnded).toHaveBeenCalledOnce();
+            expect(dispose).toHaveBeenCalledTimes(outcome === 'cancel' ? 1 : 0);
+        }
+    );
+
+    it('retires all sources when programming a stop fails after the first source starts', () => {
+        const { source, sources } = mockContext;
+        const dispose = vi.fn();
+        const onEnded = vi.fn();
+        const error = new Error('Could not program the stop time');
+        source.stop.mockImplementationOnce(() => {
+            throw error;
+        });
+
+        expect(() =>
+            engineApi.playAudioBufferPreview({
+                buffer: previewBuffer(),
+                onEnded,
+                schedule: () => ({
+                    segments: [
+                        { startTime: 1, endTime: 2, sourceOffset: 0, playbackRate: 1 },
+                        { startTime: 2, endTime: 3, sourceOffset: 1, playbackRate: 1 },
+                    ],
+                    dispose,
+                }),
+            })
+        ).toThrow(error);
+        expect(source.start).toHaveBeenCalledExactlyOnceWith(1, 0);
+        expect(source.stop).toHaveBeenNthCalledWith(1, 2);
+        expect(source.stop).toHaveBeenNthCalledWith(2);
+        expect(source.disconnect).toHaveBeenCalledOnce();
+        expect(sources[1]?.start).not.toHaveBeenCalled();
+        expect(sources[1]?.disconnect).toHaveBeenCalledOnce();
+        expect(dispose).toHaveBeenCalledOnce();
+        expect(onEnded).not.toHaveBeenCalled();
+    });
 
     it('leaves the clock untouched when a newer audition wins during synced file decoding', async () => {
         const { ctx, sources } = mockContext;

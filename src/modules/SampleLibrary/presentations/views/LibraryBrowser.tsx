@@ -8,7 +8,7 @@
  * - Searchable across entire root
  * - Sample preview, favorites, drag-to-timeline
  */
-import { type ReactElement, useState, useRef, useEffect, useId } from 'react';
+import { type ReactElement, useState, useRef, useEffect } from 'react';
 
 import { Folder, FolderPlus, ChevronRight, Search, Star, X } from 'lucide-react';
 
@@ -41,6 +41,7 @@ import { isNativeSampleLibraryRuntimeAvailable } from '../../useCases/isNativeSa
 import { readNativeLibrarySampleFile } from '../../useCases/readNativeLibrarySampleFile';
 import { requestPermission } from '../../useCases/requestPermission';
 import { toggleFavorite } from '../../useCases/toggleFavorite';
+import { LibraryAuditionControls } from '../components/LibraryAuditionControls';
 import { LibraryRootCard } from '../components/LibraryRootCard';
 import { SampleRow } from '../components/SampleRow';
 
@@ -116,8 +117,6 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
     const [syncToProjectTempo, setSyncToProjectTempo] = useState(false);
     const [sourceBpmDrafts, setSourceBpmDrafts] = useState<ReadonlyMap<string, string>>(() => new Map());
     const [loadingSyncId, setLoadingSyncId] = useState<string | null>(null);
-    const sourceBpmId = useId();
-    const sourceBpmHelpId = useId();
     // Roving-tabindex cursor for the sample listbox.
     const [activeIndex, setActiveIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
@@ -222,9 +221,12 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
     const shownFiles = visibleFiles.slice(0, 500);
     const listCursor = Math.min(activeIndex, Math.max(0, shownFiles.length - 1));
     const auditionCandidate = shownFiles[listCursor];
-    const auditioningId = loadingSyncId ?? preview.playingId;
+    const isAuditioning = (sampleId: string): boolean => (loadingSyncId ?? preview.playingId) === sampleId;
 
-    const sourceBpmDraft = (sample: SampleRecord): string => {
+    const sourceBpmDraft = (sample: SampleRecord | undefined): string => {
+        if (!sample) {
+            return '';
+        }
         const draft = sourceBpmDrafts.get(sample.id);
         if (draft !== undefined) {
             return draft;
@@ -664,50 +666,18 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                         </span>
                     </div>
 
-                    {auditionCandidate ? (
-                        <Stack gap={0.5} shrink={false} className="px-2 pb-1 text-xs text-muted-foreground">
-                            <label className="flex items-center gap-1.5">
-                                <input
-                                    type="checkbox"
-                                    checked={syncToProjectTempo}
-                                    className="accent-accent-cyan"
-                                    onChange={(event) => {
-                                        handleStopPreview();
-                                        setSyncToProjectTempo(event.currentTarget.checked);
-                                    }}
-                                />
-                                Sync to project tempo
-                            </label>
-                            {syncToProjectTempo ? (
-                                <div>
-                                    <Row gap={1} align="center">
-                                        <label htmlFor={sourceBpmId}>Source BPM</label>
-                                        <DawCompactInput
-                                            key={auditionCandidate.id}
-                                            id={sourceBpmId}
-                                            type="number"
-                                            step="any"
-                                            inputMode="decimal"
-                                            size="micro"
-                                            className="w-20"
-                                            aria-describedby={sourceBpmHelpId}
-                                            value={sourceBpmDraft(auditionCandidate)}
-                                            onChange={(event) => {
-                                                const draft = event.currentTarget.value;
-                                                setSourceBpmDrafts((drafts) =>
-                                                    new Map(drafts).set(auditionCandidate.id, draft)
-                                                );
-                                            }}
-                                        />
-                                    </Row>
-                                    <p id={sourceBpmHelpId}>
-                                        {auditionCandidate.displayName}. Enter its known BPM (20–400). Sync plays one
-                                        pass from the next available bar and changes pitch with tempo.
-                                    </p>
-                                </div>
-                            ) : null}
-                        </Stack>
-                    ) : null}
+                    <LibraryAuditionControls
+                        candidate={auditionCandidate}
+                        syncToProjectTempo={syncToProjectTempo}
+                        sourceBpm={sourceBpmDraft(auditionCandidate)}
+                        onSyncChange={(enabled) => {
+                            handleStopPreview();
+                            setSyncToProjectTempo(enabled);
+                        }}
+                        onSourceBpmChange={(sampleId, draft) => {
+                            setSourceBpmDrafts((drafts) => new Map(drafts).set(sampleId, draft));
+                        }}
+                    />
 
                     {/* Unified list: subfolders then files */}
                     <div className="flex-1 overflow-y-auto px-1">
@@ -743,7 +713,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                                 <SampleRow
                                     key={sample.id}
                                     sample={sample}
-                                    isPlaying={auditioningId === sample.id}
+                                    isPlaying={isAuditioning(sample.id)}
                                     showBrowserDecodeWarnings={showBrowserDecodeWarnings}
                                     tabIndex={index === listCursor ? 0 : -1}
                                     onKeyDown={onOptionKeyDown(index)}
@@ -770,7 +740,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                                     }}
                                     onClick={() => {
                                         setActiveIndex(index);
-                                        if (auditioningId === sample.id) {
+                                        if (isAuditioning(sample.id)) {
                                             handleStopPreview();
                                         } else {
                                             void playSample(sample);

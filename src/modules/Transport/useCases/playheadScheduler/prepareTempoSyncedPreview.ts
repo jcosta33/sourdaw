@@ -48,6 +48,19 @@ function readTiming(): Timing | null {
     };
 }
 
+function hasCommittedBrowserClock(tempo: number): boolean {
+    const anchor = playheadClockRef.browserPreview;
+    return (
+        playheadClockRef.hold === null &&
+        playheadClockRef.generation === schedulerSession.generation &&
+        playheadClockRef.pendingLoopSeam === null &&
+        anchor !== null &&
+        anchor.epoch === schedulerSession.discontinuityEpoch &&
+        anchor.tempo === tempo &&
+        valuesEqual(anchor.tempoChanges, tempoMapStore.value?.changes ?? null)
+    );
+}
+
 function readClockRefusal(): UnavailableReason | null {
     const transport = transportStore.value;
     if (!transport?.isPlaying) {
@@ -59,16 +72,7 @@ function readClockRefusal(): UnavailableReason | null {
     if (transport.isLooping) {
         return 'looping';
     }
-    const anchor = playheadClockRef.browserPreview;
-    if (
-        playheadClockRef.hold !== null ||
-        playheadClockRef.generation !== schedulerSession.generation ||
-        playheadClockRef.pendingLoopSeam !== null ||
-        anchor === null ||
-        anchor.epoch !== schedulerSession.discontinuityEpoch ||
-        anchor.tempo !== transport.tempo ||
-        !valuesEqual(anchor.tempoChanges, tempoMapStore.value?.changes ?? null)
-    ) {
+    if (!hasCommittedBrowserClock(transport.tempo)) {
         return 'clock';
     }
     return null;
@@ -77,9 +81,11 @@ function readClockRefusal(): UnavailableReason | null {
 function planSegments(
     timing: Timing,
     sourceBpm: number,
-    bufferDuration: number,
-    sampleRate: number,
-    currentTime: number
+    {
+        bufferDuration,
+        sampleRate,
+        currentTime,
+    }: Pick<Parameters<PreviewSchedule>[0], 'bufferDuration' | 'sampleRate' | 'currentTime'>
 ): readonly [PreviewSegment, ...PreviewSegment[]] | UnavailableReason {
     const changes = timing.changes ?? [];
     const anchorBeat = playheadClockRef.beat;
@@ -92,8 +98,9 @@ function planSegments(
     }
 
     const sourceBeats = beatAtSecondsFromAnchor([], 0, bufferDuration, sourceBpm);
-    const toFrame = (beat: number) =>
-        Math.round((anchorTime + secondsBetweenBeats(changes, anchorBeat, beat, timing.tempo)) * sampleRate);
+    function toFrame(beat: number): number {
+        return Math.round((anchorTime + secondsBetweenBeats(changes, anchorBeat, beat, timing.tempo)) * sampleRate);
+    }
     const segments: PreviewSegment[] = [];
     for (const { fromBeat, toBeat } of splitRangeAtTempoChanges(changes, startBeat, startBeat + sourceBeats)) {
         const startFrame = toFrame(fromBeat);
@@ -137,38 +144,40 @@ export function prepareTempoSyncedPreview(
 
     const generation = schedulerSession.generation;
     const epoch = schedulerSession.discontinuityEpoch;
-    const matchesClick = () => {
+    const clickTiming = timing;
+    function matchesClick(): boolean {
         const transport = transportStore.value;
         return (
             generation === schedulerSession.generation &&
             epoch === schedulerSession.discontinuityEpoch &&
-            transport?.tempo === timing.tempo &&
-            transport.timeSignatureNumerator === timing.numerator &&
-            transport.timeSignatureDenominator === timing.denominator &&
-            valuesEqual(tempoMapStore.value?.changes ?? null, timing.changes) &&
-            valuesEqual(timeSignatureMapStore.value?.changes ?? null, timing.meterChanges)
+            transport?.tempo === clickTiming.tempo &&
+            transport.timeSignatureNumerator === clickTiming.numerator &&
+            transport.timeSignatureDenominator === clickTiming.denominator &&
+            valuesEqual(tempoMapStore.value?.changes ?? null, clickTiming.changes) &&
+            valuesEqual(timeSignatureMapStore.value?.changes ?? null, clickTiming.meterChanges)
         );
-    };
+    }
 
-    return ({ bufferDuration, sampleRate, currentTime, stop }) => {
+    return (preview) => {
+        const { stop } = preview;
         const unavailable = matchesClick() ? readClockRefusal() : 'timing-changed';
         if (unavailable) {
             onUnavailable(unavailable);
             return null;
         }
-        const segments = planSegments(timing, sourceBpm, bufferDuration, sampleRate, currentTime);
+        const segments = planSegments(timing, sourceBpm, preview);
         if (typeof segments === 'string') {
             onUnavailable(segments);
             return null;
         }
 
-        const invalidate = () => {
+        function invalidate(): void {
             const reason = matchesClick() ? readClockRefusal() : 'timing-changed';
             if (reason) {
                 stop();
                 onUnavailable(reason);
             }
-        };
+        }
         schedulerSession.observeTempoPreviewClock = invalidate;
         const subscriptions = [
             transportStore.subscribe(invalidate),
