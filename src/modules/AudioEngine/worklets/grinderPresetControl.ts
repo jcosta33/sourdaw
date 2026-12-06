@@ -63,6 +63,9 @@ export function applyNeuralPatch(
     patch: GrinderNeuralPatch,
     loadedModelDigest: LoadedNeuralModelDigest
 ): void {
+    if (patch.neuralModelMode === 'imported' && patch.modelJson === undefined && instance.has_loaded_neural_model()) {
+        applyNeuralControls(instance, { neuralModelMode: 'builtin' }, loadedModelDigest);
+    }
     loadPatchNeuralModel(instance, patch, loadedModelDigest);
     applyNeuralControls(instance, patch, loadedModelDigest);
 }

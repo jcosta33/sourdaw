@@ -119,7 +119,7 @@ describe('offline Grinder startup consumption', () => {
         processor.port.onmessage?.({ data });
     }
 
-    function buildStrategy(parameterValues: Record<string, number> = { neuralCustomOutputTrim: 0.2 }) {
+    function buildStrategy(parameterValues: Record<string, number> = { neuralMix: 1 }) {
         return createNativeDspStrategy(new OfflineContext() as unknown as BaseAudioContext, {
             id: 'grinder-1',
             name: 'Grinder',
@@ -141,7 +141,7 @@ describe('offline Grinder startup consumption', () => {
         expect(renderStarted).toBe(false);
 
         consumeNext();
-        expect(grinderSetParamCalls).toEqual([{ name: 'neuralCustomOutputTrim', value: 0.2 }]);
+        expect(grinderSetParamCalls).toEqual([{ name: 'neuralMix', value: 1 }]);
         expect(renderStarted).toBe(false);
         consumeNext();
         const strategy = await building;
@@ -199,7 +199,7 @@ describe('offline Grinder startup consumption', () => {
     );
 
     it('refuses a skipped invalid setter even when a later valid setter reaches the final sequence', async () => {
-        const building = buildStrategy({ neuralMix: 1, neuralCustomOutputTrim: 0.2 });
+        const building = buildStrategy({ neuralMix: 1, neuralModelSlot: 2 });
         const rejected = expect(building).rejects.toMatchObject({
             failureKind: 'offline-grinder-setup',
             cause: expect.objectContaining({ message: expect.stringContaining('not completely consumed') }),
@@ -211,7 +211,7 @@ describe('offline Grinder startup consumption', () => {
         consumeNext();
         consumeNext();
         await rejected;
-        expect(grinderSetParamCalls).toEqual([{ name: 'neuralCustomOutputTrim', value: 0.2 }]);
+        expect(grinderSetParamCalls).toEqual([{ name: 'neuralModelSlot', value: 2 }]);
     });
 
     it('preserves the startup cause when releasing the new node throws', async () => {
@@ -443,5 +443,56 @@ describe('offline Grinder startup consumption', () => {
         expect(caught).toBe(originalError);
         expect(worklets[0]!.port.close).toHaveBeenCalledOnce();
         expect(worklets[0]!.disconnect).toHaveBeenCalledOnce();
+    });
+
+    it('drops trailing neuralModelSlot when replaying a cleared-digest legacy imported Grinder offline', async () => {
+        const building = buildStrategy({
+            neuralCustomAsymmetry: -0.1,
+            neuralCustomContourMix: 0.3,
+            neuralCustomInputDrive: 1.8,
+            neuralCustomLstmBias: 0.05,
+            neuralCustomModelDigest0: -1,
+            neuralCustomModelDigest1: -1,
+            neuralCustomModelDigest2: -1,
+            neuralCustomModelDigest3: -1,
+            neuralCustomOutputTrim: 0.9,
+            neuralCustomTier: 1,
+            neuralModelMode: 1,
+            neuralModelSlot: 1,
+        });
+
+        await vi.waitFor(() => expect(queued.length).toBeGreaterThan(1));
+        while (queued.length > 0) {
+            consumeNext();
+        }
+        const strategy = await building;
+
+        expect(grinderSetParamCalls).toContainEqual({ name: 'neuralModelMode', value: 1 });
+        expect(grinderSetParamCalls).toContainEqual({ name: 'neuralCustomInputDrive', value: 1.8 });
+        expect(grinderSetParamCalls.some(({ name }) => name === 'neuralModelSlot')).toBe(false);
+        strategy.destroy();
+    });
+
+    it('drops trailing stale neuralCustom* keys when replaying a reverted built-in Grinder offline', async () => {
+        const building = buildStrategy({
+            neuralModelMode: 0,
+            neuralModelSlot: 0,
+            neuralCustomTier: 1,
+            neuralCustomInputDrive: 2.5,
+            neuralCustomOutputTrim: 0.4,
+        });
+
+        await vi.waitFor(() => expect(queued).toHaveLength(3));
+        while (queued.length > 0) {
+            consumeNext();
+        }
+        const strategy = await building;
+
+        expect(grinderSetParamCalls).toEqual([
+            { name: 'neuralModelMode', value: 0 },
+            { name: 'neuralModelSlot', value: 0 },
+        ]);
+        expect(grinderSetParamCalls.some(({ name }) => name.startsWith('neuralCustom'))).toBe(false);
+        strategy.destroy();
     });
 });

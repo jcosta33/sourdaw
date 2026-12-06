@@ -1,4 +1,6 @@
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
+import { isGrinderParameterAllowedForNeuralSource } from '#/utils/grinderNeuralParameterLaw';
+import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 import { type ParamEngine } from './ParamEngine';
 
@@ -9,15 +11,24 @@ import { type ParamEngine } from './ParamEngine';
  * writes the render's own instance receives.
  *
  * Proof's A/B is a runtime comparison, so a saved Proof record always renders
- * wet and its `ab_bypass` is never replayed.
+ * wet and its `ab_bypass` is never replayed. Grinder replays only the active
+ * neural source's keys so trailing stale `neuralModelSlot` or `neuralCustom*`
+ * keys cannot clobber the active source in lexicographic CRDT map order.
  */
 export function listOfflineReplayedParameters(
     deviceType: string,
     parameterValues: Readonly<Record<string, number>>
 ): Array<[string, number]> {
-    return orderDeviceParametersForReplay(deviceType, parameterValues).filter(
-        ([name]) => !(deviceType === 'proof' && name === 'ab_bypass')
-    );
+    const normalizedType = deviceType.toLowerCase();
+    return orderDeviceParametersForReplay(deviceType, parameterValues).filter(([name]) => {
+        if (normalizedType === 'proof' && name === 'ab_bypass') {
+            return false;
+        }
+        if (normalizedType === DEVICE_TYPE_IDS.grinder) {
+            return isGrinderParameterAllowedForNeuralSource(name, parameterValues);
+        }
+        return true;
+    });
 }
 
 type KneadParamEngine = {

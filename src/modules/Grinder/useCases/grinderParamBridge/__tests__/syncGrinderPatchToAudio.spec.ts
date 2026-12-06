@@ -898,7 +898,7 @@ mic2Gain=0`.split('\n');
         const offlineApplyWithA = vi.fn();
         await prepareOfflineGrinder({
             deviceId: ref.deviceId,
-            captured: { deviceId: ref.deviceId, parameterValues: persistedValues },
+            captured: { parameterValues: persistedValues },
             applyPatch: offlineApplyWithA,
         });
         expect(offlineApplyWithA).not.toHaveBeenCalled();
@@ -916,10 +916,67 @@ mic2Gain=0`.split('\n');
         await expect(
             prepareOfflineGrinder({
                 deviceId: ref.deviceId,
-                captured: { deviceId: ref.deviceId, parameterValues: persistedValues },
+                captured: { parameterValues: persistedValues },
                 applyPatch: offlineApplyWithoutA,
             })
         ).resolves.toBeUndefined();
         expect(offlineApplyWithoutA).not.toHaveBeenCalled();
+    });
+
+    it('preserves explicit digest words without writing -1 when syncing a model-less imported profile that still carries modelDigest', () => {
+        const entry = parseGrinderNamFile({
+            file_name: 'orphaned.nam',
+            file_text: JSON.stringify({
+                architecture: 'Linear',
+                version: '0.5.4',
+                sample_rate: 48_000,
+                config: { receptive_field: 2, bias: false },
+                weights: [0.25, -0.5],
+            }),
+        });
+        const orphanedDigestedProfile = { ...entry.profile, model: null };
+
+        run(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: orphanedDigestedProfile,
+            })
+        );
+
+        const digestWrites = persist_device_param.mock.calls.filter(([, key]) =>
+            key.startsWith('neuralCustomModelDigest')
+        );
+        expect(digestWrites).toHaveLength(4);
+        expect(digestWrites.some(([, , value]) => value === -1)).toBe(false);
+        expect(digestWrites.map(([, , value]) => value)).toEqual(
+            entry.profile.modelDigest!.split('-').map((word) => parseInt(word, 16))
+        );
+    });
+
+    it('writes no digest-clearing -1 keys when syncing a builtin patch carrying a retained model-less neuralModelProfile', () => {
+        const entry = parseGrinderNamFile({
+            file_name: 'retained.nam',
+            file_text: JSON.stringify({
+                architecture: 'Linear',
+                version: '0.5.4',
+                sample_rate: 48_000,
+                config: { receptive_field: 2, bias: false },
+                weights: [0.25, -0.5],
+            }),
+        });
+
+        run(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'builtin',
+                neuralModelProfile: { ...entry.profile, model: null, modelDigest: null },
+            })
+        );
+
+        const digestWrites = persist_device_param.mock.calls.filter(([, key]) =>
+            key.startsWith('neuralCustomModelDigest')
+        );
+        expect(digestWrites).toEqual([]);
     });
 });

@@ -1668,7 +1668,7 @@ describe('live Grinder NAM reload hydration', () => {
         });
     });
 
-    it('does not bump dualGeneration on warm-library legacy none reconciliation while applyRectifierHeavyRuntime is pending', async () => {
+    it('keeps applyRectifierHeavyRuntime syncGeneration intact while superseding dualToken on warm-library legacy none reconciliation', async () => {
         const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => {});
         grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
         const legacyValues = {
@@ -1712,10 +1712,10 @@ describe('live Grinder NAM reload hydration', () => {
             { play: () => pendingPlay.promise, readEffectiveValue: () => undefined }
         );
 
-        // Warm-library legacy 'none' reconcile must not bump dualGeneration or syncGeneration while applyRectifierHeavyRuntime is pending.
+        // Warm-library legacy 'none' reconcile supersedes older dual tokens without bumping syncGeneration.
         const dualToken = grinderNeuralHydration.begin('grinder-warm-none-race', 'dual');
         reconcileGrinderNeuralModelsFromProject();
-        expect(grinderNeuralHydration.isCurrent('grinder-warm-none-race', dualToken)).toBe(true);
+        expect(grinderNeuralHydration.isCurrent('grinder-warm-none-race', dualToken)).toBe(false);
 
         pendingPlay.reject(new Error('live audio refused legacy undo'));
         await applying;
@@ -1723,7 +1723,7 @@ describe('live Grinder NAM reload hydration', () => {
         expect(notifyUser).toHaveBeenCalledTimes(1);
     });
 
-    it('does not bump dualGeneration on warm-library duplicate unavailable reconciliation while applyRectifierHeavyRuntime is pending', async () => {
+    it('keeps applyRectifierHeavyRuntime syncGeneration intact while superseding dualToken on warm-library duplicate unavailable reconciliation', async () => {
         const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => {});
         const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
         grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [entryA] });
@@ -1775,10 +1775,10 @@ describe('live Grinder NAM reload hydration', () => {
         bus.emit('audioDevice.loaded', { deviceId: 'grinder-warm-dup-issue', deviceType: 'grinder' });
         await vi.waitFor(() => expect(grinderNeuralHydration.lastIssueKey('grinder-warm-dup-issue')).toBeDefined());
 
-        // Subsequent !force CRDT reconcile for the same unavailable issue must not bump dualGeneration or syncGeneration.
+        // Subsequent !force CRDT reconcile for the same unavailable issue supersedes older dual tokens without bumping syncGeneration.
         const dualToken = grinderNeuralHydration.begin('grinder-warm-dup-issue', 'dual');
         reconcileGrinderNeuralModelsFromProject();
-        expect(grinderNeuralHydration.isCurrent('grinder-warm-dup-issue', dualToken)).toBe(true);
+        expect(grinderNeuralHydration.isCurrent('grinder-warm-dup-issue', dualToken)).toBe(false);
 
         pendingPlay.reject(new Error('live audio refused missing undo'));
         await applying;
@@ -2186,28 +2186,49 @@ describe('live Grinder NAM reload hydration', () => {
             entryA.profile.modelDigest
         );
 
-        // Transition to an absent legacy scalar-only capture (resolved.status === 'none' while imported mode stays active).
+        // Transition via CRDT to an absent legacy scalar-only capture (resolved.status === 'none' while imported mode stays active).
+        // Because A was hydrated, CRDT reconciliation must unload A by pushing a model-less imported patch and updating grinderStore.
+        const legacyParams = {
+            neuralEnabled: 1,
+            engineMode: 1,
+            neuralModelMode: 1,
+            neuralCustomTier: 1,
+            neuralCustomInputDrive: 3.5,
+            neuralCustomAsymmetry: -0.4,
+            neuralCustomOutputTrim: 0.7,
+            neuralCustomContourMix: 0.8,
+            neuralCustomLstmBias: -0.2,
+            neuralCustomModelDigest0: -1,
+            neuralCustomModelDigest1: -1,
+            neuralCustomModelDigest2: -1,
+            neuralCustomModelDigest3: -1,
+        };
         seedProjectDevice('track-1', {
             id: 'grinder-legacy-none-roundtrip',
             name: 'Grinder',
             type: 'grinder',
             bypassed: false,
-            parameterValues: {
-                neuralEnabled: 1,
-                engineMode: 1,
-                neuralModelMode: 1,
-                neuralCustomTier: 1,
-                neuralCustomInputDrive: 3.5,
-                neuralCustomAsymmetry: -0.4,
-                neuralCustomOutputTrim: 0.7,
-                neuralCustomContourMix: 0.8,
-                neuralCustomLstmBias: -0.2,
-            },
+            parameterValues: legacyParams,
         });
         reconcileGrinderNeuralModelsFromProject();
         expect(grinderNeuralHydration.lastHydratedDigest('grinder-legacy-none-roundtrip')).toBeUndefined();
         expect(grinderNeuralHydration.needsBuiltinRevert('grinder-legacy-none-roundtrip')).toBe(true);
-        expect(updateDevicePatch).toHaveBeenCalledTimes(1);
+        expect(updateDevicePatch).toHaveBeenCalledTimes(2);
+        const unloadPatch = vi.mocked(updateDevicePatch).mock.calls[1]?.[2] as {
+            neuralModelMode?: string;
+            modelJson?: string;
+            profile?: { inputDrive?: number; model?: unknown; modelDigest?: unknown };
+        };
+        expect(unloadPatch.neuralModelMode).toBe('imported');
+        expect(unloadPatch.modelJson).toBeUndefined();
+        expect(unloadPatch.profile?.inputDrive).toBe(3.5);
+        expect(unloadPatch.profile?.model).toBeNull();
+        expect(unloadPatch.profile?.modelDigest).toBeNull();
+        expect(getGrinderState('grinder-legacy-none-roundtrip').patch.neuralModelProfile?.inputDrive).toBe(3.5);
+
+        // Subsequent reconciliation on the same legacy L (after digest was cleared) emits no duplicate patch.
+        reconcileGrinderNeuralModelsFromProject();
+        expect(updateDevicePatch).toHaveBeenCalledTimes(2);
 
         // Returning to entryA must re-hydrate because clearHydratedDigestOnly dropped the stale digest.
         seedProjectDevice('track-1', {
@@ -2218,9 +2239,43 @@ describe('live Grinder NAM reload hydration', () => {
             parameterValues: makeSavedParams(entryA),
         });
         reconcileGrinderNeuralModelsFromProject();
-        await vi.waitFor(() => expect(updateDevicePatch).toHaveBeenCalledTimes(2));
-        const secondSent = vi.mocked(updateDevicePatch).mock.calls[1]?.[2] as { modelJson: string };
-        expect(JSON.parse(secondSent.modelJson)).toEqual(MODEL_A_DOCUMENT);
+        await vi.waitFor(() => expect(updateDevicePatch).toHaveBeenCalledTimes(3));
+        const thirdSent = vi.mocked(updateDevicePatch).mock.calls[2]?.[2] as { modelJson: string };
+        expect(JSON.parse(thirdSent.modelJson)).toEqual(MODEL_A_DOCUMENT);
+
+        // Local syncGrinderPatchToAudio(L) already clears lastHydratedDigest via recordExplicitSync, so a follow-up reconcile emits no duplicate patch.
+        vi.mocked(updateDevicePatch).mockClear();
+        const localLegacyPatch = migrateGrinderPatch({
+            ...DEFAULT_PATCH,
+            neuralModelSource: 'imported',
+            neuralModelProfile: {
+                ...entryA.profile,
+                inputDrive: 3.5,
+                model: null,
+                modelDigest: null,
+            },
+        });
+        syncGrinderPatchToAudio({
+            patch: localLegacyPatch,
+            ref: { trackId: 'track-1', deviceId: 'grinder-legacy-none-roundtrip' },
+            persist_device_param: vi.fn(),
+            update_device_param: vi.fn(),
+            update_device_patch: vi.fn(),
+            resolve_eligible_device_write_target: () => ({
+                status: 'eligible',
+                trackId: 'track-1',
+                deviceId: 'grinder-legacy-none-roundtrip',
+            }),
+        });
+        seedProjectDevice('track-1', {
+            id: 'grinder-legacy-none-roundtrip',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: legacyParams,
+        });
+        reconcileGrinderNeuralModelsFromProject();
+        expect(updateDevicePatch).not.toHaveBeenCalled();
     });
 
     it('warns again when the same hydration issue recurs after a successful web-only hydration', async () => {
@@ -2929,5 +2984,208 @@ describe('live Grinder NAM reload hydration', () => {
 
         expect(updateDevicePatch).not.toHaveBeenCalled();
         expect(getGrinderState('grinder-type-filter').patch.neuralModelSource).toBe('builtin');
+    });
+
+    it('fences an in-flight cold restore on colliding/ineligible target so its later rejection logs no stale warning', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const failingRestore = Promise.withResolvers<{ ok: true; entries: [] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(failingRestore.promise);
+        seedProjectDevice('track-1', {
+            id: 'grinder-colliding-id',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+
+        const inFlight = hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-colliding-id',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1));
+
+        // Colliding duplicate Grinder ID makes write target ineligible; a second hydration sees !initial and invalidates the device.
+        mocks.resolveEligibleDeviceWriteTarget.mockReturnValue({ status: 'ineligible', reason: 'duplicate-device-id' });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-colliding-id',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+
+        // Earlier cold restore now rejects: because !initial called invalidateDevice, no stale warning is logged.
+        failingRestore.reject(new Error('stale restore after collision'));
+        await inFlight;
+        expect(loggerWarn).not.toHaveBeenCalled();
+    });
+
+    it('fences a sibling channel cold restore when post-restore re-read sees an ineligible or replaced target', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const sharedRestore = Promise.withResolvers<{ ok: true; entries: (typeof entryA)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(sharedRestore.promise);
+        seedProjectDevice('track-1', {
+            id: 'grinder-post-restore-replaced',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+
+        const dualRun = hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-post-restore-replaced',
+            logger: { warn: loggerWarn },
+            force: false,
+            webOnly: false,
+        });
+        const webRun = hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-post-restore-replaced',
+            logger: { warn: loggerWarn },
+            force: true,
+            webOnly: true,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1));
+
+        // Dual post-restore re-read observes an ineligible/colliding target (!current) and must invalidate
+        // the device so the sibling web-only continuation is fenced even if the ID immediately becomes eligible again.
+        mocks.resolveEligibleDeviceWriteTarget.mockReturnValueOnce({
+            status: 'ineligible',
+            reason: 'duplicate-device-id',
+        });
+
+        sharedRestore.resolve({ ok: true, entries: [entryA] });
+        await Promise.all([dualRun, webRun]);
+
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+        expect(loggerWarn).not.toHaveBeenCalled();
+    });
+
+    it('fences an earlier in-flight cold restore when a later synchronous unavailable settlement runs on the same channel', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const pendingRestore = Promise.withResolvers<{ ok: true; entries: (typeof entryA)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(pendingRestore.promise);
+        seedProjectDevice('track-1', {
+            id: 'grinder-sync-unavail-fence',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+
+        // Earlier cold restore starts on 'dual'.
+        const coldRun = hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-sync-unavail-fence',
+            logger: { warn: loggerWarn },
+            force: false,
+            webOnly: false,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1));
+
+        // Library becomes hydrated without entryA; a synchronous unavailable settlement runs on 'dual'.
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-sync-unavail-fence',
+            logger: { warn: loggerWarn },
+            force: false,
+            webOnly: false,
+        });
+        expect(loggerWarn).toHaveBeenCalledTimes(1);
+
+        // Earlier cold restore later rejects (or resolves with stale entries): it must be fenced and emit no second warning or patch.
+        pendingRestore.reject(new Error('superseded cold restore error'));
+        await coldRun;
+        expect(loggerWarn).toHaveBeenCalledTimes(1);
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('clears lastIssueKey when transitioning from unavailable digest to absent legacy scalar-only capture so returning warns again', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
+
+        seedProjectDevice('track-1', {
+            id: 'grinder-issue-legacy-issue',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-issue-legacy-issue',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        expect(loggerWarn).toHaveBeenCalledTimes(1);
+        expect(grinderNeuralHydration.lastIssueKey('grinder-issue-legacy-issue')).toBeDefined();
+
+        // Transition to an absent legacy scalar-only capture (resolved.status === 'none' -> clearHydratedDigestOnly clears lastIssueKey).
+        seedProjectDevice('track-1', {
+            id: 'grinder-issue-legacy-issue',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: {
+                neuralEnabled: 1,
+                engineMode: 1,
+                neuralModelMode: 1,
+                neuralCustomTier: 1,
+                neuralCustomInputDrive: 2.2,
+                neuralCustomAsymmetry: 0.1,
+                neuralCustomOutputTrim: 0.9,
+                neuralCustomContourMix: 0.4,
+                neuralCustomLstmBias: 0,
+            },
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-issue-legacy-issue',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        expect(grinderNeuralHydration.lastIssueKey('grinder-issue-legacy-issue')).toBeUndefined();
+
+        // Returning to unavailable entryA must warn a second time and update grinderStore.
+        seedProjectDevice('track-1', {
+            id: 'grinder-issue-legacy-issue',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-issue-legacy-issue',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        expect(loggerWarn).toHaveBeenCalledTimes(2);
+    });
+
+    it('ignores audioDevice.removed events for non-Grinder device types without invalidating hydrated state or in-flight restores', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [entryA] });
+        seedProjectDevice('track-1', {
+            id: 'grinder-remove-type-filter',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+
+        const bus = createEventBus();
+        disposeSubscribers = initGrinderSubscribers({ eventBus: bus, logger: { warn: loggerWarn } });
+
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-remove-type-filter',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        const token = grinderNeuralHydration.begin('grinder-remove-type-filter', 'dual');
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-remove-type-filter')).toBe(
+            entryA.profile.modelDigest
+        );
+
+        bus.emit('audioDevice.removed', { deviceId: 'grinder-remove-type-filter', deviceType: 'gluten' });
+
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-remove-type-filter')).toBe(
+            entryA.profile.modelDigest
+        );
+        expect(grinderNeuralHydration.isCurrent('grinder-remove-type-filter', token)).toBe(true);
     });
 });

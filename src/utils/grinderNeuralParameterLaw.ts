@@ -4,6 +4,8 @@
  * into AudioEngine.
  */
 export const GRINDER_NEURAL_MODEL_MODE_KEY = 'neuralModelMode';
+export const GRINDER_NEURAL_MODEL_SLOT_KEY = 'neuralModelSlot';
+export const GRINDER_NEURAL_CUSTOM_PARAM_PREFIX = 'neuralCustom';
 export const GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD = 0.5;
 
 export const GRINDER_NEURAL_DIGEST_PARAM_KEYS = [
@@ -31,6 +33,18 @@ export function carriesGrinderNeuralDigestWords(values: Readonly<Record<string, 
         (key) => values[key] === GRINDER_NEURAL_CLEARED_DIGEST_WORD
     );
     return !allCleared;
+}
+
+export function isGrinderParameterAllowedForNeuralSource(
+    parameterName: string,
+    parameterValues: Readonly<Record<string, unknown>>
+): boolean {
+    const mode = parameterValues[GRINDER_NEURAL_MODEL_MODE_KEY];
+    const importedIsLive = typeof mode === 'number' && mode > GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD;
+    if (importedIsLive) {
+        return parameterName !== GRINDER_NEURAL_MODEL_SLOT_KEY;
+    }
+    return !parameterName.startsWith(GRINDER_NEURAL_CUSTOM_PARAM_PREFIX);
 }
 
 export const GRINDER_NEURAL_LEGACY_SCALAR_PARAM_KEYS = [

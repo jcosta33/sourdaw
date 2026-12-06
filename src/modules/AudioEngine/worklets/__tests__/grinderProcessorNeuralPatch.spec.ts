@@ -279,6 +279,49 @@ describe('GrinderProcessor neural patch (applyNeuralPatch)', () => {
         expect(grinderLoadModelCalls).toEqual([]);
     });
 
+    it('unloads an active NAM model when switching to a model-less imported profile and reloads it on return', async () => {
+        const processor = await createReadyGrinderProcessor();
+        const modelA = '{"architecture":"WaveNet","config":{},"weights":[0.5]}';
+
+        patch(processor, {
+            neuralModelMode: 'imported',
+            profile: { preferredTier: 'standard' },
+            modelJson: modelA,
+            modelDigest: 'digest-a',
+        });
+        expect(grinderLoadModelCalls).toEqual([modelA]);
+        grinderSetParamCalls.length = 0;
+
+        // Switching to a model-less imported profile must unload A (mode=0) before applying L's scalars and mode=1.
+        patch(processor, {
+            neuralModelMode: 'imported',
+            profile: { preferredTier: 'lite', inputDrive: 1.8 },
+        });
+        expect(grinderLoadModelCalls).toEqual([modelA]);
+        const modeCalls = grinderSetParamCalls.filter(({ name }) => name === 'neuralModelMode');
+        expect(modeCalls).toEqual([
+            { name: 'neuralModelMode', value: 0 },
+            { name: 'neuralModelMode', value: 1 },
+        ]);
+        const unloadIdx = grinderSetParamCalls.findIndex(
+            ({ name, value }) => name === 'neuralModelMode' && value === 0
+        );
+        const driveIdx = grinderSetParamCalls.findIndex(
+            ({ name, value }) => name === 'neuralCustomInputDrive' && value === 1.8
+        );
+        expect(unloadIdx).toBeGreaterThanOrEqual(0);
+        expect(driveIdx).toBeGreaterThan(unloadIdx);
+
+        // Returning to A with the same digest-a must reload A because the unload cleared loadedModelDigest.current.
+        patch(processor, {
+            neuralModelMode: 'imported',
+            profile: { preferredTier: 'standard' },
+            modelJson: modelA,
+            modelDigest: 'digest-a',
+        });
+        expect(grinderLoadModelCalls).toEqual([modelA, modelA]);
+    });
+
     it('faults the processor when the runtime rejects a model the sender validated', async () => {
         setGrinderModelRejection('unsupported NAM file version "0.4.9"');
         const processor = await createReadyGrinderProcessor();

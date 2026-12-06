@@ -220,7 +220,7 @@ describe('captureOfflineRenderInput', () => {
         const capturedInstrument = vi.fn(async () => {});
         setAudioDeviceRuntimeSink({ captureOfflineInstrument: vi.fn(() => capturedInstrument) });
 
-        for (const scenario of [
+        const scenarios: readonly { id: string; parameterValues: Record<string, number> }[] = [
             {
                 id: 'grinder-5-of-6',
                 parameterValues: {
@@ -266,7 +266,8 @@ describe('captureOfflineRenderInput', () => {
                     neuralCustomModelDigest3: -1,
                 },
             },
-        ]) {
+        ];
+        for (const scenario of scenarios) {
             const captured = captureOfflineRenderInput(
                 { durationBeats: 4, sampleRate: 48_000 },
                 {
