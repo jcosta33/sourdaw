@@ -10,7 +10,7 @@ import {
     projectFrozenMidiTakeWindow,
     selectMidiNotesForRecordingPass,
 } from '#/modules/MIDI/stores';
-import { projectMidiClipPlayback } from '#/modules/MIDI/useCases';
+import { projectClipControllerEvents, projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
@@ -1651,5 +1651,257 @@ describe('flattenComp', () => {
         expect(midiStore.value).toEqual(originalMidi);
         expect(laneIds()).toEqual([lane.id]);
         expect(undoDepth()).toBe(0);
+    });
+
+    it('forwards muted state so a muted earlier MIDI clip does not block flattening a later frozen take', () => {
+        const mutedEarlierClip = ClipDummy.create({
+            id: 'clip-earlier-muted',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 4,
+            muted: true,
+        });
+        const laterClip = ClipDummy.create({
+            id: 'clip-later',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 4,
+            endBeat: 8,
+        });
+        seedTrack([mutedEarlierClip, laterClip], 'midi');
+        midiStore.set({
+            notesByClipId: { 'clip-earlier-muted': [], 'clip-later': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-earlier-muted': [{ id: 'pb-earlier-muted', value: -4096, beat: 3.5, channel: 0 }],
+            },
+        });
+        seedLane(
+            [
+                {
+                    id: 'take-later-bounded',
+                    clipId: 'clip-later',
+                    startBeat: 4,
+                    endBeat: 8,
+                    midiSource: {
+                        sourceClipId: 'clip-orig',
+                        rows: {
+                            notes: {
+                                present: true,
+                                value: [
+                                    {
+                                        id: 'n-cross',
+                                        pitch: 60,
+                                        startBeat: 2,
+                                        duration: 4,
+                                        velocity: 100,
+                                        pitchBend: 2000,
+                                        channel: 0,
+                                    },
+                                ],
+                            },
+                            controlChanges: { present: false, value: [] },
+                            pitchBends: { present: false, value: [] },
+                        },
+                        sourceEntryBeat: 4,
+                        sourceEndBeat: 8,
+                        phaseHeadBeat: 4,
+                        passLengthBeats: 4,
+                        readStartBeat: 4,
+                    },
+                },
+            ],
+            [{ startBeat: 4, endBeat: 8, takeId: 'take-later-bounded' }]
+        );
+
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        expect(laneIds()).toEqual([]);
+    });
+
+    it('refuses to flatten when an earlier frozen take collapses a bend that would invert a later non-frozen MIDI clip', () => {
+        const earlierClip = ClipDummy.create({
+            id: 'clip-frozen-earlier',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 4,
+        });
+        const laterClip = ClipDummy.create({
+            id: 'clip-nonfrozen-later',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 4,
+            endBeat: 8,
+            midiOffsetBeats: 4,
+        });
+        seedTrack([earlierClip, laterClip], 'midi');
+        midiStore.set({
+            notesByClipId: {
+                'clip-frozen-earlier': [],
+                'clip-nonfrozen-later': [
+                    {
+                        id: 'n-nonfrozen-cross',
+                        pitch: 60,
+                        startBeat: 1.5,
+                        duration: 4,
+                        velocity: 100,
+                        pitchBend: 2000,
+                        channel: 0,
+                    },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        const originalMidi = structuredClone(midiStore.value!);
+        const earlierFrozenSource = {
+            sourceClipId: 'clip-orig',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-collapsed', value: -4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 2,
+        };
+        const lane = seedLane(
+            [
+                {
+                    id: 'take-frozen-earlier',
+                    clipId: 'clip-frozen-earlier',
+                    startBeat: 0,
+                    endBeat: 4,
+                    midiSource: earlierFrozenSource,
+                },
+            ],
+            [{ startBeat: 0, endBeat: 4, takeId: 'take-frozen-earlier' }]
+        );
+
+        expect(flattenComp(TRACK_ID)).toBe(false);
+        expect(liveClips()).toEqual([earlierClip, laterClip]);
+        expect(midiStore.value).toEqual(originalMidi);
+        expect(laneIds()).toEqual([lane.id]);
+        expect(undoDepth()).toBe(0);
+
+        // Non-inverting control: note starting at 2.5 beats owns its bend both before (1 < 2.5) and after (2 < 2.5).
+        midiStore.set({
+            notesByClipId: {
+                'clip-frozen-earlier': [],
+                'clip-nonfrozen-later': [
+                    {
+                        id: 'n-nonfrozen-safe',
+                        pitch: 60,
+                        startBeat: 2.5,
+                        duration: 3,
+                        velocity: 100,
+                        pitchBend: 2000,
+                        channel: 0,
+                    },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        expect(laneIds()).toEqual([]);
+    });
+
+    it('preserves all reconciled multi-message RPNs on non-dyadic triplet-beat frozen takes without ULP drift', () => {
+        const startBeat = 4 / 3;
+        const endBeat = 16 / 3;
+        const clip = ClipDummy.create({
+            id: 'clip-triplet-rpn',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat,
+            endBeat,
+        });
+        seedTrack([clip], 'midi');
+        midiStore.set(EMPTY_MIDI);
+        const tripletSource = {
+            sourceClipId: 'clip-orig',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ id: 'n-triplet', pitch: 60, startBeat: 2, duration: 1, velocity: 100 }],
+                },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'rpn-msb', controller: 101, value: 0, beat: 0.5, channel: 0 },
+                        { id: 'rpn-lsb', controller: 100, value: 0, beat: 0.5, channel: 0 },
+                        { id: 'rpn-data', controller: 6, value: 12, beat: 0.5, channel: 0 },
+                        { id: 'rpn-null-msb', controller: 101, value: 127, beat: 0.5, channel: 0 },
+                        { id: 'rpn-null-lsb', controller: 100, value: 127, beat: 0.5, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0.1,
+            sourceEndBeat: 4.1,
+            phaseHeadBeat: 0.2,
+            passLengthBeats: 4,
+        };
+        seedLane(
+            [
+                {
+                    id: 'take-triplet',
+                    clipId: 'clip-triplet-rpn',
+                    startBeat,
+                    endBeat,
+                    midiSource: tripletSource,
+                },
+            ],
+            [{ startBeat, endBeat, takeId: 'take-triplet' }]
+        );
+
+        const preWindow = projectFrozenMidiTakeWindow({
+            source: tripletSource,
+            fragment: { startBeat, endBeat },
+            absoluteOccurrenceIndex: 0,
+            fromBeat: startBeat,
+            toBeat: endBeat,
+        });
+        expect(preWindow).not.toBeNull();
+        const expectedRpnSequence = preWindow!.controlChanges.map(({ controller, value, channel }) => ({
+            controller,
+            value,
+            channel,
+        }));
+        expect(expectedRpnSequence).toEqual([
+            { controller: 101, value: 0, channel: 0 },
+            { controller: 100, value: 0, channel: 0 },
+            { controller: 6, value: 12, channel: 0 },
+            { controller: 38, value: 0, channel: 0 },
+            { controller: 101, value: 127, channel: 0 },
+            { controller: 100, value: 127, channel: 0 },
+        ]);
+
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        const flattened = liveClips()[0]!;
+        const postControllers = projectClipControllerEvents({
+            controlChanges: midiStore.value!.ccByClipId[flattened.id] ?? [],
+            clip: {
+                startBeat: flattened.startBeat,
+                endBeat: flattened.endBeat,
+                midiOffsetBeats: flattened.midiOffsetBeats,
+            },
+            fromBeat: Number.NEGATIVE_INFINITY,
+            toBeat: flattened.endBeat,
+        });
+        expect(
+            postControllers.map(({ controller, value, channel }) => ({
+                controller,
+                value,
+                channel,
+            }))
+        ).toEqual(expectedRpnSequence);
     });
 });

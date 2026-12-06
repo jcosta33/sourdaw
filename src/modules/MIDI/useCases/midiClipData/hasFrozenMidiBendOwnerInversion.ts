@@ -1,3 +1,6 @@
+import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
+import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
+
 import { type MidiTakeSourceSnapshot } from '../../events/midiClipDataSnapshots';
 import { type MidiNote, type MidiPitchBend } from '../../models/MidiNote';
 import { SAME_BEAT_TOLERANCE } from '../../models/SameBeatTolerance';
@@ -14,7 +17,8 @@ type TimelineChannelBend = {
     readonly channelScoped: boolean;
 };
 
-type HasFrozenMidiBendOwnerInversionInput = {
+type FrozenTakeBendOwnerCheckInput = {
+    readonly kind?: 'frozen';
     readonly source: MidiTakeSourceSnapshot;
     readonly recordingPassIndex?: number;
     readonly fragment: FrozenMidiTakeFragment;
@@ -25,6 +29,23 @@ type HasFrozenMidiBendOwnerInversionInput = {
     readonly prePrecedingPitchBends: readonly TimelineChannelBend[];
     readonly postPrecedingPitchBends: readonly TimelineChannelBend[];
 };
+
+type NonFrozenClipBendOwnerCheckInput = {
+    readonly kind: 'clip';
+    readonly clipId: string;
+    readonly startBeat: number;
+    readonly endBeat: number;
+    readonly midiOffsetBeats: number;
+    readonly loopEnabled: boolean;
+    readonly loopLength?: number;
+    readonly loopOriginBeat?: number;
+    readonly notes: readonly MidiNote[];
+    readonly pitchBends: readonly MidiPitchBend[];
+    readonly prePrecedingPitchBends: readonly TimelineChannelBend[];
+    readonly postPrecedingPitchBends: readonly TimelineChannelBend[];
+};
+
+type HasFrozenMidiBendOwnerInversionInput = FrozenTakeBendOwnerCheckInput | NonFrozenClipBendOwnerCheckInput;
 
 type SoundingSegment = {
     readonly id: string;
@@ -84,8 +105,29 @@ function compareSegments(left: SoundingSegment, right: SoundingSegment): number 
     return left.duration - right.duration;
 }
 
+function precedingBendsDiffer(pre: readonly TimelineChannelBend[], post: readonly TimelineChannelBend[]): boolean {
+    if (pre.length !== post.length) {
+        return true;
+    }
+    for (let index = 0; index < pre.length; index++) {
+        const left = pre[index];
+        const right = post[index];
+        if (
+            !left ||
+            !right ||
+            left.channel !== right.channel ||
+            left.channelScoped !== right.channelScoped ||
+            Math.abs(left.beat - right.beat) > SAME_BEAT_TOLERANCE ||
+            Math.abs(left.recordedBeat - right.recordedBeat) > SAME_BEAT_TOLERANCE
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function collectPreFlattenRepeats(
-    input: HasFrozenMidiBendOwnerInversionInput,
+    input: FrozenTakeBendOwnerCheckInput,
     checkedRepeats: readonly FrozenMidiTakeRepeat[]
 ): { bends: TimelineChannelBend[]; segmentsByRepeat: SoundingSegment[][] } | null {
     const bends: TimelineChannelBend[] = [...input.prePrecedingPitchBends];
@@ -129,7 +171,7 @@ function collectPreFlattenRepeats(
 }
 
 function collectPostFlattenRepeats(
-    input: HasFrozenMidiBendOwnerInversionInput,
+    input: FrozenTakeBendOwnerCheckInput,
     checkedRepeats: readonly FrozenMidiTakeRepeat[],
     checkedEndBeat: number
 ): { bends: TimelineChannelBend[]; segmentsByRepeat: SoundingSegment[][] } {
@@ -141,7 +183,7 @@ function collectPostFlattenRepeats(
             endBeat: clipEndBeat,
             midiOffsetBeats: input.fragmentStartInSource,
             loopEnabled: input.fragment.loopEnabled,
-            loopLength: input.fragment.loopLength,
+            loopLength: checkedRepeats[0]?.strideBeats ?? input.fragment.loopLength,
         },
         fromBeat: Number.NEGATIVE_INFINITY,
         toBeat: clipEndBeat,
@@ -209,16 +251,88 @@ function repeatHasBendOwnerMismatch(
     return false;
 }
 
-/**
- * Checks whether flattening a frozen MIDI take onto an ordinary stored clip
- * would invert `startNoteExpression`'s note-own vs channel pitch-bend ownership
- * on any audible note segment, by comparing the exact pre-flatten projection
- * (`projectFrozenMidiTakeWindow`) against the exact post-flatten projection
- * (`projectClipMidiEvents` + `projectClipPitchBendEvents`) across Repeat 0 and
- * Repeat 1 (which decide every later repeat by periodicity), including channel
- * bends carried in from earlier clips on the track.
- */
-export function hasFrozenMidiBendOwnerInversion(input: HasFrozenMidiBendOwnerInversionInput): boolean {
+function hasNonFrozenClipBendOwnerInversion(input: NonFrozenClipBendOwnerCheckInput): boolean {
+    if (
+        input.notes.length === 0 ||
+        !precedingBendsDiffer(input.prePrecedingPitchBends, input.postPrecedingPitchBends)
+    ) {
+        return false;
+    }
+    const expansion = projectClipLoopExpansion({
+        clipDurationBeats: input.endBeat - input.startBeat,
+        configuredLoopLengthBeats: input.loopLength,
+        loopEnabled: input.loopEnabled,
+    });
+    const loopPassGrid = resolveClipLoopPassGrid({
+        startBeat: input.startBeat,
+        endBeat: input.endBeat,
+        loopOriginBeat: input.loopOriginBeat,
+        loopEnabled: input.loopEnabled,
+        loopLengthBeats: expansion.loopLengthBeats,
+        iterationCount: expansion.iterationCount,
+    });
+    const checkedPassCount = Math.min(loopPassGrid.passCount, 2);
+    if (checkedPassCount <= 0) {
+        return false;
+    }
+    const checkedEndBeat = Math.min(
+        input.endBeat,
+        loopPassGrid.firstPassStartBeat + checkedPassCount * expansion.loopLengthBeats
+    );
+    const ownBends = projectClipPitchBendEvents({
+        pitchBends: input.pitchBends,
+        clip: {
+            startBeat: input.startBeat,
+            endBeat: checkedEndBeat,
+            midiOffsetBeats: input.midiOffsetBeats,
+            loopEnabled: input.loopEnabled,
+            loopLength: expansion.loopLengthBeats,
+            loopOriginBeat: input.loopOriginBeat,
+        },
+        fromBeat: Number.NEGATIVE_INFINITY,
+        toBeat: checkedEndBeat,
+    }).map((bend) => ({
+        beat: bend.beat,
+        recordedBeat: bend.recordedBeat,
+        channel: bend.channel,
+        channelScoped: bend.channelScoped === true,
+    }));
+    const preBends = [...input.prePrecedingPitchBends, ...ownBends].toSorted((left, right) => left.beat - right.beat);
+    const postBends = [...input.postPrecedingPitchBends, ...ownBends].toSorted((left, right) => left.beat - right.beat);
+    for (let iteration = 0; iteration < checkedPassCount; iteration++) {
+        const segments = straightProjection.projectClipMidiEvents({
+            events: input.notes,
+            clipId: input.clipId,
+            clipStartBeat: input.startBeat,
+            clipEndBeat: checkedEndBeat,
+            iterationStartBeat: loopPassGrid.firstPassStartBeat + iteration * expansion.loopLengthBeats,
+            loopLengthBeats: expansion.loopLengthBeats,
+            midiOffsetBeats: input.midiOffsetBeats,
+            loopEnabled: input.loopEnabled,
+            loopOriginBeat: input.loopOriginBeat,
+        });
+        for (const segment of segments) {
+            const ownBendBeat = projectedSegmentOwnBendBeat(segment);
+            if (ownBendBeat === undefined) {
+                continue;
+            }
+            const preChannelWins = channelOwnsBend(
+                ownBendBeat,
+                findInForceTimelineBend(preBends, segment.startBeat, segment.channel)
+            );
+            const postChannelWins = channelOwnsBend(
+                ownBendBeat,
+                findInForceTimelineBend(postBends, segment.startBeat, segment.channel)
+            );
+            if (preChannelWins !== postChannelWins) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+function hasFrozenTakeBendOwnerInversion(input: FrozenTakeBendOwnerCheckInput): boolean {
     const hasAnyBends =
         input.source.rows.pitchBends.value.length > 0 ||
         input.nextPitchBends.length > 0 ||
@@ -249,4 +363,18 @@ export function hasFrozenMidiBendOwnerInversion(input: HasFrozenMidiBendOwnerInv
         }
     }
     return false;
+}
+
+/**
+ * Checks whether flattening a frozen MIDI take (or a downstream non-frozen MIDI
+ * fragment observing an earlier frozen take's collapsed channel bends) would
+ * invert `startNoteExpression`'s note-own vs channel pitch-bend ownership on
+ * any audible note segment, by comparing the exact pre-flatten projection
+ * against the exact post-flatten projection across the first two passes.
+ */
+export function hasFrozenMidiBendOwnerInversion(input: HasFrozenMidiBendOwnerInversionInput): boolean {
+    if (input.kind === 'clip') {
+        return hasNonFrozenClipBendOwnerInversion(input);
+    }
+    return hasFrozenTakeBendOwnerInversion(input);
 }

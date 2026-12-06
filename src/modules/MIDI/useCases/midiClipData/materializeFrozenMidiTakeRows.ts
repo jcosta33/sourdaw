@@ -9,7 +9,11 @@ import {
     reconcileRegisteredParameterMessages,
 } from '../../services/registeredParameterState';
 import { sliceMidiNoteExtent } from '../../services/sliceMidiNoteExtent';
-import { frozenMidiTakeRepeats, type FrozenMidiTakeRepeat } from '../../stores/frozenMidiTakeRepeats';
+import {
+    frozenMidiTakeRepeats,
+    frozenMidiTakeSourceBeat,
+    type FrozenMidiTakeRepeat,
+} from '../../stores/frozenMidiTakeRepeats';
 import { projectFrozenMidiTakeWindow } from '../../stores/projectFrozenMidiTakeWindow';
 import { selectMidiNotesForRecordingPass } from '../../stores/selectMidiNotesForRecordingPass';
 
@@ -120,8 +124,7 @@ function resolveFrozenWindowGeometry(input: MaterializeFrozenMidiTakeRowsInput):
             emptyRepeats: false,
         };
     }
-    const beatOffset = source.phaseHeadBeat - source.sourceEntryBeat;
-    const fragmentStartInSource = fragmentStartBeat - beatOffset;
+    const fragmentStartInSource = frozenMidiTakeSourceBeat(source, fragmentStartBeat);
     // Drop zero-/float-overshoot trailing repeats (matches `countPasses` in `listClipControllerPasses`).
     const repeats = frozenMidiTakeRepeats(
         source,

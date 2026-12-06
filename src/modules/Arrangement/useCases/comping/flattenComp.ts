@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 import { pushUndoEntry, REDO_NOT_APPLIED } from '#/modules/Command/useCases';
+import { frozenMidiTakeSourceBeat } from '#/modules/MIDI/stores';
 import { prepareMidiClipFanOutState } from '#/modules/MIDI/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -51,7 +52,7 @@ function toStoredClip(resolved: ResolvedClip): Clip {
     } = resolved;
     const stored: Clip = { ...clipFields, id: getNextClipId() };
     if (midiTakeSource !== undefined) {
-        const frozenOffsetBeats = midiTakeSource.sourceEntryBeat + (resolved.startBeat - midiTakeSource.phaseHeadBeat);
+        const frozenOffsetBeats = frozenMidiTakeSourceBeat(midiTakeSource, resolved.startBeat);
         if (frozenOffsetBeats === 0) {
             delete stored.midiOffsetBeats;
         } else {

@@ -2060,4 +2060,494 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).toBeNull();
     });
+
+    it('checks downstream non-frozen MIDI fragments for bend-owner inversions from earlier frozen takes', () => {
+        const earlierCollapsedFrozenSource = {
+            sourceClipId: 'orig-0',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-0-early', value: -4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 2,
+        };
+
+        // Non-frozen clip-1 [4, 8) with midiOffsetBeats: 4 and crossing note [1.5, 5.5) (pitchBend: 2000):
+        // pre-flatten clip-0 bend has recordedBeat 1 < 1.5 (note), post-flatten collapses to 2 > 1.5 (channel) -> refuse.
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [{ ...note('n-nonfrozen-invert', 1.5, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-0',
+                        frozenSource: earlierCollapsedFrozenSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-1',
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                        midiOffsetBeats: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // Non-inverting control: crossing note starts at 2.5 (> both 1 and 2) -> flattens cleanly.
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [{ ...note('n-nonfrozen-safe', 2.5, 60), duration: 3, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        const safePlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['clip-0', 'clip-1'],
+            copies: [
+                {
+                    sourceClipId: 'clip-0',
+                    targetClipId: 'frag-0',
+                    frozenSource: earlierCollapsedFrozenSource,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 4,
+                },
+                {
+                    sourceClipId: 'clip-1',
+                    targetClipId: 'frag-1',
+                    fragmentStartBeat: 4,
+                    fragmentEndBeat: 8,
+                    midiOffsetBeats: 4,
+                },
+            ],
+        });
+        expect(safePlan).not.toBeNull();
+        expect(safePlan!.next.clips[3]!.data.notes.value).toMatchObject([
+            { pitch: 60, startBeat: 2.5, duration: 3, pitchBend: 2000 },
+        ]);
+    });
+
+    it('accumulates cross-clip pitch bends in timeline order even when copies are passed out of order', () => {
+        midiStore.set({
+            notesByClipId: { 'clip-0': [], 'clip-1': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-0': [{ id: 'pb-0', value: -4096, beat: 3.5, channel: 0 }],
+            },
+        });
+        const laterBoundedFrozenSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-cross', 2, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 4,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 4,
+            passLengthBeats: 4,
+            readStartBeat: 4,
+        };
+
+        // Later copy passed BEFORE earlier copy still detects cross-clip bend-owner inversion -> refuse.
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-1',
+                        frozenSource: laterBoundedFrozenSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                    },
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-0',
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // When non-inverting (earlier clip muted), returned next.clips preserves caller copies order.
+        const orderedPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['clip-0', 'clip-1'],
+            copies: [
+                {
+                    sourceClipId: 'clip-1',
+                    targetClipId: 'frag-1',
+                    frozenSource: laterBoundedFrozenSource,
+                    fragmentStartBeat: 4,
+                    fragmentEndBeat: 8,
+                },
+                {
+                    sourceClipId: 'clip-0',
+                    targetClipId: 'frag-0',
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 4,
+                    muted: true,
+                },
+            ],
+        });
+        expect(orderedPlan).not.toBeNull();
+        expect(orderedPlan!.next.clips.map((entry) => entry.clipId)).toEqual(['clip-0', 'clip-1', 'frag-1', 'frag-0']);
+    });
+
+    it('observes post-head expression cutoff, expression-only head bends, undefined note channels, segment sorting, frozen offset carry, muted frozen carry, and penultimate loop bends', () => {
+        midiStore.set(EMPTY_STATE);
+
+        // Probe 1 (post-startBeat cutoff on unbounded frozen take):
+        // Crossing note [2, 6) has scalar pitchBend at 2 + expression point at 5 (> headBeat 4).
+        // Pre-head RPN collapses pb at 1 onto 4: pre 1 < 2 (note) vs post 4 > 2 (channel) -> must refuse.
+        const unboundedLateExprSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [
+                        {
+                            ...note('n-unbounded-late-expr', 2, 60),
+                            duration: 4,
+                            pitchBend: 2000,
+                            expression: { pitchBend: [{ offsetBeats: 3, value: 3000 }] },
+                        },
+                    ],
+                },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'rpn-msb', controller: 101, value: 0, beat: 1, channel: 0 },
+                        { id: 'rpn-lsb', controller: 100, value: 0, beat: 1, channel: 0 },
+                        { id: 'rpn-data', controller: 6, value: 12, beat: 1, channel: 0 },
+                    ],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-1', value: -4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-probe-1',
+                        frozenSource: unboundedLateExprSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // Probe 2 (expression.pitchBend traversal on unbounded frozen take):
+        // Crossing note [2, 6) has NO scalar pitchBend, only expression point at offsetBeats: 2 (beat 4 === headBeat).
+        // Pre-head RPN collapses pb at 1 onto 4: pre 1 < 4 (note) AND post 4 <= 4 (note) -> must succeed.
+        const unboundedExprAtHeadSource = {
+            ...unboundedLateExprSource,
+            rows: {
+                ...unboundedLateExprSource.rows,
+                notes: {
+                    present: true,
+                    value: [
+                        {
+                            ...note('n-unbounded-head-expr', 2, 60),
+                            duration: 4,
+                            expression: { pitchBend: [{ offsetBeats: 2, value: 3000 }] },
+                        },
+                    ],
+                },
+            },
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-probe-2',
+                        frozenSource: unboundedExprAtHeadSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // Probe 3 (noteChannel === undefined in bendReachesNoteChannel):
+        // channelScoped: true bend on channel 1 reaches a crossing note with channel: undefined -> must refuse.
+        const undefinedChannelNoteSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-undef-ch', 2, 60), duration: 4, pitchBend: 2000 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-ch1-scoped', value: -4096, beat: 3, channel: 1, channelScoped: true }],
+                },
+            },
+            sourceEntryBeat: 4,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 4,
+            passLengthBeats: 4,
+            readStartBeat: 4,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-probe-3',
+                        frozenSource: undefinedChannelNoteSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // Probe 4 (compareSegments sorting when pre-flatten and post-flatten emit segments in different natural orders):
+        // Unbounded looped take with wrapping note listed before earlier note:
+        // projectFrozenMidiTakeWindow sorts folded notes by startBeat [n-late@0, n-early@1, n-late@3],
+        // while projectClipMidiEvents keeps source order [n-late@0, n-late@3, n-early@1] -> must succeed.
+        const unsortedSegmentsSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [
+                        { ...note('n-late', 3, 60), duration: 2 },
+                        { ...note('n-early', 1, 64), duration: 1 },
+                    ],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-mid', value: 1024, beat: 0.5, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-probe-4',
+                        frozenSource: unsortedSegmentsSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 8,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // Probe 5 (preceding frozen clip non-zero source offset in projectCopyPitchBends):
+        // clip-0 [0, 4) reads source [8, 12) with pb at source beat 11.5 (timeline 3.5);
+        // unbounded clip-1 [4, 8) crossing note [2, 6) has channel win both pre and post (3.5 > 2) -> must succeed.
+        const offsetFrozenPrecedingSource = {
+            sourceClipId: 'orig-offset',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-offset', value: -4096, beat: 11.5, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 8,
+            sourceEndBeat: 12,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+        };
+        const unboundedCrossingLaterSource = {
+            sourceClipId: 'orig-later',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-cross-later', 2, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 4,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 4,
+            passLengthBeats: 4,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-0',
+                        frozenSource: offsetFrozenPrecedingSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-1',
+                        frozenSource: unboundedCrossingLaterSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // Probe 6 (muted preceding frozen clip must not emit preFlattenBends):
+        // Muted clip-0 [0, 4) collapses pb at 1 onto 2; unbounded clip-1 [4, 8) note [0.5, 5) has own bend at 0.5.
+        // Muted clip-0 emits no bends pre or post -> must succeed.
+        const mutedFrozenPrecedingSource = {
+            sourceClipId: 'orig-muted',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-muted', value: -4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 2,
+        };
+        const earlyOwnBendLaterSource = {
+            sourceClipId: 'orig-early-own',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-early-own', 0.5, 60), duration: 4.5, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 4,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 4,
+            passLengthBeats: 4,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-0',
+                        frozenSource: mutedFrozenPrecedingSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4,
+                        muted: true,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-1',
+                        frozenSource: earlyOwnBendLaterSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // Probe 7 (geometry.repeats.slice(-2) penultimate full repeat bend before partial final repeat):
+        // Looped clip-0 [0, 10) loopLength 4 has partial Repeat 2 [8, 10) inheriting pb at 3 from Repeat 1 (timeline 7);
+        // unbounded clip-1 [10, 14) crossing note [6, 12) has channel win both pre and post (7 > 6) -> must succeed.
+        const partialFinalRepeatSource = {
+            sourceClipId: 'orig-looped-prev',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-penultimate', value: -4096, beat: 3, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+        };
+        const afterPartialLoopSource = {
+            sourceClipId: 'orig-after-loop',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-after-loop', 6, 60), duration: 6, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 10,
+            sourceEndBeat: 14,
+            phaseHeadBeat: 10,
+            passLengthBeats: 4,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-0',
+                        frozenSource: partialFinalRepeatSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 10,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-1',
+                        frozenSource: afterPartialLoopSource,
+                        fragmentStartBeat: 10,
+                        fragmentEndBeat: 14,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+    });
 });
