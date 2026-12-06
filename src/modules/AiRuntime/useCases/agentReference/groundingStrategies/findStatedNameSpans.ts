@@ -9,7 +9,7 @@ export const NAME_QUOTE_CLOSERS = '"”’\'»`';
  * words joined by a hyphen, slash, period or apostrophe that touch letters on both sides, a spaced
  * ampersand or spaces. Any other mark, a spaced dash above all, may end the name and state something else.
  */
-export const PLAIN_NAME = /^[\p{L}\p{N}]+(?:(?:[-/.'’]|\s+&\s+|\s+)[\p{L}\p{N}]+)*$/u;
+const PLAIN_NAME = /^[\p{L}\p{N}]+(?:(?:[-/.'’]|\s+&\s+|\s+)[\p{L}\p{N}]+)*$/u;
 
 const NAMING_PREFIX_PATTERN = /\b(?:named|called|to)\s+$/iu;
 

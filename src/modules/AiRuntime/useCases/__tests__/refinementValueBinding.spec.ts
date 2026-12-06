@@ -7548,6 +7548,47 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
 
             expect(result).toEqual({ status: 'removes' });
         });
+
+        it('admits a stored-card removal beside an action naming a pending created track called "No Wait" and still refuses trailing ", no wait"', () => {
+            const STORED_CONTEXT = projectContext([
+                ...BASE_TRACKS,
+                projectTrack('track-guitar', 'Guitar'),
+                projectTrack('track-vocal', 'Vocal'),
+            ]);
+            const addNoWait = { type: 'addTrack' as const, payload: { name: 'No Wait', kind: 'audio' as const } };
+            const guitarPan = { type: 'setTrackPan' as const, payload: { trackId: 'track-guitar', pan: 20 } };
+            const vocalGain = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocal', gain: 0.5 } };
+            const muteCreatedNoWait = {
+                type: 'muteTrack' as const,
+                payload: { trackId: 'track-created-no-wait', muted: true },
+            };
+            const pendingActions = [addNoWait, guitarPan, vocalGain];
+
+            expect(
+                validateRefinedProposalActions({
+                    pendingActions,
+                    actions: [addNoWait, vocalGain, muteCreatedNoWait],
+                    prompt: 'Remove the guitar pan and mute No Wait',
+                    context: STORED_CONTEXT,
+                    createdObject: proposalCommandShape.createdObject,
+                    readRemoval: readStoredCardRemoval,
+                })
+            ).toEqual({ status: 'valid' });
+
+            expect(
+                validateRefinedProposalActions({
+                    pendingActions,
+                    actions: [addNoWait, vocalGain],
+                    prompt: 'Remove the guitar pan, no wait',
+                    context: STORED_CONTEXT,
+                    createdObject: proposalCommandShape.createdObject,
+                    readRemoval: readStoredCardRemoval,
+                })
+            ).toEqual({
+                status: 'refused',
+                reason: expect.stringContaining('"no wait" beside a removal'),
+            });
+        });
     });
 
     it.each([

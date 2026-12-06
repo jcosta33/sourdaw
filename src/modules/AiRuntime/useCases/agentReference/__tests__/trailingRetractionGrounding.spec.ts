@@ -574,4 +574,88 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
         expect(result.rejections).toEqual([]);
         expect(result.actions).toHaveLength(1);
     });
+
+    it.each([
+        [
+            'set Vocals pan to 20% left - forget that',
+            [{ name: 'setTrackPan', arguments: { trackId: 'track-vocals', pan: -20 } }],
+        ],
+        [
+            'set Vocals pan to 20% left, actually, no',
+            [{ name: 'setTrackPan', arguments: { trackId: 'track-vocals', pan: -20 } }],
+        ],
+        [
+            'set Vocals gain to 80%, actually, no',
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.8 } }],
+        ],
+        [
+            'set Vocals volume to 75%, thanks a lot, forget that',
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.75 } }],
+        ],
+    ] as const)('grounds nothing for retracted generic-verb request %j', (prompt, calls) => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls,
+            prompt,
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
+    });
+
+    describe('when an unrelated track shares a song-section noun', () => {
+        const chorusTrackContext: ProjectContext = {
+            ...context,
+            tracks: [...context.tracks, createTrack({ id: 'track-chorus', name: 'Chorus' })],
+        };
+
+        it.each([
+            [
+                'turn Vocals down 2 dB, in the chorus',
+                { name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } },
+            ],
+            [
+                'turn Vocals down 2 dB in the chorus',
+                { name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } },
+            ],
+            [
+                'set Vocals volume to 75% in the chorus',
+                { name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.75 } },
+            ],
+        ] as const)('refuses %j and names the range even beside a track named Chorus', (prompt, call) => {
+            const result = bridgeGroundedLlmToolCalls({
+                calls: [call],
+                prompt,
+                context: chorusTrackContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: describeRangeRefusal('in the chorus') },
+            ]);
+        });
+
+        it.each([
+            ['turn Chorus down 2 dB', { name: 'setTrackGain', arguments: { trackId: 'track-chorus', deltaDb: -2 } }],
+            ['set Chorus volume to 75%', { name: 'setTrackGain', arguments: { trackId: 'track-chorus', gain: 0.75 } }],
+            [
+                'set volume for the Chorus to 75%',
+                { name: 'setTrackGain', arguments: { trackId: 'track-chorus', gain: 0.75 } },
+            ],
+        ] as const)('still grounds targeting the Chorus track in %j', (prompt, call) => {
+            const result = bridgeGroundedLlmToolCalls({
+                calls: [call],
+                prompt,
+                context: chorusTrackContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(1);
+        });
+    });
 });
