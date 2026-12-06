@@ -15,7 +15,7 @@ use crate::runtime::HostedRuntime;
 use crate::traits::{
     take_pending_process_refusal_signal, PluginHostRequest, PROCESS_REFUSAL_HINT_TEST_LOCK,
 };
-use crate::vst3_bus_layout::legacy_programme_row;
+use crate::vst3_bus_layout::permitted_programme_row;
 use crate::vst3_host::tuid_from_guid;
 use std::ffi::{CStr, CString};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, Ordering};
@@ -3396,13 +3396,6 @@ fn a_nonfirst_vst3_programme_binding_delivers_distinct_pcm() {
         ],
     );
     let mut wrapper = load(&state, COMBINED_CID);
-    let ports = wrapper.audio_ports().expect("stable active ports");
-    assert_eq!(
-        ports.iter().map(|port| port.connection).collect::<Vec<_>>(),
-        [Disconnected, Programme, Disconnected, Programme],
-    );
-    assert!(ports.iter().all(|port| port.availability.is_ok()));
-
     wrapper.set_parameter(GAIN_PARAM, 0.5);
     let left = [0.75, 0.0, -0.5, 0.0];
     let right = [-0.25, 0.5, 0.0, -0.75];
@@ -3419,6 +3412,40 @@ fn a_nonfirst_vst3_programme_binding_delivers_distinct_pcm() {
     assert_eq!(state.observed_inputs(), vec![unfed(1), fed(2)]);
     assert_eq!(state.observed_outputs(), vec![unfed(1), fed(2)]);
     assert!(!state.active_null_buffer_violation.load(Ordering::Acquire));
+
+    let ports = wrapper.audio_ports().expect("stable active ports");
+    assert_eq!(
+        ports.iter().map(|port| port.connection).collect::<Vec<_>>(),
+        [Disconnected, Programme, Disconnected, Programme],
+    );
+    assert!(ports.iter().all(|port| port.availability.is_ok()));
+}
+
+#[test]
+fn an_unreadable_vst3_programme_descriptor_retains_legacy_pcm() {
+    use crate::traits::{AudioPortConnection::LegacyProgramme, AudioPortUnavailable};
+
+    let state = FakeState::with_buses(
+        vec![FakeBus::undescribed(SpeakerArr::kStereo)],
+        vec![FakeBus::undescribed(SpeakerArr::kStereo)],
+    );
+    let mut wrapper = load(&state, COMBINED_CID);
+    wrapper.set_parameter(GAIN_PARAM, 0.5);
+    assert_eq!(render(&mut wrapper, -0.75, 4), [-0.375; 4]);
+    assert_eq!(state.observed_inputs(), vec![fed(2)]);
+    assert_eq!(state.observed_outputs(), vec![fed(2)]);
+
+    let ports = wrapper
+        .audio_ports()
+        .expect("layout count remains readable");
+    assert_eq!(ports.len(), 2);
+    for port in ports {
+        assert_eq!(
+            port.availability,
+            Err(AudioPortUnavailable::UnreadableMetadata)
+        );
+        assert_eq!(port.connection, LegacyProgramme);
+    }
 }
 
 /// Stating the host's own width on the main pair is the whole reason
@@ -4378,7 +4405,7 @@ fn activate_audio_buses_seeds_default_active_bits_without_prior_negotiation() {
             &component,
             BusDirection::Output,
             &tolerated_empty_secondary,
-            legacy_programme_row(&tolerated_empty_secondary),
+            permitted_programme_row(&tolerated_empty_secondary).map(ProgrammeBinding::legacy),
             &mut active_mask,
             "Fake Plugin",
         )
@@ -4416,7 +4443,7 @@ fn activate_audio_buses_seeds_default_active_bits_without_prior_negotiation() {
             &component,
             BusDirection::Output,
             &early_refusal_before_bus_2,
-            legacy_programme_row(&early_refusal_before_bus_2),
+            permitted_programme_row(&early_refusal_before_bus_2).map(ProgrammeBinding::legacy),
             &mut active_mask,
             "Fake Plugin",
         )
@@ -4471,7 +4498,7 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
         point_buses_at_scratch(
             &mut buffers,
             &dup_stereo,
-            legacy_programme_row(&dup_stereo),
+            permitted_programme_row(&dup_stereo).map(ProgrammeBinding::legacy),
             scratch,
         )
     };
@@ -4505,7 +4532,7 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
         point_buses_at_scratch(
             &mut buffers,
             &stereo_then_surround,
-            legacy_programme_row(&stereo_then_surround),
+            permitted_programme_row(&stereo_then_surround).map(ProgrammeBinding::legacy),
             scratch,
         )
     };
@@ -4539,7 +4566,7 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
         point_buses_at_scratch(
             &mut buffers,
             &oversized_then_stereo,
-            legacy_programme_row(&oversized_then_stereo),
+            permitted_programme_row(&oversized_then_stereo).map(ProgrammeBinding::legacy),
             scratch,
         )
     };
@@ -4566,7 +4593,7 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
         point_buses_at_scratch(
             &mut buffers,
             &one_over_host,
-            legacy_programme_row(&one_over_host),
+            permitted_programme_row(&one_over_host).map(ProgrammeBinding::legacy),
             scratch,
         )
     };

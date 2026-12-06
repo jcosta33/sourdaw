@@ -309,13 +309,13 @@ pub(crate) unsafe fn negotiate_bus_layout(
     seed_default_active_buses(&geometry.inputs, active_inputs);
     seed_default_active_buses(&geometry.outputs, active_outputs);
     refuse_unfeedable_main_bus(&geometry, name)?;
-    let mut input_programme = legacy_programme_row(&geometry.inputs);
-    let mut output_programme = legacy_programme_row(&geometry.outputs);
+    let input_row = permitted_programme_row(&geometry.inputs);
+    let output_row = permitted_programme_row(&geometry.outputs);
     let legacy_programme = LegacyProgramme {
-        input_channels: input_programme.map_or(0, |binding| binding.channels),
-        output_channels: output_programme.map_or(0, |binding| binding.channels),
+        input_channels: input_row.map_or(0, |(_, channels)| channels),
+        output_channels: output_row.map_or(0, |(_, channels)| channels),
     };
-    let ports = if !inputs_readable || !outputs_readable {
+    let layout = if !inputs_readable || !outputs_readable {
         Err(AudioPortLayoutUnavailable::UnreadableMetadata { legacy_programme })
     // SAFETY: the component is still initialised and inactive by this fn's contract.
     } else if !unsafe {
@@ -324,12 +324,23 @@ pub(crate) unsafe fn negotiate_bus_layout(
     } {
         Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation { legacy_programme })
     } else {
-        input_programme =
-            input_programme.map(|row| row.bind(BusDirection::Input, &mut input_ports));
-        output_programme =
-            output_programme.map(|row| row.bind(BusDirection::Output, &mut output_ports));
-        input_ports.extend(output_ports);
-        Ok(input_ports)
+        Ok(())
+    };
+    let (input_programme, output_programme, ports) = match layout {
+        Ok(()) => {
+            let input = input_row
+                .and_then(|row| ProgrammeBinding::bind(row, BusDirection::Input, &mut input_ports));
+            let output = output_row.and_then(|row| {
+                ProgrammeBinding::bind(row, BusDirection::Output, &mut output_ports)
+            });
+            input_ports.extend(output_ports);
+            (input, output, Ok(input_ports))
+        }
+        Err(reason) => (
+            input_row.map(ProgrammeBinding::legacy),
+            output_row.map(ProgrammeBinding::legacy),
+            Err(reason),
+        ),
     };
     Ok(NegotiatedBusLayout {
         geometry,
@@ -340,14 +351,11 @@ pub(crate) unsafe fn negotiate_bus_layout(
 }
 
 /// The first normalized main row is the only row the host can activate and map.
-pub(crate) fn legacy_programme_row(buses: &[BusGeometry]) -> Option<ProgrammeBinding> {
+pub(crate) fn permitted_programme_row(buses: &[BusGeometry]) -> Option<(usize, usize)> {
     let (row, bus) = buses.iter().enumerate().find(|(_, bus)| bus.is_main)?;
     (1..=HOST_CHANNELS)
         .contains(&bus.channels)
-        .then_some(ProgrammeBinding {
-            row,
-            channels: bus.channels,
-        })
+        .then_some((row, bus.channels))
 }
 
 /// Apply the frozen bus layout's active state for one audio direction: activate

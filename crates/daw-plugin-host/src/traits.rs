@@ -781,24 +781,41 @@ pub(crate) struct ProgrammeBinding {
 }
 
 impl ProgrammeBinding {
-    /// Resolve the intended endpoint within the same activated direction. The
-    /// format may already have reserved one ABI row, so a mismatch retains
-    /// that layout's existing programme path without making an identity claim.
-    pub fn bind(self, direction: AudioPortDirection, ports: &mut [AudioPort]) -> Self {
-        let resolved = ports
-            .get(self.row)
-            .filter(|port| port.role == Some(AudioPortRole::Main))
-            .and_then(|port| port.availability.as_ref().ok())
-            .and_then(|identity| Self::resolve(direction, ports, identity))
-            .filter(|resolved| resolved.row == self.row && resolved.channels == self.channels);
-        if let Some(resolved) = resolved {
-            ports[resolved.row].connection = AudioPortConnection::Programme;
-            return resolved;
+    pub fn legacy((row, channels): (usize, usize)) -> Self {
+        Self { row, channels }
+    }
+
+    /// Admit the already-negotiated row through its endpoint identity. Only
+    /// legacy layouts without a verified main descriptor retain positional
+    /// routing; losing resolution after admission leaves the row disconnected.
+    pub fn bind(
+        (row, channels): (usize, usize),
+        direction: AudioPortDirection,
+        ports: &mut [AudioPort],
+    ) -> Option<Self> {
+        let candidate = ports
+            .iter()
+            .enumerate()
+            .find(|(index, port)| {
+                *index == row
+                    && port.direction == direction
+                    && port.role == Some(AudioPortRole::Main)
+                    && port.channels == Some(channels)
+            })
+            .and_then(|(_, port)| port.availability.as_ref().ok());
+        let Some(identity) = candidate else {
+            if let Some(port) = ports.get_mut(row) {
+                port.connection = AudioPortConnection::LegacyProgramme;
+            }
+            return Some(Self::legacy((row, channels)));
+        };
+
+        let resolved = Self::resolve(direction, ports, identity)?;
+        if resolved.row != row || resolved.channels != channels {
+            return None;
         }
-        if let Some(port) = ports.get_mut(self.row) {
-            port.connection = AudioPortConnection::LegacyProgramme;
-        }
-        self
+        ports[resolved.row].connection = AudioPortConnection::Programme;
+        Some(resolved)
     }
 
     fn resolve(

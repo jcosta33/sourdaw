@@ -407,11 +407,7 @@ impl ClapProgramme {
         widths: &[u32],
         ports: &mut [AudioPort],
     ) -> Option<Self> {
-        let legacy = ProgrammeBinding {
-            row: 0,
-            channels: *widths.first()? as usize,
-        };
-        let programme = legacy.bind(direction, ports);
+        let programme = ProgrammeBinding::bind((0, *widths.first()? as usize), direction, ports)?;
         let preceding_channels: usize = widths[..programme.row]
             .iter()
             .map(|width| *width as usize)
@@ -7689,6 +7685,25 @@ mod tests {
             AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortRole,
         };
 
+        let stereo = process_stereo_block(&mut wrapper, 0.75, -0.25);
+
+        assert_eq!(
+            stereo,
+            (10.0, 10.0),
+            "only the mono main reaches the return"
+        );
+        assert_eq!(*SAMPLED_INPUT_CHANNELS.lock().unwrap(), [0.75, -0.25, 0.0]);
+        let captured = captured_buffers();
+        assert_eq!((captured.input_count, captured.output_count), (2, 3));
+        assert_eq!(
+            (
+                captured.first_input_channels,
+                captured.second_input_channels
+            ),
+            (2, 1)
+        );
+        assert_eq!(captured.first_output_channels, 1);
+
         let ports = wrapper.audio_ports().expect("active CLAP port layout");
         let actual: Vec<_> = ports
             .iter()
@@ -7748,25 +7763,6 @@ mod tests {
                 Err(AudioPortUnavailable::AmbiguousIdentity)
             );
         }
-
-        let stereo = process_stereo_block(&mut wrapper, 0.75, -0.25);
-
-        assert_eq!(
-            stereo,
-            (10.0, 10.0),
-            "only the mono main reaches the return"
-        );
-        assert_eq!(*SAMPLED_INPUT_CHANNELS.lock().unwrap(), [0.75, -0.25, 0.0]);
-        let captured = captured_buffers();
-        assert_eq!((captured.input_count, captured.output_count), (2, 3));
-        assert_eq!(
-            (
-                captured.first_input_channels,
-                captured.second_input_channels
-            ),
-            (2, 1)
-        );
-        assert_eq!(captured.first_output_channels, 1);
 
         let mut legacy = load("org.sourdaw.test.malformed-ports");
         let ports = legacy.audio_ports().expect("legacy CLAP port layout");
