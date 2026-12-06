@@ -1100,7 +1100,6 @@ const validators = {
         isNonEmptyString(param.sectionId) &&
         normalizeSafeProjectName(param.name) !== null,
     addTimeSignatureChange: 'unchecked',
-    createAdjustmentLayer: 'unchecked',
     addAdjustmentRegion: (param): param is PayloadOf<'addAdjustmentRegion'> =>
         isObj(param) &&
         hasExactKeys(param, ['layerId', 'startBeat', 'endBeat', 'blend', 'fadeInBeats', 'fadeOutBeats']) &&
@@ -1196,9 +1195,6 @@ const validators = {
     clearChordTrack: 'unchecked',
     toggleChordTrack: 'unchecked',
 
-    // MIDI routing + output
-    setMidiOutput: 'unchecked',
-    clearMidiOutput: 'unchecked',
     connectPush: 'unchecked',
     disconnectPush: 'unchecked',
     setControlSurface: 'unchecked',

@@ -417,20 +417,6 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
         ],
     },
     {
-        kind: 'interim-unsupported',
-        category: 'automation',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Automation edits with no executable descriptor yet.',
-        actionTypes: ['createAdjustmentLayer'],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'routing',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'MIDI output edits target hardware ports, which no target capability grounds yet.',
-        actionTypes: ['setMidiOutput', 'clearMidiOutput'],
-    },
-    {
         kind: 'outside-agent-scope',
         category: 'view',
         reason: 'View state (selection, tools, horizontal zoom, snap, workspace mode) changes what the musician sees and records no undo entry, so it is not the project an agent edits.',
