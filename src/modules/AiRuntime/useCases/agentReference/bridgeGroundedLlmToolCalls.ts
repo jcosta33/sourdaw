@@ -5365,17 +5365,24 @@ function groundToolCall({
             }
             return rejection(index, call.name, `Target ${targetRule.argument} is not grounded in the user request`);
         }
+        if (
+            compiledTargetAuthority !== null &&
+            result.evidence === 'selection' &&
+            hasNumericTrackPositionSyntax(maskQuotedLabels(maskProjectReferences(targetPrompt, context)))
+        ) {
+            return rejection(
+                index,
+                call.name,
+                `Compiled target ${targetRule.argument} is not authorized by the user request`
+            );
+        }
         // An action that resolves compiled targets against the request like a direct call has its
         // naming evidence from that resolution, and still answers to the request's protections.
         const resolvedRefusal =
             compiledTargetAuthority === null
                 ? null
                 : compiledTargetRefusalReason(
-                      compiledTargetAdmission({
-                          ...compiledTargetAuthority,
-                          referenceResolved:
-                              result.evidence !== 'selection' || !hasNumericTrackPositionSyntax(targetPrompt),
-                      }),
+                      compiledTargetAdmission({ ...compiledTargetAuthority, referenceResolved: true }),
                       targetRule.argument
                   );
         if (resolvedRefusal !== null) {

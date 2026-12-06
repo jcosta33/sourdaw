@@ -2318,6 +2318,103 @@ describe('compiled mute and solo targets read every stated numeric track positio
         expect(payloadTargets(result)).toEqual([mixVocals.id]);
         expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNGROUNDED_TRACK }]);
     });
+
+    it.each([
+        'Mute track 99 to match this track.',
+        'Mute track 1.5 to match this track.',
+        'Mute track 2 to match this track.',
+    ])('refuses non-name selection fallback for "%s" when Vocals is selected', (prompt) => {
+        const result = compileAndBridge(
+            prompt,
+            [
+                roleItem(
+                    'muteTrack',
+                    { muted: true },
+                    { targetArgument: 'trackId', entity: 'track', where: { kind: 'audio' } },
+                    1
+                ),
+            ],
+            [],
+            { ...mixContext, tracks: [mixVocals, mixKeys, master], selectedTrackId: mixVocals.id }
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNAUTHORIZED_TRACK }]);
+    });
+
+    it.each([
+        'Mute the midi track because "track 2" is loud.',
+        'Mute the midi track, leaving track 2 alone.',
+        'Mute the midi track and do not mute track 2.',
+    ])('does not treat quoted, restricted, or negated "track 2" in "%s" as numeric position authority', (prompt) => {
+        const result = compileMix(prompt, [
+            roleItem(
+                'muteTrack',
+                { muted: true },
+                { targetArgument: 'trackId', entity: 'track', where: { kind: 'midi' } },
+                1
+            ),
+        ]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    describe('a track literally named "Track 2" does not authorize index 2', () => {
+        const namedTrack2 = createTrack({
+            id: 'track-named-2',
+            name: 'Track 2',
+            devices: [{ id: 'device-named-2-eq', type: 'builtin-eq', bypassed: false }],
+        });
+        const named2Eq = namedTrack2.devices[0]!;
+        const literalTrack2Context: ProjectContext = {
+            ...mixContext,
+            tracks: [mixVocals, mixKeys, namedTrack2, master],
+        };
+
+        it('refuses a midi role selector on index 2 for "Mute Track 2."', () => {
+            const result = compileAndBridge(
+                'Mute Track 2.',
+                [
+                    roleItem(
+                        'muteTrack',
+                        { muted: true },
+                        { targetArgument: 'trackId', entity: 'track', where: { kind: 'midi' } },
+                        1
+                    ),
+                ],
+                [],
+                literalTrack2Context
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).not.toEqual([]);
+        });
+
+        it('refuses an owner-track EQ on index 2 for "Bypass the EQ on Track 2."', () => {
+            const result = compileAndBridge(
+                'Bypass the EQ on Track 2.',
+                [bypassItem(mixKeysEq, mixKeys.id)],
+                [],
+                literalTrack2Context
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([{ index: 0, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+        });
+
+        it('grounds the EQ owned by the track literally named "Track 2"', () => {
+            const result = compileAndBridge(
+                'Bypass the EQ on Track 2.',
+                [bypassItem(named2Eq, namedTrack2.id)],
+                [],
+                literalTrack2Context
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(targetsOf(result, 'deviceId')).toEqual([named2Eq.id]);
+        });
+    });
 });
 
 describe('a selection reference stands for no track once the request names one', () => {

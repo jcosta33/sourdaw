@@ -315,6 +315,10 @@ type EvidenceTexts = { scoped: string; whole: string };
  * selects no track, which leaves every owner open; once any instruction names one, an instruction
  * naming none reaches no owner ("Mute Keys. Bypass the EQ.").
  */
+function maskNumericNonPositions(text: string, context: ProjectContext): string {
+    return maskQuotedLabels(maskProjectReferences(text, context));
+}
+
 function readReachableOwnedIds(texts: EvidenceTexts, input: RequestReadingInput): ReadonlySet<string> | null {
     const { context, dependencyId } = input;
     if (dependencyId !== undefined || !picksByNameAlone(input.selectorTerms)) {
@@ -323,18 +327,19 @@ function readReachableOwnedIds(texts: EvidenceTexts, input: RequestReadingInput)
     if (
         readStatedIds(texts.whole, 'track', context).length === 0 &&
         !refersToSelectedTrack(texts.whole, context) &&
-        !hasNumericTrackPositionSyntax(texts.whole)
+        !hasNumericTrackPositionSyntax(maskNumericNonPositions(texts.whole, context))
     ) {
         return null;
     }
-    if (hasNumericTrackPositionSyntax(texts.scoped)) {
+    const maskedScoped = maskNumericNonPositions(texts.scoped, context);
+    if (hasNumericTrackPositionSyntax(maskedScoped)) {
         const numericTrackIds = [
             ...readStatedIds(texts.scoped, 'track', context),
-            ...readNumericTrackPositionIds(texts.scoped, context),
+            ...readNumericTrackPositionIds(maskedScoped, context),
         ];
         return new Set(numericTrackIds.flatMap((trackId) => getTrackOwnedObjectIds(trackId, context)));
     }
-    const ownerTexts = readOwnerTexts(texts);
+    const ownerTexts = readOwnerTexts(texts, context);
     const namedTrackIds = ownerTexts.flatMap((text) => readStatedIds(text, 'track', context));
     const selectsTrack = ownerTexts.some((text) => refersToSelectedTrack(text, context));
     const selectedTrackIds = selectsTrack && context.selectedTrackId !== null ? [context.selectedTrackId] : [];
@@ -389,10 +394,11 @@ function maskWrittenValues(text: string, values: readonly string[], context: Pro
 
 /** Whether the text names a track by whole name, id or position. */
 function namesTrack(text: string, context: ProjectContext): boolean {
+    const masked = maskNumericNonPositions(text, context);
     return (
         namesObjectByName(text, 'track', context) ||
-        readTrackPosition(text) !== undefined ||
-        hasNumericTrackPositionSyntax(text)
+        readTrackPosition(masked) !== undefined ||
+        hasNumericTrackPositionSyntax(masked)
     );
 }
 
@@ -637,19 +643,22 @@ function statesTrack(text: string, trackId: string, context: ProjectContext): bo
  * ordinals like "the first track"), which the shared resolver does not bind, so its owner is also
  * read from the whole request, as it was before instructions were read apart.
  */
-function readOwnerTexts(texts: EvidenceTexts): string[] {
-    return readTrackPosition(texts.scoped) === undefined ? [texts.scoped] : [texts.scoped, texts.whole];
+function readOwnerTexts(texts: EvidenceTexts, context: ProjectContext): string[] {
+    return readTrackPosition(maskNumericNonPositions(texts.scoped, context)) === undefined
+        ? [texts.scoped]
+        : [texts.scoped, texts.whole];
 }
 
 /** Whether the request states the owner track the instruction picks by. */
 function statesOwnerTrack(texts: EvidenceTexts, trackId: string, context: ProjectContext): boolean {
-    if (hasNumericTrackPositionSyntax(texts.scoped)) {
+    const maskedScoped = maskNumericNonPositions(texts.scoped, context);
+    if (hasNumericTrackPositionSyntax(maskedScoped)) {
         return (
             readStatedIds(texts.scoped, 'track', context).includes(trackId) ||
-            readNumericTrackPositionIds(texts.scoped, context).includes(trackId)
+            readNumericTrackPositionIds(maskedScoped, context).includes(trackId)
         );
     }
-    return readOwnerTexts(texts).some((text) => statesTrack(text, trackId, context));
+    return readOwnerTexts(texts, context).some((text) => statesTrack(text, trackId, context));
 }
 
 /** A name fragment a selector picks by, and every place the text states it as a whole word. */
@@ -685,7 +694,9 @@ function readEvidence(input: RequestReadingInput, picks: NamePicks, texts: Evide
     const namedIds =
         picks.names.length > 0 ? readWithNamedOwners(readStatedIds, text, capability, context, dependencyId) : [];
     const positionIds =
-        picks.names.length > 0 && capability === 'track' ? readNumericTrackPositionIds(text, context) : [];
+        picks.names.length > 0 && capability === 'track'
+            ? readNumericTrackPositionIds(maskNumericNonPositions(text, context), context)
+            : [];
     return {
         text,
         statedIds: [...new Set([...namedIds, ...positionIds])],
