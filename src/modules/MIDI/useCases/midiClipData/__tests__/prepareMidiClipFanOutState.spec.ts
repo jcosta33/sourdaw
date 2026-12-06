@@ -3264,7 +3264,7 @@ describe('prepareMidiClipFanOutState', () => {
             sourceEntryBeat: 1,
             sourceEndBeat: 1.3,
             phaseHeadBeat: 0.2,
-            passLengthBeats: 0.3,
+            passLengthBeats: 1,
         };
         expect(
             prepareMidiClipFanOutState({
@@ -3282,6 +3282,30 @@ describe('prepareMidiClipFanOutState', () => {
                 ],
             })
         ).toBeNull();
+        // Positive control: the exact same geometry with empty controls passes isFrozenMidiTakeSource and flattens.
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-overshoot-empty',
+                        frozenSource: {
+                            ...overshootEmittingSource,
+                            rows: {
+                                notes: { present: false, value: [] },
+                                controlChanges: { present: false, value: [] },
+                                pitchBends: { present: false, value: [] },
+                            },
+                        },
+                        fragmentStartBeat: 0.2,
+                        fragmentEndBeat: 1.1,
+                        loopEnabled: true,
+                        loopLength: 0.3,
+                    },
+                ],
+            })
+        ).not.toBeNull();
 
         // 3. Looped [0, 8) loopLength 4, readStartBeat 4 - 5e-10, readEndBeat 4, ONLY closing pedal lift at 4:
         // Repeat 0 emits nothing, while Repeat 1 (last) emits closingControlChanges -> refuses (kills P12 & P13).
