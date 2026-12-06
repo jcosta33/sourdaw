@@ -20,13 +20,14 @@ import { freemem, platform, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, extname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { detectAuthorLane, type DetectedLane } from './customLanePath.ts';
 import {
     readServingCheckoutMarker,
     SOURDAW_E2E_PORT_ENV,
     SOURDAW_E2E_RUN_TOKEN_ENV,
     originAnswers,
 } from './e2eServerIdentity.ts';
-import { resolvePrimaryRoot, spawnCapture } from './githubAppIdentity.ts';
+import { spawnCapture } from './githubAppIdentity.ts';
 import { sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
 import {
@@ -2648,47 +2649,7 @@ export function hasExplicitTarget(args: string[]): boolean {
     });
 }
 
-export type DetectedLane = {
-    primaryRoot: string;
-    laneName: string;
-    branch: string;
-    headSha: string;
-    worktreePath: string;
-};
-
-const defaultCapture = (command: string, args: string[], cwd?: string): string => spawnCapture(command, args, { cwd });
-
-export function detectAuthorLane(
-    cwd: string = process.cwd(),
-    capture: (command: string, args: string[], cwd?: string) => string = defaultCapture,
-    resolveExisting: (path: string) => string = realpathSync
-): DetectedLane | undefined {
-    try {
-        const primaryRoot = resolvePrimaryRoot(capture, cwd, resolveExisting);
-        const worktreesDir = canonicalPath(join(primaryRoot, '.agents', 'worktrees'), resolveExisting);
-        const canonicalCwd = canonicalPath(cwd, resolveExisting);
-        if (!containsPath(worktreesDir, canonicalCwd) || canonicalCwd === worktreesDir) {
-            return undefined;
-        }
-        const toplevel = capture('git', ['rev-parse', '--show-toplevel'], cwd).trim();
-        const canonicalToplevel = canonicalPath(toplevel, resolveExisting);
-        if (!containsPath(worktreesDir, canonicalToplevel) || canonicalToplevel === worktreesDir) {
-            return undefined;
-        }
-        const laneName = basename(toplevel);
-        const branch = capture('git', ['rev-parse', '--abbrev-ref', 'HEAD'], cwd).trim();
-        const headSha = capture('git', ['rev-parse', 'HEAD'], cwd).trim();
-        return {
-            primaryRoot,
-            laneName,
-            branch,
-            headSha,
-            worktreePath: toplevel,
-        };
-    } catch {
-        return undefined;
-    }
-}
+export { detectAuthorLane, type DetectedLane };
 
 export type WriteGuardFailureReceiptPorts = {
     writeFileSync?: typeof writeFileSync;

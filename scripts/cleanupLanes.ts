@@ -21,6 +21,7 @@ import {
     readCleanupFile,
     type GuardReceiptFingerprint,
 } from './cleanupLaneBookkeeping.ts';
+import { isCustomLaneId, readCustomLaneId } from './customLanePath.ts';
 import { unsafeCredentialReason } from './evidenceSafety.ts';
 import {
     assertRequiredRepository,
@@ -152,6 +153,7 @@ export function readCleanupRecords(primaryRoot: string): CleanupRecord[] {
                 record.primaryRoot !== primaryRoot ||
                 record.identity === undefined ||
                 record.identity.directory === undefined ||
+                (record.identity.customLaneId !== undefined && !isCustomLaneId(record.identity.customLaneId)) ||
                 recordKey(record.identity) !== name.slice(0, -5) ||
                 !Number.isSafeInteger(record.attempts) ||
                 record.attempts < 0 ||
@@ -229,7 +231,7 @@ export function cleanupCandidate(primaryRoot: string, lane: Worktree): boolean {
             );
         }
     }
-    return false;
+    return readCustomLaneId(primaryRoot, lane.path) !== undefined;
 }
 
 type CleanupLockOwner = { version: 1; pid: number; token: string; startedAt: string };
@@ -343,7 +345,7 @@ function queueCleanupCandidates(
                 port.log(`protected ${lane.path}: outside managed cleanup roots or no removable worktree`);
                 continue;
             }
-            identity = laneIdentity(lane);
+            identity = laneIdentity(lane, readCustomLaneId(primaryRoot, lane.path));
         } catch (error) {
             const reason = cleanupFailureReason(error);
             outcomes.push({ lane: lane.path, status: 'protected', reason });

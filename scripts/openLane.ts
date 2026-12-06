@@ -3,6 +3,7 @@ import { constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { registerCustomLane, resolveExplicitLanePath } from './customLanePath.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,
@@ -31,7 +32,7 @@ import { assertStackAcyclic, readLaneStack, writeLaneStack, type LaneStack } fro
 import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
 
 export const OPEN_LANE_USAGE =
-    'usage: pnpm lane:open [issue-number] [slug] --type <type> --model <model> [--stack-on <absolute-parent-lane>]';
+    'usage: pnpm lane:open [issue-number] [slug] --type <type> --model <model> [--stack-on <absolute-parent-lane>] [--path <absolute-checkout-path>]';
 
 const DEFAULT_LANE_SLUG = 'work';
 
@@ -89,6 +90,8 @@ export type OpenLanePort = {
     primaryRoot: () => string;
     pathExists: (path: string) => boolean;
     assertUnusedStackNamespace: (branch: string) => void;
+    explicitLanePath?: (path: string) => string;
+    registerExplicitLane?: (path: string) => void;
     ensureWorktreeParent: (path: string) => void;
     fetchMain: () => void;
     worktreeAdd: (path: string, branch: string, reservedBranch?: boolean) => void;
@@ -124,9 +127,22 @@ export function parseOpenLaneArgs(args: string[]): {
     slug: string;
     help: boolean;
     stackOn?: string;
+    path?: string;
     model?: string;
     type?: LaneChangeType;
 } {
+    const pathIndex = args.indexOf('--path');
+    if (pathIndex !== -1) {
+        const path = args[pathIndex + 1];
+        if (path === undefined || !isAbsolute(path)) {
+            fail('--path requires an absolute checkout path');
+        }
+        const rest = [...args.slice(0, pathIndex), ...args.slice(pathIndex + 2)];
+        if (rest.includes('--path') || rest.includes('--help')) {
+            fail(OPEN_LANE_USAGE);
+        }
+        return { ...parseOpenLaneArgs(rest), path };
+    }
     const selector = args.indexOf('--stack-on');
     if (selector !== -1) {
         const parent = args[selector + 1];
@@ -216,10 +232,17 @@ export function openLane(
     slug: string,
     model: string,
     port: OpenLanePort,
-    stackOn?: string
+    stackOn?: string,
+    explicitPath?: string
 ): string {
     const branch = laneBranchName(type, issue, slug);
-    const lanePath = join(port.primaryRoot(), '.agents', 'worktrees', laneDirectoryName(type, issue, slug));
+    const lanePath =
+        explicitPath === undefined
+            ? join(port.primaryRoot(), '.agents', 'worktrees', laneDirectoryName(type, issue, slug))
+            : port.explicitLanePath?.(explicitPath);
+    if (lanePath === undefined || (explicitPath !== undefined && port.registerExplicitLane === undefined)) {
+        fail('explicit lane checkout paths are unavailable');
+    }
     if (port.pathExists(lanePath)) {
         fail(`lane already exists: ${lanePath}`);
     }
@@ -229,6 +252,9 @@ export function openLane(
     const stack = stackOn === undefined ? undefined : port.stackParent?.(stackOn, branch);
     if (stackOn !== undefined && (stack === undefined || port.saveStack === undefined)) {
         fail('stack creation unavailable');
+    }
+    if (explicitPath !== undefined && port.explicitLanePath?.(lanePath) !== lanePath) {
+        fail('explicit lane path changed during creation');
     }
     if (stack !== undefined) {
         createStackWorktree(stack, lanePath, port);
@@ -256,6 +282,9 @@ export function openLane(
         if (refusal !== undefined) {
             fail(refusal);
         }
+    }
+    if (explicitPath !== undefined) {
+        port.registerExplicitLane?.(lanePath);
     }
     port.lock(lanePath);
     // The declaring session sees its own attribution; the path stays the final line because
@@ -374,6 +403,14 @@ export function shellPort(
                 fail(refusal);
             }
         },
+        explicitLanePath: (path) => {
+            const registered = capture('git', ['worktree', 'list', '--porcelain', '-z'], { cwd: primaryRoot });
+            const paths = registered
+                .split('\0')
+                .flatMap((field) => (field.startsWith('worktree ') ? [field.slice('worktree '.length)] : []));
+            return resolveExplicitLanePath(path, primaryRoot, paths);
+        },
+        registerExplicitLane: (path) => registerCustomLane(primaryRoot, path),
         ensureWorktreeParent: (path) => {
             mkdirSync(join(path, '..'), { recursive: true });
         },
@@ -484,7 +521,7 @@ export function runCli(argv: string[], cli: OpenLaneCli = shellCli, cwd: string 
             fail(`lane:open requires --model <model>: ${AUTHOR_MODEL_RULE}`);
         }
         cli.verifyTrustedBlob(cwd);
-        openLane(type, parsed.issue, parsed.slug, parsed.model, cli.createPort(cwd), parsed.stackOn);
+        openLane(type, parsed.issue, parsed.slug, parsed.model, cli.createPort(cwd), parsed.stackOn, parsed.path);
         return 0;
     } catch (error) {
         console.error(error instanceof Error ? error.message : error);

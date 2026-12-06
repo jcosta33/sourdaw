@@ -16,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { registerCustomLane } from '../customLanePath.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,
@@ -23,12 +24,18 @@ import {
     GITHUB_HTTPS_REMOTE,
     ORCHESTRATOR_USER_NODE_ID,
     createGhSession,
+    githubAuthorizationGitEnv,
     githubChildEnv,
     resolvePrimaryRoot,
     type GhSession,
 } from '../githubAppIdentity.ts';
 import { AUTHOR_MODEL_PATTERN as OPEN_LANE_MODEL_PATTERN, AUTHOR_MODEL_RULE } from '../openLane.ts';
-import { TRUSTED_GH_PATH_ENV, composePublishBody, type GuardFailureReceipt } from '../prContract.ts';
+import {
+    TRUSTED_GH_PATH_ENV,
+    composePublishBody,
+    readGuardFailureReceipt,
+    type GuardFailureReceipt,
+} from '../prContract.ts';
 import {
     AUTHOR_MODEL_PATTERN,
     addPullRequestProjectsArgs,
@@ -85,6 +92,7 @@ import {
     type PublishWorktree,
     type RemoteBranchRead,
 } from '../publishLane.ts';
+import { detectAuthorLane, writeGuardFailureReceipt } from '../resourceGuard.ts';
 import { changedReviewPaths, type ReviewChangedPath } from '../reviewDiffSummary.ts';
 import { CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL } from '../testInstructions.ts';
 
@@ -4017,6 +4025,64 @@ describe('lane publish', () => {
             );
             expect(calls).toContain('guardFailure:agent-12-work');
             expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
+        });
+
+        it('honors a guard receipt only for its registered external lane when basenames match', () => {
+            const systemTemporaryDirectory = process.platform === 'win32' ? tmpdir() : '/tmp';
+            const workspace = realpathSync(mkdtempSync(join(systemTemporaryDirectory, 'sourdaw-publish-external-')));
+            try {
+                const root = join(workspace, 'primary');
+                mkdirSync(root);
+                const env = githubAuthorizationGitEnv();
+                const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' });
+                git('init', '-b', 'main');
+                git('config', 'user.name', 'Fixture');
+                git('config', 'user.email', 'fixture@example.test');
+                git('commit', '--allow-empty', '-m', 'chore: primary');
+                const first = join(workspace, 'first', 'sourdaw');
+                const second = join(workspace, 'second', 'sourdaw');
+                for (const [slug, path] of [
+                    ['first', first],
+                    ['second', second],
+                ] as const) {
+                    git('worktree', 'add', '-b', `fix/${slug}`, path);
+                    git('worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, path);
+                    registerCustomLane(root, path);
+                }
+                const failed = detectAuthorLane(first);
+                if (failed === undefined) {
+                    throw new Error('guard did not recognize the failed lane');
+                }
+                writeGuardFailureReceipt(root, {
+                    ...failureReceipt,
+                    lane: failed.laneName,
+                    branch: failed.branch,
+                    headSha: failed.headSha,
+                    cwd: failed.worktreePath,
+                });
+
+                const trees = parsePublishWorktrees(git('worktree', 'list', '--porcelain', '-z'));
+                const blocked = fakePort({
+                    trees,
+                    cwd: first,
+                    dirty: true,
+                    guardFailure: (name) => readGuardFailureReceipt(root, name),
+                });
+                expect(() => publishLane(undefined, blocked.port)).toThrow(
+                    /lane fix\/first has an unresolved guard-failure receipt/
+                );
+                const sibling = fakePort({
+                    trees,
+                    cwd: second,
+                    dirty: true,
+                    guardFailure: (name) => readGuardFailureReceipt(root, name),
+                });
+                expect(() => publishLane(undefined, sibling.port)).toThrow(/fix\/second has uncommitted changes/);
+                expect(blocked.calls.some((call) => call.startsWith('push:'))).toBe(false);
+                expect(sibling.calls.some((call) => call.startsWith('push:'))).toBe(false);
+            } finally {
+                rmSync(workspace, { recursive: true, force: true });
+            }
         });
 
         it('proceeds with publish when guardFailure returns undefined', () => {
