@@ -339,7 +339,7 @@ function hasSubToleranceEmittedControls(
             source.rows.pitchBends.value.some((row) => row.beat < readEnd)
         );
     }
-    const checkedRepeats = new Set<FrozenMidiTakeRepeat>();
+    const checkedRepeats = new Set<FrozenMidiTakeRepeat>(geometry.droppedTrailingRepeats);
     const first = geometry.repeats[0];
     const last = geometry.repeats.at(-1);
     if (first) {
@@ -422,13 +422,13 @@ function reconcileClosingLine({
     if (!resolved || closingLineGranted || lastRepeatEndInSource === undefined) {
         return resolved;
     }
-    const hasClosingLift = resolved.controlChanges.some((row) =>
+    const closingLifts = resolved.controlChanges.filter((row) =>
         isPostFlattenClosingLift(row, fragmentStartInSource, lastRepeatEndInSource)
     );
-    if (!hasClosingLift) {
+    if (closingLifts.length === 0) {
         return resolved;
     }
-    if (geometry.repeats.length > 1 && lastRepeatEndInSource < maxWindowEnd - SAME_BEAT_TOLERANCE) {
+    if (geometry.repeats.length > 1 && closingLifts.some((row) => row.beat < maxWindowEnd - SAME_BEAT_TOLERANCE)) {
         return null;
     }
     return {

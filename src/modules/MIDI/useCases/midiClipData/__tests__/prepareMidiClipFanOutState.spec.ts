@@ -4388,4 +4388,158 @@ describe('prepareMidiClipFanOutState', () => {
         expect(spanlessAfterPlan!.next.clips[1]!.data.controlChanges.value).toEqual([]);
         expect(spanlessAfterPlan!.next.clips[1]!.data.pitchBends.value).toEqual([]);
     });
+
+    it('guards dropped-repeat closing lifts, Pass-0 audible lifts under tolerance-capped readEndBeat, and same-clip dual-lane bend ties (E2c)', () => {
+        midiStore.set(EMPTY_STATE);
+
+        // 1. Sub-tolerance window where only the dropped trailing repeat [4, 4 + 5e-10) emits a closing pedal lift:
+        // must refuse rather than silently dropping the closing sustain lift.
+        const droppedRepeatClosingLiftSource = {
+            sourceClipId: 'orig-dropped-closing-lift',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-lift-subtol', controller: 64, value: 0, beat: 5e-10, channel: 0 }],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readEndBeat: 5e-10,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-dropped-closing-lift',
+                        frozenSource: droppedRepeatClosingLiftSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4 + 5e-10,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 2. Pass-0 audible pedal lift when readEndBeat caps maxWindowEnd inside (lastRepeatEndInSource, lastRepeatEndInSource + tol]:
+        // fragment [0, 14/3), loopLength 4, sourceEntryBeat 10/3, phaseHeadBeat 0 -> lastRepeatEndInSource = 4,
+        // pre-flatten Repeat 1 does not grant closingLineBeat (4 + (4 - 10/3) = 4.666666666666666 !== 14/3).
+        // With readEndBeat = 4 + 5e-10, cc-lift at 4 - 8e-10 is < readEndBeat - 1e-9 (audible in Repeat 0) -> must refuse.
+        const pass0AudibleLiftSource = {
+            sourceClipId: 'orig-pass0-audible-lift',
+            rows: {
+                notes: { present: true, value: [note('n-1', 3.5, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 3.5, channel: 0 },
+                        { id: 'cc-lift-pass0', controller: 64, value: 0, beat: 4 - 8e-10, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 10 / 3,
+            sourceEndBeat: 22 / 3,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readEndBeat: 4 + 5e-10,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-pass0-audible-lift',
+                        frozenSource: pass0AudibleLiftSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 14 / 3,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // Positive control: moving the lift to 4 - 2e-10 (>= readEndBeat - 1e-9) makes it inaudible in Repeat 0 too -> strips cleanly.
+        const pass0InaudibleLiftSource = {
+            ...pass0AudibleLiftSource,
+            sourceClipId: 'orig-pass0-inaudible-lift',
+            rows: {
+                ...pass0AudibleLiftSource.rows,
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 3.5, channel: 0 },
+                        { id: 'cc-lift-inaudible', controller: 64, value: 0, beat: 4 - 2e-10, channel: 0 },
+                    ],
+                },
+            },
+        };
+        const pass0CleanPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-pass0-inaudible-lift',
+                    frozenSource: pass0InaudibleLiftSource,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 14 / 3,
+                    loopEnabled: true,
+                    loopLength: 4,
+                },
+            ],
+        });
+        expect(pass0CleanPlan).not.toBeNull();
+        expect(pass0CleanPlan!.next.clips[1]!.data.controlChanges.value).toMatchObject([
+            { controller: 64, value: 127, beat: 3.5 },
+        ]);
+
+        // 3. Probe E2c: same-clip dual-lane carry onto readStartBeat = 4:
+        // unscoped drawn bend at beat 1 (< ownBendBeat 2) + channelScoped wheel bend at beat 3 (> ownBendBeat 2)
+        // both land on headBeat = 4 with identical clipOrder = 0. Later row must supersede earlier row (`>=`, not `>`),
+        // so pre-flatten channel owns the bend (3 > 2) while post-flatten clipped note owns it (4 <= 4 + tol) -> must refuse!
+        const sameClipDualLaneCarrySource = {
+            sourceClipId: 'orig-same-clip-tie',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-cross', 2, 60), duration: 6, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [
+                        { id: 'pb-drawn-1', value: -4096, beat: 1, channel: 0 },
+                        { id: 'pb-wheel-3', value: 4096, beat: 3, channel: 0, channelScoped: true },
+                    ],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+            readStartBeat: 4,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-same-clip-tie',
+                        frozenSource: sameClipDualLaneCarrySource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 8,
+                    },
+                ],
+            })
+        ).toBeNull();
+    });
 });
