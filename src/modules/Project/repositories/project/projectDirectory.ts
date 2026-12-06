@@ -1,3 +1,5 @@
+import { readProjectPcmChannel, type ProjectFileSnapshot } from './readProjectPcmChannel';
+
 const FORMAT = 'sourdaw-project-directory-v1';
 const MANIFEST = 'manifest.json';
 const PREVIOUS_MANIFEST = 'manifest.previous.json';
@@ -5,7 +7,7 @@ const PREVIOUS_MANIFEST = 'manifest.previous.json';
 type StoredFile = { path: string; sha256: string; byteLength: number };
 
 type ProjectFileHandle = {
-    getFile: () => Promise<{ arrayBuffer: () => Promise<ArrayBuffer> }>;
+    getFile: () => Promise<ProjectFileSnapshot>;
     createWritable: () => Promise<{
         write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>;
         close: () => Promise<void>;
@@ -40,13 +42,26 @@ export type ProjectDirectoryManifest = {
     pcm: ProjectPcmBuffer[];
 };
 
-export type ProjectDirectoryContent = {
+type StoredPcm = { sampleRate: number; channels: Uint8Array[]; freezeProjectId?: number };
+
+type ProjectDirectoryGeneration<Pcm> = {
     manifest: ProjectDirectoryManifest;
     document: Uint8Array;
     snapshot: string;
     media: Map<string, Uint8Array>;
-    pcm: Map<string, { sampleRate: number; channels: Uint8Array[]; freezeProjectId?: number }>;
+    pcm: Pcm;
 };
+
+export type ProjectDirectoryContent = ProjectDirectoryGeneration<Map<string, StoredPcm>>;
+
+type ReopenedPcm = {
+    decoded: Map<string, AudioBuffer>;
+    frozen: Map<string, StoredPcm & { freezeProjectId: number }>;
+};
+
+type CreateAudioBuffer = (channels: number, length: number, sampleRate: number) => AudioBuffer;
+
+class ProjectPcmDestinationError extends Error {}
 
 type WriteProjectDirectoryInput = {
     directory: ProjectDirectoryHandle;
@@ -229,9 +244,14 @@ async function readFile(directory: ProjectDirectoryHandle, name: string): Promis
     return new Uint8Array(await file.arrayBuffer());
 }
 
-async function readVerifiedFile(directory: ProjectDirectoryHandle, entry: StoredFile): Promise<Uint8Array> {
+async function openStoredFile(
+    directory: ProjectDirectoryHandle,
+    entry: StoredFile,
+    checkCurrent: () => void
+): Promise<ProjectFileSnapshot> {
     let parent = directory;
     let name = entry.path;
+    checkCurrent();
     if (entry.path.startsWith('media/')) {
         parent = await directory.getDirectoryHandle('media');
         name = entry.path.slice(6);
@@ -239,7 +259,21 @@ async function readVerifiedFile(directory: ProjectDirectoryHandle, entry: Stored
         parent = await directory.getDirectoryHandle('pcm');
         name = entry.path.slice(4);
     }
-    const bytes = await readFile(parent, name);
+    checkCurrent();
+    const handle = await parent.getFileHandle(name);
+    checkCurrent();
+    return handle.getFile();
+}
+
+async function readVerifiedFile(
+    directory: ProjectDirectoryHandle,
+    entry: StoredFile,
+    checkCurrent: () => void = () => {}
+): Promise<Uint8Array> {
+    const file = await openStoredFile(directory, entry, checkCurrent);
+    checkCurrent();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    checkCurrent();
     if (bytes.byteLength !== entry.byteLength || (await hashBytes(bytes)) !== entry.sha256) {
         throw new Error(`Project file failed integrity verification: ${entry.path}`);
     }
@@ -346,48 +380,139 @@ async function writePcmFiles(
     return entries;
 }
 
-/** Read and verify the committed generation, falling back to the previous valid manifest. */
-async function readProjectDirectory(
+async function readStoredPcm(
     directory: ProjectDirectoryHandle,
-    projectId: string
-): Promise<ProjectDirectoryContent> {
+    entry: ProjectPcmBuffer,
+    checkCurrent: () => void
+): Promise<StoredPcm> {
+    const channels = await Promise.all(
+        entry.channels.map((channel) => readVerifiedFile(directory, channel, checkCurrent))
+    );
+    if (channels.some((channel) => channel.byteLength !== channels[0]?.byteLength)) {
+        throw new Error(`Project PCM channels differ in length: ${entry.bufferId}`);
+    }
+    return { sampleRate: entry.sampleRate, channels, freezeProjectId: entry.freezeProjectId };
+}
+
+async function readRegularPcm(
+    directory: ProjectDirectoryHandle,
+    entry: ProjectPcmBuffer,
+    checkCurrent: () => void,
+    createBuffer: CreateAudioBuffer
+): Promise<AudioBuffer> {
+    const byteLength = entry.channels[0]?.byteLength;
+    if (byteLength === undefined || entry.channels.some((channel) => channel.byteLength !== byteLength)) {
+        throw new Error(`Project PCM channels differ in length: ${entry.bufferId}`);
+    }
+
+    let buffer: AudioBuffer | undefined;
+    for (const [index, channel] of entry.channels.entries()) {
+        const file = await openStoredFile(directory, channel, checkCurrent);
+        await readProjectPcmChannel(file, channel, checkCurrent, (frames, startFrame) => {
+            try {
+                buffer ??= createBuffer(
+                    entry.channels.length,
+                    byteLength / Float32Array.BYTES_PER_ELEMENT,
+                    entry.sampleRate
+                );
+                buffer.copyToChannel(frames, index, startFrame);
+            } catch (error) {
+                throw new ProjectPcmDestinationError('Could not prepare a resident project PCM buffer', {
+                    cause: error,
+                });
+            }
+        });
+    }
+    if (!buffer) {
+        throw new Error(`Project directory PCM has no samples: ${entry.bufferId}`);
+    }
+    return buffer;
+}
+
+/** Read and verify the committed generation, falling back to the previous valid manifest. */
+async function readDirectoryGeneration<Pcm>(
+    directory: ProjectDirectoryHandle,
+    projectId: string,
+    readPcm: (entries: ProjectPcmBuffer[]) => Promise<Pcm>,
+    checkCurrent: () => void
+): Promise<ProjectDirectoryGeneration<Pcm>> {
     let firstError: unknown;
     for (const name of [MANIFEST, PREVIOUS_MANIFEST]) {
+        checkCurrent();
         try {
             const rawManifest = new TextDecoder('utf-8', { fatal: true }).decode(await readFile(directory, name));
             const manifest = parseManifest(JSON.parse(rawManifest), projectId);
-            const document = await readVerifiedFile(directory, manifest.document);
-            const snapshotBytes = await readVerifiedFile(directory, manifest.snapshot);
+            const document = await readVerifiedFile(directory, manifest.document, checkCurrent);
+            const snapshotBytes = await readVerifiedFile(directory, manifest.snapshot, checkCurrent);
+            const snapshot = new TextDecoder('utf-8', { fatal: true }).decode(snapshotBytes);
             const media = new Map<string, Uint8Array>();
             for (const entry of manifest.media) {
-                media.set(entry.assetHash, await readVerifiedFile(directory, entry));
+                media.set(entry.assetHash, await readVerifiedFile(directory, entry, checkCurrent));
             }
-            const pcm = new Map<string, { sampleRate: number; channels: Uint8Array[]; freezeProjectId?: number }>();
-            for (const entry of manifest.pcm) {
-                const channels = await Promise.all(
-                    entry.channels.map((channel) => readVerifiedFile(directory, channel))
-                );
-                if (channels.some((channel) => channel.byteLength !== channels[0]?.byteLength)) {
-                    throw new Error(`Project PCM channels differ in length: ${entry.bufferId}`);
-                }
-                pcm.set(entry.bufferId, {
-                    sampleRate: entry.sampleRate,
-                    channels,
-                    freezeProjectId: entry.freezeProjectId,
-                });
-            }
-            return {
-                manifest,
-                document,
-                snapshot: new TextDecoder('utf-8', { fatal: true }).decode(snapshotBytes),
-                media,
-                pcm,
-            };
+            checkCurrent();
+            const pcm = await readPcm(manifest.pcm);
+            checkCurrent();
+            return { manifest, document, snapshot, media, pcm };
         } catch (error) {
+            checkCurrent();
+            if (error instanceof ProjectPcmDestinationError) {
+                throw error;
+            }
             firstError ??= error;
         }
     }
     throw new Error('No valid project manifest generation is available', { cause: firstError });
+}
+
+async function readProjectDirectory(
+    directory: ProjectDirectoryHandle,
+    projectId: string
+): Promise<ProjectDirectoryContent> {
+    function checkCurrent(): void {}
+    return readDirectoryGeneration(
+        directory,
+        projectId,
+        async (entries) => {
+            const pcm = new Map<string, StoredPcm>();
+            for (const entry of entries) {
+                pcm.set(entry.bufferId, await readStoredPcm(directory, entry, checkCurrent));
+            }
+            return pcm;
+        },
+        checkCurrent
+    );
+}
+
+async function readProjectDirectoryForReopen(
+    directory: ProjectDirectoryHandle,
+    projectId: string,
+    shouldContinue: () => boolean,
+    createBuffer: CreateAudioBuffer
+): Promise<ProjectDirectoryGeneration<ReopenedPcm>> {
+    function checkCurrent(): void {
+        if (!shouldContinue()) {
+            throw new Error('Project directory read was superseded');
+        }
+    }
+
+    return readDirectoryGeneration(
+        directory,
+        projectId,
+        async (entries): Promise<ReopenedPcm> => {
+            const decoded = new Map<string, AudioBuffer>();
+            const frozen: ReopenedPcm['frozen'] = new Map();
+            for (const entry of entries) {
+                if (entry.freezeProjectId === undefined) {
+                    decoded.set(entry.bufferId, await readRegularPcm(directory, entry, checkCurrent, createBuffer));
+                } else {
+                    const pcm = await readStoredPcm(directory, entry, checkCurrent);
+                    frozen.set(entry.bufferId, { ...pcm, freezeProjectId: entry.freezeProjectId });
+                }
+            }
+            return { decoded, frozen };
+        },
+        checkCurrent
+    );
 }
 
 /** Write immutable content first and replace the small manifest only after every byte is verified. */
@@ -466,4 +591,8 @@ async function writeProjectDirectory({
     return manifest;
 }
 
-export const projectDirectory = { read: readProjectDirectory, write: writeProjectDirectory };
+export const projectDirectory = {
+    read: readProjectDirectory,
+    readForReopen: readProjectDirectoryForReopen,
+    write: writeProjectDirectory,
+};
