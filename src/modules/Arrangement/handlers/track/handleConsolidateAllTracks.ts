@@ -194,6 +194,7 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
             trackIds,
             includeSends: false,
             signal: context?.signal,
+            transactionScope,
             withinOpenTransaction: isMultiActionBatch(context),
         });
         if (!source) {
@@ -267,5 +268,7 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
         };
     },
     isNoop: () => resolveEligibleTrackIds().length === 0,
+    previewExecution: 'unsupported-external',
+    requiresAbortCompensation: false,
     undoable: true,
 });

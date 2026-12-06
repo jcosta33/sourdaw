@@ -57,6 +57,24 @@ describe('handleBounceInPlace', () => {
         expect(fileUndoEntry).toHaveBeenCalledTimes(2);
     });
 
+    it('forwards withinOpenTransaction when executed in a multi-action context', async () => {
+        mocks.bounceInPlace.mockResolvedValue(true);
+        const prior = { type: 'renameTrack' as const, payload: { trackId: 't1', name: 'Renamed' } };
+        const action = { type: 'bounceInPlace' as const, payload: { trackId: 't1' } };
+
+        await handleBounceInPlace.execute(action, {
+            actions: [prior, action],
+            actionIndex: 1,
+        });
+
+        expect(mocks.bounceInPlace).toHaveBeenCalledWith('t1', {
+            signal: undefined,
+            deferUndoEntry: expect.any(Function),
+            onCommitValidation: expect.any(Function),
+            withinOpenTransaction: true,
+        });
+    });
+
     it('reports no-write when in-place bounce is rejected', async () => {
         mocks.bounceInPlace.mockResolvedValue(false);
 

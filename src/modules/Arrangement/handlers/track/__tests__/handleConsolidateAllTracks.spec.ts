@@ -118,6 +118,9 @@ describe('handleConsolidateAllTracks', () => {
                 signal: controller.signal,
             });
 
+            expect(mocks.captureBounceTrackSource).toHaveBeenCalledWith(
+                expect.objectContaining({ withinOpenTransaction: false })
+            );
             expect(mocks.bounceInPlace).toHaveBeenNthCalledWith(
                 1,
                 't1',
@@ -134,6 +137,21 @@ describe('handleConsolidateAllTracks', () => {
             await result.afterAmbiguousCommit();
             expect(publishFirst).toHaveBeenCalledTimes(2);
             expect(publishSecond).toHaveBeenCalledTimes(2);
+        });
+
+        it('passes withinOpenTransaction: true to captureBounceTrackSource in a multi-action context', async () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: mixedTracks() });
+            const prior = { type: 'renameTrack' as const, payload: { trackId: 't1', name: 'Renamed' } };
+            const action = { type: 'consolidateAllTracks' as const, payload: undefined };
+
+            await handleConsolidateAllTracks.execute(action, {
+                actions: [prior, action],
+                actionIndex: 1,
+            });
+
+            expect(mocks.captureBounceTrackSource).toHaveBeenCalledWith(
+                expect.objectContaining({ withinOpenTransaction: true })
+            );
         });
 
         it('returns no-write when no track matches the predicate', async () => {

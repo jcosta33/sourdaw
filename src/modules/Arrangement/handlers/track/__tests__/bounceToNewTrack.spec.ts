@@ -57,6 +57,24 @@ describe('handleBounceToNewTrack', () => {
         expect(fileUndoEntry).toHaveBeenCalledTimes(2);
     });
 
+    it('forwards withinOpenTransaction when executed in a multi-action context', async () => {
+        mocks.bounceToNewTrack.mockResolvedValue(true);
+        const prior = { type: 'renameTrack' as const, payload: { trackId: 't1', name: 'Renamed' } };
+        const action = { type: 'bounceToNewTrack' as const, payload: { trackId: 't1' } };
+
+        await handleBounceToNewTrack.execute(action, {
+            actions: [prior, action],
+            actionIndex: 1,
+        });
+
+        expect(mocks.bounceToNewTrack).toHaveBeenCalledWith('t1', {
+            signal: undefined,
+            deferUndoEntry: expect.any(Function),
+            onCommitValidation: expect.any(Function),
+            withinOpenTransaction: true,
+        });
+    });
+
     it('reports no-write when new-track bounce is rejected', async () => {
         mocks.bounceToNewTrack.mockResolvedValue(false);
 

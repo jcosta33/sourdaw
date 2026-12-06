@@ -5,6 +5,7 @@ import { registerSupportingServicePorts } from '#/app/registerSupportingServiceP
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
+    hasOwnedPendingAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { cacheAudioBuffer, getCachedAudioBuffer, getCompensationDelay } from '#/modules/AudioEngine/useCases';
@@ -15,6 +16,7 @@ import {
     clearUndoHistory,
     executeAppAction,
     executeAppActionBatch,
+    isAppActionConflictError,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -51,6 +53,7 @@ import { trackStore } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../arrangementEventBus';
 import { createTrack } from '../../createTrack';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { bounceInPlace } from '../bounceInPlace';
 import { bounceTrack, type BounceOptions } from '../bounceTrack';
 import { captureBounceTrackSource } from '../captureBounceTrackSource';
 import { renderTrackOffline } from '../renderOffline';
@@ -609,7 +612,7 @@ describe('bounceTrack async authority and source guards', () => {
         publicationFault = 'late-modulation';
         gate.release(pcmBuffer());
 
-        await expect(pending).rejects.toThrow();
+        await expect(pending).rejects.toSatisfy(isAppActionConflictError);
         expect(publicationFaultCalls).toBe(1);
         expect(rawTracks()).toEqual(before);
         expect(cache).not.toHaveBeenCalled();
@@ -750,7 +753,7 @@ describe('bounceTrack async authority and source guards', () => {
             publicationFault = 'late-source';
             gate.release(pcmBuffer());
 
-            await expect(pending).rejects.toThrow();
+            await expect(pending).rejects.toSatisfy(isAppActionConflictError);
             expect(publicationFaultCalls).toBe(1);
             expect(cache).not.toHaveBeenCalled();
             expect(undoStore.value?.past).toHaveLength(0);
@@ -1108,7 +1111,7 @@ describe('bounceTrack async authority and source guards', () => {
             publicationFault = fault;
             gate.release(pcmBuffer());
 
-            await expect(pending).rejects.toThrow();
+            await expect(pending).rejects.toSatisfy(isAppActionConflictError);
             expect(publicationFaultCalls).toBe(1);
             expect(cache).not.toHaveBeenCalled();
             expect(undoStore.value?.past).toHaveLength(0);
@@ -1195,27 +1198,127 @@ describe('bounceTrack async authority and source guards', () => {
         ]);
     });
 
-    it('commits bounceInPlace at actionIndex > 0 inside an open transaction after setTrackGain and supports Undo/Redo', async () => {
+    it('refuses bounceInPlace when a foreign open transaction holds uncommitted writes on root', async () => {
+        const before = rawTracks();
+        const foreignTx = runWithAutomergeStorageTransaction(undefined, () => {
+            const state = trackStore.value!;
+            trackStore.set({
+                ...state,
+                tracks: updateFixtureTrack(state.tracks, 'track-1', (track) => ({
+                    ...track,
+                    clips: [{ ...track.clips[0]!, audioOffsetSeconds: 9 }],
+                })),
+            });
+        });
+        if (foreignTx.status === 'threw') {
+            throw foreignTx.error;
+        }
+
+        await executeAppAction({ type: 'bounceInPlace', payload: { trackId: 'track-1' } });
+        foreignTx.abort();
+        flushAutomergeStorageWrites();
+
+        expect(renderTrackOffline).not.toHaveBeenCalled();
+        expect(cache).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(rawTracks()).toEqual(before);
+    });
+
+    it('tracks owned vs foreign pending writes via hasOwnedPendingAutomergeStorageWrites', () => {
+        expect(hasOwnedPendingAutomergeStorageWrites('root')).toBe(false);
+
+        const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
+            expect(hasOwnedPendingAutomergeStorageWrites('root')).toBe(false);
+            const state = trackStore.value!;
+            trackStore.set({
+                ...state,
+                tracks: updateFixtureTrack(state.tracks, 'track-1', (track) => ({ ...track, name: 'Tx1 Pending' })),
+            });
+            expect(hasOwnedPendingAutomergeStorageWrites('root')).toBe(true);
+        });
+        if (tx1.status === 'threw') {
+            throw tx1.error;
+        }
+        expect(hasOwnedPendingAutomergeStorageWrites('root')).toBe(false);
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            expect(hasOwnedPendingAutomergeStorageWrites('root')).toBe(false);
+        });
+        if (tx2.status === 'threw') {
+            throw tx2.error;
+        }
+        tx2.abort();
+        tx1.abort();
+        expect(hasOwnedPendingAutomergeStorageWrites('root')).toBe(false);
+    });
+
+    it('detects owned pending writes automatically without withinOpenTransaction when an open transaction renames track-1 before bounceInPlace', async () => {
+        const handlers = getArrangementHandlers();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+
+        let capturedValidation: HandlerCommitValidation | undefined;
+        let publishDeferred: (() => void) | undefined;
+        const renameAction = {
+            type: 'renameTrack' as const,
+            payload: { trackId: 'track-1', name: 'Owned Pre-Edit', expectedName: 'Source' },
+        };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            (async () => {
+                await scope(() =>
+                    handlers.renameTrack.execute(renameAction, { actions: [renameAction], actionIndex: 0 })
+                );
+                return scope(() =>
+                    bounceInPlace('track-1', {
+                        deferUndoEntry: (publish) => {
+                            publishDeferred = publish;
+                        },
+                        onCommitValidation: (validation) => {
+                            capturedValidation = validation;
+                        },
+                    })
+                );
+            })()
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        await expect(tx.value).resolves.toBe(true);
+        expect(capturedValidation).toBeDefined();
+        tx.validateCommit(() => capturedValidation!.beforeCommit());
+        tx.validateDocument(
+            capturedValidation!.documentId,
+            capturedValidation!.validateDocument,
+            capturedValidation!.beforeMutation
+        );
+        tx.commit();
+        publishDeferred?.();
+        flushAutomergeStorageWrites();
+
+        expect(rawTracks()[1]?.name).toBe('Owned Pre-Edit');
+        expect(rawTracks()[1]?.clips[0]?.id).not.toBe('source');
+    });
+
+    it('commits bounceInPlace at actionIndex > 0 inside an open transaction after renaming track-1 and supports Undo/Redo', async () => {
         const handlers = getArrangementHandlers();
         const rendered = pcmBuffer();
         vi.mocked(renderTrackOffline).mockResolvedValueOnce(rendered);
 
-        const setGainAction = {
-            type: 'setTrackGain' as const,
-            payload: { trackId: 'track-1', expectedGain: 0.5, gain: 0.8 },
+        const renameAction = {
+            type: 'renameTrack' as const,
+            payload: { trackId: 'track-1', name: 'Renamed Source', expectedName: 'Source' },
         };
         const bounceAction = { type: 'bounceInPlace' as const, payload: { trackId: 'track-1' } };
         const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
             (async () => {
                 await scope(() =>
-                    handlers.setTrackGain.execute(setGainAction, {
-                        actions: [setGainAction, bounceAction],
+                    handlers.renameTrack.execute(renameAction, {
+                        actions: [renameAction, bounceAction],
                         actionIndex: 0,
                     })
                 );
                 return scope(() =>
                     handlers.bounceInPlace.execute(bounceAction, {
-                        actions: [setGainAction, bounceAction],
+                        actions: [renameAction, bounceAction],
                         actionIndex: 1,
                     })
                 );
@@ -1235,6 +1338,7 @@ describe('bounceTrack async authority and source guards', () => {
         flushAutomergeStorageWrites();
 
         const after = rawTracks();
+        expect(after[1]?.name).toBe('Renamed Source');
         expect(after[1]?.clips[0]?.id).not.toBe('source');
         expect(after[1]?.gain).toBe(1);
         expect(cache).toHaveBeenCalledTimes(1);
@@ -1242,20 +1346,20 @@ describe('bounceTrack async authority and source guards', () => {
         await undo();
         flushAutomergeStorageWrites();
         expect(rawTracks()[1]?.clips[0]?.id).toBe('source');
-        expect(rawTracks()[1]?.gain).toBe(0.8);
+        expect(rawTracks()[1]?.name).toBe('Renamed Source');
 
         await redo();
         flushAutomergeStorageWrites();
         expect(rawTracks()).toEqual(after);
     });
 
-    it('commits bounceToNewTrack at actionIndex > 0 inside an open transaction after renameTrack and supports Undo/Redo', async () => {
+    it('commits bounceToNewTrack at actionIndex > 0 inside an open transaction after renaming track-1 and supports Undo/Redo', async () => {
         const handlers = getArrangementHandlers();
         vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
 
         const renameAction = {
             type: 'renameTrack' as const,
-            payload: { trackId: 'peer', name: 'Batch Peer', expectedName: 'Peer' },
+            payload: { trackId: 'track-1', name: 'Renamed Source', expectedName: 'Source' },
         };
         const bounceAction = { type: 'bounceToNewTrack' as const, payload: { trackId: 'track-1' } };
         const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
@@ -1289,17 +1393,74 @@ describe('bounceTrack async authority and source guards', () => {
 
         const after = rawTracks();
         expect(after).toHaveLength(3);
-        expect(after[0]?.name).toBe('Batch Peer');
-        expect(after[2]?.name).toBe('Source (bounce)');
+        expect(after[1]?.name).toBe('Renamed Source');
+        expect(after[2]?.name).toBe('Renamed Source (bounce)');
 
         await undo();
         flushAutomergeStorageWrites();
         expect(rawTracks()).toHaveLength(2);
-        expect(rawTracks()[0]?.name).toBe('Batch Peer');
+        expect(rawTracks()[1]?.name).toBe('Renamed Source');
 
         await redo();
         flushAutomergeStorageWrites();
         expect(rawTracks()).toEqual(after);
+    });
+
+    it('enforces beforeCommit, beforeMutation, and validateDocument on open-transaction commitValidation', async () => {
+        const handlers = getArrangementHandlers();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+        const controller = new AbortController();
+
+        const renameAction = {
+            type: 'renameTrack' as const,
+            payload: { trackId: 'track-1', name: 'Renamed Source', expectedName: 'Source' },
+        };
+        const bounceAction = { type: 'bounceInPlace' as const, payload: { trackId: 'track-1' } };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            (async () => {
+                await scope(() =>
+                    handlers.renameTrack.execute(renameAction, {
+                        actions: [renameAction, bounceAction],
+                        actionIndex: 0,
+                    })
+                );
+                return scope(() =>
+                    handlers.bounceInPlace.execute(bounceAction, {
+                        actions: [renameAction, bounceAction],
+                        actionIndex: 1,
+                        signal: controller.signal,
+                    })
+                );
+            })()
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        const execution = await tx.value;
+        const guard = execution?.commitValidation;
+        expect(guard).toBeDefined();
+
+        mutateCrdtDoc<RawRoot>({
+            id: 'root',
+            changeFn: (doc) => {
+                const target = doc.tracks?.tracks.find((candidate) => candidate.id === 'track-1');
+                if (target?.clips[0]) {
+                    target.clips[0].audioOffsetSeconds = 11;
+                }
+            },
+        });
+        const mutatedDoc = getCrdtDoc<Record<string, unknown>>('root')!;
+        expect(guard!.beforeCommit()).toBe('Bounce source changed while rendering');
+        expect(guard!.beforeMutation?.(mutatedDoc)).toBe('Bounce source changed while rendering');
+        expect(guard!.validateDocument(mutatedDoc)).toBeNull();
+
+        controller.abort();
+        expect(guard!.validateDocument(mutatedDoc)).toBe('Bounce source changed while rendering');
+
+        tx.validateCommit(() => guard!.beforeCommit());
+        tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
+        expect(() => tx.commit()).toThrow();
+        tx.abort();
     });
 
     it('commits consolidateAllTracks at actionIndex > 0 inside an open transaction after setTrackGain', async () => {
@@ -1437,6 +1598,61 @@ describe('bounceTrack async authority and source guards', () => {
         expect(rawTracks()).toEqual(afterTracks);
         expect(takeLaneStore.value?.lanes).toEqual([]);
         expect(getCrdtDoc<{ takeLanes?: { lanes: unknown[] } }>('root')?.takeLanes?.lanes).toEqual([]);
+    });
+
+    it('preserves unseen orphan comp region via takeLaneCrdtEntityIdentity when consolidateAllTracks retires one take', async () => {
+        mutateCrdtDoc<{ takeLanes?: { lanes: unknown[] } }>({
+            id: 'root',
+            changeFn: (doc) => {
+                doc.takeLanes = {
+                    lanes: [
+                        {
+                            id: 'lane-track-1',
+                            trackId: 'track-1',
+                            takes: [
+                                {
+                                    id: 'take-source',
+                                    clipId: 'source',
+                                    name: 'Take 1',
+                                    startBeat: 0,
+                                    endBeat: 2,
+                                    selected: true,
+                                },
+                                {
+                                    id: 'take-alt',
+                                    clipId: 'hidden-alt-clip',
+                                    name: 'Take Alt',
+                                    startBeat: 2,
+                                    endBeat: 4,
+                                    selected: false,
+                                },
+                            ],
+                            activeCompRegions: [
+                                { startBeat: 0, endBeat: 2, takeId: 'take-source' },
+                                { startBeat: 2, endBeat: 4, takeId: 'take-alt' },
+                                { startBeat: 4, endBeat: 6, takeId: 'take-missing' },
+                            ],
+                        },
+                    ],
+                };
+            },
+        });
+        takeLaneStore.hydrate();
+        expect(takeLaneStore.value?.lanes[0]?.activeCompRegions).toEqual([
+            { startBeat: 0, endBeat: 2, takeId: 'take-source' },
+            { startBeat: 2, endBeat: 4, takeId: 'take-alt' },
+        ]);
+
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+        await executeAppAction({ type: 'consolidateAllTracks', payload: undefined });
+        flushAutomergeStorageWrites();
+
+        const rawLanes = getCrdtDoc<{ takeLanes?: { lanes: Array<{ activeCompRegions: unknown[] }> } }>('root')
+            ?.takeLanes?.lanes;
+        expect(rawLanes?.[0]?.activeCompRegions).toEqual([
+            { startBeat: 2, endBeat: 4, takeId: 'take-alt' },
+            { startBeat: 4, endBeat: 6, takeId: 'take-missing' },
+        ]);
     });
 
     it('rejects a divergent post-mutation document in validateDocument', () => {

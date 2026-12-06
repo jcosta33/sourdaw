@@ -1,4 +1,7 @@
-import { hasOwnedPendingAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    hasForeignPendingAutomergeStorageWrites,
+    hasOwnedPendingAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { reconcileCrdtSlot, type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import {
@@ -45,6 +48,7 @@ type CaptureBounceTrackSourceInput = {
     trackIds?: readonly string[];
     includeSends: boolean;
     signal?: AbortSignal;
+    transactionScope?: <Result>(callback: () => Result) => Result;
     withinOpenTransaction?: boolean;
 };
 
@@ -498,35 +502,51 @@ function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSou
     return { track: witness.sampledTrack, isCurrentProject, matches, commitValidation };
 }
 
-/**
- * Captures project/arrangement identity, target subgraph projection, decoded audio material,
- * and (when outside a caller-owned multi-step transaction with an active CRDT root) the
- * root document revision so `bounceTrack` and `handleConsolidateAllTracks` refuse to commit
- * across project switches, track deletion, or concurrent source edits.
- */
 function resolveRequestedTrackIds(
-    trackId: string | undefined,
-    trackIds: readonly string[] | undefined
+    input: Pick<CaptureBounceTrackSourceInput, 'trackId' | 'trackIds'>
 ): readonly string[] {
-    if (trackIds !== undefined) {
-        return trackIds;
+    if (input.trackIds !== undefined) {
+        return input.trackIds;
     }
-    return trackId === undefined ? [] : [trackId];
+    return input.trackId === undefined ? [] : [input.trackId];
 }
 
-export function captureBounceTrackSource({
-    trackId,
-    trackIds: requestedTrackIds,
-    includeSends,
-    signal,
-    withinOpenTransaction = false,
-}: CaptureBounceTrackSourceInput): BounceTrackSource | null {
+function readRootPendingFlags() {
+    return {
+        hasForeignPending: hasForeignPendingAutomergeStorageWrites('root'),
+        hasOwnedPending: hasOwnedPendingAutomergeStorageWrites('root'),
+    };
+}
+
+function resolveOpenTransactionFlag(input: {
+    hasRoot: boolean;
+    transactionScope: CaptureBounceTrackSourceInput['transactionScope'];
+    withinOpenTransaction: boolean;
+}): boolean | null {
+    if (!input.hasRoot) {
+        return input.withinOpenTransaction;
+    }
+    const read = input.transactionScope ?? ((callback: () => ReturnType<typeof readRootPendingFlags>) => callback());
+    const flags = read(readRootPendingFlags);
+    return flags.hasForeignPending ? null : input.withinOpenTransaction || flags.hasOwnedPending;
+}
+
+/** Captures project/arrangement identity, target subgraph projection, decoded material, and CRDT revision witness. */
+export function captureBounceTrackSource(input: CaptureBounceTrackSourceInput): BounceTrackSource | null {
+    const { includeSends, signal, transactionScope, withinOpenTransaction = false } = input;
     if (signal?.aborted) {
         return null;
     }
-    const effectiveWithinOpenTransaction = withinOpenTransaction || hasOwnedPendingAutomergeStorageWrites('root');
-    const targetTrackIds = resolveRequestedTrackIds(trackId, requestedTrackIds);
+    const targetTrackIds = resolveRequestedTrackIds(input);
     const { revision, root } = captureRootRevisionWitness();
+    const effectiveWithinOpenTransaction = resolveOpenTransactionFlag({
+        hasRoot: root !== undefined,
+        transactionScope,
+        withinOpenTransaction,
+    });
+    if (effectiveWithinOpenTransaction === null) {
+        return null;
+    }
     const project = captureOfflineRenderProjectSource();
     const session = captureOfflineRenderSessionSource();
     const initialAutomationLanes = structuredClone(getAutomationLanes());
