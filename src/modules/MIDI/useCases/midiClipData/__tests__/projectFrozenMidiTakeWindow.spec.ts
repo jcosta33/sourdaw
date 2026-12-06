@@ -649,4 +649,39 @@ describe('frozen MIDI take in a looping comp fragment', () => {
             ['e', 16.75, 0.25],
         ]);
     });
+
+    it('keeps folded loop-end wrapping aligned to frozenMidiTakeSourceBeat on ULP-sensitive beats', () => {
+        // 0.7 - (0.2 - 0.1) === 0.6 (loopEndSourceBeat === 1.6), whereas
+        // 0.1 + 0.7 - 0.2 === 0.5999999999999999 (loopEndSourceBeat === 1.5999999999999999).
+        // A note starting at 1.5999999999999999 is strictly before 1.6 and must wrap onto 0.7.
+        const boundaryStart = 0.1 + 0.7 - 0.2 + 1;
+        const ulpSource: FrozenMidiTakeSource = {
+            sourceClipId: 'source-ulp',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ id: 'ulp-wrap', pitch: 60, startBeat: boundaryStart, duration: 0.5, velocity: 100 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0.1,
+            sourceEndBeat: 1.1,
+            phaseHeadBeat: 0.2,
+            passLengthBeats: 1,
+            readStartBeat: 1.6,
+        };
+        const window = projectFrozenMidiTakeWindow({
+            source: ulpSource,
+            fragment: { startBeat: 0.7, endBeat: 1.7, loopEnabled: true, loopLength: 1 },
+            absoluteOccurrenceIndex: 0,
+            fromBeat: 0.7,
+            toBeat: 1.7,
+        });
+        expect(window).not.toBeNull();
+        expect(window!.notes).toHaveLength(1);
+        expect(window!.notes[0]!.id).toBe('ulp-wrap');
+        expect(window!.notes[0]!.startBeat).toBeCloseTo(0.7, 12);
+        expect(window!.notes[0]!.duration).toBeCloseTo(0.5, 12);
+    });
 });
