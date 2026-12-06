@@ -101,9 +101,11 @@ export async function readPackagedRuntimeProvenance(
         { path: PACKAGED_FFMPEG_PATHS[platform] },
         { path: `${legal}/${ELECTRON_LEGAL_FILES.LICENSE}`, expected: contract.licenseSha256 },
         { path: `${legal}/${ELECTRON_LEGAL_FILES['LICENSES.chromium.html']}`, expected: target.noticesSha256 },
+        { path: `${legal}/Apache-2.0.txt` },
         { path: `${legal}/DEPENDENCY-LICENSES.txt` },
         { path: `${legal}/ELECTRON-SOURCES.json` },
         { path: `${legal}/RELINKING.md` },
+        { path: `${legal}/SOURDAW-NOTICE.txt` },
         { path: `${legal}/THIRD-PARTY-NOTICES.md` },
     ];
     const files = [];

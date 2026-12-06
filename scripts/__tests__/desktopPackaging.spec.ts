@@ -218,9 +218,11 @@ describe('installed desktop runtime provenance', () => {
         const notices = {
             'electron-LICENSE.txt': 'electron license',
             'electron-LICENSES.chromium.html': 'chromium notices',
+            'Apache-2.0.txt': 'project license',
             'DEPENDENCY-LICENSES.txt': 'dependency notices',
             'ELECTRON-SOURCES.json': 'electron source manifest',
             'RELINKING.md': 'relinking directions',
+            'SOURDAW-NOTICE.txt': 'project notices',
             'THIRD-PARTY-NOTICES.md': 'third-party notices',
         };
         for (const [name, contents] of Object.entries(notices)) {
@@ -254,7 +256,7 @@ describe('installed desktop runtime provenance', () => {
                 })),
             ]),
         });
-        expect(result.files).toHaveLength(7);
+        expect(result.files).toHaveLength(9);
         for (const format of layout.formats) {
             const head = 'a'.repeat(40);
             const artifact = { name: format, sha256: digest(format) };
