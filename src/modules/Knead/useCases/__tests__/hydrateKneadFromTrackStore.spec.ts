@@ -1045,6 +1045,11 @@ describe('hydrateKneadFromTrackStore', () => {
         // Even if currentKnead.clips already carries an own enumerable
         // '__proto__' property, merging a hydrated clip must not invoke the
         // Object.prototype.__proto__ setter (as Object.assign would).
+        // Detach the fake plain-object CRDT port while poisonedClips is in
+        // memory so deferred flush reconciliation cannot write '__proto__'
+        // onto Object.prototype via fakeDoc.
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
         const poisonedClips: Record<string, KneadClipState> = {
             ['__proto__']: makeClipState('other'),
         };
@@ -1056,8 +1061,14 @@ describe('hydrateKneadFromTrackStore', () => {
         hydrateKneadFromTrackStore();
 
         const nextClips = kneadStore.value?.clips;
+        expect(nextClips).not.toBe(poisonedClips);
         expect(Object.getPrototypeOf(nextClips)).toBe(Object.prototype);
         expect(nextClips?.['clip-1']).toEqual(makeClipState('clip-1', { retuneSpeedMs: 60 }));
+
+        kneadStore.set({ ...defaultKneadState, clips: {}, contours: {} });
+        flushAutomergeStorageWrites();
+        expect(Object.hasOwn(Object.prototype, 'blobs')).toBe(false);
+        expect(Object.hasOwn(Object.prototype, 'clipId')).toBe(false);
     });
 
     it('preserves in-memory-only clips that do not have clip.kneadState in trackStore', () => {
@@ -1090,13 +1101,14 @@ describe('hydrateKneadFromTrackStore', () => {
             toleranceCents: 38,
             blobs: [makeBlob({ id: 'b-2', vibratoDepthPercent: 22 })],
         });
+        const previousClips = {
+            'clip-unchanged': unchanged,
+            'clip-session-only': sessionOnly,
+            'clip-changed-2': existingSecond,
+        };
         kneadStore.set({
             ...defaultKneadState,
-            clips: {
-                'clip-unchanged': unchanged,
-                'clip-session-only': sessionOnly,
-                'clip-changed-2': existingSecond,
-            },
+            clips: previousClips,
         });
 
         const track1 = makeTrack([
@@ -1131,6 +1143,9 @@ describe('hydrateKneadFromTrackStore', () => {
 
         expect(setSpy).toHaveBeenCalledTimes(1);
         const clips = kneadStore.value?.clips;
+        expect(clips).not.toBe(previousClips);
+        expect(Object.hasOwn(previousClips, 'clip-changed-1')).toBe(false);
+        expect(previousClips['clip-changed-2']).toBe(existingSecond);
         expect(clips?.['clip-unchanged']).toBe(unchanged);
         expect(clips?.['clip-session-only']).toBe(sessionOnly);
         expect(clips?.['clip-changed-1']).toEqual(
@@ -1140,6 +1155,14 @@ describe('hydrateKneadFromTrackStore', () => {
         expect(clips?.['clip-changed-3']).toEqual(
             makeClipState('clip-changed-3', { humanizePercent: 15, formantPreserve: false })
         );
+
+        // Hydrating from the shared defaultKneadState singleton must never
+        // mutate defaultKneadState.clips in place.
+        kneadStore.set(defaultKneadState);
+        setTrackClips([{ id: 'clip-default', kneadState: projectClipKneadState(makeClipState('clip-default')) }]);
+        hydrateKneadFromTrackStore();
+        expect(kneadStore.value?.clips).not.toBe(defaultKneadState.clips);
+        expect(defaultKneadState.clips).toEqual({});
     });
 
     it('deduplicates duplicate clip IDs so the last valid clip wins idempotently without losing Knead-only tuning', () => {
@@ -1192,11 +1215,16 @@ describe('hydrateKneadFromTrackStore', () => {
             formantPreserve: false,
         } as unknown as ClipKneadState;
         const trailingNonRecordDuplicate = 'malformed-knead-state' as unknown as ClipKneadState;
+        // An Array carrying an own array `blobs` property is not a plain record
+        // (`isRecord` is false) yet satisfies `Array.isArray(x.blobs)` without
+        // relying on any prototype pollution.
+        const trailingArrayWithBlobs = Object.assign([], { blobs: [] }) as unknown as ClipKneadState;
         setTrackClips([
             { id: 'clip-1', kneadState: earlierDuplicate },
             { id: 'clip-1', kneadState: winningDuplicate },
             { id: 'clip-1', kneadState: trailingMalformedDuplicate },
             { id: 'clip-1', kneadState: trailingNonRecordDuplicate },
+            { id: 'clip-1', kneadState: trailingArrayWithBlobs },
         ]);
 
         const setSpy = vi.spyOn(kneadStore, 'set');
@@ -1252,6 +1280,9 @@ describe('hydrateKneadFromTrackStore', () => {
 
         const nextClips = kneadStore.value?.clips;
         expect(nextClips).toBeDefined();
+        expect(nextClips).not.toBe(inheritedMap);
+        expect(Object.getPrototypeOf(nextClips)).toBe(Object.prototype);
+        expect(Object.hasOwn(inheritedMap, 'clip-inherited')).toBe(false);
         expect(Object.hasOwn(nextClips!, 'clip-inherited')).toBe(true);
         expect(nextClips?.['clip-inherited']).toEqual(
             makeClipState('clip-inherited', {
