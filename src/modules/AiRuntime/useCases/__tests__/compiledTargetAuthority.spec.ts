@@ -2884,6 +2884,67 @@ describe('compiled mute and solo targets read every stated numeric track positio
             expect(result.rejections).toEqual([{ index: 0, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
         });
 
+        it('grounds "Mute this track with Synth #1." when Track 1 owns a clip named "Synth"', () => {
+            const result = compileAndBridge(
+                'Mute this track with Synth #1.',
+                [trackItem('muteTrack', keysPrefixOwnedTrack, { muted: true })],
+                [],
+                synthClipPrefixKeysContext
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([keysPrefixOwnedTrack.id]);
+        });
+
+        it('refuses unselected Track 1 in "Mute this track with Synth #1." when Track 1 owns a clip named "Synth"', () => {
+            const result = compileAndBridge(
+                'Mute this track with Synth #1.',
+                [trackItem('muteTrack', vocalsWithSynthClipTrack, { muted: true })],
+                [],
+                synthClipPrefixKeysContext
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                {
+                    index: 0,
+                    name: 'muteTrack',
+                    reason: 'Provider target trackId does not match the uniquely grounded project reference',
+                },
+            ]);
+        });
+
+        it('grounds explicit track positions alongside "Synth #1" when Track 1 owns a clip named "Synth"', () => {
+            const track2Result = compileAndBridge(
+                'Mute track 2 with Synth #1.',
+                [trackItem('muteTrack', keysPrefixOwnedTrack, { muted: true })],
+                [],
+                synthClipPrefixKeysContext
+            );
+            expect(track2Result.rejections).toEqual([]);
+            expect(payloadTargets(track2Result)).toEqual([keysPrefixOwnedTrack.id]);
+
+            const track1Result = compileAndBridge(
+                'Mute track 1 with Synth #1.',
+                [trackItem('muteTrack', vocalsWithSynthClipTrack, { muted: true })],
+                [],
+                synthClipPrefixKeysContext
+            );
+            expect(track1Result.rejections).toEqual([]);
+            expect(payloadTargets(track1Result)).toEqual([vocalsWithSynthClipTrack.id]);
+
+            const wrongTrackResult = compileAndBridge(
+                'Mute track 1 with Synth #1.',
+                [trackItem('muteTrack', keysPrefixOwnedTrack, { muted: true })],
+                [],
+                synthClipPrefixKeysContext
+            );
+            expect(wrongTrackResult.actions).toEqual([]);
+            expect(wrongTrackResult.rejections).toEqual([
+                { index: 0, name: 'muteTrack', reason: 'Target trackId is not grounded in the user request' },
+            ]);
+        });
+
         it('refuses selection fallback for "Mute the 2nd folder track to match this track."', () => {
             const result = compileAndBridge(
                 'Mute the 2nd folder track to match this track.',
@@ -2950,6 +3011,63 @@ describe('compiled mute and solo targets read every stated numeric track positio
 
             expect(payloadTargets(result)).toEqual([vocals.id, drums.id, bass.id, keys.id]);
             expect(result.rejections).toEqual([{ index: 1, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+        });
+
+        it('does not leak a later sentence negated action into "Solo track 2. Mute all tracks and do not solo track 2."', () => {
+            const result = compileAndBridge(
+                'Solo track 2. Mute all tracks and do not solo track 2.',
+                [
+                    trackItem('soloTrack', keys, { soloed: true }),
+                    everyObjectItem('muteTrack', { muted: true }, 'track', 4),
+                ],
+                [],
+                unmasteredContext
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([keys.id, vocals.id, keys.id, drums.id, bass.id]);
+        });
+
+        it('isolates an earlier sentence negated action in "Set the volume of every track to -6 dB and do not mute track 2. Mute track 2."', () => {
+            const result = compileAndBridge(
+                'Set the volume of every track to -6 dB and do not mute track 2. Mute track 2.',
+                [
+                    everyObjectItem('setTrackGain', { gainDb: -6 }, 'track', 4),
+                    trackItem('muteTrack', keys, { muted: true }),
+                ],
+                [],
+                unmasteredContext
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([vocals.id, keys.id, drums.id, bass.id, keys.id]);
+        });
+
+        it('isolates "do not mute track 2" in "Mute track 2. Set the volume of every track to -6 dB and do not mute track 2."', () => {
+            const result = compileAndBridge(
+                'Mute track 2. Set the volume of every track to -6 dB and do not mute track 2.',
+                [
+                    trackItem('muteTrack', keys, { muted: true }),
+                    everyObjectItem('setTrackGain', { gainDb: -6 }, 'track', 4),
+                ],
+                [],
+                unmasteredContext
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([keys.id, vocals.id, keys.id, drums.id, bass.id]);
+        });
+
+        it('still refuses track 2 for same-sentence negation in "Mute all tracks and do not mute track 2."', () => {
+            const result = compileAndBridge(
+                'Mute all tracks and do not mute track 2.',
+                [everyObjectItem('muteTrack', { muted: true }, 'track', 4)],
+                [],
+                unmasteredContext
+            );
+
+            expect(payloadTargets(result)).toEqual([vocals.id, drums.id, bass.id]);
+            expect(result.rejections).toEqual([{ index: 1, name: 'muteTrack', reason: UNAUTHORIZED_TRACK }]);
         });
 
         it.each(['track #2', '#2', 'the 2nd track'])('grounds "Bypass the EQ on %s."', (reference) => {

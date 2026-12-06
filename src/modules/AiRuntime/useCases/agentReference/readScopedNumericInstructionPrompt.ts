@@ -36,7 +36,7 @@ function blankExcludedInstructionText(
         baseMasked,
         clauses,
         negatedStarts,
-        withoutExcluded: blankRanges(baseMasked, [...restrictionRanges, ...negatedRanges], ' '),
+        withoutExcluded: blankRanges(text, [...restrictionRanges, ...negatedRanges], ' '),
     };
 }
 

@@ -17,11 +17,8 @@ import { findAgentReferenceNameSpans, type AgentReferenceTextRange } from './fin
 import { DEMONSTRATIVE_TRACK_REFERENCE, findBackReference, SELECTION_PRONOUN } from './findBackReference';
 import { type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
 import { getCompiledTargetProtectedIds } from './getCompiledTargetProtectedIds';
-import { getInstructionRestrictionRanges } from './getInstructionRestrictionRanges';
-import { getMaskedInstructionEnd } from './getMaskedInstructionEnd';
-import { getNegatedActionRanges, type NegatedActionRange } from './getNegatedActionRanges';
+import { type NegatedActionRange } from './getNegatedActionRanges';
 import { getProjectObjectNames } from './getProjectObjectNames';
-import { findTrackControlRestrictionStarts } from './groundingStrategies/findTrackControlRestrictionStarts';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
@@ -34,6 +31,7 @@ import { maskScopedWrittenValues } from './maskScopedWrittenValues';
 import { namesTrackSelectorForm } from './namesTrackSelectorForm';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { readFamilyStatement, type FamilyStatement } from './readFamilyStatement';
+import { readInstructionExclusions } from './readInstructionExclusions';
 import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
 import { readOnce } from './readOnce';
 import { readStatedNaming, STATED_NAME_FORMS } from './readStatedNaming';
@@ -352,24 +350,6 @@ type MaskedRequest = { prompt: string; maskedPrompt: string; clauses: ReturnType
 function maskRequest(prompt: string, context: ProjectContext): MaskedRequest {
     const maskedPrompt = maskQuotedLabels(maskProjectReferences(prompt, context));
     return { prompt, maskedPrompt, clauses: getPromptClauses(prompt, maskedPrompt) };
-}
-
-/** Every restriction of the whole request, from its restriction phrase to the end of its instruction. */
-function getRestrictionRanges(
-    request: MaskedRequest,
-    catalog: GroundingCatalog,
-    negatedStarts?: ReadonlySet<number>
-): AgentReferenceTextRange[] {
-    return findTrackControlRestrictionStarts(request.maskedPrompt).map((start) => ({
-        start,
-        end: getMaskedInstructionEnd({
-            maskedText: request.maskedPrompt,
-            clauses: request.clauses,
-            start,
-            catalog,
-            negatedStarts,
-        }),
-    }));
 }
 
 /** Whether the text names a track by whole name, id or position. */
@@ -725,21 +705,13 @@ function holdsStatedRole(id: string, roles: ReadonlySet<string>, context: Projec
 
 function readRequest(input: RequestReadingInput): RequestReading {
     const request = maskRequest(input.prompt, input.context);
-    const negatedActionRanges = getNegatedActionRanges(request.maskedPrompt, request.clauses, input.catalog);
-    const negatedStarts = new Set(negatedActionRanges.map((range) => range.start));
-    const restrictionRanges = getRestrictionRanges(request, input.catalog, negatedStarts);
-    let instructionEnd: number | undefined;
-    if (input.instruction !== undefined) {
-        instructionEnd = extendInstruction(request, input.instruction, input.catalog, negatedStarts).end;
-    }
-    const instructionRestrictionRanges = getInstructionRestrictionRanges({
-        catalog: input.catalog,
-        clauses: request.clauses,
-        instruction: input.instruction,
-        instructionEnd,
-        maskedPrompt: request.maskedPrompt,
+    const {
+        negatedActionRanges,
+        negatedStarts,
         restrictionRanges,
-    });
+        instructionRestrictionRanges,
+        instructionNegatedActionRanges,
+    } = readInstructionExclusions({ catalog: input.catalog, instruction: input.instruction, request });
     const picks = getNamePicks(input);
     const requestText = readOnce(() =>
         getRequestText({ input, request, restrictionRanges, negatedActionRanges, negatedStarts })
@@ -753,7 +725,7 @@ function readRequest(input: RequestReadingInput): RequestReading {
             context: input.context,
             dependencyId: input.dependencyId,
             getTrackOwnedObjectIds,
-            negatedActionRanges,
+            negatedActionRanges: instructionNegatedActionRanges,
             prompt: request.prompt,
             readWithNamedOwners,
             requestProtections: input.requestProtections,
