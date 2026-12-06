@@ -556,6 +556,25 @@ function scheduleModulatedGroup(input: {
     binding.apply(segments);
 }
 
+function resolveClipWindowEndFrame(input: {
+    clipWindowEndSeconds: number | undefined;
+    compensationDelaySec: number;
+    durationSeconds: number;
+    segmentFrameHorizonSeconds: number | undefined;
+    sampleRate: number;
+}): number | undefined {
+    const { clipWindowEndSeconds, compensationDelaySec, durationSeconds, segmentFrameHorizonSeconds, sampleRate } =
+        input;
+    if (clipWindowEndSeconds === undefined) {
+        return undefined;
+    }
+    return eventStreamFrame(
+        (clipWindowEndSeconds > 0 ? compensationDelaySec : 0) + clipWindowEndSeconds,
+        segmentFrameHorizonSeconds ?? durationSeconds,
+        sampleRate
+    );
+}
+
 export function scheduleTrackAutomation({
     lanes,
     trackId,
@@ -573,7 +592,7 @@ export function scheduleTrackAutomation({
     projectSecondsToBeat,
     sampleRate = 44_100,
     compensationDelaySec = 0,
-    segmentFrameHorizonSeconds = durationSeconds,
+    segmentFrameHorizonSeconds,
     clipBoundsById,
     vcaMultiplier = 1,
     modulatorPlans,
@@ -673,14 +692,13 @@ export function scheduleTrackAutomation({
         const clipWindowEndSeconds = activeWindowSeconds
             ? activeWindowSeconds.endSeconds - regionStartSeconds
             : undefined;
-        const clipWindowEndFrame =
-            clipWindowEndSeconds === undefined
-                ? undefined
-                : eventStreamFrame(
-                      (clipWindowEndSeconds > 0 ? compensationDelaySec : 0) + clipWindowEndSeconds,
-                      segmentFrameHorizonSeconds,
-                      sampleRate
-                  );
+        const clipWindowEndFrame = resolveClipWindowEndFrame({
+            clipWindowEndSeconds,
+            compensationDelaySec,
+            durationSeconds,
+            segmentFrameHorizonSeconds,
+            sampleRate,
+        });
 
         // AU-3: follow linked lanes to the authoritative source (cycle-guarded,
         // linkScale accumulated) exactly as the live path does — offline

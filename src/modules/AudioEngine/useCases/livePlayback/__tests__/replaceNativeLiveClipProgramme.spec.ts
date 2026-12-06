@@ -392,6 +392,6 @@ describe('the native clip slots a compensated clip cut at the seam spends', () =
 
         expect(applied).toHaveLength(1);
         expect(mocks.notifyUser).not.toHaveBeenCalled();
-        expect(nativeLiveGraphSession.clipProgrammeSource?.capacityExcludedClipIds).toEqual(new Set());
+        expect(nativeLiveGraphSession.clipProgrammeSource.capacityExcludedClipIds).toEqual(new Set());
     });
 });
