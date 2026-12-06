@@ -177,6 +177,20 @@ function canonicalInside(lane: string, entry: string): boolean {
     return canonical && inside(lane, resolve(lane, trimmed));
 }
 
+function assertPruneRegistration(
+    primaryRoot: string,
+    target: string,
+    customLaneId: string | undefined,
+    port: Pick<LanePrunePort, 'worktrees'>
+): void {
+    if (
+        customLaneId !== undefined &&
+        (readCustomLaneId(primaryRoot, target) !== customLaneId || hasNestedWorktree(target, port.worktrees()))
+    ) {
+        fail('explicit lane registration or nesting changed during prune');
+    }
+}
+
 export function pruneTarget(target: string, port: LanePrunePort, staleDays?: number): string[] {
     const worktrees = port.worktrees();
     const root = worktrees[0];
@@ -222,12 +236,7 @@ export function pruneTarget(target: string, port: LanePrunePort, staleDays?: num
     }
     const entries = prunableEntries(port.ignored(target)).filter((entry) => canonicalInside(target, entry));
     for (const entry of entries) {
-        if (
-            customLaneId !== undefined &&
-            (readCustomLaneId(root.path, target) !== customLaneId || hasNestedWorktree(target, port.worktrees()))
-        ) {
-            fail('explicit lane registration or nesting changed during prune');
-        }
+        assertPruneRegistration(root.path, target, customLaneId, port);
         port.deleteEntry(target, entry);
     }
     port.log(entries.length === 0 ? `pruned ${target}: nothing to prune` : `pruned ${target}: ${entries.join(', ')}`);

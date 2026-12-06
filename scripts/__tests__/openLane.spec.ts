@@ -15,6 +15,8 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
+import { cleanupCandidate, cleanupLanes, readCleanupRecords } from '../cleanupLanes.ts';
+import { githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
 import {
     laneDirectoryName,
     openLane,
@@ -25,8 +27,6 @@ import {
     type OpenLaneCli,
     type OpenLanePort,
 } from '../openLane.ts';
-import { cleanupCandidate, cleanupLanes, readCleanupRecords } from '../cleanupLanes.ts';
-import { githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
 import { guardFailureReceiptPath, laneBranchName } from '../prContract.ts';
 import { pruneTarget, shellPort as pruneShellPort } from '../pruneLane.ts';
 import { parseWorktrees, shellPort as removalShellPort, strandLane } from '../removeLane.ts';
