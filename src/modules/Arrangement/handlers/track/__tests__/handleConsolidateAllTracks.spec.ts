@@ -141,15 +141,24 @@ describe('handleConsolidateAllTracks', () => {
 
         it('passes withinOpenTransaction: true to captureBounceTrackSource in a multi-action context', async () => {
             mocks.getTrackStoreState.mockReturnValue({ tracks: mixedTracks() });
-            const prior = { type: 'renameTrack' as const, payload: { trackId: 't1', name: 'Renamed' } };
+            const sibling = { type: 'renameTrack' as const, payload: { trackId: 't1', name: 'Renamed' } };
             const action = { type: 'consolidateAllTracks' as const, payload: undefined };
 
             await handleConsolidateAllTracks.execute(action, {
-                actions: [prior, action],
+                actions: [sibling, action],
                 actionIndex: 1,
             });
+            await handleConsolidateAllTracks.execute(action, {
+                actions: [action, sibling],
+                actionIndex: 0,
+            });
 
-            expect(mocks.captureBounceTrackSource).toHaveBeenCalledWith(
+            expect(mocks.captureBounceTrackSource).toHaveBeenNthCalledWith(
+                1,
+                expect.objectContaining({ withinOpenTransaction: true })
+            );
+            expect(mocks.captureBounceTrackSource).toHaveBeenNthCalledWith(
+                2,
                 expect.objectContaining({ withinOpenTransaction: true })
             );
         });

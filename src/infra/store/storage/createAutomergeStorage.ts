@@ -1514,12 +1514,11 @@ export function countPendingAutomergeStorageWrites(): number {
 
 /** Pending writes from another owner can make projected stores newer than the committed document. */
 export function hasForeignPendingAutomergeStorageWrites(docId: AutomergeStorageDocId): boolean {
-    const currentOwner = getCurrentAutomergeStorageMutationOwner();
-    return [...pendingAutomergeStorageWrites].some(
-        (pending) => pending.docId === docId && pending.commitOwner !== currentOwner
-    );
+    return hasForeignPendingWritesForOwner(docId, getCurrentAutomergeStorageMutationOwner());
 }
-
+export function hasForeignPendingWritesForOwner(docId: AutomergeStorageDocId, owner?: object): boolean {
+    return [...pendingAutomergeStorageWrites].some((p) => p.docId === docId && p.commitOwner !== owner);
+}
 /** Pending writes staged by the active transaction make projected stores newer than the committed document. */
 export function hasOwnedPendingAutomergeStorageWrites(docId: AutomergeStorageDocId): boolean {
     const owner = getCurrentAutomergeStorageMutationOwner();

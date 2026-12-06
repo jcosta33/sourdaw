@@ -1224,6 +1224,102 @@ describe('bounceTrack async authority and source guards', () => {
         expect(rawTracks()).toEqual(before);
     });
 
+    it.each([
+        ['bounceInPlace', 'peer-clip'],
+        ['bounceInPlace', 'peer-rename'],
+        ['bounceToNewTrack', 'peer-clip'],
+        ['bounceToNewTrack', 'peer-rename'],
+        ['consolidateAllTracks', 'peer-clip'],
+        ['consolidateAllTracks', 'peer-rename'],
+    ] as const)(
+        'refuses %s when a foreign open transaction stages %s on unrelated peer during render',
+        async (actionType, foreignEdit) => {
+            const before = rawTracks();
+            const gate = gateRender();
+            let pending: Promise<void>;
+            if (actionType === 'consolidateAllTracks') {
+                pending = executeAppAction({ type: 'consolidateAllTracks', payload: undefined });
+            } else {
+                pending = executeAppAction({ type: actionType, payload: { trackId: 'track-1' } });
+            }
+            await gate.entered;
+
+            const foreignTx = runWithAutomergeStorageTransaction(undefined, () => {
+                const state = trackStore.value!;
+                trackStore.set({
+                    ...state,
+                    tracks: updateFixtureTrack(state.tracks, 'peer', (track) => {
+                        if (foreignEdit === 'peer-clip') {
+                            return {
+                                ...track,
+                                clips: [
+                                    ClipDummy.create({
+                                        id: 'foreign-clip',
+                                        trackId: 'peer',
+                                        startBeat: 0,
+                                        endBeat: 4,
+                                    }),
+                                ],
+                            };
+                        }
+                        return { ...track, name: 'Foreign Uncommitted' };
+                    }),
+                });
+            });
+            if (foreignTx.status === 'threw') {
+                throw foreignTx.error;
+            }
+
+            gate.release(pcmBuffer());
+            await pending;
+            foreignTx.abort();
+            flushAutomergeStorageWrites();
+
+            expect(cache).not.toHaveBeenCalled();
+            expect(undoStore.value?.past).toHaveLength(0);
+            expect(rawTracks()).toEqual(before);
+            expect(trackStore.value?.tracks).toEqual(before);
+        }
+    );
+
+    it('rejects at commitMatches when a foreign open transaction stages a peer write after execute finishes', async () => {
+        const handlers = getArrangementHandlers();
+        const before = rawTracks();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+
+        const bounceAction = { type: 'bounceInPlace' as const, payload: { trackId: 'track-1' } };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            scope(() => handlers.bounceInPlace.execute(bounceAction, { actions: [bounceAction], actionIndex: 0 }))
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        const execution = await tx.value;
+        const guard = execution?.commitValidation;
+        expect(guard).toBeDefined();
+
+        const foreignTx = runWithAutomergeStorageTransaction(undefined, () => {
+            const state = trackStore.value!;
+            trackStore.set({
+                ...state,
+                tracks: updateFixtureTrack(state.tracks, 'peer', (track) => ({ ...track, name: 'Late Foreign' })),
+            });
+        });
+        if (foreignTx.status === 'threw') {
+            throw foreignTx.error;
+        }
+
+        expect(guard!.beforeCommit()).toBe('Bounce source changed while rendering');
+        tx.validateCommit(() => guard!.beforeCommit());
+        tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
+        expect(() => tx.commit()).toThrow();
+        tx.abort();
+        foreignTx.abort();
+        flushAutomergeStorageWrites();
+
+        expect(rawTracks()).toEqual(before);
+    });
+
     it('tracks owned vs foreign pending writes via hasOwnedPendingAutomergeStorageWrites', () => {
         expect(hasOwnedPendingAutomergeStorageWrites('root')).toBe(false);
 
@@ -1463,9 +1559,104 @@ describe('bounceTrack async authority and source guards', () => {
         tx.abort();
     });
 
-    it('commits consolidateAllTracks at actionIndex > 0 inside an open transaction after setTrackGain', async () => {
+    it('rejects open-transaction validateDocument when project root switches while AbortSignal stays unaborted', async () => {
         const handlers = getArrangementHandlers();
         vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+        const controller = new AbortController();
+
+        const renameAction = {
+            type: 'renameTrack' as const,
+            payload: { trackId: 'track-1', name: 'Renamed Source', expectedName: 'Source' },
+        };
+        const bounceAction = { type: 'bounceInPlace' as const, payload: { trackId: 'track-1' } };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            (async () => {
+                await scope(() =>
+                    handlers.renameTrack.execute(renameAction, {
+                        actions: [renameAction, bounceAction],
+                        actionIndex: 0,
+                    })
+                );
+                return scope(() =>
+                    handlers.bounceInPlace.execute(bounceAction, {
+                        actions: [renameAction, bounceAction],
+                        actionIndex: 1,
+                        signal: controller.signal,
+                    })
+                );
+            })()
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        const execution = await tx.value;
+        const guard = execution?.commitValidation;
+        expect(guard).toBeDefined();
+
+        const doc = getCrdtDoc<Record<string, unknown>>('root')!;
+        expect(guard!.validateDocument(doc)).toBeNull();
+        switchToOtherProject();
+        expect(controller.signal.aborted).toBe(false);
+        expect(guard!.validateDocument(doc)).toBe('Bounce source changed while rendering');
+        tx.abort();
+    });
+
+    it('commits bounceInPlace at actionIndex 0 of a 2-action open transaction followed by renameTrack on track-1', async () => {
+        const handlers = getArrangementHandlers();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+
+        const bounceAction = { type: 'bounceInPlace' as const, payload: { trackId: 'track-1' } };
+        const followUpRename = {
+            type: 'renameTrack' as const,
+            payload: { trackId: 'track-1', name: 'Post-Bounce Name', expectedName: 'Source' },
+        };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            (async () => {
+                const bounceResult = await scope(() =>
+                    handlers.bounceInPlace.execute(bounceAction, {
+                        actions: [bounceAction, followUpRename],
+                        actionIndex: 0,
+                    })
+                );
+                await scope(() =>
+                    handlers.renameTrack.execute(followUpRename, {
+                        actions: [bounceAction, followUpRename],
+                        actionIndex: 1,
+                    })
+                );
+                return bounceResult;
+            })()
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        const execution = await tx.value;
+        expect(execution?.status).toBe('written');
+        const guard = execution?.commitValidation;
+        expect(guard).toBeDefined();
+        tx.validateCommit(() => guard!.beforeCommit());
+        tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
+        tx.commit();
+        await execution?.afterCommit?.();
+        flushAutomergeStorageWrites();
+
+        const after = rawTracks();
+        expect(after[1]?.name).toBe('Post-Bounce Name');
+        expect(after[1]?.clips[0]?.id).not.toBe('source');
+    });
+
+    it('commits consolidateAllTracks at actionIndex > 0 across two eligible tracks after setTrackGain', async () => {
+        const handlers = getArrangementHandlers();
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: updateFixtureTrack(state.tracks, 'peer', (track) => ({
+                ...track,
+                clips: [ClipDummy.create({ id: 'peer-clip', trackId: 'peer', startBeat: 0, endBeat: 4 })],
+            })),
+        });
+        flushAutomergeStorageWrites();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer()).mockResolvedValueOnce(pcmBuffer());
 
         const setGainAction = {
             type: 'setTrackGain' as const,
@@ -1502,6 +1693,7 @@ describe('bounceTrack async authority and source guards', () => {
         flushAutomergeStorageWrites();
 
         const after = rawTracks();
+        expect(after[0]?.clips[0]?.id).not.toBe('peer-clip');
         expect(after[1]?.clips[0]?.id).not.toBe('source');
         expect(after[1]?.gain).toBe(0.8);
     });

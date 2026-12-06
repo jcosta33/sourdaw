@@ -1,5 +1,6 @@
 import {
-    hasForeignPendingAutomergeStorageWrites,
+    getCurrentAutomergeStorageMutationOwner,
+    hasForeignPendingWritesForOwner,
     hasOwnedPendingAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { reconcileCrdtSlot, type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
@@ -256,92 +257,67 @@ function resolveExpectedTakeLanesSlot(
 }
 
 type BuildCommitValidationInput = {
+    witness: CapturedBounceWitness;
     root: Readonly<Record<string, unknown>>;
-    rootIdentity: string;
-    withinOpenTransaction: boolean;
-    initialTracks: Track[];
-    initialAutomationLanes: AutomationLanes;
-    initialTakeLanes: ProjectSource['takeLanes'];
-    trackIds: ReadonlySet<string>;
-    clipIds: ReadonlySet<string>;
-    projectSource: SourceProjection;
     expectedDocSource: Record<string, unknown>;
-    signal?: AbortSignal;
     commitMatches: () => boolean;
     runtimeMatches: (tracksOverride?: readonly Track[]) => boolean;
     outcome: BounceTrackCommitValidationInput;
 };
 
 function buildOpenTransactionCommitValidation(
-    input: Pick<
-        BuildCommitValidationInput,
-        'rootIdentity' | 'projectSource' | 'expectedDocSource' | 'signal' | 'commitMatches'
-    >
+    input: Pick<BuildCommitValidationInput, 'witness' | 'expectedDocSource' | 'commitMatches'>
 ): HandlerCommitValidation {
-    const { rootIdentity, projectSource, expectedDocSource, signal, commitMatches } = input;
+    const { witness, expectedDocSource, commitMatches } = input;
     return {
         documentId: 'root',
         beforeCommit: () => (commitMatches() ? null : SOURCE_CHANGED),
         beforeMutation: (document) =>
-            !signal?.aborted &&
-            captureProjectRootIdentity() === rootIdentity &&
-            valuesEqual(projectSource(document), expectedDocSource)
+            !witness.signal?.aborted &&
+            captureProjectRootIdentity() === witness.rootIdentity &&
+            valuesEqual(witness.projectSource(document), expectedDocSource)
                 ? null
                 : SOURCE_CHANGED,
         validateDocument: () =>
-            !signal?.aborted && captureProjectRootIdentity() === rootIdentity ? null : SOURCE_CHANGED,
+            !witness.signal?.aborted && captureProjectRootIdentity() === witness.rootIdentity ? null : SOURCE_CHANGED,
         release: () => undefined,
     };
 }
 
 function buildCommitValidation(input: BuildCommitValidationInput): HandlerCommitValidation {
-    if (input.withinOpenTransaction) {
+    const { witness, root, expectedDocSource, commitMatches, runtimeMatches, outcome } = input;
+    if (witness.withinOpenTransaction) {
         return buildOpenTransactionCommitValidation(input);
     }
-    const {
-        root,
-        rootIdentity,
-        initialTracks,
-        initialAutomationLanes,
-        initialTakeLanes,
-        trackIds,
-        clipIds,
-        projectSource,
-        expectedDocSource,
-        signal,
-        commitMatches,
-        runtimeMatches,
-        outcome,
-    } = input;
-    const afterTrackIds = new Set(trackIds);
+    const afterTrackIds = new Set(witness.trackIds);
     for (const addedTrackId of outcome.addedTrackIds ?? []) {
         afterTrackIds.add(addedTrackId);
     }
-    const afterClipIds = new Set([...clipIds, ...outcome.addedClipIds]);
+    const afterClipIds = new Set([...witness.clipIds, ...outcome.addedClipIds]);
     const projectAfter = selectionBounceSourceProjection(afterTrackIds, afterClipIds);
     const expectedAfter = projectAfter({
         ...root,
         tracks: reconcileExpectedSlot({
             rawSlot: root.tracks,
             key: 'tracks',
-            baseValue: { tracks: encodeTracksForCrdt(initialTracks) },
+            baseValue: { tracks: encodeTracksForCrdt(witness.initialTracks) },
             value: { tracks: encodeTracksForCrdt(outcome.replacementTracks) },
             identityByField: trackCrdtEntityIdentity,
         }),
         automation: resolveExpectedAutomationSlot(
             root.automation,
-            initialAutomationLanes,
+            witness.initialAutomationLanes,
             outcome.retiredAutomationLaneIds
         ),
-        takeLanes: resolveExpectedTakeLanesSlot(root.takeLanes, initialTakeLanes, outcome.replacementTakeLanes),
+        takeLanes: resolveExpectedTakeLanesSlot(root.takeLanes, witness.initialTakeLanes, outcome.replacementTakeLanes),
     });
     return {
         documentId: 'root',
         beforeCommit: () => (commitMatches() ? null : SOURCE_CHANGED),
         beforeMutation: (document) =>
-            !signal?.aborted &&
-            captureProjectRootIdentity() === rootIdentity &&
-            valuesEqual(projectSource(document), expectedDocSource) &&
+            !witness.signal?.aborted &&
+            captureProjectRootIdentity() === witness.rootIdentity &&
+            valuesEqual(witness.projectSource(document), expectedDocSource) &&
             runtimeMatches(readDocumentTracks(document))
                 ? null
                 : SOURCE_CHANGED,
@@ -360,6 +336,7 @@ type CapturedBounceWitness = {
     targetTrackIds: readonly string[];
     sampledTrack: Track;
     signal?: AbortSignal;
+    commitOwner: object | undefined;
     withinOpenTransaction: boolean;
     rootIdentity: string;
     projectCreatedAt: number | undefined;
@@ -418,14 +395,33 @@ function resolveSampledTargetTracks(
     return sampled;
 }
 
+function matchesCurrentProject(witness: CapturedBounceWitness): boolean {
+    return (
+        !witness.signal?.aborted &&
+        captureProjectRootIdentity() === witness.rootIdentity &&
+        projectStore.value?.createdAt === witness.projectCreatedAt &&
+        arrangementStore.value?.activeArrangementId === witness.activeArrangementId
+    );
+}
+
+function matchesCommittedRoot(witness: CapturedBounceWitness): boolean {
+    if (!witness.expectedDocSource || witness.revision === null) {
+        return true;
+    }
+    if (hasForeignPendingWritesForOwner('root', witness.commitOwner)) {
+        return false;
+    }
+    const currentRoot = getCrdtDoc('root');
+    return (
+        currentRoot !== undefined &&
+        valuesEqual(witness.projectSource(currentRoot), witness.expectedDocSource) &&
+        projectRevisionMatchesLiveWithinProjection(witness.revision, witness.projectSource)
+    );
+}
+
 function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSource {
     function isCurrentProject(): boolean {
-        return (
-            !witness.signal?.aborted &&
-            captureProjectRootIdentity() === witness.rootIdentity &&
-            projectStore.value?.createdAt === witness.projectCreatedAt &&
-            arrangementStore.value?.activeArrangementId === witness.activeArrangementId
-        );
+        return matchesCurrentProject(witness);
     }
 
     function runtimeMatches(tracksOverride?: readonly Track[]): boolean {
@@ -436,31 +432,18 @@ function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSou
         return valuesEqual(currentRuntime, witness.runtime) && matchesCapturedMaterials(witness.materials);
     }
 
-    function documentMatches(): boolean {
-        if (!witness.expectedDocSource || witness.revision === null) {
-            return true;
-        }
-        const currentRoot = getCrdtDoc('root');
-        return (
-            currentRoot !== undefined &&
-            valuesEqual(witness.projectSource(currentRoot), witness.expectedDocSource) &&
-            projectRevisionMatchesLiveWithinProjection(witness.revision, witness.projectSource)
-        );
-    }
-
     function commitMatches(): boolean {
         if (!isCurrentProject() || !witness.expectedDocSource || witness.revision === null) {
             return false;
         }
-        const currentRoot = getCrdtDoc('root');
-        if (
-            currentRoot === undefined ||
-            !valuesEqual(witness.projectSource(currentRoot), witness.expectedDocSource) ||
-            !projectRevisionMatchesLiveWithinProjection(witness.revision, witness.projectSource)
-        ) {
+        if (!matchesCommittedRoot(witness)) {
             return false;
         }
-        return witness.withinOpenTransaction || runtimeMatches(readDocumentTracks(currentRoot));
+        const currentRoot = getCrdtDoc('root');
+        return (
+            currentRoot !== undefined &&
+            (witness.withinOpenTransaction || runtimeMatches(readDocumentTracks(currentRoot)))
+        );
     }
 
     function matches(): boolean {
@@ -472,7 +455,7 @@ function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSou
         const liveDocument = buildLiveSourceDocument(currentProject, currentSession);
         return (
             valuesEqual(witness.projectSource(liveDocument), witness.expectedLiveSource) &&
-            documentMatches() &&
+            matchesCommittedRoot(witness) &&
             runtimeMatches()
         );
     }
@@ -482,17 +465,9 @@ function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSou
             return undefined;
         }
         return buildCommitValidation({
+            witness,
             root: witness.root,
-            rootIdentity: witness.rootIdentity,
-            withinOpenTransaction: witness.withinOpenTransaction,
-            initialTracks: witness.initialTracks,
-            initialAutomationLanes: witness.initialAutomationLanes,
-            initialTakeLanes: witness.initialTakeLanes,
-            trackIds: witness.trackIds,
-            clipIds: witness.clipIds,
-            projectSource: witness.projectSource,
             expectedDocSource: witness.expectedDocSource,
-            signal: witness.signal,
             commitMatches,
             runtimeMatches,
             outcome,
@@ -512,23 +487,31 @@ function resolveRequestedTrackIds(
 }
 
 function readRootPendingFlags() {
+    const commitOwner = getCurrentAutomergeStorageMutationOwner();
     return {
-        hasForeignPending: hasForeignPendingAutomergeStorageWrites('root'),
+        commitOwner,
+        hasForeignPending: hasForeignPendingWritesForOwner('root', commitOwner),
         hasOwnedPending: hasOwnedPendingAutomergeStorageWrites('root'),
     };
 }
 
-function resolveOpenTransactionFlag(input: {
+function resolveTransactionCapture(input: {
     hasRoot: boolean;
     transactionScope: CaptureBounceTrackSourceInput['transactionScope'];
     withinOpenTransaction: boolean;
-}): boolean | null {
+}): { commitOwner: object | undefined; withinOpenTransaction: boolean } | null {
     if (!input.hasRoot) {
-        return input.withinOpenTransaction;
+        return { commitOwner: undefined, withinOpenTransaction: input.withinOpenTransaction };
     }
     const read = input.transactionScope ?? ((callback: () => ReturnType<typeof readRootPendingFlags>) => callback());
     const flags = read(readRootPendingFlags);
-    return flags.hasForeignPending ? null : input.withinOpenTransaction || flags.hasOwnedPending;
+    if (flags.hasForeignPending) {
+        return null;
+    }
+    return {
+        commitOwner: flags.commitOwner,
+        withinOpenTransaction: input.withinOpenTransaction || flags.hasOwnedPending,
+    };
 }
 
 /** Captures project/arrangement identity, target subgraph projection, decoded material, and CRDT revision witness. */
@@ -539,12 +522,12 @@ export function captureBounceTrackSource(input: CaptureBounceTrackSourceInput): 
     }
     const targetTrackIds = resolveRequestedTrackIds(input);
     const { revision, root } = captureRootRevisionWitness();
-    const effectiveWithinOpenTransaction = resolveOpenTransactionFlag({
+    const transactionCapture = resolveTransactionCapture({
         hasRoot: root !== undefined,
         transactionScope,
         withinOpenTransaction,
     });
-    if (effectiveWithinOpenTransaction === null) {
+    if (transactionCapture === null) {
         return null;
     }
     const project = captureOfflineRenderProjectSource();
@@ -566,7 +549,8 @@ export function captureBounceTrackSource(input: CaptureBounceTrackSourceInput): 
         targetTrackIds,
         sampledTrack: primaryTrack,
         signal,
-        withinOpenTransaction: effectiveWithinOpenTransaction,
+        commitOwner: transactionCapture.commitOwner,
+        withinOpenTransaction: transactionCapture.withinOpenTransaction,
         rootIdentity: captureProjectRootIdentity(),
         projectCreatedAt: projectStore.value?.createdAt,
         activeArrangementId: arrangementStore.value?.activeArrangementId,

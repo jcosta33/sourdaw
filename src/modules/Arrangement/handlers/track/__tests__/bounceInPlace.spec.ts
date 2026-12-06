@@ -59,15 +59,25 @@ describe('handleBounceInPlace', () => {
 
     it('forwards withinOpenTransaction when executed in a multi-action context', async () => {
         mocks.bounceInPlace.mockResolvedValue(true);
-        const prior = { type: 'renameTrack' as const, payload: { trackId: 't1', name: 'Renamed' } };
+        const sibling = { type: 'renameTrack' as const, payload: { trackId: 't1', name: 'Renamed' } };
         const action = { type: 'bounceInPlace' as const, payload: { trackId: 't1' } };
 
         await handleBounceInPlace.execute(action, {
-            actions: [prior, action],
+            actions: [sibling, action],
             actionIndex: 1,
         });
+        await handleBounceInPlace.execute(action, {
+            actions: [action, sibling],
+            actionIndex: 0,
+        });
 
-        expect(mocks.bounceInPlace).toHaveBeenCalledWith('t1', {
+        expect(mocks.bounceInPlace).toHaveBeenNthCalledWith(1, 't1', {
+            signal: undefined,
+            deferUndoEntry: expect.any(Function),
+            onCommitValidation: expect.any(Function),
+            withinOpenTransaction: true,
+        });
+        expect(mocks.bounceInPlace).toHaveBeenNthCalledWith(2, 't1', {
             signal: undefined,
             deferUndoEntry: expect.any(Function),
             onCommitValidation: expect.any(Function),
