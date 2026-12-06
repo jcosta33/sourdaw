@@ -55,11 +55,14 @@ function allocatePreviewNodes(context: AudioContext, input: BufferPreviewInput, 
 type PreviewSource = { node: AudioBufferSourceNode; started: boolean };
 type PreviewSources = [PreviewSource, ...PreviewSource[]];
 
-type SegmentPlayback = {
+type PreviewGraph = {
     context: AudioContext;
     sources: PreviewSources;
-    segments: PreviewSegments;
     connectSource: (node: AudioBufferSourceNode) => void;
+};
+
+type SegmentPlayback = PreviewGraph & {
+    segments: PreviewSegments;
     onEnded: () => void;
 };
 
@@ -92,6 +95,55 @@ function startPreviewSegments({ context, sources, segments, connectSource, onEnd
     }
 }
 
+type PreviewLifetime = { ended: boolean; disposeSchedule?: () => void };
+
+type PreviewPlayback = {
+    graph: PreviewGraph;
+    input: BufferPreviewInput;
+    lifetime: PreviewLifetime;
+    isCurrent: () => boolean;
+    finish: (stopSource: boolean, notify?: boolean) => void;
+    stop: () => void;
+};
+
+function startBufferPreview({ graph, input, lifetime, isCurrent, finish, stop }: PreviewPlayback): void {
+    if (!isCurrent()) {
+        finish(false);
+        throw new Error('The audio preview gesture was superseded before playback.');
+    }
+    try {
+        if (!input.schedule) {
+            const source = graph.sources[0];
+            source.node.start();
+            source.started = true;
+            return;
+        }
+        const schedule = input.schedule({
+            bufferDuration: input.buffer.duration,
+            sampleRate: graph.context.sampleRate,
+            currentTime: graph.context.currentTime,
+            stop,
+        });
+        if (schedule === null) {
+            finish(false);
+            return;
+        }
+        if (!isCurrent()) {
+            schedule.dispose();
+            return;
+        }
+        lifetime.disposeSchedule = schedule.dispose;
+        startPreviewSegments({
+            ...graph,
+            segments: schedule.segments,
+            onEnded: () => finish(false),
+        });
+    } catch (error) {
+        finish(true, false);
+        throw error;
+    }
+}
+
 /** Play an exact held buffer under its admitting gesture, without entering the project cache. */
 export function playAudioBufferPreview(input: BufferPreviewInput): { stop: () => void; ready: Promise<void> } | null {
     if (input.gain !== undefined && (!Number.isFinite(input.gain) || input.gain < 0 || input.gain > 1)) {
@@ -106,7 +158,7 @@ export function playAudioBufferPreview(input: BufferPreviewInput): { stop: () =>
     const sources: PreviewSources = [{ node: source, started: false }];
     const destination = input.destination ?? context.destination;
     const output = gain ?? destination;
-    const lifetime: { ended: boolean; disposeSchedule?: () => void } = { ended: false };
+    const lifetime: PreviewLifetime = { ended: false };
     const abort = () => finish(true);
     const connectSource = (node: AudioBufferSourceNode) => {
         node.buffer = input.buffer;
@@ -145,44 +197,9 @@ export function playAudioBufferPreview(input: BufferPreviewInput): { stop: () =>
         return !lifetime.ended && intent.isCurrent();
     }
 
-    const start = () => {
-        if (!isCurrent()) {
-            finish(false);
-            throw new Error('The audio preview gesture was superseded before playback.');
-        }
-        try {
-            if (!input.schedule) {
-                source.start();
-                sources[0].started = true;
-                return;
-            }
-            const schedule = input.schedule({
-                bufferDuration: input.buffer.duration,
-                sampleRate: context.sampleRate,
-                currentTime: context.currentTime,
-                stop: abort,
-            });
-            if (schedule === null) {
-                finish(false);
-                return;
-            }
-            if (!isCurrent()) {
-                schedule.dispose();
-                return;
-            }
-            lifetime.disposeSchedule = schedule.dispose;
-            startPreviewSegments({
-                context,
-                sources,
-                segments: schedule.segments,
-                connectSource,
-                onEnded: () => finish(false),
-            });
-        } catch (error) {
-            finish(true, false);
-            throw error;
-        }
-    };
+    const graph = { context, sources, connectSource };
+    const start = () => startBufferPreview({ graph, input, lifetime, isCurrent, finish, stop: abort });
+
     function wireOutput(): void {
         connectSource(source);
         gain?.connect(destination);
