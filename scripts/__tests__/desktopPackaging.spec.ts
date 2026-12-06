@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -215,9 +215,9 @@ describe('installed desktop runtime provenance', () => {
         mkdirSync(legal, { recursive: true });
         mkdirSync(dirname(library), { recursive: true });
         writeFileSync(library, layout.platform + ' library');
-        const notices = {
-            'electron-LICENSE.txt': 'electron license',
-            'electron-LICENSES.chromium.html': 'chromium notices',
+        const sourceLegal = join(root, 'source-legal');
+        const publicNotices = {
+            'Apache-TVM/3rdparty/tvm-ffi/NOTICE': 'nested model notice',
             'Apache-2.0.txt': 'project license',
             'DEPENDENCY-LICENSES.txt': 'dependency notices',
             'ELECTRON-SOURCES.json': 'electron source manifest',
@@ -225,8 +225,20 @@ describe('installed desktop runtime provenance', () => {
             'SOURDAW-NOTICE.txt': 'project notices',
             'THIRD-PARTY-NOTICES.md': 'third-party notices',
         };
-        for (const [name, contents] of Object.entries(notices)) {
-            writeFileSync(join(legal, name), contents);
+        const notices = {
+            ...publicNotices,
+            'electron-LICENSE.txt': 'electron license',
+            'electron-LICENSES.chromium.html': 'chromium notices',
+        };
+        for (const [directory, assets] of [
+            [sourceLegal, publicNotices],
+            [legal, notices],
+        ] as const) {
+            for (const [name, contents] of Object.entries(assets)) {
+                const path = join(directory, name);
+                mkdirSync(dirname(path), { recursive: true });
+                writeFileSync(path, contents);
+            }
         }
         const contract = {
             ...ELECTRON_RUNTIME_CONTRACT,
@@ -239,12 +251,12 @@ describe('installed desktop runtime provenance', () => {
                         : target.noticesSha256,
             })),
         };
-        return { binary: join(root, layout.launch), contract, legal, library, notices };
+        return { binary: join(root, layout.launch), contract, legal, library, notices, sourceLegal };
     }
 
     it.each(layouts)('records the FFmpeg and legal file digests from the $platform installation', async (layout) => {
-        const { binary, contract, notices } = installedFixture(layout);
-        const result = await readPackagedRuntimeProvenance(binary, layout, contract);
+        const { binary, contract, notices, sourceLegal } = installedFixture(layout);
+        const result = await readPackagedRuntimeProvenance(binary, layout, contract, sourceLegal);
         expect(result).toEqual({
             electronRevision: contract.revision,
             ffmpegRevision: contract.ffmpeg.revision,
@@ -256,7 +268,7 @@ describe('installed desktop runtime provenance', () => {
                 })),
             ]),
         });
-        expect(result.files).toHaveLength(9);
+        expect(result.files).toHaveLength(10);
         for (const format of layout.formats) {
             const head = 'a'.repeat(40);
             const artifact = { name: format, sha256: digest(format) };
@@ -272,18 +284,36 @@ describe('installed desktop runtime provenance', () => {
 
     it('refuses an installed Chromium notice that differs from the pinned target', async () => {
         const layout = layouts[1];
-        const { binary, contract, legal } = installedFixture(layout);
+        const { binary, contract, legal, sourceLegal } = installedFixture(layout);
         writeFileSync(join(legal, 'electron-LICENSES.chromium.html'), 'different notices');
-        await expect(readPackagedRuntimeProvenance(binary, layout, contract)).rejects.toThrow(
+        await expect(readPackagedRuntimeProvenance(binary, layout, contract, sourceLegal)).rejects.toThrow(
             'electron-LICENSES.chromium.html does not match the pinned Electron runtime'
+        );
+    });
+
+    it('refuses a missing nested model notice', async () => {
+        const layout = layouts[2];
+        const { binary, contract, legal, sourceLegal } = installedFixture(layout);
+        unlinkSync(join(legal, 'Apache-TVM/3rdparty/tvm-ffi/NOTICE'));
+        await expect(readPackagedRuntimeProvenance(binary, layout, contract, sourceLegal)).rejects.toThrow(
+            'packaged legal files must match the source legal tree and Electron notices'
+        );
+    });
+
+    it('refuses a modified nested model notice', async () => {
+        const layout = layouts[1];
+        const { binary, contract, legal, sourceLegal } = installedFixture(layout);
+        writeFileSync(join(legal, 'Apache-TVM/3rdparty/tvm-ffi/NOTICE'), 'different model notice');
+        await expect(readPackagedRuntimeProvenance(binary, layout, contract, sourceLegal)).rejects.toThrow(
+            'Apache-TVM/3rdparty/tvm-ffi/NOTICE does not match the source legal file'
         );
     });
 
     it('refuses an empty installed FFmpeg library', async () => {
         const layout = layouts[2];
-        const { binary, contract, library } = installedFixture(layout);
+        const { binary, contract, library, sourceLegal } = installedFixture(layout);
         writeFileSync(library, '');
-        await expect(readPackagedRuntimeProvenance(binary, layout, contract)).rejects.toThrow(
+        await expect(readPackagedRuntimeProvenance(binary, layout, contract, sourceLegal)).rejects.toThrow(
             'libffmpeg.so: expected a nonempty packaged file'
         );
     });

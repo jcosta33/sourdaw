@@ -87,29 +87,59 @@ async function sha256(path: string): Promise<string> {
     return hash.digest('hex');
 }
 
+async function legalFileNames(root: string): Promise<string[]> {
+    const entries = await readdir(root, { recursive: true, withFileTypes: true });
+    const names: string[] = [];
+    for (const entry of entries) {
+        if (entry.isDirectory()) {
+            continue;
+        }
+        assert(entry.isFile(), `legal entry ${entry.name} must be a regular file`);
+        names.push(relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'));
+    }
+    return names.sort();
+}
+
 export async function readPackagedRuntimeProvenance(
     binary: string,
     { platform, arch }: Pick<ElectronReleaseTarget, 'platform' | 'arch'>,
-    contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
+    contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
+    sourceLegal: string = resolve('public/legal')
 ): Promise<PackagedRuntimeProvenance> {
     const target = contract.targets.find((entry) => entry.platform === platform && entry.arch === arch);
     assert(target !== undefined, `No packaged Electron runtime contract for ${platform}/${arch}`);
     const mac = platform === 'darwin';
     const root = await realpath(mac ? resolve(dirname(binary), '..', '..') : dirname(binary));
     const legal = mac ? 'Contents/Resources/legal' : 'resources/legal';
-    const inputs = [
+    const pinnedNotices = {
+        [ELECTRON_LEGAL_FILES.LICENSE]: contract.licenseSha256,
+        [ELECTRON_LEGAL_FILES['LICENSES.chromium.html']]: target.noticesSha256,
+    };
+    const publicNames = await legalFileNames(sourceLegal);
+    const expectedNames = [...publicNames, ...Object.keys(pinnedNotices)].sort();
+    assert.deepEqual(
+        await legalFileNames(join(root, legal)),
+        expectedNames,
+        'packaged legal files must match the source legal tree and Electron notices'
+    );
+
+    const inputs: { path: string; expected?: string; origin?: string }[] = [
         { path: PACKAGED_FFMPEG_PATHS[platform] },
-        { path: `${legal}/${ELECTRON_LEGAL_FILES.LICENSE}`, expected: contract.licenseSha256 },
-        { path: `${legal}/${ELECTRON_LEGAL_FILES['LICENSES.chromium.html']}`, expected: target.noticesSha256 },
-        { path: `${legal}/Apache-2.0.txt` },
-        { path: `${legal}/DEPENDENCY-LICENSES.txt` },
-        { path: `${legal}/ELECTRON-SOURCES.json` },
-        { path: `${legal}/RELINKING.md` },
-        { path: `${legal}/SOURDAW-NOTICE.txt` },
-        { path: `${legal}/THIRD-PARTY-NOTICES.md` },
+        ...Object.entries(pinnedNotices).map(([name, expected]) => ({
+            path: `${legal}/${name}`,
+            expected,
+            origin: 'pinned Electron runtime',
+        })),
     ];
+    for (const name of publicNames) {
+        inputs.push({
+            path: `${legal}/${name}`,
+            expected: await sha256(join(sourceLegal, name)),
+            origin: 'source legal file',
+        });
+    }
     const files = [];
-    for (const { path, expected } of inputs) {
+    for (const { path, expected, origin } of inputs) {
         const installed = await realpath(join(root, path));
         const address = relative(root, installed);
         assert(
@@ -120,7 +150,7 @@ export async function readPackagedRuntimeProvenance(
         assert(metadata.isFile() && metadata.size > 0, `${path}: expected a nonempty packaged file`);
         const digest = await sha256(installed);
         if (expected !== undefined) {
-            assert.equal(digest, expected, `${path} does not match the pinned Electron runtime`);
+            assert.equal(digest, expected, `${path} does not match the ${origin}`);
         }
         files.push({ path, sha256: digest });
     }
