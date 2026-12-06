@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
-import { access, chmod, copyFile, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, copyFile, mkdir, mkdtemp, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join, resolve, toNamespacedPath } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep, toNamespacedPath } from 'node:path';
 
 import { type Page } from 'playwright';
 
@@ -14,7 +14,14 @@ import { type SourdawBridge } from '../electron/channels.ts';
 
 import { type Diagnostics, emptyDiagnostics, printDiagnostics } from './desktopLatencyDiagnostics.ts';
 import { waitForVisibleLaunchScreen } from './desktopLatencyLaunch.ts';
-import { MACOS_MINIMUM_SYSTEM_VERSION } from './electronRuntimeContract.ts';
+import {
+    ELECTRON_RUNTIME_CONTRACT,
+    MACOS_ELECTRON_FFMPEG_PATH,
+    MACOS_MINIMUM_SYSTEM_VERSION,
+    type ElectronReleaseTarget,
+    type ElectronRuntimeContract,
+} from './electronRuntimeContract.ts';
+import { ELECTRON_LEGAL_FILES } from './flipElectronFuses.ts';
 import { harnessPluginDestination } from './installHarnessPlugin.ts';
 import { launchPackagedApp, step } from './packagedAppSession.ts';
 
@@ -38,6 +45,17 @@ type Format = keyof typeof FORMATS;
 type DesktopWindow = Window & { readonly sourdaw?: SourdawBridge };
 type PackageArtifact = { name: string; sha256: string };
 type ReceiptStatus = 'passed' | 'failed';
+type PackagedRuntimeProvenance = {
+    electronRevision: string;
+    ffmpegRevision: string;
+    files: { path: string; sha256: string }[];
+};
+
+const PACKAGED_FFMPEG_PATHS = {
+    darwin: MACOS_ELECTRON_FFMPEG_PATH,
+    win32: 'ffmpeg.dll',
+    linux: 'libffmpeg.so',
+} as const;
 
 const STARTUP_TIMEOUT_MS = 45_000;
 const SCAN_TIMEOUT_MS = 60_000;
@@ -68,6 +86,74 @@ async function sha256(path: string): Promise<string> {
         hash.update(chunk);
     }
     return hash.digest('hex');
+}
+
+async function legalFileNames(root: string): Promise<string[]> {
+    const entries = await readdir(root, { recursive: true, withFileTypes: true });
+    const names: string[] = [];
+    for (const entry of entries) {
+        if (entry.isDirectory()) {
+            continue;
+        }
+        assert(entry.isFile(), `legal entry ${entry.name} must be a regular file`);
+        names.push(relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'));
+    }
+    return names.sort();
+}
+
+export async function readPackagedRuntimeProvenance(
+    binary: string,
+    { platform, arch }: Pick<ElectronReleaseTarget, 'platform' | 'arch'>,
+    contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
+    sourceLegal: string = resolve('public/legal')
+): Promise<PackagedRuntimeProvenance> {
+    const target = contract.targets.find((entry) => entry.platform === platform && entry.arch === arch);
+    assert(target !== undefined, `No packaged Electron runtime contract for ${platform}/${arch}`);
+    const mac = platform === 'darwin';
+    const root = await realpath(mac ? resolve(dirname(binary), '..', '..') : dirname(binary));
+    const legal = mac ? 'Contents/Resources/legal' : 'resources/legal';
+    const pinnedNotices = {
+        [ELECTRON_LEGAL_FILES.LICENSE]: contract.licenseSha256,
+        [ELECTRON_LEGAL_FILES['LICENSES.chromium.html']]: target.noticesSha256,
+    };
+    const publicNames = await legalFileNames(sourceLegal);
+    const expectedNames = [...publicNames, ...Object.keys(pinnedNotices)].sort();
+    assert.deepEqual(
+        await legalFileNames(join(root, legal)),
+        expectedNames,
+        'packaged legal files must match the source legal tree and Electron notices'
+    );
+
+    const inputs: { path: string; expected?: { sha256: string; origin: string } }[] = [
+        { path: PACKAGED_FFMPEG_PATHS[platform] },
+        ...Object.entries(pinnedNotices).map(([name, expected]) => ({
+            path: `${legal}/${name}`,
+            expected: { sha256: expected, origin: 'pinned Electron runtime' },
+        })),
+    ];
+    for (const name of publicNames) {
+        inputs.push({
+            path: `${legal}/${name}`,
+            expected: { sha256: await sha256(join(sourceLegal, name)), origin: 'source legal file' },
+        });
+    }
+    const files = [];
+    for (const { path, expected } of inputs) {
+        const installed = await realpath(join(root, path));
+        const address = relative(root, installed);
+        assert(
+            !isAbsolute(address) && address !== '..' && !address.startsWith(`..${sep}`),
+            `${path} escaped the package`
+        );
+        const metadata = await stat(installed);
+        assert(metadata.isFile() && metadata.size > 0, `${path}: expected a nonempty packaged file`);
+        const digest = await sha256(installed);
+        if (expected !== undefined) {
+            assert.equal(digest, expected.sha256, `${path} does not match the ${expected.origin}`);
+        }
+        files.push({ path, sha256: digest });
+    }
+    return { electronRevision: contract.revision, ffmpegRevision: contract.ffmpeg.revision, files };
 }
 
 async function verifyMacApp(directory: string, verify: (binary: string) => Promise<void>): Promise<void> {
@@ -247,7 +333,13 @@ async function verifyInstalledApp(
     }
 }
 
-function packageReceipt(head: string, format: Format, status: ReceiptStatus, artifact: PackageArtifact | undefined) {
+export function packageReceipt(
+    head: string,
+    format: Format,
+    status: ReceiptStatus,
+    artifact: PackageArtifact | undefined,
+    runtimeProvenance: PackagedRuntimeProvenance | undefined
+) {
     const receipt = {
         head,
         platform: process.platform,
@@ -261,8 +353,10 @@ function packageReceipt(head: string, format: Format, status: ReceiptStatus, art
         return receipt;
     }
 
+    assert(runtimeProvenance !== undefined, 'successful smoke must observe the installed runtime files');
     // Only locally defined outcomes reach the receipt. Raw diagnostics stay in the CI log.
     const launchEvidence = {
+        runtimeProvenance,
         renderer: 'launch-screen',
         rendererUrlPrefix: RENDERER_URL_PREFIX,
         sample: SAMPLE_URL,
@@ -285,6 +379,7 @@ async function main(): Promise<void> {
     const diagnostics = emptyDiagnostics();
     let status: ReceiptStatus = 'failed';
     let artifact: PackageArtifact | undefined;
+    let runtimeProvenance: PackagedRuntimeProvenance | undefined;
     try {
         assert.equal(head, process.env.SOURDAW_PACKAGE_HEAD ?? head, 'checkout differs from the requested head');
         assert.equal(process.platform, target.platform);
@@ -304,9 +399,10 @@ async function main(): Promise<void> {
             await copyFile(join(output, name), copy);
             artifact = { name, sha256: await sha256(copy) };
             await withFreshHarnessPlugin((pluginPath) =>
-                withInstalledPackage(format, copy, scratch, (binary) =>
-                    verifyInstalledApp(binary, scratch, pluginPath, diagnostics)
-                )
+                withInstalledPackage(format, copy, scratch, async (binary) => {
+                    runtimeProvenance = await readPackagedRuntimeProvenance(binary, target);
+                    await verifyInstalledApp(binary, scratch, pluginPath, diagnostics);
+                })
             );
         } finally {
             await rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
@@ -314,11 +410,13 @@ async function main(): Promise<void> {
         status = 'passed';
     } finally {
         printDiagnostics(diagnostics);
-        const receipt = packageReceipt(head, format, status, artifact);
+        const receipt = packageReceipt(head, format, status, artifact, runtimeProvenance);
         await mkdir(receipts, { recursive: true });
         await writeFile(join(receipts, `${format}.json`), `${JSON.stringify(receipt, null, 2)}\n`);
         console.log(`${format}: ${status} ${JSON.stringify(artifact)}`);
     }
 }
 
-await main();
+if (import.meta.main) {
+    await main();
+}

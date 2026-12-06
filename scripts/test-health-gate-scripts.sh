@@ -1206,6 +1206,8 @@ const continueOnErrorStepPins = new Set([
     'nightly.ymldesktop-measureUpload the premium editor workspace proof record',
     'nightly.ymldesktop-measureObserve Grand Boule output audition in the packaged app',
     'nightly.ymldesktop-measureUpload the Grand Boule output audition record',
+    'nightly.ymldesktop-measureCompare the Grand Boule BlackHole capture buffer',
+    'nightly.ymldesktop-measureUpload the Grand Boule buffer comparison record',
     'nightly.ymldesktop-measureObserve Crumbs Sampler in the packaged app',
     'nightly.ymldesktop-measureUpload the Crumbs Sampler record',
 ]);

@@ -14,9 +14,9 @@ use crate::clap_wrapper::ClapWrapper;
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    AudioPlugin, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
-    HostTransport, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
-    PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
+    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, EditorWindowAsks, EditorWindowResizer,
+    HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime, LatencyChangeNotifier,
+    PluginError, PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
 };
 use crate::vst3_wrapper::Vst3Wrapper;
 use std::ffi::c_void;
@@ -186,6 +186,10 @@ impl AudioPlugin for HostedRuntime {
 impl HostedPluginRuntime for HostedRuntime {
     fn is_activated(&self) -> bool {
         delegate!(self, backend => backend.is_activated())
+    }
+
+    fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
+        delegate!(self, backend => backend.audio_ports())
     }
 
     fn processing_gate(&self) -> Arc<ProcessingGate> {

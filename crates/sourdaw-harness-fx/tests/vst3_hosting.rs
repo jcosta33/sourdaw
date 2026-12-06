@@ -128,9 +128,8 @@ fn lifecycle_log(wrapper: &Vst3Wrapper) -> Vec<u8> {
     component
 }
 
-/// The calls a restart cycle made, in order, with the repeated bus reads
-/// folded to one: deactivate, read the buses, state an arrangement, set
-/// processing up, activate.
+/// The ordered phases of a restart, folding consecutive calls of the same
+/// kind together. An arrangement call separates the two bus description reads.
 fn cycle_shape(calls: &[u8]) -> Vec<u8> {
     let mut shape: Vec<u8> = Vec::new();
     for call in calls {
@@ -157,8 +156,9 @@ fn wrapper_recording_requests(
 
 /// `kIoChanged` after the output widens to stereo: the handler only records
 /// it, blocks keep the geometry they had until the control path runs the
-/// cycle, and the cycle deactivates, re-reads, re-negotiates and reactivates
-/// in that order before the new layout carries audio.
+/// cycle. While deactivated, the cycle reads the buses, negotiates the
+/// arrangement, checks the endpoint descriptions again, and sets up
+/// processing before reactivation lets the new layout carry audio.
 #[test]
 fn a_bus_change_is_answered_by_a_reactivation_that_adopts_the_new_layout() {
     let plugin = InstalledPlugin::create("vst3-io-changed");
@@ -192,6 +192,7 @@ fn a_bus_change_is_answered_by_a_reactivation_that_adopts_the_new_layout() {
             LOG_DEACTIVATE,
             LOG_BUS_INFO,
             LOG_BUS_ARRANGEMENTS,
+            LOG_BUS_INFO,
             LOG_SETUP_PROCESSING,
             LOG_ACTIVATE
         ]

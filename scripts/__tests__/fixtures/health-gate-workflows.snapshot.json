@@ -2358,6 +2358,29 @@
             }
           },
           {
+            "name": "Compare the Grand Boule BlackHole capture buffer",
+            "id": "compare-grand-boule-buffer",
+            "if": "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}",
+            "continue-on-error": true,
+            "timeout-minutes": 15,
+            "env": {
+              "FERMENTER_CAPTURE_OUTCOME": "${{ steps.capture-fermenter.outcome }}"
+            },
+            "run": "if [ \"${RUNNER_ENVIRONMENT:-}\" != \"github-hosted\" ]; then\n  exit 2\nfi\nnode scripts/compareDesktopGrandBouleBuffer.ts --baseline \"$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\" \\\n  --receipt \"$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\" \\\n  --json \"$RUNNER_TEMP/sourdaw-grand-boule-buffer-comparison-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json\"\n"
+          },
+          {
+            "name": "Upload the Grand Boule buffer comparison record",
+            "if": "${{ !cancelled() && steps.compare-grand-boule-buffer.outcome == 'success' }}",
+            "continue-on-error": true,
+            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "with": {
+              "name": "desktop-grand-boule-buffer-comparison-${{ github.sha }}-${{ github.run_attempt }}",
+              "path": "${{ runner.temp }}/sourdaw-grand-boule-buffer-comparison-${{ github.run_id }}-${{ github.run_attempt }}.json",
+              "retention-days": 7,
+              "if-no-files-found": "error"
+            }
+          },
+          {
             "name": "Observe Crumbs Sampler in the packaged app",
             "id": "prove-crumbs-sampler",
             "if": "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}",

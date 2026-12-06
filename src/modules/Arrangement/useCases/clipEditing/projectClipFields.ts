@@ -100,12 +100,11 @@ function projectMidiClipStart(action: ActionOf<'trimClipStart'>, projected: Trac
     if (!clip || clip.type === 'audio' || !Number.isFinite(action.payload.newStartBeat)) {
         return;
     }
-    const plan = planStartTrim(
-        clip,
-        action.payload.newStartBeat,
-        action.payload.loopOriginBeat,
-        action.payload.midiOffsetBeats
-    );
+    const loopOriginBeat =
+        action.payload.appliedLoopOriginBeat === undefined
+            ? action.payload.loopOriginBeat
+            : action.payload.appliedLoopOriginBeat;
+    const plan = planStartTrim(clip, action.payload.newStartBeat, loopOriginBeat, action.payload.midiOffsetBeats);
     if (plan !== null && plan !== 'refused') {
         projected.clips[index] = plan.clip;
     }

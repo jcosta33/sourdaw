@@ -304,7 +304,7 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
         '<plist><dict><key>CFBundleExecutable</key><string>Sourdaw</string></dict></plist>'
     );
     const executable = join(appRoot, 'Contents/MacOS/Sourdaw');
-    const framework = join(appRoot, 'Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Sourdaw Framework');
+    const framework = join(appRoot, 'Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework');
     write(executable, arm64MachO(options.arch ?? 'arm64', 2, { invalidLoadCommands: options.invalidLoadCommands }));
     write(
         framework,
@@ -346,7 +346,7 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
     }
     const packagedFfmpeg = join(
         appRoot,
-        'Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Libraries/libffmpeg.dylib'
+        'Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib'
     );
     const packagedFfmpegBytes = arm64MachO(options.packagedFfmpegArch ?? options.arch ?? 'arm64', 6);
     if (options.packagedFfmpeg !== 'missing') {
@@ -370,7 +370,7 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
         );
     }
     if (options.symlink !== 'none') {
-        const current = join(appRoot, 'Contents/Frameworks/Sourdaw Framework.framework/Versions/Current');
+        const current = join(appRoot, 'Contents/Frameworks/Electron Framework.framework/Versions/Current');
         mkdirSync(dirname(current), { recursive: true });
         symlinkSync(options.symlink === 'escaping' ? '../../../../../../outside' : 'A', current);
     }

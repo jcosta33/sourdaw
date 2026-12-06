@@ -75,12 +75,12 @@ impl StockModulationBody {
             match self.kind {
                 StockModulationKind::Tremolo => {
                     let gain = 1.0 + modulation;
-                    *left *= gain;
-                    *right *= gain;
+                    *left = finite_sample(*left * gain);
+                    *right = finite_sample(*right * gain);
                 }
                 StockModulationKind::AutoPan => {
-                    *left *= 1.0 + 0.5 * modulation;
-                    *right *= 1.0 - 0.5 * modulation;
+                    *left = finite_sample(*left * (1.0 + 0.5 * modulation));
+                    *right = finite_sample(*right * (1.0 - 0.5 * modulation));
                 }
             }
             self.phase += step;
@@ -88,6 +88,15 @@ impl StockModulationBody {
                 self.phase -= 1.0;
             }
         }
+    }
+}
+
+#[inline]
+fn finite_sample(sample: f32) -> f32 {
+    if sample.is_finite() {
+        sample
+    } else {
+        0.0
     }
 }
 
@@ -154,5 +163,34 @@ mod tests {
         body.process(&mut left, &mut right, 8);
         assert_eq!(left, [1.0, 2.0, 2.0, 2.0, 1.0, 0.0, 0.0, 0.0]);
         assert_eq!(right, left.map(|sample| -sample));
+    }
+
+    #[test]
+    fn stock_modulation_replaces_non_finite_outputs_with_silence() {
+        let cases = [
+            (
+                StockModulationKind::Tremolo,
+                [2.0, 0.0, 0.0, 0.0, 5.0, 7.0],
+                [f32::MAX, 0.0, 0.0, 0.0, -3.0, -7.0],
+            ),
+            (
+                StockModulationKind::AutoPan,
+                [2.0, 0.0, 0.0, 2.0, 5.0, 7.0],
+                [f32::MAX, -f32::MAX * 0.5, 0.0, -3.0, -3.0, -7.0],
+            ),
+        ];
+
+        for (kind, expected_left, expected_right) in cases {
+            let mut body = StockModulationBody::new(kind, 4.0);
+            assert!(body.set_param("rate_hz", 1.0));
+            assert!(body.set_param("depth", 1.0));
+
+            let mut left = [2.0, f32::MAX, f32::NAN, 4.0, 5.0, 7.0];
+            let mut right = [f32::MAX, -f32::MAX, f32::NEG_INFINITY, -2.0, -3.0, -7.0];
+            body.process(&mut left, &mut right, 5);
+
+            assert_eq!(left, expected_left, "{kind:?} left");
+            assert_eq!(right, expected_right, "{kind:?} right");
+        }
     }
 }
