@@ -102,14 +102,15 @@ import { trackStore, type Track } from '#/modules/Arrangement/stores';
 
 import { NATIVE_ADDON_FILE } from '../../../../../../electron/native';
 import { type AudioGraphCommand } from '../../../models/AudioGraphBackend';
+import { withNativeTimelineMaterialTransport } from '../../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
 import { createNativeLiveGraphBackend } from '../../../repositories/nativeGraph/createNativeLiveGraphBackend';
 import { deinterleaveStereoPcm } from '../../../repositories/nativeGraph/deinterleaveStereoPcm';
-import { type NativeGraphAvailability } from '../../../repositories/nativeGraph/probeNativeGraphTransport';
 import {
     type NativeGraphTransport,
     type NativeTimelineMaterialDescriptor,
 } from '../../../repositories/nativeGraph/nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from '../../../repositories/nativeGraph/nativeTimelineMaterialLeases';
+import { type NativeGraphAvailability } from '../../../repositories/nativeGraph/probeNativeGraphTransport';
 import { serializeAudioGraphCommandBatch } from '../../../repositories/nativeGraph/serializeAudioGraphCommandBatch';
 import {
     offlinePpqEndpointProjectorState,
@@ -122,7 +123,6 @@ import { primeNativeTimelineSamples } from '../primeNativeTimelineSamples';
 import { projectLiveGraphProgramme } from '../projectLiveGraphProgramme';
 import { projectLiveGraphTopology } from '../projectLiveGraphTopology';
 import { readLiveGraphProgramme } from '../readLiveGraphProgramme';
-import { withNativeTimelineMaterialTransport } from '../../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
 
 const SAMPLE_RATE = 48_000;
 const TEMPO = 120;
@@ -984,16 +984,20 @@ function longTakeTrack(buffer: AudioBuffer, playbackRate = 1): Track {
     const start = 137;
     const nearEnd = buffer.length - (8 * buffer.sampleRate * playbackRate) / SAMPLE_RATE;
     const lengthBeats = 8 / SAMPLE_RATE / SECONDS_PER_BEAT;
-    const makeRegion = (id: string, at: number, offset: number) =>
-        audioClip({
+    const makeRegion = (id: string, at: number, offset: number): Track['clips'][number] => {
+        const clip = audioClip({
             id,
             trackId: 'long-strip',
             startBeat: at,
             endBeat: at + lengthBeats,
             audioOffsetBeats: offset / buffer.sampleRate / SECONDS_PER_BEAT,
             audioBufferId: LONG_TAKE_ID,
-            ...(playbackRate === 1 ? {} : { stretchMode: 'repitch', stretchRatio: playbackRate }),
         });
+        if (playbackRate === 1) {
+            return clip;
+        }
+        return { ...clip, stretchMode: 'repitch', stretchRatio: playbackRate };
+    };
     return createTrack({
         id: 'long-strip',
         gain: 0.5,
@@ -1165,12 +1169,10 @@ describe('trimmed regions of a long decoded take', () => {
                 }),
             };
             const primed = route === 'prime then initial apply';
-            if (primed) {
-                probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
-                const result = await primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE });
-                expect(preparations[0]?.length).toBe(1);
-                expect(result).toEqual({ outcome: 'primed', sampleIds: [sourceId] });
-            }
+            probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            const primeResult = primed ? await primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE }) : undefined;
+            expect(preparations.map((rows) => rows.length)).toEqual(primed ? [1] : []);
+            expect(primeResult).toEqual(primed ? { outcome: 'primed', sampleIds: [sourceId] } : undefined);
 
             const backend = createNativeLiveGraphBackend({ transport });
             const applied = await backend.apply({ schemaVersion: 1, replaceTopology: true, commands });
@@ -1218,6 +1220,7 @@ describe('trimmed regions of a long decoded take', () => {
 
         const native = inProcessNativeTransport(requireNativeHost());
         let materials: readonly NativeTimelineMaterialDescriptor[] = [];
+        const readsAtPrepare: number[] = [];
         const stopAfterPrepare = 'fixture stops before native PCM uploads';
         const transport = {
             ...native,
@@ -1225,7 +1228,7 @@ describe('trimmed regions of a long decoded take', () => {
                 async (request) => {
                     if (request.action === 'prepare') {
                         materials = request.materials;
-                        expect(take.reads).toHaveLength(0);
+                        readsAtPrepare.push(take.reads.length);
                     }
                     return native.timelineSampleLifecycle!(request);
                 }
@@ -1240,6 +1243,7 @@ describe('trimmed regions of a long decoded take', () => {
             reason: expect.stringContaining(stopAfterPrepare),
         });
 
+        expect(readsAtPrepare).toEqual([0]);
         const longRows = materials.filter((row) => row.sourceId === LONG_TAKE_ID);
         expect(longRows).toHaveLength(8_191);
         expect(longRows.every(({ frames }) => frames === 10)).toBe(true);
@@ -1468,11 +1472,11 @@ describe('trimmed regions of a long decoded take', () => {
         if (resident) {
             setLongTakeTrack(track);
             probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
-            await expect(primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE })).resolves.toMatchObject({
-                outcome: 'primed',
-            });
-            transport.registerTimelineMaterial.mockClear();
         }
+        const primeResult = resident ? await primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE }) : undefined;
+        expect(primeResult).toEqual(resident ? { outcome: 'primed', sampleIds: [LONG_TAKE_ID] } : undefined);
+        transport.registerTimelineMaterial.mockClear();
+
         const gate = pauseOperation();
         const lifecycle = transport.timelineSampleLifecycle.getMockImplementation()!;
         transport.timelineSampleLifecycle.mockImplementation(async (request) => {
@@ -1669,11 +1673,12 @@ describe('trimmed regions of a long decoded take', () => {
         ).resolves.toMatchObject({ application: 'applied' });
 
         const gate = pauseOperation();
+        const prepareReceipts: unknown[] = [];
         const lifecycle = transport.timelineSampleLifecycle.getMockImplementation()!;
         transport.timelineSampleLifecycle.mockImplementation(async (request) => {
             const result = await lifecycle(request);
             if (request.action === 'prepare') {
-                expect(result).toMatchObject({ missing: [] });
+                prepareReceipts.push(result);
                 await gate.hold();
             }
             return result;
@@ -1690,6 +1695,7 @@ describe('trimmed regions of a long decoded take', () => {
             application: 'not-applied',
             reason: expect.stringContaining('publication changed'),
         });
+        expect(prepareReceipts).toEqual([expect.objectContaining({ missing: [] })]);
         expect(transport.registerTimelineMaterial).toHaveBeenCalledTimes(2);
         expect(applyGraphCommands).toHaveBeenCalledTimes(1);
         backend.dispose();
