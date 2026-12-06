@@ -30,11 +30,6 @@ const cc = (t: number, controller: number, value: number): MidiEvent => ({
     kind: { type: 'cc', channel: 0, cc: controller, value },
 });
 
-/** Clamp+round exactly as the processor's output stage does. */
-function clampRound(v: number): number {
-    return Math.max(1, Math.min(127, Math.round(v)));
-}
-
 /**
  * Drive `engine` across `beats` of transport time, rendered in blocks of
  * `blockSizeSamples` at `sampleRate`. Mirrors what MidiRack supplies: every
@@ -111,54 +106,45 @@ describe('MutationEngine', () => {
 
     describe('processMidi noteOn velocity mutation', () => {
         it('applies the current velocity_offset scaled by depth to each noteOn', () => {
-            // With a fresh engine, velocity_offset target value is 0 and depth is
-            // 0.5, so velOffset = 0 * 0.5 = 0 → velocity passes through unchanged
-            // until a mutation step drifts the offset.
             const engine = new MutationEngine('vel-mut');
+            engine.setParam('depth', 0.5);
+            engine.setParam('rate', 10);
+            runBeats(engine, 0.3);
+
             const out: MidiEvent[] = [];
             engine.processMidi([noteOn(0, 60, 100)], out, transport);
-            expect(out).toHaveLength(1);
-            expect(out[0]?.kind.type).toBe('noteOn');
-            if (out[0]?.kind.type === 'noteOn') {
-                expect(out[0].kind.velocity).toBe(100);
-            }
+
+            const velocity = Math.round(100 + engine.__getTargetValuesForTest()[0]!.value);
+            expect(velocity).toBeLessThan(100);
+            expect(out).toMatchObject([{ kind: { type: 'noteOn', velocity } }]);
         });
 
         it('clamps a velocity+offset that would exceed 127 down to 127', () => {
-            // depth=1, and force a large positive offset by mutating many times.
-            // The velocity_offset target is clamped to max 30, so with depth=1
-            // the offset is at most +30. Input velocity 120 + up to 30 → clamp 127.
             const engine = new MutationEngine('vel-clamp-hi');
             engine.setParam('depth', 1);
-            engine.setParam('rate', 10); // ten mutations per beat
-            // Drive several mutation steps so velocity_offset drifts; it is
-            // clamped to [-30, 30], so any note velocity near 127 must clamp.
-            runBeats(engine, 2);
-            const offset = engine.__getTargetValuesForTest()[0]!.value; // already depth-scaled
+            engine.setParam('rate', 10);
+            runBeats(engine, 3);
+
             const out: MidiEvent[] = [];
             engine.processMidi([noteOn(0, 60, 127)], out, transport);
-            const expected = clampRound(127 + offset);
-            if (out[0]?.kind.type === 'noteOn') {
-                expect(out[0].kind.velocity).toBe(expected);
-                expect(out[0].kind.velocity).toBeLessThanOrEqual(127);
-            }
+
+            const offset = engine.__getTargetValuesForTest()[0]!.value;
+            expect(Math.round(127 + offset)).toBeGreaterThan(127);
+            expect(out).toMatchObject([{ kind: { type: 'noteOn', velocity: 127 } }]);
         });
 
         it('clamps a velocity+offset that would drop below 1 up to 1', () => {
             const engine = new MutationEngine('vel-clamp-lo');
             engine.setParam('depth', 1);
             engine.setParam('rate', 10);
-            runBeats(engine, 2);
-            // processMidi runs a mutation step at its start, THEN applies
-            // velOffset. So we must read the offset AFTER the event-bearing
-            // processMidi to know what was actually applied.
+            runBeats(engine, 0.3);
+
             const out: MidiEvent[] = [];
             engine.processMidi([noteOn(0, 60, 1)], out, transport);
-            const appliedOffset = engine.__getTargetValuesForTest()[0]!.value;
-            if (out[0]?.kind.type === 'noteOn') {
-                expect(out[0].kind.velocity).toBe(clampRound(1 + appliedOffset));
-                expect(out[0].kind.velocity).toBeGreaterThanOrEqual(1);
-            }
+
+            const offset = engine.__getTargetValuesForTest()[0]!.value;
+            expect(Math.round(1 + offset)).toBeLessThan(1);
+            expect(out).toMatchObject([{ kind: { type: 'noteOn', velocity: 1 } }]);
         });
     });
 
@@ -171,11 +157,7 @@ describe('MutationEngine', () => {
             const event = noteOff(0, 60);
             const out: MidiEvent[] = [];
             engine.processMidi([event], out, transport);
-            expect(out).toHaveLength(1);
-            expect(out[0]?.kind.type).toBe('noteOff');
-            if (out[0]?.kind.type === 'noteOff') {
-                expect(out[0].kind.note).toBe(60);
-            }
+            expect(out).toEqual([event]);
         });
 
         it('passes CC events through unchanged', () => {
@@ -193,52 +175,47 @@ describe('MutationEngine', () => {
             const engine = new MutationEngine('octave-base');
             const out: MidiEvent[] = [];
             engine.processMidi([noteOn(0, 60, 100)], out, transport);
-            if (out[0]?.kind.type === 'noteOn') {
-                expect(out[0].kind.note).toBe(60);
-            }
+
+            expect(out).toEqual([noteOn(0, 60, 100)]);
         });
 
         it('shifts a noteOn by the current octave_bias walk, and the matching noteOff carries the same shift', () => {
             const engine = new MutationEngine('octave-shift');
             engine.setParam('depth', 1);
             engine.setParam('rate', 10);
-            runBeats(engine, 2); // drift octave_bias away from 0
+            runBeats(engine, 1.7);
 
             const onOut: MidiEvent[] = [];
             engine.processMidi([noteOn(0, 60, 100)], onOut, transport);
-            // processMidi advances the walk at its start, so the value that was
-            // actually applied is only knowable by reading it back afterward —
-            // same reasoning the velocity clamp tests above already rely on.
-            const appliedShift = Math.round(engine.__getTargetValuesForTest()[1]!.value * 12);
-            const expectedNote = Math.max(0, Math.min(127, 60 + appliedShift));
-            expect(onOut[0]?.kind.type).toBe('noteOn');
-            if (onOut[0]?.kind.type === 'noteOn') {
-                expect(onOut[0].kind.note).toBe(expectedNote);
-            }
+            const onShift = Math.round(engine.__getTargetValuesForTest()[1]!.value * 12);
+            expect(onShift).not.toBe(0);
+            expect(onOut).toMatchObject([{ kind: { type: 'noteOn', note: 60 + onShift } }]);
 
-            // The walk keeps moving on the Off's own processMidi call, but the
-            // Off must still carry the shift that was applied to its On, not
-            // whatever octave_bias reads now.
+            // Advance the walk before release so using the current offset would produce the wrong pitch.
+            runBeats(engine, 0.3);
             const offOut: MidiEvent[] = [];
             engine.processMidi([noteOff(0, 60)], offOut, transport);
-            expect(offOut[0]?.kind.type).toBe('noteOff');
-            if (offOut[0]?.kind.type === 'noteOff') {
-                expect(offOut[0].kind.note).toBe(expectedNote);
-            }
+
+            const offShift = Math.round(engine.__getTargetValuesForTest()[1]!.value * 12);
+            expect(offShift).not.toBe(onShift);
+            expect(offOut).toEqual([noteOff(0, 60 + onShift)]);
         });
 
-        it('clamps a shifted note into the valid MIDI range', () => {
+        it.each([
+            { inputPitch: 0, beats: 0.3, direction: -1 },
+            { inputPitch: 127, beats: 3.5, direction: 1 },
+        ])('clamps a shifted note at the MIDI limit $inputPitch', ({ inputPitch, beats, direction }) => {
             const engine = new MutationEngine('octave-clamp');
             engine.setParam('depth', 1);
             engine.setParam('rate', 10);
-            runBeats(engine, 20);
+            runBeats(engine, beats);
 
             const out: MidiEvent[] = [];
-            engine.processMidi([noteOn(0, 120, 100)], out, transport);
-            if (out[0]?.kind.type === 'noteOn') {
-                expect(out[0].kind.note).toBeGreaterThanOrEqual(0);
-                expect(out[0].kind.note).toBeLessThanOrEqual(127);
-            }
+            engine.processMidi([noteOn(0, inputPitch, 100)], out, transport);
+
+            const shift = Math.round(engine.__getTargetValuesForTest()[1]!.value * 12);
+            expect(shift * direction).toBeGreaterThan(0);
+            expect(out).toMatchObject([{ kind: { type: 'noteOn', note: inputPitch } }]);
         });
 
         it('correlates two overlapping same-pitch voices by their own noteInstanceId, not release order', () => {
@@ -266,7 +243,9 @@ describe('MutationEngine', () => {
                 transport
             );
             const shiftA = Math.round(engine.__getTargetValuesForTest()[1]!.value * 12);
-            expect(onAOut).toHaveLength(1);
+            expect(onAOut).toMatchObject([
+                { kind: { type: 'noteOn', note: 60 + shiftA }, trackId: 'track', noteInstanceId: 'voice-a' },
+            ]);
 
             runBeats(engine, 5);
             const onBOut: MidiEvent[] = [];
@@ -276,7 +255,9 @@ describe('MutationEngine', () => {
                 transport
             );
             const shiftB = Math.round(engine.__getTargetValuesForTest()[1]!.value * 12);
-            expect(onBOut).toHaveLength(1);
+            expect(onBOut).toMatchObject([
+                { kind: { type: 'noteOn', note: 60 + shiftB }, trackId: 'track', noteInstanceId: 'voice-b' },
+            ]);
             // The fixture only proves anything if the two shifts differ from
             // each other AND from 0 — otherwise a cross-assignment would be
             // indistinguishable from a correct one.
@@ -290,10 +271,7 @@ describe('MutationEngine', () => {
                 offBOut,
                 transport
             );
-            expect(offBOut[0]?.kind.type).toBe('noteOff');
-            if (offBOut[0]?.kind.type === 'noteOff') {
-                expect(offBOut[0].kind.note).toBe(60 + shiftB);
-            }
+            expect(offBOut).toEqual([{ ...noteOff(0, 60 + shiftB), trackId: 'track', noteInstanceId: 'voice-b' }]);
 
             const offAOut: MidiEvent[] = [];
             engine.processMidi(
@@ -301,10 +279,7 @@ describe('MutationEngine', () => {
                 offAOut,
                 transport
             );
-            expect(offAOut[0]?.kind.type).toBe('noteOff');
-            if (offAOut[0]?.kind.type === 'noteOff') {
-                expect(offAOut[0].kind.note).toBe(60 + shiftA);
-            }
+            expect(offAOut).toEqual([{ ...noteOff(0, 60 + shiftA), trackId: 'track', noteInstanceId: 'voice-a' }]);
         });
     });
 
@@ -705,13 +680,12 @@ describe('MutationEngine', () => {
             runBeats(sister, 1);
             // Same seed/sigma → identical raw target; reported values differ by
             // the depth factor (0.5 vs 1.0).
-            for (let i = 0; i < 3; i++) {
-                const half = engine.__getTargetValuesForTest()[i]!.value;
-                const full = sister.__getTargetValuesForTest()[i]!.value;
-                if (full !== 0) {
-                    expect(half).toBeCloseTo(full / 2, 6);
-                }
-            }
+            const fullDepthTargets = sister.__getTargetValuesForTest();
+            expect(fullDepthTargets).toHaveLength(3);
+            expect(fullDepthTargets.some((target) => target.value !== 0)).toBe(true);
+            expect(engine.__getTargetValuesForTest()).toEqual(
+                fullDepthTargets.map(({ name, value }) => ({ name, value: value / 2 }))
+            );
         });
     });
 });
