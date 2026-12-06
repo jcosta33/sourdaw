@@ -516,6 +516,12 @@ export type AudioGraphSetTrackOutputCommand = Readonly<{
     target: AudioGraphRouteTarget;
 }>;
 
+export type AudioGraphSetTrackInputMonitoringCommand = Readonly<{
+    kind: 'set-track-input-monitoring';
+    trackId: AudioGraphStripId;
+    enabled: boolean;
+}>;
+
 export type AudioGraphAddSendCommand = Readonly<{
     kind: 'add-send';
     trackId: AudioGraphStripId;
@@ -971,6 +977,7 @@ export type AudioGraphCommand =
     | AudioGraphCreateTrackStripCommand
     | AudioGraphCreateBusStripCommand
     | AudioGraphSetTrackOutputCommand
+    | AudioGraphSetTrackInputMonitoringCommand
     | AudioGraphAddSendCommand
     | AudioGraphRemoveSendCommand
     | AudioGraphInsertDeviceCommand

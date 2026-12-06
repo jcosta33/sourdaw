@@ -1,5 +1,6 @@
 import { startInputMonitoring as startInputMonitoringRepo } from '../../repositories/audioRecorder/inputMonitoring';
 import { captureInputMonitoringProjectRootIdentity } from '../../stores/inputMonitoringProjectAccess';
+import { retireNativeInputMonitoring } from '../livePlayback/retireNativeInputMonitoring';
 
 import { inputMonitoringAdmissions, type Admission, type ReadIntent } from './inputMonitoringAdmission';
 
@@ -21,6 +22,9 @@ export function admitInputMonitoring(
         return Promise.resolve(false);
     }
     const requestedInputId = captureInputId === undefined ? intent.inputId : captureInputId;
+    if (requestedInputId !== null || intent.inputMonitoring !== 'on') {
+        retireNativeInputMonitoring(trackId);
+    }
     const admission: Admission = {
         selectorInputId: intent.inputId,
         captureInputId: requestedInputId,

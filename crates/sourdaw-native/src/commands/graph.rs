@@ -463,6 +463,8 @@ pub enum GraphCommandPayload {
         target: RouteTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
+    SetTrackInputMonitoring { track_id: String, enabled: bool },
+    #[serde(rename_all = "camelCase")]
     AddSend {
         track_id: String,
         bus_id: String,
@@ -1846,6 +1848,7 @@ fn prepare_native_grinders(
 pub struct GraphRegistry {
     pub(crate) timeline_owner: Option<String>,
     strips: HashMap<String, StripEntry>,
+    input_monitor_tracks: HashSet<usize>,
     devices: HashMap<String, DeviceEntry>,
     track_count: usize,
     bus_count: usize,
@@ -1877,6 +1880,7 @@ impl Default for GraphRegistry {
         Self {
             timeline_owner: None,
             strips: HashMap::new(),
+            input_monitor_tracks: HashSet::new(),
             devices: HashMap::new(),
             track_count: 0,
             bus_count: 0,
@@ -2099,6 +2103,7 @@ impl GraphRegistry {
 
         self.timeline_owner = None;
         self.strips.clear();
+        self.input_monitor_tracks.clear();
         self.devices.clear();
         self.track_count = 0;
         self.bus_count = 0;
@@ -4720,6 +4725,29 @@ fn map_command(
             Ok(())
         }
 
+        GraphCommandPayload::SetTrackInputMonitoring { track_id, enabled } => {
+            if !enabled && !registry.strips.contains_key(track_id) {
+                return Ok(());
+            }
+            let strip = registry
+                .strips
+                .get(track_id)
+                .filter(|strip| {
+                    strip.kind == StripKind::Track && (!enabled || strip.contributes_audio)
+                })
+                .ok_or_else(|| GraphRefusal::InputMonitorNeedsCarriedTrack {
+                    track_id: track_id.clone(),
+                })?;
+            let id = strip.native_id;
+            if *enabled {
+                registry.input_monitor_tracks.insert(id);
+            } else {
+                registry.input_monitor_tracks.remove(&id);
+            }
+            ops.push(GraphCommand::SetTrackInputMonitoring(id, *enabled));
+            Ok(())
+        }
+
         GraphCommandPayload::AddSend {
             track_id,
             bus_id,
@@ -6662,6 +6690,7 @@ async fn apply_live_batch(
     // under a new native id resolves here. Registry, then engine, then the
     // recorded arm — the order the arm command takes them in too.
     crate::commands::engine_retrospective::apply_desired_retrospective_arm(state, &working, engine);
+    engine.set_timeline_input_monitoring(!working.input_monitor_tracks.is_empty());
 
     // The batch is fenced, so this call is `applied` and nothing below can turn
     // it into anything else. That is the whole reason a hosted plugin loaded
@@ -7446,6 +7475,13 @@ pub(crate) async fn render_graph_offline_with(
         head,
     } = request;
     let batch = parse_batch(batch)?;
+    if batch
+        .commands
+        .iter()
+        .any(|command| matches!(command, GraphCommandPayload::SetTrackInputMonitoring { .. }))
+    {
+        return Err(GraphRefusal::InputMonitorLiveOnly);
+    }
     if !OFFLINE_RENDER_SAMPLE_RATES.contains(&sample_rate) {
         return Err(GraphRefusal::OfflineSampleRateOutOfRange { sample_rate });
     }
@@ -9774,6 +9810,63 @@ mod tests {
         json!({ "kind": "create-track-strip", "trackId": track, "name": "T",
                 "state": strip_state(1.0), "devices": [],
                 "honorMuted": true, "contributesAudio": true })
+    }
+
+    #[test]
+    fn a_monitored_graph_opens_default_capture_until_the_track_releases_it() {
+        let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+        // Drop the command producer before the driver reclaims its ring.
+        let state = AppState::default();
+        let crumbs = CrumbsState::default();
+        *state.engine.lock().unwrap() = Some(engine);
+        let render_input = |enabled| json!({ "kind": "set-track-input-monitoring", "trackId": "t1", "enabled": enabled });
+        let first = block_on_test(apply_graph_commands(
+            json!({ "schemaVersion": 1, "commands": [track_strip("t1"), render_input(true)] }),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(first["application"], "applied", "{first}");
+        assert!(!state
+            .engine
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .timeline_input_monitor_ready());
+
+        driver.service_owner_commands();
+        let mut input = [0.0; 1024];
+        for frame in input.chunks_exact_mut(2) {
+            frame.copy_from_slice(&[0.125, -0.25]);
+        }
+        for _ in 0..4 {
+            driver.deliver_input(&input, 2).unwrap();
+        }
+        let pcm = driver.render_pcm(128).unwrap();
+        assert!(pcm.chunks_exact(2).all(|frame| frame == [0.125, -0.25]));
+        let position =
+            block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+                .unwrap();
+        assert_eq!(position.input_monitor_ready, Some(true));
+
+        let stopped = block_on_test(apply_graph_commands(
+            json!({ "schemaVersion": 1, "commands": [render_input(false)] }),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(stopped["application"], "applied", "{stopped}");
+        driver.service_owner_commands();
+        assert!(matches!(
+            driver.deliver_input(&input, 2),
+            Err(daw_engine::audio_thread::CaptureFixtureError::InputNotOpen)
+        ));
+        assert!(driver
+            .render_pcm(128)
+            .unwrap()
+            .iter()
+            .all(|sample| *sample == 0.0));
     }
 
     /// The RT-side automation queue holds eight pending writes per parameter

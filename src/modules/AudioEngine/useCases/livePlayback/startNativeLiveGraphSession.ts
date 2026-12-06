@@ -120,6 +120,7 @@ import { readSessionProgramme } from './readSessionProgramme';
 import { replaceNativeChains } from './replaceNativeChains';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
 import { restoreNativeChains } from './restoreNativeChains';
+import { nativeInputMonitorTrackIds, waitForNativeInputMonitor } from './waitForNativeInputMonitor';
 import { sendNativeGrinderNeuralPatch } from './sendNativeGrinderNeuralPatch';
 import { startNativeEnginePlayheadFeed } from './startNativeEnginePlayheadFeed';
 import { projectStripCarriers, type StripCarrier } from './stripCarriers';
@@ -226,7 +227,7 @@ export type NativeLiveGraphSessionResult =
 type PreparedSession = Extract<ReturnType<typeof prepareNativeSessionStart>, { outcome: 'prepared' }>;
 
 function claimInitialNativeCarriers(prepared: PreparedSession): void {
-    if (prepared.waitsForModels) {
+    if (prepared.waitsForModels || nativeInputMonitorTrackIds(prepared.firstCommands).length > 0) {
         return;
     }
     const audible = prepared.monitor === 'audible';
@@ -327,6 +328,7 @@ function claimCarriersOf(input: {
             attachedInstanceIds: input.attachedInstanceIds,
             programme: input.programme,
             inputMonitoredTrackIds: input.inputMonitoredTrackIds,
+            nativeMonitoredTrackIds: new Set(nativeInputMonitorTrackIds(input.commands)),
         }),
     });
 }
@@ -580,6 +582,31 @@ function reasonOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
+function finalRollAdmission(
+    validateModel: (() => void) | undefined,
+    validateInput: (() => void) | undefined,
+    claim: () => void
+): Readonly<{ validate: () => void; claim: () => void }> | undefined {
+    if (!validateModel && !validateInput) {
+        return undefined;
+    }
+    return {
+        validate: () => {
+            validateModel?.();
+            validateInput?.();
+        },
+        claim,
+    };
+}
+
+function finalRollTransport(positionSeconds: number, priorPosition: number, opensInputMonitor?: boolean) {
+    return {
+        positionSeconds,
+        locate: positionSeconds !== priorPosition,
+        monitorShadowed: opensInputMonitor ? nativeLiveGraphSession.auditionOwner !== null : undefined,
+    };
+}
+
 /**
  * Undo an optimistic carrier claim whose session start then threw.
  *
@@ -657,7 +684,7 @@ async function parkUnreadableRoll(
 async function rollNativeTransport(
     backend: ReturnType<typeof createNativeLiveGraphBackend>,
     positionSeconds: number,
-    finalizeTransport: () => Readonly<{ positionSeconds: number; locate: boolean }>
+    finalizeTransport: () => Readonly<{ positionSeconds: number; locate: boolean; monitorShadowed?: boolean }>
 ): Promise<RolledNativeTransport> {
     let rolling: AudioGraphApplyResult;
     let admittedPositionSeconds = positionSeconds;
@@ -711,6 +738,7 @@ async function rollSessionTransport(input: {
     sampleRate: number;
     programmeEndSeconds: number;
     modelRollAdmission?: Readonly<{ validate: () => void; claim: () => void }>;
+    opensInputMonitor?: boolean;
 }): Promise<string | null> {
     // After the topology, never with it: the maps have their own owner and
     // their own command (the transport ownership law in `graph.rs`). Before
@@ -805,10 +833,7 @@ async function rollSessionTransport(input: {
         modelRollAdmission?.validate();
         rollPositionSeconds = readRollPosition();
         modelRollAdmission?.claim();
-        return {
-            positionSeconds: rollPositionSeconds,
-            locate: rollPositionSeconds !== input.positionSeconds,
-        };
+        return finalRollTransport(rollPositionSeconds, input.positionSeconds, input.opensInputMonitor);
     });
     nativeLiveGraphSession.rolling = rolled.rolling;
     capture.rollSettled(rolled.rolling, rolled.provenAfterBatch);
@@ -929,6 +954,7 @@ async function bindAttachedPlugins(input: {
             stripTracks: topology.stripTracks,
             projectTracks: topology.projectTracks,
             inputMonitoredTrackIds: topology.inputMonitoredTrackIds,
+            nativeMonitoredTrackIds: topology.nativeMonitoredTrackIds,
             attachedInstanceIds,
             sampleRate: input.sampleRate,
         }),
@@ -948,7 +974,11 @@ function reconcileStartedCarriers(
 ): void {
     // Plugin attachment can move a strip from Web Audio to native after the
     // initial claim. Use whichever batch the engine actually installed.
-    if (prepared.monitor === 'audible' && !prepared.waitsForModels) {
+    if (
+        prepared.monitor === 'audible' &&
+        !prepared.waitsForModels &&
+        nativeInputMonitorTrackIds(commands).length === 0
+    ) {
         claimCarriersOf({
             ...prepared.topology,
             commands,
@@ -990,6 +1020,7 @@ async function installRolledSession(input: {
     rebound: Extract<TopologyBatchOutcome, { outcome: 'applied' }>;
     monitor: LiveGraphMonitorMode;
     validateModelRoll?: () => void;
+    validateInputMonitor?: () => void;
 }): Promise<void> {
     const { session, backend, topology, installed, rebound, monitor } = input;
     // Its admission already preempted older gestures. Installing that request
@@ -1011,13 +1042,16 @@ async function installRolledSession(input: {
     // contributing strip, and the note writer has to agree with the engine
     // rather than with what Web Audio was told to give up.
     const reboundStripIds = carriedStripIds(rebound.commands);
+    const monitorTrackIds = nativeInputMonitorTrackIds(rebound.commands);
+    nativeLiveGraphSession.inputMonitorTrackIds = monitorTrackIds;
+    const defersClaim = input.validateModelRoll !== undefined || input.validateInputMonitor !== undefined;
     // A model roll defers the programme claim to its admitted roll below.
     nativeLiveGraphSession.compensationDelaysByStripId = installed.programme.compensationDelaysByStripId;
     nativeLiveGraphSession.clipProgrammeSource = clipProgrammeSource({
         ...input,
         exclusions: installed.programme.exclusions,
     });
-    nativeLiveGraphSession.programmeCarrier = !input.validateModelRoll && reboundStripIds.size > 0 && !shadowed;
+    nativeLiveGraphSession.programmeCarrier = !defersClaim && reboundStripIds.size > 0 && !shadowed;
     nativeLiveGraphSession.auditionOutputSuppressed = nativeLiveGraphSession.auditionOwner !== null;
     nativeLiveGraphSession.audibleCarrier =
         nativeLiveGraphSession.programmeCarrier && !nativeLiveGraphSession.auditionOutputSuppressed;
@@ -1037,24 +1071,20 @@ async function installRolledSession(input: {
         transport: session.transport,
         sampleRate: session.sampleRate,
         programmeEndSeconds: programmeEndSeconds(installed.programme),
-        modelRollAdmission: input.validateModelRoll
-            ? {
-                  validate: input.validateModelRoll,
-                  claim: () => {
-                      if (!shadowed) {
-                          claimCarriersOf({
-                              ...topology,
-                              commands: rebound.commands,
-                              attachedInstanceIds: installed.attachedInstanceIds,
-                              programme: installed.programme,
-                          });
-                      }
-                      nativeLiveGraphSession.programmeCarrier = reboundStripIds.size > 0 && !shadowed;
-                      nativeLiveGraphSession.audibleCarrier =
-                          nativeLiveGraphSession.programmeCarrier && !nativeLiveGraphSession.auditionOutputSuppressed;
-                  },
-              }
-            : undefined,
+        opensInputMonitor: monitorTrackIds.length > 0,
+        modelRollAdmission: finalRollAdmission(input.validateModelRoll, input.validateInputMonitor, () => {
+            if (!shadowed) {
+                claimCarriersOf({
+                    ...topology,
+                    commands: rebound.commands,
+                    attachedInstanceIds: installed.attachedInstanceIds,
+                    programme: installed.programme,
+                });
+            }
+            nativeLiveGraphSession.programmeCarrier = reboundStripIds.size > 0 && !shadowed;
+            nativeLiveGraphSession.audibleCarrier =
+                nativeLiveGraphSession.programmeCarrier && !nativeLiveGraphSession.auditionOutputSuppressed;
+        }),
     });
     if (monitor === 'audible' && parkedReason !== null) {
         // A parked engine renders no frame at all, so a strip gated out of Web
@@ -1062,6 +1092,7 @@ async function installRolledSession(input: {
         // whole take. The session itself stands: its handle, its topology and
         // its plugin hosting are what stop, reposition and re-map still need.
         // Only the audio goes back.
+        await releaseInputMonitoring(backend, monitorTrackIds);
         releaseCarriedStrips();
         nativeLiveGraphSession.audibleCarrier = false;
         nativeLiveGraphSession.programmeCarrier = false;
@@ -1071,6 +1102,93 @@ async function installRolledSession(input: {
     // The session stands parked or rolling either way, and a stall is a fact
     // about the engine under both — so the watch runs whichever this session is.
     startNativeEngineLivenessWatch();
+}
+
+async function releaseInputMonitoring(
+    backend: ReturnType<typeof createNativeLiveGraphBackend>,
+    trackIds: readonly string[]
+): Promise<void> {
+    if (trackIds.length === 0) {
+        return;
+    }
+    const result = await backend.apply({
+        schemaVersion: 1,
+        commands: trackIds.map((trackId) => ({ kind: 'set-track-input-monitoring', trackId, enabled: false })),
+    });
+    if (result.application === 'applied') {
+        nativeLiveGraphSession.inputMonitorTrackIds = [];
+    } else {
+        logger.warn(`[AudioEngine] could not release staged native inputs: ${result.reason}`);
+    }
+}
+
+async function cleanUpFailedStart(
+    backend: ReturnType<typeof createNativeLiveGraphBackend>,
+    stagedMonitors: readonly string[]
+): Promise<void> {
+    try {
+        await releaseInputMonitoring(backend, stagedMonitors);
+    } catch (cause) {
+        logger.error(new Error('Could not release staged native inputs', { cause }));
+    } finally {
+        abandonSessionStart(backend);
+    }
+}
+
+async function settleInputMonitorStart(input: {
+    prepared: PreparedSession;
+    installed: InstalledProjection;
+    rebound: Extract<TopologyBatchOutcome, { outcome: 'applied' }>;
+    session: StartNativeLiveGraphSessionInput;
+    transport: NativeGraphTransport;
+}): Promise<NativeLiveGraphSessionResult> {
+    const { prepared, session, transport } = input;
+    let { rebound, installed } = input;
+    const monitorTracks = nativeInputMonitorTrackIds(rebound.commands);
+    let validateInputMonitor: (() => void) | undefined;
+    if (monitorTracks.length > 0) {
+        const ownsInput = () => prepared.stillMonitorsDefaultInput(monitorTracks);
+        if (await waitForNativeInputMonitor(rebound.result, ownsInput)) {
+            validateInputMonitor = () => {
+                if (!ownsInput()) {
+                    throw new Error('Default input monitoring changed before the native roll');
+                }
+            };
+        } else {
+            const programme = readSessionProgramme({
+                ...prepared.topology,
+                nativeMonitoredTrackIds: new Set(),
+                attachedInstanceIds: installed.attachedInstanceIds,
+                sampleRate: session.sampleRate,
+            });
+            const commands = prepared.projectTopology(installed.attachedInstanceIds, programme, false);
+            const fallback = await applyTopologyBatch({ transport, backend: prepared.backend, commands });
+            if (fallback.outcome !== 'applied') {
+                await releaseInputMonitoring(prepared.backend, monitorTracks);
+                abandonSessionStart(prepared.backend);
+                notifyNativeDecline(fallback.reason);
+                return { outcome: 'declined', reason: fallback.reason };
+            }
+            installed = { ...installed, programme };
+            rebound = fallback;
+        }
+    }
+    reconcileStartedCarriers(prepared, rebound.commands, installed);
+    await installRolledSession({
+        session,
+        backend: prepared.backend,
+        topology: prepared.topology,
+        installed,
+        rebound,
+        monitor: prepared.monitor,
+        validateInputMonitor,
+        validateModelRoll: prepared.validateModelRoll,
+    });
+    return {
+        outcome: 'started',
+        runtimeRevision: rebound.result.runtimeRevision,
+        reports: rebound.result.reports,
+    };
 }
 
 export function startNativeLiveGraphSession(
@@ -1107,8 +1225,8 @@ export function startNativeLiveGraphSession(
                 notifyNativeDecline(reason);
                 return { outcome: 'declined', reason };
             }
-            const { topology, monitor, programme, backend, firstCommands, validateModelRoll, projectTopology } =
-                prepared;
+            const { topology, programme, backend, firstCommands, projectTopology } = prepared;
+            let stagedMonitors = nativeInputMonitorTrackIds(firstCommands);
             // Everything past the claim, so that every way out of it reopens the
             // gates — a rejected sample registration, a bridge that drops mid-apply,
             // a reporter that throws. An unwind that left them shut would silence
@@ -1150,6 +1268,7 @@ export function startNativeLiveGraphSession(
                     // Half of a topology replacement is neither this batch's graph nor
                     // the one the first batch installed, so there is nothing left to
                     // keep.
+                    await releaseInputMonitoring(backend, stagedMonitors);
                     releaseCarriedStrips();
                     backend.dispose();
                     // The first batch's chains were recorded and are now describing
@@ -1168,28 +1287,16 @@ export function startNativeLiveGraphSession(
                     logger.warn(`[AudioEngine] native engine refused the plugin-attach re-send: ${resent.reason}`);
                 }
                 const rebound = resent.outcome === 'applied' ? resent : started;
-                reconcileStartedCarriers(prepared, rebound.commands, installed);
-                await installRolledSession({
+                stagedMonitors = nativeInputMonitorTrackIds(rebound.commands);
+                return await settleInputMonitorStart({
+                    prepared,
                     session: input,
-                    backend,
-                    topology,
                     installed,
                     rebound,
-                    monitor,
-                    validateModelRoll,
+                    transport: availability.transport,
                 });
-                // The last topology batch the engine *applied*: a re-send that landed
-                // replaced every strip the first one built, so its reports are the only
-                // ones describing the graph now held — and a re-send the engine refused
-                // built no strips at all, which is why that case reports the first
-                // batch's.
-                return {
-                    outcome: 'started',
-                    runtimeRevision: rebound.result.runtimeRevision,
-                    reports: rebound.result.reports,
-                };
             } catch (error) {
-                abandonSessionStart(backend);
+                await cleanUpFailedStart(backend, stagedMonitors);
                 // Rethrown untouched: the gates are the only thing this repairs, and
                 // a caller told the session started when it threw would be worse off
                 // than one that sees the failure.

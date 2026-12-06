@@ -1323,6 +1323,12 @@ pub struct StripSend {
     delay: Box<CompensationDelay>,
 }
 
+/// A stereo slice of the current device capture block.
+pub(crate) struct MonitorInput<'a> {
+    pub(crate) left: &'a [f32],
+    pub(crate) right: &'a [f32],
+}
+
 /// One track: an input sum, clips, a device chain, a solo gate, sends, a fader,
 /// a mute, a panner, and an output.
 ///
@@ -1350,6 +1356,7 @@ pub struct StripSend {
 /// exactly as on web.
 pub struct TimelineTrack {
     id: usize,
+    monitors_input: bool,
     input_left: Vec<f32>,
     input_right: Vec<f32>,
     clips: Vec<Box<TimelineClip>>,
@@ -1396,6 +1403,7 @@ impl TimelineTrack {
     pub fn new(id: usize) -> Box<Self> {
         Box::new(Self {
             id,
+            monitors_input: false,
             input_left: vec![0.0; MAX_CALLBACK_FRAMES],
             input_right: vec![0.0; MAX_CALLBACK_FRAMES],
             clips: Vec::with_capacity(MAX_TRACK_CLIPS),
@@ -2116,6 +2124,14 @@ impl TimelineGraph {
             self.diagnostics.record_routing_cycle_refused();
             let _ = self.rebuild_mix_order();
         }
+    }
+
+    pub(crate) fn set_track_input_monitoring(&mut self, id: usize, enabled: bool) {
+        let Some(track) = self.track_mut(id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        track.monitors_input = enabled;
     }
 
     pub(crate) fn set_track_mute(&mut self, id: usize, muted: bool) {
@@ -2863,8 +2879,8 @@ impl TimelineGraph {
         &mut self,
         block_start: u64,
         frames: usize,
-        render_clips: bool,
-        pass: LoopPass,
+        clip_pass: Option<LoopPass>,
+        monitor: Option<MonitorInput<'_>>,
         devices: &mut impl DeviceChain,
         master_left: &mut [f32],
         master_right: &mut [f32],
@@ -2886,7 +2902,12 @@ impl TimelineGraph {
         } = self;
 
         for track in tracks.iter_mut() {
-            track.clear_input(frames);
+            if let Some(input) = monitor.as_ref().filter(|_| track.monitors_input) {
+                track.input_left[..frames].copy_from_slice(input.left);
+                track.input_right[..frames].copy_from_slice(input.right);
+            } else {
+                track.clear_input(frames);
+            }
         }
         for bus in buses.iter_mut() {
             bus.clear_input(frames);
@@ -2906,7 +2927,7 @@ impl TimelineGraph {
                             track,
                             block_start,
                             frames,
-                            render_clips.then_some(pass),
+                            clip_pass,
                             left,
                             right,
                             &mut source_left[..frames],
@@ -3108,8 +3129,8 @@ impl TimelineGraph {
         self.render_on_pass(
             block_start,
             frames,
-            render_clips,
-            LoopPass::Entry,
+            render_clips.then_some(LoopPass::Entry),
+            None,
             devices,
             master_left,
             master_right,

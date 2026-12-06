@@ -91,6 +91,7 @@ export type WebAudioOfflineBackend = AudioGraphBackend & {
 
 /** Command kinds an offline render cannot answer, with the reason a caller needs. */
 const UNSUPPORTED_COMMAND_REASONS: Partial<Record<AudioGraphCommand['kind'], string>> = {
+    'set-track-input-monitoring': 'an offline render cannot open live input',
     'start-grand-boule-preview': 'a Grand Boule preview requires a live native graph',
     'release-grand-boule-preview': 'a Grand Boule preview requires a live native graph',
     'set-grinder-model': 'native prepared NAM operations cannot be executed by the web offline backend',
@@ -410,6 +411,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             case 'release-grand-boule-preview':
             case 'set-transport':
             case 'set-monitor-shadow':
+            case 'set-track-input-monitoring':
             case 'set-master-gain':
             case 'set-strip-vca-multiplier':
                 // Refused ahead of application; unreachable here.

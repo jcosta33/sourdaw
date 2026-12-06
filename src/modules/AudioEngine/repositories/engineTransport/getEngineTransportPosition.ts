@@ -265,6 +265,9 @@ function toEngineTransportPosition(response: unknown): EngineTransportPosition {
     if (incarnation !== undefined) {
         position.engineIncarnation = incarnation;
     }
+    if (typeof payload.inputMonitorReady === 'boolean') {
+        position.inputMonitorReady = payload.inputMonitorReady;
+    }
     if (nativeIdentity(payload.engineId)) {
         position.engineId = payload.engineId;
     }

@@ -24,7 +24,9 @@ use crate::scheduler::{
     GraphCommand, GraphProgressSnapshot, MeterSnapshot, RetiredGraphObjects,
     TransportPositionSnapshot, RETIREMENT_QUEUE_CAPACITY,
 };
-use crate::timeline::{timeline_rt_diagnostics_channel, TimelineRtDiagnosticsSnapshot};
+use crate::timeline::{
+    timeline_rt_diagnostics_channel, MonitorInput, TimelineRtDiagnosticsSnapshot,
+};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
@@ -1373,9 +1375,9 @@ impl DeviceRenderer {
     /// device has no take to gap, and delivering silence would tell a recorder
     /// the microphone dropped out.
     #[inline]
-    fn deliver_capture(&mut self, frames: usize) {
+    fn deliver_capture(&mut self, frames: usize) -> bool {
         let Some(feed) = self.capture_feed.as_mut() else {
-            return;
+            return false;
         };
 
         if feed
@@ -1387,7 +1389,7 @@ impl DeviceRenderer {
                 .as_ref()
                 .is_some_and(|revoked| revoked.load(Ordering::Acquire))
         {
-            return;
+            return false;
         }
         let served = feed.serve(frames);
         let position_frames = self.capture_position_frames;
@@ -1405,6 +1407,7 @@ impl DeviceRenderer {
             latency_frames: feed.reader.latency_frames(),
             position_frames,
         });
+        served
     }
 
     /// Fill one device buffer: interleaved f32, a whole number of frames.
@@ -1501,7 +1504,15 @@ impl DeviceRenderer {
             // chunk renders, so a consumer's input and the graph's output
             // advance on the same boundaries. It runs whether or not the
             // monitor is shadowed: a shadowed session still records.
-            self.deliver_capture(frames);
+            let served = self.deliver_capture(frames);
+            let monitor = self
+                .capture_feed
+                .as_ref()
+                .filter(|_| served)
+                .map(|feed| MonitorInput {
+                    left: &feed.left[..frames],
+                    right: &feed.right[..frames],
+                });
 
             let left = &mut self.left_scratch[..frames];
             let right = &mut self.right_scratch[..frames];
@@ -1520,7 +1531,8 @@ impl DeviceRenderer {
             // It runs whether or not the monitor is shadowed: the gate
             // silences the output, never the clock, so the playhead advances
             // and a loop seam closes on its own sample either way.
-            self.scheduler.process_block(left, right, frames);
+            self.scheduler
+                .process_block_with_monitor(left, right, frames, monitor);
 
             if shadowed {
                 // True zeros rather than a small gain, so "silent" is a thing
@@ -5418,6 +5430,96 @@ mod capture_render_tests {
         (0..CALLBACK_FRAMES)
             .map(|frame| device_sample(frame, channel))
             .collect()
+    }
+
+    #[test]
+    fn monitored_capture_reaches_the_stopped_track_rack_once() {
+        use crate::scheduler::PluginCore;
+        use crate::timeline::{BuiltinParamName, ChainEntry, DeviceKind, TimelineTrack};
+
+        let mut harness = RenderHarness::new();
+        harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
+        harness.send(GraphCommand::AddTrack(TimelineTrack::new(2)));
+        harness.send(GraphCommand::SetTrackInputMonitoring(1, true));
+        let gain = BuiltinParamName::parse("gain_db").unwrap();
+        harness.send(GraphCommand::AddEffect(
+            19,
+            PluginCore::stock_gain_with_patch(&[(gain, 20.0)]),
+            None,
+        ));
+        harness.send(GraphCommand::InsertTrackDevice {
+            track_id: 1,
+            entry: ChainEntry {
+                effect_id: 19,
+                kind: DeviceKind::Effect,
+            },
+            index: 0,
+            hold: None,
+        });
+
+        let (mut writer, feed) = capture_feed(OUTPUT_CHANNELS);
+        write_blocks(&mut writer, OUTPUT_CHANNELS, BLOCKS_AT_START);
+        harness.feed_tx.write(Some(feed));
+        let mut output = [0.0; 2 * CALLBACK_FRAMES];
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.renderer.render(&mut output, OUTPUT_CHANNELS, 0)
+        });
+        for (index, frame) in output.chunks_exact(2).enumerate() {
+            assert_eq!(
+                frame,
+                [
+                    10.0 * device_sample(index, 0),
+                    10.0 * device_sample(index, 1)
+                ],
+                "monitor frame {index} must pass through Gain exactly once"
+            );
+        }
+
+        harness.send(GraphCommand::SetTrackInputMonitoring(1, false));
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.renderer.render(&mut output, OUTPUT_CHANNELS, 0)
+        });
+        assert_eq!(output, [0.0; 2 * CALLBACK_FRAMES]);
+    }
+
+    #[test]
+    fn monitored_capture_keeps_its_device_position_across_a_loop_wrap() {
+        use crate::timeline::TimelineTrack;
+        use crate::transport_map::LoopRegion;
+
+        let mut harness = RenderHarness::new();
+        harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
+        harness.send(GraphCommand::SetTrackInputMonitoring(1, true));
+        harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+            enabled: true,
+            start_frame: 0,
+            end_frame: 512,
+        }));
+        harness.send(GraphCommand::SetTransportPlayback {
+            is_playing: true,
+            song_pos_seconds: 256.0 / f64::from(SAMPLE_RATE),
+        });
+        harness.send(GraphCommand::SeekFrames(256));
+
+        let (mut writer, feed) = capture_feed(OUTPUT_CHANNELS);
+        write_blocks(&mut writer, OUTPUT_CHANNELS, BLOCKS_AT_START);
+        harness.feed_tx.write(Some(feed));
+        let mut output = [0.0; 2 * CALLBACK_FRAMES];
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.renderer.render(&mut output, OUTPUT_CHANNELS, 0)
+        });
+        assert_eq!(
+            harness.renderer.scheduler.playhead_frames(),
+            256,
+            "the test must exercise a wrapped timeline span"
+        );
+        for (index, frame) in output.chunks_exact(2).enumerate() {
+            assert_eq!(
+                frame,
+                [device_sample(index, 0), device_sample(index, 1)],
+                "capture frame {index} must remain in device order"
+            );
+        }
     }
 
     /// No input device is not a gap. A renderer with no feed must deliver

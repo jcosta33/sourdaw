@@ -327,13 +327,15 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
     };
 }
 
-function createNativeRollBatch(
-    transport: Readonly<{ positionSeconds: number; locate?: boolean }>
-): AudioGraphCommandBatch {
-    return {
-        schemaVersion: 1,
-        commands: [{ kind: 'set-transport', playing: true, ...transport }],
-    };
+type NativeRollTransport = Readonly<{ positionSeconds: number; locate?: boolean; monitorShadowed?: boolean }>;
+
+function createNativeRollBatch(transport: NativeRollTransport): AudioGraphCommandBatch {
+    const { monitorShadowed, ...position } = transport;
+    const roll: AudioGraphCommand = { kind: 'set-transport', playing: true, ...position };
+    if (monitorShadowed === undefined) {
+        return { schemaVersion: 1, commands: [roll] };
+    }
+    return { schemaVersion: 1, commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll] };
 }
 
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
@@ -353,7 +355,7 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
 
     async function apply(
         batch: AudioGraphCommandBatch,
-        finalizeTransport?: () => Readonly<{ positionSeconds: number; locate: boolean }>
+        finalizeTransport?: () => NativeRollTransport
     ): Promise<AudioGraphApplyResult> {
         if (disposed) {
             return rejected('backend disposed');
@@ -438,7 +440,7 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
         /** A single roll's final position and carrier handoff, after material preparation. */
         rollAtFinalAdmission(
             positionSeconds: number,
-            finalize: () => Readonly<{ positionSeconds: number; locate: boolean }>
+            finalize: () => NativeRollTransport
         ): Promise<AudioGraphApplyResult> {
             return apply(createNativeRollBatch({ positionSeconds }), finalize);
         },
