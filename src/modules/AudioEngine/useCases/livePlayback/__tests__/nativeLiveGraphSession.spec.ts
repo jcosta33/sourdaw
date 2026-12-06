@@ -29,6 +29,7 @@ import {
     type AudioGraphCommandBatch,
 } from '../../../models/AudioGraphBackend';
 import { type EngineTransportMaps, type EngineTransportPosition } from '../../../models/EngineTransportPosition';
+import { startInputMonitoring as startInputMonitoringRepo } from '../../../repositories/audioRecorder/inputMonitoring';
 import { readSettledDefaultMonitorTrackIds } from '../../../repositories/audioRecorder/readSettledDefaultMonitorTrackIds';
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { getEngineTransportPosition } from '../../../repositories/engineTransport/getEngineTransportPosition';
@@ -43,8 +44,10 @@ import {
     type OfflinePpqEndpointProjector,
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
+import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
 import { audioDeviceStore } from '../../audioDeviceSelection/helpers';
 import { setInputDevice } from '../../audioDeviceSelection/setInputDevice';
+import { startInputMonitoring } from '../../audioRecorder/startInputMonitoring';
 import { stopTrackInputMonitoring } from '../../audioRecorder/stopTrackInputMonitoring';
 import { updateDeviceBypass } from '../../deviceControls/updateDeviceBypass';
 import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
@@ -176,6 +179,10 @@ vi.mock('../../../repositories/nativeGraph/probeNativeGraphTransport', () => ({
         mocks.onProbe();
         return Promise.resolve(mocks.availability as NativeGraphAvailability);
     },
+}));
+vi.mock('../../../repositories/audioRecorder/inputMonitoring', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../repositories/audioRecorder/inputMonitoring')>()),
+    startInputMonitoring: vi.fn(),
 }));
 vi.mock('../../../repositories/audioRecorder/readSettledDefaultMonitorTrackIds', () => ({
     readSettledDefaultMonitorTrackIds: vi.fn(() => []),
@@ -2277,6 +2284,94 @@ describe('startNativeLiveGraphSession', () => {
         await nativeLiveGraphSession.pending;
         expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['other']));
         expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+    });
+
+    it.each([false, true])('hands a default On grant back after Off (pending: %s)', async (offPending) => {
+        const playback = PLAYING_PROGRAMME.playbacksByStripId.get('audio-1')?.[0];
+        if (!playback) {
+            throw new Error('the programme fixture must expose its audio playback');
+        }
+        mocks.programmeOverride = {
+            ...PLAYING_PROGRAMME,
+            playbacksByStripId: new Map([
+                ['mic', [{ ...playback, trackId: 'mic' }]],
+                ['other', [{ ...playback, trackId: 'other' }]],
+            ]),
+        };
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' }), createTrack({ id: 'other' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        setInputMonitoringProjectAccess({
+            captureRootIdentity: () => 'root',
+            hasTrack: () => false,
+            readTrack: () => null,
+            subscribe: () => () => undefined,
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        const engine = {
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        };
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValue(engine);
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+        const batchCount = appliedBatches().length;
+        vi.mocked(startInputMonitoringRepo).mockResolvedValueOnce(true);
+        expect(await startInputMonitoring('mic', null)).toBe(true);
+        await nativeLiveGraphSession.pending;
+        expect(appliedBatches()).toHaveLength(batchCount);
+        const offReply = Promise.withResolvers<typeof APPLIED>();
+        const offRequested = Promise.withResolvers<void>();
+        if (offPending) {
+            mocks.applyGraphCommands.mockImplementationOnce(() => {
+                offRequested.resolve();
+                return offReply.promise;
+            });
+        }
+        stopTrackInputMonitoring('mic');
+        if (offPending) {
+            await offRequested.promise;
+        } else {
+            await nativeLiveGraphSession.pending;
+            expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+        }
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+        vi.mocked(startInputMonitoringRepo).mockResolvedValueOnce(false);
+        expect(await startInputMonitoring('mic', null)).toBe(false);
+        const staleGrant = Promise.withResolvers<boolean>();
+        vi.mocked(startInputMonitoringRepo).mockReturnValueOnce(staleGrant.promise);
+        const stale = startInputMonitoring('mic', null);
+        stopTrackInputMonitoring('mic');
+        staleGrant.resolve(true);
+        expect(await stale).toBe(true);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+        const callback = Promise.withResolvers<EngineTransportPosition>();
+        const requested = Promise.withResolvers<void>();
+        vi.mocked(getEngineTransportPosition).mockImplementationOnce(() => {
+            requested.resolve();
+            return callback.promise;
+        });
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 8 });
+        vi.mocked(startInputMonitoringRepo).mockResolvedValueOnce(true);
+        expect(await startInputMonitoring('mic', null)).toBe(true);
+        if (offPending) {
+            offReply.resolve(APPLIED);
+        }
+        await vi.waitFor(() =>
+            expect(appliedBatches().at(-1)?.commands).toEqual([{ kind: 'release-track-input-carrier', trackId: 'mic' }])
+        );
+        await requested.promise;
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+        callback.resolve(engine);
+        await nativeLiveGraphSession.pending;
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['other']));
     });
 
     it('keeps the Web input when readiness belongs to a different native engine', async () => {

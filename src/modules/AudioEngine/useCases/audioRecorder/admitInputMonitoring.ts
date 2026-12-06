@@ -1,6 +1,6 @@
 import { startInputMonitoring as startInputMonitoringRepo } from '../../repositories/audioRecorder/inputMonitoring';
 import { captureInputMonitoringProjectRootIdentity } from '../../stores/inputMonitoringProjectAccess';
-import { retireNativeInputMonitoring } from '../livePlayback/retireNativeInputMonitoring';
+import { hasNativeInputMonitor, retireNativeInputMonitoring } from '../livePlayback/retireNativeInputMonitoring';
 
 import { inputMonitoringAdmissions, type Admission, type ReadIntent } from './inputMonitoringAdmission';
 
@@ -42,6 +42,17 @@ export function admitInputMonitoring(
         return current.canAttach === false ? 'retain' : true;
     };
     return startInputMonitoringRepo(trackId, requestedInputId, isCurrent).then((opened) => {
+        if (
+            opened &&
+            requestedInputId === null &&
+            intent.inputMonitoring === 'on' &&
+            inputMonitoringAdmissions.get(trackId) === admission &&
+            isCurrent() === true &&
+            readAuthorizedIntent()?.inputMonitoring === 'on' &&
+            !hasNativeInputMonitor(trackId)
+        ) {
+            retireNativeInputMonitoring(trackId, 'retarget');
+        }
         if (!opened && inputMonitoringAdmissions.get(trackId) === admission) {
             const current = readAuthorizedIntent();
             // A held retarget can outlive its cancelled old grant. Keep its
