@@ -121,11 +121,20 @@ export type NativeGraphWireMidiNote = Readonly<{
 /** `MidiChannelEventPayload` in `graph.rs`; the contract's own shape is already wire-safe. */
 export type NativeGraphWireMidiChannelEvent = AudioGraphMidiChannelEvent;
 
+/** Live CLAP input address used by the native-only graph contract. */
+type NativeClapDetectorTarget = Readonly<{
+    deviceId: string;
+    instanceId: string;
+    enginePluginId: number;
+    engineIncarnation: string;
+    portId: number;
+}>;
+
 /**
  * `GraphCommandPayload` in `graph.rs`. Everything the contract already states
- * in wire-safe terms is carried by its contract type; only the two variants
- * whose payload differs from the contract (`Device`, the clip source) name
- * wire types of their own.
+ * in wire-safe terms is carried by its contract type. Device and clip
+ * sources have their own wire types, and CLAP detector commands belong
+ * to the native wire contract alone.
  */
 export type NativeGraphWireCommand =
     | Readonly<{
@@ -147,6 +156,13 @@ export type NativeGraphWireCommand =
           contributesAudio: boolean;
       }>
     | Readonly<{ kind: 'set-track-output'; trackId: string; target: AudioGraphRouteTarget }>
+    | Readonly<{
+          kind: 'connect-clap-detector';
+          sourceStripId: string;
+          sourceChannel: 'left' | 'right';
+          target: NativeClapDetectorTarget;
+      }>
+    | Readonly<{ kind: 'disconnect-clap-detector'; target: NativeClapDetectorTarget }>
     | Readonly<{ kind: 'set-track-input-monitoring'; trackId: string; enabled: boolean }>
     | Readonly<{ kind: 'release-track-input-carrier'; trackId: string }>
     | Readonly<{ kind: 'add-send'; trackId: string; busId: string; tap: AudioGraphSendTap; level: number }>

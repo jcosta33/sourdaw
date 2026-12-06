@@ -413,6 +413,7 @@ export function startPlayheadScheduler(
     // here too: the count must describe the same epoch the store position
     // does, or a backwards capture bounds at the wrong traversal.
     playheadClockRef.generation = schedulerGeneration;
+    schedulerSession.browserPreviewClock = null;
     playheadWrapCountRef.current = 0;
     playheadClockRef.pendingLoopSeam = null;
     schedulerSession.lastScheduledBeat = state.playheadPosition - INITIAL_HIGH_WATER_OFFSET_BEATS;
@@ -484,6 +485,7 @@ export function startPlayheadScheduler(
         if (!initial && initialSchedulingAnchor !== undefined && now < initialSchedulingAnchor) {
             return;
         }
+        schedulerSession.observeTempoPreviewClock?.();
         const nativeCaptureBeat = readNativeEngineCursorBeats();
         const captureRead = readCapture();
         const browserCapture = captureRead.carrier === 'browser';
@@ -1147,6 +1149,11 @@ export function startPlayheadScheduler(
             }
             playheadClockRef.beat = publishedBeat;
             playheadClockRef.audioTimeSeconds = now;
+            schedulerSession.browserPreviewClock = {
+                epoch: schedulerSession.discontinuityEpoch,
+                tempo: current.tempo,
+                tempoChanges: liveChanges,
+            };
             // A late wrap (or the seam-edit re-anchor) commits its wrapped position
             // this tick, so the published beat above is the first wrapped one and
             // the wrap count moves with it, before a seam the wrapped pass
