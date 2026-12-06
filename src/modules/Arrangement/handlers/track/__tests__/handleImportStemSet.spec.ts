@@ -65,6 +65,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         getSidechainTargetCapability: actual.getSidechainTargetCapability,
         findMidiTransformDevice: actual.findMidiTransformDevice,
         findPadOutputHost: actual.findPadOutputHost,
@@ -72,6 +73,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isMidiTransformDevice: actual.isMidiTransformDevice,
         hostsPadOutputs: actual.hostsPadOutputs,
         builtinSynthVoice: { read: vi.fn() },
+        clearReportedLatency: vi.fn(),
         startFaustNote: vi.fn(),
         soundsNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
@@ -124,6 +126,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         isFaustInstrumentModule: vi.fn(() => false),
         registerFaustDSP: vi.fn(),
         activateExternalPlugin: mocks.activateExternalPlugin,
+        unloadPluginCarryingLiveState: vi.fn(() => Promise.resolve()),
         isFaustModule: actual.isFaustModule,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,

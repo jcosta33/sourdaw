@@ -158,6 +158,7 @@ export type RoleCredentials = {
 };
 
 export type MintPermissions = {
+    actions?: 'write';
     contents?: 'read' | 'write';
     pull_requests?: 'read' | 'write';
     issues?: 'read' | 'write';
@@ -1088,6 +1089,12 @@ function normalizePem(value: string): string {
 function assertMintedPermissions(requested: MintPermissions, granted: Record<string, string>): void {
     if (requested.contents === 'read' && granted.contents === 'write') {
         fail('reviewer installation token granted contents: write');
+    }
+    if (requested.actions === 'write' && granted.actions !== 'write') {
+        fail(
+            `installation token actions is ${granted.actions ?? '<missing>'}; deliver needs actions: write to ` +
+                'dispatch ledger-measurement.yml, so the author App installation must grant Actions write'
+        );
     }
     for (const [name, expected] of Object.entries(requested)) {
         if (granted[name] !== expected) {

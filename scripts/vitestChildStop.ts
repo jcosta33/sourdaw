@@ -1,4 +1,4 @@
-import { descendantsOf, readProcessListing, type ProcessListingRow } from './processSnapshot.ts';
+import { descendantsOf, readProcessListing, type ProcessListing, type ProcessListingRow } from './processSnapshot.ts';
 
 import type { ChildProcess } from 'node:child_process';
 
@@ -6,7 +6,7 @@ import type { ChildProcess } from 'node:child_process';
 export const POST_KILL_WAIT_MS = 2_000;
 
 export type ChildStopHost = {
-    listProcesses: () => ProcessListingRow[] | undefined;
+    listProcesses: () => ProcessListing | undefined;
     report: (line: string) => void;
 };
 
@@ -35,13 +35,14 @@ async function exitedWithin(exited: Promise<true>, ms: number): Promise<boolean>
 }
 
 function listDescendants(child: ChildProcess, host: ChildStopHost): ProcessListingRow[] {
-    const rows = host.listProcesses();
-    if (rows === undefined) {
+    const listing = host.listProcesses();
+    if (listing === undefined) {
         host.report('process listing unavailable: the process table could not be read');
         return [];
     }
-    const descendants = descendantsOf(rows, child.pid ?? 0);
-    host.report(`vitest descendants before stop:\n${descendants.map(formatRow).join('\n') || '(none)'}`);
+    const descendants = descendantsOf(listing.rows, child.pid ?? 0);
+    const skipped = listing.skipped === 0 ? '' : `\n(${listing.skipped} process table lines could not be parsed)`;
+    host.report(`vitest descendants before stop:\n${descendants.map(formatRow).join('\n') || '(none)'}${skipped}`);
     return descendants;
 }
 
@@ -54,7 +55,7 @@ function reportLeftRunning(before: ProcessListingRow[], host: ChildStopHost): vo
     if (before.length === 0) {
         return;
     }
-    const after = host.listProcesses();
+    const after = host.listProcesses()?.rows;
     if (after === undefined) {
         return;
     }
@@ -69,6 +70,8 @@ function reportLeftRunning(before: ProcessListingRow[], host: ChildStopHost): vo
  * Stops only the Vitest child, through its handle: `signal`, then SIGKILL after graceMs without an
  * 'exit', then one bounded wait. ChildProcess.kill signals only while its handle is set, and the
  * handle is cleared in onexit before 'exit' is emitted, so a reaped child's pid is never signalled.
+ * Worst case, with the default grace: two 5 s listings, the 5 s grace and the 2 s post-kill wait,
+ * about 17 s.
  */
 export async function stopVitestChild(
     child: ChildProcess,

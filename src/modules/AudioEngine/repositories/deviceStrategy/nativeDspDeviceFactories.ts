@@ -44,6 +44,8 @@ export type NativeDspNode = {
     runtimeHealthCheck?: () => Promise<void>;
     /** Consumes captured setup before the constructed strategy can admit rendering. */
     completeOfflineSetup?: () => Promise<void>;
+    /** Set by every latent device: its engine's latency in frames after every parameter already posted. */
+    requestLatencySamples?: () => Promise<number>;
 };
 
 /**

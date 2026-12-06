@@ -53,6 +53,7 @@ import { isLeftAsWritten } from './isLeftAsWritten';
 import { kindNounFitsNamedObject } from './kindNounFitsNamedObject';
 import {
     DEVICE_CONTROL_WORDS,
+    EFFECT_LEVEL_QUALIFIER_WORDS,
     LEVEL_CARRIER_VERBS,
     LEVEL_NOUN_PREPOSITIONS,
     SONG_SECTION_NOUNS,
@@ -293,7 +294,7 @@ function isHeadLevelWord(word: string, previous: ClauseToken | undefined, levelW
  * Whether a word names something other than how the level moves: a project object its name hides ("mix"
  * beside a Mix parameter), a kind of object or a destination ("clip", "send", "band", "master"), a mixer
  * control other than the level ("pan"), a measured metric ("peak") or a device's own control
- * ("threshold"). The level nouns name the fader itself, whatever object shares their name.
+ * ("threshold"), or an effect word that makes the level noun an effect's ("the fx volume"). The level nouns name the fader itself, whatever object shares their name.
  */
 function namesOtherThanLevel(token: ClauseWord): boolean {
     if (LEVEL_CONTROL_WORDS.includes(token.word)) {
@@ -302,14 +303,21 @@ function namesOtherThanLevel(token: ClauseWord): boolean {
     if (token.inName) {
         return true;
     }
-    return withSingularForm(token.word).some(
-        (form) =>
-            KIND_NOUNS.has(form) ||
-            LEVEL_DESTINATION_NOUNS.includes(form) ||
-            CONTROL_WORDS.has(form) ||
-            METRIC_NAME_WORDS.has(form) ||
-            DEVICE_CONTROL_WORDS.includes(form)
+    return (
+        withSingularForm(token.word).some(
+            (form) =>
+                KIND_NOUNS.has(form) ||
+                LEVEL_DESTINATION_NOUNS.includes(form) ||
+                CONTROL_WORDS.has(form) ||
+                METRIC_NAME_WORDS.has(form) ||
+                DEVICE_CONTROL_WORDS.includes(form)
+        ) || isEffectLevelQualifier(token.word)
     );
+}
+
+/** An effect word that makes a level noun an effect's: "fx", "delays". */
+function isEffectLevelQualifier(word: string): boolean {
+    return withSingularForm(word).some((form) => EFFECT_LEVEL_QUALIFIER_WORDS.includes(form));
 }
 
 /**
@@ -393,10 +401,20 @@ function holdsOneTarget(tokens: readonly ClauseToken[]): boolean {
  * slot a reference reading may still resolve ("raise the vocal by 2 dB" for a track called Vocals). With
  * no reference to say which words are the target, a second run ("raise the vocal on the snare") may name
  * a second object, so the clause is not read, and so is a word naming something other than the level
- * ("raise the vocal send by 3 dB").
+ * ("raise the vocal send by 3 dB"). An effect word is not such a word here: with no reference beside
+ * it, it is the slot itself ("lower the delay volume" for a bus called Delays), which the reference
+ * reading must still resolve to the track.
  */
 function readsUnmaskedSlot(tokens: readonly ClauseToken[], levelWords: ReadonlySet<string>): boolean {
-    if (tokens.some((token) => token.kind === 'word' && !isTrackKindNoun(token.word) && namesOtherThanLevel(token))) {
+    if (
+        tokens.some(
+            (token) =>
+                token.kind === 'word' &&
+                !isTrackKindNoun(token.word) &&
+                !isEffectLevelQualifier(token.word) &&
+                namesOtherThanLevel(token)
+        )
+    ) {
         return false;
     }
     let slotRuns = 0;

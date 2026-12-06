@@ -206,8 +206,6 @@ describe('duplicateSelectedClipsForward redo never leaves a copy on a non-reside
     });
 
     afterEach(async () => {
-        configureLiveAudioBufferReferences(null);
-        configureHistoryAudioBufferReferences(null);
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
         clearUndoHistory();
         resetActionReplayAuthority();
@@ -220,7 +218,6 @@ describe('duplicateSelectedClipsForward redo never leaves a copy on a non-reside
         await settleAudioPersistence();
         audioBufferCache.clear();
         await settleAudioPersistence();
-        configureDurableAudioBufferOwnership(null);
     });
 
     it('restores the copy on a resident buffer when its source is still present', async () => {

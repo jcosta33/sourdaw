@@ -998,10 +998,15 @@ describe('Inspector continuous parameter gestures through real history', () => {
                     tracks: change === 'duplicate-owner' ? [track, { ...track, id: 'other-track' }] : [track],
                 });
             });
+            // The seeded tracks are a store write that lands in the document on
+            // the next animation frame and is then re-projected with defaults.
+            // Settle it now so `before` is the projected truth, not a frame-timing artefact.
+            settlePendingProjectWritesAndCaptureRevision();
             const before = structuredClone(trackStore.value?.tracks);
             moveKnob(70, control);
             endKnob(control);
             await waitFor(() => expect(notifyUser).toHaveBeenCalledWith(expect.any(String), 'warning'));
+            settlePendingProjectWritesAndCaptureRevision();
             expect(trackStore.value?.tracks).toEqual(before);
             expect(depth()).toBe(0);
             if (change === 'changed-value') {

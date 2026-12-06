@@ -17,8 +17,6 @@ import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import {
     cacheAudioBuffer,
     configureDurableAudioBufferOwnership,
-    configureHistoryAudioBufferReferences,
-    configureLiveAudioBufferReferences,
     garbageCollectCachedAudioBuffersByAge,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
@@ -197,8 +195,6 @@ describe('undo history audio buffer residency (#6003)', () => {
     });
 
     afterEach(async () => {
-        configureLiveAudioBufferReferences(null);
-        configureHistoryAudioBufferReferences(null);
         // No saved project owns this file's PCM, so the store clear may delete it.
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
         clearUndoHistory();
@@ -212,7 +208,6 @@ describe('undo history audio buffer residency (#6003)', () => {
         await settleAudioPersistence();
         audioBufferCache.clear();
         await settleAudioPersistence();
-        configureDurableAudioBufferOwnership(null);
     });
 
     it('lets a stored deleted take go and rehydrates it before undo restores the clip', async () => {

@@ -7,6 +7,8 @@
  * Effect processor: reads from inputs[0], writes to outputs[0].
  */
 
+import { applyBacteriaParam } from '../models/BacteriaRuntimeControl';
+import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { BacteriaInstance, initSync } from '../wasm/daw_dsp.js';
@@ -22,43 +24,6 @@ import { WasmView } from './wasmView';
  */
 export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 export const LATENCY_CHANGED_MESSAGE_TYPE = 'latency-changed';
-
-/** Bacteria passes param names through as-is (Rust engine uses camelCase matching). */
-const PARAM_MAP: Record<string, string> = {
-    mix: 'mix',
-    inputGain: 'inputGain',
-    outputGain: 'outputGain',
-    bypass: 'bypass',
-    bandCount: 'bandCount',
-    crossoverFreq1: 'crossoverFreq1',
-    crossoverFreq2: 'crossoverFreq2',
-    crossoverFreq3: 'crossoverFreq3',
-    crossoverFreq4: 'crossoverFreq4',
-    crossoverFreq5: 'crossoverFreq5',
-    crossoverSlope: 'crossoverSlope',
-    crossoverMode: 'crossoverMode',
-    globalRouting: 'globalRouting',
-    macro1: 'macro1',
-    macro2: 'macro2',
-    macro3: 'macro3',
-    macro4: 'macro4',
-    macro5: 'macro5',
-    macro6: 'macro6',
-    macro7: 'macro7',
-    macro8: 'macro8',
-    lfo1Rate: 'lfo1Rate',
-    lfo1Shape: 'lfo1Shape',
-    lfo1Amount: 'lfo1Amount',
-    lfo2Rate: 'lfo2Rate',
-    lfo2Shape: 'lfo2Shape',
-    lfo2Amount: 'lfo2Amount',
-    envFollowerAttack: 'envFollowerAttack',
-    envFollowerRelease: 'envFollowerRelease',
-    lorenzSigma: 'lorenzSigma',
-    lorenzRho: 'lorenzRho',
-    lorenzBeta: 'lorenzBeta',
-    lorenzSpeed: 'lorenzSpeed',
-};
 
 type UnknownRecord = Record<string, unknown>;
 type ScheduledControl = {
@@ -188,6 +153,8 @@ class BacteriaProcessor extends AudioWorkletProcessor {
                     this._sabSeqView = new Int32Array(msg.sab, msg.byteOffset, 32);
                 } else if (msg.type === 'set-mod-assignments') {
                     this._setModAssignments(msg);
+                } else if (isLatencyReportRequest(msg)) {
+                    this._reportLatency();
                 } else if (this._initializeFallbackControl(msg)) {
                     return;
                 } else {
@@ -349,11 +316,19 @@ class BacteriaProcessor extends AudioWorkletProcessor {
             return;
         }
         const oldLatency = this._instance.get_latency_samples();
-        this._instance.set_param(PARAM_MAP[parameterId] ?? parameterId, value);
+        applyBacteriaParam(this._instance, parameterId, value);
         const nextLatency = this._instance.get_latency_samples();
         if (reportLatency && nextLatency !== oldLatency) {
             this.port.postMessage({ type: LATENCY_CHANGED_MESSAGE_TYPE, latency: nextLatency });
         }
+    }
+
+    _reportLatency(): void {
+        if (!this._instance || this._faulted) {
+            this.port.postMessage(createLatencyReport(null));
+            return;
+        }
+        this.port.postMessage(createLatencyReport(this._instance.get_latency_samples()));
     }
 
     _applyDueFallbackControls(): void {

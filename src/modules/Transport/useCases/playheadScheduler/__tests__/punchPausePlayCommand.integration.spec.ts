@@ -399,7 +399,6 @@ describe('automatic punch Pause and Play with real recording commits', () => {
         }
         // Removal runs under the same exclusive lock as the durability writes.
         await withProjectAudioStorageLock(() => Promise.resolve());
-        configureDurableAudioBufferOwnership(null);
         disposePlayheadScheduler();
         clearHandlerRegistry();
         clearUndoHistory();

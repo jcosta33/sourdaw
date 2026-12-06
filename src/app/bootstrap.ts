@@ -33,9 +33,6 @@ import {
     setClipAudioAssetStager,
     setTimeOperationDependencies,
     setVcaRuntimeProjectionDependencies,
-    getDeviceContractVersionForCommand,
-    getDeviceTypesForCommandDeviceIds,
-    reserveNextTrackColorForCommand,
 } from '#/modules/Arrangement/useCases';
 import { setMixAnalysisDisplayLifecycle } from '#/modules/AudioAnalysis/useCases';
 import {
@@ -76,38 +73,24 @@ import {
     commandBatchPreflightPort,
     commandBatchPreviewPort,
     configureCommandBatchIdempotency,
-    commandDeviceVersionsPort,
     executeUserAppAction,
     getExecutableAppActionGroundingCatalog,
     registerProductionCommandHandlers,
-    productionBriefAdmissionPort,
-    setActionHistoryMetadataPort,
-    commandProjectRevisionPort,
     commandProjectDivergencePort,
     getVersionedCommandBatchCommitDisposition,
-    commandTrackDefaultsPort,
     commandRuntimeRepairPort,
     setCommandEventBus,
     syncActionReplayMetadata,
     resetActionReplayAuthority,
-    stampSessionUndoWitness,
 } from '#/modules/Command/useCases';
 import { setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
 import {
-    agentProjectInspectionPort,
     initBranchState,
-    captureProjectRevision,
-    settledProjectRevisionMatchesLiveIgnoringSaveWrites,
     inspectAgentProjectDivergence,
     createCommandPreviewWorkspace,
     createCommandRecoveryWorkspace,
-    markActionHistoryEntryReverted,
-    recordActionHistoryEntries,
-    recordActionHistoryEntry,
     subscribeToPublishedActionHistory,
-    clearActionHistory as clearCrdtActionHistory,
     registerCrdtStorageRuntime,
-    sessionUndoWitnessStampPort,
 } from '#/modules/CrdtDocument/useCases';
 import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
 import {
@@ -135,15 +118,10 @@ import {
     setWebMidiRealtimeProcessor,
     setWebMidiRuntimeEventBus,
 } from '#/modules/MIDI/useCases';
-import {
-    getExternalPluginContractVersionForCommand,
-    registerReleasedStripReportSink,
-} from '#/modules/PluginHost/useCases';
+import { registerReleasedStripReportSink } from '#/modules/PluginHost/useCases';
 import {
     agentCapabilityDiscoveryPort,
     getDurableProjectOwnerId,
-    productionBriefActionBatchAdmission,
-    subscribeToProductionBriefChanges,
     initGrooveTemplateDirtyTracking,
     initPluginStateDirtyTracking,
     initProjectDirtyTracking,
@@ -174,10 +152,7 @@ import { configureYeastRuntime, processRealtimeMidiInput, teardownYeastRuntime }
 import { logCapabilities } from '#/utils/capabilities';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import {
-    captureAgentProjectInspectionState,
-    captureCommandBatchPreflightState,
-} from './captureCommandBatchPreflightState';
+import { captureCommandBatchPreflightState } from './captureCommandBatchPreflightState';
 import { composeGrandBoule } from './composeGrandBoule';
 import { configureAudioEngineRuntime } from './configureAudioEngineRuntime';
 import { configureOfflineRenderProjections } from './configureOfflineRenderProjections';
@@ -194,6 +169,7 @@ import { nativeModAssignments } from './nativeModAssignments';
 import { acquireNativeSampleBank, nativeSampleBankKey } from './nativeSampleBanks';
 import { prepareOfflineDeviceSetup, captureOfflineDeviceSetup } from './prepareOfflineDeviceSetup';
 import { projectNativeDeviceState } from './projectNativeDeviceState';
+import { registerCommandPorts } from './registerCommandPorts';
 import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
 import { registerGlobalErrorHandlers } from './registerGlobalErrorHandlers';
@@ -220,17 +196,7 @@ function registerCorePorts(): void {
     registerKernelPorts();
     registerLiveMidiInputPorts();
     configureCommandBatchIdempotency({ canExecute: canExecuteCommandBatch });
-    setActionHistoryMetadataPort({
-        record: recordActionHistoryEntry,
-        recordBatch: recordActionHistoryEntries,
-        markReverted: markActionHistoryEntryReverted,
-        clear: clearCrdtActionHistory,
-    });
-    sessionUndoWitnessStampPort.setProvider(stampSessionUndoWitness);
-    productionBriefAdmissionPort.setGuard(productionBriefActionBatchAdmission.capture);
-    productionBriefAdmissionPort.setSubscription(subscribeToProductionBriefChanges);
-    commandProjectRevisionPort.setProvider(captureProjectRevision);
-    commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(settledProjectRevisionMatchesLiveIgnoringSaveWrites);
+    registerCommandPorts();
     configureAudioEngineRuntime();
     commandBatchPreflightPort.setProvider(captureCommandBatchPreflightState);
     // AiRuntime publishes the capability catalog and imports Project, so capability
@@ -239,17 +205,10 @@ function registerCorePorts(): void {
     // The same manifest, so an external client is offered the operations this
     // build actually publishes and hears the rest as deferred.
     externalClientManifestPort.setProvider(getAgentProtocolManifest);
-    agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
     commandProjectDivergencePort.setProvider(inspectAgentProjectDivergence);
     commandBatchPreviewPort.setProvider(createCommandPreviewWorkspace);
     commandBatchPreviewPort.setRecoveryProvider(createCommandRecoveryWorkspace);
     commandRuntimeRepairPort.setProvider(repairRuntimeGraphFromProject);
-    commandDeviceVersionsPort.setDeviceTypeResolver(getDeviceTypesForCommandDeviceIds);
-    commandDeviceVersionsPort.setResolver(
-        (deviceType) =>
-            getDeviceContractVersionForCommand(deviceType) ?? getExternalPluginContractVersionForCommand(deviceType)
-    );
-    commandTrackDefaultsPort.setTrackColorProvider(reserveNextTrackColorForCommand);
     subscribeToPublishedActionHistory({
         onHistory: syncActionReplayMetadata,
         onRootReplaced: resetActionReplayAuthority,

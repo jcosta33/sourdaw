@@ -2362,6 +2362,70 @@ describe('shellPort postReview state verification', () => {
         };
     }
 
+    it('reads opt-in only from a governing Git object reachable from the trusted pin', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-policy-object-'));
+        const previous = process.env.SOURDAW_TRUSTED_ORIGIN_COMMIT;
+        try {
+            runGit(root, ['init', '-b', 'main']);
+            writeFileSync(join(root, 'AGENTS.md'), '# Review\n');
+            runGit(root, ['add', 'AGENTS.md']);
+            runGit(root, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'old']);
+            const old = runGit(root, ['rev-parse', 'HEAD']);
+            writeFileSync(join(root, 'AGENTS.md'), '# Review\n<!-- sourdaw-review-same-model-blind-sessions-v1 -->\n');
+            const port = shellPort(session, root);
+            process.env.SOURDAW_TRUSTED_ORIGIN_COMMIT = old;
+            expect(port.sameModelBlindSessionsPolicy!(old)).toBe(false);
+            runGit(root, ['checkout', '-b', 'unmerged']);
+            runGit(root, ['add', 'AGENTS.md']);
+            runGit(root, [
+                '-c',
+                'user.name=Fixture',
+                '-c',
+                'user.email=fixture@example.test',
+                'commit',
+                '-m',
+                'marker',
+            ]);
+            const marker = runGit(root, ['rev-parse', 'HEAD']);
+            expect(port.sameModelBlindSessionsPolicy!(marker)).toBe(false);
+            process.env.SOURDAW_TRUSTED_ORIGIN_COMMIT = marker;
+            expect(port.sameModelBlindSessionsPolicy!(marker)).toBe(true);
+            expect(port.sameModelBlindSessionsPolicy!(old)).toBe(false);
+            writeFileSync(join(root, 'other.txt'), 'stack parent\n');
+            runGit(root, ['add', 'other.txt']);
+            runGit(root, [
+                '-c',
+                'user.name=Fixture',
+                '-c',
+                'user.email=fixture@example.test',
+                'commit',
+                '-m',
+                'stack parent',
+            ]);
+            const inherited = runGit(root, ['rev-parse', 'HEAD']);
+            expect(port.sameModelBlindSessionsPolicy!(inherited)).toBe(true);
+            writeFileSync(join(root, 'AGENTS.md'), '# Review\n');
+            runGit(root, ['add', 'AGENTS.md']);
+            runGit(root, [
+                '-c',
+                'user.name=Fixture',
+                '-c',
+                'user.email=fixture@example.test',
+                'commit',
+                '-m',
+                'remove marker',
+            ]);
+            expect(port.sameModelBlindSessionsPolicy!(runGit(root, ['rev-parse', 'HEAD']))).toBe(false);
+        } finally {
+            if (previous === undefined) {
+                delete process.env.SOURDAW_TRUSTED_ORIGIN_COMMIT;
+            } else {
+                process.env.SOURDAW_TRUSTED_ORIGIN_COMMIT = previous;
+            }
+            removeTemporaryDirectory(root);
+        }
+    });
+
     it('fails loudly, naming both the requested event and the recorded state, when GitHub coerces the review', () => {
         const capture = fakeCapture({
             id: 4985383093,
@@ -5755,6 +5819,237 @@ describe('fresh reviewer dossier publication', () => {
                 }
             }
         );
+
+        function reviewCliDependencies(root: string, port: PublishReviewPort, onLock: () => void = () => undefined) {
+            const journal = vi.fn();
+            const lock = vi.fn();
+            const dependencies: PublishReviewCoordinatorDependencies = {
+                primaryRoot: () => root,
+                serializeMutation: async (_root, _number, operation) => {
+                    lock();
+                    onLock();
+                    return operation({
+                        ownerOid: 'f'.repeat(40),
+                        journalReviewPublication: journal,
+                        markRemoteMutationAttempt: () => undefined,
+                        markDefinitiveNoMutationHttpStatus: () => undefined,
+                        registerSuccessfulCompletion: () => undefined,
+                    });
+                },
+                authenticateReviewer: async () => ({
+                    minted: { actorNodeId: REVIEWER_BOT_NODE_ID },
+                    session: { configDir: '/tmp', env: {}, dispose: () => undefined },
+                }),
+                repositoryName: () => 'jcosta33/sourdaw',
+                reviewPort: () => port,
+                publish: publishPreparedReview,
+            };
+            return { dependencies, lock, journal };
+        }
+
+        function sessionDraws(): ReviewDraw[] {
+            return defaultDraws.map((draw, index) => ({ ...draw, session: { id: `private-${index}`, headSha: head } }));
+        }
+
+        it('publishes fresh same-model blind sessions through the CLI on an opted-in governing base', async () => {
+            const draws = defaultDraws.map((draw, index) => ({
+                ...draw,
+                session: { id: `private-launch-${index}`, headSha: head },
+            }));
+            const fixture = dossierFixture({
+                plan: riskPlan(),
+                labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
+                document: {
+                    ...reviewDocument,
+                    reviewerModel: 'gpt-6-luna',
+                    body: 'Reviewed with (gpt-6-luna).',
+                    draws,
+                },
+            });
+            const policy = vi.fn((candidate: string) => candidate === base);
+            const port = {
+                ...fixture.port,
+                assertApprovalContext: () => ({ ...approvalContext(head, number), baseSha: base }),
+                sameModelBlindSessionsPolicy: policy,
+                liveReviewMergeBase: () => base,
+            };
+            const { dependencies } = reviewCliDependencies(fixture.root, port);
+            try {
+                await expect(runPublishReviewCli([String(number)], dependencies)).resolves.toBe(0);
+                expect(fixture.posted.review).toMatchObject({
+                    commitId: head,
+                    event: 'APPROVE',
+                    body: 'Reviewed with (gpt-6-luna).',
+                });
+                expect(policy).toHaveBeenCalledExactlyOnceWith(base);
+                expect(JSON.stringify(fixture.readDossier())).not.toContain('private-launch-');
+            } finally {
+                removeTemporaryDirectory(fixture.root);
+            }
+        });
+
+        const stanceVariants = ['correctness', 'CORRECTNESS', 'Correctness'];
+
+        it.each([
+            [
+                'missing receipt',
+                (draws: ReviewDraw[]): ReviewDraw[] =>
+                    draws.map((draw, index) => {
+                        if (index !== 0) {
+                            return draw;
+                        }
+                        return {
+                            stance: draw.stance,
+                            reviewerModel: draw.reviewerModel,
+                            tier: draw.tier,
+                            outcome: draw.outcome,
+                        };
+                    }),
+                true,
+                /distinct private sessions/u,
+            ],
+            [
+                'duplicate ID',
+                (draws: ReviewDraw[]): ReviewDraw[] =>
+                    draws.map((draw, i) => (i === 1 ? { ...draw, session: { id: 'private-0', headSha: head } } : draw)),
+                true,
+                /distinct private sessions/u,
+            ],
+            [
+                'stale head',
+                (draws: ReviewDraw[]): ReviewDraw[] =>
+                    draws.map((draw, i) =>
+                        i === 0 ? { ...draw, session: { id: 'private-0', headSha: 'e'.repeat(40) } } : draw
+                    ),
+                true,
+                /distinct private sessions/u,
+            ],
+            ['old base', (draws: ReviewDraw[]): ReviewDraw[] => draws, false, /modelExhaustion/u],
+            [
+                'insufficient stances',
+                (draws: ReviewDraw[]): ReviewDraw[] =>
+                    draws.map((draw, i) => ({
+                        ...draw,
+                        stance: stanceVariants[i] ?? draw.stance,
+                    })),
+                true,
+                /distinct stances/u,
+            ],
+        ])('refuses %s through the CLI before any side effect', async (_name, change, optedIn, error) => {
+            const fixture = dossierFixture({
+                plan: riskPlan(),
+                labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
+                document: {
+                    ...reviewDocument,
+                    reviewerModel: 'gpt-6-luna',
+                    body: 'Reviewed with (gpt-6-luna).',
+                    draws: change(sessionDraws()),
+                },
+            });
+            fixture.port.sameModelBlindSessionsPolicy = () => optedIn;
+            fixture.port.assertApprovalContext = () => ({ ...approvalContext(head, number), baseSha: base });
+            const { dependencies, lock, journal } = reviewCliDependencies(fixture.root, fixture.port);
+            try {
+                await expect(runPublishReviewCli([String(number)], dependencies)).rejects.toThrow(error);
+                expect(fixture.writes).toEqual([]);
+                expect(lock).not.toHaveBeenCalled();
+                expect(journal).not.toHaveBeenCalled();
+                expect(fixture.posted.review).toBeUndefined();
+            } finally {
+                removeTemporaryDirectory(fixture.root);
+            }
+        });
+
+        it('publishes an opted-in same-model change request with private receipts', () => {
+            const draws = findingDraws.map((draw, index) => ({
+                ...draw,
+                session: { id: `private-${index}`, headSha: head },
+            }));
+            const fixture = dossierFixture({
+                plan: toolingRiskPlan(),
+                diff: targetDiff,
+                labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
+                document: {
+                    ...changesDocument(),
+                    reviewerModel: 'gpt-6-luna',
+                    body: 'Reviewed with (gpt-6-luna).',
+                    draws,
+                },
+                reviewComments: [
+                    { id: 2329000042, path: 'scripts/target.ts', line: 5, side: 'RIGHT', body: 'rendered' },
+                ],
+            });
+            fixture.port.sameModelBlindSessionsPolicy = () => true;
+            fixture.port.liveReviewMergeBase = () => base;
+            try {
+                expect(publishReview(number, fixture.port)).toBe(99);
+                expect(fixture.posted.review).toMatchObject({ commitId: head, event: 'REQUEST_CHANGES' });
+                expect(JSON.stringify(fixture.readDossier())).not.toContain('private-');
+            } finally {
+                removeTemporaryDirectory(fixture.root);
+            }
+        });
+
+        it.each(['head', 'base'])(
+            'refuses an opted-in change request when the live %s moves inside the lock',
+            async (moved) => {
+                const draws = findingDraws.map((draw, index) => ({
+                    ...draw,
+                    session: { id: `private-${index}`, headSha: head },
+                }));
+                const fixture = dossierFixture({
+                    plan: toolingRiskPlan(),
+                    diff: targetDiff,
+                    labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
+                    document: {
+                        ...changesDocument(),
+                        reviewerModel: 'gpt-6-luna',
+                        body: 'Reviewed with (gpt-6-luna).',
+                        draws,
+                    },
+                });
+                let locked = false;
+                const port = {
+                    ...fixture.port,
+                    sameModelBlindSessionsPolicy: () => true,
+                    pullRequest: () => ({
+                        state: 'OPEN',
+                        head: locked && moved === 'head' ? 'e'.repeat(40) : head,
+                        labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
+                    }),
+                    liveReviewMergeBase: () => (moved === 'base' ? 'e'.repeat(40) : base),
+                };
+                const { dependencies } = reviewCliDependencies(fixture.root, port, () => {
+                    locked = true;
+                });
+                try {
+                    await expect(runPublishReviewCli([String(number)], dependencies)).rejects.toThrow(/moved/u);
+                    expect(fixture.posted.review).toBeUndefined();
+                } finally {
+                    removeTemporaryDirectory(fixture.root);
+                }
+            }
+        );
+
+        it('retains old-base exhaustion admission', () => {
+            const fixture = dossierFixture({
+                plan: riskPlan(),
+                labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
+                document: {
+                    ...reviewDocument,
+                    reviewerModel: 'gpt-6-luna',
+                    body: 'Reviewed with (gpt-6-luna).',
+                    modelExhaustion: 'Alternatives unavailable.',
+                    draws: defaultDraws,
+                },
+            });
+            fixture.port.sameModelBlindSessionsPolicy = () => false;
+            try {
+                expect(publishReview(number, fixture.port)).toBe(99);
+            } finally {
+                removeTemporaryDirectory(fixture.root);
+            }
+        });
 
         it('publishes a specialist round with affordable standard draws at the unchanged stance floor', () => {
             expect(governancePlan.riskClasses).toEqual(['native-security']);

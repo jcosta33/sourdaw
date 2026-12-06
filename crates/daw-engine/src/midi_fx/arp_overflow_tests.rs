@@ -138,3 +138,127 @@ fn a_stop_over_a_full_block_of_controller_moves_still_releases_the_sounding_step
     arpeggiator.process_midi(&mut next, &TransportState::default(), 48_000.0, 128);
     assert!(keys(&next).is_empty(), "the release is sent once");
 }
+
+/// What one emitted event is, by the field that tells events apart.
+#[derive(Debug, PartialEq, Eq)]
+enum Emitted {
+    Key { note: u8, is_note_on: bool },
+    Message(MidiChannelMessage),
+}
+
+fn control_at(frame_offset: u32, controller: u8, value: u8) -> MidiNoteEvent {
+    MidiNoteEvent {
+        frame_offset,
+        ..MidiNoteEvent::channel_message(0, MidiChannelMessage::ControlChange { controller, value })
+    }
+}
+
+fn emitted(events: &MidiEventBuffer) -> Vec<(u32, Emitted)> {
+    events
+        .iter()
+        .map(|event| {
+            let kind = if event.is_note() {
+                Emitted::Key {
+                    note: event.note,
+                    is_note_on: event.is_note_on,
+                }
+            } else {
+                Emitted::Message(event.message)
+            };
+            (event.frame_offset, kind)
+        })
+        .collect()
+}
+
+fn controller(controller: u8, value: u8) -> Emitted {
+    Emitted::Message(MidiChannelMessage::ControlChange { controller, value })
+}
+
+const STEP_RELEASE: Emitted = Emitted::Key {
+    note: 60,
+    is_note_on: false,
+};
+const STEP_STRIKE: Emitted = Emitted::Key {
+    note: 64,
+    is_note_on: true,
+};
+
+/// Channel messages passing an arp keep the frame they were written for. A
+/// step sounds on frame 0 with its release at the very head and its strike
+/// after every frame-0 message, so the block stays in non-decreasing time
+/// and one sample reads release, controller, strike.
+#[test]
+fn channel_messages_under_an_arp_keep_their_written_frame() {
+    struct Row {
+        name: &'static str,
+        beat: f64,
+        input: Vec<MidiNoteEvent>,
+        expected: Vec<(u32, Emitted)>,
+    }
+    let rows = [
+        Row {
+            name: "a step between a frame-0 lift and a frame-300 controller",
+            beat: 0.25,
+            input: vec![control_at(0, 64, 0), control_at(300, 1, 50)],
+            expected: vec![
+                (0, STEP_RELEASE),
+                (0, controller(64, 0)),
+                (0, STEP_STRIKE),
+                (300, controller(1, 50)),
+            ],
+        },
+        Row {
+            name: "a step after two frame-0 messages",
+            beat: 0.25,
+            input: vec![
+                control_at(0, 64, 0),
+                control_at(0, 7, 10),
+                control_at(300, 1, 50),
+            ],
+            expected: vec![
+                (0, STEP_RELEASE),
+                (0, controller(64, 0)),
+                (0, controller(7, 10)),
+                (0, STEP_STRIKE),
+                (300, controller(1, 50)),
+            ],
+        },
+        Row {
+            name: "a step with every message past frame 0",
+            beat: 0.25,
+            input: vec![control_at(120, 64, 0), control_at(300, 1, 50)],
+            expected: vec![
+                (0, STEP_RELEASE),
+                (0, STEP_STRIKE),
+                (120, controller(64, 0)),
+                (300, controller(1, 50)),
+            ],
+        },
+        Row {
+            name: "a block with no step",
+            beat: 0.1,
+            input: vec![control_at(0, 64, 0), control_at(300, 1, 50)],
+            expected: vec![(0, controller(64, 0)), (300, controller(1, 50))],
+        },
+    ];
+
+    let mut failures = Vec::new();
+    for row in rows {
+        let mut arpeggiator = sounding_arpeggiator();
+        let mut events = MidiEventBuffer::new();
+        for event in row.input {
+            assert!(events.try_push(event));
+        }
+
+        arpeggiator.process_midi(&mut events, &playing_at(row.beat), 48_000.0, 512);
+
+        let output = emitted(&events);
+        if output != row.expected {
+            failures.push(format!("{}: emitted {output:?}", row.name));
+        }
+        if !output.windows(2).all(|pair| pair[0].0 <= pair[1].0) {
+            failures.push(format!("{}: frames decrease in {output:?}", row.name));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

@@ -90,6 +90,7 @@ vi.mock('../registerDeviceEnginePorts', () => ({ registerDeviceEnginePorts: vi.f
 vi.mock('../registerSupportingServicePorts', () => ({ registerSupportingServicePorts: vi.fn() }));
 vi.mock('../registerKernelPorts', () => ({ registerKernelPorts: vi.fn() }));
 vi.mock('../registerLiveMidiInputPorts', () => ({ registerLiveMidiInputPorts: vi.fn() }));
+vi.mock('../initAudioBufferCacheAccess', () => ({ initAudioBufferCacheAccess: vi.fn() }));
 
 vi.mock('#/styles/main.css', () => ({
     __esModule: true,

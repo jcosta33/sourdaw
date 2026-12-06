@@ -5,6 +5,8 @@
  * the current playback position and the active clip's NoteBlobs.
  */
 
+import { createLatencyReport, REPORT_LATENCY_MESSAGE_TYPE } from '../models/OfflineLatencyReport';
+import { applyKneadParam } from '../models/OfflineParamReplay';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, KneadInstance } from '../wasm/daw_dsp.js';
 
@@ -64,7 +66,8 @@ type KneadMsg =
     | { type: 'init'; transportSAB?: SharedArrayBuffer }
     | { type: 'update-state'; clips: Record<string, KneadClip> }
     | { type: 'param'; name: string; value: number }
-    | { type: 'bypass'; bypassed: boolean };
+    | { type: 'bypass'; bypassed: boolean }
+    | { type: typeof REPORT_LATENCY_MESSAGE_TYPE };
 
 // Transport SAB layout — kept in lockstep with the writer in
 // repositories/webAudioEngine/createTransportClock.ts (TRANSPORT_F64 / TRANSPORT_SEQ_I32).
@@ -146,11 +149,11 @@ class KneadProcessor extends AudioWorkletProcessor {
                 } else if (msg.type === 'update-state') {
                     this._clips = msg.clips;
                 } else if (msg.type === 'param' && this._instance !== null && this._ready && !this._faulted) {
-                    if (msg.name === 'shift_semitones') {
-                        this._instance.set_shift_semitones?.(msg.value);
-                    }
+                    applyKneadParam(this._instance, msg.name, msg.value);
                 } else if (msg.type === 'bypass') {
                     this._bypassed = msg.bypassed;
+                } else if (msg.type === REPORT_LATENCY_MESSAGE_TYPE) {
+                    this._reportLatency();
                 }
             } catch (error) {
                 // Same policy as the process() catch below. A throw at the wasm
@@ -163,6 +166,14 @@ class KneadProcessor extends AudioWorkletProcessor {
                 this.port.postMessage({ type: 'error', message: String(error) });
             }
         };
+    }
+
+    _reportLatency(): void {
+        if (this._instance === null || this._faulted) {
+            this.port.postMessage(createLatencyReport(null));
+            return;
+        }
+        this.port.postMessage(createLatencyReport(this._instance.get_latency_samples()));
     }
 
     _initWasm(wasmModule: WebAssembly.Module, transportSAB: SharedArrayBuffer | null): void {

@@ -613,11 +613,7 @@ describe('project directory save and cold Recent open', () => {
         await settleNativePreparationWorkers();
         stopHistoryMirror?.();
         stopHistoryMirror = undefined;
-        const [{ configureDurableAudioBufferOwnership }, { stopActiveAutoSave }] = await Promise.all([
-            import('#/modules/AudioEngine/useCases'),
-            import('../../helpers/stopActiveAutoSave'),
-        ]);
-        configureDurableAudioBufferOwnership(null);
+        const { stopActiveAutoSave } = await import('../../helpers/stopActiveAutoSave');
         stopActiveAutoSave();
         clearHandlerRegistry();
         Container.clear();

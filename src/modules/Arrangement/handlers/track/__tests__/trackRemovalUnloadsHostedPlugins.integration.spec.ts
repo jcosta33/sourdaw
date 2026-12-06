@@ -97,6 +97,25 @@ function activatedInstanceIds(): string[] {
     );
 }
 
+// A committed action that fails afterwards rejects with a wrapper; the failing instance is named
+// somewhere in its cause and aggregate chain.
+function failureMessages(error: unknown): string[] {
+    if (!(error instanceof Error)) {
+        return [String(error)];
+    }
+    const nested = error instanceof AggregateError ? error.errors : [];
+    return [error.message, ...[error.cause, ...nested].flatMap((inner) => (inner ? failureMessages(inner) : []))];
+}
+
+async function rejectionMessages(action: AppAction): Promise<string[]> {
+    try {
+        await executeAppAction(action, { source: 'manual' });
+    } catch (error) {
+        return failureMessages(error);
+    }
+    throw new Error(`expected ${action.type} to reject`);
+}
+
 const routes: ReadonlyArray<{ name: string; action: AppAction; removedTrackIds: readonly string[] }> = [
     {
         name: 'removeTrack',
@@ -176,4 +195,109 @@ describe('track removal releases its hosted plugin instances', () => {
             expect([...activatedInstanceIds()].sort()).toEqual([...expectedInstanceIds].sort());
         });
     }
+
+    it('removeTrack: a failed unload is retried by the reconcile and the instances end up released', async () => {
+        pluginHostMocks.unloadPluginCarryingLiveState.mockRejectedValueOnce(new Error('host gone'));
+        pluginHostMocks.unloadPluginCarryingLiveState.mockResolvedValue(undefined);
+
+        await executeAppAction({ type: 'removeTrack', payload: { trackId: 'track-1' } }, { source: 'manual' });
+
+        expect(pluginHostMocks.unloadPluginCarryingLiveState.mock.calls.map(([id]) => id)).toEqual([
+            'track-1-instance-1',
+            'track-1-instance-2',
+            'track-1-instance-1',
+            'track-1-instance-2',
+        ]);
+    });
+
+    it('removeTrack: an unload that fails in the commit and again in the reconcile is reported', async () => {
+        pluginHostMocks.unloadPluginCarryingLiveState.mockRejectedValue(new Error('host gone'));
+
+        const messages = await rejectionMessages({ type: 'removeTrack', payload: { trackId: 'track-1' } });
+
+        expect(messages).toContain('Plugin host teardown failed for instance track-1-instance-1: host gone');
+        expect(messages).toContain('Plugin host teardown failed for instance track-1-instance-2: host gone');
+
+        expect(trackIds()).toEqual(['track-2']);
+    });
+
+    it('removeAllTracks: one track whose unload fails does not stop the others, and the failing instance is named', async () => {
+        pluginHostMocks.unloadPluginCarryingLiveState.mockImplementation((instanceId: string) =>
+            instanceId === 'track-1-instance-1' ? Promise.reject(new Error('host gone')) : Promise.resolve()
+        );
+
+        const messages = await rejectionMessages({ type: 'removeAllTracks' });
+
+        expect(messages).toContain('Plugin host teardown failed for instance track-1-instance-1: host gone');
+        expect(messages.some((message) => message.includes('track-2-instance'))).toBe(false);
+
+        // The commit releases the second track before the reconcile retries the first.
+        expect(pluginHostMocks.unloadPluginCarryingLiveState.mock.calls.map(([id]) => id)).toEqual([
+            'track-1-instance-1',
+            'track-1-instance-2',
+            'track-2-instance-1',
+            'track-2-instance-2',
+            'track-1-instance-1',
+            'track-1-instance-2',
+        ]);
+    });
+
+    it('discardCreatedTrack: unloads every hosted instance of the discarded track', async () => {
+        await executeAppAction({ type: 'discardCreatedTrack', payload: { trackId: 'track-1' } }, { source: 'manual' });
+
+        expect(trackIds()).toEqual(['track-2']);
+        expect(pluginHostMocks.unloadPluginCarryingLiveState.mock.calls.map(([id]) => id)).toEqual([
+            'track-1-instance-1',
+            'track-1-instance-2',
+        ]);
+    });
+
+    it('discardImportedStemSet: unloads every hosted instance of the discarded stems and folder', async () => {
+        const folder = TrackDummy.create({ id: 'folder-1', name: 'folder-1', kind: 'folder' });
+        const state = trackStore.value;
+        if (!state) {
+            throw new Error('expected the track store');
+        }
+        trackStore.set({ ...state, tracks: [...state.tracks, folder] });
+        const guards = ['folder-1', 'track-1', 'track-2'].map((trackId) => ({
+            trackId,
+            generatedMidiStateGuard: {
+                entityJson: JSON.stringify(trackStore.value?.tracks.find((track) => track.id === trackId)),
+                midiByClipIdJson: '{}',
+            },
+        }));
+
+        await executeAppAction(
+            {
+                type: 'discardImportedStemSet',
+                payload: { folderId: 'folder-1', stemTrackIds: ['track-1', 'track-2'], guards },
+            },
+            { source: 'manual' }
+        );
+
+        expect(trackIds()).toEqual([]);
+        expect(pluginHostMocks.unloadPluginCarryingLiveState.mock.calls.map(([id]) => id)).toEqual([
+            'track-1-instance-1',
+            'track-1-instance-2',
+            'track-2-instance-1',
+            'track-2-instance-2',
+        ]);
+    });
+
+    it('removeTrack: a track whose second instance fails to unload is retried, so both instances end up released', async () => {
+        // The first instance unloads, the second refuses once; the reconcile then unloads both again.
+        pluginHostMocks.unloadPluginCarryingLiveState
+            .mockResolvedValueOnce(undefined)
+            .mockRejectedValueOnce(new Error('host gone'))
+            .mockResolvedValue(undefined);
+
+        await executeAppAction({ type: 'removeTrack', payload: { trackId: 'track-1' } }, { source: 'manual' });
+
+        expect(pluginHostMocks.unloadPluginCarryingLiveState.mock.calls.map(([id]) => id)).toEqual([
+            'track-1-instance-1',
+            'track-1-instance-2',
+            'track-1-instance-1',
+            'track-1-instance-2',
+        ]);
+    });
 });

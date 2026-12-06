@@ -638,14 +638,14 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/AiRuntime/useCases/issueAgentCommandApprovalBinding.ts': 3,
         'src/modules/AiRuntime/useCases/validateAgentRiskApproval.ts': 7,
         'src/modules/AiRuntime/useCases/prepareAgentRunPendingEffectContinuation.ts': 2,
-        // Count provenance: measured 11 — seven `compileAgentRiskApproval`
-        // references (import identifier and path, three ReturnType projections,
-        // the third on the re-preview proof refresh's result, two calls), two `compilePartialCommandBatchAcceptance` (import
-        // and call) and two `compileSelectedSubset` (declaration and call). The
+        // Count provenance: measured 10 — six `compileAgentRiskApproval`
+        // references (import identifier and path, two ReturnType projections and
+        // two calls), two `compilePartialCommandBatchAcceptance` (import and call)
+        // and two `compileSelectedSubset` (declaration and call). The
         // `compilePendingActionCommandEnvelopes` is mentioned only in a comment
         // recording why an original command's position is its action's.
         // Re-proposal compiles command batches only; it reaches no device sink.
-        'src/modules/AiRuntime/useCases/reproposePendingChatActions.ts': 11,
+        'src/modules/AiRuntime/useCases/reproposePendingChatActions.ts': 10,
         'src/modules/AiRuntime/useCases/recordAgentRunPendingEffectContinuation.ts': 2,
         // Count provenance: 0 in code, was 2 — pure receipt projection moved to
         // projectAgentRunReceiptSaga (#3052), taking every
@@ -1062,6 +1062,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/AudioEngine/engine/CrustNode.ts': 3,
         'src/modules/AudioEngine/engine/GlutenNode.ts': 3,
         'src/modules/AudioEngine/engine/GrinderNode.ts': 6,
+        // The named import, module path and call all name `compileRuntimeGrinderPreset`.
+        // The control validates the packet before posting to its live worklet and
+        // correlates the reply with the target, worklet generation and sequence.
+        'src/modules/AudioEngine/engine/GrinderPresetControl.ts': 3,
         // Count provenance: new file entry, measured 3 with `grep -oE` over the
         // family pattern — all three are `compileRuntimeDeviceControl`
         // (`compileRuntimeGraphDelta` 0, `compileRuntimeGrinderNeuralPatch` 0),
@@ -1093,6 +1097,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Device-list admission extracts a pure compiler helper and its call.
         'src/modules/AudioEngine/services/compileRuntimeGraphDelta.ts': 22,
         'src/modules/AudioEngine/services/compileRuntimeGrinderNeuralPatch.ts': 3,
+        // The declaration of `compileRuntimeGrinderPreset` plus the named import,
+        // module path and call of `compileRuntimeGrinderNeuralPatch`. This compiler
+        // validates the whole packet and freezes its output without writing project
+        // or runtime state.
+        'src/modules/AudioEngine/services/compileRuntimeGrinderPreset.ts': 4,
         'src/modules/AudioEngine/useCases/compileRuntimeGraphDelta.ts': 2,
         // UI: compileLoadPresetActions / compileReorderDevicesAction /
         // compileToasterTrackStackActions in browser, mixer, and inspector.
@@ -1215,6 +1224,10 @@ const DEVICE_DATA_COUNTS = {
         // Count provenance: measured 1 — `devices:` on the after-track snapshot
         // for the registered load-external-plugin handler.
         'src/modules/Arrangement/handlers/device/handleLoadExternalPlugin.ts': 1,
+        // The `devices:` field on the reorder handler's projected after-track
+        // snapshot uses a detached chain. The existing `reorderDevicesInProject`
+        // writer publishes it through the registered action.
+        'src/modules/Arrangement/handlers/device/handleReorderDevices.ts': 1,
         // Count provenance: measured 8 — lexical `devices:` / `parameterValues:`
         // in payload types and replacement topology. Writes go through the
         // registered loadPreset handler after executeAppAction, not a raw store

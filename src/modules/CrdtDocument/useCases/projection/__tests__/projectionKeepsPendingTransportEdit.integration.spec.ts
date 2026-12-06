@@ -10,7 +10,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
-import { agentProjectRepairStateStore } from '../../../stores/agentProjectRepairStateStore';
+import { agentProjectInspectionPort } from '../../agentProjectInspectionPort';
 import { createCrdtDoc } from '../../createCrdtDoc';
 import { getCrdtDoc } from '../../getCrdtDoc';
 import { registerCrdtStorageRuntime } from '../../registerCrdtStorageRuntime';
@@ -79,34 +79,6 @@ function set_peer_tempo(draft: RootDocument): void {
     draft.transport.tempo = PEER_TEMPO;
 }
 
-function collaborator_wins_conflict_over_flushed_local_tempo(): void {
-    // The collaborator's tempo was projected once already, so the slot the
-    // conflict resolves to is byte-identical to the slot last hydrated.
-    const base = clone(live_document());
-    receive(peer_edit_from(base, set_peer_tempo, EARLIER_PEER_ACTOR_ID));
-    expect(transportStore.value?.tempo).toBe(PEER_TEMPO);
-    transportStore.set({ ...defaultTransportState, ...transportStore.value, tempo: LOCAL_TEMPO });
-    flushAutomergeStorageWrites();
-    expect(transport_slot().tempo).toBe(LOCAL_TEMPO);
-
-    // The collaborator reaches the same tempo through more edits than the
-    // local one took, so its write carries the greater counter and wins.
-    const peerOvershoot = peer_edit_from(base, (draft) => {
-        if (draft.transport) {
-            draft.transport.tempo = PEER_TEMPO + 2;
-        }
-    });
-    const peerSettled = change(
-        change(peerOvershoot, (draft) => {
-            if (draft.transport) {
-                draft.transport.tempo = PEER_TEMPO + 1;
-            }
-        }),
-        set_peer_tempo
-    );
-    receive(peerSettled);
-}
-
 describe('projecting the document into the transport store', () => {
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
@@ -115,6 +87,11 @@ describe('projecting the document into the transport store', () => {
         resetAutomergeStorageProjections('root');
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
+        agentProjectInspectionPort.setProvider(() => ({
+            audioGraphValid: true,
+            projectInvariantsValid: true,
+            targetFingerprints: {},
+        }));
         transportStore.set(defaultTransportState);
         flushAutomergeStorageWrites();
         unsubscribe_projection = setupProjectionBridge();
@@ -163,27 +140,34 @@ describe('projecting the document into the transport store', () => {
         expect(transportStore.value?.tempo).toBe(LOCAL_TEMPO);
     });
 
-    // Current behaviour, pinned until #7659 decides which outcome is intended. A collaborator's
-    // winning concurrent write is an Automerge conflict, which raises the repair state and stops
-    // projection before any store hydrates: the document follows the collaborator while the
-    // store keeps the local tempo.
-    it('raises the repair state and keeps the local tempo when the collaborator wins a conflict over a flushed local tempo', () => {
-        collaborator_wins_conflict_over_flushed_local_tempo();
+    it('follows the document when the collaborator wins a conflict over a flushed local tempo', () => {
+        // The collaborator's tempo was projected once already, so the slot the
+        // conflict resolves to is byte-identical to the slot last hydrated.
+        const base = clone(live_document());
+        receive(peer_edit_from(base, set_peer_tempo, EARLIER_PEER_ACTOR_ID));
+        expect(transportStore.value?.tempo).toBe(PEER_TEMPO);
+        transportStore.set({ ...defaultTransportState, ...transportStore.value, tempo: LOCAL_TEMPO });
+        flushAutomergeStorageWrites();
+        expect(transport_slot().tempo).toBe(LOCAL_TEMPO);
+
+        // The collaborator reaches the same tempo through more edits than the
+        // local one took, so its write carries the greater counter and wins.
+        const peerOvershoot = peer_edit_from(base, (draft) => {
+            if (draft.transport) {
+                draft.transport.tempo = PEER_TEMPO + 2;
+            }
+        });
+        const peerSettled = change(
+            change(peerOvershoot, (draft) => {
+                if (draft.transport) {
+                    draft.transport.tempo = PEER_TEMPO + 1;
+                }
+            }),
+            set_peer_tempo
+        );
+        receive(peerSettled);
 
         expect(transport_slot().tempo).toBe(PEER_TEMPO);
-        expect(agentProjectRepairStateStore.value).toMatchObject({
-            status: 'repair-required',
-            repairCandidates: [expect.objectContaining({ kind: 'choose-automerge-conflict-value' })],
-        });
-        expect(transportStore.value?.tempo).toBe(LOCAL_TEMPO);
-    });
-
-    // The alternative #7659 weighs, which this spec claimed before the inspection port was filled.
-    // The case above pins every step before the last assertion, so this one fails only because
-    // the store does not follow the document.
-    it.fails('follows the document when the collaborator wins a conflict over a flushed local tempo', () => {
-        collaborator_wins_conflict_over_flushed_local_tempo();
-
         expect(transportStore.value?.tempo).toBe(PEER_TEMPO);
     });
 

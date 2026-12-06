@@ -57,8 +57,6 @@ type RetentionApi = {
 };
 
 let lockManager: ReturnType<typeof createControlledLockManager>;
-let setDurableAudioBufferOwnershipProvider:
-    typeof import('../../stores/durableAudioBufferOwnership').setDurableAudioBufferOwnershipProvider | undefined;
 
 async function importApi(): Promise<RetentionApi> {
     const [
@@ -94,8 +92,7 @@ async function importApi(): Promise<RetentionApi> {
         import('../../stores/durableAudioBufferOwnership'),
         import('#/infra/storage/withProjectAudioStorageLock'),
     ]);
-    setDurableAudioBufferOwnershipProvider = ownership.setDurableAudioBufferOwnershipProvider;
-    setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
+    ownership.setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
     return {
         acquire: acquire.acquireCheckpointAudioRetention,
         cache: cache.cacheAudioBuffer,
@@ -381,7 +378,6 @@ describe('checkpoint audio retention', () => {
 
     afterEach(async () => {
         await lockManager.locks.request('sourdaw:project-audio-storage', { mode: 'exclusive' }, async () => undefined);
-        setDurableAudioBufferOwnershipProvider?.(null);
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });

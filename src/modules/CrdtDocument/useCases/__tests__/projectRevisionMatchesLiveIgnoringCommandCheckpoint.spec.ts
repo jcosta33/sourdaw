@@ -2,7 +2,9 @@ import { change, clone, getConflicts, getHeads, hasHeads, merge, toJS, view } fr
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { automergeRepository } from '../../repositories/automergeRepository';
+import { captureDurableDocumentWitness } from '../captureDurableDocumentWitness';
 import { captureProjectRevision } from '../captureProjectRevision';
+import { durableDocumentMatchesLiveIgnoringSaveWrites } from '../durableDocumentMatchesLiveIgnoringSaveWrites';
 import { projectRevisionMatchesLiveIgnoringCommandCheckpoint } from '../projectRevisionMatchesLiveIgnoringCommandCheckpoint';
 import { projectRevisionMatchesLiveIgnoringSaveWrites } from '../projectRevisionMatchesLiveIgnoringSaveWrites';
 
@@ -417,6 +419,82 @@ describe('projectRevisionMatchesLiveIgnoringSaveWrites', () => {
 
         expect(projectRevisionMatchesLiveIgnoringSaveWrites(revision)).toBe(true);
         expect(projectRevisionMatchesLiveIgnoringCommandCheckpoint(revision)).toBe(false);
+    });
+
+    it('accepts a reinstalled durable witness after Save-only root changes', () => {
+        const witness = captureDurableDocumentWitness();
+        const priorRevision = captureProjectRevision();
+
+        changeArrangement(0, (entry) => {
+            entry.tracks.tracks.push('master', 'drums');
+        });
+        stampSave(2);
+        const saved = automergeRepository.getDoc('root');
+        if (!saved) {
+            throw new Error('Expected the saved root');
+        }
+        automergeRepository.replaceDoc('root', clone(saved));
+
+        expect(projectRevisionMatchesLiveIgnoringSaveWrites(priorRevision)).toBe(false);
+        expect(durableDocumentMatchesLiveIgnoringSaveWrites(witness)).toBe(true);
+    });
+
+    it('rejects a durable witness after an edit was undone before Save', () => {
+        const witness = captureDurableDocumentWitness();
+        automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+            doc.tempo = 128;
+        });
+        automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+            doc.tempo = 120;
+        });
+        stampSave(2);
+
+        expect(durableDocumentMatchesLiveIgnoringSaveWrites(witness)).toBe(false);
+    });
+
+    it('rejects a durable witness outside the installed root frontier', () => {
+        const root = automergeRepository.getDoc('root');
+        if (!root) {
+            throw new Error('Expected the initial root');
+        }
+        stampSave(2);
+        const witness = captureDurableDocumentWitness();
+        const current = automergeRepository.getDoc('root');
+        if (!current) {
+            throw new Error('Expected the saved root');
+        }
+        const historical = view(current, getHeads(root));
+        expect(hasHeads(historical, getHeads(current))).toBe(true);
+
+        automergeRepository.replaceDoc('root', historical);
+        expect(durableDocumentMatchesLiveIgnoringSaveWrites(witness)).toBe(false);
+    });
+
+    it('requires exact sibling heads and a unique, well-formed durable document set', () => {
+        automergeRepository.createChildDoc('other');
+        const initial = captureDurableDocumentWitness();
+        const root = automergeRepository.getHeads('root');
+        if (!root) {
+            throw new Error('Expected the root heads');
+        }
+        for (const documents of [
+            [
+                { docId: 'root', heads: root },
+                { docId: 'root', heads: root },
+            ],
+            [{ docId: 'other', heads: [] }],
+            [
+                { docId: 'root', heads: ['not-a-head'] },
+                { docId: 'other', heads: [] },
+            ],
+        ]) {
+            expect(durableDocumentMatchesLiveIgnoringSaveWrites(JSON.stringify({ documents }))).toBe(false);
+        }
+
+        automergeRepository.changeDoc('other', (doc: Record<string, unknown>) => {
+            doc.mode = 'changed';
+        });
+        expect(durableDocumentMatchesLiveIgnoringSaveWrites(initial)).toBe(false);
     });
 
     it('rejects a prior revision after the active arrangement was renamed', () => {
