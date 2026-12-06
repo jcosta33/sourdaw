@@ -2024,6 +2024,11 @@ describe('bootstrap', () => {
                 parameters: [
                     { id: 'filterCutoff', minValue: 20, maxValue: 20_000, scaling: 'log' },
                     { id: 'compThreshold', minValue: -60, maxValue: 0 },
+                    { id: 'negInf', minValue: Number.NEGATIVE_INFINITY, maxValue: 1 },
+                    { id: 'posInf', minValue: 0, maxValue: Number.POSITIVE_INFINITY },
+                    { id: 'nanMin', minValue: Number.NaN, maxValue: 1 },
+                    { id: 'equalBounds', minValue: 5, maxValue: 5 },
+                    { id: 'invertedBounds', minValue: 10, maxValue: 2 },
                 ],
             });
 
@@ -2037,6 +2042,11 @@ describe('bootstrap', () => {
                 max: 0,
                 scaleMode: 'linear',
             });
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('negInf')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('posInf')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('nanMin')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('equalBounds')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('invertedBounds')).toBeNull();
             expect(getMidiLearnDependencies().resolveFermenterParameterRange('unknownParam')).toBeNull();
             expect(callbackWiring.getPluginById).toHaveBeenCalledWith('fermenter');
         });

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import {
@@ -9,13 +9,26 @@ import {
     setTrackGain as setTrackGainArrangement,
     setTrackPan as setTrackPanArrangement,
 } from '#/modules/Arrangement/useCases';
-import { findFermenterDevice } from '#/modules/Fermenter/useCases';
-
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
-    handleCompleteMidiLearn,
-    handleRestoreMidiLearnMappings,
-} from '../../../handlers/midiLearn/handleRestoreMidiLearnMappings';
+    clearUndoHistory,
+    commandDeviceVersionsPort,
+    commandProjectRevisionPort,
+    commandTrackDefaultsPort,
+    executeAppAction,
+    productionBriefAdmissionPort,
+    redo,
+    setActionHistoryMetadataPort,
+    undo,
+    undoReplayPreparationPort,
+} from '#/modules/Command/useCases';
+import { captureProjectMutationAuthorization, captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import { findFermenterDevice } from '#/modules/Fermenter/useCases';
+import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+
+import { handleCompleteMidiLearn } from '../../../handlers/midiLearn/handleRestoreMidiLearnMappings';
 import { midiLearnStore, type LearningTarget } from '../../../stores/midiLearnStore';
+import { getControlSurfaceHandlers } from '../../getControlSurfaceHandlers';
 import { handleMidiMessage } from '../handleMidiMessage';
 import { setMidiLearnDependencies } from '../midiLearnDependencies';
 
@@ -95,6 +108,11 @@ function learnTarget(target: LearningTarget, channel: number, cc: number, mappin
 }
 
 describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
+    afterEach(() => {
+        clearUndoHistory();
+        clearHandlerRegistry();
+    });
+
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.isPlaying = false;
@@ -331,37 +349,63 @@ describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
         expect(mocks.recordAutomationValue).toHaveBeenLastCalledWith('track-ferm', 'dev-ferm:compThreshold', -30, 8.25);
     });
 
-    it('preserves undo/redo snapshot equality and conflict detection after learning a physical-range mapping', () => {
-        const description = learnTarget(
-            {
+    it('preserves real Command undo/redo round-trip and conflict detection after learning a physical-range mapping', async () => {
+        clearHandlerRegistry();
+        clearUndoHistory();
+        productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
+        productionBriefAdmissionPort.setSubscription(() => () => undefined);
+        undoReplayPreparationPort.setProvider(() => null);
+        setActionHistoryMetadataPort({
+            record: () => [],
+            markReverted: () => ({ status: 'unavailable' }),
+            clear: () => undefined,
+        });
+        commandProjectRevisionPort.setProvider(() => 'test-project-revision');
+        commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(
+            (expectedRevision) => commandProjectRevisionPort.capture() === expectedRevision
+        );
+        commandProjectRevisionPort.configureMutationAuthority({
+            revisionProvider: captureProjectRevision,
+            captureMutationAuthorization: captureProjectMutationAuthorization,
+        });
+        commandDeviceVersionsPort.setDeviceTypeResolver(({ deviceIds }) =>
+            Object.fromEntries(deviceIds.map((deviceId) => [deviceId, 'neutral-device-type']))
+        );
+        commandDeviceVersionsPort.setResolver(() => 'neutral-device-version');
+        commandTrackDefaultsPort.setTrackColorProvider(() => '#808080');
+        const notifyEmit = vi.fn(() => Promise.resolve());
+        setNotificationEventBus({ emit: notifyEmit, on: vi.fn(() => () => undefined) });
+        registerHandlerMap(getControlSurfaceHandlers());
+
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [],
+            isLearning: true,
+            learningTarget: {
                 targetType: 'deviceParam',
                 trackId: 'track-fx',
                 deviceId: 'dev-bacteria',
                 paramId: 'filterCutoff',
             },
-            0,
-            74,
-            'map-undo-test'
-        );
+        });
 
-        // Remove the device before undo so the descriptor lookup would fail if re-queried.
+        await executeAppAction({
+            type: 'completeMidiLearn',
+            payload: { channel: 0, cc: 74, mappingId: 'map-undo-test' },
+        });
+        expect(midiLearnStore.value?.isLearning).toBe(false);
+        expect(midiLearnStore.value?.mappings).toHaveLength(1);
+
+        // Remove the device before undo/redo so neither replay can re-resolve it.
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
 
-        const undoAction = description.inverseAction;
-        if (undoAction?.type !== 'restoreMidiLearnMappings') {
-            throw new Error('Expected restoreMidiLearnMappings inverse action');
-        }
-
-        expect(handleRestoreMidiLearnMappings.execute(undoAction)).toEqual({ status: 'written' });
+        const undoResult = await undo();
+        expect(undoResult).toEqual({ headConsumed: true });
         expect(midiLearnStore.value?.mappings).toEqual([]);
 
-        const redoDescription = handleRestoreMidiLearnMappings.describe(undoAction);
-        const redoAction = redoDescription.inverseAction;
-        if (redoAction?.type !== 'restoreMidiLearnMappings') {
-            throw new Error('Expected restoreMidiLearnMappings redo action');
-        }
-
-        expect(handleRestoreMidiLearnMappings.execute(redoAction)).toEqual({ status: 'written' });
+        // Real Command redo() replays `redoAction` while `isLearning` is false;
+        // without `redoAction`, redo would replay `completeMidiLearn` and no-op.
+        await redo();
         expect(midiLearnStore.value?.mappings).toEqual([
             {
                 id: 'map-undo-test',
@@ -377,14 +421,21 @@ describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
             },
         ]);
 
-        // Mutate mappings concurrently so the original undo now detects conflict.
+        // Mutate mappings concurrently so a subsequent undo detects conflict and keeps the concurrent edit.
+        const currentMapping = midiLearnStore.value?.mappings[0];
+        if (!currentMapping) {
+            throw new Error('Expected restored mapping after redo');
+        }
         midiLearnStore.set({
             mappingsSchemaVersion: 1,
-            mappings: [{ ...midiLearnStore.value!.mappings[0]!, minValue: 100 }],
+            mappings: [{ ...currentMapping, minValue: 100 }],
             isLearning: false,
             learningTarget: null,
         });
-        expect(handleRestoreMidiLearnMappings.execute(undoAction)).toEqual({ status: 'conflict' });
+        const conflictUndoResult = await undo();
+        expect(conflictUndoResult).toEqual({ headConsumed: false });
+        expect(notifyEmit).toHaveBeenCalledWith('ui.notify', expect.objectContaining({ level: 'warning' }));
+        expect(midiLearnStore.value?.mappings[0]?.minValue).toBe(100);
     });
 
     it('falls back cleanly to [0, 1] linear when the device or parameter descriptor cannot be resolved', () => {

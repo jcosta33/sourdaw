@@ -12,10 +12,8 @@ import {
     type MidiMapping,
     type MidiMappingScaleMode,
 } from '../../stores/midiLearnStore';
-import {
-    midiLearnDependenciesHolder,
-    type MidiLearnParameterRange,
-} from '../../useCases/midiLearn/midiLearnDependencies';
+import { getMidiLearnDependencies } from '../../useCases/midiLearn/getMidiLearnDependencies';
+import { type MidiLearnParameterRange } from '../../useCases/midiLearn/midiLearnDependencies';
 
 type MidiLearnMutationAction = Extract<AppAction, { type: 'completeMidiLearn' | 'removeMidiMapping' }>;
 
@@ -60,8 +58,8 @@ function isValidParameterRange(range: MidiLearnParameterRange | null | undefined
 }
 
 function resolveLearnedRange(target: LearningTarget): MidiLearnParameterRange | null {
-    const deps = midiLearnDependenciesHolder.current;
-    if (!deps || !target.paramId) {
+    const deps = getMidiLearnDependencies();
+    if (!target.paramId) {
         return null;
     }
 
@@ -84,18 +82,20 @@ function resolveLearnedRange(target: LearningTarget): MidiLearnParameterRange | 
 }
 
 function resolveTargetRange(target: LearningTarget): { min: number; max: number; scaleMode: MidiMappingScaleMode } {
-    if (target.targetType === 'deviceParam' || target.targetType === 'fermenterGlobalParam') {
-        const resolved = resolveLearnedRange(target);
-        if (isValidParameterRange(resolved)) {
-            return {
-                min: resolved.min,
-                max: resolved.max,
-                scaleMode: resolved.scaleMode ?? 'linear',
-            };
-        }
+    if (target.targetType !== 'deviceParam' && target.targetType !== 'fermenterGlobalParam') {
+        return RANGE_BY_TARGET_TYPE[target.targetType];
     }
 
-    return RANGE_BY_TARGET_TYPE[target.targetType];
+    const resolved = resolveLearnedRange(target);
+    if (!isValidParameterRange(resolved)) {
+        return RANGE_BY_TARGET_TYPE[target.targetType];
+    }
+
+    return {
+        min: resolved.min,
+        max: resolved.max,
+        scaleMode: resolved.scaleMode ?? 'linear',
+    };
 }
 
 /**
@@ -171,13 +171,22 @@ export const handleCompleteMidiLearn = createHandler<'completeMidiLearn'>({
         if (!state) {
             return { label: 'Learn MIDI mapping' };
         }
+        const before = snapshotMappings(state.mappings);
+        const after = snapshotMappings(projectMappings(state, action));
         return {
             label: `Learn MIDI mapping (CC ${String(action.payload.cc)} ch ${String(action.payload.channel)})`,
             inverseAction: {
                 type: 'restoreMidiLearnMappings',
                 payload: {
-                    expected: snapshotMappings(projectMappings(state, action)),
-                    replacement: snapshotMappings(state.mappings),
+                    expected: after,
+                    replacement: before,
+                },
+            },
+            redoAction: {
+                type: 'restoreMidiLearnMappings',
+                payload: {
+                    expected: before,
+                    replacement: after,
                 },
             },
         };

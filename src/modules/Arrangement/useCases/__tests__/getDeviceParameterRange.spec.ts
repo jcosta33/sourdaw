@@ -190,5 +190,31 @@ describe('getDeviceParameterRange', () => {
             });
             expect(getDeviceParameterRange({ trackId: 'track-1', deviceId: 'dev-ext', paramId: '99' })).toBeNull();
         });
+
+        it('returns null when published external plugin bounds are non-finite, equal, or inverted', () => {
+            seedExternalPlugin();
+            const invalidBounds = [
+                { minValue: Number.NEGATIVE_INFINITY, maxValue: 1 },
+                { minValue: 0, maxValue: Number.POSITIVE_INFINITY },
+                { minValue: Number.NaN, maxValue: 1 },
+                { minValue: 5, maxValue: 5 },
+                { minValue: 10, maxValue: 2 },
+            ];
+
+            for (const [index, bounds] of invalidBounds.entries()) {
+                externalPluginParameterStore.set({
+                    byInstanceId: {
+                        'inst-1': {
+                            engineAttached: true,
+                            parameters: [{ ...DRIVE, ...bounds }],
+                        },
+                    },
+                });
+                expect(
+                    getDeviceParameterRange({ trackId: 'track-1', deviceId: 'dev-ext', paramId: '3' }),
+                    `bounds case ${String(index)}`
+                ).toBeNull();
+            }
+        });
     });
 });
