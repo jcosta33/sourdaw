@@ -690,6 +690,7 @@ vi.mock('#/modules/Fermenter/stores', () => ({ setFermenterTelemetry: callbackWi
 
 vi.mock('#/modules/Fermenter/useCases', () => ({
     getFermenterHandlers: sentinelHandlers('Fermenter'),
+    findFermenterDevice: noop,
     setFermenterMappedParam: noop,
     setFermenterDependencies: noop,
 }));
