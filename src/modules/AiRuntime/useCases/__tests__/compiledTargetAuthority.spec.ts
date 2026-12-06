@@ -2792,6 +2792,98 @@ describe('compiled mute and solo targets read every stated numeric track positio
             expect(result.rejections).toEqual([{ index: 0, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
         });
 
+        const keysPrefixSynth = {
+            id: 'device-prefix-keys-synth',
+            type: 'builtin-synth',
+            bypassed: false,
+            name: 'Synth #1',
+        };
+        const synthClip = {
+            id: 'clip-prefix-synth',
+            name: 'Synth',
+            type: 'audio' as const,
+            startBeat: 0,
+            endBeat: 8,
+            noteCount: 0,
+        };
+        const vocalsWithSynthClipTrack: ProjectTrack = {
+            ...createTrack({ id: 'track-prefix-vocals', name: 'Vocals', devices: [] }),
+            clipCount: 1,
+            clips: [synthClip],
+        };
+        const keysPrefixOwnedTrack = createTrack({
+            id: 'track-prefix-keys',
+            name: 'Keys',
+            kind: 'midi',
+            devices: [keysPrefixSynth],
+        });
+        const synthClipPrefixKeysContext: ProjectContext = {
+            ...synthContext,
+            tracks: [vocalsWithSynthClipTrack, keysPrefixOwnedTrack, master],
+            selectedTrackId: keysPrefixOwnedTrack.id,
+        };
+
+        it('grounds "Bypass Synth #1." when Track 1 owns a clip named "Synth"', () => {
+            const result = compileAndBridge(
+                'Bypass Synth #1.',
+                [bypassItem(keysPrefixSynth, keysPrefixOwnedTrack.id)],
+                [],
+                synthClipPrefixKeysContext
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(targetsOf(result, 'deviceId')).toEqual([keysPrefixSynth.id]);
+        });
+
+        it('grounds "Bypass Synth #1 on this track." when Track 1 owns a clip named "Synth"', () => {
+            const result = compileAndBridge(
+                'Bypass Synth #1 on this track.',
+                [bypassItem(keysPrefixSynth, keysPrefixOwnedTrack.id)],
+                [],
+                synthClipPrefixKeysContext
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(targetsOf(result, 'deviceId')).toEqual([keysPrefixSynth.id]);
+        });
+
+        it('refuses "Bypass Synth #1 on this track." when Track 1 has clip "Synth" and owns "Synth #1" while Keys is selected', () => {
+            const ownedPrefixSynth = {
+                id: 'device-prefix-owned-synth',
+                type: 'builtin-synth',
+                bypassed: false,
+                name: 'Synth #1',
+            };
+            const ownedPrefixTrack: ProjectTrack = {
+                ...createTrack({
+                    id: 'track-prefix-owned-synth',
+                    name: 'Vocals',
+                    devices: [ownedPrefixSynth],
+                }),
+                clipCount: 1,
+                clips: [synthClip],
+            };
+            const keysUnownedTrack = createTrack({
+                id: 'track-prefix-keys-unowned',
+                name: 'Keys',
+                kind: 'midi',
+                devices: [],
+            });
+            const result = compileAndBridge(
+                'Bypass Synth #1 on this track.',
+                [bypassItem(ownedPrefixSynth, ownedPrefixTrack.id)],
+                [],
+                {
+                    ...synthContext,
+                    tracks: [ownedPrefixTrack, keysUnownedTrack, master],
+                    selectedTrackId: keysUnownedTrack.id,
+                }
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([{ index: 0, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+        });
+
         it('refuses selection fallback for "Mute the 2nd folder track to match this track."', () => {
             const result = compileAndBridge(
                 'Mute the 2nd folder track to match this track.',

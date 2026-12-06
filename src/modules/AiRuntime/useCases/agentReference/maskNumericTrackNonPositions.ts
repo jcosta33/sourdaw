@@ -14,16 +14,17 @@ function getProjectDeviceNames(context: ProjectContext): string[] {
 }
 
 /**
- * Masks quoted labels, project references, and project device names (outside `track ...`) with
+ * Masks quoted labels, project device names (outside `track ...`), and project references with
  * equal-length runs before numeric track position syntax detection.
  */
 export function maskNumericTrackNonPositions(text: string, context: ProjectContext): string {
-    const masked = maskQuotedLabels(maskProjectReferences(text, context));
-    return getProjectDeviceNames(context).reduce((current, name) => {
+    const maskedQuoted = maskQuotedLabels(text);
+    const maskedDevices = getProjectDeviceNames(context).reduce((current, name) => {
         const pattern = new RegExp(
             `(?<!\\btracks?\\s+)(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`,
             'giu'
         );
         return current.replaceAll(pattern, (match) => ' '.repeat(match.length));
-    }, masked);
+    }, maskedQuoted);
+    return maskProjectReferences(maskedDevices, context);
 }
