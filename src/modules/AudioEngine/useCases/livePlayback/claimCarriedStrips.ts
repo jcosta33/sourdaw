@@ -9,15 +9,7 @@ import { setNativeCarriedTracks } from '../trackAudioControls/setNativeCarriedTr
 
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 
-function downstreamStripIds(
-    sourceStripIds: ReadonlySet<string>,
-    topology: readonly AudioGraphCommand[]
-): ReadonlySet<string> {
-    const downstream = new Set<string>();
-    if (sourceStripIds.size === 0) {
-        return downstream;
-    }
-
+function indexStripRoutes(topology: readonly AudioGraphCommand[]): ReadonlyMap<string, readonly string[]> {
     const routes = new Map<string, string[]>();
     for (const command of topology) {
         let destination: string;
@@ -36,7 +28,19 @@ function downstreamStripIds(
             routes.set(command.trackId, [destination]);
         }
     }
+    return routes;
+}
 
+function downstreamStripIds(
+    sourceStripIds: ReadonlySet<string>,
+    topology: readonly AudioGraphCommand[]
+): ReadonlySet<string> {
+    const downstream = new Set<string>();
+    if (sourceStripIds.size === 0) {
+        return downstream;
+    }
+
+    const routes = indexStripRoutes(topology);
     const stripsToVisit = [...sourceStripIds];
     for (const stripId of stripsToVisit) {
         for (const destination of routes.get(stripId) ?? []) {
