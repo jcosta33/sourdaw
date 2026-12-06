@@ -241,32 +241,39 @@ describe('nativeBuiltinBody', () => {
         expect(nativeBuiltinBody('Dutch-Oven')).toBe(nativeBuiltinBody('dutch-oven'));
     });
 
-    it('forwards the saved Delay controls and preserves the intentional echo outside PDC', () => {
-        const body = bodyOf('builtin-delay');
-        expect(
-            body.projectPatch({
-                'delay-time': 100.5,
-                'delay-feedback': 0.3,
-                'delay-lowcut': 124,
-                'delay-highcut': 11_000,
-                'delay-mix': 0.75,
-            })
-        ).toEqual({ time_ms: 100.5, feedback: 0.3, lowcut_hz: 124, highcut_hz: 11_000, mix: 0.75 });
+    it.each([
+        {
+            deviceType: 'builtin-delay',
+            controls: [
+                { key: 'delay-time', wire: 'time_ms', value: 100.5 },
+                { key: 'delay-feedback', wire: 'feedback', value: 0.3 },
+                { key: 'delay-lowcut', wire: 'lowcut_hz', value: 124 },
+                { key: 'delay-highcut', wire: 'highcut_hz', value: 11_000 },
+                { key: 'delay-mix', wire: 'mix', value: 0.75 },
+            ],
+        },
+        {
+            deviceType: 'builtin-bitcrusher',
+            controls: [
+                { key: 'crush-bits', wire: 'bits', value: 7 },
+                { key: 'crush-rate', wire: 'rate', value: 2.5 },
+                { key: 'crush-mix', wire: 'mix', value: 0.6 },
+            ],
+        },
+    ])('projects and addresses every $deviceType control', ({ deviceType, controls }) => {
+        const body = bodyOf(deviceType);
+        const descriptorKeys = getPluginById(deviceType)?.parameters.map((parameter) => parameter.id);
+        expect(descriptorKeys).toEqual(controls.map(({ key }) => key));
+        for (const { key, wire } of controls) {
+            expect(body.addressesParameter(key)).toBe(true);
+            expect(body.parameterName(key)).toBe(wire);
+        }
+        const patch = Object.fromEntries(controls.map(({ key, value }) => [key, value]));
+        expect(body.projectPatch({ ...patch, unrelated: 17 })).toEqual(
+            Object.fromEntries(controls.map(({ wire, value }) => [wire, value]))
+        );
+        expect(body.addressesParameter('unrelated')).toBe(false);
         expect(body.latencyCompensatedByEngine).toBe(false);
-        expect(body.parameterName('delay-time')).toBe('time_ms');
-    });
-
-    it('forwards the saved Bitcrusher quantization and fractional stereo hold multiplier', () => {
-        const body = bodyOf('builtin-bitcrusher');
-        expect(
-            body.projectPatch({
-                'crush-bits': 7,
-                'crush-rate': 2.5,
-                'crush-mix': 0.6,
-            })
-        ).toEqual({ bits: 7, rate: 2.5, mix: 0.6 });
-        expect(body.addressesParameter('crush-rate')).toBe(true);
-        expect(body.parameterName('crush-rate')).toBe('rate');
     });
 
     // Mirrors `BuiltinEffectType::sounds_notes`, which is what decides whether

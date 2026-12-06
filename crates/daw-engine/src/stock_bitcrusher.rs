@@ -60,9 +60,11 @@ impl StockBitcrusherBody {
     pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
         let dry = 1.0 - self.mix;
         for (left, right) in left[..frames].iter_mut().zip(&mut right[..frames]) {
-            self.capture_frame(*left, *right);
-            *left = dry * *left + self.mix * self.held[0];
-            *right = dry * *right + self.mix * self.held[1];
+            let input_left = finite(*left);
+            let input_right = finite(*right);
+            self.capture_frame(input_left, input_right);
+            *left = dry * input_left + self.mix * self.held[0];
+            *right = dry * input_right + self.mix * self.held[1];
         }
     }
 }
@@ -72,10 +74,15 @@ fn curve_entry(index: f64, steps: f64) -> f64 {
     ((sample * steps + 0.5).floor()) / steps
 }
 
-fn shape(input: f32, steps: f64) -> f32 {
-    if !input.is_finite() {
-        return 0.0;
+fn finite(sample: f32) -> f32 {
+    if sample.is_finite() {
+        sample
+    } else {
+        0.0
     }
+}
+
+fn shape(input: f32, steps: f64) -> f32 {
     // Compute and interpolate the same two entries the fixed Web Audio curve
     // would read. A bit-depth write therefore needs no RT buffer replacement.
     let index = (f64::from(input).clamp(-1.0, 1.0) + 1.0) * 0.5 * (CURVE_SAMPLES - 1.0);
@@ -88,6 +95,28 @@ fn shape(input: f32, steps: f64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::StockBitcrusherBody;
+
+    #[test]
+    fn stock_bitcrusher_sanitizes_each_channel_before_mix_and_hold() {
+        let mut crusher = StockBitcrusherBody::new();
+        assert!(crusher.set_param("bits", 2.0));
+        assert!(crusher.set_param("rate", 2.5));
+        assert!(crusher.set_param("mix", 1.0));
+        let mut left = [0.23, f32::NAN, 0.52, f32::INFINITY, 0.63, -0.48];
+        let mut right = [-0.22, 0.51, f32::NEG_INFINITY, 0.88, 0.0, 0.21];
+        crusher.process(&mut left[..2], &mut right[..2], 2);
+        crusher.process(&mut left[2..], &mut right[2..], 4);
+        assert_eq!(left, [0.25, 0.25, 0.25, 0.0, 0.0, -0.5]);
+        assert_eq!(right, [-0.25, -0.25, -0.25, 1.0, 1.0, 0.25]);
+
+        assert!(crusher.set_param("rate", 1.0));
+        assert!(crusher.set_param("mix", 0.5));
+        let mut left = [0.4375, f32::NEG_INFINITY];
+        let mut right = [f32::NAN, -0.3125];
+        crusher.process(&mut left, &mut right, 2);
+        assert_eq!(left, [0.46875, 0.0]);
+        assert_eq!(right, [0.0, -0.28125]);
+    }
 
     #[test]
     fn stock_bitcrusher_keeps_fractional_stereo_holds_across_render_chunks() {

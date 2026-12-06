@@ -17868,6 +17868,31 @@ mod tests {
     }
 
     #[test]
+    fn stock_delay_and_bitcrusher_refuse_unknown_patch_parameters_naming_the_device() {
+        for (device_type, foreign_name) in
+            [("builtin-delay", "bits"), ("builtin-bitcrusher", "time_ms")]
+        {
+            let refusal = map_unbound_batch(
+                &batch(strip_with_device(
+                    "d-stock",
+                    device_type,
+                    json!({ (foreign_name): 3 }),
+                )),
+                &mut GraphRegistry::default(),
+                &sample_pool(),
+                48_000.0,
+            )
+            .expect_err("the stock device rejects keys belonging to another device");
+            assert!(
+                refusal.contains(&format!(
+                    "device 'd-stock' has no stock parameter '{foreign_name}'"
+                )),
+                "{refusal}"
+            );
+        }
+    }
+
+    #[test]
     fn stock_modulation_renders_saved_values_and_a_rolling_depth_write() {
         const RATE: f32 = 48_000.0;
         const BLOCK: usize = 1_200;

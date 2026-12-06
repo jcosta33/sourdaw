@@ -23,8 +23,13 @@ impl FeedbackChannel {
     fn read(&self, write: usize, frames: usize, fraction: f32) -> f32 {
         let length = self.history.len();
         let recent = (write + length - frames) % length;
-        let earlier = (recent + length - 1) % length;
-        self.history[recent] + fraction * (self.history[earlier] - self.history[recent])
+        let sample = self.history[recent];
+        if fraction == 0.0 {
+            return sample;
+        }
+        let earlier = f64::from(self.history[(recent + length - 1) % length]);
+        let sample = f64::from(sample);
+        (sample + f64::from(fraction) * (earlier - sample)) as f32
     }
 
     fn write(
@@ -37,8 +42,9 @@ impl FeedbackChannel {
         feedback: f32,
     ) {
         let filtered = self.lowcut.process(echo, lowcut);
-        let returned = self.highcut.process(filtered, highcut);
-        self.history[index] = finite(input + feedback * returned);
+        // The filter accumulates in f64, but its f32 return can overflow.
+        let returned = self.highcut.process(finite(filtered), highcut);
+        self.history[index] = finite(input + feedback * finite(returned));
     }
 }
 
@@ -103,7 +109,8 @@ impl StockDelayBody {
     pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
         let whole = self.delay_frames as usize;
         let fraction = self.delay_frames.fract() as f32;
-        let dry = 1.0 - self.mix;
+        let wet = f64::from(self.mix);
+        let dry = 1.0 - wet;
         for (left, right) in left[..frames].iter_mut().zip(&mut right[..frames]) {
             let l = finite(*left);
             let r = finite(*right);
@@ -125,8 +132,8 @@ impl StockDelayBody {
                 &self.highcut,
                 self.feedback,
             );
-            *left = dry * l + self.mix * delayed_l;
-            *right = dry * r + self.mix * delayed_r;
+            *left = (dry * f64::from(l) + wet * f64::from(delayed_l)) as f32;
+            *right = (dry * f64::from(r) + wet * f64::from(delayed_r)) as f32;
             self.write += 1;
             if self.write == self.left.history.len() {
                 self.write = 0;
@@ -185,6 +192,54 @@ mod tests {
         assert!(left[129..256].iter().all(|sample| *sample == 0.0));
         assert!(left[256] > 0.0 && left[256] < 0.375);
         assert_eq!(right, left.map(|sample| -0.5 * sample));
+    }
+
+    #[test]
+    fn stock_delay_keeps_opposite_finite_history_samples_bounded() {
+        for (time_ms, expected) in [(3.125, f32::MAX), (3.09375, 0.0)] {
+            let mut delay = StockDelayBody::new(48_000.0);
+            assert!(delay.set_param("time_ms", time_ms));
+            assert!(delay.set_param("mix", 1.0));
+            assert!(delay.set_param("feedback", 0.95));
+
+            let recent = delay.left.history.len() - delay.delay_frames as usize;
+            delay.left.history[recent] = f32::MAX;
+            delay.left.history[recent - 1] = -f32::MAX;
+            delay.right.history[recent] = -f32::MAX;
+            delay.right.history[recent - 1] = f32::MAX;
+            let mut left = [0.0; 320];
+            let mut right = [0.0; 320];
+
+            delay.process(&mut left, &mut right, 320);
+            assert_eq!((left[0], right[0]), (expected, -expected));
+            assert!(left.iter().chain(&right).all(|sample| sample.is_finite()));
+            assert!(delay
+                .left
+                .history
+                .iter()
+                .chain(&delay.right.history)
+                .all(|sample| sample.is_finite()));
+
+            let mut left = [0.0; 256];
+            let mut right = [0.0; 256];
+            assert!(delay.set_param("feedback", 0.0));
+            for _ in 0..1024 {
+                delay.process(&mut left, &mut right, 256);
+                left.fill(0.0);
+                right.fill(0.0);
+            }
+            left[0] = 0.25;
+            right[0] = -0.5;
+            assert!(delay.set_param("time_ms", 3.125));
+            assert!(delay.set_param("feedback", 0.5));
+            delay.process(&mut left, &mut right, 256);
+            assert_eq!((left[150], right[150]), (0.25, -0.5));
+            left.fill(0.0);
+            right.fill(0.0);
+            delay.process(&mut left, &mut right, 256);
+            assert!(left[44] > 0.0);
+            assert!(right[44] < 0.0);
+        }
     }
 
     #[test]
