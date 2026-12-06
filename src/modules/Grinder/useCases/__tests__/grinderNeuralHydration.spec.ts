@@ -884,6 +884,7 @@ describe('live Grinder NAM reload hydration', () => {
         expect(notifyUser).not.toHaveBeenCalled();
 
         // (c) Project switch clears installation tracking and fences stale rejection even when Project B reuses dualGeneration 1.
+        resetGrinderForProject();
         vi.mocked(notifyUser).mockClear();
         const crossProjectPlay = Promise.withResolvers<void>();
         const crossProjectRun = applyRectifierHeavyRuntime(undoPayload, {
