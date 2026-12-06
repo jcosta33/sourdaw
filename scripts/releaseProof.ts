@@ -28,7 +28,6 @@ import {
 import { devNull, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
 
 import { extractFile, listPackage, statFile } from '@electron/asar';
 import { FuseV1Options, type FuseState } from '@electron/fuses';
@@ -42,14 +41,12 @@ import {
     type ElectronRuntimeContract,
 } from './electronRuntimeContract.ts';
 import { findFuseMismatches, REQUIRED_FUSES } from './flipElectronFuses.ts';
+import { createCorrespondingSourceProof, ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 import { readGzipTar } from './releaseProofTar.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
 const SCHEMA_VERSION = 2;
 const PROOF_FILE = 'release-proof.json';
-const SOURCE_PROOF_FILE = 'corresponding-source-proof.json';
-const SOURCE_PROOF_BUILD_INPUTS_DIR = 'build-inputs/electron';
-const RUNTIME_SOURCE_PIN = 'public/legal/ELECTRON-SOURCES.json';
 const DESKTOP_APP_ROOT = 'Sourdaw.app';
 const DESKTOP_RESOURCE_ROOT = `${DESKTOP_APP_ROOT}/Contents/Resources`;
 const DESKTOP_EXECUTABLE = `${DESKTOP_APP_ROOT}/Contents/MacOS/Sourdaw`;
@@ -92,67 +89,7 @@ const WEBLLM_SURFACE_ID = 'webllm-qwen-artifacts';
 const PUBLIC_LEGAL_PREFIX = 'public/legal/';
 const PACKAGED_LEGAL_PREFIX = 'legal/';
 
-export const ELECTRON_FFMPEG_BUILD_INPUTS = [
-    '.github/actions/build-electron/action.yml',
-    'DEPS',
-    'build/args/all.gn',
-    'build/args/release.gn',
-    'patches/config.json',
-    'patches/ffmpeg/.patches',
-    'patches/ffmpeg/link_with_loader_path.patch',
-] as const;
-
-const FFMPEG_PATCH_DIR = 'patches/ffmpeg';
-const FFMPEG_PATCH_ORDER = `${FFMPEG_PATCH_DIR}/.patches`;
-const FFMPEG_PATCH_CONFIG = 'patches/config.json';
-const FFMPEG_CHECKOUT_PATH = 'src/third_party/ffmpeg';
-const ELECTRON_X64_FFMPEG_BUILD_INPUTS = [
-    ...ELECTRON_FFMPEG_BUILD_INPUTS.filter((path) => !path.endsWith('.patch')),
-    '.github/workflows/pipeline-segment-electron-build.yml',
-    'BUILD.gn',
-    'build/pgo_profiles/linux-x64.pgo.txt',
-    'build/pgo_profiles/v8-builtins.pgo.txt',
-    'build/pgo_profiles/win-x64.pgo.txt',
-    'patches/chromium/build_resolve_pgo_profiles_from_electron_state_files.patch',
-    'script/apply_all_patches.py',
-    'script/lib/git.py',
-    'script/lib/patches.py',
-    'script/pgo/download-profiles.py',
-    'script/sysroots.json',
-    'script/zip_manifests/dist_zip.linux.x64.manifest',
-    'script/zip_manifests/dist_zip.win.x64.manifest',
-] as const;
-
-const ELECTRON_X64_BUILD = {
-    configure: 'e init -f --root=. --out=Default release --import release --target-cpu x64',
-    build: 'e build --target electron:release_build',
-    distribution: 'src/out/Default/dist.zip',
-};
-
-const FFMPEG_X64_RECIPES = {
-    'win32-x64': {
-        host: 'Windows x64',
-        shell: 'PowerShell',
-        prerequisites: 'Electron Build Tools, Visual Studio and the Windows SDK',
-        beforeSync: ['$env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0"'],
-        profiles: 'python3 src/electron/script/pgo/download-profiles.py --targets win-x64,v8-builtins',
-        ...ELECTRON_X64_BUILD,
-        distributionManifest: 'script/zip_manifests/dist_zip.win.x64.manifest',
-        library: 'ffmpeg.dll',
-    },
-    'linux-x64': {
-        host: 'Linux x64',
-        shell: 'sh',
-        prerequisites: 'Electron Build Tools and Linux host build dependencies',
-        beforeSync: [],
-        sysroot: 'Pinned by script/sysroots.json and installed by the gclient sync hooks',
-        profiles: 'python3 src/electron/script/pgo/download-profiles.py --targets linux-x64,v8-builtins',
-        ...ELECTRON_X64_BUILD,
-        distributionManifest: 'script/zip_manifests/dist_zip.linux.x64.manifest',
-        library: 'libffmpeg.so',
-        packaging: 'The official Electron distribution target strips libffmpeg.so',
-    },
-};
+export { ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 
 const ELECTRON_CONFIGURE_COMMAND =
     'TARGET_ARCH=arm64 e init -f --root=. --out=Default release --import release --target-cpu arm64';
@@ -1620,11 +1557,7 @@ function snapshotCandidateFile(
 }
 
 function gitObjectId(type: 'commit', value: Buffer): string {
-    return gitObjectHasher(type, value.length).update(value).digest('hex');
-}
-
-function gitObjectHasher(type: 'blob' | 'commit' | 'tree', size: number) {
-    return createHash('sha1').update(`${type} ${size}\0`);
+    return createHash('sha1').update(`${type} ${value.length}\0`).update(value).digest('hex');
 }
 
 function writeJson(path: string, value: unknown): void {
@@ -2147,13 +2080,6 @@ type ZipArchiveRead = {
     linkTargets: Map<string, Buffer>;
 };
 
-type SourceArchiveCapture = {
-    blobs: Map<string, Buffer>;
-    files: Map<string, Buffer>;
-    retain: (path: string) => boolean;
-    remainingBytes: number;
-};
-
 function archiveLimitError(message: string): Error {
     return new Error(`release archive limit exceeded: ${message}`);
 }
@@ -2203,8 +2129,7 @@ function archivePathContainsGitMetadata(path: string): boolean {
 async function streamTarArchive(
     path: string,
     destination?: string,
-    limits: ArchiveLimits = RELEASE_PROOF_ARCHIVE_LIMITS,
-    source?: SourceArchiveCapture
+    limits: ArchiveLimits = RELEASE_PROOF_ARCHIVE_LIMITS
 ): Promise<ArchiveEntry[]> {
     const entries: ArchiveEntry[] = [];
     let total = 0;
@@ -2216,29 +2141,10 @@ async function streamTarArchive(
                 type = 'file';
             } else if (entry.type === 'Directory') {
                 type = 'directory';
-            } else if (entry.type === 'SymbolicLink' && source !== undefined) {
-                type = 'symlink';
-                const target = entry.linkpath;
-                if (entry.size !== 0 || target === undefined || target === '' || /[\0\uFFFD]/u.test(target)) {
-                    throw new Error('invalid Git archive symbolic link');
-                }
-                // Git records the link target as a blob. The verifier never creates or follows the link.
-                const bytes = Buffer.from(target);
-                source.blobs.set(
-                    normalizedArchivePath(entry.path),
-                    gitObjectHasher('blob', bytes.length).update(bytes).digest()
-                );
             } else {
                 throw new Error(`unsupported TAR entry metadata: ${entry.type}`);
             }
             const archivePath = normalizedArchivePath(entry.path);
-            if (
-                source !== undefined &&
-                entry.path !== archivePath &&
-                (type !== 'directory' || entry.path !== `${archivePath}/`)
-            ) {
-                throw new Error('archive contains a non-canonical Git path');
-            }
             if (archivePath.split('/').filter(Boolean).length > limits.pathDepth) {
                 throw archiveLimitError('a path exceeds the depth limit');
             }
@@ -2254,15 +2160,6 @@ async function streamTarArchive(
             entries.push({ path: archivePath, type, expandedBytes: entry.size, mode: entry.mode ?? 0 });
             if (entries.length > limits.entries) {
                 throw archiveLimitError('entry count exceeds the limit');
-            }
-            const blob = source !== undefined && type === 'file' ? gitObjectHasher('blob', entry.size) : undefined;
-            const retained = source !== undefined && type === 'file' && source.retain(archivePath) ? source : undefined;
-            const retainedChunks: Buffer[] = [];
-            if (retained !== undefined) {
-                if (entry.size > RELEASE_PROOF_TYPE_LIMITS.buildInputBytes || entry.size > retained.remainingBytes) {
-                    throw archiveLimitError('retained Git evidence exceeds the byte limit');
-                }
-                retained.remainingBytes -= entry.size;
             }
             let actualBytes = 0;
             let output: number | undefined;
@@ -2292,10 +2189,6 @@ async function streamTarArchive(
                     if (output !== undefined) {
                         writeSync(output, chunk);
                     }
-                    blob?.update(chunk);
-                    if (retained !== undefined) {
-                        retainedChunks.push(Buffer.from(chunk));
-                    }
                 }
                 if (actualBytes !== entry.size) {
                     throw new Error('TAR entry expanded bytes do not match its header');
@@ -2308,10 +2201,6 @@ async function streamTarArchive(
             if (type === 'file' && outputPath !== undefined) {
                 chmodSync(outputPath, (entry.mode ?? 0o644) & 0o777);
             }
-            if (blob !== undefined) {
-                source?.blobs.set(archivePath, blob.digest());
-            }
-            retained?.files.set(archivePath, Buffer.concat(retainedChunks, actualBytes));
         });
         return entries.filter((entry) => entry.path.length > 0);
     } catch (error) {
@@ -2326,9 +2215,9 @@ async function streamTarArchive(
     }
 }
 
-async function tarEntries(path: string, errors: string[], source?: SourceArchiveCapture): Promise<ArchiveEntry[]> {
+async function tarEntries(path: string, errors: string[]): Promise<ArchiveEntry[]> {
     try {
-        return await streamTarArchive(path, undefined, RELEASE_PROOF_ARCHIVE_LIMITS, source);
+        return await streamTarArchive(path);
     } catch (error) {
         errors.push(
             error instanceof Error ? `tar archive is unreadable: ${error.message}` : 'tar archive is unreadable'
@@ -2755,62 +2644,6 @@ function commitTree(
     return match[1];
 }
 
-function hashSourceArchiveTree(
-    entries: readonly ArchiveEntry[],
-    blobs: ReadonlyMap<string, Buffer>,
-    prefix: string
-): string {
-    const directories = new Map<string, ArchiveEntry[]>();
-    for (const entry of entries) {
-        if (
-            /[\0\uFFFD]/u.test(entry.path) ||
-            entry.path.split('/').some((segment) => segment === '' || segment === '.')
-        ) {
-            throw new Error('archive contains a non-canonical Git path');
-        }
-        if (entry.type === 'directory') {
-            directories.set(entry.path, []);
-        }
-    }
-    for (const entry of entries) {
-        if (entry.path === prefix) {
-            continue;
-        }
-        const directory = directories.get(posix.dirname(entry.path));
-        if (directory === undefined) {
-            throw new Error('archive member has no directory parent');
-        }
-        directory.push(entry);
-    }
-    const hashDirectory = (path: string): Buffer => {
-        const children = directories.get(path);
-        if (children === undefined || children.length === 0) {
-            throw new Error('archive contains a missing or empty Git tree');
-        }
-        const items = children.map((entry) => {
-            const name = posix.basename(entry.path);
-            if (entry.type === 'directory') {
-                // Git compares tree names as if a slash follows the basename.
-                return {
-                    sortKey: Buffer.from(`${name}/`),
-                    header: Buffer.from(`40000 ${name}\0`),
-                    digest: hashDirectory(entry.path),
-                };
-            }
-            const digest = blobs.get(entry.path);
-            if (digest === undefined) {
-                throw new Error('archive entry has no Git blob');
-            }
-            const mode = entry.type === 'symlink' ? '120000' : (entry.mode & 0o100) === 0 ? '100644' : '100755';
-            return { sortKey: Buffer.from(name), header: Buffer.from(`${mode} ${name}\0`), digest };
-        });
-        items.sort((left, right) => Buffer.compare(left.sortKey, right.sortKey));
-        const value = Buffer.concat(items.flatMap(({ header, digest }) => [header, digest]));
-        return gitObjectHasher('tree', value.length).update(value).digest();
-    };
-    return hashDirectory(prefix).toString('hex');
-}
-
 async function validateGitArchive(
     archive: string,
     commitObject: Buffer,
@@ -2818,41 +2651,23 @@ async function validateGitArchive(
     prefixName: string,
     requiredPaths: readonly string[],
     label: string,
-    errors: string[],
-    source?: SourceArchiveCapture
-): Promise<string | undefined> {
+    errors: string[]
+): Promise<void> {
     const errorCount = errors.length;
-    const entries = await tarEntries(archive, errors, source);
+    const entries = await tarEntries(archive, errors);
     validateArchivePaths(entries, `${label} archive`, errors, true);
     const prefix = `${prefixName}-${expectedRevision}`;
     if (entries.some((entry) => entry.path !== prefix && !entry.path.startsWith(`${prefix}/`))) {
         errors.push(`${label} archive is not revision-rooted`);
     }
     for (const required of requiredPaths) {
-        if (
-            !entries.some(
-                (entry) => entry.path === `${prefix}/${required}` && (source === undefined || entry.type === 'file')
-            )
-        ) {
+        if (!entries.some((entry) => entry.path === `${prefix}/${required}`)) {
             errors.push(`${label} archive is missing ${required}`);
         }
     }
     const expectedTree = commitTree(commitObject, expectedRevision, label, errors);
     if (errors.length > errorCount || entries.length === 0 || expectedTree === undefined) {
         return;
-    }
-    if (source !== undefined) {
-        try {
-            if (hashSourceArchiveTree(entries, source.blobs, prefix) === expectedTree) {
-                return expectedTree;
-            }
-            errors.push(`${label} archive contents do not match the pinned commit tree`);
-        } catch (error) {
-            errors.push(
-                `${label} archive tree could not be verified: ${error instanceof Error ? error.message : String(error)}`
-            );
-        }
-        return undefined;
     }
 
     const temporary = mkdtempSync(join(tmpdir(), 'sourdaw-release-tree-'));
@@ -4116,360 +3931,6 @@ function gitFile(checkout: string, revision: string, path: string): Buffer {
     }
 }
 
-type SourceProofArchive = {
-    prefix: string;
-    revision: string;
-    label: string;
-    requiredFiles: readonly string[];
-};
-
-type SourceProofArchiveClaim = ReturnType<typeof sourceProofArchivePaths> & {
-    archiveSha256: string;
-    commitSha256: string;
-    revision: string;
-    treeSha1: string;
-};
-
-function sourceProofArchives(revision: string, runtimeContract: ElectronRuntimeContract) {
-    return {
-        sourdaw: {
-            prefix: 'sourdaw',
-            revision,
-            label: 'Sourdaw source',
-            requiredFiles: ['package.json', RUNTIME_SOURCE_PIN],
-        },
-        electron: {
-            prefix: 'electron',
-            revision: runtimeContract.revision,
-            label: 'Electron source',
-            requiredFiles: ELECTRON_X64_FFMPEG_BUILD_INPUTS,
-        },
-        ffmpeg: {
-            prefix: 'ffmpeg',
-            revision: runtimeContract.ffmpeg.revision,
-            label: 'FFmpeg source',
-            requiredFiles: ['BUILD.gn', 'COPYING.LGPLv2.1'],
-        },
-    } satisfies Record<string, SourceProofArchive>;
-}
-
-function sourceProofArchivePaths({ prefix, revision }: SourceProofArchive) {
-    return {
-        archivePath: `source/${prefix}-${revision}.tar.gz`,
-        commitPath: `source/${prefix}-${revision}.commit`,
-    };
-}
-
-function sourceProofBuildInputs(read: (path: string) => Buffer) {
-    const config = parseJsonWithUniqueKeys(read(FFMPEG_PATCH_CONFIG).toString('utf8'), FFMPEG_PATCH_CONFIG);
-    const patchDir = `src/electron/${FFMPEG_PATCH_DIR}`;
-    const mappings = Array.isArray(config)
-        ? config.filter(
-              (item: unknown) => isRecord(item) && (item.repo === FFMPEG_CHECKOUT_PATH || item.patch_dir === patchDir)
-          )
-        : [];
-    if (!isDeepStrictEqual(mappings, [{ patch_dir: patchDir, repo: FFMPEG_CHECKOUT_PATH }])) {
-        throw new Error('pinned Electron patch configuration does not select the expected FFmpeg repository');
-    }
-    const names = read(FFMPEG_PATCH_ORDER)
-        .toString('utf8')
-        .replace(/\r?\n$/u, '')
-        .split(/\r?\n/u);
-    if (
-        new Set(names).size !== names.length ||
-        names.some((name) => !/^[A-Za-z0-9][A-Za-z0-9._-]*\.patch$/u.test(name))
-    ) {
-        throw new Error('pinned Electron FFmpeg patch series contains an invalid or duplicate patch name');
-    }
-    const patches = names.map((name) => `${FFMPEG_PATCH_DIR}/${name}`);
-    const files = new Map([...ELECTRON_X64_FFMPEG_BUILD_INPUTS, ...patches].sort().map((path) => [path, read(path)]));
-    return { patches, files };
-}
-
-function sourceProofManifest(
-    runtime: ElectronRuntimeContract,
-    sources: Record<keyof ReturnType<typeof sourceProofArchives>, SourceProofArchiveClaim>,
-    inputs: ReturnType<typeof sourceProofBuildInputs>
-) {
-    return {
-        schemaVersion: 1,
-        artifact: 'electron-ffmpeg-corresponding-source',
-        sourceRevision: sources.sourdaw.revision,
-        electron: { version: runtime.version, repository: runtime.repository, revision: runtime.revision },
-        chromium: runtime.chromium,
-        ffmpeg: runtime.ffmpeg,
-        sources,
-        buildInputs: Object.fromEntries([...inputs.files].map(([path, bytes]) => [path, sha256Bytes(bytes)])),
-        ffmpegPatches: inputs.patches,
-        checkout: [
-            `gclient config --name src/electron --unmanaged ${runtime.repository}`,
-            `git clone --no-checkout ${runtime.repository} src/electron`,
-            `git -C src/electron checkout --detach ${runtime.revision}`,
-            'gclient sync --with_branch_heads --with_tags',
-        ],
-        recipes: FFMPEG_X64_RECIPES,
-    };
-}
-
-async function inspectSourceProofArchive(
-    source: SourceProofArchive,
-    candidate: string,
-    snapshots: string,
-    budget: CandidateSnapshotBudget,
-    fileReader: ReleaseProofFileReader,
-    retain: (path: string) => boolean = () => false
-): Promise<{ claim: SourceProofArchiveClaim; read: (path: string) => Buffer }> {
-    const paths = sourceProofArchivePaths(source);
-    const archive = snapshotCandidateFile(
-        candidate,
-        join(candidate, paths.archivePath),
-        snapshots,
-        RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes,
-        budget,
-        fileReader
-    );
-    if (archive === undefined) {
-        throw new Error(`${source.label} archive is missing or unsafe`);
-    }
-    const commit = readBoundedFile(
-        candidate,
-        join(candidate, paths.commitPath),
-        RELEASE_PROOF_TYPE_LIMITS.commitObjectBytes,
-        `${source.label} commit object`,
-        fileReader,
-        budget
-    );
-    const prefix = `${source.prefix}-${source.revision}/`;
-    const capture: SourceArchiveCapture = {
-        blobs: new Map(),
-        files: new Map(),
-        retain: (path) => path.startsWith(prefix) && retain(path.slice(prefix.length)),
-        remainingBytes: RELEASE_PROOF_TYPE_LIMITS.jsonBytes,
-    };
-    const errors: string[] = [];
-    const treeSha1 = await validateGitArchive(
-        archive.snapshotPath,
-        commit,
-        source.revision,
-        source.prefix,
-        source.requiredFiles,
-        source.label,
-        errors,
-        capture
-    );
-    if (treeSha1 === undefined) {
-        throw new Error(errors.join('\n'));
-    }
-    return {
-        claim: {
-            ...paths,
-            revision: source.revision,
-            treeSha1,
-            archiveSha256: archive.digest,
-            commitSha256: sha256Bytes(commit),
-        },
-        read: (path) => {
-            const bytes = capture.files.get(`${prefix}${path}`);
-            if (bytes === undefined) {
-                throw new Error(`${source.label} verified tree is missing the regular file ${path}`);
-            }
-            return bytes;
-        },
-    };
-}
-
-export async function validateCorrespondingSourceProof(
-    options: Pick<ReleaseProofOptions, 'root' | 'candidate' | 'expectedRevision' | 'runtimeContract' | 'fileReader'>
-): Promise<string[]> {
-    const { root, candidate, expectedRevision } = options;
-    const runtimeContract = options.runtimeContract ?? ELECTRON_RUNTIME_CONTRACT;
-    const fileReader = options.fileReader ?? releaseProofFileReader;
-    const errors: string[] = [];
-    const budget = candidateSnapshotBudget(fileReader);
-    try {
-        if (!/^[0-9a-f]{40}$/u.test(expectedRevision) || gitRevision(root) !== expectedRevision) {
-            throw new Error('corresponding source proof requires the exact Sourdaw checkout revision');
-        }
-        assertClean(root, 'corresponding source proof');
-        if (!lstatSync(candidate).isDirectory()) {
-            throw new Error('corresponding source candidate must be a directory');
-        }
-        const identity = directoryIdentity(candidate);
-        const proof = readJsonForValidation(
-            candidate,
-            join(candidate, SOURCE_PROOF_FILE),
-            SOURCE_PROOF_FILE,
-            errors,
-            fileReader,
-            budget
-        );
-        if (proof === undefined) {
-            return errors;
-        }
-        const snapshots = mkdtempSync(join(tmpdir(), 'sourdaw-corresponding-source-snapshot-'));
-        const snapshotIdentity = directoryIdentity(snapshots);
-        try {
-            const specs = sourceProofArchives(expectedRevision, runtimeContract);
-            const sourdaw = await inspectSourceProofArchive(
-                specs.sourdaw,
-                candidate,
-                snapshots,
-                budget,
-                fileReader,
-                (path) => path === RUNTIME_SOURCE_PIN || path === 'package.json'
-            );
-            const runtimePin = parseJsonWithUniqueKeys(
-                sourdaw.read(RUNTIME_SOURCE_PIN).toString('utf8'),
-                RUNTIME_SOURCE_PIN
-            );
-            const packageJson = parseJsonWithUniqueKeys(sourdaw.read('package.json').toString('utf8'), 'package.json');
-            if (
-                !isDeepStrictEqual(runtimePin, runtimeContract) ||
-                !isRecord(packageJson) ||
-                !isRecord(packageJson.devDependencies) ||
-                packageJson.devDependencies.electron !== runtimeContract.specifier
-            ) {
-                throw new Error('Sourdaw source runtime pin does not match the trusted Electron contract');
-            }
-            const electron = await inspectSourceProofArchive(
-                specs.electron,
-                candidate,
-                snapshots,
-                budget,
-                fileReader,
-                (path) =>
-                    ELECTRON_X64_FFMPEG_BUILD_INPUTS.some((input) => input === path) ||
-                    path.startsWith(`${FFMPEG_PATCH_DIR}/`)
-            );
-            const ffmpeg = await inspectSourceProofArchive(specs.ffmpeg, candidate, snapshots, budget, fileReader);
-            const sources = { sourdaw: sourdaw.claim, electron: electron.claim, ffmpeg: ffmpeg.claim };
-            const inputs = sourceProofBuildInputs(electron.read);
-            const expected = sourceProofManifest(runtimeContract, sources, inputs);
-            if (!isDeepStrictEqual(proof.ffmpegPatches, expected.ffmpegPatches)) {
-                errors.push('corresponding source patch series does not match the pinned Electron patch order');
-            }
-            if (!isDeepStrictEqual(proof.recipes, expected.recipes)) {
-                errors.push('corresponding source platform recipes do not match the Windows and Linux release builds');
-            }
-            if (!isDeepStrictEqual(proof, expected)) {
-                errors.push('corresponding source manifest does not match the verified source and build inputs');
-            }
-            const expectedFiles = [
-                SOURCE_PROOF_FILE,
-                ...Object.values(sources).flatMap(({ archivePath, commitPath }) => [archivePath, commitPath]),
-            ];
-            for (const [path, bytes] of inputs.files) {
-                const relativePath = `${SOURCE_PROOF_BUILD_INPUTS_DIR}/${path}`;
-                expectedFiles.push(relativePath);
-                const copy = readBoundedFile(
-                    candidate,
-                    join(candidate, relativePath),
-                    RELEASE_PROOF_TYPE_LIMITS.buildInputBytes,
-                    `Electron build input ${path}`,
-                    fileReader,
-                    budget
-                );
-                if (!copy.equals(bytes)) {
-                    errors.push(`Electron build input ${path} does not match the pinned commit tree`);
-                }
-            }
-            const actualFiles = listFiles(candidate, 'corresponding source candidate', errors);
-            if (!sameValue(actualFiles, expectedFiles.sort())) {
-                errors.push('corresponding source candidate file census contains missing or unreferenced files');
-            }
-            if (!sameDirectoryIdentity(directoryIdentity(candidate), identity)) {
-                errors.push('corresponding source candidate directory changed during validation');
-            }
-            if (gitRevision(root) !== expectedRevision) {
-                errors.push('Sourdaw checkout revision changed during corresponding source validation');
-            }
-            assertClean(root, 'corresponding source proof');
-        } finally {
-            assertOwnedPathCleanup(removeOwnedPath(snapshots, snapshotIdentity), 'corresponding source proof snapshot');
-        }
-    } catch (error) {
-        errors.push(error instanceof Error ? error.message : String(error));
-    }
-    return errors;
-}
-
-export async function assembleCorrespondingSourceProof(
-    root: string,
-    output: string,
-    electronSource: string,
-    ffmpegSource: string,
-    runtimeContract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
-): Promise<void> {
-    assertClean(root, 'corresponding source proof');
-    const revision = gitRevision(root);
-    if (!/^[0-9a-f]{40}$/u.test(revision)) {
-        throw new Error('corresponding source proof requires a SHA-1 Sourdaw revision');
-    }
-    if (existsSync(output)) {
-        throw new Error('assembly output must not already exist');
-    }
-    const specs = sourceProofArchives(revision, runtimeContract);
-    const origin = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8' }).trim();
-    const publisher = prepareAtomicDirectoryPublisher();
-    try {
-        mkdirSync(dirname(output), { recursive: true });
-        const candidate = mkdtempSync(join(dirname(output), `.${basename(output)}.source-`));
-        const identity = directoryIdentity(candidate);
-        try {
-            mkdirSync(join(candidate, 'source'));
-            const writeArchive = (
-                source: SourceProofArchive,
-                checkout: string,
-                repository: string
-            ): SourceProofArchiveClaim => {
-                const { tree, commitObject } = verifyGitCheckout(checkout, repository, source.revision, source.label);
-                const paths = sourceProofArchivePaths(source);
-                const archive = join(candidate, paths.archivePath);
-                createGitArchive(checkout, source.revision, source.prefix, archive);
-                writeFileSync(join(candidate, paths.commitPath), commitObject);
-                return {
-                    ...paths,
-                    revision: source.revision,
-                    treeSha1: tree,
-                    archiveSha256: sha256File(archive),
-                    commitSha256: sha256Bytes(commitObject),
-                };
-            };
-            const sources = {
-                sourdaw: writeArchive(specs.sourdaw, root, origin),
-                electron: writeArchive(specs.electron, electronSource, runtimeContract.repository),
-                ffmpeg: writeArchive(specs.ffmpeg, ffmpegSource, runtimeContract.ffmpeg.repository),
-            };
-            const inputs = sourceProofBuildInputs((path) => gitFile(electronSource, runtimeContract.revision, path));
-            for (const [path, bytes] of inputs.files) {
-                const file = join(candidate, SOURCE_PROOF_BUILD_INPUTS_DIR, path);
-                mkdirSync(dirname(file), { recursive: true });
-                writeFileSync(file, bytes);
-            }
-            writeJson(join(candidate, SOURCE_PROOF_FILE), sourceProofManifest(runtimeContract, sources, inputs));
-            const snapshot = validateDirectorySnapshot(candidate);
-            const errors = await validateCorrespondingSourceProof({
-                root,
-                candidate,
-                expectedRevision: revision,
-                runtimeContract,
-            });
-            if (errors.length > 0) {
-                throw new Error(errors.join('\n'));
-            }
-            publishValidatedDirectory(publisher, snapshot, output);
-        } catch (error) {
-            throwAfterOwnedPathCleanup(
-                error,
-                removeOwnedPath(candidate, identity),
-                'corresponding source assembly candidate'
-            );
-        }
-    } finally {
-        publisher.dispose();
-    }
-}
-
 function copyDirectory(source: string, destination: string): void {
     mkdirSync(destination, { recursive: true });
     cpSync(source, destination, { recursive: true, force: true, dereference: true });
@@ -4910,47 +4371,104 @@ export async function assembleReleaseProof(
     }
 }
 
+function openCorrespondingSourceCandidate(candidate: string, snapshots: string, fileReader = releaseProofFileReader) {
+    const budget = candidateSnapshotBudget(fileReader);
+    return {
+        readArchive: (path: string) =>
+            snapshotCandidateFile(
+                candidate,
+                join(candidate, path),
+                snapshots,
+                RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes,
+                budget,
+                fileReader
+            ),
+        readFile: (path: string, limit: number, label: string) =>
+            readBoundedFile(candidate, join(candidate, path), limit, label, fileReader, budget),
+        readJson: (path: string, errors: string[]) =>
+            readJsonForValidation(candidate, join(candidate, path), path, errors, fileReader, budget),
+        listFiles: (errors: string[]) => listFiles(candidate, 'corresponding source candidate', errors),
+    };
+}
+
+async function publishCorrespondingSourceCandidate(
+    output: string,
+    assemble: (candidate: string) => () => Promise<string[]>
+): Promise<void> {
+    if (existsSync(output)) {
+        throw new Error('assembly output must not already exist');
+    }
+    const publisher = prepareAtomicDirectoryPublisher();
+    try {
+        mkdirSync(dirname(output), { recursive: true });
+        const candidate = mkdtempSync(join(dirname(output), `.${basename(output)}.source-`));
+        const identity = directoryIdentity(candidate);
+        try {
+            const validate = assemble(candidate);
+            const snapshot = validateDirectorySnapshot(candidate);
+            const errors = await validate();
+            if (errors.length > 0) {
+                throw new Error(errors.join('\n'));
+            }
+            publishValidatedDirectory(publisher, snapshot, output);
+        } catch (error) {
+            throwAfterOwnedPathCleanup(
+                error,
+                removeOwnedPath(candidate, identity),
+                'corresponding source assembly candidate'
+            );
+        }
+    } finally {
+        publisher.dispose();
+    }
+}
+
+export const { assembleCorrespondingSourceProof, validateCorrespondingSourceProof } = createCorrespondingSourceProof({
+    typeLimits: RELEASE_PROOF_TYPE_LIMITS,
+    archiveLimits: RELEASE_PROOF_ARCHIVE_LIMITS,
+    assertClean,
+    assertOwnedPathCleanup,
+    commitTree,
+    createGitArchive,
+    directoryIdentity,
+    gitFile,
+    gitRevision,
+    openCandidate: openCorrespondingSourceCandidate,
+    publishCandidate: publishCorrespondingSourceCandidate,
+    removeOwnedPath,
+    sameDirectoryIdentity,
+    sha256Bytes,
+    sha256File,
+    validateArchivePaths,
+    verifyGitCheckout,
+    writeJson,
+});
+
 async function main(args: readonly string[]): Promise<void> {
     const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
     const mode = args[0] ?? 'check';
-    if (mode === 'check-source') {
+    if (mode === 'check' || mode === 'check-source') {
         const candidate = resolve(argument(args, '--candidate'));
         const expectedRevision = gitRevision(root);
-        const errors = await validateCorrespondingSourceProof({ root, candidate, expectedRevision });
+        const validate = mode === 'check-source' ? validateCorrespondingSourceProof : validateReleaseProof;
+        const label = mode === 'check-source' ? 'corresponding source proof' : 'release proof';
+        const errors = await validate({ root, candidate, expectedRevision });
         if (errors.length > 0) {
             throw new Error(errors.join('\n'));
         }
-        process.stdout.write(`corresponding source proof valid: ${expectedRevision}\n`);
+        process.stdout.write(`${label} valid: ${expectedRevision}\n`);
         return;
     }
-    if (mode === 'assemble-source') {
-        await assembleCorrespondingSourceProof(
+    if (mode === 'assemble' || mode === 'assemble-source') {
+        const assemble = mode === 'assemble-source' ? assembleCorrespondingSourceProof : assembleReleaseProof;
+        const label = mode === 'assemble-source' ? 'corresponding source proof' : 'release proof';
+        await assemble(
             root,
             resolve(argument(args, '--output')),
             resolve(argument(args, '--electron-source')),
             resolve(argument(args, '--ffmpeg-source'))
         );
-        process.stdout.write(`corresponding source proof assembled: ${gitRevision(root)}\n`);
-        return;
-    }
-    if (mode === 'check') {
-        const candidate = argument(args, '--candidate');
-        const revision = gitRevision(root);
-        const errors = await validateReleaseProof({ root, candidate: resolve(candidate), expectedRevision: revision });
-        if (errors.length > 0) {
-            throw new Error(errors.join('\n'));
-        }
-        process.stdout.write(`release proof valid: ${revision}\n`);
-        return;
-    }
-    if (mode === 'assemble') {
-        await assembleReleaseProof(
-            root,
-            resolve(argument(args, '--output')),
-            resolve(argument(args, '--electron-source')),
-            resolve(argument(args, '--ffmpeg-source'))
-        );
-        process.stdout.write(`release proof assembled: ${gitRevision(root)}\n`);
+        process.stdout.write(`${label} assembled: ${gitRevision(root)}\n`);
         return;
     }
     throw new Error(`unknown release-proof mode: ${mode}`);

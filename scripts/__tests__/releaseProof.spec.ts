@@ -88,6 +88,7 @@ import {
     validateReleaseProof,
     validateTrustedSystemInterpreter,
 } from '../releaseProof';
+import { parseJsonWithUniqueKeys } from '../strictJson';
 
 const workspaceRoot = join(import.meta.dirname, '..', '..');
 const WEBLLM_REQUIRED_LEGAL_FILES = webLlmRequiredLegalFiles(workspaceRoot);
@@ -743,7 +744,7 @@ const SOURCE_PROOF_PATCHES = [
     'patches/ffmpeg/link_with_loader_path.patch',
     'patches/ffmpeg/aaa-next.patch',
     'patches/ffmpeg/zzz-final.patch',
-];
+] as const;
 
 async function createCorrespondingSourceFixture() {
     const base = mkdtempSync(join(tmpdir(), 'sourdaw-corresponding-source-spec-'));
@@ -820,7 +821,7 @@ type SourceProofFixtureManifest = {
 };
 
 function sourceProofFixtureManifest(candidate: string): SourceProofFixtureManifest {
-    return JSON.parse(readFileSync(join(candidate, SOURCE_PROOF_MANIFEST), 'utf8'));
+    return parseJsonWithUniqueKeys(readFileSync(join(candidate, SOURCE_PROOF_MANIFEST), 'utf8'), SOURCE_PROOF_MANIFEST);
 }
 
 describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, () => {
@@ -857,7 +858,7 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
     it('rejects an Electron archive from another commit tree even when the candidate refreshes its digests', async () => {
         const fixture = await createCorrespondingSourceFixture();
         const claim = sourceProofFixtureManifest(fixture.candidate);
-        const changedPath = SOURCE_PROOF_PATCHES[1]!;
+        const changedPath = SOURCE_PROOF_PATCHES[1];
         const changedBytes = 'foreign patch bytes\n';
         write(join(fixture.electronSource, changedPath), changedBytes);
         const changedRevision = commit(fixture.electronSource, 'Replace a pinned patch');
@@ -889,7 +890,8 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
             const fixture = await createCorrespondingSourceFixture();
             const claim = sourceProofFixtureManifest(fixture.candidate);
             if (change === 'omitted') {
-                const omitted = claim.ffmpegPatches.pop()!;
+                const omitted = SOURCE_PROOF_PATCHES[2];
+                claim.ffmpegPatches = claim.ffmpegPatches.slice(0, -1);
                 rmSync(join(fixture.candidate, 'build-inputs/electron', omitted));
                 delete claim.buildInputs[omitted];
             } else {
