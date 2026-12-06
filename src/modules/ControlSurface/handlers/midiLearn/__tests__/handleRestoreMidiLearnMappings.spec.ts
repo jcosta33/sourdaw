@@ -78,11 +78,75 @@ beforeEach(() => {
     vi.clearAllMocks();
     resolveDeviceParameterRange.mockReset().mockReturnValue(null);
     resolveFermenterParameterRange.mockReset().mockReturnValue(null);
-    installMockDeps();
     mockValue = { mappingsSchemaVersion: 1, mappings: [], isLearning: false, learningTarget: null };
 });
 
+describe('handleCompleteMidiLearn — before MIDI learn dependencies are registered (ADR 0065)', () => {
+    it('throws when completing or describing a deviceParam or fermenterGlobalParam learn before dependencies are wired', () => {
+        setState({
+            mappingsSchemaVersion: 1,
+            mappings: [],
+            isLearning: true,
+            learningTarget: { targetType: 'deviceParam', trackId: 'track1', deviceId: 'dev-eq', paramId: 'cutoff' },
+        });
+        const deviceAction = {
+            type: 'completeMidiLearn' as const,
+            payload: { channel: 0, cc: 74, mappingId: 'unwired-dev' },
+        };
+        expect(() => handleCompleteMidiLearn.describe(deviceAction)).toThrow(/MIDI learn dependencies not initialized/);
+        expect(() => handleCompleteMidiLearn.execute(deviceAction)).toThrow(/MIDI learn dependencies not initialized/);
+
+        setState({
+            mappingsSchemaVersion: 1,
+            mappings: [],
+            isLearning: true,
+            learningTarget: { targetType: 'fermenterGlobalParam', paramId: 'filterCutoff' },
+        });
+        const fermenterAction = {
+            type: 'completeMidiLearn' as const,
+            payload: { channel: 0, cc: 75, mappingId: 'unwired-ferm' },
+        };
+        expect(() => handleCompleteMidiLearn.describe(fermenterAction)).toThrow(
+            /MIDI learn dependencies not initialized/
+        );
+        expect(() => handleCompleteMidiLearn.execute(fermenterAction)).toThrow(
+            /MIDI learn dependencies not initialized/
+        );
+    });
+
+    it('completes trackGain and trackPan learns without requiring MIDI learn dependencies', () => {
+        setState({
+            mappingsSchemaVersion: 1,
+            mappings: [],
+            isLearning: true,
+            learningTarget: { targetType: 'trackGain', trackId: 'track1' },
+        });
+        expect(
+            handleCompleteMidiLearn.execute({
+                type: 'completeMidiLearn',
+                payload: { channel: 0, cc: 7, mappingId: 'unwired-gain' },
+            })
+        ).toEqual({ status: 'written' });
+
+        setState({
+            mappingsSchemaVersion: 1,
+            mappings: [],
+            isLearning: true,
+            learningTarget: { targetType: 'trackPan', trackId: 'track1' },
+        });
+        expect(
+            handleCompleteMidiLearn.execute({
+                type: 'completeMidiLearn',
+                payload: { channel: 0, cc: 10, mappingId: 'unwired-pan' },
+            })
+        ).toEqual({ status: 'written' });
+    });
+});
+
 describe('handleCompleteMidiLearn — execute', () => {
+    beforeEach(() => {
+        installMockDeps();
+    });
     it('creates a new mapping for the armed target and defaults the log taper for trackGain (F-2)', () => {
         setState({
             mappingsSchemaVersion: 1,
@@ -174,7 +238,6 @@ describe('handleCompleteMidiLearn — execute', () => {
     });
 
     it('resolves physical bounds and scaleMode for deviceParam targets from MIDI learn dependencies (C11)', () => {
-        installMockDeps();
         resolveDeviceParameterRange.mockReturnValue({ min: 20, max: 20_000, scaleMode: 'log' });
         setState({
             mappingsSchemaVersion: 1,
@@ -214,7 +277,6 @@ describe('handleCompleteMidiLearn — execute', () => {
     });
 
     it('resolves physical bounds and scaleMode for fermenterGlobalParam targets from MIDI learn dependencies (C11)', () => {
-        installMockDeps();
         resolveFermenterParameterRange.mockReturnValue({ min: -60, max: 0, scaleMode: 'linear' });
         setState({
             mappingsSchemaVersion: 1,
@@ -298,6 +360,36 @@ describe('handleCompleteMidiLearn — execute', () => {
         }
     });
 
+    it('falls back to [0, 1] linear without calling resolvers when deviceId or paramId is missing (M3)', () => {
+        const incompleteTargets = [
+            { targetType: 'deviceParam' as const, trackId: 'track1', paramId: 'filterCutoff' },
+            { targetType: 'deviceParam' as const, trackId: 'track1', deviceId: 'dev-eq' },
+            { targetType: 'fermenterGlobalParam' as const },
+        ];
+
+        for (const [index, learningTarget] of incompleteTargets.entries()) {
+            setState({
+                mappingsSchemaVersion: 1,
+                mappings: [],
+                isLearning: true,
+                learningTarget,
+            });
+            void handleCompleteMidiLearn.execute({
+                type: 'completeMidiLearn',
+                payload: { channel: 0, cc: index + 10, mappingId: `incomplete-${String(index)}` },
+            });
+            const written = mockedSet.mock.calls[index]?.[0] as MidiLearnState | undefined;
+            expect(written?.mappings[0], `incomplete case ${String(index)}`).toMatchObject({
+                minValue: 0,
+                maxValue: 1,
+                scaleMode: 'linear',
+            });
+        }
+
+        expect(resolveDeviceParameterRange).not.toHaveBeenCalled();
+        expect(resolveFermenterParameterRange).not.toHaveBeenCalled();
+    });
+
     it('returns no-write and does not touch the store when not currently learning', () => {
         setState({ mappingsSchemaVersion: 1, mappings: [], isLearning: false, learningTarget: null });
 
@@ -312,6 +404,9 @@ describe('handleCompleteMidiLearn — execute', () => {
 });
 
 describe('handleCompleteMidiLearn — describe / isNoop', () => {
+    beforeEach(() => {
+        installMockDeps();
+    });
     it('snapshots the pre-mutation mappings as the inverse restore replacement', () => {
         setState({
             mappingsSchemaVersion: 1,

@@ -338,8 +338,15 @@ describe('scaleMidiValue', () => {
         expect(scaleMidiValue(127, 20000, 20, 'log')).toBe(20);
     });
 
-    it('log mode falls back to the quadratic taper on zero-crossing descending ranges without producing NaN', () => {
+    it('log mode falls back to the quadratic taper on zero-crossing and zero-touching descending ranges without collapsing or producing NaN', () => {
         expect(scaleMidiValue(64, 10, -10, 'log', 0.5)).toBe(5);
+        expect(scaleMidiValue(64, 10, 0, 'log', 0.5)).toBe(7.5);
+    });
+
+    it('log mode bypasses geometric endpoint shortcuts when either bound is non-finite', () => {
+        expect(scaleMidiValue(0, 10, Number.POSITIVE_INFINITY, 'log')).toBeNaN();
+        expect(scaleMidiValue(127, Number.NaN, 10, 'log')).toBeNaN();
+        expect(scaleMidiValue(127, Number.POSITIVE_INFINITY, 10, 'log')).toBeNaN();
     });
 
     it('log mode returns exact min and max endpoints without floating-point drift (e.g. 0.3..0.7)', () => {
