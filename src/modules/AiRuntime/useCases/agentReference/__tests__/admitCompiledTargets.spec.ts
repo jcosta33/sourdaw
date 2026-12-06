@@ -665,3 +665,22 @@ describe('a role-family pick needs its family stated in its own instruction', ()
         ).toEqual(ADMITTED);
     });
 });
+
+describe('numeric track position exclusions in compiled target admission', () => {
+    const context = createProjectContext([createTrack('track-vocals', 'Vocals'), createTrack('track-keys', 'Keys')]);
+
+    it('refuses track 2 in "Mute all tracks, not including track 2."', () => {
+        const admission = createAdmission('Mute all tracks, not including track 2.');
+
+        expect(admission({ ...muteTerms(context, 'track-vocals'), actionName: 'muteTrack' })).toEqual(ADMITTED);
+        expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'muteTrack' })).toEqual(UNAUTHORIZED);
+    });
+
+    it('caches negated action exclusions per actionName across calls in one batch', () => {
+        const prompt = 'Mute track 2. Solo track 2 and do not mute track 2.';
+        const admission = createAdmission(prompt);
+
+        expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'soloTrack' })).toEqual(ADMITTED);
+        expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'muteTrack' })).toEqual(UNAUTHORIZED);
+    });
+});

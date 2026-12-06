@@ -1,0 +1,78 @@
+import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
+
+import { type ProjectContext } from '../../models/ProjectContext';
+
+import { blankRanges } from './blankRanges';
+import { getMaskedInstructionEnd } from './getMaskedInstructionEnd';
+import { findTrackControlRestrictionStarts } from './groundingStrategies/findTrackControlRestrictionStarts';
+import { getPromptClauses } from './groundingStrategies/getPromptClauses';
+import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
+import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
+import { isNegatedActionClause } from './isNegatedActionClause';
+import { maskNumericTrackNonPositions } from './maskNumericTrackNonPositions';
+import { maskWrittenValues } from './maskWrittenValues';
+
+type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog>;
+
+function blankExcludedInstructionText(
+    text: string,
+    context: ProjectContext,
+    catalog: GroundingCatalog
+): {
+    baseMasked: string;
+    clauses: ReturnType<typeof getPromptClauses>;
+    withoutExcluded: string;
+} {
+    const baseMasked = maskQuotedLabels(maskProjectReferences(text, context));
+    const clauses = getPromptClauses(text, baseMasked);
+    const restrictionRanges = findTrackControlRestrictionStarts(baseMasked).map((start) => ({
+        start,
+        end: getMaskedInstructionEnd(baseMasked, clauses, start, catalog),
+    }));
+    const negatedRanges = clauses
+        .filter((clause) => isNegatedActionClause(clause.masked, catalog))
+        .map((clause) => ({
+            start: clause.start,
+            end: getMaskedInstructionEnd(baseMasked, clauses, clause.start, catalog),
+        }));
+    return {
+        baseMasked,
+        clauses,
+        withoutExcluded: blankRanges(baseMasked, [...restrictionRanges, ...negatedRanges], ' '),
+    };
+}
+
+/**
+ * Returns the masked prompt text scoped to the instruction's sentence and bounded before any
+ * following action, negated action, or restriction span for numeric track position checks.
+ */
+export function readScopedNumericInstructionPrompt(input: {
+    catalog: GroundingCatalog;
+    context: ProjectContext;
+    instructionPrompt: string;
+    instructionRange: { start: number; end: number } | undefined;
+    prompt: string;
+    scopeToInstruction?: boolean;
+    valueTexts?: readonly string[];
+}): string {
+    const {
+        catalog,
+        context,
+        instructionPrompt,
+        instructionRange,
+        prompt,
+        scopeToInstruction = true,
+        valueTexts = [],
+    } = input;
+    let scoped: string;
+    if (!scopeToInstruction) {
+        scoped = blankExcludedInstructionText(prompt, context, catalog).withoutExcluded;
+    } else if (instructionRange === undefined) {
+        scoped = blankExcludedInstructionText(instructionPrompt, context, catalog).withoutExcluded;
+    } else {
+        const { baseMasked, clauses, withoutExcluded } = blankExcludedInstructionText(prompt, context, catalog);
+        const end = getMaskedInstructionEnd(baseMasked, clauses, instructionRange.start, catalog);
+        scoped = withoutExcluded.slice(instructionRange.start, Math.max(instructionRange.end, end));
+    }
+    return maskWrittenValues(maskNumericTrackNonPositions(scoped, context), valueTexts, context);
+}
