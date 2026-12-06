@@ -909,6 +909,8 @@ describe('recorded controller take commit', () => {
                     getTransportIsPlaying: () => false,
                     getTransportPlayheadPosition: () => 0,
                     getAllTracks: () => [],
+                    resolveDeviceParameterRange: () => null,
+                    resolveFermenterParameterRange: () => null,
                 });
                 midiLearnStore.set({
                     ...midiLearnStore.value!,
