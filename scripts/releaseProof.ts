@@ -4444,20 +4444,22 @@ export const { assembleCorrespondingSourceProof, validateCorrespondingSourceProo
     writeJson,
 });
 
-async function main(args: readonly string[]): Promise<void> {
-    const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export async function runReleaseProofCli(
+    args: readonly string[],
+    root = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
+    runtimeContract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
+): Promise<string> {
     const mode = args[0] ?? 'check';
     if (mode === 'check' || mode === 'check-source') {
         const candidate = resolve(argument(args, '--candidate'));
         const expectedRevision = gitRevision(root);
         const validate = mode === 'check-source' ? validateCorrespondingSourceProof : validateReleaseProof;
         const label = mode === 'check-source' ? 'corresponding source proof' : 'release proof';
-        const errors = await validate({ root, candidate, expectedRevision });
+        const errors = await validate({ root, candidate, expectedRevision, runtimeContract });
         if (errors.length > 0) {
             throw new Error(errors.join('\n'));
         }
-        process.stdout.write(`${label} valid: ${expectedRevision}\n`);
-        return;
+        return `${label} valid: ${expectedRevision}\n`;
     }
     if (mode === 'assemble' || mode === 'assemble-source') {
         const assemble = mode === 'assemble-source' ? assembleCorrespondingSourceProof : assembleReleaseProof;
@@ -4466,10 +4468,10 @@ async function main(args: readonly string[]): Promise<void> {
             root,
             resolve(argument(args, '--output')),
             resolve(argument(args, '--electron-source')),
-            resolve(argument(args, '--ffmpeg-source'))
+            resolve(argument(args, '--ffmpeg-source')),
+            runtimeContract
         );
-        process.stdout.write(`${label} assembled: ${gitRevision(root)}\n`);
-        return;
+        return `${label} assembled: ${gitRevision(root)}\n`;
     }
     throw new Error(`unknown release-proof mode: ${mode}`);
 }
@@ -4477,7 +4479,7 @@ async function main(args: readonly string[]): Promise<void> {
 const entry = process.argv[1];
 if (entry !== undefined && fileURLToPath(import.meta.url) === resolve(entry)) {
     try {
-        await main(process.argv.slice(2));
+        process.stdout.write(await runReleaseProofCli(process.argv.slice(2)));
     } catch (error) {
         process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
         process.exitCode = 1;

@@ -79,6 +79,7 @@ import {
     assembleCorrespondingSourceProof,
     assembleReleaseProof,
     prepareAtomicDirectoryPublisher,
+    runReleaseProofCli,
     webLlmRequiredLegalFiles,
     type ReleaseBuildRunner,
     type ReleaseProofFileReader,
@@ -853,6 +854,37 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
         expect(
             await validateReleaseProof({ ...fixture, releaseInventory: readReleaseInventory(workspaceRoot) })
         ).toContain('release-proof.json: file is missing or unsafe');
+    });
+
+    it('keeps partial evidence private on an upstream identity failure and preserves an existing output', async () => {
+        const { base, root, electronSource, ffmpegSource, runtimeContract } = await createCorrespondingSourceFixture();
+        write(join(ffmpegSource, 'libavcodec/codec.c'), 'int codec(void) { return 2; }\n');
+        commit(ffmpegSource, 'Advance FFmpeg checkout beyond the pinned revision');
+        const output = join(base, 'second-candidate');
+        const siblings = readdirSync(base).sort();
+        const assemble = () =>
+            assembleCorrespondingSourceProof(root, output, electronSource, ffmpegSource, runtimeContract);
+
+        await expect(assemble()).rejects.toThrow('FFmpeg source checkout HEAD does not match the pinned revision');
+        expect(existsSync(output)).toBe(false);
+        expect(readdirSync(base).sort()).toEqual(siblings);
+
+        const sentinel = join(output, 'sentinel.txt');
+        write(sentinel, 'existing candidate bytes\n');
+        await expect(assemble()).rejects.toThrow('assembly output must not already exist');
+        expect(readdirSync(output)).toEqual(['sentinel.txt']);
+        expect(readFileSync(sentinel, 'utf8')).toBe('existing candidate bytes\n');
+    });
+
+    it('admits the source-only candidate through check-source and refuses it through check', async () => {
+        const { candidate, root, runtimeContract, expectedRevision } = await createCorrespondingSourceFixture();
+
+        await expect(
+            runReleaseProofCli(['check-source', '--candidate', candidate], root, runtimeContract)
+        ).resolves.toBe(`corresponding source proof valid: ${expectedRevision}\n`);
+        await expect(runReleaseProofCli(['check', '--candidate', candidate], root, runtimeContract)).rejects.toThrow(
+            'release-proof.json: file is missing or unsafe'
+        );
     });
 
     it('rejects an Electron archive from another commit tree even when the candidate refreshes its digests', async () => {
