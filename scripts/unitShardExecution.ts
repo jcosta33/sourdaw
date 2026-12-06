@@ -1,4 +1,4 @@
-import { dirname, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 import {
     maxUnitCoverageShardBytes,
@@ -7,33 +7,21 @@ import {
     unitCoverageShardDirectory,
 } from './unitCoveragePaths.ts';
 import { unitAccessBootstrap } from './unitExecutionCopy.ts';
+import {
+    safeEnvironment,
+    systemPath,
+    unitUidMax,
+    unitUidMin,
+    type UnitIsolationContext,
+    type UnitIsolationPorts,
+} from './unitShardContext.ts';
 
-import type { UnitIsolationContext, UnitIsolationPorts } from './runIsolatedUnitShard.ts';
-
-export const systemPath = '/usr/local/bin:/usr/bin:/bin';
-
-export function safeEnvironment(context: UnitIsolationContext): Record<string, string> {
-    return {
-        HOME: context.home,
-        PATH: `${dirname(context.node)}:${dirname(context.pnpm)}:${systemPath}`,
-        PNPM_CONFIG_STORE_DIR: context.store,
-        CI: 'true',
-        GITHUB_ACTIONS: 'true',
-        GITHUB_WORKSPACE: context.workspace,
-        VITEST_MAX_WORKERS: '2',
-        TMPDIR: context.temp,
-        TMP: context.temp,
-        TEMP: context.temp,
-    };
-}
+export { safeEnvironment, systemPath, unitUidMax, unitUidMin };
 
 function envArguments(env: Record<string, string>): string[] {
     return Object.entries(env).map(([key, value]) => `${key}=${value}`);
 }
 
-/** The range `chooseUid` allocates a job's isolated account from: [min, max). */
-export const unitUidMin = 20_000;
-export const unitUidMax = 60_000;
 const SWEEP_SETTLE_MS = 5_000;
 const SWEEP_POLL_MS = 250;
 const CENSUS_ARGUMENTS = ['-axo', 'pid=,uid=,etime=,comm='];
@@ -439,4 +427,21 @@ export function exportUnitCoverage(
         }),
         0o600
     );
+}
+
+export function finalizeUnitPhase(
+    ports: UnitIsolationPorts,
+    context: UnitIsolationContext,
+    phase: string,
+    shard: string | undefined,
+    phaseStatus: number,
+    start: number,
+    end: number
+): number {
+    const sweepStatus = sweepIsolatedAccount(ports, context);
+    const status = phaseStatus === 0 ? sweepStatus : phaseStatus;
+    if (status === 0 && phase === 'coverage-shard') {
+        exportUnitCoverage(ports, context, shard ?? '', Math.max(1, Math.ceil(end - start)));
+    }
+    return status;
 }
