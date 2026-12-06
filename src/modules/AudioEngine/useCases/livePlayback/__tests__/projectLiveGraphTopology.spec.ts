@@ -669,6 +669,36 @@ describe('projectLiveGraphTopology', () => {
         expect(creation?.kind === 'create-track-strip' && creation.contributesAudio).toBe(false);
     });
 
+    it('stages an authorized input-only rack with its hosted insert until native capture is ready', () => {
+        const commands = project({
+            stripTracks: [
+                createTrack({
+                    id: 'audio-1',
+                    devices: [
+                        createDevice({
+                            id: 'effect',
+                            type: 'external-plugin',
+                            externalPluginId: 'test-plugin',
+                            externalInstanceId: 'instance',
+                        }),
+                    ],
+                }),
+            ],
+            attachedInstanceIds: new Set(['instance']),
+            monitor: 'audible',
+            inputMonitoredTrackIds: new Set(['audio-1']),
+            nativeMonitoredTrackIds: new Set(['audio-1']),
+        });
+
+        expect(commands[0]).toEqual({ kind: 'set-monitor-shadow', shadowed: true });
+        expect(stripCreation(commands, 'audio-1')).toMatchObject({
+            kind: 'create-track-strip',
+            contributesAudio: true,
+            devices: [{ id: 'effect', externalInstanceId: 'instance' }],
+        });
+        expect(commands).toContainEqual({ kind: 'set-track-input-monitoring', trackId: 'audio-1', enabled: true });
+    });
+
     it('keeps a strip routed through a bus it cannot build off contributing audio', () => {
         const commands = project({
             stripTracks: [

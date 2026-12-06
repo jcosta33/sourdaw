@@ -27,9 +27,9 @@ use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
     AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipPlacement, ClipPlayback,
     CompensationDevices, DetectorRoute, DeviceChain, DeviceParam, DeviceParamEvent,
-    DeviceParamQueue, DeviceParamTarget, LoopPass, RetiredTimelineObject, RouteTarget, SendTap,
-    TimelineBus, TimelineClip, TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack,
-    MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
+    DeviceParamQueue, DeviceParamTarget, LoopPass, MonitorInput, RetiredTimelineObject,
+    RouteTarget, SendTap, TimelineBus, TimelineClip, TimelineGraph, TimelineRtDiagnosticsSnapshot,
+    TimelineTrack, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
 use daw_dsp::bacteria::engine::BacteriaEngine;
@@ -789,6 +789,9 @@ pub enum GraphCommand {
     RemoveTrack(usize),
     SetTrackOutput(usize, RouteTarget),
     SetDetectorRoute(Option<DetectorRoute>),
+    /// Include the native capture feed at this track's input.
+    SetTrackInputMonitoring(usize, bool),
+    ReleaseTrackInputCarrier(usize),
     /// Close or open the post-fader mute gate.
     SetTrackMute(usize, bool),
     /// Close or open the pre-fader solo gate — the gate that silences the
@@ -1073,6 +1076,8 @@ impl GraphCommand {
             | Self::RemoveTrack(..)
             | Self::SetTrackOutput(..)
             | Self::SetDetectorRoute(..)
+            | Self::SetTrackInputMonitoring(..)
+            | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
             | Self::InsertTrackDevice { .. }
@@ -1175,6 +1180,8 @@ impl GraphCommand {
             | Self::BeginBatch { .. }
             | Self::SwapCommandChannel { .. }
             | Self::SetDetectorRoute(..)
+            | Self::SetTrackInputMonitoring(..)
+            | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
             | Self::SetBusMute(..)
@@ -7368,6 +7375,14 @@ impl AudioScheduler {
                     self.timeline.set_track_output(id, target);
                     None
                 }
+                GraphCommand::SetTrackInputMonitoring(id, enabled) => {
+                    self.timeline.set_track_input_monitoring(id, enabled);
+                    None
+                }
+                GraphCommand::ReleaseTrackInputCarrier(id) => {
+                    self.timeline.release_track_input_carrier(id);
+                    None
+                }
                 GraphCommand::SetTrackMute(id, muted) => {
                     self.timeline.set_track_mute(id, muted);
                     None
@@ -8666,6 +8681,7 @@ impl AudioScheduler {
         frames: usize,
         left: &mut [f32],
         right: &mut [f32],
+        monitor: Option<MonitorInput<'_>>,
     ) {
         if frames == 0 || self.timeline.is_empty() {
             return;
@@ -8692,8 +8708,8 @@ impl AudioScheduler {
         timeline.render_on_pass(
             block_start,
             frames,
-            transport.is_playing,
-            *loop_pass,
+            transport.is_playing.then_some(*loop_pass),
+            monitor,
             &mut devices,
             &mut left[..frames],
             &mut right[..frames],
@@ -8808,6 +8824,7 @@ impl AudioScheduler {
         frames: usize,
         left: &mut [f32],
         right: &mut [f32],
+        monitor: Option<MonitorInput<'_>>,
     ) -> ([TimelineSpan; MAX_TIMELINE_SPANS_PER_BLOCK], usize) {
         let mut spans = [TimelineSpan::default(); MAX_TIMELINE_SPANS_PER_BLOCK];
         let mut count = 0;
@@ -8825,11 +8842,16 @@ impl AudioScheduler {
             self.refresh_transport_at(block_start);
             self.apply_due_device_params(block_start, span_frames, offset);
             self.apply_due_midi_notes(block_start, span_frames, offset);
+            let end = offset + span_frames;
             self.render_timeline(
                 block_start,
                 span_frames,
-                &mut left[offset..offset + span_frames],
-                &mut right[offset..offset + span_frames],
+                &mut left[offset..end],
+                &mut right[offset..end],
+                monitor.as_ref().map(|input| MonitorInput {
+                    left: &input.left[offset..end],
+                    right: &input.right[offset..end],
+                }),
             );
 
             spans[count] = TimelineSpan {
@@ -8869,6 +8891,16 @@ impl AudioScheduler {
     /// unchanged across a stopped transport.
     #[inline]
     pub fn process_block(&mut self, left: &mut [f32], right: &mut [f32], num_samples: usize) {
+        self.process_block_with_monitor(left, right, num_samples, None);
+    }
+
+    pub(crate) fn process_block_with_monitor(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        num_samples: usize,
+        monitor: Option<MonitorInput<'_>>,
+    ) {
         // The caller's ask is a request; the pair it handed is the truth. Every
         // stage below indexes that pair by the count it is given, so the
         // clamped figure is what all of them are handed — an unclamped ask
@@ -8878,7 +8910,7 @@ impl AudioScheduler {
             .min(right.len())
             .min(MAX_CALLBACK_FRAMES);
 
-        let (spans, span_count) = self.render_timeline_spans(frames, left, right);
+        let (spans, span_count) = self.render_timeline_spans(frames, left, right, monitor);
 
         // The master list carries insertion order explicitly. It is independent
         // of the effect table's swap-remove slots, so a teardown cannot change
@@ -9118,6 +9150,7 @@ struct TrackDeviceChain<'a> {
 /// handed, a generator's holds the chain signal the generator never sees — so
 /// each caller takes that line's one pass for the block itself.
 #[inline]
+#[allow(clippy::too_many_arguments)]
 fn process_device(
     effect: &mut ActiveEffect,
     transport: &TransportState,

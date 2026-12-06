@@ -8585,7 +8585,7 @@
     },
     "src/modules/AudioEngine/repositories/engineTransport/getEngineTransportPosition.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/AudioEngine/repositories/faustDeviceFactory.ts": {
@@ -9453,14 +9453,6 @@
     },
     "src/modules/AudioEngine/useCases/livePlayback/sendNativeGrinderNeuralPatch.ts": {
         "eslint/complexity": {
-            "count": 3
-        }
-    },
-    "src/modules/AudioEngine/useCases/livePlayback/startNativeLiveGraphSession.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 3
         }
     },

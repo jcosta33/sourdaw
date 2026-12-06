@@ -221,6 +221,7 @@ pub(crate) enum GraphRefusal {
     DetectorDuplicate,
     DetectorRequiresStopped,
     DetectorArrival,
+    DetectorScheduledOnly,
     DetectorOfflinePort,
 
     PreviewTargetOffStrip,
@@ -230,6 +231,10 @@ pub(crate) enum GraphRefusal {
     PreviewLiveOnly,
     PreviewNoteOutOfRange,
     PreviewVelocityOutOfRange,
+    InputMonitorLiveOnly,
+    InputMonitorNeedsCarriedTrack {
+        track_id: String,
+    },
 
     NamAdmission(NamAdmissionError),
     NamPayloadLimit,
@@ -647,6 +652,9 @@ impl fmt::Display for GraphRefusal {
             Self::DetectorDuplicate => f.write_str("A CLAP detector route is already connected"),
             Self::DetectorRequiresStopped => f.write_str("CLAP detector edits require a settled stopped transport"),
             Self::DetectorArrival => f.write_str("CLAP detector route cannot align this arrival path"),
+            Self::DetectorScheduledOnly => {
+                f.write_str("CLAP detector routing requires scheduled inputs without capture monitoring")
+            }
             Self::DetectorOfflinePort => f.write_str("Offline CLAP instance could not resolve the detector input"),
 
             Self::PreviewTargetOffStrip => {
@@ -662,6 +670,10 @@ impl fmt::Display for GraphRefusal {
                 f.write_str("Grand Boule preview target generation is stale")
             }
             Self::PreviewLiveOnly => f.write_str(GRAND_BOULE_PREVIEW_LIVE_ONLY),
+            Self::InputMonitorLiveOnly => f.write_str("Track input monitoring needs a live audio device"),
+            Self::InputMonitorNeedsCarriedTrack { track_id } => {
+                write!(f, "Track '{track_id}' needs a carried native rack to monitor input")
+            }
             Self::PreviewNoteOutOfRange => {
                 f.write_str("Grand Boule preview note must be in A0 through C8")
             }

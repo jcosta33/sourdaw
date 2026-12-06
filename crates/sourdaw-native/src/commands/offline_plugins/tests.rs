@@ -1829,6 +1829,7 @@ fn a_track_output_reaches_the_hosted_programme_ports_on_the_native_callback() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn native_clap_detector_preserves_stereo_pcm_across_live_and_offline_blocks() {
     use sourdaw_harness_fx::{CLAP_DETECTOR_PLUGIN_ID, CLAP_DETECTOR_PORT_ID};
 
@@ -1880,7 +1881,7 @@ fn native_clap_detector_preserves_stereo_pcm_across_live_and_offline_blocks() {
     effect["externalPluginId"] = json!(CLAP_DETECTOR_PLUGIN_ID);
     let connect = json!({ "kind": "connect-clap-detector", "sourceStripId": "key-bus",
                            "sourceChannel": "right", "target": endpoint });
-    let arrangement = vec![
+    let mut arrangement = vec![
         strip("programme", json!([effect])),
         json!({ "kind": "create-bus-strip", "busId": "key-bus", "name": "Key",
                 "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false,
@@ -1890,7 +1891,6 @@ fn native_clap_detector_preserves_stereo_pcm_across_live_and_offline_blocks() {
                 "target": { "kind": "bus", "busId": "key-bus" } }),
         schedule("programme"),
         schedule("key"),
-        connect.clone(),
     ];
     let apply = |commands| {
         block_on_test(apply_graph_commands(
@@ -1914,7 +1914,26 @@ fn native_clap_detector_preserves_stereo_pcm_across_live_and_offline_blocks() {
             "{result}"
         );
     };
+    let mut main_port = connect.clone();
+    main_port["target"]["portId"] = json!(0);
+    assert_refused(apply(vec![main_port]), "unique mono auxiliary input");
+    let mut stale_target = connect.clone();
+    stale_target["target"]["engineIncarnation"] = json!("retired");
+    assert_refused(apply(vec![stale_target]), "identity is stale");
+
+    let result = apply(vec![connect.clone()]);
+    assert_eq!(result["application"], "applied", "{result}");
+    output
+        .render(1)
+        .expect("settle the connected detector fence");
+    arrangement.push(connect.clone());
     assert_refused(apply(vec![connect]), "already connected");
+    assert_refused(
+        apply(vec![json!({
+            "kind": "set-track-input-monitoring", "trackId": "key", "enabled": true
+        })]),
+        "without capture monitoring",
+    );
     assert_refused(
         apply(vec![json!({
             "kind": "insert-device", "trackId": "key", "index": 0,
