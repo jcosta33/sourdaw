@@ -1306,4 +1306,343 @@ describe('prepareMidiClipFanOutState', () => {
             { controller: 64, value: 0, beat: 0.1 },
         ]);
     });
+
+    it('refuses wrapped loop-end note tails and earlier-pass folded notes whose bend ownership would invert', () => {
+        midiStore.set(EMPTY_STATE);
+
+        // Wrapped loop-end tail inversion: [4, 12) looped at loopLength 4 (loopEnd = 8), note [7, 9)
+        // wraps onto beat 4 with shifted own bend at 3. Pre-flatten: pb at 1 < 3 (note wins).
+        // Post-flatten: pre-head RPN collapses pb onto beat 4 > 3 (channel wins) -> must refuse.
+        const wrappedTailInversionSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-wrap', 7, 60), duration: 2, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'rpn-msb', controller: 101, value: 0, beat: 1, channel: 0 },
+                        { id: 'rpn-lsb', controller: 100, value: 0, beat: 1, channel: 0 },
+                        { id: 'rpn-data', controller: 6, value: 12, beat: 1, channel: 0 },
+                    ],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-early', value: -4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-wrap-invert',
+                        frozenSource: wrappedTailInversionSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 12,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // Earlier-pass folded note cropped by readStartBeat < fragmentStartInSource:
+        // [4, 12) looped at loopLength 4, readStartBeat: 3, note [1, 3.5) with pitchBend: 2000
+        // folds onto [7, 7.5) with own bend at 5 vs pb-mid at 6 (channel wins before, note wins after).
+        const foldedReadStartInversionSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-folded', 1, 60), duration: 2.5, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-mid', value: -4096, beat: 6, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 4,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 4,
+            passLengthBeats: 4,
+            readStartBeat: 3,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-folded-invert',
+                        frozenSource: foldedReadStartInversionSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 12,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+    });
+
+    it('refuses looped frozen takes when readStartBeat pushes an audible wrapped note tail past loopLength', () => {
+        midiStore.set(EMPTY_STATE);
+        const droppedWrappedTailSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-cross', 3, 60), duration: 3 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+            readStartBeat: 5,
+            readEndBeat: 7,
+        };
+
+        // Pre-flatten wrapped window plays [5, 6) at [1, 2) and [5, 6); storing startBeat: 5
+        // on a loopLength: 4 clip would be dropped by isBeatInClipLoopWindow into silence.
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-dropped-wrap',
+                        frozenSource: droppedWrappedTailSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 8,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+    });
+
+    it('does not loop-cap notes on non-looped bounded frozen takes and respects single-repeat partial-loop empty bounds', () => {
+        midiStore.set(EMPTY_STATE);
+
+        // Non-looped fragment [4, 6) (length 2) with readStartBeat: 4 and note [0, 5):
+        // must NOT cap duration to 2 (which would drop [0, 2) before readStartBeat 4); keeps [4, 5).
+        const nonLoopedLongNoteSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: { present: true, value: [{ ...note('n-long', 0, 60), duration: 5 }] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 4,
+            sourceEndBeat: 6,
+            phaseHeadBeat: 4,
+            passLengthBeats: 2,
+            readStartBeat: 4,
+        };
+        const nonLoopedPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-non-looped-long',
+                    frozenSource: nonLoopedLongNoteSource,
+                    fragmentStartBeat: 4,
+                    fragmentEndBeat: 6,
+                    loopEnabled: false,
+                },
+            ],
+        });
+        expect(nonLoopedPlan).not.toBeNull();
+        expect(nonLoopedPlan!.next.clips[1]!.data.notes.value).toMatchObject([
+            { pitch: 60, startBeat: 4, duration: 1 },
+        ]);
+
+        // Single-repeat partial-loop [0, 2) with loopLength: 4 and readStartBeat: 3..4:
+        // repeatSpanBeats is 2 (not 4), so [0, 2) does not intersect [3, 4) -> empty controllers/bends.
+        const partialLoopEmptySource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: { present: true, value: [note('n-in', 3.5, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-before', controller: 1, value: 80, beat: 1, channel: 0 }],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-before', value: 1024, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 3,
+            readEndBeat: 4,
+        };
+        const partialEmptyPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-partial-empty',
+                    frozenSource: partialLoopEmptySource,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 2,
+                    loopEnabled: true,
+                    loopLength: 4,
+                },
+            ],
+        });
+        expect(partialEmptyPlan).not.toBeNull();
+        expect(partialEmptyPlan!.next.clips[1]!.data.controlChanges.value).toEqual([]);
+        expect(partialEmptyPlan!.next.clips[1]!.data.pitchBends.value).toEqual([]);
+    });
+
+    it('tracks expression.pitchBend points and channelScoped pitch bends accurately during bend-owner checks', () => {
+        midiStore.set(EMPTY_STATE);
+
+        // Expression-only own bend (no scalar pitchBend): point at 2 + 0.5 = 2.5 beats > pb at 1 -> note wins pre-flatten,
+        // but pre-head RPN collapses pb onto 4 > 2.5 -> channel wins post-flatten -> must refuse.
+        const exprInversionSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [
+                        {
+                            ...note('n-expr-only', 2, 60),
+                            duration: 4,
+                            expression: { pitchBend: [{ offsetBeats: 0.5, value: 3000 }] },
+                        },
+                    ],
+                },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'rpn-msb', controller: 101, value: 0, beat: 1, channel: 0 },
+                        { id: 'rpn-lsb', controller: 100, value: 0, beat: 1, channel: 0 },
+                        { id: 'rpn-data', controller: 6, value: 12, beat: 1, channel: 0 },
+                    ],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-1', value: -4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-expr-invert',
+                        frozenSource: exprInversionSource,
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // Scalar pitchBend at 2 + expression point at 2 + 1.5 = 3.5 > channel bend at 3 with readStartBeat: 4:
+        // note wins both before (3 < 3.5) and after (3 < 4) -> non-inverting, flattens cleanly.
+        const exprPreservedSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [
+                        {
+                            ...note('n-expr-keep', 2, 60),
+                            duration: 4,
+                            pitchBend: 2000,
+                            expression: { pitchBend: [{ offsetBeats: 1.5, value: 3000 }] },
+                        },
+                    ],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-3', value: -4096, beat: 3, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 4,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 4,
+            passLengthBeats: 4,
+            readStartBeat: 4,
+        };
+        const exprKeepPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-expr-keep',
+                    frozenSource: exprPreservedSource,
+                    fragmentStartBeat: 4,
+                    fragmentEndBeat: 8,
+                },
+            ],
+        });
+        expect(exprKeepPlan).not.toBeNull();
+        expect(exprKeepPlan!.next.clips[1]!.data.notes.value).toMatchObject([
+            { pitch: 60, startBeat: 4, duration: 2, pitchBend: 3000 },
+        ]);
+
+        // channelScoped: true pitch bend on channel 1 does not reach channel 0 crossing note -> flattens cleanly.
+        const foreignScopedBendSource = {
+            sourceClipId: 'orig-clip',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-ch0', 2, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-ch1', value: -4096, beat: 3, channel: 1, channelScoped: true }],
+                },
+            },
+            sourceEntryBeat: 4,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 4,
+            passLengthBeats: 4,
+            readStartBeat: 4,
+        };
+        const scopedPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-foreign-scoped',
+                    frozenSource: foreignScopedBendSource,
+                    fragmentStartBeat: 4,
+                    fragmentEndBeat: 8,
+                },
+            ],
+        });
+        expect(scopedPlan).not.toBeNull();
+        expect(scopedPlan!.next.clips[1]!.data.notes.value).toMatchObject([
+            { pitch: 60, startBeat: 4, duration: 2, pitchBend: 2000, channel: 0 },
+        ]);
+    });
 });

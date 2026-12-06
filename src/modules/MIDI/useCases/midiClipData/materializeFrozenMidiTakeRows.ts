@@ -84,10 +84,18 @@ function resolveLoopCapBeats(
     return undefined;
 }
 
+function hasDroppedWrappedTail(capped: MidiNote, clipped: MidiNote, loopEndSourceBeat: number): boolean {
+    return (
+        capped.startBeat < loopEndSourceBeat - SAME_BEAT_TOLERANCE &&
+        clipped.startBeat >= loopEndSourceBeat - SAME_BEAT_TOLERANCE
+    );
+}
+
 function materializeFrozenNotePairs(
     input: MaterializeFrozenMidiTakeRowsInput,
-    geometry: FrozenWindowGeometry
-): MaterializedNotePair[] {
+    geometry: FrozenWindowGeometry,
+    loopCapBeats: number | undefined
+): MaterializedNotePair[] | null {
     const { source, recordingPassIndex } = input;
     const passNotes = selectMidiNotesForRecordingPass(source.rows.notes.value, recordingPassIndex);
     if (source.readStartBeat === undefined && source.readEndBeat === undefined) {
@@ -95,14 +103,18 @@ function materializeFrozenNotePairs(
     }
     const readStart = source.readStartBeat ?? Number.NEGATIVE_INFINITY;
     const readEnd = source.readEndBeat ?? Number.POSITIVE_INFINITY;
-    const loopCapBeats = resolveLoopCapBeats(input, geometry);
+    const loopEndSourceBeat = loopCapBeats !== undefined ? geometry.fragmentStartInSource + loopCapBeats : undefined;
     const pairs: MaterializedNotePair[] = [];
     for (const note of passNotes) {
         const capped = loopCapBeats !== undefined ? capNoteToLoopLength(note, loopCapBeats) : note;
         const clipped = clipNoteToReadBounds(capped, readStart, readEnd);
-        if (clipped) {
-            pairs.push({ original: capped, next: clipped });
+        if (!clipped) {
+            continue;
         }
+        if (loopEndSourceBeat !== undefined && hasDroppedWrappedTail(capped, clipped, loopEndSourceBeat)) {
+            return null;
+        }
+        pairs.push({ original: capped, next: clipped });
     }
     return pairs;
 }
@@ -247,10 +259,8 @@ function isEmptyFrozenControlWindow(geometry: FrozenWindowGeometry, headBeat: nu
     if (geometry.emptyRepeats) {
         return true;
     }
-    if (geometry.repeatMaxEndInSource === undefined) {
-        return false;
-    }
-    const maxWindowEnd = Math.min(geometry.repeatMaxEndInSource, readEnd);
+    const maxWindowEnd =
+        geometry.repeatMaxEndInSource === undefined ? readEnd : Math.min(geometry.repeatMaxEndInSource, readEnd);
     return headBeat >= maxWindowEnd - SAME_BEAT_TOLERANCE;
 }
 
@@ -302,20 +312,23 @@ function channelOwnsBendAtHead(ownBendBeat: number | undefined, channelBeat: num
     return ownBendBeat === undefined || channelBeat > ownBendBeat + SAME_BEAT_TOLERANCE;
 }
 
-function hasBendOwnerInversion({
+type BendOwnerCheckInput = {
+    readonly notePairs: readonly MaterializedNotePair[];
+    readonly sourceBends: readonly MidiPitchBend[];
+    readonly nextBends: readonly MidiPitchBend[];
+    readonly headBeat: number;
+    readonly loopStart: number;
+    readonly loopCapBeats: number | undefined;
+    readonly readStartBeat: number | undefined;
+    readonly readEnd: number;
+};
+
+function hasCrossingHeadBendInversion({
     notePairs,
     sourceBends,
     nextBends,
     headBeat,
-}: {
-    notePairs: readonly MaterializedNotePair[];
-    sourceBends: readonly MidiPitchBend[];
-    nextBends: readonly MidiPitchBend[];
-    headBeat: number;
-}): boolean {
-    if (sourceBends.length === 0 && nextBends.length === 0) {
-        return false;
-    }
+}: Pick<BendOwnerCheckInput, 'notePairs' | 'sourceBends' | 'nextBends' | 'headBeat'>): boolean {
     for (const { original, next } of notePairs) {
         const crossesHead =
             original.startBeat < headBeat - SAME_BEAT_TOLERANCE &&
@@ -323,14 +336,12 @@ function hasBendOwnerInversion({
         if (!crossesHead) {
             continue;
         }
-        const origOwnBendBeat = lastOwnBendBeatAt(original, headBeat);
-        const nextOwnBendBeat = lastOwnBendBeatAt(next, headBeat);
         const origChannelWins = channelOwnsBendAtHead(
-            origOwnBendBeat,
+            lastOwnBendBeatAt(original, headBeat),
             findInForceBendBeatAt(sourceBends, headBeat, original.channel)
         );
         const nextChannelWins = channelOwnsBendAtHead(
-            nextOwnBendBeat,
+            lastOwnBendBeatAt(next, headBeat),
             findInForceBendBeatAt(nextBends, headBeat, next.channel)
         );
         if (origChannelWins !== nextChannelWins) {
@@ -340,11 +351,114 @@ function hasBendOwnerInversion({
     return false;
 }
 
-function materializeFrozenControlAndBendRows(
-    source: MidiTakeSourceSnapshot,
-    geometry: FrozenWindowGeometry,
-    notePairs: readonly MaterializedNotePair[]
-): { controlChanges: readonly MidiCC[]; pitchBends: readonly MidiPitchBend[] } | null {
+function hasWrappedTailBendInversion({
+    notePairs,
+    sourceBends,
+    nextBends,
+    loopStart,
+    loopCapBeats,
+    readEnd,
+}: Pick<
+    BendOwnerCheckInput,
+    'notePairs' | 'sourceBends' | 'nextBends' | 'loopStart' | 'loopCapBeats' | 'readEnd'
+>): boolean {
+    if (loopCapBeats === undefined) {
+        return false;
+    }
+    const loopEnd = loopStart + loopCapBeats;
+    if (loopEnd >= readEnd - SAME_BEAT_TOLERANCE) {
+        return false;
+    }
+    for (const { original, next } of notePairs) {
+        const origCapped = capNoteToLoopLength(original, loopCapBeats);
+        const wrapsLoopEnd =
+            origCapped.startBeat >= loopStart - SAME_BEAT_TOLERANCE &&
+            origCapped.startBeat < loopEnd - SAME_BEAT_TOLERANCE &&
+            origCapped.startBeat + origCapped.duration > loopEnd + SAME_BEAT_TOLERANCE;
+        if (!wrapsLoopEnd) {
+            continue;
+        }
+        const nextCapped = capNoteToLoopLength(next, loopCapBeats);
+        const origOwn = lastOwnBendBeatAt(origCapped, loopEnd);
+        const nextOwn = lastOwnBendBeatAt(nextCapped, loopEnd);
+        const origChannelWins = channelOwnsBendAtHead(
+            origOwn === undefined ? undefined : origOwn - loopCapBeats,
+            findInForceBendBeatAt(sourceBends, loopStart, original.channel)
+        );
+        const nextChannelWins = channelOwnsBendAtHead(
+            nextOwn === undefined ? undefined : nextOwn - loopCapBeats,
+            findInForceBendBeatAt(nextBends, loopStart, next.channel)
+        );
+        if (origChannelWins !== nextChannelWins) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function hasFoldedReadStartBendInversion({
+    notePairs,
+    sourceBends,
+    nextBends,
+    loopStart,
+    loopCapBeats,
+    readStartBeat,
+}: Pick<
+    BendOwnerCheckInput,
+    'notePairs' | 'sourceBends' | 'nextBends' | 'loopStart' | 'loopCapBeats' | 'readStartBeat'
+>): boolean {
+    if (loopCapBeats === undefined || readStartBeat === undefined || readStartBeat >= loopStart - SAME_BEAT_TOLERANCE) {
+        return false;
+    }
+    const shiftBeats = Math.ceil((loopStart - readStartBeat - SAME_BEAT_TOLERANCE) / loopCapBeats) * loopCapBeats;
+    const foldedStartBeat = readStartBeat + shiftBeats;
+    for (const { original, next } of notePairs) {
+        const croppedAtReadStart =
+            original.startBeat < readStartBeat - SAME_BEAT_TOLERANCE &&
+            original.startBeat + original.duration > readStartBeat + SAME_BEAT_TOLERANCE &&
+            next.startBeat > original.startBeat + SAME_BEAT_TOLERANCE;
+        if (!croppedAtReadStart) {
+            continue;
+        }
+        const origOwn = lastOwnBendBeatAt(original, readStartBeat);
+        const nextOwn = lastOwnBendBeatAt(next, readStartBeat);
+        const origChannelWins = channelOwnsBendAtHead(
+            origOwn === undefined ? undefined : origOwn + shiftBeats,
+            findInForceBendBeatAt(sourceBends, foldedStartBeat, original.channel)
+        );
+        const nextChannelWins = channelOwnsBendAtHead(
+            nextOwn === undefined ? undefined : nextOwn + shiftBeats,
+            findInForceBendBeatAt(nextBends, foldedStartBeat, next.channel)
+        );
+        if (origChannelWins !== nextChannelWins) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function hasBendOwnerInversion(input: BendOwnerCheckInput): boolean {
+    if (input.sourceBends.length === 0 && input.nextBends.length === 0) {
+        return false;
+    }
+    return (
+        hasCrossingHeadBendInversion(input) ||
+        hasWrappedTailBendInversion(input) ||
+        hasFoldedReadStartBendInversion(input)
+    );
+}
+
+function materializeFrozenControlAndBendRows({
+    source,
+    geometry,
+    notePairs,
+    loopCapBeats,
+}: {
+    source: MidiTakeSourceSnapshot;
+    geometry: FrozenWindowGeometry;
+    notePairs: readonly MaterializedNotePair[];
+    loopCapBeats: number | undefined;
+}): { controlChanges: readonly MidiCC[]; pitchBends: readonly MidiPitchBend[] } | null {
     const readStart = source.readStartBeat ?? Number.NEGATIVE_INFINITY;
     const readEnd = source.readEndBeat ?? Number.POSITIVE_INFINITY;
     const headBeat = Math.max(geometry.fragmentStartInSource, readStart);
@@ -395,6 +509,10 @@ function materializeFrozenControlAndBendRows(
             sourceBends: endFilteredBends,
             nextBends: resolved.pitchBends,
             headBeat,
+            loopStart: geometry.fragmentStartInSource,
+            loopCapBeats,
+            readStartBeat: source.readStartBeat,
+            readEnd,
         })
     ) {
         return null;
@@ -404,17 +522,27 @@ function materializeFrozenControlAndBendRows(
 
 /**
  * Materialize a frozen MIDI take's rows for flattening onto an ordinary clip,
- * or `null` when the fragment's controller/bend semantics cannot be preserved
+ * or `null` when the fragment's playback semantics cannot be preserved
  * losslessly on one stored clip (mid-loop closing pedal lift, carried pitch
  * bend whose recorded RPN 0 sensitivity differs from the head's sensitivity,
- * or a crossing note whose own-bend vs channel-bend ownership would invert).
+ * wrapped loop tail dropped past loop end, or own-bend vs channel-bend
+ * ownership inversion).
  */
 export function materializeFrozenMidiTakeRows(
     input: MaterializeFrozenMidiTakeRowsInput
 ): MaterializedFrozenMidiTakeRows | null {
     const geometry = resolveFrozenWindowGeometry(input);
-    const notePairs = materializeFrozenNotePairs(input, geometry);
-    const controlAndBend = materializeFrozenControlAndBendRows(input.source, geometry, notePairs);
+    const loopCapBeats = resolveLoopCapBeats(input, geometry);
+    const notePairs = materializeFrozenNotePairs(input, geometry, loopCapBeats);
+    if (!notePairs) {
+        return null;
+    }
+    const controlAndBend = materializeFrozenControlAndBendRows({
+        source: input.source,
+        geometry,
+        notePairs,
+        loopCapBeats,
+    });
     if (!controlAndBend) {
         return null;
     }
