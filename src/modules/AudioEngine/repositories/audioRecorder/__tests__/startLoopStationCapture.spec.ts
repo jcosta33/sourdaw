@@ -6,10 +6,16 @@ import {
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../../../models/RecordingRingProtocol';
+import { WAV_HEADER_BYTES } from '../../../models/RecordingWavLimits';
 import { audioEngine } from '../../createWebAudioEngine';
 import { liveLoopRecordingTempFiles } from '../loopRecordingTempFiles';
 import { startAudioRecording } from '../recording';
-import { activeSessions, sharedStreamState, STOP_FLUSH_TIMEOUT_MS } from '../recordingSession';
+import {
+    activeSessions,
+    recordingTempFilesBeingRead,
+    sharedStreamState,
+    STOP_FLUSH_TIMEOUT_MS,
+} from '../recordingSession';
 import { startLoopStationCapture } from '../startLoopStationCapture';
 import { stopAudioRecording } from '../stopAudioRecording';
 
@@ -23,7 +29,7 @@ vi.mock('../../createWebAudioEngine', () => ({
         resume: vi.fn().mockResolvedValue(undefined),
         context: {
             sampleRate: 48000,
-            decodeAudioData: vi.fn(),
+            createBuffer: vi.fn(),
             createMediaStreamSource: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
         },
     },
@@ -83,6 +89,22 @@ const nodes: RecorderNode[] = [];
 const workers: RecorderWorker[] = [];
 const removeEntry = vi.fn<(name: string) => Promise<void>>();
 const getUserMedia = vi.fn<(constraints: MediaStreamConstraints) => Promise<MediaStream>>();
+const backings = new Map<string, ArrayBuffer>();
+const readWindow = vi.fn<(name: string, start: number, end: number, file: ArrayBuffer) => Promise<ArrayBuffer>>();
+const getFileHandle = vi.fn((name: string) =>
+    Promise.resolve({
+        getFile: () => {
+            const backing = backings.get(name);
+            if (!backing) throw new Error(`Backing not found: ${name}`);
+            return Promise.resolve({
+                size: backing.byteLength,
+                slice: (start: number, end: number) => ({
+                    arrayBuffer: () => readWindow(name, start, end, backing),
+                }),
+            });
+        },
+    })
+);
 
 function makeStream(channelCount?: number) {
     const track = Object.assign(new EventTarget(), {
@@ -94,19 +116,32 @@ function makeStream(channelCount?: number) {
     return { stream, track };
 }
 
-function completedWav(channelCount: number, sampleCount: number): ArrayBuffer {
-    const wav = new ArrayBuffer(44 + sampleCount * Float32Array.BYTES_PER_ELEMENT);
-    new DataView(wav).setUint16(22, channelCount, true);
-    return wav;
+function backingName(index: number): string {
+    const messages = workers[index]?.postMessage.mock.calls;
+    const init = messages?.find(([message]) => message.type === 'init')?.[0] as { tempFile?: unknown } | undefined;
+    if (typeof init?.tempFile !== 'string') throw new Error('The worker did not claim an OPFS backing');
+    return init.tempFile;
 }
 
-function complete(index: number, frame: number, sampleCount: number, channelCount: number): void {
+function makeBacking(sampleCount: number): ArrayBuffer {
+    return new ArrayBuffer(WAV_HEADER_BYTES + sampleCount * Float32Array.BYTES_PER_ELEMENT);
+}
+
+function complete(
+    index: number,
+    frame: number,
+    sampleCount: number,
+    channelCount: number,
+    backing = makeBacking(sampleCount)
+): void {
+    backings.set(backingName(index), backing);
     nodes[index]!.port.emit({ type: 'stopped', publishedSampleCount: sampleCount });
     workers[index]!.emit({
-        type: 'wav',
+        type: 'finalized',
         sampleZeroContextFrame: frame,
         sampleRate: 48000,
-        buffer: completedWav(channelCount, sampleCount),
+        channelCount,
+        frameCount: sampleCount / channelCount,
     });
 }
 
@@ -121,18 +156,28 @@ beforeEach(() => {
     vi.useFakeTimers();
     nodes.length = 0;
     workers.length = 0;
+    backings.clear();
     vi.stubGlobal('AudioWorkletNode', RecorderNode);
     vi.stubGlobal('Worker', RecorderWorker);
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
     Object.defineProperty(navigator, 'storage', {
         configurable: true,
-        value: { getDirectory: () => Promise.resolve({ removeEntry }) },
+        value: { getDirectory: () => Promise.resolve({ removeEntry, getFileHandle }) },
     });
-    removeEntry.mockResolvedValue(undefined);
-    vi.mocked(audioEngine.context.decodeAudioData).mockImplementation((pcm) => {
-        const channels = new DataView(pcm).getUint16(22, true);
-        const frames = (pcm.byteLength - 44) / (Float32Array.BYTES_PER_ELEMENT * channels);
-        return Promise.resolve({ length: frames, numberOfChannels: channels, sampleRate: 48000 } as AudioBuffer);
+    removeEntry.mockImplementation((name) => {
+        backings.delete(name);
+        return Promise.resolve();
+    });
+    readWindow.mockImplementation((_name, start, end, bytes) => Promise.resolve(bytes.slice(start, end)));
+    vi.mocked(audioEngine.context.createBuffer).mockImplementation((channels, frames, sampleRate) => {
+        const samples = Array.from({ length: channels }, () => new Float32Array(frames));
+        return {
+            length: frames,
+            numberOfChannels: channels,
+            sampleRate,
+            getChannelData: (channel: number) => samples[channel]!,
+            copyToChannel: (data: Float32Array, channel: number, offset: number) => samples[channel]!.set(data, offset),
+        } as AudioBuffer;
     });
 });
 
@@ -140,6 +185,7 @@ afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     activeSessions.clear();
+    recordingTempFilesBeingRead.clear();
     liveLoopRecordingTempFiles.clear();
     sharedStreamState.streams.clear();
     sharedStreamState.pendingRequests.clear();
@@ -252,25 +298,144 @@ describe('startLoopStationCapture', () => {
         expect(stereo.track.stop).toHaveBeenCalledTimes(1);
     });
 
-    it('retires a timed-out decode once and ignores its late buffer', async () => {
-        const decode = Promise.withResolvers<AudioBuffer>();
-        const stereo = makeStream(2);
-        vi.mocked(audioEngine.context.decodeAudioData).mockReturnValueOnce(decode.promise);
-        getUserMedia.mockResolvedValueOnce(stereo.stream);
-        const slot = startSlot('slot');
+    it('deinterleaves 65,673 stereo frames from exactly three bounded reads and reaches EOF', async () => {
+        getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
+        const slot = startSlot('bounded');
+        await vi.advanceTimersByTimeAsync(0);
+        const frames = 65_673;
+        const backing = makeBacking(frames * 2);
+        const markers = [0, 32767, 32768, 65535, 65536, 65672];
+        const pcm = new Float32Array(backing, WAV_HEADER_BYTES);
+        for (const [index, frame] of markers.entries()) {
+            pcm[frame * 2] = (index + 1) / 8;
+            pcm[frame * 2 + 1] = -(index + 2) / 16;
+        }
+        workers[0]!.emit({ type: 'ready' });
+        nodes[0]!.port.publish(123, frames * 2);
+        slot.stop();
+        complete(0, 123, frames * 2, 2, backing);
+        const result = await slot.terminal;
+        if (result.kind !== 'completed') throw new Error(`Expected stereo PCM, received ${result.kind}`);
+        expect(result.buffer.length).toBe(frames);
+        expect(result.buffer.numberOfChannels).toBe(2);
+        expect(result.sampleZeroContextFrame).toBe(123);
+        expect(markers.map((frame) => result.buffer.getChannelData(0)[frame])).toEqual(
+            [1, 2, 3, 4, 5, 6].map((i) => i / 8)
+        );
+        expect(markers.map((frame) => result.buffer.getChannelData(1)[frame])).toEqual(
+            [2, 3, 4, 5, 6, 7].map((i) => -i / 16)
+        );
+        expect(readWindow.mock.calls.map(([, start, end]) => [start, end, end - start])).toEqual([
+            [44, 262188, 262144],
+            [262188, 524332, 262144],
+            [524332, 525428, 1096],
+        ]);
+        expect(readWindow.mock.calls[2]![2]).toBe(backing.byteLength);
+        expect(getFileHandle).toHaveBeenCalledTimes(1);
+        expect(removeEntry).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['dispose', 'timeout'] as const)(
+        'holds an old backing through %s while its successor completes',
+        async (cancel) => {
+            const pendingRead = Promise.withResolvers<ArrayBuffer>();
+            const readStarted = Promise.withResolvers<void>();
+            getUserMedia.mockResolvedValueOnce(makeStream(2).stream).mockResolvedValueOnce(makeStream(2).stream);
+            readWindow.mockImplementationOnce(() => {
+                readStarted.resolve();
+                return pendingRead.promise;
+            });
+            const slot = startSlot('slot');
+            await vi.advanceTimersByTimeAsync(0);
+            workers[0]!.emit({ type: 'ready' });
+            const name = backingName(0);
+            const frames = 32_769;
+            nodes[0]!.port.publish(100, frames * 2);
+            slot.stop();
+            complete(0, 100, frames * 2, 2);
+            await readStarted.promise;
+            expect(recordingTempFilesBeingRead.has(name)).toBe(true);
+            expect(readWindow).toHaveBeenCalledTimes(1);
+            workers[0]!.emit({
+                type: 'finalized',
+                sampleZeroContextFrame: 100,
+                sampleRate: 48000,
+                channelCount: 2,
+                frameCount: frames,
+            });
+            expect(getFileHandle).toHaveBeenCalledTimes(1);
+            if (cancel === 'dispose') {
+                slot.dispose();
+            } else {
+                await vi.advanceTimersByTimeAsync(STOP_FLUSH_TIMEOUT_MS);
+            }
+            const retired = await slot.terminal;
+            expect(retired.kind).toBe(cancel === 'dispose' ? 'cancelled' : 'failed');
+            expect(recordingTempFilesBeingRead.has(name)).toBe(true);
+            expect(removeEntry).not.toHaveBeenCalledWith(name);
+
+            const successor = startSlot('slot');
+            await vi.advanceTimersByTimeAsync(0);
+            workers[1]!.emit({ type: 'ready' });
+            const successorName = backingName(1);
+            expect(successorName).not.toBe(name);
+            nodes[1]!.port.publish(200, 8);
+            successor.stop();
+            complete(1, 200, 8, 2);
+            await expect(successor.terminal).resolves.toMatchObject({ kind: 'completed', sampleZeroContextFrame: 200 });
+            expect(removeEntry).toHaveBeenCalledExactlyOnceWith(successorName);
+
+            pendingRead.resolve(new ArrayBuffer(262144));
+            await vi.waitFor(() => expect(removeEntry).toHaveBeenCalledWith(name));
+            expect(removeEntry.mock.calls.map(([backing]) => backing)).toEqual([successorName, name]);
+            expect(readWindow).toHaveBeenCalledTimes(2);
+            expect(recordingTempFilesBeingRead.has(name)).toBe(false);
+            await expect(slot.terminal).resolves.toBe(retired);
+            expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
+            expect(workers[1]!.terminate).toHaveBeenCalledTimes(1);
+        }
+    );
+
+    it.each([{ channelCount: 1 }, { frameCount: 8 }, { sampleRate: 44100 }, { sampleZeroContextFrame: 101 }])(
+        'refuses a finalized receipt that disagrees with the exact stereo capture (%j)',
+        async (invalid) => {
+            getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
+            const slot = startSlot('wrong-receipt');
+            await vi.advanceTimersByTimeAsync(0);
+            workers[0]!.emit({ type: 'ready' });
+            nodes[0]!.port.publish(100, 8);
+            slot.stop();
+            nodes[0]!.port.emit({ type: 'stopped', publishedSampleCount: 8 });
+            workers[0]!.emit({
+                type: 'finalized',
+                channelCount: 2,
+                frameCount: 4,
+                sampleZeroContextFrame: 100,
+                sampleRate: 48000,
+                ...invalid,
+            });
+            await expect(slot.terminal).resolves.toMatchObject({ kind: 'failed' });
+            expect(getFileHandle).not.toHaveBeenCalled();
+            expect(removeEntry).toHaveBeenCalledTimes(1);
+        }
+    );
+
+    it.each(['backing', 'window'] as const)('refuses a truncated %s without delivering PCM', async (kind) => {
+        getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
+        if (kind === 'window') {
+            readWindow.mockImplementationOnce((_name, start, end, file) => Promise.resolve(file.slice(start, end - 4)));
+        }
+        const slot = startSlot('truncated');
         await vi.advanceTimersByTimeAsync(0);
         workers[0]!.emit({ type: 'ready' });
         nodes[0]!.port.publish(100, 8);
         slot.stop();
-        complete(0, 100, 8, 2);
-        expect(audioEngine.context.decodeAudioData).toHaveBeenCalledTimes(1);
-        await vi.advanceTimersByTimeAsync(STOP_FLUSH_TIMEOUT_MS);
-        await expect(slot.terminal).resolves.toMatchObject({ kind: 'failed' });
-
-        decode.resolve({ length: 4, numberOfChannels: 2, sampleRate: 48000 } as AudioBuffer);
-        await vi.advanceTimersByTimeAsync(0);
-        await expect(slot.terminal).resolves.toMatchObject({ kind: 'failed' });
-        expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
+        complete(0, 100, 8, 2, makeBacking(kind === 'backing' ? 7 : 8));
+        await expect(slot.terminal).resolves.toMatchObject({
+            kind: 'failed',
+            reason: 'Could not read the recorded PCM.',
+        });
+        expect(readWindow).toHaveBeenCalledTimes(kind === 'window' ? 1 : 0);
         expect(removeEntry).toHaveBeenCalledTimes(1);
     });
 
@@ -297,6 +462,6 @@ describe('startLoopStationCapture', () => {
         await expect(slot.firstFrame).rejects.toThrow(reason);
         expect(nodes[0]!.port.close).toHaveBeenCalledTimes(1);
         expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
-        expect(audioEngine.context.decodeAudioData).not.toHaveBeenCalled();
+        expect(getFileHandle).not.toHaveBeenCalled();
     });
 });

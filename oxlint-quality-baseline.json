@@ -8456,13 +8456,10 @@
     },
     "src/modules/AudioEngine/repositories/audioRecorder/recording.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 2
-        },
-        "eslint/max-params": {
-            "count": 1
         },
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -8585,7 +8582,7 @@
     },
     "src/modules/AudioEngine/repositories/engineTransport/getEngineTransportPosition.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/AudioEngine/repositories/faustDeviceFactory.ts": {
@@ -9456,14 +9453,6 @@
             "count": 3
         }
     },
-    "src/modules/AudioEngine/useCases/livePlayback/startNativeLiveGraphSession.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        }
-    },
     "src/modules/AudioEngine/useCases/livePlayback/stripCarriers.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -9814,7 +9803,7 @@
     },
     "src/modules/AudioEngine/workers/__tests__/recordingWorker.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 8
+            "count": 4
         }
     },
     "src/modules/AudioEngine/workers/grandBouleEngineWorker.ts": {
@@ -9828,9 +9817,6 @@
     "src/modules/AudioEngine/workers/recordingWorker.ts": {
         "eslint/complexity": {
             "count": 2
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
         }
     },
     "src/modules/AudioEngine/worklets/__tests__/bacteriaProcessor.spec.ts": {
@@ -13160,14 +13146,8 @@
         }
     },
     "src/modules/ElasticAudio/presentations/views/ElasticEditorPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/ElasticAudio/presentations/views/__tests__/ElasticEditorPanel.spec.tsx": {

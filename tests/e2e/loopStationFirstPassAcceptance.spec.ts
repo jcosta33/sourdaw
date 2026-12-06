@@ -1,11 +1,15 @@
 import { expect, test } from './e2eTest';
 import { FIXTURE_INPUT_LATENCY_SECONDS, openLoopStationWithStereoInput } from './loopStationAudioFixture';
+import {
+    assertPunchRecordingBackingReads,
+    installPunchRecordingBackingObserver,
+} from './punchRecordingBackingObserver';
 
 import type { Page } from '@playwright/test';
 
 type RenderBlock = { frame: number; output: Float32Array[]; input: Float32Array[] };
 type Launch = { frame: number; frames: number; channels: number; offset: number };
-type TerminalWav = { frame: number; rate: number; channels: number; frames: number };
+type FinalizedTake = { frame: number; rate: number; channels: 1 | 2; frames: number; tempFile: string };
 type CaptureProbe = {
     node: AudioWorkletNode;
     readFrames: () => { frame: number; count: number } | null;
@@ -16,7 +20,7 @@ type LoopWitness = {
     captures: CaptureProbe[];
     launches: Launch[];
     stops: number[];
-    wav: TerminalWav | null;
+    finalized: FinalizedTake | null;
     offsetFrames: number;
     latencySeconds: { input: number; base: number; output: number; track: number };
     rate: number;
@@ -80,7 +84,7 @@ async function attachAudioWitness(page: Page, trackId: string): Promise<void> {
                 captures: [],
                 launches: [],
                 stops: [],
-                wav: null,
+                finalized: null,
                 rate,
                 latencySeconds,
                 offsetFrames: Math.round(
@@ -149,24 +153,40 @@ async function attachAudioWitness(page: Page, trackId: string): Promise<void> {
                 constructor(url: string | URL, options?: WorkerOptions) {
                     super(url, options);
                     if (!String(url).includes('recordingWorker')) return;
+                    let tempFile: string | undefined;
+                    this.postMessage = new Proxy(this.postMessage, {
+                        apply(post, receiver, args) {
+                            const message = args[0] as { type?: string; tempFile?: string } | undefined;
+                            if (message?.type === 'init') tempFile = message.tempFile;
+                            Reflect.apply(post, receiver, args);
+                        },
+                    });
                     this.addEventListener(
                         'message',
                         ({
                             data,
                         }: MessageEvent<{
                             type?: string;
-                            buffer?: ArrayBuffer;
                             sampleZeroContextFrame?: number;
+                            sampleRate?: number;
+                            frameCount?: number;
+                            channelCount?: 1 | 2;
                         }>) => {
-                            if (data.type !== 'wav' || !data.buffer || data.sampleZeroContextFrame === undefined)
+                            if (
+                                data.type !== 'finalized' ||
+                                data.sampleZeroContextFrame === undefined ||
+                                data.sampleRate === undefined ||
+                                data.frameCount === undefined ||
+                                data.channelCount === undefined ||
+                                tempFile === undefined
+                            )
                                 return;
-                            const wav = new DataView(data.buffer);
-                            const channels = wav.getUint16(22, true);
-                            witness.wav = {
+                            witness.finalized = {
                                 frame: data.sampleZeroContextFrame,
-                                rate: wav.getUint32(24, true),
-                                channels,
-                                frames: wav.getUint32(40, true) / wav.getUint16(32, true),
+                                rate: data.sampleRate,
+                                channels: data.channelCount,
+                                frames: data.frameCount,
+                                tempFile,
                             };
                         }
                     );
@@ -210,8 +230,8 @@ async function observeLoop(page: Page, launchIndex: number) {
     return page.evaluate((index) => {
         const witness = (window as WitnessWindow).__firstPassWitness;
         const launch = witness?.launches[index];
-        const wav = witness?.wav;
-        if (!witness || !launch || !wav)
+        const finalized = witness?.finalized;
+        if (!witness || !launch || !finalized)
             throw new Error('Missing production Web Audio or terminal recorder observation');
         const processor = witness.captures[0];
         const capture = processor?.readFrames();
@@ -219,7 +239,7 @@ async function observeLoop(page: Page, launchIndex: number) {
             throw new Error('The recording processor did not acknowledge a final PCM frame count');
         }
         const stoppedSamples = processor.stoppedSamples;
-        const expectedFrames = stoppedSamples / wav.channels;
+        const expectedFrames = stoppedSamples / finalized.channels;
         const quantum = witness.blocks.values().next().value?.output[0]?.length;
         if (!quantum) throw new Error('Monitor worklet rendered no output');
         const samplesAt = (frame: number, side: 'output' | 'input', channel: number) => {
@@ -228,18 +248,28 @@ async function observeLoop(page: Page, launchIndex: number) {
             if (sample === undefined) throw new Error(`Missing ${side} channel ${channel} at frame ${frame}`);
             return sample;
         };
+        const windowBoundaries = [32_768, 65_536].map((frame) => frame - witness.offsetFrames);
+        const sampleRanges = [
+            { start: 512, end: 4608 },
+            ...windowBoundaries.map((frame) => ({
+                start: frame - 64,
+                end: Math.min(frame + 64, expectedFrames - witness.offsetFrames - 256),
+            })),
+        ];
         const matchingOffset = (startFrame: number, channel: number) => {
             // Fit a gain to the ordinary strip/master route. A wrong frame offset still fails on the nonperiodic content.
             const candidates = [-2, -1, 0, 1, 2].map((delta) => {
                 let squares = 0;
                 let product = 0;
                 let heardSquares = 0;
-                for (let frame = 512; frame < 4608; frame++) {
-                    const input = samplesAt(capture.frame + witness.offsetFrames + frame, 'input', channel);
-                    const output = samplesAt(startFrame + frame + delta, 'output', channel);
-                    squares += input * input;
-                    product += input * output;
-                    heardSquares += output * output;
+                for (const { start, end } of sampleRanges) {
+                    for (let frame = start; frame < end; frame++) {
+                        const input = samplesAt(capture.frame + witness.offsetFrames + frame, 'input', channel);
+                        const output = samplesAt(startFrame + frame + delta, 'output', channel);
+                        squares += input * input;
+                        product += input * output;
+                        heardSquares += output * output;
+                    }
                 }
                 const gain = product / squares;
                 const error = Math.max(0, heardSquares - product * gain) / heardSquares;
@@ -255,7 +285,7 @@ async function observeLoop(page: Page, launchIndex: number) {
             return peak;
         });
         return {
-            wav,
+            finalized,
             capture,
             launch,
             rate: witness.rate,
@@ -263,6 +293,7 @@ async function observeLoop(page: Page, launchIndex: number) {
             expectedFrames,
             latencySeconds: witness.latencySeconds,
             offsetFrames: witness.offsetFrames,
+            sampleRanges,
             passes: [launch.frame, launch.frame + expectedFrames].map((frame) => [
                 matchingOffset(frame, 0),
                 matchingOffset(frame, 1),
@@ -275,6 +306,7 @@ async function observeLoop(page: Page, launchIndex: number) {
 test('captures stereo input and repeats the compensated first pass at measured output frames', async ({
     page,
 }, testInfo) => {
+    const guardedWorkerRequests = await installPunchRecordingBackingObserver(page);
     const trackId = await openLoopStationWithStereoInput(page);
     await attachAudioWitness(page, trackId);
     const region = page.getByRole('region', { name: 'Loop station' });
@@ -286,18 +318,26 @@ test('captures stereo input and repeats the compensated first pass at measured o
         .poll(() =>
             page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[0]?.readFrames()?.count ?? 0)
         )
-        .toBeGreaterThanOrEqual(16384);
+        .toBeGreaterThanOrEqual(2 * 65_673);
     await record.click();
     await expect(region.getByText('Play', { exact: true })).toBeVisible();
     await expect(region.getByText('1L', { exact: true })).toBeVisible();
     const first = await observeLoop(page, 0);
-    expect(first.wav).toMatchObject({ rate: first.rate, channels: 2, frame: first.capture.frame });
+    expect(first.finalized).toMatchObject({ rate: first.rate, channels: 2, frame: first.capture.frame });
     expect(first.stoppedSamples).toBe(first.capture.count);
-    expect(first.stoppedSamples % first.wav.channels).toBe(0);
-    expect(first.expectedFrames).toBeGreaterThanOrEqual(8192);
-    expect(first.wav.frames).toBe(first.expectedFrames);
+    expect(first.stoppedSamples % first.finalized.channels).toBe(0);
+    expect(first.expectedFrames).toBeGreaterThanOrEqual(65_673);
+    expect(first.finalized.frames).toBe(first.expectedFrames);
     expect(first.launch).toMatchObject({ frames: first.expectedFrames, channels: 2, offset: 0 });
     expect(first.capturedWhileSilent).toEqual([0, 0]);
+    const backingReads = await assertPunchRecordingBackingReads(
+        page,
+        first.finalized.tempFile,
+        first.expectedFrames,
+        first.finalized.channels
+    );
+    expect(backingReads.reads.length).toBeGreaterThanOrEqual(3);
+    expect(guardedWorkerRequests()).toBeGreaterThan(0);
 
     await region.getByRole('button', { name: 'Stop slot 1', exact: true }).click();
     await expect(region.getByText('Stop', { exact: true })).toBeVisible();
@@ -328,14 +368,14 @@ test('captures stereo input and repeats the compensated first pass at measured o
     const replay = await observeLoop(page, 1);
     await testInfo.attach('measured-browser-loop-frames', {
         body: JSON.stringify(
-            { fixture: 'browser-generated stereo MediaStream at getUserMedia', first, silence, replay },
+            { fixture: 'browser-generated stereo MediaStream at getUserMedia', first, backingReads, silence, replay },
             null,
             2
         ),
         contentType: 'application/json',
     });
     for (const run of [first, replay]) {
-        expect(run.launch.frame).toBeGreaterThan(run.wav.frame);
+        expect(run.launch.frame).toBeGreaterThan(run.finalized.frame);
         expect(run.launch.offset).toBe(0);
         for (const [pass, channels] of run.passes.entries()) {
             for (const channel of channels) {

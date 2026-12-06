@@ -6,10 +6,10 @@ import {
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
 } from '../models/RecordingRingProtocol';
-import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../models/RecordingWavLimits';
+import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../models/RecordingWavLimits';
 /**
  * Recording OPFS Worker — drains the SAB ring buffer to an OPFS temp file
- * during capture, then transfers the complete PCM Float32Array to the main
+ * during capture, then reports the finalized capture metadata to the main
  * thread on stop.
  *
  * Keeping OPFS writes on this background thread means the main thread sees
@@ -21,16 +21,12 @@ import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../models/RecordingWavLimits';
  *   → { type: 'ready' }
  *   ← { type: 'start' }
  *   ← { type: 'stop'  }
- *   → { type: 'wav',   buffer: ArrayBuffer,
- *       sampleZeroContextFrame: number | null, sampleRate: number } (transferable)
+ *   → { type: 'finalized', frameCount: number, channelCount: 1 | 2,
+ *       sampleZeroContextFrame: number | null, sampleRate: number }
  *   → { type: 'error', message: string }                            (on failure)
  *
  * Integrity policy: the main thread mints the temp file's name at session
- * creation and owns the entry's removal after settlement, on every path — a
- * terminated worker never resumes its in-flight removeEntry, so removal can
- * never be this worker's sole responsibility. Removing right after posting
- * the WAV stays as a fast path; if settlement removes it first, the redundant
- * removeEntry here merely reports a missing entry, which is ignored.
+ * creation and owns the entry through readback and retirement.
  */
 
 const POLL_MS = 50; // drain interval — plenty of margin ahead of worklet writes
@@ -43,9 +39,6 @@ const POLL_MS = 50; // drain interval — plenty of margin ahead of worklet writ
 const DEFAULT_RECORDING_SAMPLE_RATE = 48_000;
 let workerChannelCount: 1 | 2 = 1;
 
-/** Canonical WAV/RIFF header size, in bytes. The PCM payload begins here so the
- *  header can be patched in place on stop without clobbering the first samples. */
-export const WAV_HEADER_BYTES = 44;
 export function canAppendWavSamples(currentSamples: number, appendedSamples: number): boolean {
     return (
         Number.isInteger(currentSamples) &&
@@ -212,21 +205,16 @@ let workerSampleRate = DEFAULT_RECORDING_SAMPLE_RATE;
 let sampleZeroContextFrame: number | null = null;
 let headerReserved = false;
 // Set when a ring overrun abandons the take: no further drains run and no
-// 'wav' is ever produced for the recording.
+// finalized receipt is ever produced for the recording.
 let takeAbandoned = false;
 
 let opfsWritable: FileSystemWritableFileStream | null = null;
-let opfsFileHandle: FileSystemFileHandle | null = null;
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let active = false;
 let stopRequested = false;
 let initializationPromise: Promise<void> | null = null;
 let drainInFlight: Promise<DrainResult> | null = null;
-
-// OPFS entry name this session drains into — minted by the main thread,
-// delivered in `init`, and removed by the main thread after settlement.
-let tmpName = '';
 
 async function initWorker(
     sab: SharedArrayBuffer,
@@ -253,11 +241,10 @@ async function initWorker(
     stopRequested = false;
     workerSampleRate = sampleRate;
     sampleZeroContextFrame = null;
-    tmpName = tempFile;
 
     const root = await navigator.storage.getDirectory();
-    opfsFileHandle = await root.getFileHandle(tmpName, { create: true });
-    opfsWritable = await opfsFileHandle.createWritable();
+    const handle = await root.getFileHandle(tempFile, { create: true });
+    opfsWritable = await handle.createWritable();
 }
 
 type DrainResult = 'drained' | 'empty' | 'retry' | 'failed';
@@ -346,8 +333,7 @@ async function runDrain(): Promise<DrainResult> {
  * thread on the established error channel — it tears the session down on
  * 'error'. The main thread owns the abandoned take's temp file: it minted the
  * name, and this worker is terminated on 'error' before any removal here
- * could run. No 'wav' is ever produced, so overwritten history is never
- * presented as a recording.
+ * could run. Abandoned history is never finalized.
  */
 function abandonTake(message: string): void {
     if (takeAbandoned) {
@@ -412,68 +398,33 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
         );
     }
 
-    await opfsWritable?.close();
-    opfsWritable = null;
-
-    if (takeAbandoned) {
-        // The error was posted when the take was abandoned; never send a
-        // 'wav' for it. The main thread removes the temp file at settlement.
+    const writable = opfsWritable;
+    if (!writable) {
+        abandonTake('OPFS writable missing on stop');
         return;
     }
-
-    if (!opfsFileHandle) {
-        self.postMessage({ type: 'error', message: 'OPFS file handle missing on stop' });
-        return;
-    }
-
-    // Re-open the stream to patch the WAV header at the beginning. The 44-byte
-    // slot was reserved by the first drain (see `headerReserved`), so the PCM
-    // payload begins at byte WAV_HEADER_BYTES — patching position 0 here leaves
-    // every sample intact.
-    const patchStream = await opfsFileHandle.createWritable({ keepExistingData: true });
-    const header = buildWavHeader(totalSamplesWritten, workerSampleRate);
-
-    await patchStream.write({ type: 'write', position: 0, data: header });
-    await patchStream.close();
-
-    // Read back the full WAV file and transfer ownership to the main thread.
-    const file = await opfsFileHandle.getFile();
-    const arrayBuffer = await file.arrayBuffer();
 
     if (totalSamplesWritten > 0 && sampleZeroContextFrame === null) {
         abandonTake('Recording sample-zero frame receipt was missing from a nonempty take; take abandoned');
+    }
+    if (takeAbandoned) {
         return;
     }
 
-    self.postMessage(
-        {
-            type: 'wav',
-            buffer: arrayBuffer,
-            sampleZeroContextFrame,
-            sampleRate: workerSampleRate,
-        },
-        [arrayBuffer]
-    );
+    // Patch the reserved header in the original stream. Opening a preserving
+    // writer would copy all existing PCM into a second file.
+    const header = buildWavHeader(totalSamplesWritten, workerSampleRate);
+    await writable.write({ type: 'write', position: 0, data: header });
+    await writable.close();
+    opfsWritable = null;
 
-    await discardTempFile();
-}
-
-/**
- * Fast-path removal of this session's OPFS temp file right after the WAV was
- * posted. The main thread owns the removal after settlement, so a missing
- * entry (already removed there, or never created) is non-fatal.
- */
-async function discardTempFile(): Promise<void> {
-    if (!opfsFileHandle) {
-        return;
-    }
-    try {
-        const root = await navigator.storage.getDirectory();
-        await root.removeEntry(tmpName);
-    } catch {
-        // ignore
-    }
-    opfsFileHandle = null;
+    self.postMessage({
+        type: 'finalized',
+        frameCount: totalSamplesWritten / workerChannelCount,
+        channelCount: workerChannelCount,
+        sampleZeroContextFrame,
+        sampleRate: workerSampleRate,
+    });
 }
 
 type WorkerMessage =
@@ -506,7 +457,11 @@ self.onmessage = ({ data }: MessageEvent<WorkerMessage>): void => {
             startPolling();
             break;
         case 'stop':
-            void stopWorker(data.expectedFinalSampleCount);
+            void stopWorker(data.expectedFinalSampleCount).catch((error: unknown) => {
+                abandonTake(
+                    `Recording storage finalization failed: ${error instanceof Error ? error.message : String(error)}`
+                );
+            });
             break;
     }
 };

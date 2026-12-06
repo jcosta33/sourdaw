@@ -9,6 +9,7 @@ import { readMonitorTeardownEpoch } from '../../repositories/audioRecorder/readM
 import { stopTrackInputMonitoring as stopTrackInputMonitoringRepo } from '../../repositories/audioRecorder/stopTrackInputMonitoring';
 import { isAutoInputMonitoringHeld } from '../../services/autoInputMonitoringSuspension';
 import { readCommittedInputMonitoringTrack } from '../../stores/inputMonitoringProjectAccess';
+import { retireNativeInputMonitoring } from '../livePlayback/retireNativeInputMonitoring';
 
 import { admitInputMonitoring } from './admitInputMonitoring';
 import { deriveAutoMonitorEdge } from './deriveAutoInputMonitoring';
@@ -55,6 +56,7 @@ function retireCapture(trackId: string, admission: Admission): void {
     // obsolete grant's settlement, without holding capture or opening a strip.
     inputMonitoringAdmissions.set(trackId, { ...admission, captureRetired: true });
     openRequests.delete(trackId);
+    retireNativeInputMonitoring(trackId);
     stopTrackInputMonitoringRepo(trackId);
 }
 

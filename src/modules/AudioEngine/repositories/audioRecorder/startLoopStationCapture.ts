@@ -2,11 +2,13 @@ import { logger } from '#/infra/logger/appLogger';
 import { runAllEffects } from '#/utils/runEffects';
 
 import { readRecordingPublication, RECORDING_RING_CONTROL_INTS } from '../../models/RecordingRingProtocol';
+import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 import type { audioEngine } from '../createWebAudioEngine';
 
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
 import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
 import { liveLoopRecordingTempFiles } from './loopRecordingTempFiles';
+import { readRecordingPcm } from './readRecordingPcm';
 import { SAB_BYTES, STOP_FLUSH_TIMEOUT_MS } from './recordingSession';
 import { releaseSharedMediaStream } from './releaseSharedMediaStream';
 import { removeRecordingTempFile } from './removeRecordingTempFile';
@@ -30,11 +32,16 @@ type CaptureResources = CaptureNodes & { worker: Worker | null; tempFile: string
 type CaptureStatus = 'opening' | 'starting' | 'recording' | 'stopping' | 'settled';
 type WorkerReply =
     | { type: 'ready' }
-    | { type: 'wav'; buffer: ArrayBuffer; sampleZeroContextFrame: number | null; sampleRate: number }
+    | {
+          type: 'finalized';
+          frameCount?: unknown;
+          channelCount?: unknown;
+          sampleZeroContextFrame?: unknown;
+          sampleRate?: unknown;
+      }
     | { type: 'error'; message: string };
 
 type StoppedCapture = CaptureFrame & { sampleCount: number };
-const WAV_HEADER_BYTES = 44;
 const FRAME_POLL_MS = 16;
 
 function inputConstraints(inputId: string | null): MediaTrackConstraints {
@@ -74,27 +81,6 @@ function retireCaptureNodes(resources: CaptureNodes): void {
         recordingNode.port.close();
     }
     cleanupNodesForRecordingSession(resources);
-}
-
-async function decodeResidentPass(
-    context: AudioContext,
-    wav: ArrayBuffer,
-    stopped: StoppedCapture,
-    channelCount: 1 | 2
-): Promise<AudioBuffer> {
-    const frames = stopped.sampleCount / channelCount;
-    if (wav.byteLength !== WAV_HEADER_BYTES + stopped.sampleCount * Float32Array.BYTES_PER_ELEMENT) {
-        throw new Error('The finalized loop PCM had an unexpected size.');
-    }
-    const buffer = await context.decodeAudioData(wav);
-    if (
-        buffer.length !== frames ||
-        buffer.numberOfChannels !== channelCount ||
-        buffer.sampleRate !== stopped.sampleRate
-    ) {
-        throw new Error('The finalized loop PCM had an unexpected frame or channel format.');
-    }
-    return buffer;
 }
 
 /** A capture's Stop and disposal stay bound to its own stream lease, worklet and worker. */
@@ -167,7 +153,7 @@ export function startLoopStationCapture(
         inputLatencySeconds: number | null
     ): void {
         let stopped: StoppedCapture | null = null;
-        let decoding = false;
+        let reading = false;
 
         function readFrame(publication = readRecordingPublication(control)): StoppedCapture | null {
             if (
@@ -226,21 +212,27 @@ export function startLoopStationCapture(
                 }, FRAME_POLL_MS);
                 return;
             }
-            if (data.type !== 'wav' || status !== 'stopping' || stopped === null || decoding) return;
-            const { sampleZeroContextFrame, sampleRate } = stopped;
+            if (data.type !== 'finalized' || status !== 'stopping' || stopped === null || reading) return;
+            const { sampleZeroContextFrame, sampleRate, sampleCount } = stopped;
+            const frameCount = sampleCount / channelCount;
             if (
                 data.sampleZeroContextFrame !== sampleZeroContextFrame ||
                 data.sampleRate !== sampleRate ||
-                !(data.buffer instanceof ArrayBuffer)
+                data.channelCount !== channelCount ||
+                data.frameCount !== frameCount ||
+                sampleCount > MAX_MONO_FLOAT32_RIFF_SAMPLES
             ) {
-                fail('The finalized recording did not match its capture clock.');
+                fail('The finalized recording did not match its capture clock or PCM format.');
                 return;
             }
-            decoding = true;
-            void decodeResidentPass(context, data.buffer, stopped, channelCount)
-                .then((buffer) =>
-                    settle({ kind: 'completed', buffer, sampleZeroContextFrame, sampleRate, inputLatencySeconds })
-                )
+            reading = true;
+            const ownsSession = () => status === 'stopping';
+            void readRecordingPcm(resources, { frameCount, sampleRate, channelCount }, context, ownsSession)
+                .then((buffer) => {
+                    if (buffer && ownsSession()) {
+                        settle({ kind: 'completed', buffer, sampleZeroContextFrame, sampleRate, inputLatencySeconds });
+                    }
+                })
                 .catch((error: unknown) => fail('Could not read the recorded PCM.', error));
         };
         worker.onerror = (event) => fail('The recording worker stopped unexpectedly.', event);

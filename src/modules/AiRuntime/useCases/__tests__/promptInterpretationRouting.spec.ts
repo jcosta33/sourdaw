@@ -159,6 +159,7 @@ function providerClarification() {
                 },
             },
         ],
+        proposal: null,
     };
 }
 

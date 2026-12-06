@@ -99,7 +99,6 @@ export const RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS = {
     joinCollabSession: ['inviteString', 'peerName'],
     createVcaGroup: ['name', 'trackIds'],
     addChordEvent: ['beat', 'root', 'quality', 'duration'],
-    createAdjustmentLayer: ['name', 'effectType'],
     addAdjustmentRegion: ['layerId', 'startBeat', 'endBeat', 'blend', 'fadeInBeats', 'fadeOutBeats'],
 } as const satisfies Partial<Record<RuntimeActionType, readonly string[]>>;
 
@@ -163,7 +162,6 @@ export const RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS = {
     joinCollabSession: ['inviteString', 'peerName'],
     createVcaGroup: ['name', 'trackIds'],
     addChordEvent: ['beat', 'root', 'quality'],
-    createAdjustmentLayer: ['name', 'effectType'],
     addAdjustmentRegion: ['layerId', 'startBeat', 'endBeat', 'blend', 'fadeInBeats', 'fadeOutBeats'],
 } as const satisfies {
     [
