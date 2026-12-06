@@ -92,18 +92,14 @@ describe('autoLoadLevainSamples', () => {
         const request = { zones: [], numArticulations: 1, numMics: 1 };
         configureLevainZoneTableBuilder(builder);
 
-        try {
-            await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1');
+        await autoLoadLevainSamples('d1', {} as MessagePort, 'violin-1');
 
-            const loadCall = vi.mocked(loadInstrumentFromManifest).mock.calls[0];
-            if (!loadCall) {
-                throw new Error('Expected one Levain manifest load');
-            }
-            await expect(loadCall[0].buildZoneTables(request)).resolves.toBe(tables);
-            expect(builder).toHaveBeenCalledExactlyOnceWith(request, undefined);
-        } finally {
-            configureLevainZoneTableBuilder(null);
+        const loadCall = vi.mocked(loadInstrumentFromManifest).mock.calls[0];
+        if (!loadCall) {
+            throw new Error('Expected one Levain manifest load');
         }
+        await expect(loadCall[0].buildZoneTables(request)).resolves.toBe(tables);
+        expect(builder).toHaveBeenCalledExactlyOnceWith(request, undefined);
     });
 
     describe('the 300ms completion-clear and its abort guard', () => {

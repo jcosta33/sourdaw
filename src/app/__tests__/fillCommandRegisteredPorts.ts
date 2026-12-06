@@ -15,7 +15,8 @@ const neutralRevisionProvider = (): string => 'neutral-project-revision';
  * live match and the revision equality check agreeing. The mutation authority is production's, as
  * `registerKernelPorts` fills it: the port refuses a different second authority, so a spec that later
  * fills the production authority itself is accepted. Its provider differs from the neutral one, so a
- * capture under the neutral provider falls back to exact revision equality.
+ * capture under the neutral provider falls back to revision equality, which a constant revision always
+ * meets: a spec that asserts a mid-batch revision change fills a provider that changes.
  */
 export const fillCommandProjectRevisionPort = (): void => {
     commandProjectRevisionPort.setProvider(neutralRevisionProvider);

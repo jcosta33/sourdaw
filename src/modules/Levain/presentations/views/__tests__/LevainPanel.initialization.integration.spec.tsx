@@ -44,7 +44,6 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 import { type MicPositionType } from '../../../models/LevainPatch';
 import { levainStore, setLoadedMicPositions } from '../../../stores/levainStore';
 import { type autoLoadLevainSamples as loadSamples } from '../../../useCases/autoLoadSamples';
-import { configureLevainDeviceStateProjectAccess } from '../../../useCases/configureLevainDeviceStateProjectAccess';
 import { getLevainHandlers } from '../../../useCases/getLevainHandlers';
 import { levainBridge } from '../../../useCases/levainParamBridge/levainBridge';
 import { registerLevainDevice } from '../../../useCases/levainParamBridge/registerLevainDevice';
@@ -169,7 +168,6 @@ afterEach(() => {
     stopProjection();
     configureAudioDeviceRuntimeSink({});
     vi.unstubAllGlobals();
-    configureLevainDeviceStateProjectAccess(null);
     trackStore.set({ ...defaultTrackState, tracks: [] });
     flushAutomergeStorageWrites();
     levainStore.set({});

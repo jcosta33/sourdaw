@@ -274,7 +274,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-    configureLevainDeviceStateProjectAccess(null);
     agentProjectRepairStateStore.set(null);
     trackStore.set({ ...defaultTrackState, tracks: [] });
     flushAutomergeStorageWrites();
