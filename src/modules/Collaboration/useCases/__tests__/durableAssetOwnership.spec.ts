@@ -1153,7 +1153,7 @@ describe('durable asset ownership lifecycle', () => {
             if (reopened.status !== 'opened') {
                 throw new Error('Expected the committed audio asset to reopen');
             }
-            await expect(reopened.blob.arrayBuffer()).resolves.toEqual(originalBytes.buffer);
+            expect(new Uint8Array(await reopened.blob.arrayBuffer())).toEqual(originalBytes);
             expect(durableAssetIndexedDb.countRecords('promotionRecoveries')).toBe(0);
         } finally {
             recreated.dispose();
