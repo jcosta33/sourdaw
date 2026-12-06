@@ -1,6 +1,6 @@
+import { DEFAULT_NOTE_BLOB_TUNING } from '../models/KneadClipDefaults';
 import { type NoteBlob } from '../stores/kneadStore';
 
-import { DEFAULT_NOTE_BLOB_TUNING } from './kneadClipDefaults';
 import { updateTransientClipKneadState } from './updateTransientClipKneadState';
 
 type PitchPoint = { cents: number; confidence: number; time: number };

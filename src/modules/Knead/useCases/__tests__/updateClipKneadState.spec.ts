@@ -244,6 +244,23 @@ describe('updateClipKneadState persisted clip shape (#2571)', () => {
         const restoredClip = restored.tracks[0]?.clips[0];
         expect(restoredClip?.kneadState).toEqual(persisted.kneadState);
     });
+
+    it('clones pitchCurveCents when projecting onto the persisted clip so store mutations do not alias track state', () => {
+        const sourceCurve = [-8, 0, 14];
+        kneadStore.set({
+            ...defaultKneadState,
+            clips: { 'clip-1': { ...clipState('clip-1'), blobs: [{ ...blob(), pitchCurveCents: sourceCurve }] } },
+        });
+
+        const persisted = persistedClipFrom(() =>
+            updateClipKneadState('clip-1', (state) => ({ ...state, retuneSpeedMs: 50 }))
+        );
+
+        sourceCurve[0] = 999;
+        sourceCurve.push(42);
+
+        expect(persisted.kneadState?.blobs[0]?.pitchCurveCents).toEqual([-8, 0, 14]);
+    });
 });
 
 describe('updateTransientClipKneadState', () => {

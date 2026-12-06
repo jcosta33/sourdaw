@@ -1,6 +1,5 @@
+import { DEFAULT_KNEAD_CLIP_SETTINGS } from '../models/KneadClipDefaults';
 import { kneadStore, type KneadClipState } from '../stores/kneadStore';
-
-import { DEFAULT_KNEAD_CLIP_SETTINGS } from './kneadClipDefaults';
 
 function defaultClipState(clipId: string): KneadClipState {
     return {

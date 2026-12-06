@@ -68,12 +68,33 @@ function makeTrack(clips: Array<{ id: string; kneadState?: ClipKneadState }>): T
         name: 'Vocals',
         kind: 'audio',
         color: '#ffffff',
-        volume: 1,
+        gain: 1,
         pan: 0,
         muted: false,
-        solo: false,
+        soloed: false,
         armed: false,
         devices: [],
+        sends: [],
+        midiFx: [],
+        frozen: false,
+        freezeState: { status: 'unfrozen' },
+        parentId: null,
+        collapsed: false,
+        inputMonitoring: 'auto',
+        hidden: false,
+        disabled: false,
+        height: 80,
+        outputId: 'master',
+        automationMode: 'read',
+        groupId: null,
+        soloSafe: false,
+        notes: '',
+        inputId: null,
+        activeAlternativeId: 'alt-1',
+        alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
         clips: clips.map((clip): Clip => {
             const entry: Clip = {
                 id: clip.id,
@@ -537,6 +558,186 @@ describe('hydrateKneadFromTrackStore', () => {
         }
     });
 
+    it('detects single clip-setting updates and mismatched clipId even when blobs are unchanged', () => {
+        const base = makeClipState('clip-1', {
+            retuneSpeedMs: 25,
+            humanizePercent: 40,
+            formantPreserve: true,
+            blobs: [makeBlob()],
+        });
+        const setSpy = vi.spyOn(kneadStore, 'set');
+
+        const cases: Array<{
+            label: string;
+            existing: KneadClipState;
+            projected: ClipKneadState;
+            assert: (clip: KneadClipState | undefined) => void;
+        }> = [
+            {
+                label: 'retuneSpeedMs',
+                existing: base,
+                projected: projectClipKneadState({ ...base, retuneSpeedMs: 55 }),
+                assert: (clip) => expect(clip?.retuneSpeedMs).toBe(55),
+            },
+            {
+                label: 'humanizePercent',
+                existing: base,
+                projected: projectClipKneadState({ ...base, humanizePercent: 75 }),
+                assert: (clip) => expect(clip?.humanizePercent).toBe(75),
+            },
+            {
+                label: 'formantPreserve',
+                existing: base,
+                projected: projectClipKneadState({ ...base, formantPreserve: false }),
+                assert: (clip) => expect(clip?.formantPreserve).toBe(false),
+            },
+            {
+                label: 'mismatched existing clipId',
+                existing: { ...base, clipId: 'wrong-id' },
+                projected: projectClipKneadState(base),
+                assert: (clip) => expect(clip?.clipId).toBe('clip-1'),
+            },
+        ];
+
+        for (const testCase of cases) {
+            kneadStore.set({ ...defaultKneadState, clips: { 'clip-1': testCase.existing } });
+            setTrackClips([{ id: 'clip-1', kneadState: testCase.projected }]);
+            setSpy.mockClear();
+
+            hydrateKneadFromTrackStore();
+
+            expect(setSpy, testCase.label).toHaveBeenCalledTimes(1);
+            testCase.assert(kneadStore.value?.clips['clip-1']);
+        }
+    });
+
+    it('heals corrupted existing per-blob tuning fields even when all pitch fields match', () => {
+        const baseBlob = makeBlob({ id: 'blob-1' });
+        const baseClip = makeClipState('clip-1', { blobs: [baseBlob] });
+        const projected = projectClipKneadState(baseClip);
+        const setSpy = vi.spyOn(kneadStore, 'set');
+
+        const corruptions: Array<{
+            field: keyof NoteBlob;
+            corruptValue: unknown;
+            healedValue: number | boolean;
+        }> = [
+            { field: 'driftPercent', corruptValue: Number.NaN, healedValue: 0 },
+            { field: 'vibratoDepthPercent', corruptValue: Number.POSITIVE_INFINITY, healedValue: 0 },
+            { field: 'vibratoRateHz', corruptValue: Number.NEGATIVE_INFINITY, healedValue: 0 },
+            { field: 'formantShiftCents', corruptValue: Number.NaN, healedValue: 0 },
+            { field: 'gainDb', corruptValue: Number.POSITIVE_INFINITY, healedValue: 0 },
+            { field: 'muted', corruptValue: 'yes', healedValue: false },
+        ];
+
+        for (const corruption of corruptions) {
+            const corruptedBlob: NoteBlob = { ...baseBlob, [corruption.field]: corruption.corruptValue };
+            kneadStore.set({
+                ...defaultKneadState,
+                clips: { 'clip-1': makeClipState('clip-1', { blobs: [corruptedBlob] }) },
+            });
+            setTrackClips([{ id: 'clip-1', kneadState: projected }]);
+            setSpy.mockClear();
+
+            hydrateKneadFromTrackStore();
+
+            expect(setSpy, String(corruption.field)).toHaveBeenCalledTimes(1);
+            expect(kneadStore.value?.clips['clip-1']?.blobs[0]?.[corruption.field]).toBe(corruption.healedValue);
+        }
+
+        reloadKneadFromCrdtDoc();
+        expect(kneadStore.value?.clips['clip-1']?.blobs[0]).toEqual(baseBlob);
+    });
+
+    it('detects single-field pitch updates, pitchCurveCents length changes, and appended or removed blobs', () => {
+        const baseBlob = makeBlob({
+            id: 'blob-1',
+            startTime: 0.25,
+            endTime: 0.75,
+            pitchCenterCents: 6050,
+            originalPitchCenterCents: 6000,
+            pitchCurveCents: [-10, 0, 12],
+            voicedConfidence: 0.92,
+        });
+        const baseClip = makeClipState('clip-1', { blobs: [baseBlob] });
+        const setSpy = vi.spyOn(kneadStore, 'set');
+
+        const singleFieldUpdates: Array<{
+            label: string;
+            nextBlob: NoteBlob;
+            assert: (blob: NoteBlob | undefined) => void;
+        }> = [
+            {
+                label: 'id',
+                nextBlob: { ...baseBlob, id: 'blob-renamed' },
+                assert: (blob) => expect(blob?.id).toBe('blob-renamed'),
+            },
+            {
+                label: 'startTime',
+                nextBlob: { ...baseBlob, startTime: 0.3 },
+                assert: (blob) => expect(blob?.startTime).toBe(0.3),
+            },
+            {
+                label: 'endTime',
+                nextBlob: { ...baseBlob, endTime: 0.85 },
+                assert: (blob) => expect(blob?.endTime).toBe(0.85),
+            },
+            {
+                label: 'voicedConfidence',
+                nextBlob: { ...baseBlob, voicedConfidence: 0.77 },
+                assert: (blob) => expect(blob?.voicedConfidence).toBe(0.77),
+            },
+            {
+                label: 'pitchCurveCents appended with shared prefix',
+                nextBlob: { ...baseBlob, pitchCurveCents: [-10, 0, 12, 5] },
+                assert: (blob) => expect(blob?.pitchCurveCents).toEqual([-10, 0, 12, 5]),
+            },
+            {
+                label: 'pitchCurveCents truncated with shared prefix',
+                nextBlob: { ...baseBlob, pitchCurveCents: [-10, 0] },
+                assert: (blob) => expect(blob?.pitchCurveCents).toEqual([-10, 0]),
+            },
+        ];
+
+        for (const update of singleFieldUpdates) {
+            kneadStore.set({ ...defaultKneadState, clips: { 'clip-1': baseClip } });
+            setTrackClips([
+                {
+                    id: 'clip-1',
+                    kneadState: projectClipKneadState({ ...baseClip, blobs: [update.nextBlob] }),
+                },
+            ]);
+            setSpy.mockClear();
+
+            hydrateKneadFromTrackStore();
+
+            expect(setSpy, update.label).toHaveBeenCalledTimes(1);
+            update.assert(kneadStore.value?.clips['clip-1']?.blobs[0]);
+        }
+
+        // Appending and removing a trailing blob with identical prefix blobs and settings.
+        const secondBlob = makeBlob({ id: 'blob-2', startTime: 1, endTime: 1.5 });
+        kneadStore.set({ ...defaultKneadState, clips: { 'clip-1': baseClip } });
+        setTrackClips([
+            {
+                id: 'clip-1',
+                kneadState: projectClipKneadState({ ...baseClip, blobs: [baseBlob, secondBlob] }),
+            },
+        ]);
+        setSpy.mockClear();
+        hydrateKneadFromTrackStore();
+
+        expect(setSpy).toHaveBeenCalledTimes(1);
+        expect(kneadStore.value?.clips['clip-1']?.blobs.map((blob) => blob.id)).toEqual(['blob-1', 'blob-2']);
+
+        setTrackClips([{ id: 'clip-1', kneadState: projectClipKneadState(baseClip) }]);
+        setSpy.mockClear();
+        hydrateKneadFromTrackStore();
+
+        expect(setSpy).toHaveBeenCalledTimes(1);
+        expect(kneadStore.value?.clips['clip-1']?.blobs.map((blob) => blob.id)).toEqual(['blob-1']);
+    });
+
     it('clones pitchCurveCents so mutating trackStore arrays cannot mutate kneadStore', () => {
         const projected = projectClipKneadState(
             makeClipState('clip-1', {
@@ -555,8 +756,8 @@ describe('hydrateKneadFromTrackStore', () => {
         expect(kneadStore.value?.clips['clip-1']?.blobs[0]?.pitchCurveCents).toEqual([10, 20, 30]);
     });
 
-    it('guards against malformed and non-finite fields so hydrated clips survive CRDT sanitization', () => {
-        const malformedProjected = {
+    it('guards against malformed and non-finite fields, preserves existing fallbacks, and filters invalid blob shapes', () => {
+        const malformedNumericProjected: ClipKneadState = {
             retuneSpeedMs: Number.NaN,
             humanizePercent: Number.POSITIVE_INFINITY,
             formantPreserve: true,
@@ -571,7 +772,7 @@ describe('hydrateKneadFromTrackStore', () => {
                     voicedConfidence: 0.9,
                 },
                 {
-                    id: 'blob-bad-time',
+                    id: 'blob-bad-start',
                     startTime: Number.NaN,
                     endTime: 1,
                     pitchCenterCents: 6000,
@@ -579,7 +780,31 @@ describe('hydrateKneadFromTrackStore', () => {
                     voicedConfidence: 0.9,
                 },
                 {
-                    id: 'blob-bad-curve',
+                    id: 'blob-bad-end',
+                    startTime: 0.1,
+                    endTime: Number.POSITIVE_INFINITY,
+                    pitchCenterCents: 6000,
+                    pitchCurveCents: [0],
+                    voicedConfidence: 0.9,
+                },
+                {
+                    id: 'blob-bad-pitch',
+                    startTime: 0.1,
+                    endTime: 0.5,
+                    pitchCenterCents: Number.NEGATIVE_INFINITY,
+                    pitchCurveCents: [0],
+                    voicedConfidence: 0.9,
+                },
+                {
+                    id: 'blob-bad-confidence',
+                    startTime: 0.1,
+                    endTime: 0.5,
+                    pitchCenterCents: 6000,
+                    pitchCurveCents: [0],
+                    voicedConfidence: Number.NaN,
+                },
+                {
+                    id: 'blob-bad-curve-item',
                     startTime: 0.2,
                     endTime: 0.4,
                     pitchCenterCents: 6000,
@@ -587,9 +812,33 @@ describe('hydrateKneadFromTrackStore', () => {
                     voicedConfidence: 0.9,
                 },
             ],
+        };
+        const malformedWithRuntimeShapes = {
+            ...malformedNumericProjected,
+            blobs: [
+                ...malformedNumericProjected.blobs,
+                null,
+                'not-a-blob',
+                {
+                    id: 42,
+                    startTime: 0.1,
+                    endTime: 0.5,
+                    pitchCenterCents: 6000,
+                    pitchCurveCents: [0],
+                    voicedConfidence: 0.9,
+                },
+                {
+                    id: 'blob-bad-curve-type',
+                    startTime: 0.1,
+                    endTime: 0.5,
+                    pitchCenterCents: 6000,
+                    pitchCurveCents: 'not-an-array',
+                    voicedConfidence: 0.9,
+                },
+            ],
         } as unknown as ClipKneadState;
 
-        setTrackClips([{ id: 'clip-1', kneadState: malformedProjected }]);
+        setTrackClips([{ id: 'clip-1', kneadState: malformedWithRuntimeShapes }]);
 
         hydrateKneadFromTrackStore();
 
@@ -602,6 +851,51 @@ describe('hydrateKneadFromTrackStore', () => {
 
         reloadKneadFromCrdtDoc();
         expect(kneadStore.value?.clips['clip-1']).toEqual(hydrated);
+
+        // When an existing clip has custom non-default settings, malformed
+        // projected scalars must fall back to the existing settings rather than
+        // resetting to canonical defaults.
+        const customExisting = makeClipState('clip-1', {
+            retuneSpeedMs: 72,
+            toleranceCents: 44,
+            toleranceTimeMs: 16,
+            humanizePercent: 18,
+            formantPreserve: false,
+            blobs: [],
+        });
+        kneadStore.set({ ...defaultKneadState, clips: { 'clip-1': customExisting } });
+        setTrackClips([
+            {
+                id: 'clip-1',
+                kneadState: {
+                    blobs: [],
+                    retuneSpeedMs: Number.NaN,
+                    humanizePercent: Number.POSITIVE_INFINITY,
+                    formantPreserve: 'not-a-boolean',
+                } as unknown as ClipKneadState,
+            },
+        ]);
+
+        const fallbackSpy = vi.spyOn(kneadStore, 'set');
+        hydrateKneadFromTrackStore();
+
+        expect(fallbackSpy).not.toHaveBeenCalled();
+        expect(kneadStore.value?.clips['clip-1']).toEqual(customExisting);
+
+        // Valid boolean formantPreserve updates must still apply cleanly.
+        setTrackClips([
+            {
+                id: 'clip-1',
+                kneadState: {
+                    blobs: [],
+                    retuneSpeedMs: 72,
+                    humanizePercent: 18,
+                    formantPreserve: true,
+                },
+            },
+        ]);
+        hydrateKneadFromTrackStore();
+        expect(kneadStore.value?.clips['clip-1']?.formantPreserve).toBe(true);
 
         // A completely malformed kneadState (non-array blobs) must be ignored
         // rather than overwriting an existing valid clip state.
@@ -617,11 +911,32 @@ describe('hydrateKneadFromTrackStore', () => {
                 } as unknown as ClipKneadState,
             },
         ]);
-        const setSpy = vi.spyOn(kneadStore, 'set');
+        fallbackSpy.mockClear();
         hydrateKneadFromTrackStore();
 
-        expect(setSpy).not.toHaveBeenCalled();
+        expect(fallbackSpy).not.toHaveBeenCalled();
         expect(kneadStore.value?.clips['clip-1']).toBe(beforeMalformed);
+    });
+
+    it('skips prototype-polluting clip IDs and hydrates Object.prototype property names safely', () => {
+        const projected = projectClipKneadState(makeClipState('toString', { retuneSpeedMs: 55 }));
+        setTrackClips([
+            { id: '__proto__', kneadState: projected },
+            { id: 'constructor', kneadState: projected },
+            { id: 'prototype', kneadState: projected },
+            { id: 'toString', kneadState: projected },
+        ]);
+
+        hydrateKneadFromTrackStore();
+
+        const clips = kneadStore.value?.clips;
+        expect(clips).toBeDefined();
+        expect(Object.hasOwn(clips!, '__proto__')).toBe(false);
+        expect(Object.hasOwn(clips!, 'constructor')).toBe(false);
+        expect(Object.hasOwn(clips!, 'prototype')).toBe(false);
+        expect(Object.getPrototypeOf(clips)).toBe(Object.prototype);
+        expect(Object.hasOwn(clips!, 'toString')).toBe(true);
+        expect(clips!.toString).toEqual(makeClipState('toString', { retuneSpeedMs: 55 }));
     });
 
     it('preserves in-memory-only clips that do not have clip.kneadState in trackStore', () => {

@@ -1,31 +1,9 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 
+import { isSafeRecordKey } from '../models/KneadSanitizeGuards';
 import { kneadStore, type KneadClipState } from '../stores/kneadStore';
 
 import { expandClipKneadState } from './expandClipKneadState';
-
-function isSafeRecordKey(key: string): boolean {
-    return key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
-}
-
-/**
- * Shallow reference-equality for the per-clip Knead state maps.
- * {@link expandClipKneadState} preserves the existing clip-state reference
- * whenever an expanded `ClipKneadState` is structurally unchanged, so
- * reference equality here accurately detects whether any clip actually changed.
- */
-function clipsAreEqual(a: Record<string, KneadClipState>, b: Record<string, KneadClipState>): boolean {
-    const aKeys = Object.keys(a);
-    if (aKeys.length !== Object.keys(b).length) {
-        return false;
-    }
-    for (const key of aKeys) {
-        if (!Object.hasOwn(b, key) || a[key] !== b[key]) {
-            return false;
-        }
-    }
-    return true;
-}
 
 /**
  * Hydrates the kneadStore with pitch-correction data extracted from
@@ -58,18 +36,19 @@ export function hydrateKneadFromTrackStore(): void {
 
     for (const track of tracks) {
         for (const clip of track.clips) {
-            if (clip.kneadState && isSafeRecordKey(clip.id)) {
-                const existing = currentKnead.clips[clip.id];
-                const hydrated = expandClipKneadState(clip.id, clip.kneadState, existing);
-                if (hydrated && hydrated !== existing) {
-                    mergedClips ??= Object.assign({}, currentKnead.clips);
-                    mergedClips[clip.id] = hydrated;
-                }
+            if (!clip.kneadState || !isSafeRecordKey(clip.id)) {
+                continue;
+            }
+            const existing = Object.hasOwn(currentKnead.clips, clip.id) ? currentKnead.clips[clip.id] : undefined;
+            const hydrated = expandClipKneadState(clip.id, clip.kneadState, existing);
+            if (hydrated && hydrated !== existing) {
+                mergedClips ??= Object.assign({}, currentKnead.clips);
+                mergedClips[clip.id] = hydrated;
             }
         }
     }
 
-    if (!mergedClips || clipsAreEqual(currentKnead.clips, mergedClips)) {
+    if (!mergedClips) {
         return;
     }
 

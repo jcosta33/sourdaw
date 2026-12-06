@@ -1,12 +1,8 @@
 import { type ClipKneadState } from '#/modules/Arrangement/stores';
 
+import { DEFAULT_KNEAD_CLIP_SETTINGS, DEFAULT_NOTE_BLOB_TUNING } from '../models/KneadClipDefaults';
+import { isFiniteNumber, isRecord, sanitizeFiniteNumberArray } from '../models/KneadSanitizeGuards';
 import { type KneadClipState, type NoteBlob } from '../stores/kneadStore';
-
-import { DEFAULT_KNEAD_CLIP_SETTINGS, DEFAULT_NOTE_BLOB_TUNING } from './kneadClipDefaults';
-
-type UnknownRecord = {
-    readonly [key: string]: unknown;
-};
 
 type ValidBlobCore = {
     id: string;
@@ -18,14 +14,6 @@ type ValidBlobCore = {
     voicedConfidence: number;
 };
 
-function isUnknownRecord(value: unknown): value is UnknownRecord {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isFiniteNumber(value: unknown): value is number {
-    return typeof value === 'number' && Number.isFinite(value);
-}
-
 function finiteNumberOr(candidate: unknown, fallback: number): number {
     return isFiniteNumber(candidate) ? candidate : fallback;
 }
@@ -34,23 +22,8 @@ function booleanOr(candidate: unknown, fallback: boolean): boolean {
     return typeof candidate === 'boolean' ? candidate : fallback;
 }
 
-function cloneValidPitchCurve(value: unknown): number[] | null {
-    if (!Array.isArray(value)) {
-        return null;
-    }
-
-    const cloned: number[] = [];
-    for (const sample of value) {
-        if (!isFiniteNumber(sample)) {
-            return null;
-        }
-        cloned.push(sample);
-    }
-    return cloned;
-}
-
 function parseBlobCore(value: unknown): ValidBlobCore | null {
-    if (!isUnknownRecord(value)) {
+    if (!isRecord(value)) {
         return null;
     }
 
@@ -65,7 +38,7 @@ function parseBlobCore(value: unknown): ValidBlobCore | null {
         return null;
     }
 
-    const pitchCurveCents = cloneValidPitchCurve(value.pitchCurveCents);
+    const pitchCurveCents = sanitizeFiniteNumberArray(value.pitchCurveCents);
     if (pitchCurveCents === null) {
         return null;
     }
@@ -268,7 +241,7 @@ export function expandClipKneadState(
     projected: ClipKneadState,
     existing: KneadClipState | undefined
 ): KneadClipState | null {
-    if (!isUnknownRecord(projected) || !Array.isArray(projected.blobs)) {
+    if (!isRecord(projected) || !Array.isArray(projected.blobs)) {
         return null;
     }
 
