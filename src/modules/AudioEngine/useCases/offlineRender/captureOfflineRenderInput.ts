@@ -11,6 +11,31 @@ import { type OfflineRenderProjectSource, type OfflineRenderRuntimeSource } from
 import { resolveHistoryAwareRenderContext } from './resolveHistoryAwareRenderContext';
 import { type OfflineRenderOptions } from './types';
 
+function captureNativeDeviceProjection(
+    device: Parameters<typeof projectDeviceForNativeBody>[0],
+    sink: ReturnType<typeof getAudioDeviceRuntimeSink>,
+    calibrationByDevice: ReadonlyMap<string, Readonly<Record<string, number>> | null>
+): ReturnType<typeof projectDeviceForNativeBody> | null {
+    // A Grinder carrying digest words always degrades to Web Audio in
+    // `selectOfflineRenderEngine` (#3774), where `prepareOfflineGrinder`
+    // restores the neural library asynchronously before resolving the
+    // model. Skipping synchronous native projection here avoids failing
+    // on a cold boot before that async restore can run.
+    if (device.type === 'grinder' && device.parameterValues.neuralCustomModelDigest0 !== undefined) {
+        return null;
+    }
+    return projectDeviceForNativeBody(device, {
+        nativeSampleBankKey: sink.nativeSampleBankKey,
+        nativeModAssignments: sink.nativeModAssignments,
+        projectNativeDeviceState: (input) => {
+            if (capturesNativeCalibration(input.deviceType)) {
+                return calibrationByDevice.get(input.deviceId) ?? null;
+            }
+            return sink.projectNativeDeviceState(input);
+        },
+    });
+}
+
 /** Capture every project-dependent render input synchronously, before backend discovery or device I/O. */
 export function captureOfflineRenderInput(
     options: OfflineRenderOptions,
@@ -49,19 +74,10 @@ export function captureOfflineRenderInput(
                 setupSource = { projectOnly: true, calibration: runtime.calibrationByDevice.get(device.id) ?? null };
             }
             instruments.set(device.id, sink.captureOfflineInstrument(device, setupSource));
-            nativeDevices.set(
-                device.id,
-                projectDeviceForNativeBody(device, {
-                    nativeSampleBankKey: sink.nativeSampleBankKey,
-                    nativeModAssignments: sink.nativeModAssignments,
-                    projectNativeDeviceState: (input) => {
-                        if (capturesNativeCalibration(input.deviceType)) {
-                            return runtime.calibrationByDevice.get(input.deviceId) ?? null;
-                        }
-                        return sink.projectNativeDeviceState(input);
-                    },
-                })
-            );
+            const nativeDevice = captureNativeDeviceProjection(device, sink, runtime.calibrationByDevice);
+            if (nativeDevice) {
+                nativeDevices.set(device.id, nativeDevice);
+            }
         }
     }
     return {

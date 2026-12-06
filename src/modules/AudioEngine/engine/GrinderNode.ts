@@ -45,6 +45,7 @@ export type GrinderNodeResult = {
     ready: Promise<Record<string, unknown>>;
     /** The engine's latency in frames after every parameter already posted. */
     requestLatencySamples?: () => Promise<number>;
+    applyOfflineNeuralPatch?: (patch: Record<string, unknown>) => void;
     completeOfflineSetup?: () => Promise<void>;
 };
 
@@ -264,8 +265,23 @@ export async function createGrinderNode(
         node.port.postMessage(result.control);
     };
 
-    const postNeuralPatch = (patch: Record<string, unknown>): void => {
+    const assertOfflinePatchReady = (): void => {
+        if (destroyed || runtimeError) {
+            throw runtimeError ?? new Error('GrinderNode destroyed before offline neural patch applied');
+        }
+        if (setupPromise !== undefined) {
+            throw new Error('GrinderNode offline neural patch must apply before setup completion');
+        }
+    };
+
+    const postNeuralPatch = (patch: Record<string, unknown>, strict = false): void => {
+        if (strict) {
+            assertOfflinePatchReady();
+        }
         if (!fallbackControlTarget || sequence.next > Number.MAX_SAFE_INTEGER) {
+            if (strict) {
+                throw new Error('GrinderNode offline neural patch requires an open control target');
+            }
             return;
         }
         const result = compileRuntimeGrinderNeuralPatch({
@@ -284,6 +300,9 @@ export async function createGrinderNode(
             scheduling: { targetFrame: null, deadlineFrame: null },
         });
         if (result.status !== 'compiled') {
+            if (strict) {
+                throw new Error(result.reason);
+            }
             return;
         }
         sequence.next++;
@@ -554,6 +573,7 @@ export async function createGrinderNode(
         requestLatencySamples: () => requestLatencyReport(node.port, 'grinder'),
     };
     if (offline) {
+        result.applyOfflineNeuralPatch = (patch) => postNeuralPatch(patch, true);
         result.completeOfflineSetup = completeOfflineSetup;
     }
     attachPresetControl(result, presetControl);

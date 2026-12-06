@@ -3,6 +3,8 @@ import { type DeviceRef } from '#/utils/createFindDeviceRef';
 
 import { type GrinderPatch } from '../../models/GrinderPatch';
 
+import { grinderNeuralHydration } from '../grinderNeuralHydrationState';
+
 import { encodeGrinderPatchCommands } from './encodeGrinderPatchCommands';
 import { paramBatcher } from './helpers';
 
@@ -39,6 +41,12 @@ export function syncGrinderPatchToAudio(input: SyncGrinderPatchToAudioInput): vo
         if (command.kind === 'parameter') {
             sendNumericParamToDevice(input, command.key, command.value);
         } else {
+            const digest = command.patch.neuralModelMode === 'imported' ? command.patch.profile?.modelDigest : null;
+            if (digest && command.patch.modelJson) {
+                grinderNeuralHydration.markHydrated(input.ref.deviceId, digest);
+            } else {
+                grinderNeuralHydration.clearHydrated(input.ref.deviceId);
+            }
             input.update_device_patch(input.ref.trackId, input.ref.deviceId, command.patch);
         }
     }

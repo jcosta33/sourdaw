@@ -316,6 +316,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderMicParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderPedalParamWithAudio.ts': 2,
+        // Count provenance: new file entry, measured 2 — the `updateDevicePatch`
+        // import and its single runtime hydration call pushing a persisted
+        // imported `.nam` model onto a newly loaded or reconciled Grinder node.
+        'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts': 2,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `persistDevicePatch` as the reason this codec for Levain's
         // `Device.deviceState` chunk exists: it keeps only finite numbers, so
@@ -797,6 +801,9 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Grand Boule engine; neither writes project truth.
         'src/modules/GrandBoule/useCases/grandBouleSubscriber.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts': 2,
+        // Event contract and subscription hydrate persisted imported `.nam`
+        // models onto newly loaded Grinder nodes; neither writes project truth.
+        'src/modules/Grinder/useCases/grinderSubscriber.ts': 2,
         'src/modules/Grinder/useCases/index.ts': 1,
         'src/modules/Grinder/presentations/views/GrinderPanel.tsx': 3,
         // The declaration and call compile a selection for the guarded Command write.
@@ -1490,6 +1497,7 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Grinder/useCases/grinderParamBridge/setGrinderParamWithAudio.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/setGrinderPedalParamWithAudio.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/syncGrinderPatchToAudio.ts',
+    'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts',
     'src/modules/Levain/useCases/commitLevainIdentity.ts',
     'src/modules/Levain/useCases/levainParamBridge/helpers.ts',
     'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts',

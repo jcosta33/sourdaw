@@ -1,0 +1,479 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { type Device, type Track } from '#/modules/Arrangement/stores';
+import { getEligibleDeviceParameterValues, getTrackStoreState } from '#/modules/Arrangement/useCases';
+import { updateDevicePatch } from '#/modules/AudioEngine/useCases';
+
+import { grinderNeuralProfileParams } from '../../models/GrinderNeuralProfileParams';
+import { restoreGrinderNeuralLibraryResult } from '../../repositories/neuralLibraryPersistence/restoreGrinderNeuralLibrary';
+import { parseGrinderNamFile } from '../../services/parseGrinderNamFile';
+import {
+    DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+    grinderNeuralLibraryStore,
+} from '../../stores/grinderNeuralLibraryStore';
+import { getGrinderState } from '../../stores/grinderStore';
+import { captureOfflineGrinder } from '../captureOfflineGrinder';
+import { initGrinderSubscribers } from '../grinderSubscriber';
+import { prepareOfflineGrinder } from '../prepareOfflineGrinder';
+import { reconcileGrinderNeuralModelsFromProject } from '../reconcileGrinderNeuralModelsFromProject';
+import { resetGrinderForProject } from '../resetGrinderForProject';
+
+const mocks = vi.hoisted(() => ({
+    resolveEligibleDeviceWriteTarget: vi.fn(),
+    getEligibleDeviceParameterValues: vi.fn(),
+    getTrackStoreState: vi.fn(),
+    updateDevicePatch: vi.fn(),
+    restoreGrinderNeuralLibraryResult: vi.fn(),
+}));
+
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
+    return {
+        ...actual,
+        resolveEligibleDeviceWriteTarget: mocks.resolveEligibleDeviceWriteTarget,
+    };
+});
+
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Arrangement/useCases')>();
+    return {
+        ...actual,
+        getEligibleDeviceParameterValues: mocks.getEligibleDeviceParameterValues,
+        getTrackStoreState: mocks.getTrackStoreState,
+    };
+});
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        ...actual,
+        updateDevicePatch: mocks.updateDevicePatch,
+    };
+});
+
+vi.mock('../../repositories/neuralLibraryPersistence/restoreGrinderNeuralLibrary', () => ({
+    restoreGrinderNeuralLibraryResult: mocks.restoreGrinderNeuralLibraryResult,
+}));
+
+const MODEL_A_DOCUMENT = {
+    architecture: 'Linear',
+    version: '0.5.4',
+    sample_rate: 48_000,
+    config: { receptive_field: 2, bias: false },
+    weights: [0.25, -0.5],
+};
+
+const MODEL_B_DOCUMENT = {
+    architecture: 'Linear',
+    version: '0.5.4',
+    sample_rate: 48_000,
+    config: { receptive_field: 2, bias: false },
+    weights: [0.75, 0.125],
+};
+
+function makeImportedEntry(name: string, document: typeof MODEL_A_DOCUMENT) {
+    return parseGrinderNamFile({ file_name: `${name}.nam`, file_text: JSON.stringify(document) });
+}
+
+function makeSavedParams(entry: ReturnType<typeof makeImportedEntry>): Record<string, number> {
+    return {
+        neuralEnabled: 1,
+        engineMode: 1,
+        neuralModelMode: 1,
+        ...Object.fromEntries(grinderNeuralProfileParams(entry.profile)),
+    };
+}
+
+type LifecyclePayload = { deviceId: string; deviceType: string };
+type LifecycleEvent = 'audioDevice.loaded' | 'audioDevice.removed';
+
+function createEventBus() {
+    const listeners: Record<LifecycleEvent, Set<(payload: LifecyclePayload) => void>> = {
+        'audioDevice.loaded': new Set(),
+        'audioDevice.removed': new Set(),
+    };
+    return {
+        on(event: LifecycleEvent, handler: (payload: LifecyclePayload) => void) {
+            listeners[event].add(handler);
+            return () => {
+                listeners[event].delete(handler);
+            };
+        },
+        emit(event: LifecycleEvent, payload: LifecyclePayload) {
+            for (const handler of [...listeners[event]]) {
+                handler(payload);
+            }
+        },
+    };
+}
+
+function seedProjectDevice(trackId: string, device: Device): void {
+    mocks.resolveEligibleDeviceWriteTarget.mockImplementation((deviceId: string) =>
+        deviceId === device.id ? { status: 'eligible', trackId, deviceId } : { status: 'missing' }
+    );
+    mocks.getEligibleDeviceParameterValues.mockImplementation((deviceId: string) =>
+        deviceId === device.id ? device.parameterValues : null
+    );
+    const track = { id: trackId, devices: [device] } as unknown as Track;
+    mocks.getTrackStoreState.mockReturnValue({ tracks: [track], selectedTrackId: null });
+}
+
+describe('prepareOfflineGrinder', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        resetGrinderForProject();
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null });
+    });
+
+    afterEach(() => {
+        resetGrinderForProject();
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+    });
+
+    it('restores the neural library on cold start and applies the resolved NAM patch', async () => {
+        const entry = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const parameterValues = makeSavedParams(entry);
+        mocks.restoreGrinderNeuralLibraryResult.mockResolvedValueOnce({ ok: true, entries: [entry] });
+        const applyPatch = vi.fn();
+
+        const captured = captureOfflineGrinder({ deviceId: 'grinder-1', device: { parameterValues } });
+        await prepareOfflineGrinder({ deviceId: 'grinder-1', captured, applyPatch });
+
+        expect(restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1);
+        expect(applyPatch).toHaveBeenCalledTimes(1);
+        const sent = applyPatch.mock.calls[0]?.[0] as { neuralModelMode: string; modelJson: string };
+        expect(sent.neuralModelMode).toBe('imported');
+        expect(JSON.parse(sent.modelJson)).toEqual(MODEL_A_DOCUMENT);
+    });
+
+    it('resolves directly from a warm in-memory library without reading IndexedDB', async () => {
+        const entry = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [entry] });
+        const applyPatch = vi.fn();
+
+        const captured = captureOfflineGrinder({
+            deviceId: 'grinder-1',
+            device: { parameterValues: makeSavedParams(entry) },
+        });
+        await prepareOfflineGrinder({ deviceId: 'grinder-1', captured, applyPatch });
+
+        expect(restoreGrinderNeuralLibraryResult).not.toHaveBeenCalled();
+        expect(applyPatch).toHaveBeenCalledTimes(1);
+        const sent = applyPatch.mock.calls[0]?.[0] as { modelJson: string } | undefined;
+        if (!sent) {
+            throw new Error('Expected applyPatch to receive the resolved neural patch');
+        }
+        expect(JSON.parse(sent.modelJson)).toEqual(MODEL_A_DOCUMENT);
+    });
+
+    it('skips hydration and IndexedDB restore for builtin-mode Grinder devices', async () => {
+        const applyPatch = vi.fn();
+        const captured = captureOfflineGrinder({
+            deviceId: 'grinder-1',
+            device: { parameterValues: { neuralModelMode: 0, neuralModelSlot: 2 } },
+        });
+
+        await prepareOfflineGrinder({ deviceId: 'grinder-1', captured, applyPatch });
+
+        expect(restoreGrinderNeuralLibraryResult).not.toHaveBeenCalled();
+        expect(applyPatch).not.toHaveBeenCalled();
+    });
+
+    it('fails fast with the library error when cold restore fails and the referenced NAM is missing', async () => {
+        mocks.restoreGrinderNeuralLibraryResult.mockResolvedValueOnce({
+            ok: false,
+            error: { code: 'permission_denied', message: 'Storage access was denied.' },
+        });
+        const captured = captureOfflineGrinder({
+            deviceId: 'grinder-1',
+            device: { parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 } },
+        });
+
+        await expect(prepareOfflineGrinder({ deviceId: 'grinder-1', captured, applyPatch: vi.fn() })).rejects.toThrow(
+            /Imported Grinder NAM content is unavailable.*Storage access was denied/
+        );
+    });
+
+    it('fails fast when applyPatch is omitted for a Grinder carrying an imported NAM model', async () => {
+        const entry = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [entry] });
+        const captured = captureOfflineGrinder({
+            deviceId: 'grinder-1',
+            device: { parameterValues: makeSavedParams(entry) },
+        });
+
+        await expect(prepareOfflineGrinder({ deviceId: 'grinder-1', captured })).rejects.toThrow(
+            /requires a patch target/
+        );
+    });
+
+    it('aborts promptly when the cancellation signal fires during cold library restore', async () => {
+        const pendingRestore = Promise.withResolvers<{ ok: true; entries: [] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(pendingRestore.promise);
+        const controller = new AbortController();
+        const applyPatch = vi.fn();
+        const captured = captureOfflineGrinder({
+            deviceId: 'grinder-1',
+            device: { parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 } },
+        });
+
+        const preparing = prepareOfflineGrinder({
+            deviceId: 'grinder-1',
+            captured,
+            applyPatch,
+            signal: controller.signal,
+        });
+        controller.abort();
+
+        await expect(preparing).rejects.toThrow(/abort/i);
+        expect(applyPatch).not.toHaveBeenCalled();
+        pendingRestore.resolve({ ok: true, entries: [] });
+        await Promise.resolve();
+    });
+});
+
+describe('live Grinder NAM reload hydration', () => {
+    let loggerWarn: ReturnType<typeof vi.fn<(...args: unknown[]) => void>>;
+    let disposeSubscribers: (() => void) | undefined;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        resetGrinderForProject();
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+        loggerWarn = vi.fn<(...args: unknown[]) => void>();
+    });
+
+    afterEach(() => {
+        disposeSubscribers?.();
+        disposeSubscribers = undefined;
+        resetGrinderForProject();
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+    });
+
+    it('restores the library and hydrates a live GrinderNode on audioDevice.loaded without mounting GrinderPanel', async () => {
+        const entry = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const pendingRestore = Promise.withResolvers<{ ok: true; entries: (typeof entry)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(pendingRestore.promise);
+        seedProjectDevice('track-1', {
+            id: 'grinder-1',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entry),
+        });
+
+        const bus = createEventBus();
+        disposeSubscribers = initGrinderSubscribers({ eventBus: bus, logger: { warn: loggerWarn } });
+
+        bus.emit('audioDevice.loaded', { deviceId: 'grinder-1', deviceType: 'grinder' });
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+
+        pendingRestore.resolve({ ok: true, entries: [entry] });
+        await vi.waitFor(() => expect(updateDevicePatch).toHaveBeenCalledTimes(1));
+
+        expect(updateDevicePatch).toHaveBeenCalledWith(
+            'track-1',
+            'grinder-1',
+            expect.objectContaining({
+                neuralModelMode: 'imported',
+                modelJson: expect.any(String),
+            })
+        );
+        const sent = vi.mocked(updateDevicePatch).mock.calls[0]?.[2] as { modelJson: string };
+        expect(JSON.parse(sent.modelJson)).toEqual(MODEL_A_DOCUMENT);
+        expect(getGrinderState('grinder-1').patch.neuralModelName).toBe(entry.name);
+        expect(getGrinderState('grinder-1').patch.neuralModelProfile?.model).not.toBeNull();
+    });
+
+    it('deduplicates concurrent IndexedDB restores when two Grinder devices load simultaneously', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const entryB = makeImportedEntry('amp-b', MODEL_B_DOCUMENT);
+        const pendingRestore = Promise.withResolvers<{ ok: true; entries: (typeof entryA)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(pendingRestore.promise);
+
+        const deviceA: Device = {
+            id: 'grinder-a',
+            name: 'Grinder A',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        };
+        const deviceB: Device = {
+            id: 'grinder-b',
+            name: 'Grinder B',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryB),
+        };
+        mocks.resolveEligibleDeviceWriteTarget.mockImplementation((id: string) => ({
+            status: 'eligible',
+            trackId: 'track-1',
+            deviceId: id,
+        }));
+        mocks.getEligibleDeviceParameterValues.mockImplementation((id: string) =>
+            id === 'grinder-a' ? deviceA.parameterValues : deviceB.parameterValues
+        );
+
+        const bus = createEventBus();
+        disposeSubscribers = initGrinderSubscribers({ eventBus: bus, logger: { warn: loggerWarn } });
+
+        bus.emit('audioDevice.loaded', { deviceId: 'grinder-a', deviceType: 'grinder' });
+        bus.emit('audioDevice.loaded', { deviceId: 'grinder-b', deviceType: 'grinder' });
+        expect(restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1);
+
+        pendingRestore.resolve({ ok: true, entries: [entryA, entryB] });
+        await vi.waitFor(() => expect(updateDevicePatch).toHaveBeenCalledTimes(2));
+        expect(restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops stale async hydration when the device is removed while restore is in flight', async () => {
+        const entry = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const pendingRestore = Promise.withResolvers<{ ok: true; entries: (typeof entry)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(pendingRestore.promise);
+        seedProjectDevice('track-1', {
+            id: 'grinder-1',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entry),
+        });
+
+        const bus = createEventBus();
+        disposeSubscribers = initGrinderSubscribers({ eventBus: bus, logger: { warn: loggerWarn } });
+
+        bus.emit('audioDevice.loaded', { deviceId: 'grinder-1', deviceType: 'grinder' });
+        bus.emit('audioDevice.removed', { deviceId: 'grinder-1', deviceType: 'grinder' });
+
+        pendingRestore.resolve({ ok: true, entries: [entry] });
+        await vi.waitFor(() => expect(grinderNeuralLibraryStore.value?.hydrated).toBe(true));
+
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('drops stale async hydration after resetGrinderForProject even if the new project reuses the device id', async () => {
+        const entry = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const pendingRestore = Promise.withResolvers<{ ok: true; entries: (typeof entry)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(pendingRestore.promise);
+        seedProjectDevice('track-1', {
+            id: 'grinder-1',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entry),
+        });
+
+        const bus = createEventBus();
+        disposeSubscribers = initGrinderSubscribers({ eventBus: bus, logger: { warn: loggerWarn } });
+
+        bus.emit('audioDevice.loaded', { deviceId: 'grinder-1', deviceType: 'grinder' });
+        resetGrinderForProject();
+
+        pendingRestore.resolve({ ok: true, entries: [entry] });
+        await vi.waitFor(() => expect(grinderNeuralLibraryStore.value?.hydrated).toBe(true));
+
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('honors a user switching to builtin or another model while async restore is in flight', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const entryB = makeImportedEntry('amp-b', MODEL_B_DOCUMENT);
+        const pendingRestore = Promise.withResolvers<{ ok: true; entries: (typeof entryA)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(pendingRestore.promise);
+        seedProjectDevice('track-1', {
+            id: 'grinder-1',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+
+        const bus = createEventBus();
+        disposeSubscribers = initGrinderSubscribers({ eventBus: bus, logger: { warn: loggerWarn } });
+
+        bus.emit('audioDevice.loaded', { deviceId: 'grinder-1', deviceType: 'grinder' });
+        // User switches to model B before IndexedDB finishes restoring.
+        seedProjectDevice('track-1', {
+            id: 'grinder-1',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryB),
+        });
+
+        pendingRestore.resolve({ ok: true, entries: [entryA, entryB] });
+        await vi.waitFor(() => expect(updateDevicePatch).toHaveBeenCalledTimes(1));
+
+        const sent = vi.mocked(updateDevicePatch).mock.calls[0]?.[2] as { modelJson: string };
+        expect(JSON.parse(sent.modelJson)).toEqual(MODEL_B_DOCUMENT);
+    });
+
+    it('warns without rejecting when the referenced NAM model is missing during live reload', async () => {
+        mocks.restoreGrinderNeuralLibraryResult.mockResolvedValueOnce({ ok: true, entries: [] });
+        seedProjectDevice('track-1', {
+            id: 'grinder-missing',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+        });
+
+        const bus = createEventBus();
+        disposeSubscribers = initGrinderSubscribers({ eventBus: bus, logger: { warn: loggerWarn } });
+
+        bus.emit('audioDevice.loaded', { deviceId: 'grinder-missing', deviceType: 'grinder' });
+        await vi.waitFor(() => expect(loggerWarn).toHaveBeenCalledTimes(1));
+
+        expect(loggerWarn).toHaveBeenCalledWith(expect.stringContaining('Imported Grinder NAM content is unavailable'));
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('reconciles on CRDT changes without resending on unrelated edits, and re-hydrates after builtin undo', async () => {
+        const entry = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [entry] });
+        const importedParams = makeSavedParams(entry);
+        seedProjectDevice('track-1', {
+            id: 'grinder-1',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: importedParams,
+        });
+
+        reconcileGrinderNeuralModelsFromProject();
+        await vi.waitFor(() => expect(updateDevicePatch).toHaveBeenCalledTimes(1));
+
+        // Unrelated knob edit keeps the same digest: must not re-post the patch.
+        seedProjectDevice('track-1', {
+            id: 'grinder-1',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: { ...importedParams, bass: 6.5 },
+        });
+        reconcileGrinderNeuralModelsFromProject();
+        await Promise.resolve();
+        expect(updateDevicePatch).toHaveBeenCalledTimes(1);
+
+        // Switch to builtin clears the hydrated digest; undo back to imported re-hydrates it.
+        seedProjectDevice('track-1', {
+            id: 'grinder-1',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: { neuralModelMode: 0, neuralModelSlot: 1 },
+        });
+        reconcileGrinderNeuralModelsFromProject();
+        seedProjectDevice('track-1', {
+            id: 'grinder-1',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: importedParams,
+        });
+        reconcileGrinderNeuralModelsFromProject();
+        await vi.waitFor(() => expect(updateDevicePatch).toHaveBeenCalledTimes(2));
+        expect(getEligibleDeviceParameterValues).toHaveBeenCalled();
+        expect(getTrackStoreState).toHaveBeenCalled();
+    });
+});

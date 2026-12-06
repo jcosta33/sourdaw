@@ -725,6 +725,12 @@ vi.mock('#/modules/Gluten/useCases', () => ({
 
 vi.mock('#/modules/Grinder/useCases', () => ({
     getGrinderHandlers: sentinelHandlers('Grinder'),
+    captureOfflineGrinder: vi.fn(() => {
+        throw new Error('bootstrap wiring fixture does not capture Grinder state');
+    }),
+    prepareOfflineGrinder: noop,
+    initGrinderSubscribers: noop,
+    reconcileGrinderNeuralModelsFromProject: noop,
 }));
 
 vi.mock('#/modules/Gluten/stores', () => ({

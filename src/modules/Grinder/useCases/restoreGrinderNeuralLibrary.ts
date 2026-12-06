@@ -1,7 +1,9 @@
 import { restoreGrinderNeuralLibraryResult } from '../repositories/neuralLibraryPersistence/restoreGrinderNeuralLibrary';
 import { setGrinderNeuralLibraryState } from '../stores/grinderNeuralLibraryStore';
 
-export async function restoreGrinderNeuralLibrary(): Promise<void> {
+let inFlightRestore: Promise<void> | null = null;
+
+async function runRestore(): Promise<void> {
     setGrinderNeuralLibraryState({ loading: true, error: null });
     const result = await restoreGrinderNeuralLibraryResult();
 
@@ -24,4 +26,17 @@ export async function restoreGrinderNeuralLibrary(): Promise<void> {
         error: null,
         entries: result.entries,
     });
+}
+
+export function restoreGrinderNeuralLibrary(): Promise<void> {
+    if (inFlightRestore) {
+        return inFlightRestore;
+    }
+    const pending = runRestore().finally(() => {
+        if (inFlightRestore === pending) {
+            inFlightRestore = null;
+        }
+    });
+    inFlightRestore = pending;
+    return pending;
 }
