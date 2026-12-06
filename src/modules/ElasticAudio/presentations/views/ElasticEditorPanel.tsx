@@ -50,7 +50,6 @@ import { setElasticSensitivity } from '../../useCases/elasticAudio/setElasticSen
 import { setElasticTool } from '../../useCases/elasticAudio/setElasticTool';
 import { quantizeTransients } from '../../useCases/quantizeTransients';
 import { useMarkerDragPreview } from '../hooks/useMarkerDragPreview';
-
 import {
     backingPixelRatio,
     paintWaveformCanvas,
