@@ -22,6 +22,7 @@ use crate::plugin_slot::{
 };
 pub use crate::stock_eq::StockEqBody;
 pub use crate::stock_filter::StockFilterBody;
+pub use crate::stock_modulation::{StockModulationBody, StockModulationKind};
 #[cfg(test)]
 use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
@@ -322,6 +323,7 @@ pub enum BuiltinEffectType {
     StockEq,
     StockFilter,
     StockGain,
+    StockModulation(StockModulationKind),
 }
 
 impl BuiltinEffectType {
@@ -346,6 +348,8 @@ impl BuiltinEffectType {
             Self::StockEq => "builtin-eq",
             Self::StockFilter => "builtin-filter",
             Self::StockGain => "builtin-gain",
+            Self::StockModulation(StockModulationKind::Tremolo) => "builtin-tremolo",
+            Self::StockModulation(StockModulationKind::AutoPan) => "builtin-autopan",
         }
     }
 
@@ -370,6 +374,8 @@ impl BuiltinEffectType {
             "builtin-eq" => Some(Self::StockEq),
             "builtin-filter" => Some(Self::StockFilter),
             "builtin-gain" => Some(Self::StockGain),
+            "builtin-tremolo" => Some(Self::StockModulation(StockModulationKind::Tremolo)),
+            "builtin-autopan" => Some(Self::StockModulation(StockModulationKind::AutoPan)),
             _ => None,
         }
     }
@@ -412,6 +418,7 @@ impl BuiltinEffectType {
             Self::StockEq => false,
             Self::StockFilter => false,
             Self::StockGain => false,
+            Self::StockModulation(_) => false,
         }
     }
 
@@ -444,7 +451,8 @@ impl BuiltinEffectType {
             | Self::TransientShaper
             | Self::StockEq
             | Self::StockFilter
-            | Self::StockGain => &[],
+            | Self::StockGain
+            | Self::StockModulation(_) => &[],
         }
     }
 }
@@ -1229,6 +1237,7 @@ pub enum PluginCore {
     StockEq(Box<StockEqBody>),
     StockFilter(Box<StockFilterBody>),
     StockGain(StockGainBody),
+    StockModulation(StockModulationBody),
     Native(Box<dyn NativePlugin>),
 }
 
@@ -1278,6 +1287,9 @@ impl PluginCore {
             BuiltinEffectType::StockEq => Self::stock_eq_with_patch(sample_rate, &[]),
             BuiltinEffectType::StockFilter => Self::stock_filter_with_patch(sample_rate, &[]),
             BuiltinEffectType::StockGain => Self::stock_gain_with_patch(&[]),
+            BuiltinEffectType::StockModulation(kind) => {
+                Self::stock_modulation_with_patch(kind, sample_rate, &[])
+            }
         })
     }
 
@@ -1539,6 +1551,20 @@ impl PluginCore {
         Self::StockGain(body)
     }
 
+    pub fn stock_modulation_with_patch(
+        kind: StockModulationKind,
+        sample_rate: f32,
+        patch: &[(BuiltinParamName, f32)],
+    ) -> Self {
+        let mut body = StockModulationBody::new(kind, sample_rate);
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockModulation(body)
+    }
+
     /// The detection channel of the Tuner this core is, or `None` for every
     /// other core.
     ///
@@ -1556,6 +1582,7 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
@@ -1591,6 +1618,7 @@ impl PluginCore {
             Self::StockEq(_) => Some(BuiltinEffectType::StockEq),
             Self::StockFilter(_) => Some(BuiltinEffectType::StockFilter),
             Self::StockGain(_) => Some(BuiltinEffectType::StockGain),
+            Self::StockModulation(body) => Some(BuiltinEffectType::StockModulation(body.kind)),
             Self::Native(_) => None,
         }
     }
@@ -1625,6 +1653,7 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1666,6 +1695,7 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1695,6 +1725,7 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
@@ -1751,6 +1782,7 @@ impl PluginCore {
             | Self::StockEq(_)
             | Self::StockFilter(_)
             | Self::StockGain(_)
+            | Self::StockModulation(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Toaster(_)
@@ -4933,6 +4965,7 @@ fn apply_builtin_named_param(instance: &mut PluginCore, name: &str, value: f32) 
         PluginCore::StockEq(body) => body.set_param(name, value),
         PluginCore::StockFilter(body) => body.set_param(name, value),
         PluginCore::StockGain(body) => body.set_param(name, value),
+        PluginCore::StockModulation(body) => body.set_param(name, value),
         PluginCore::Scoring(body) => {
             body.set_param(name, value);
             true
@@ -9203,6 +9236,9 @@ fn process_device(
         PluginCore::StockGain(body) => {
             body.process(left, right, frames);
         }
+        PluginCore::StockModulation(body) => {
+            body.process(left, right, frames);
+        }
         PluginCore::Knead(engine) => {
             engine.process_block(left, right);
         }
@@ -10347,6 +10383,8 @@ mod tests {
             BuiltinEffectType::StockEq,
             BuiltinEffectType::StockFilter,
             BuiltinEffectType::StockGain,
+            BuiltinEffectType::StockModulation(StockModulationKind::Tremolo),
+            BuiltinEffectType::StockModulation(StockModulationKind::AutoPan),
         ] {
             // No wildcard: a variant added to the registry and forgotten in
             // the list above fails to compile here rather than going unpinned.
@@ -10366,7 +10404,9 @@ mod tests {
                 | BuiltinEffectType::TransientShaper
                 | BuiltinEffectType::StockEq
                 | BuiltinEffectType::StockFilter
-                | BuiltinEffectType::StockGain => {}
+                | BuiltinEffectType::StockGain
+                | BuiltinEffectType::StockModulation(StockModulationKind::Tremolo)
+                | BuiltinEffectType::StockModulation(StockModulationKind::AutoPan) => {}
             }
             assert_eq!(
                 BuiltinEffectType::from_name(builtin.name()),

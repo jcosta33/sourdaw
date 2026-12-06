@@ -3045,6 +3045,19 @@ fn stock_gain_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, 
     builtin_named_parameter(key, device_id)
 }
 
+fn stock_modulation_parameter(
+    key: &str,
+    device_id: &str,
+) -> Result<BuiltinParamName, GraphRefusal> {
+    if !matches!(key, "rate_hz" | "depth" | "shape") {
+        return Err(GraphRefusal::NoStockModulationParameter {
+            device_id: device_id.to_string(),
+            key: key.to_string(),
+        });
+    }
+    builtin_named_parameter(key, device_id)
+}
+
 fn normalized_builtin_parameter_value(
     builtin: Option<BuiltinEffectType>,
     key: &str,
@@ -3067,6 +3080,12 @@ fn normalized_builtin_parameter_value(
             }),
         Some(BuiltinEffectType::StockGain) => StockGainBody::clamp_parameter(key, value)
             .ok_or_else(|| GraphRefusal::NoStockGainParameter {
+                device_id: device_id.to_string(),
+                key: key.to_string(),
+            }),
+        Some(BuiltinEffectType::StockModulation(kind)) => kind
+            .normalize_parameter(key, value)
+            .ok_or_else(|| GraphRefusal::NoStockModulationParameter {
                 device_id: device_id.to_string(),
                 key: key.to_string(),
             }),
@@ -3248,6 +3267,9 @@ fn builtin_parameter(
         }
         BuiltinEffectType::StockGain => {
             stock_gain_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
+        }
+        BuiltinEffectType::StockModulation(_) => {
+            stock_modulation_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
         }
         BuiltinEffectType::Knead => {
             DeviceParam::from_name(key).ok_or_else(|| GraphRefusal::KneadUnmapped {
@@ -4151,6 +4173,16 @@ fn map_device(
         BuiltinEffectType::StockGain => {
             resolved_param_writes(device, |key| stock_gain_parameter(key, &device.id))
                 .map(|patch| (PluginCore::stock_gain_with_patch(&patch), Vec::new()))
+        }
+        BuiltinEffectType::StockModulation(kind) => {
+            resolved_param_writes(device, |key| stock_modulation_parameter(key, &device.id)).map(
+                |patch| {
+                    (
+                        PluginCore::stock_modulation_with_patch(kind, sample_rate, &patch),
+                        Vec::new(),
+                    )
+                },
+            )
         }
         BuiltinEffectType::Scoring => {
             resolved_param_writes(device, |key| builtin_named_parameter(key, &device.id)).map(
@@ -7906,6 +7938,8 @@ mod tests {
     use crate::host::plugin_window::NoWindowHost;
     use serde_json::json;
 
+    const UNREGISTERED_DEVICE_TYPE: &str = "test-unregistered-device";
+
     #[test]
     fn audition_incarnation_keeps_its_namespace_until_engine_retirement() {
         let mut registry = GraphRegistry::default();
@@ -9637,7 +9671,7 @@ mod tests {
 
         let alien_device = batch(json!([
             { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
-              "devices": [ { "id": "d1", "type": "builtin-autopan", "bypassed": false, "parameterValues": {} } ],
+              "devices": [ { "id": "d1", "type": UNREGISTERED_DEVICE_TYPE, "bypassed": false, "parameterValues": {} } ],
               "honorMuted": true, "contributesAudio": true }
         ]));
         let refusal = map_unbound_batch(
@@ -9655,7 +9689,7 @@ mod tests {
         let batch = batch(json!([
             { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
               "devices": [
-                  { "id": "d1", "type": "builtin-autopan", "bypassed": false, "parameterValues": {} },
+                  { "id": "d1", "type": UNREGISTERED_DEVICE_TYPE, "bypassed": false, "parameterValues": {} },
                   { "id": "d2", "type": "knead", "bypassed": false, "parameterValues": {} }
               ],
               "honorMuted": true, "contributesAudio": false }
@@ -9699,7 +9733,7 @@ mod tests {
         let degraded = map_unbound_batch(
             &batch(json!([
                 { "kind": "insert-device", "trackId": "t1", "index": 0,
-                  "device": { "id": "d-alien", "type": "builtin-autopan", "bypassed": false,
+                  "device": { "id": "d-alien", "type": UNREGISTERED_DEVICE_TYPE, "bypassed": false,
                               "parameterValues": {} } }
             ])),
             &mut registry,
@@ -17788,6 +17822,48 @@ mod tests {
     }
 
     #[test]
+    fn stock_modulation_renders_saved_values_and_a_rolling_depth_write() {
+        const RATE: f32 = 48_000.0;
+        const BLOCK: usize = 1_200;
+        let samples = sample_pool();
+        let cases = [
+            ("builtin-tremolo", 20, (0.75, 0.75), BLOCK / 2, (0.0, 0.0)),
+            ("builtin-autopan", 10, (0.5625, 0.4375), 0, (0.75, 0.25)),
+        ];
+        for (device_type, rate, first, at, next) in cases {
+            let mut commands = strip_with_device(
+                "d-mod",
+                device_type,
+                json!({ "rate_hz": rate, "depth": 0.5, "shape": 1 }),
+            );
+            commands.as_array_mut().unwrap().extend([
+                json!({ "kind": "schedule-clip", "playback": {
+                    "trackId": "t1", "source": { "sourceId": "source-a" },
+                    "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 0.1,
+                    "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 } } }),
+                json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+            ]);
+            let mut registry = GraphRegistry::default();
+            let mut renderer = OfflineRenderer::new(RATE, BLOCK);
+            admit_and_send(&mut registry, &mut renderer, commands, &samples).unwrap();
+            let (left, right) = renderer.render(BLOCK);
+            assert_eq!((left[BLOCK / 2], right[BLOCK / 2]), first, "{device_type}");
+            admit_and_send(
+                &mut registry,
+                &mut renderer,
+                json!([{ "kind": "set-device-parameters", "trackId": "t1", "deviceId": "d-mod",
+                        "values": { "depth": 1 } }]),
+                &samples,
+            )
+            .unwrap();
+            let (left, right) = renderer.render(BLOCK);
+            assert!((left[at] - next.0).abs() < 1e-5, "{device_type} left");
+            assert!((right[at] - next.1).abs() < 1e-5, "{device_type} right");
+            assert!(renderer.transport_position().playing, "{device_type}");
+        }
+    }
+
+    #[test]
     fn stock_gain_refuses_an_unknown_patch_parameter_naming_the_device() {
         let refusal = map_unbound_batch(
             &batch(strip_with_device(
@@ -18048,7 +18124,7 @@ mod tests {
         let refusal = map_unbound_batch(
             &batch(strip_with_device(
                 "d-unbuildable",
-                "builtin-autopan",
+                UNREGISTERED_DEVICE_TYPE,
                 json!({}),
             )),
             &mut GraphRegistry::default(),
@@ -18058,7 +18134,7 @@ mod tests {
         .expect_err("a type with no native body must refuse a contributing strip");
 
         assert!(
-            refusal.contains("d-unbuildable") && refusal.contains("builtin-autopan"),
+            refusal.contains("d-unbuildable") && refusal.contains(UNREGISTERED_DEVICE_TYPE),
             "the refusal must name the device and the type it read, got: {refusal}"
         );
     }

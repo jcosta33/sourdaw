@@ -2189,6 +2189,122 @@ fn mixed_rack_device_output_matches_export_with_vst3_latency_and_tail() {
     mixed_rack_device_output_matches_export(Format::Vst3);
 }
 
+fn assert_rolling_bus_edits_preserve_hosted_latency(format: Format) {
+    const BLOCK: usize = 1_024;
+    const MARKER: usize = 173;
+    const PULSE: [f32; 2] = [0.25, -0.125];
+    let fx = InstalledFx::create(&format!("rolling-mixed-rack-{format:?}"));
+    let (mut engine, mut output) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+    let (state, hosted) = state_with_live_fx(&fx, format);
+    let crumbs = CrumbsState::default();
+    engine
+        .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+        .unwrap();
+    engine
+        .set_effect_latency(ENGINE_PLUGIN_ID, LATENCY_FRAMES)
+        .unwrap();
+    *state.engine.lock().unwrap() = Some(engine);
+    state.timeline_samples.lock().unwrap().insert(
+        "pulse".into(),
+        TimelineSample {
+            left: vec![PULSE[0], 0.0].into(),
+            right: vec![PULSE[1], 0.0].into(),
+            sample_rate: LIVE_RATE as f32,
+        },
+    );
+
+    let bus = |id| {
+        json!({
+            "kind": "create-bus-strip", "busId": id, "name": id,
+            "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false, "vcaMultiplier": 1 },
+            "devices": [], "honorMuted": true, "contributesAudio": false
+        })
+    };
+    let to_master = |id| {
+        json!({
+            "kind": "set-track-output", "trackId": id, "target": { "kind": "track", "trackId": "master" }
+        })
+    };
+    let mut setup = vec![
+        strip("wet", json!([fx_device()])),
+        strip("dry", json!([])),
+        strip("master", json!([])),
+        bus("bus"),
+        bus("return"),
+        json!({ "kind": "set-track-output", "trackId": "wet", "target": { "kind": "bus", "busId": "bus" } }),
+        json!({ "kind": "add-send", "trackId": "bus", "busId": "return", "tap": "post-fader", "level": 0.5 }),
+        to_master("dry"),
+        to_master("bus"),
+        to_master("return"),
+        json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+    ];
+    let stages = std::iter::once((None, 1.5, 1.0)).chain(
+        [("bus", 15.0, 1.0), ("return", 6.0, 1.0), ("master", 15.0, 10.0)]
+            .into_iter()
+            .flat_map(|(track, wet_gain, dry_gain)| [
+                (Some(json!({
+                    "kind": "insert-device", "trackId": track, "index": 0,
+                    "device": { "id": "stock-gain", "type": "builtin-gain", "bypassed": false,
+                                "parameterValues": { "gain_db": 20 } }
+                })), wet_gain, dry_gain),
+                (Some(json!({ "kind": "set-device-bypass", "trackId": track, "deviceId": "stock-gain",
+                              "bypassed": true })), 1.5, 1.0),
+                (Some(json!({ "kind": "remove-device", "trackId": track, "deviceId": "stock-gain" })), 1.5, 1.0),
+            ]),
+    ).collect::<Vec<_>>();
+    for stage in 0..stages.len() {
+        let position = (stage * BLOCK + MARKER) as f64 / LIVE_RATE;
+        for track in ["wet", "dry"] {
+            setup.push(json!({ "kind": "schedule-clip", "playback": {
+                "trackId": track, "source": { "sourceId": "pulse" },
+                "startTime": position, "sourceOffsetSeconds": 0, "durationSeconds": 2.0 / LIVE_RATE,
+                "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+            } }));
+        }
+    }
+    let apply = |commands| {
+        let answer = block_on_test(apply_graph_commands(batch(commands), &state, &crumbs)).unwrap();
+        assert_eq!(answer["application"], "applied", "{answer}");
+    };
+    apply(setup);
+    for (index, (edit, wet, dry)) in stages.into_iter().enumerate() {
+        if let Some(edit) = edit {
+            apply(vec![edit]);
+        }
+        output.service_owner_commands();
+        let pcm = output.render_pcm(BLOCK).unwrap();
+        for (frame, sample) in pcm.as_chunks::<2>().0.iter().enumerate() {
+            let gain = if frame == MARKER + LATENCY_FRAMES {
+                dry + wet * LIVE_GAIN as f32
+            } else if frame == MARKER + LATENCY_FRAMES + ECHO_FRAMES {
+                0.5 * wet * LIVE_GAIN as f32
+            } else {
+                0.0
+            };
+            assert_eq!(
+                *sample,
+                PULSE.map(|value| value * gain),
+                "{format:?} stage {index} frame {frame}"
+            );
+        }
+        let position =
+            block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+                .unwrap();
+        assert!(position.playing, "{format:?} stage {index}");
+        assert_eq!(position.playhead_frame, ((index + 1) * BLOCK) as f64);
+    }
+}
+
+#[test]
+fn rolling_bus_edits_preserve_clap_latency_and_tail() {
+    assert_rolling_bus_edits_preserve_hosted_latency(Format::Clap);
+}
+
+#[test]
+fn rolling_bus_edits_preserve_vst3_latency_and_tail() {
+    assert_rolling_bus_edits_preserve_hosted_latency(Format::Vst3);
+}
+
 /// The notes land on the one device the batch addresses: the same render with
 /// no notes prints silence, so the level above is the notes' and not the
 /// instrument's idle output.
