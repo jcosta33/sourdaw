@@ -150,6 +150,7 @@ type BlackHoleInputOptions = {
     device: string;
     allowHiddenDefault?: boolean;
     grandBouleAudition?: true;
+    captureLatency?: number;
 };
 
 /** Runs in the packaged app renderer. The caller verifies the OS input before the request. */
@@ -157,6 +158,7 @@ export async function openBlackHoleMedia({
     device,
     allowHiddenDefault = false,
     grandBouleAudition,
+    captureLatency,
 }: BlackHoleInputOptions) {
     const runtimeNavigator: { mediaDevices?: MediaDevices } = navigator;
     const media = runtimeNavigator.mediaDevices;
@@ -205,6 +207,7 @@ export async function openBlackHoleMedia({
             echoCancellation: { exact: false },
             noiseSuppression: { exact: false },
             autoGainControl: { exact: false },
+            ...(captureLatency === undefined ? {} : { latency: { ideal: captureLatency } }),
         },
         video: false,
     });
@@ -253,8 +256,17 @@ export function captureBlackHole(page: Pick<Page, 'evaluateHandle'>, allowHidden
     return captureBlackHoleInput(page, { device: BLACKHOLE_INPUT, allowHiddenDefault });
 }
 
-export function captureGrandBouleBlackHole(page: Pick<Page, 'evaluateHandle'>, allowHiddenDefault = false) {
-    return captureBlackHoleInput(page, { device: BLACKHOLE_INPUT, allowHiddenDefault, grandBouleAudition: true });
+export function captureGrandBouleBlackHole(
+    page: Pick<Page, 'evaluateHandle'>,
+    allowHiddenDefault = false,
+    captureLatency?: number
+) {
+    return captureBlackHoleInput(page, {
+        device: BLACKHOLE_INPUT,
+        allowHiddenDefault,
+        grandBouleAudition: true,
+        ...(captureLatency === undefined ? {} : { captureLatency }),
+    });
 }
 
 /** Isolated receive-only graph. It never connects to any audible destination. */

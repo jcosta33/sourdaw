@@ -457,6 +457,8 @@ const PREMIUM_EDITOR_PROOF = 'Prove premium editor mounts in the packaged app';
 const PREMIUM_EDITOR_UPLOAD = 'Upload the premium editor proof record';
 const EDITOR_WORKSPACE_PROOF = 'Prove premium editor workspace in the packaged app';
 const EDITOR_WORKSPACE_UPLOAD = 'Upload the premium editor workspace proof record';
+const GRAND_BOULE_COMPARISON = 'Compare the Grand Boule BlackHole capture buffer';
+const GRAND_BOULE_COMPARISON_UPLOAD = 'Upload the Grand Boule buffer comparison record';
 // The first filter attempt defers to the retry; Resolve scope fails when neither
 // attempt produced verdicts, so the softened step does not hide a failure. The
 // static job's closing process listing is a diagnostic that proves nothing.
@@ -474,6 +476,8 @@ const CONTINUE_ON_ERROR_STEP_PINS: readonly SoftenedStepPin[] = [
         EDITOR_WORKSPACE_UPLOAD,
         'Observe Grand Boule output audition in the packaged app',
         'Upload the Grand Boule output audition record',
+        GRAND_BOULE_COMPARISON,
+        GRAND_BOULE_COMPARISON_UPLOAD,
         'Observe Crumbs Sampler in the packaged app',
         'Upload the Crumbs Sampler record',
     ].map((step) => ({
@@ -3085,12 +3089,47 @@ function assertPackagedGrandBouleAudition(candidate: UnknownRecord): void {
     });
 }
 
+function assertGrandBouleBufferComparison(candidate: UnknownRecord): void {
+    const job = jobAt(candidate, 'desktop-measure');
+    const steps = jobSteps('nightly.yml', 'desktop-measure', job);
+    const comparison = stepNamed(job, GRAND_BOULE_COMPARISON);
+    const upload = stepNamed(job, GRAND_BOULE_COMPARISON_UPLOAD);
+    expect(steps[steps.indexOf(stepNamed(job, 'Upload the Grand Boule output audition record')) + 1]).toBe(comparison);
+    expect(steps[steps.indexOf(comparison) + 1]).toBe(upload);
+    expect(comparison).toMatchObject({
+        id: 'compare-grand-boule-buffer',
+        if: "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}",
+        'continue-on-error': true,
+        'timeout-minutes': 15,
+        env: { FERMENTER_CAPTURE_OUTCOME: '${{ steps.capture-fermenter.outcome }}' },
+    });
+    expect(stringAt(comparison, 'run').trimEnd().split('\n')).toEqual([
+        'if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then',
+        '  exit 2',
+        'fi',
+        'node scripts/proveDesktopFermenter.ts --audition-buffer-comparison "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        '  --json "$RUNNER_TEMP/sourdaw-grand-boule-buffer-comparison-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"',
+    ]);
+    expect(upload).toMatchObject({
+        if: "${{ !cancelled() && steps.compare-grand-boule-buffer.outcome == 'success' }}",
+        'continue-on-error': true,
+        uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+    });
+    expect(recordAt(upload, 'with')).toEqual({
+        name: 'desktop-grand-boule-buffer-comparison-${{ github.sha }}-${{ github.run_attempt }}',
+        path: '${{ runner.temp }}/sourdaw-grand-boule-buffer-comparison-${{ github.run_id }}-${{ github.run_attempt }}.json',
+        'retention-days': 7,
+        'if-no-files-found': 'error',
+    });
+}
+
 function assertPackagedCrumbsSampler(candidate: UnknownRecord): void {
     const job = jobAt(candidate, 'desktop-measure');
     const steps = jobSteps('nightly.yml', 'desktop-measure', job);
     const proof = stepNamed(job, 'Observe Crumbs Sampler in the packaged app');
     const upload = stepNamed(job, 'Upload the Crumbs Sampler record');
-    expect(steps[steps.indexOf(stepNamed(job, 'Upload the Grand Boule output audition record')) + 1]).toBe(proof);
+    expect(steps[steps.indexOf(stepNamed(job, GRAND_BOULE_COMPARISON_UPLOAD)) + 1]).toBe(proof);
     expect(steps[steps.indexOf(proof) + 1]).toBe(upload);
     expect(proof).toMatchObject({
         id: 'prove-crumbs-sampler',
@@ -3117,6 +3156,23 @@ function assertPackagedCrumbsSampler(candidate: UnknownRecord): void {
 }
 
 describe('health gates workflow contract', () => {
+    it('pins the one-off buffer diagnostic after the canonical audition upload', () => {
+        assertGrandBouleBufferComparison(nightly);
+        const candidate = cloneWorkflows('buffer comparison displaces canonical evidence').nightly;
+        const job = jobAt(candidate, 'desktop-measure');
+        const canonicalUpload = stepNamed(job, 'Upload the Grand Boule output audition record');
+        const comparisonUpload = stepNamed(job, GRAND_BOULE_COMPARISON_UPLOAD);
+        canonicalUpload.with = comparisonUpload.with;
+        expect(() => assertPackagedGrandBouleAudition(candidate)).toThrow();
+
+        const comparison = stepNamed(job, GRAND_BOULE_COMPARISON);
+        comparison.run = stringAt(comparison, 'run').replace(
+            '--json "$RUNNER_TEMP/sourdaw-grand-boule-buffer-comparison-',
+            '--json "$RUNNER_TEMP/sourdaw-grand-boule-audition-'
+        );
+        expect(() => assertGrandBouleBufferComparison(candidate)).toThrow();
+    });
+
     it('pins the Crumbs witness to scheduled main and its matching receipt', () => {
         assertPackagedCrumbsSampler(nightly);
         const name = 'Observe Crumbs Sampler in the packaged app';

@@ -1655,6 +1655,7 @@ describe('packaged audition capture admission', () => {
     it.each([
         { route: 'general', contextArguments: [] },
         { route: 'audition', contextArguments: [{ latencyHint: 0.04 }] },
+        { route: 'comparison', contextArguments: [{ latencyHint: 0.04 }] },
     ] as const)(
         'constructs the $route receiver with its own latency through the page evaluation',
         async ({ route, contextArguments }) => {
@@ -1708,6 +1709,10 @@ describe('packaged audition capture admission', () => {
                     await driveDesktopGrandBouleAudition('packaged-binary', observations);
                     return observations.unavailable;
                 },
+                comparison: async () => {
+                    await driveDesktopGrandBouleAudition('packaged-binary', observations, 512 / 48000);
+                    return observations.unavailable;
+                },
             };
 
             expect(await drivers[route]()).toBe('capture-worklet-failed');
@@ -1718,6 +1723,7 @@ describe('packaged audition capture admission', () => {
                     echoCancellation: { exact: false },
                     noiseSuppression: { exact: false },
                     autoGainControl: { exact: false },
+                    ...(route === 'comparison' ? { latency: { ideal: 512 / 48000 } } : {}),
                 },
                 video: false,
             });

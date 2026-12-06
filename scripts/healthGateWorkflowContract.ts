@@ -366,6 +366,8 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Upload the premium editor workspace proof record',
             'Observe Grand Boule output audition in the packaged app',
             'Upload the Grand Boule output audition record',
+            'Compare the Grand Boule BlackHole capture buffer',
+            'Upload the Grand Boule buffer comparison record',
             'Observe Crumbs Sampler in the packaged app',
             'Upload the Crumbs Sampler record',
         ],
@@ -518,6 +520,18 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
         'desktop-measure',
         'Upload the Grand Boule output audition record',
         "${{ !cancelled() && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}"
+    ),
+    pin(
+        'nightly.yml',
+        'desktop-measure',
+        'Compare the Grand Boule BlackHole capture buffer',
+        "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && steps.build-packaged-app.outcome == 'success' && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}"
+    ),
+    pin(
+        'nightly.yml',
+        'desktop-measure',
+        'Upload the Grand Boule buffer comparison record',
+        "${{ !cancelled() && steps.compare-grand-boule-buffer.outcome == 'success' }}"
     ),
     pin('nightly.yml', 'desktop-measure', 'Observe Crumbs Sampler in the packaged app', FERMENTER_ADMISSION),
     pin(
