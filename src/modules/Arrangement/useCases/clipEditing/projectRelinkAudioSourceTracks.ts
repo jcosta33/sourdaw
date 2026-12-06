@@ -212,6 +212,7 @@ const relinkPrefixStepByActionType: {
     setBacteriaFactoryPatch: keepTracks,
     setCrustFactoryPreset: keepTracks,
     setGlutenFactoryPreset: keepTracks,
+    setGrinderFactoryPreset: keepTracks,
     setProofPatchSelection: keepTracks,
     createBus: keepTracks,
     createFolder: keepTracks,

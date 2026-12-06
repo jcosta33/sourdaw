@@ -87,6 +87,7 @@ export const undoEntryStoresCommandIdByActionType: { readonly [Type in AppAction
     setBacteriaFactoryPatch: false,
     setCrustFactoryPreset: false,
     setGlutenFactoryPreset: false,
+    setGrinderFactoryPreset: false,
     setProofPatchSelection: false,
     createBus: false,
     createFolder: false,

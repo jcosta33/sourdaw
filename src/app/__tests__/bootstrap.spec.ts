@@ -710,6 +710,7 @@ vi.mock('#/modules/Fermenter/stores', () => ({ setFermenterTelemetry: callbackWi
 
 vi.mock('#/modules/Fermenter/useCases', () => ({
     getFermenterHandlers: sentinelHandlers('Fermenter'),
+    findFermenterDevice: noop,
     setFermenterMappedParam: noop,
     setFermenterDependencies: noop,
 }));
@@ -721,6 +722,10 @@ vi.mock('#/modules/Crust/useCases', async (importOriginal) => ({
 
 vi.mock('#/modules/Gluten/useCases', () => ({
     getGlutenHandlers: sentinelHandlers('Gluten'),
+}));
+
+vi.mock('#/modules/Grinder/useCases', () => ({
+    getGrinderHandlers: sentinelHandlers('Grinder'),
 }));
 
 vi.mock('#/modules/Gluten/stores', () => ({
@@ -1116,6 +1121,7 @@ describe('bootstrap', () => {
         'Toaster',
         'Crust',
         'Gluten',
+        'Grinder',
         'Proof',
         'NodeView',
         'WebMidiInput',

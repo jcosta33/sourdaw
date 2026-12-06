@@ -12,6 +12,8 @@ const TRACE_BUFFER_KIB = 8192;
 const MAX_RECEIVER_PROCESSES = 32;
 
 type Status = AuditionReceiverIntegrity['status'];
+type Failure = NonNullable<AuditionReceiverIntegrity['reason']>;
+type TraceFailure = { status: Exclude<Status, 'complete'>; reason: Failure };
 
 type ProtocolResult<Value> = { status: 'ok'; value: Value } | { status: 'timeout' | 'failed' };
 
@@ -31,8 +33,18 @@ async function bounded<Value>(read: () => Promise<Value>): Promise<ProtocolResul
     }
 }
 
-function emptyIntegrity(status: Status): AuditionReceiverIntegrity {
-    return { status, onData: 0, provideInput: 0, fifoFull: 0, underruns: 0 };
+function emptyIntegrity(reason: Failure): AuditionReceiverIntegrity {
+    return {
+        status: 'unavailable',
+        reason,
+        events: 0,
+        peakBufferUsage: 0,
+        onData: 0,
+        provideInput: 0,
+        fifoFull: 0,
+        underruns: 0,
+        upstream: emptyUpstreamTrace(),
+    };
 }
 
 type ReceiverCounter = 'onData' | 'provideInput' | 'fifoFull' | 'underruns';
@@ -55,67 +67,63 @@ function receiverCounter(event: Record<string, unknown>): ReceiverCounter | null
     }
 }
 
-async function finishTrace(session: CDPSession, completion: Promise<unknown>): Promise<Status> {
+const PREMATURE_COMPLETION = Symbol('premature-trace-completion');
+
+async function finishTrace(session: CDPSession, completion: Promise<unknown>): Promise<TraceFailure | null> {
     const ended = await bounded(() => session.send('Tracing.end'));
     if (ended.status !== 'ok') {
-        return 'incomplete';
+        return { status: 'incomplete', reason: `end-${ended.status}` };
     }
     const flushed = await bounded(() => completion);
     if (flushed.status !== 'ok') {
-        return 'incomplete';
+        return { status: 'incomplete', reason: 'flush-timeout' };
     }
-    const payload = flushed.value;
-    if (typeof payload !== 'object' || payload === null || !('dataLossOccurred' in payload) || 'stream' in payload) {
-        return 'incomplete';
+    if (flushed.value === PREMATURE_COMPLETION) {
+        return { status: 'incomplete', reason: 'premature-completion' };
     }
-    if (payload.dataLossOccurred === true) {
-        return 'data-loss';
+    const payload = traceRecord(flushed.value);
+    if (!payload || typeof payload.dataLossOccurred !== 'boolean' || 'stream' in payload) {
+        return { status: 'incomplete', reason: 'malformed-completion' };
     }
-    return payload.dataLossOccurred === false ? 'complete' : 'incomplete';
+    return payload.dataLossOccurred ? { status: 'data-loss', reason: 'reported-data-loss' } : null;
 }
 
-function collectReceiverTraceData(integrity: AuditionReceiverIntegrity, markerName: string | undefined) {
-    const upstream = markerName === undefined ? null : collectGrandBouleUpstreamTrace(markerName);
+function collectReceiverTraceData(integrity: AuditionReceiverIntegrity, markerName: string) {
+    const upstream = collectGrandBouleUpstreamTrace(markerName);
     // CDP can flush events from multiple processes in any order, including before the marker.
     const receivers = new Map<number, Record<ReceiverCounter, number>>();
-    const data = { watched: 0, malformedBatch: false, bufferFull: false };
+    let failure: TraceFailure | null = null;
     const onData = (payload: unknown) => {
         if (typeof payload !== 'object' || payload === null || !('value' in payload) || !Array.isArray(payload.value)) {
-            data.malformedBatch = true;
+            failure ??= { status: 'incomplete', reason: 'malformed-events' };
             return;
         }
-        if (data.bufferFull) {
-            return;
-        }
-        data.watched += payload.value.length;
-        if (data.watched > MAX_RECEIVER_TRACE_EVENTS) {
-            data.bufferFull = true;
+        integrity.events = Math.min(MAX_RECEIVER_TRACE_EVENTS + 1, integrity.events + payload.value.length);
+        if (integrity.events > MAX_RECEIVER_TRACE_EVENTS) {
+            failure = { status: 'data-loss', reason: 'event-limit' };
             return;
         }
         for (const rawEvent of payload.value) {
             const event = traceRecord(rawEvent);
             if (!event) {
+                failure ??= { status: 'incomplete', reason: 'malformed-events' };
                 continue;
             }
-            upstream?.record(event);
+            upstream.record(event);
             const counter = receiverCounter(event);
             if (counter === null) {
                 continue;
             }
-            if (!upstream) {
-                integrity[counter]++;
-                continue;
-            }
             const { pid } = event;
             if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) {
-                data.malformedBatch = true;
+                failure ??= { status: 'incomplete', reason: 'malformed-events' };
                 continue;
             }
             let receiver = receivers.get(pid);
             if (!receiver) {
                 if (receivers.size === MAX_RECEIVER_PROCESSES) {
-                    data.bufferFull = true;
-                    return;
+                    failure = { status: 'data-loss', reason: 'process-limit' };
+                    continue;
                 }
                 receiver = { onData: 0, provideInput: 0, fifoFull: 0, underruns: 0 };
                 receivers.set(pid, receiver);
@@ -124,48 +132,57 @@ function collectReceiverTraceData(integrity: AuditionReceiverIntegrity, markerNa
         }
     };
     const onUsage = (payload: unknown) => {
-        if (typeof payload === 'object' && payload !== null && 'percentFull' in payload && payload.percentFull === 1) {
-            data.bufferFull = true;
+        const usage = traceRecord(payload)?.percentFull;
+        if (typeof usage === 'number' && Number.isFinite(usage) && usage >= 0 && usage <= 1) {
+            integrity.peakBufferUsage = Math.max(integrity.peakBufferUsage, usage);
+            if (usage === 1) {
+                failure ??= { status: 'data-loss', reason: 'buffer-full' };
+            }
         }
     };
     return {
         onData,
         onUsage,
-        status(finished: Status, expired: boolean): Status {
-            if (expired || data.malformedBatch) {
-                return 'incomplete';
-            }
-            return data.bufferFull ? 'data-loss' : finished;
-        },
-        finish(markedRendererMs: number | undefined): void {
-            integrity.upstream =
-                upstream?.finish(integrity.status === 'complete', markedRendererMs) ?? emptyUpstreamTrace();
-            if (!upstream) {
+        finish(protocolFailure: TraceFailure | null, markedRendererMs: number | undefined): void {
+            const traceFailure = failure ?? protocolFailure;
+            if (traceFailure?.status === 'unavailable') {
+                integrity.reason = traceFailure.reason;
                 return;
             }
-            const pid = integrity.upstream.rendererClock?.pid;
+            const result = upstream.finish(traceFailure === null, markedRendererMs);
+            integrity.upstream = result.summary;
+            const pid = result.summary.rendererClock?.pid;
             if (pid !== undefined) {
                 Object.assign(integrity, receivers.get(pid));
-            } else if (integrity.status === 'complete') {
-                integrity.status = 'incomplete';
             }
+            let proofFailure = traceFailure;
+            if (!proofFailure && result.failure) {
+                proofFailure = { status: 'incomplete', reason: result.failure };
+            }
+            if (!proofFailure && (integrity.onData === 0 || integrity.provideInput === 0)) {
+                proofFailure = { status: 'incomplete', reason: 'receiver-callbacks-missing' };
+            }
+            integrity.status = proofFailure?.status ?? 'complete';
+            integrity.reason = proofFailure?.reason ?? null;
         },
     };
 }
 
 async function collectReceiverIntegrity(
     session: CDPSession,
-    scope: { page: Page; markerName: string } | null,
+    page: Page,
     observe: () => Promise<void>,
     report: (integrity: AuditionReceiverIntegrity) => void
 ): Promise<void> {
-    const integrity = emptyIntegrity('unavailable');
-    const traceData = collectReceiverTraceData(integrity, scope?.markerName);
+    const integrity = emptyIntegrity('browser-unavailable');
+    const markerName = `grand-boule-clock-${randomUUID()}`;
+    const traceData = collectReceiverTraceData(integrity, markerName);
     const { onData, onUsage } = traceData;
     let markedRendererMs: number | undefined;
     const completion = Promise.withResolvers<unknown>();
-    const progress: { expired: boolean; ending?: Promise<Status> } = { expired: false };
-    const onComplete = (payload: unknown) => completion.resolve(progress.ending ? payload : undefined);
+    const progress: { expired: boolean; ending?: Promise<TraceFailure | null> } = { expired: false };
+    let failure: TraceFailure | null = null;
+    const onComplete = (payload: unknown) => completion.resolve(progress.ending ? payload : PREMATURE_COMPLETION);
     session.on('Tracing.dataCollected', onData);
     session.on('Tracing.bufferUsage', onUsage);
     session.once('Tracing.tracingComplete', onComplete);
@@ -174,8 +191,8 @@ async function collectReceiverIntegrity(
         session.off('Tracing.bufferUsage', onUsage);
         session.off('Tracing.tracingComplete', onComplete);
         const detached = await bounded(() => session.detach());
-        if (detached.status !== 'ok' && integrity.status === 'complete') {
-            integrity.status = 'incomplete';
+        if (detached.status !== 'ok') {
+            failure ??= { status: 'incomplete', reason: `detach-${detached.status}` };
         }
     };
 
@@ -200,12 +217,13 @@ async function collectReceiverIntegrity(
                 traceConfig: {
                     recordMode: 'recordUntilFull',
                     traceBufferSizeInKb: TRACE_BUFFER_KIB,
-                    includedCategories: scope ? [CATEGORY, 'audio', 'blink.user_timing'] : [CATEGORY],
+                    includedCategories: [CATEGORY, 'audio', 'blink.user_timing'],
                     excludedCategories: ['*'],
                 },
             })
         );
         if (started.status !== 'ok') {
+            failure = { status: 'unavailable', reason: `start-${started.status}` };
             await detachOnce();
             await observe();
             return;
@@ -215,38 +233,36 @@ async function collectReceiverIntegrity(
             progress.ending = finishExpiredTrace();
         }, MAX_TRACE_DURATION_MS);
         try {
-            if (scope) {
-                const marked = await bounded(() =>
-                    scope.page.evaluate((name) => {
-                        // An explicit integer timestamp survives both Chromium serializers exactly.
-                        const { startTime } = performance.mark(name, { startTime: Math.floor(performance.now()) });
-                        performance.clearMarks(name);
-                        return startTime;
-                    }, scope.markerName)
-                );
-                if (marked.status === 'ok') {
-                    markedRendererMs = marked.value;
-                }
+            const marked = await bounded(() =>
+                page.evaluate((name) => {
+                    // An explicit integer timestamp survives both Chromium serializers exactly.
+                    const { startTime } = performance.mark(name, { startTime: Math.floor(performance.now()) });
+                    performance.clearMarks(name);
+                    return startTime;
+                }, markerName)
+            );
+            if (marked.status === 'ok') {
+                markedRendererMs = marked.value;
+            } else {
+                failure = { status: 'incomplete', reason: `marker-evaluation-${marked.status}` };
             }
             await observe();
         } finally {
             clearTimeout(deadline);
             progress.ending ??= finishTrace(session, completion.promise);
-            integrity.status = traceData.status(await progress.ending, progress.expired);
+            const finished = await progress.ending;
+            failure = progress.expired ? { status: 'incomplete', reason: 'duration-expired' } : (finished ?? failure);
         }
     } finally {
         await detachOnce();
-        traceData.finish(markedRendererMs);
+        traceData.finish(failure, markedRendererMs);
         report(integrity);
     }
 }
 
-async function attachTrace(attach: () => Promise<CDPSession>): Promise<CDPSession | null> {
+async function attachTrace(attach: () => Promise<CDPSession>): Promise<ProtocolResult<CDPSession>> {
     const attaching = Promise.resolve().then(attach);
     const attached = await bounded(() => attaching);
-    if (attached.status === 'ok') {
-        return attached.value;
-    }
     if (attached.status === 'timeout') {
         // An attach that completed after its deadline still owns a session.
         void attaching.then(
@@ -254,32 +270,21 @@ async function attachTrace(attach: () => Promise<CDPSession>): Promise<CDPSessio
             () => undefined
         );
     }
-    return null;
+    return attached;
 }
 
-/** Trace the exact receiver FIFO and browser capture callbacks in one recording. */
+/** Trace one audition arm and bind the receiver FIFO callbacks to its marked renderer. */
 export async function observeGrandBouleReceiverIntegrity(
     page: Page,
     observe: () => Promise<void>,
     report: (integrity: AuditionReceiverIntegrity) => void
 ): Promise<void> {
-    const context = page.context();
-    const browser = context.browser();
-    const browserSession = browser && (await attachTrace(() => browser.newBrowserCDPSession()));
-    if (browserSession) {
-        await collectReceiverIntegrity(
-            browserSession,
-            { page, markerName: `grand-boule-clock-${randomUUID()}` },
-            observe,
-            report
-        );
+    const browser = page.context().browser();
+    const attached = browser && (await attachTrace(() => browser.newBrowserCDPSession()));
+    if (attached?.status === 'ok') {
+        await collectReceiverIntegrity(attached.value, page, observe, report);
         return;
     }
-    const pageSession = await attachTrace(() => context.newCDPSession(page));
-    if (pageSession) {
-        await collectReceiverIntegrity(pageSession, null, observe, report);
-        return;
-    }
-    report({ ...emptyIntegrity('unavailable'), upstream: emptyUpstreamTrace() });
+    report(emptyIntegrity(attached ? `attach-${attached.status}` : 'browser-unavailable'));
     await observe();
 }
