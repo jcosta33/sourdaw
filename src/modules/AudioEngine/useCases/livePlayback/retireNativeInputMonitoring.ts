@@ -41,14 +41,22 @@ function retireCommand(trackId: string, mode: Retirement['mode']): AudioGraphCom
     return { kind: 'set-track-input-monitoring', trackId, enabled: false };
 }
 
+function withoutRetired(source: ReadonlySet<string>, retired: ReadonlySet<string>): Set<string> {
+    const remaining = new Set(source);
+    for (const id of retired) {
+        remaining.delete(id);
+    }
+    return remaining;
+}
+
 function restoreWebCarriers(retired: ReadonlySet<string>): void {
-    const remaining = new Set([...nativeLiveGraphSession.carriedStripIds].filter((id) => !retired.has(id)));
+    const remaining = withoutRetired(nativeLiveGraphSession.carriedStripIds, retired);
     claimCarriedStrips(remaining);
     const programme = nativeLiveGraphSession.clipProgrammeSource;
     if (programme) {
         nativeLiveGraphSession.clipProgrammeSource = {
             ...programme,
-            scheduledStripIds: new Set([...programme.scheduledStripIds].filter((id) => !retired.has(id))),
+            scheduledStripIds: withoutRetired(programme.scheduledStripIds, retired),
         };
     }
     if (remaining.size === 0) {

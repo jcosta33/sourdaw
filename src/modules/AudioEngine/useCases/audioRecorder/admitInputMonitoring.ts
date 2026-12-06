@@ -41,17 +41,27 @@ export function admitInputMonitoring(
         }
         return current.canAttach === false ? 'retain' : true;
     };
-    return startInputMonitoringRepo(trackId, requestedInputId, isCurrent).then((opened) => {
+    function handOffDefaultGrant(): void {
         if (
-            opened &&
-            requestedInputId === null &&
-            intent.inputMonitoring === 'on' &&
-            inputMonitoringAdmissions.get(trackId) === admission &&
-            isCurrent() === true &&
-            readAuthorizedIntent()?.inputMonitoring === 'on' &&
+            requestedInputId !== null ||
+            intent.inputMonitoring !== 'on' ||
+            inputMonitoringAdmissions.get(trackId) !== admission
+        ) {
+            return;
+        }
+        const current = readAuthorizedIntent();
+        if (
+            current?.inputMonitoring === 'on' &&
+            current.inputId === admission.selectorInputId &&
+            current.canAttach !== false &&
             !hasNativeInputMonitor(trackId)
         ) {
             retireNativeInputMonitoring(trackId, 'retarget');
+        }
+    }
+    return startInputMonitoringRepo(trackId, requestedInputId, isCurrent).then((opened) => {
+        if (opened) {
+            handOffDefaultGrant();
         }
         if (!opened && inputMonitoringAdmissions.get(trackId) === admission) {
             const current = readAuthorizedIntent();
