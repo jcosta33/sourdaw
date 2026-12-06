@@ -9,6 +9,7 @@ import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandProjectRevisionPort, fillProductionBriefAdmissionPort } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { commandDeviceVersionsPort } from '../commandDeviceVersionsPort';
 import { commandProjectDivergencePort } from '../commandProjectDivergencePort';
@@ -29,6 +30,8 @@ describe('versioned command contract', () => {
     beforeEach(() => {
         clearHandlerRegistry();
         configureAutomergeStoragePort(null);
+        fillCommandProjectRevisionPort();
+        fillProductionBriefAdmissionPort();
         commandProjectRevisionPort.setProvider(captureProjectRevision);
         commandDeviceVersionsPort.setDeviceTypeResolver(({ argumentsValue, deviceIds, operation }) => {
             const resolved = Object.fromEntries(
@@ -53,10 +56,6 @@ describe('versioned command contract', () => {
         clearHandlerRegistry();
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
-        commandDeviceVersionsPort.setDeviceTypeResolver(null);
-        commandDeviceVersionsPort.setResolver(null);
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         vi.restoreAllMocks();
     });
 
@@ -827,8 +826,8 @@ describe('versioned command contract', () => {
         expect(observed).toEqual([]);
     });
 
-    it('executes an internally consistent revision in a standalone Command harness', async () => {
-        commandProjectRevisionPort.setProvider(null);
+    it('executes an internally consistent revision when the revision provider answers the caller revision', async () => {
+        commandProjectRevisionPort.setProvider(() => 'revision-from-caller');
         const observed: boolean[] = [];
         registerHandlerMap({
             setPlayback: {
@@ -926,8 +925,8 @@ describe('versioned command contract', () => {
         ]);
     });
 
-    it('executes one caller-revision envelope in a standalone Command harness', async () => {
-        commandProjectRevisionPort.setProvider(null);
+    it('executes one caller-revision envelope when the revision provider answers the caller revision', async () => {
+        commandProjectRevisionPort.setProvider(() => 'revision-from-caller');
         const observed: boolean[] = [];
         registerHandlerMap({
             setPlayback: {
@@ -959,20 +958,19 @@ describe('versioned command contract', () => {
         expect(observed).toEqual([true]);
     });
 
-    it('leaves device versions empty when a standalone Command harness has no application resolver', () => {
-        commandDeviceVersionsPort.setDeviceTypeResolver(null);
-        commandDeviceVersionsPort.setResolver(null);
+    it('refuses a device-ID-only command whose device type the application resolver cannot name', () => {
+        commandDeviceVersionsPort.setDeviceTypeResolver(() => ({}));
 
-        const command = createExecutionCommandEnvelope({
-            action: {
-                type: 'setDeviceParameter',
-                payload: { deviceId: 'device-existing', paramId: 'threshold', value: -18 },
-            },
-            expectedEffect: 'Set threshold.',
-            normalizedProjectRevision: 'revision-from-caller',
-        });
-
-        expect(command.envelope.availableDeviceVersions).toEqual({});
+        expect(() =>
+            createExecutionCommandEnvelope({
+                action: {
+                    type: 'setDeviceParameter',
+                    payload: { deviceId: 'device-existing', paramId: 'threshold', value: -18 },
+                },
+                expectedEffect: 'Set threshold.',
+                normalizedProjectRevision: 'revision-from-caller',
+            })
+        ).toThrow('Device version is unavailable for command setDeviceParameter');
     });
 
     it('captures an application-resolved type for a device-ID-only command', () => {

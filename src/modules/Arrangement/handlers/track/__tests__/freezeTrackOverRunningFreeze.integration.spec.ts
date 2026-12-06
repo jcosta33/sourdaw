@@ -1,6 +1,7 @@
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { logger } from '#/infra/logger/appLogger';
@@ -43,12 +44,17 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Track } from '../../../models/Track';
 import { updateTrack } from '../../../repositories/track/updateTrack';
 import { trackStore } from '../../../stores/trackStore';
+import { CHANGED_DURING_FREEZE } from '../../../useCases/freezeBounce/freezeChangedMessage';
 import { captureFreezeStateSnapshot } from '../../../useCases/freezeBounce/freezeStateSnapshot';
 import { activeFreezeTasks } from '../../../useCases/freezeBounce/freezeTrack';
 import { FREEZE_REFUSED_WHILE_RECORDING_MESSAGE } from '../../../useCases/freezeBounce/isFreezeRefusedWhileRecording';
 import { type renderTrackOffline } from '../../../useCases/freezeBounce/renderOffline';
 import { settledBeforeFreeze } from '../../../useCases/freezeBounce/settledBeforeFreeze';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+
+beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
+});
 
 const render = vi.hoisted(() => vi.fn<typeof renderTrackOffline>());
 vi.mock('../../../useCases/freezeBounce/renderOffline', () => ({ renderTrackOffline: render }));
@@ -452,7 +458,7 @@ describe('freezeTrack started over a running freeze', () => {
             applyInboundChange((tracks) => {
                 inboundTrack(tracks, 'other-track').name = 'Renamed by a collaborator';
             });
-            expect(projectedTrack().freezeState.status).toBe('stale');
+            expect(projectedTrack().freezeState.status).toBe('freezing');
             first.release();
             await running;
             for (const track of [rawTrack(), projectedTrack()]) {
@@ -461,6 +467,30 @@ describe('freezeTrack started over a running freeze', () => {
                 expect(track.frozenBufferId).not.toBe('old-take');
             }
             expect(trackStore.value?.tracks[1]?.name).toBe('Renamed by a collaborator');
+        });
+
+        it('refuses the take after an inbound edit to a track that sends into it', async () => {
+            seedTracks([
+                TrackDummy.create({ id: 'freeze-track', ...STALE_TAKE }),
+                TrackDummy.create({
+                    id: 'source-track',
+                    sends: [{ busId: 'freeze-track', level: 0.8, preFader: false }],
+                }),
+            ]);
+            const first = holdFirstRender();
+            const running = freeze();
+            await first.entered;
+            applyInboundChange((tracks) => {
+                inboundTrack(tracks, 'source-track').sends = [{ busId: 'freeze-track', level: 0.2, preFader: false }];
+            });
+            expect(projectedTrack().freezeState.status).toBe('freezing');
+            first.release();
+            await running;
+            for (const track of [rawTrack(), projectedTrack()]) {
+                expect(track.freezeState.status).toBe('stale');
+                expect(track.frozenBufferId).toBe('old-take');
+            }
+            expect(notices.map((notice) => notice.message).join('\n')).toContain(CHANGED_DURING_FREEZE);
         });
 
         it.each([

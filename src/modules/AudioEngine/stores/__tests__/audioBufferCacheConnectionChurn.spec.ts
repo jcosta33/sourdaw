@@ -33,11 +33,14 @@ function makeAudioBuffer(channelData: Float32Array[], sampleRate = 48_000): Audi
 }
 
 async function importCache(): Promise<typeof import('../audioBufferCache').audioBufferCache> {
-    const [module, ownership] = await Promise.all([
+    const [module, ownership, references] = await Promise.all([
         import('../audioBufferCache'),
         import('../durableAudioBufferOwnership'),
+        import('../liveAudioBufferReferences'),
     ]);
     ownership.setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
+    references.setLiveAudioBufferReferenceReader(() => []);
+    references.setHistoryAudioBufferReferenceReader(() => []);
     return module.audioBufferCache;
 }
 

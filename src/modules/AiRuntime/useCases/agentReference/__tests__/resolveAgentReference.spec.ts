@@ -1644,19 +1644,38 @@ describe('sibling names the prompt states as closely as each other', () => {
         );
     });
 
-    it.each(['mute Bass & Drums', 'mute Bass + Drums', 'mute Bass/Drums', 'mute Bass; Drums', 'mute Bass.\nDrums'])(
-        'never reads Bass Drums across the list punctuation of "%s"',
-        (prompt) => {
-            const project = tracksNamed(['Bass', 'Drums', 'Bass Drums']);
-            const listedIds = [trackIdNamed(project, 'Bass'), trackIdNamed(project, 'Drums')];
+    it.each([
+        'mute Bass & Drums',
+        'mute Bass + Drums',
+        'mute Bass/Drums',
+        'mute Bass; Drums',
+        'mute Bass.\nDrums',
+        'mute Bass\tDrums',
+    ])('never reads Bass Drums across the list punctuation of "%s"', (prompt) => {
+        const project = tracksNamed(['Bass', 'Drums', 'Bass Drums']);
+        const listedIds = [trackIdNamed(project, 'Bass'), trackIdNamed(project, 'Drums')];
 
-            for (const assertedId of [...listedIds, trackIdNamed(project, 'Bass Drums')]) {
-                expect(resolveTrack(prompt, assertedId, project)).toMatchObject({
-                    status: 'rejected',
-                    reason: 'ambiguous-target',
-                    candidateIds: listedIds,
-                });
-            }
+        for (const assertedId of [...listedIds, trackIdNamed(project, 'Bass Drums')]) {
+            expect(resolveTrack(prompt, assertedId, project)).toMatchObject({
+                status: 'rejected',
+                reason: 'ambiguous-target',
+                candidateIds: listedIds,
+            });
+        }
+    });
+
+    it.each([
+        ['mute lo-fi keys', 'Lo-Fi Keys'],
+        ['mute Lo-Fi Keys', 'Lo-Fi Keys'],
+        ['mute Drums - Room', 'Drums - Room'],
+        ['mute Drums\tRoom', 'Drums\tRoom'],
+    ])(
+        'keeps "%s" whole as %s when the spaced dash or tab is the name\'s own, beside its sibling names',
+        (prompt, name) => {
+            const project = tracksNamed([name, 'Lo', 'Drums', 'Room', 'Keys']);
+            const id = trackIdNamed(project, name);
+
+            expect(resolveTrack(prompt, id, project)).toEqual(resolvedTo(id, name, 'exact-name'));
         }
     );
 

@@ -45,6 +45,10 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
         buildOfflineModulatorPlans: actual.buildOfflineModulatorPlans,
         getAutomationLanes: vi.fn<typeof import('#/modules/Automation/useCases').getAutomationLanes>(() => []),
         isExactAutomationLaneSnapshots: actual.isExactAutomationLaneSnapshots,
+        clipAutomationMoveStateMatches: actual.clipAutomationMoveStateMatches,
+        getClipAutomationMoveState: actual.getClipAutomationMoveState,
+        isExactClipAutomationMoveSnapshots: actual.isExactClipAutomationMoveSnapshots,
+        restoreClipAutomationMoveState: actual.restoreClipAutomationMoveState,
     };
 });
 

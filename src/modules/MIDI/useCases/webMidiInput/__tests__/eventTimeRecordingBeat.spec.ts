@@ -9,6 +9,7 @@ import {
     transportStore,
 } from '#/modules/Transport/stores';
 
+import { fillMidiRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { mapNativeMidiTimestamp } from '../../../repositories/webMidi/mapNativeMidiTimestamp';
 import { resetChannelControllerState } from '../../../repositories/webMidi/resetChannelControllerState';
@@ -17,6 +18,10 @@ import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabl
 import { setTargetTrackId } from '../../../repositories/webMidi/setTargetTrackId';
 import { activeNotes } from '../../../repositories/webMidi/state';
 
+beforeEach(() => {
+    fillMidiRegisteredPorts();
+});
+
 const audio_clock = vi.hoisted(() => ({ currentTime: 1.1, sampleRate: 48000 }));
 const ensure_track_strip = vi.hoisted(() => vi.fn());
 const apply_note_expression = vi.hoisted(() => vi.fn());
@@ -24,6 +29,7 @@ const apply_note_expression = vi.hoisted(() => vi.fn());
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
         findMidiTransformDevice: actual.findMidiTransformDevice,
@@ -42,7 +48,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
-        soundsNativeNotes: () => false,
+        takesCarriedNativeNotes: () => false,
         startFaustNote: vi.fn(),
         writeNativeBuiltinParameters: vi.fn(),
     };

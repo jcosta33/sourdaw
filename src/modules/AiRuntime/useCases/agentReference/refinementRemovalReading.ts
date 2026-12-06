@@ -3,6 +3,8 @@ import { type ProposalGroundingBasis } from '../../models/ProposalGroundingBasis
 
 import { type RefinementClause } from './bindRefinementFigure';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
+import { NAME_QUOTE_CLOSERS, NAME_QUOTE_OPENERS } from './groundingStrategies/findStatedNameSpans';
+import { getRetractionCues } from './groundingStrategies/getRetractionCues';
 import { proposalCommandShape } from './proposalCommandShape';
 import { readExplicitProtections, type ProtectionReading } from './readExplicitProtections';
 import { refinementCardCommands, type CommandView } from './refinementCardCommands';
@@ -116,12 +118,26 @@ function readOtherNegation(
     };
 }
 
+function isStandaloneRetractionCue(clause: RefinementClause): boolean {
+    const trimmed = clause.text.trim();
+    const first = trimmed[0] ?? '';
+    const last = trimmed.at(-1) ?? '';
+    if (NAME_QUOTE_OPENERS.includes(first) && NAME_QUOTE_CLOSERS.includes(last)) {
+        return false;
+    }
+    const normalized = normalizedClause(clause);
+    return normalized.length > 0 && getRetractionCues(normalized).some((cue) => cue.text === normalized);
+}
+
 /**
  * A clause that is nothing but a whole object name right after a removal ("remove the guitar pan and
  * the vocal gain") continues that removal; any other clause there is read on its own. A clause stating
- * a figure continues nothing, which the removal clause reading checks for every removal it reads.
+ * a figure or a standalone unquoted retraction cue continues nothing.
  */
 function readRemovalContinuation(clause: RefinementClause, candidates: readonly ReferenceCandidate[]): string | null {
+    if (isStandaloneRetractionCue(clause)) {
+        return null;
+    }
     const text = normalizedClause(clause);
     return refinementRequestReading.resolveReference(text, candidates) === null ? null : text;
 }
@@ -433,6 +449,11 @@ function readRefinementRemovals(input: {
     };
 }
 
+/** What to ask of a clause beside a removal that may withdraw or qualify it, whichever route read the removal. */
+function askQualifierBesideRemoval(clauseText: string): string {
+    return `"${clauseText.trim()}" beside a removal does not say whether that change is removed. Name each pending change to remove, as in "remove the snare".`;
+}
+
 /**
  * How a refinement's removal, negation and protection clauses read against the pending card it refines,
  * before any value clause is read.
@@ -440,4 +461,5 @@ function readRefinementRemovals(input: {
 export const refinementRemovalReading = {
     read: readRefinementRemovals,
     negatedClauseReason: NEGATED_CLAUSE_REASON,
+    askQualifierBesideRemoval,
 } as const;

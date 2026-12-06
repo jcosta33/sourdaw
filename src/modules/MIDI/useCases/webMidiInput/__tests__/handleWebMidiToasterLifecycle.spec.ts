@@ -17,6 +17,7 @@ vi.mock('../../../repositories/webMidi/getTargetTrackId', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
         findMidiTransformDevice: actual.findMidiTransformDevice,
@@ -30,7 +31,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         writeNativeBuiltinParameters: vi.fn(),
         applyNoteExpression: vi.fn(),
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         audioEngine: {
             context: {
                 currentTime: 2,

@@ -18,6 +18,8 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
@@ -77,6 +79,11 @@ import { isMidiNoteEvent } from '../isMidiNoteEvent';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 import { GENERATIVE_MIDI_EXCLUSION_REASON } from '../nativeMidiNoteSink';
 import { projectLiveMidiProgramme, type LiveMidiProgrammeInput } from '../projectLiveMidiProgramme';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillTransportRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -1456,5 +1463,134 @@ describe('projectLiveMidiProgramme for a take a split or Delete Time freezes, ag
             expect(occurrencesOf('chance-1')).toEqual([0, 1, 2, 3]);
             expect(frozen.filter(outsideTheRestart)).toEqual(live.filter(outsideTheRestart));
         });
+    });
+});
+
+describe('projectLiveMidiProgramme track MIDI FX', () => {
+    function device(
+        type: 'arp' | 'velocity' | 'probability',
+        parameterValues: Record<string, number>,
+        bypassed = false
+    ) {
+        return { id: `fx-${type}`, name: type, type, bypassed, parameterValues };
+    }
+
+    const chord = [
+        note({ id: 'c4', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }),
+        note({ id: 'e4', pitch: 64, startBeat: 1, duration: 1, velocity: 100 }),
+    ];
+
+    /** [pitch, startBeat, durationBeats, velocity] per note, at 120 bpm where one beat is half a second. */
+    function programmeNotes(midiFx: Track['midiFx']): number[][] {
+        const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
+        const track = createTrack({ id: 'midi-1', devices: [instrument('d1', 'i1')], clips: [clip], midiFx });
+        const programme = projectProgramme({ stripTracks: [track], notesByClipId: { 'clip-1': chord } });
+        const events = programme.targets.flatMap((target) => target.events).filter(isMidiNoteEvent);
+        const ons = events.filter((event) => event.isNoteOn);
+        const notes = ons.map((on) => {
+            const off = events.find((event) => !event.isNoteOn && event.note === on.note && event.time > on.time);
+            return [
+                on.note,
+                on.time / SECONDS_PER_BEAT,
+                ((off?.time ?? on.time) - on.time) / SECONDS_PER_BEAT,
+                on.velocity,
+            ];
+        });
+        return notes.sort((left, right) => (left[1] ?? 0) - (right[1] ?? 0) || (left[0] ?? 0) - (right[0] ?? 0));
+    }
+
+    // The same table the live synth, live Yeast and offline route specs pin, so equal tables are parity on every route.
+    it.each([
+        {
+            name: 'no device',
+            midiFx: [],
+            expected: [
+                [60, 1, 1, 100],
+                [64, 1, 1, 100],
+            ],
+        },
+        {
+            name: 'an arpeggiator',
+            midiFx: [device('arp', { rate: 0.5, mode: 0 })],
+            expected: [
+                [60, 1, 0.5, 100],
+                [64, 1.5, 0.5, 100],
+            ],
+        },
+        {
+            name: 'a velocity device',
+            midiFx: [device('velocity', { scale: 0.5, offset: 10 })],
+            expected: [
+                [60, 1, 1, 60],
+                [64, 1, 1, 60],
+            ],
+        },
+        { name: 'a probability device at 0 percent', midiFx: [device('probability', { chance: 0 })], expected: [] },
+        {
+            name: 'a bypassed arpeggiator',
+            midiFx: [device('arp', { rate: 0.5, mode: 0 }, true)],
+            expected: [
+                [60, 1, 1, 100],
+                [64, 1, 1, 100],
+            ],
+        },
+    ])('projects $name as the law says', ({ midiFx, expected }) => {
+        expect(programmeNotes(midiFx)).toEqual(expected);
+    });
+});
+
+describe('projectLiveMidiProgramme track MIDI FX on a frozen take', () => {
+    const takeLanes: LiveMidiProgrammeInput['takeLanes'] = {
+        lanes: [
+            {
+                id: 'lane-midi',
+                trackId: 'midi-1',
+                takes: [
+                    {
+                        id: 'selected',
+                        clipId: 'original',
+                        name: 'Selected',
+                        startBeat: 0,
+                        endBeat: 4,
+                        selected: true,
+                        sourceOffsetBeats: 5,
+                        recordingPassIndex: 1,
+                        midiSource: {
+                            sourceClipId: 'original',
+                            sourceEntryBeat: 5,
+                            sourceEndBeat: 9,
+                            phaseHeadBeat: 0,
+                            passLengthBeats: 4,
+                            rows: {
+                                notes: {
+                                    present: true,
+                                    value: [
+                                        note({ id: 'selected-row', pitch: 60, startBeat: 5.5, recordingPassIndex: 1 }),
+                                    ],
+                                },
+                                controlChanges: { present: false, value: [] },
+                                pitchBends: { present: false, value: [] },
+                            },
+                        },
+                    },
+                ],
+                activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'selected' }],
+            },
+        ],
+    };
+
+    it('applies the chain to the notes of the selected frozen source', () => {
+        const clip = midiClip({ id: 'original', trackId: 'midi-1', endBeat: 4 });
+        const midiFx: Track['midiFx'] = [
+            { id: 'fx-velocity', name: 'velocity', type: 'velocity', bypassed: false, parameterValues: { scale: 0.5 } },
+        ];
+        const track = createTrack({ id: 'midi-1', devices: [instrument('d1', 'i1')], clips: [clip], midiFx });
+
+        const programme = projectProgramme({ stripTracks: [track], takeLanes });
+
+        const noteOns = programme.targets.flatMap((target) => target.events).filter(isMidiNoteEvent);
+        expect(noteOns.filter((event) => event.isNoteOn).map((event) => [event.note, event.velocity])).toEqual([
+            [60, 50],
+        ]);
     });
 });

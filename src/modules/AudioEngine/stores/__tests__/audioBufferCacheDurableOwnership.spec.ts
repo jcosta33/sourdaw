@@ -26,6 +26,17 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = 10_000_000_000_000;
 const THIRTY_ONE_DAYS_AGO = NOW - 31 * DAY_MS;
 
+/** The warning a collection logs when it reads the ownership port before the
+ * composition root filled it: the read throws, naming the registrar. */
+const UNFILLED_OWNERSHIP_PORT_FAILURE_FIELDS = {
+    error: expect.objectContaining({
+        message: expect.stringContaining(
+            'durable audio buffer ownership is not registered; call initAudioBufferCacheAccess()'
+        ),
+    }),
+};
+const UNFILLED_OWNERSHIP_PORT_FAILURE = expect.objectContaining(UNFILLED_OWNERSHIP_PORT_FAILURE_FIELDS);
+
 type ProductionRoutes = {
     audioBufferCache: typeof import('../audioBufferCache').audioBufferCache;
     garbageCollectCachedAudioBuffersByAge: typeof import('../../useCases/garbageCollectCachedAudioBuffersByAge').garbageCollectCachedAudioBuffersByAge;
@@ -124,7 +135,6 @@ describe('audioBufferCache durable ownership', () => {
     afterEach(async () => {
         await lockManager.locks.request('sourdaw:project-audio-storage', { mode: 'exclusive' }, async () => undefined);
         await flushIndexedDbTasks();
-        routes.setDurableAudioBufferOwnershipProvider(null);
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
@@ -330,7 +340,7 @@ describe('audioBufferCache durable ownership', () => {
             );
         });
 
-        it('deletes nothing when no ownership provider is registered', async () => {
+        it('deletes nothing and names the registrar when no ownership provider is registered', async () => {
             seedOrdinaryEntry(controls, 'ancient', THIRTY_ONE_DAYS_AGO);
             seedOrdinaryEntry(controls, 'fresh', NOW);
 
@@ -340,7 +350,8 @@ describe('audioBufferCache durable ownership', () => {
             expect(controls.committed.has('ancient')).toBe(true);
             expect(controls.committed.has('fresh')).toBe(true);
             expect(mocks.loggerWarn).toHaveBeenCalledWith(
-                '[audioBufferCache] Durable ownership provider is unavailable; deletion refused'
+                '[audioBufferCache] Age-based collection failed',
+                UNFILLED_OWNERSHIP_PORT_FAILURE
             );
         });
     });
@@ -405,6 +416,10 @@ describe('audioBufferCache durable ownership', () => {
                 sizeInBytes: 4,
                 freezeProjectId: 200,
             });
+            expect(mocks.loggerWarn).toHaveBeenCalledWith(
+                '[audioBufferCache] Freeze-file collection failed',
+                UNFILLED_OWNERSHIP_PORT_FAILURE
+            );
         });
     });
 
@@ -453,6 +468,10 @@ describe('audioBufferCache durable ownership', () => {
                 lastAccessed: THIRTY_ONE_DAYS_AGO,
                 sizeInBytes: 4,
             });
+            expect(mocks.loggerWarn).toHaveBeenCalledWith(
+                '[audioBufferCache] Size-based collection failed',
+                UNFILLED_OWNERSHIP_PORT_FAILURE
+            );
         });
 
         it('deletes nothing when the cross-renderer storage lock is unavailable', async () => {
@@ -549,6 +568,14 @@ describe('audioBufferCache durable ownership', () => {
 
             expect(controls.committed.has('remove-unknown')).toBe(true);
             expect(controls.committed.has('clear-unknown')).toBe(true);
+            expect(mocks.loggerWarn).toHaveBeenCalledWith(
+                '[audioBufferCache] Audio buffer removal failed',
+                expect.objectContaining({ id: 'remove-unknown', ...UNFILLED_OWNERSHIP_PORT_FAILURE_FIELDS })
+            );
+            expect(mocks.loggerWarn).toHaveBeenCalledWith(
+                '[audioBufferCache] Audio buffer store clear failed',
+                UNFILLED_OWNERSHIP_PORT_FAILURE
+            );
         });
 
         it('a delayed old remove cannot delete or tombstone a newer replacement', async () => {

@@ -13,6 +13,8 @@ import {
 } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -68,6 +70,11 @@ import { setWarpState, warpStates } from '../../../stores/warpStates';
 import * as splitClipUseCase from '../../../useCases/clipEditing/splitClip';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { handleSplitClip } from '../handleSplitClip';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 const noActionHistoryMetadataPort = {
     record: () => [],

@@ -85,6 +85,8 @@ export { getGrooveExtractionActionErrorCode } from './grooveTemplates/getGrooveE
 export { getScopedGrooveAssignment } from './grooveTemplates/getScopedGrooveAssignment';
 export { getScopedGrooveConsumerId } from './grooveTemplates/getScopedGrooveConsumerId';
 export { getCanonicalGrooveTemplateKey } from './grooveTemplates/getCanonicalGrooveTemplateKey';
+export { getGrooveSourceClipName } from './grooveTemplates/getGrooveSourceClipName';
+export { resolveGrooveExtractionTemplateId } from './grooveTemplates/resolveGrooveExtractionTemplateId';
 export { getGrooveTemplate } from './grooveTemplates/getGrooveTemplate';
 export { getSupportedGrooveSubdivisions } from './grooveTemplates/getSupportedGrooveSubdivisions';
 export { getStraightGrooveTemplateId } from './grooveTemplates/getStraightGrooveTemplateId';
@@ -126,6 +128,7 @@ export { addMidiNote } from './midiNoteCrud/addMidiNote';
 export { appendMidiNotes } from './midiNoteCrud/appendMidiNotes';
 export { batchAddMidiNotes } from './midiNoteCrud/batchAddMidiNotes';
 export { duplicateClipNotes } from './midiNoteCrud/duplicateClipNotes';
+export { findEditableBaseMidiClip } from './midiNoteCrud/findEditableBaseMidiClip';
 export { getNotesForClip } from './midiNoteCrud/getNotesForClip';
 export { isMidiRowCoordinateCapture } from './midiNoteCrud/isMidiRowCoordinateCapture';
 export { getMidiClipNotesSnapshot } from './midiNoteTransforms/getMidiClipNotesSnapshot';

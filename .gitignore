@@ -42,7 +42,7 @@ target/
 # Guard failure receipts produced on resource-guard failures
 .agents/guard-failures/
 
-# Guard-owned temporary storage and bounded lifecycle test/install fixtures
+# Legacy guard-owned temporary storage, now outside the checkout, and bounded lifecycle test/install fixtures
 .agents/guard-storage/
 .agents/guard-storage-fixtures/
 

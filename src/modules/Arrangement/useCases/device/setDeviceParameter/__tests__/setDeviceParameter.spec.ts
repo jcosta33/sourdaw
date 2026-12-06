@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, setActionHistoryMetadataPort } from '#/modules/Command/useCases';
@@ -10,6 +11,10 @@ import { defaultTrackState, trackStore } from '../../../../stores/trackStore';
 import { setDeviceParameter } from '../setDeviceParameter';
 
 import type { TrackState } from '../../../../repositories/track/getTrackState';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const mocks = vi.hoisted(() => {
     const transportStoreValue: unknown = { isPlaying: false };

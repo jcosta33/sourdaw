@@ -17,6 +17,7 @@ import {
     type ClipAutomationLaneSnapshot,
     type ClipSatelliteEntrySnapshot,
     type ClipSatelliteGainEnvelopeSnapshot,
+    type ClipSatelliteWarpStateSnapshot,
     type ClipSplitActionSnapshot,
     type ClipStateSnapshot,
     type CompRegionSnapshot,
@@ -257,6 +258,18 @@ export type ArrangementClipAppAction =
                * recorded replays set it.
                */
               expectedMidiOffsetBeats?: number;
+              /**
+               * The loop anchor a recorded MIDI inverse or redo requires before it writes (`null`: the clip
+               * carries none), so a peer change of the anchor between the trim and its replay is a conflict.
+               * Only recorded replays set it; entries recorded before the field existed replay unguarded on it.
+               */
+              expectedLoopOriginBeat?: number | null;
+              /**
+               * The exact anchor a recorded MIDI redo writes (`null`: none), so redo restores what the forward
+               * trim left instead of re-deriving it from a loop flag a peer may have changed. Only a recorded
+               * redo sets it, and it takes precedence over `loopOriginBeat`.
+               */
+              appliedLoopOriginBeat?: number | null;
               /** Owner-bound inverse/redo capture; never supplied by a fresh provider request. */
               midiRowCoordinates?: MidiRowCoordinateCapture;
           };
@@ -556,6 +569,14 @@ export type ArrangementClipAppAction =
                   loopOriginBeat?: number;
                   audioLoopPassOriginBeat?: number;
               };
+              /**
+               * The clip-scoped automation lanes a recorded inverse or redo requires before it writes, exactly as
+               * the other leg left them, so a peer edit of a point refuses the replay. Set together with
+               * `automationLanes`; entries recorded before the fields existed shift the lanes by the applied delta.
+               */
+              expectedAutomationLanes?: ClipAutomationLaneActionSnapshot[];
+              /** The exact clip-scoped lanes a recorded inverse or redo writes, point positions included. */
+              automationLanes?: ClipAutomationLaneActionSnapshot[];
           };
       }
     | { type: 'crossfadeClips'; payload: { clipAId: string; clipBId: string; durationBeats?: number } }
@@ -760,7 +781,17 @@ export type ArrangementClipAppAction =
               plan?: TransientQuantizePlanSnapshot;
           };
       }
-    | { type: 'enableWarping'; payload: { clipId: string } };
+    | { type: 'enableWarping'; payload: { clipId: string } }
+    | {
+          type: 'setClipWarpState';
+          payload: {
+              clipId: string;
+              /** The clip's whole warp state after the edit; a default state stores as absent. */
+              warpState: ClipSatelliteWarpStateSnapshot;
+              /** When present, the live warp state must equal this or the write conflicts. */
+              expectedWarpState?: ClipSatelliteWarpStateSnapshot;
+          };
+      };
 
 declare module '#/utils/handlerContract' {
     // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration-merging target: a type alias cannot merge

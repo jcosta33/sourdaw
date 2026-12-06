@@ -71,9 +71,12 @@ The native audio, DSP and plugin-hosting bodies, plus the Node addon that expose
   call's clone of its runtime, the unload-all writer on the plugin-runtime gate) is attached once
   that hold is released, never left for an unrelated later batch: the refusal owes a re-attach
   against the hold (`host/dormant_attach_wake.rs`), and the release wakes a worker that runs the
-  batch's own attach pass under the graph registry guard, with ring room reserved first for every
-  command each attach pushes, and emits `plugins-attached` for what it took
-  (`commands/dormant_reattach.rs`). Every dormant clone carries the release it owes
+  batch's own attach pass under the graph registry guard and emits `plugins-attached` for what it
+  took (`commands/dormant_reattach.rs`). Every engine-lock holder may push onto the command ring,
+  so the attach reserves room for a bounded chunk under one engine-lock hold (the only hold that may
+  wait, boundedly, on the callback draining) and makes every push of that chunk under a second hold
+  that re-checks the room and waits on nothing; room spent in between, a full ring and a stalled
+  reservation leave the chunk dormant and owe a re-attach (`commands/plugins.rs`). Every dormant clone carries the release it owes
   (`RuntimeClone`, `DormantRuntimeRelease`); a call's refusal is owed to the refused runtime alone,
   and the attach's own lease and the holds a pass causes wake nothing, so a refused instance is
   retried only when its own hold changes. The quit cascade closes the re-attach before it closes

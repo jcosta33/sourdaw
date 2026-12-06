@@ -5,6 +5,7 @@ import { type ReactElement } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
 import {
@@ -18,6 +19,7 @@ import {
     cacheAudioBuffer,
     clearRuntimeCachedAudioBuffers,
     configureDurableAudioBufferOwnership,
+    configureHistoryAudioBufferReferences,
     configureLiveAudioBufferReferences,
     getAudioContext,
     getCachedAudioBuffer,
@@ -57,6 +59,10 @@ import { createTrack } from '../../useCases/createTrack';
 import { getArrangementHandlers } from '../../useCases/getArrangementHandlers';
 import { useTimelineFileDrop } from '../hooks/useTimelineFileDrop';
 import { TimelineEmptyMenu } from '../views/TimelineEmptyMenu';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const decoding = { decode: vi.fn<AudioContext['decodeAudioData']>() };
 
@@ -203,6 +209,7 @@ describe('manual timeline import residency through real placement', () => {
                 track.clips.flatMap((clip) => (clip.audioBufferId ? [clip.audioBufferId] : []))
             )
         );
+        configureHistoryAudioBufferReferences(() => []);
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
         await clearRuntimeCachedAudioBuffers();
         cacheWrites = vi.spyOn(audioBufferCache, 'set');
@@ -211,11 +218,9 @@ describe('manual timeline import residency through real placement', () => {
     afterEach(async () => {
         cleanup();
         vi.restoreAllMocks();
-        configureLiveAudioBufferReferences(null);
         await settleAudioPersistence();
         await clearRuntimeCachedAudioBuffers();
         await settleAudioPersistence();
-        configureDurableAudioBufferOwnership(null);
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
