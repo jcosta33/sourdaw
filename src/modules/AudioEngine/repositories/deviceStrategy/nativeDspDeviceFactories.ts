@@ -42,6 +42,8 @@ export type NativeDspNode = {
     ready: Promise<Record<string, unknown>>;
     runtimeFailure?: Promise<never>;
     runtimeHealthCheck?: () => Promise<void>;
+    /** Posts an offline neural patch through the node's own target and sequence before setup completes. */
+    applyOfflineNeuralPatch?: (patch: Record<string, unknown>) => void;
     /** Consumes captured setup before the constructed strategy can admit rendering. */
     completeOfflineSetup?: () => Promise<void>;
     /** Set by every latent device: its engine's latency in frames after every parameter already posted. */

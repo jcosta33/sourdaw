@@ -9195,7 +9195,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -9599,11 +9599,6 @@
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
-    "src/modules/AudioEngine/useCases/offlineRender/captureOfflineRenderInput.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
