@@ -1820,4 +1820,71 @@ describe('live Grinder NAM reload hydration', () => {
         expect(errorSpy).toHaveBeenCalledTimes(1);
         expect(notifyUser).toHaveBeenCalledTimes(1);
     });
+
+    it('fences a pending applyRectifierHeavyRuntime rejection when CRDT reconciliation hydrates a newer imported model', async () => {
+        const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => {});
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const entryB = makeImportedEntry('amp-b', MODEL_B_DOCUMENT);
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [entryA, entryB],
+        });
+        const encodedA = encodeGrinderPatchCommands(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: entryA.profile,
+            })
+        );
+        const valuesA = Object.fromEntries(
+            encodedA.flatMap((cmd) => (cmd.kind === 'parameter' ? [[cmd.key, cmd.value]] : []))
+        );
+        const deviceA: Device = {
+            id: 'grinder-crdt-supersede',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: valuesA,
+        };
+        seedProjectDevice('track-1', deviceA);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [deviceA])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        const pendingPlay = Promise.withResolvers<void>();
+        const applying = applyRectifierHeavyRuntime(
+            {
+                trackId: 'track-1',
+                deviceId: 'grinder-crdt-supersede',
+                presetId: 'gr-rectifier-heavy' as const,
+                direction: 'undo' as const,
+                deviceIds: ['grinder-crdt-supersede'],
+                ownerIncarnation: { trackObjectId: 'track-obj-1', deviceObjectId: 'device-obj-1' },
+                before: valuesA,
+                after: { neuralModelMode: 0, neuralModelSlot: 0 },
+            },
+            { play: () => pendingPlay.promise, readEffectiveValue: () => undefined }
+        );
+
+        // CRDT edit switches the device to entryB and hydrates it while entryA's preset play() is still pending.
+        const deviceB: Device = { ...deviceA, parameterValues: makeSavedParams(entryB) };
+        seedProjectDevice('track-1', deviceB);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [deviceB])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        reconcileGrinderNeuralModelsFromProject();
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-crdt-supersede')).toBe(entryB.profile.modelDigest);
+
+        // Stale entryA rejection must be fenced by markHydrated's syncGeneration bump and must NOT clear entryB's digest.
+        pendingPlay.reject(new Error('stale entryA refused'));
+        await applying;
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-crdt-supersede')).toBe(entryB.profile.modelDigest);
+        expect(errorSpy).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
 });
