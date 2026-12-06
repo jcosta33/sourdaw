@@ -12,14 +12,9 @@ export type WrittenValueTarget = {
     instruction?: AgentReferenceTextRange;
 };
 
-/**
- * Collects every batch call's written value strings together with that writing call's instruction
- * range (when known), plus the deduplicated batch-wide list of written strings.
- */
-export function collectBatchWrittenValueTargets<
-    Call extends { name: string; arguments: Readonly<Record<string, unknown>> },
-    Scope,
->(input: {
+type BatchCallShape = { name: string; arguments: Readonly<Record<string, unknown>> };
+
+type CollectBatchWrittenValueTargetsInput<Call extends BatchCallShape, Scope> = {
     calls: readonly Call[];
     catalog: GroundingCatalog;
     compilerTargetOverridesByCallIndex: ReadonlyMap<number, unknown> | undefined;
@@ -46,7 +41,15 @@ export function collectBatchWrittenValueTargets<
     stripBinding: (call: Call) => Call;
     transformCallCount: number;
     workflowCapabilityId: WorkflowCapabilityId | undefined;
-}): { valueTexts: string[]; writtenValueTargets: WrittenValueTarget[] } {
+};
+
+/**
+ * Collects every batch call's written value strings together with that writing call's instruction
+ * range (when known), plus the deduplicated batch-wide list of written strings.
+ */
+export function collectBatchWrittenValueTargets<Call extends BatchCallShape, Scope>(
+    input: CollectBatchWrittenValueTargetsInput<Call, Scope>
+): { valueTexts: string[]; writtenValueTargets: WrittenValueTarget[] } {
     const {
         calls,
         catalog,
@@ -72,7 +75,7 @@ export function collectBatchWrittenValueTargets<
         }
         const sameActionCalls = calls.filter((candidate) => candidate.name === call.name);
         const actionOrdinal = calls.slice(0, index).filter((candidate) => candidate.name === call.name).length;
-        const scope = resolveActionPromptScope({
+        const scopeInput: Parameters<typeof resolveActionPromptScope>[0] = {
             actionName: call.name,
             actionOrdinal,
             assertedArguments: stripBinding(call).arguments,
@@ -86,8 +89,11 @@ export function collectBatchWrittenValueTargets<
             sameActionAssertedArguments: sameActionCalls.map((candidate) => candidate.arguments),
             sameActionCallCount: sameActionCalls.length,
             statedNames,
-            ...(workflowCapabilityId === undefined ? {} : { workflowCapabilityId }),
-        });
+        };
+        if (workflowCapabilityId !== undefined) {
+            scopeInput.workflowCapabilityId = workflowCapabilityId;
+        }
+        const scope = resolveActionPromptScope(scopeInput);
         const instruction = getInstructionRange(scope);
         for (const value of values) {
             valueTexts.add(value);

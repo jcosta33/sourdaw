@@ -30,7 +30,7 @@ function blankExcludedInstructionText(
     const negatedStarts = new Set(negatedRanges.map((range) => range.start));
     const restrictionRanges = findTrackControlRestrictionStarts(baseMasked).map((start) => ({
         start,
-        end: getMaskedInstructionEnd(baseMasked, clauses, start, catalog, negatedStarts),
+        end: getMaskedInstructionEnd({ maskedText: baseMasked, clauses, start, catalog, negatedStarts }),
     }));
     return {
         baseMasked,
@@ -73,7 +73,13 @@ export function readScopedNumericInstructionPrompt(input: {
             context,
             catalog
         );
-        const end = getMaskedInstructionEnd(baseMasked, clauses, instructionRange.start, catalog, negatedStarts);
+        const end = getMaskedInstructionEnd({
+            maskedText: baseMasked,
+            clauses,
+            start: instructionRange.start,
+            catalog,
+            negatedStarts,
+        });
         scoped = withoutExcluded.slice(instructionRange.start, Math.max(instructionRange.end, end));
     }
     return maskWrittenValues(maskNumericTrackNonPositions(scoped, context), valueTexts, context);

@@ -2749,10 +2749,11 @@ describe('compiled mute and solo targets read every stated numeric track positio
         const vocalsSynth = { id: 'device-mix-vocals-synth', type: 'builtin-synth', bypassed: false, name: 'Synth #1' };
         const synthVocals = createTrack({ id: 'track-synth-vocals', name: 'Vocals', devices: [vocalsSynth] });
         const synthKeys = createTrack({ id: 'track-synth-keys', name: 'Keys', kind: 'midi', devices: [] });
+        const baseDeviceTypes = mixContext.availableDeviceTypes ?? [];
         const synthContext: ProjectContext = {
             ...mixContext,
             tracks: [synthVocals, synthKeys, master],
-            availableDeviceTypes: [...(mixContext.availableDeviceTypes ?? []), { id: 'builtin-synth', name: 'Synth' }],
+            availableDeviceTypes: [...baseDeviceTypes, { id: 'builtin-synth', name: 'Synth' }],
         };
 
         it('grounds a device literally named "Synth #1" in "Bypass Synth #1."', () => {

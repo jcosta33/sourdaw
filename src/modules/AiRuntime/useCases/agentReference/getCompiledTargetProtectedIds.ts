@@ -39,10 +39,10 @@ function readReferencedIds(
     })
         .candidates.filter((candidate) => candidate.evidence.includes('selection'))
         .map((candidate) => candidate.id);
-    const numericTrackIds =
-        getAgentReferenceCapabilityKind(capability) === 'track'
-            ? readNumericTrackPositionIds(maskNumericTrackNonPositions(text, context), context)
-            : [];
+    let numericTrackIds: string[] = [];
+    if (getAgentReferenceCapabilityKind(capability) === 'track') {
+        numericTrackIds = readNumericTrackPositionIds(maskNumericTrackNonPositions(text, context), context);
+    }
     return [
         ...new Set([
             ...readStatedNaming(text, capability, context, dependencyId).ids,
@@ -64,10 +64,7 @@ export function getCompiledTargetProtectedIds(input: {
     prompt: string;
     readWithNamedOwners: (
         read: ReferenceReader,
-        text: string,
-        capability: Capability,
-        context: ProjectContext,
-        dependencyId?: string
+        query: { text: string; capability: Capability; context: ProjectContext; dependencyId?: string }
     ) => string[];
     requestProtections?: BoundRequestProtections;
     restrictionRanges: readonly AgentReferenceTextRange[];
@@ -114,7 +111,12 @@ export function getCompiledTargetProtectedIds(input: {
     const genericRestrictions = blankRanges(prompt, consumed, ' ');
     for (const range of [...input.restrictionRanges, ...matchingNegatedRanges]) {
         const restriction = genericRestrictions.slice(range.start, range.end);
-        for (const id of readWithNamedOwners(readReferencedIds, restriction, capability, context, dependencyId)) {
+        for (const id of readWithNamedOwners(readReferencedIds, {
+            text: restriction,
+            capability,
+            context,
+            dependencyId,
+        })) {
             genericRestrictionIds.add(id);
         }
         // "leave Bass Verse unchanged" protects the clip, not every object on a track named Bass.

@@ -5259,6 +5259,7 @@ function groundToolCall({
             valueTexts: getWrittenValueTexts(call),
         });
         if (
+            compiledTargetAuthority !== null &&
             numericPromptScope !== null &&
             compilerTargetOverride !== undefined &&
             'stableIds' in compilerTargetOverride &&

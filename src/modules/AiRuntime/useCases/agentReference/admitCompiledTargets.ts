@@ -189,11 +189,9 @@ type ReferenceReader = (
  */
 function readWithNamedOwners(
     read: ReferenceReader,
-    text: string,
-    capability: Capability,
-    context: ProjectContext,
-    dependencyId?: string
+    query: { text: string; capability: Capability; context: ProjectContext; dependencyId?: string }
 ): string[] {
+    const { text, capability, context, dependencyId } = query;
     const named = read(text, capability, context, dependencyId);
     if (dependencyId !== undefined || !TRACK_DEPENDENT_CAPABILITIES.has(capability)) {
         return named;
@@ -269,10 +267,12 @@ function listsSelectionBesideName(text: string, capability: Capability, context:
  * one it names.
  */
 function readsSelectionReference(text: string, capability: Capability, context: ProjectContext): boolean {
-    const namesObject =
-        getAgentReferenceCapabilityKind(capability) === 'track'
-            ? namesTrack(text, context)
-            : namesObjectByName(text, capability, context);
+    let namesObject: boolean;
+    if (getAgentReferenceCapabilityKind(capability) === 'track') {
+        namesObject = namesTrack(text, context);
+    } else {
+        namesObject = namesObjectByName(text, capability, context);
+    }
     return !namesObject || listsSelectionBesideName(text, capability, context);
 }
 
@@ -362,7 +362,13 @@ function getRestrictionRanges(
 ): AgentReferenceTextRange[] {
     return findTrackControlRestrictionStarts(request.maskedPrompt).map((start) => ({
         start,
-        end: getMaskedInstructionEnd(request.maskedPrompt, request.clauses, start, catalog, negatedStarts),
+        end: getMaskedInstructionEnd({
+            maskedText: request.maskedPrompt,
+            clauses: request.clauses,
+            start,
+            catalog,
+            negatedStarts,
+        }),
     }));
 }
 
@@ -402,13 +408,14 @@ function listActedDeviceNames(input: RequestReadingInput): string[] {
 }
 
 /** The whole request with its restrictions, negated action clauses, and the values the batch writes blanked. */
-function getRequestText(
-    input: RequestReadingInput,
-    request: MaskedRequest,
-    restrictionRanges: readonly AgentReferenceTextRange[],
-    negatedActionRanges: readonly NegatedActionRange[],
-    negatedStarts: ReadonlySet<number>
-): string {
+function getRequestText(params: {
+    input: RequestReadingInput;
+    request: MaskedRequest;
+    restrictionRanges: readonly AgentReferenceTextRange[];
+    negatedActionRanges: readonly NegatedActionRange[];
+    negatedStarts: ReadonlySet<number>;
+}): string {
+    const { input, request, restrictionRanges, negatedActionRanges, negatedStarts } = params;
     const excludedRanges = [...restrictionRanges, ...negatedActionRanges];
     const unrestricted = blankRanges(request.prompt, excludedRanges, ' ');
     return maskScopedWrittenValues({
@@ -618,9 +625,10 @@ function statesTrack(text: string, trackId: string, context: ProjectContext): bo
  */
 function readOwnerTexts(texts: EvidenceTexts, context: ProjectContext): string[] {
     const maskedScoped = maskNumericTrackNonPositions(texts.scoped, context);
-    return readTrackPosition(maskedScoped) === undefined || hasNumericTrackPositionSyntax(maskedScoped)
-        ? [texts.scoped]
-        : [texts.scoped, texts.whole];
+    if (readTrackPosition(maskedScoped) === undefined || hasNumericTrackPositionSyntax(maskedScoped)) {
+        return [texts.scoped];
+    }
+    return [texts.scoped, texts.whole];
 }
 
 /** Whether the request states the owner track the instruction picks by. */
@@ -665,12 +673,14 @@ function readEvidence(input: RequestReadingInput, picks: NamePicks, texts: Evide
     const { capability, context, dependencyId } = input;
     const objectNames = getProjectObjectNames(context);
     const text = texts.scoped;
-    const namedIds =
-        picks.names.length > 0 ? readWithNamedOwners(readStatedIds, text, capability, context, dependencyId) : [];
-    const positionIds =
-        picks.names.length > 0 && getAgentReferenceCapabilityKind(capability) === 'track'
-            ? readNumericTrackPositionIds(maskNumericTrackNonPositions(text, context), context)
-            : [];
+    let namedIds: string[] = [];
+    let positionIds: string[] = [];
+    if (picks.names.length > 0) {
+        namedIds = readWithNamedOwners(readStatedIds, { text, capability, context, dependencyId });
+        if (getAgentReferenceCapabilityKind(capability) === 'track') {
+            positionIds = readNumericTrackPositionIds(maskNumericTrackNonPositions(text, context), context);
+        }
+    }
     return {
         text,
         statedIds: [...new Set([...namedIds, ...positionIds])],
@@ -718,10 +728,10 @@ function readRequest(input: RequestReadingInput): RequestReading {
     const negatedActionRanges = getNegatedActionRanges(request.maskedPrompt, request.clauses, input.catalog);
     const negatedStarts = new Set(negatedActionRanges.map((range) => range.start));
     const restrictionRanges = getRestrictionRanges(request, input.catalog, negatedStarts);
-    const instructionEnd =
-        input.instruction === undefined
-            ? undefined
-            : extendInstruction(request, input.instruction, input.catalog, negatedStarts).end;
+    let instructionEnd: number | undefined;
+    if (input.instruction !== undefined) {
+        instructionEnd = extendInstruction(request, input.instruction, input.catalog, negatedStarts).end;
+    }
     const instructionRestrictionRanges = getInstructionRestrictionRanges({
         catalog: input.catalog,
         clauses: request.clauses,
@@ -732,7 +742,7 @@ function readRequest(input: RequestReadingInput): RequestReading {
     });
     const picks = getNamePicks(input);
     const requestText = readOnce(() =>
-        getRequestText(input, request, restrictionRanges, negatedActionRanges, negatedStarts)
+        getRequestText({ input, request, restrictionRanges, negatedActionRanges, negatedStarts })
     );
     const text = readOnce(() => getEvidenceText(input, request, requestText(), negatedStarts));
     return {

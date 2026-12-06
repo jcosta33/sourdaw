@@ -8,7 +8,7 @@ function getProjectDeviceNames(context: ProjectContext): string[] {
     const names = context.tracks.flatMap((track) =>
         track.devices.flatMap((device) => (device.name === undefined ? [] : [device.name]))
     );
-    return [...new Set(names)]
+    return Array.from(new Set(names))
         .filter((name) => name.trim().length > 0 && !/^\d+$/u.test(name.trim()))
         .sort((left, right) => right.length - left.length);
 }

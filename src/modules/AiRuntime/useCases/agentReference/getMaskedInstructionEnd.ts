@@ -7,17 +7,29 @@ import { isNegatedActionClause } from './isNegatedActionClause';
 type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog>;
 type MaskedClause = AgentReferenceTextRange & { masked: string };
 
+function isNegatedClause(
+    clause: MaskedClause,
+    catalog: GroundingCatalog,
+    negatedStarts: ReadonlySet<number> | undefined
+): boolean {
+    if (negatedStarts !== undefined) {
+        return negatedStarts.has(clause.start);
+    }
+    return isNegatedActionClause(clause.masked, catalog);
+}
+
 /**
  * Where an instruction or restriction starting at `start` ends: up to the sentence boundary or
  * the start of the next positive or negated action clause inside that sentence.
  */
-export function getMaskedInstructionEnd(
-    maskedText: string,
-    clauses: readonly MaskedClause[],
-    start: number,
-    catalog: GroundingCatalog,
-    negatedStarts?: ReadonlySet<number>
-): number {
+export function getMaskedInstructionEnd(input: {
+    maskedText: string;
+    clauses: readonly MaskedClause[];
+    start: number;
+    catalog: GroundingCatalog;
+    negatedStarts?: ReadonlySet<number>;
+}): number {
+    const { maskedText, clauses, start, catalog, negatedStarts } = input;
     const sentenceEnd = /[;!?\n]|\.(?!\d)/u.exec(maskedText.slice(start));
     const limit = sentenceEnd === null ? maskedText.length : start + sentenceEnd.index;
     const nextBoundary = clauses.find(
@@ -25,9 +37,7 @@ export function getMaskedInstructionEnd(
             clause.start > start &&
             clause.start < limit &&
             (resolveClauseActionIntent(clause.masked, catalog) !== null ||
-                (negatedStarts !== undefined
-                    ? negatedStarts.has(clause.start)
-                    : isNegatedActionClause(clause.masked, catalog)))
+                isNegatedClause(clause, catalog, negatedStarts))
     );
     return nextBoundary?.start ?? limit;
 }

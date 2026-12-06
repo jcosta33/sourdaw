@@ -3330,11 +3330,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/agentReference/admitCompiledTargets.ts": {
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/agentReference/admitCreativeCommandBatch.ts": {
         "eslint/complexity": {
             "count": 1
@@ -3372,7 +3367,7 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": {
         "eslint/complexity": {
-            "count": 35
+            "count": 34
         },
         "eslint/max-depth": {
             "count": 9

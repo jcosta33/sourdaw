@@ -40,7 +40,7 @@ export function extendCompiledInstruction(input: {
     const { catalog, clause, clauses, maskedPrompt, negatedStarts, prompt } = input;
     const end = Math.max(
         clause.end,
-        getMaskedInstructionEnd(maskedPrompt, clauses, clause.start, catalog, negatedStarts)
+        getMaskedInstructionEnd({ maskedText: maskedPrompt, clauses, start: clause.start, catalog, negatedStarts })
     );
     return { start: clause.start, end: extendOverListLines(prompt, maskedPrompt, end, catalog) };
 }
