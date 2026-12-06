@@ -677,6 +677,7 @@ describe('ElasticEditorPanel', () => {
                 if (!state) {
                     throw new Error('Missing fixture warp state');
                 }
+                state.originalTempo = TEMPO;
                 state.markers = [
                     {
                         id: 'late',
@@ -998,6 +999,125 @@ describe('ElasticEditorPanel', () => {
                 expect(observed.peakXs[0]).toBe(1800);
                 const width = (90 + 8) * BEAT_WIDTH;
                 expect(observed.drawing.fill).toHaveBeenCalledWith(4 * BEAT_WIDTH, 0, width - 4 * BEAT_WIDTH, 120);
+            });
+
+            it('uses base transport tempo instead of clip-start tempo when originalTempo is null and markers exist', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.transport.tempo = 120;
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                        { id: 't1', beat: 4, tempo: 60, curve: 'instant' },
+                    ],
+                };
+                clip.startBeat = 4;
+                clip.endBeat = 8;
+                mocks.source.seconds = 10;
+                const bins = 800;
+                const peaks = new Float32Array(bins);
+                const bin = Math.floor((2 / 10) * bins);
+                peaks[bin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.originalTempo = null;
+                state.markers = [{ id: 'u1', originalBeat: 4, warpedBeat: 4, origin: 'transient-auto', confidence: 1 }];
+                const observed = observeBeatSpace();
+
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-1', 800);
+                expect(mocks.getWaveformPeaks).not.toHaveBeenCalledWith('buf-1', 400);
+                expect(observed.markerXs).toEqual([160]);
+                expect(observed.peakXs).toEqual([160]);
+            });
+
+            it('uses clip-start tempo from the tempo map when originalTempo is null and no markers exist', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.transport.tempo = 120;
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                        { id: 't1', beat: 4, tempo: 60, curve: 'instant' },
+                    ],
+                };
+                clip.startBeat = 4;
+                clip.endBeat = 8;
+                mocks.source.seconds = 60;
+                state.originalTempo = null;
+                state.markers = [];
+                observeDrawing();
+
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-1', 2400);
+                expect(mocks.getWaveformPeaks).not.toHaveBeenCalledWith('buf-1', 4800);
+            });
+
+            it('paints and hit-tests virtualized markers in the auto-scrolled viewport before any scroll event', () => {
+                const clip = fixtureClip() as StretchedClip & { audioOffsetSeconds?: number };
+                const state = mocks.warpStates.get('c1');
+                if (!state) {
+                    throw new Error('Missing fixture warp state');
+                }
+                clip.audioOffsetSeconds = 25;
+                mocks.source.seconds = 60;
+                state.markers = [
+                    ...Array.from({ length: 200 }, (_, i) => ({
+                        id: `m-${i}`,
+                        originalBeat: i * 0.05,
+                        warpedBeat: i * 0.05,
+                        origin: 'user' as const,
+                    })),
+                    { id: 'm-late', originalBeat: 52, warpedBeat: 52, origin: 'user' as const },
+                ];
+                const drawing = observeDrawing();
+                const paintedUserMarkerXs: number[] = [];
+                let lastMoveX = 0;
+                vi.spyOn(drawing.context, 'moveTo').mockImplementation((x) => {
+                    lastMoveX = x;
+                });
+                vi.spyOn(drawing.context, 'stroke').mockImplementation(() => {
+                    if (drawing.context.strokeStyle === 'rgba(220, 150, 60, 0.9)') {
+                        paintedUserMarkerXs.push(lastMoveX);
+                    }
+                });
+
+                render(<ElasticEditorPanel />);
+                const canvas = screen.getByTestId<HTMLCanvasElement>('elastic-waveform-canvas');
+                const container = canvas.parentElement;
+                if (!container) {
+                    throw new Error('Missing waveform container');
+                }
+                Object.defineProperty(container, 'clientWidth', { configurable: true, value: 200 });
+                canvas.getBoundingClientRect = () =>
+                    ({
+                        left: -container.scrollLeft,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                        width: 0,
+                        height: 0,
+                        x: -container.scrollLeft,
+                        y: 0,
+                        toJSON: () => ({}),
+                    }) as DOMRect;
+                canvas.setPointerCapture = vi.fn();
+                flushFrame();
+
+                expect(container.scrollLeft).toBe(2000);
+                expect(paintedUserMarkerXs).toEqual([2080]);
+
+                fireEvent.pointerDown(canvas, { clientX: 80, pointerId: 1 });
+                expect(mocks.selectElasticMarkers).toHaveBeenCalledWith(['m-late']);
             });
         });
 

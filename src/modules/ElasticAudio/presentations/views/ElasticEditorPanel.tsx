@@ -144,7 +144,6 @@ export const ElasticEditorPanel = (): ReactElement => {
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const previousDrawingRef = useRef<WaveformDrawing | null>(null);
-    const sourceFrameRef = useRef<{ key: string; tempo: number } | null>(null);
     const scrolledToWindowRef = useRef<string | null>(null);
     const dragRef = useRef<DragState | null>(null);
     const didDragRef = useRef(false);
@@ -181,12 +180,12 @@ export const ElasticEditorPanel = (): ReactElement => {
 
     useEffect(() => {
         const playbackClock: TempoSourceClock = { tempo, changes: tempoMapChanges };
-        const sourceTempo = resolveSourceFrameTempo(
-            sourceFrameRef,
-            sourceFrameKey,
-            warpState.originalTempo,
-            readTempoAtBeat({ beat: clip?.startBeat ?? 0, clock: playbackClock })
-        );
+        const sourceTempo = resolveClipSourceTempo({
+            originalTempo: warpState.originalTempo,
+            markerCount: warpState.markers.length,
+            baseTempo: tempo,
+            clipStartTempo: readTempoAtBeat({ beat: clip?.startBeat ?? 0, clock: playbackClock }),
+        });
         const audibleSpans = resolveAudibleSourceSpans(clip, sourceTempo, playbackClock);
         const args: DrawArgs = {
             canvasRef,
@@ -588,16 +587,24 @@ type DrawArgs = {
     viewScrollLeft: number;
 };
 
-function resolveSourceFrameTempo(
-    sourceFrameRef: { current: { key: string; tempo: number } | null },
-    sourceFrameKey: string,
-    originalTempo: number | null,
-    fallbackTempo: number
-): number {
-    if (sourceFrameRef.current?.key !== sourceFrameKey) {
-        sourceFrameRef.current = { key: sourceFrameKey, tempo: originalTempo ?? fallbackTempo };
+function resolveClipSourceTempo({
+    originalTempo,
+    markerCount,
+    baseTempo,
+    clipStartTempo,
+}: {
+    originalTempo: number | null;
+    markerCount: number;
+    baseTempo: number;
+    clipStartTempo: number;
+}): number {
+    if (typeof originalTempo === 'number' && Number.isFinite(originalTempo) && originalTempo > 0) {
+        return originalTempo;
     }
-    return originalTempo ?? sourceFrameRef.current.tempo;
+    if (markerCount > 0) {
+        return baseTempo;
+    }
+    return clipStartTempo;
 }
 
 function syncCanvasSize(
