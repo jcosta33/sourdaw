@@ -3387,7 +3387,7 @@
             "count": 29
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 52
+            "count": 51
         },
         "sourdaw-craft/no-long-array-chain": {
             "count": 5
@@ -8746,7 +8746,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 5
+            "count": 4
         },
         "typescript/no-non-null-assertion": {
             "count": 23
@@ -9458,7 +9458,7 @@
     },
     "src/modules/AudioEngine/useCases/livePlayback/startNativeLiveGraphSession.ts": {
         "eslint/max-lines-per-function": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 3

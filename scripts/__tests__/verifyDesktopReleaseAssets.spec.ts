@@ -67,6 +67,7 @@ function fixture(assetName: (name: string) => string = (name) => name) {
                 format,
                 launchMethod,
                 status: 'passed',
+                minimumSystemVersion: platform === 'darwin' ? '13.0' : undefined,
                 artifact: { name, sha256 },
                 renderer: 'launch-screen',
                 rendererUrlPrefix: 'app://sourdaw/',
@@ -97,6 +98,10 @@ function fixture(assetName: (name: string) => string = (name) => name) {
 function run(root: string, version = VERSION, revision = REVISION, preload?: string) {
     const nodeArgs = preload === undefined ? [] : ['--import', preload];
     return spawnSync(process.execPath, [...nodeArgs, CLI, root, version, revision], { encoding: 'utf8' });
+}
+
+function assemble(root: string, revision = REVISION) {
+    return spawnSync(process.execPath, [CLI, '--print-manifest', root, VERSION, revision], { encoding: 'utf8' });
 }
 
 function expectFailure(result: ReturnType<typeof run>, message: string): void {
@@ -138,6 +143,41 @@ afterEach(() => {
     for (const root of roots.splice(0)) {
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+describe('desktop release asset manifest assembly', () => {
+    it('prints a manifest derived from four packages that the verifier accepts', () => {
+        const { root, manifest } = fixture();
+        rmSync(join(root, MANIFEST));
+
+        const result = assemble(root);
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual(manifest);
+        writeFileSync(join(root, MANIFEST), result.stdout, { flag: 'wx' });
+        expect(run(root).status).toBe(0);
+    });
+
+    it('emits no manifest when package bytes disagree with the smoke receipt', () => {
+        const { root, dmg } = fixture();
+        rmSync(join(root, MANIFEST));
+        writeFileSync(join(root, dmg.asset.name), 'DMG');
+
+        expectFailure(assemble(root), 'dmg.json: artifact identity');
+    });
+
+    it('emits no manifest when the smoke receipts belong to another source revision', () => {
+        const { root } = fixture();
+        rmSync(join(root, MANIFEST));
+
+        expectFailure(assemble(root, OTHER_REVISION), 'dmg.json: smoke receipt has the wrong source revision');
+    });
+
+    it('refuses a directory that already contains a manifest', () => {
+        const { root } = fixture();
+
+        expectFailure(assemble(root), `unexpected entry ${MANIFEST}`);
+    });
 });
 
 describe('desktop release asset verification CLI', () => {
@@ -283,9 +323,27 @@ describe('desktop release asset verification CLI', () => {
         expectRefusal(root, 'dmg.json: smoke receipt has the wrong source revision');
         writeFileSync(path, JSON.stringify(zip.receipt));
         expectRefusal(root, 'dmg.json: smoke receipt has the wrong format, platform, architecture, or launch method');
-        writeFileSync(path, JSON.stringify({ ...dmg.receipt, status: 'failed' }));
+        writeFileSync(path, JSON.stringify({ ...dmg.receipt, status: 'failed', minimumSystemVersion: undefined }));
         expectRefusal(root, 'dmg.json: smoke did not pass');
     });
+
+    it.each([
+        { format: 'dmg', minimumSystemVersion: undefined, evidence: 'missing' },
+        { format: 'zip', minimumSystemVersion: undefined, evidence: 'missing' },
+        { format: 'dmg', minimumSystemVersion: '11.0', evidence: 'stale' },
+        { format: 'zip', minimumSystemVersion: '11.0', evidence: 'stale' },
+        { format: 'dmg', minimumSystemVersion: '13.0.0', evidence: 'noncanonical' },
+        { format: 'zip', minimumSystemVersion: '13.0.0', evidence: 'noncanonical' },
+    ] as const)(
+        'refuses a successful $format smoke receipt with $evidence macOS minimum version evidence',
+        ({ format, minimumSystemVersion }) => {
+            const candidate = fixture();
+            const { root } = candidate;
+            const { receipt } = candidate[format];
+            writeFileSync(join(root, `${format}.json`), JSON.stringify({ ...receipt, minimumSystemVersion }));
+            expectRefusal(root, `${format}.json: smoke receipt must report minimumSystemVersion 13.0`);
+        }
+    );
 
     it('refuses an asset or basic smoke observation missing from the receipt', () => {
         const { root, dmg, zip } = fixture();

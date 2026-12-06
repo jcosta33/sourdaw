@@ -544,6 +544,44 @@ describe('createWebAudioOfflineBackend', () => {
         expect(backend.getTrackStrip('t1')).toBeUndefined();
     });
 
+    it('refuses a windowed clip by name rather than playing the whole playback', async () => {
+        const { backend } = backendUnderTest();
+        const buffer = { duration: 2, sampleRate: 48_000 } as AudioBuffer;
+
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 't1',
+                    name: 'Fixture',
+                    state: REST,
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                {
+                    kind: 'schedule-clip',
+                    playback: {
+                        trackId: 't1',
+                        source: { sourceId: 'take-4', buffer },
+                        startTime: 0,
+                        sourceOffsetSeconds: 0,
+                        durationSeconds: 1,
+                        playbackRate: 1,
+                        gain: 1,
+                        fade: { microFadeSeconds: 0.005 },
+                        window: { fromFrame: 0, toFrame: 24_000, atFrame: 96_000, sampleRate: 48_000 },
+                    },
+                },
+            ],
+        });
+
+        expect(result).toMatchObject({ acceptance: 'rejected', application: 'not-applied' });
+        expect(result.acceptance === 'rejected' && result.reason).toContain('clip window');
+        expect(backend.getTrackStrip('t1')).toBeUndefined();
+    });
+
     it('destroys every device strategy it built, once', async () => {
         const { backend } = backendUnderTest();
 

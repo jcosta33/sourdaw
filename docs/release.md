@@ -146,6 +146,19 @@ candidate. Keep the candidate in a private staging directory with no concurrent 
 directory contains exactly four package files, their four `smokeDesktopPackage.ts` receipts named
 `dmg.json`, `zip.json`, `nsis.json` and `appimage.json`, and `desktop-release-assets.json`.
 
+To assemble the manifest in a private candidate directory, start with just the four packages and
+their receipts. Run the following with `candidate`, `version` and `revision` set from the release
+proposal and your staging location.
+
+```sh
+manifest=$(node scripts/verifyDesktopReleaseAssets.ts --print-manifest "$candidate" "$version" "$revision") &&
+    (set -C; printf '%s\n' "$manifest" > "$candidate/desktop-release-assets.json")
+```
+
+The command calculates the sizes and hashes from the package files and emits JSON only after all
+four receipts match those packages and the proposed revision. On failure, the staging directory
+stays available for diagnosis. Run the verification command above on the assembled directory.
+
 The manifest has `schemaVersion` set to `1`, the release `version`, the full `sourceRevision`, and
 an `assets` array. Each row contains `format`, `platform`, `arch`, the package filename `name`, a
 positive byte `size` below GitHub Releases' 2 GiB per-file limit, and lowercase hexadecimal
@@ -161,8 +174,9 @@ each filename.
 
 The verifier checks the package name against the expected release version and the local file's size
 and SHA-256 against the manifest. Each matching receipt must record a successful launch, a bundled
-sample read, native IPC and CLAP fixture discovery on the required platform. Treat a pass as
-evidence of consistency between the filenames, bytes, manifest, and receipts. Release admission
+sample read, native IPC and CLAP fixture discovery on the required platform. The DMG and ZIP
+receipts must also report the pinned macOS minimum as the string `13.0`. Treat a pass as evidence
+of consistency between the filenames, bytes, manifest, and receipts. Release admission
 still requires verifying the version inside each installer, a trusted producer to authenticate
 the manifest and receipts, platform signature and notarization checks, corresponding source and
 notices, and workflow acceptance after downloading the exact distribution bytes. Those steps
