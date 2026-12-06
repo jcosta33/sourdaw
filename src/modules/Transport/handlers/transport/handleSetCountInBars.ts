@@ -20,6 +20,9 @@ export const handleSetCountInBars = createHandler<'setCountInBars'>({
     },
     // A written change reports nothing, as an unconditional write always has; only a refusal reports a status.
     execute: (alpha) => {
+        if (!isRequestableTransportBars(alpha.payload.bars)) {
+            return { status: 'conflict', reason: transportBarsRefusalReason(alpha.payload.bars) ?? undefined };
+        }
         const result = setCountInBars(alpha.payload.bars, alpha.payload.expectedBars);
         return result.status === 'written' ? undefined : result;
     },
@@ -39,8 +42,8 @@ export const handleSetCountInBars = createHandler<'setCountInBars'>({
         const live = getTransportState()?.countInBars;
         const { bars } = alpha.payload;
         const label = `Set count-in to ${bars} bars`;
-        if (live === undefined) {
-            return { label, inverseAction: null, redoAction: { type: 'setCountInBars', payload: { bars } } };
+        if (live === undefined || !isRequestableTransportBars(bars)) {
+            return { label, inverseAction: null };
         }
         // Both legs name the bar count they expect, so a later edit conflicts instead of being overwritten.
         const previous = projectBarsThroughPriorBatchActions('countIn', live, context);

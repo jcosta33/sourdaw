@@ -5,7 +5,13 @@ import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
-import { clearUndoHistory, executeAppAction, executeAppActionBatch, undo } from '#/modules/Command/useCases';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    executeAppActionBatch,
+    isAppActionConflictError,
+    undo,
+} from '#/modules/Command/useCases';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
@@ -204,6 +210,18 @@ function barsSuite<Action extends AppAction>({ type, handler, make: action, key,
             expect(handler.isNoop?.(action(initial, initial))).toBe(true);
         });
 
+        it.each([20, 2.5, 0])('omits inverse and redo actions when describing %s bars', (bars) => {
+            const invalid = action(bars);
+            const described = handler.describe(invalid, batchOf([invalid], 0)) as {
+                label: string;
+                inverseAction: unknown;
+                redoAction?: unknown;
+            };
+
+            expect(described.inverseAction).toBeNull();
+            expect(described.redoAction).toBeUndefined();
+        });
+
         it('applies a restore whose expected bars still hold', async () => {
             transportStore.set({ ...defaultTransportState, [key]: 4 });
 
@@ -351,6 +369,24 @@ describe('count-in and pre-roll undo divergence through Command dispatch', () =>
             expect(transportStore.value?.[key]).toBe(false);
             expect(transportStore.value?.[companionKey]).toBe(true);
             expect(undoStore.value?.past).toHaveLength(2);
+        }
+    );
+
+    it.each([
+        { type: 'setCountInBars' as const, key: 'countInBars' as const, bars: 20 },
+        { type: 'setCountInBars' as const, key: 'countInBars' as const, bars: 2.5 },
+        { type: 'setCountInBars' as const, key: 'countInBars' as const, bars: 0 },
+        { type: 'setPreRollBars' as const, key: 'preRollBars' as const, bars: 20 },
+        { type: 'setPreRollBars' as const, key: 'preRollBars' as const, bars: 2.5 },
+        { type: 'setPreRollBars' as const, key: 'preRollBars' as const, bars: 0 },
+    ])(
+        '$type refuses non-requestable $bars bars in direct dispatch without writing or recording undo',
+        async ({ type, key, bars }) => {
+            transportStore.set({ ...defaultTransportState, countInBars: 3, preRollBars: 3 });
+
+            await expect(executeAppAction({ type, payload: { bars } })).rejects.toSatisfy(isAppActionConflictError);
+            expect(transportStore.value?.[key]).toBe(3);
+            expect(undoStore.value?.past).toEqual([]);
         }
     );
 });

@@ -441,7 +441,7 @@ describe('getProjectContext', () => {
             punchOutBeat: 10,
             metronomeEnabled: true,
             countInEnabled: true,
-            preRollEnabled: false,
+            preRollEnabled: true,
             metronomeVolume: 0.25,
             masterGain: 65,
         };
@@ -482,7 +482,7 @@ describe('getProjectContext', () => {
         expect(context.punchOutBeat).toBe(10);
         expect(context.metronomeEnabled).toBe(true);
         expect(context.countInEnabled).toBe(true);
-        expect(context.preRollEnabled).toBe(false);
+        expect(context.preRollEnabled).toBe(true);
         expect(context.metronomeVolume).toBe(0.25);
         expect(context.masterGain).toBe(0.65);
         expect(context.selectedTrackId).toBe('t1');
