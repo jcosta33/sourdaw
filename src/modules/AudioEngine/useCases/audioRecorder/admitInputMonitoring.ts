@@ -22,7 +22,8 @@ export function admitInputMonitoring(
         return Promise.resolve(false);
     }
     const requestedInputId = captureInputId === undefined ? intent.inputId : captureInputId;
-    if (requestedInputId !== null || intent.inputMonitoring !== 'on') {
+    const usesDefaultOn = requestedInputId === null && intent.inputMonitoring === 'on';
+    if (!usesDefaultOn) {
         retireNativeInputMonitoring(trackId, 'retarget');
     }
     const admission: Admission = {
@@ -42,11 +43,7 @@ export function admitInputMonitoring(
         return current.canAttach === false ? 'retain' : true;
     };
     function handOffDefaultGrant(): void {
-        if (
-            requestedInputId !== null ||
-            intent.inputMonitoring !== 'on' ||
-            inputMonitoringAdmissions.get(trackId) !== admission
-        ) {
+        if (!usesDefaultOn || inputMonitoringAdmissions.get(trackId) !== admission) {
             return;
         }
         const current = readAuthorizedIntent();

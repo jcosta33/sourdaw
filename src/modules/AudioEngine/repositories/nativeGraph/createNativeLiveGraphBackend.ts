@@ -47,6 +47,7 @@ import {
     type AudioGraphApplyResult,
     type AudioGraphAttachedCrumbsInstance,
     type AudioGraphAttachedPlugin,
+    type AudioGraphCommand,
     type AudioGraphCommandBatch,
     type NativeGrinderModelReceipt,
 } from '../../models/AudioGraphBackend';
