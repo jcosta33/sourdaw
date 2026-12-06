@@ -1,9 +1,52 @@
-import { trackStore } from '#/modules/Arrangement/stores';
+import { trackStore, type Track } from '#/modules/Arrangement/stores';
 
 import { isSafeRecordKey } from '../models/KneadSanitizeGuards';
 import { kneadStore, type KneadClipState } from '../stores/kneadStore';
 
 import { expandClipKneadState } from './expandClipKneadState';
+
+function readOwnClip(clips: Record<string, KneadClipState>, clipId: string): KneadClipState | undefined {
+    return Object.hasOwn(clips, clipId) ? clips[clipId] : undefined;
+}
+
+function writeMergedClip(
+    baseClips: Record<string, KneadClipState>,
+    mergedClips: Record<string, KneadClipState> | null,
+    clipId: string,
+    hydrated: KneadClipState
+): Record<string, KneadClipState> {
+    if (mergedClips) {
+        mergedClips[clipId] = hydrated;
+        return mergedClips;
+    }
+    return { ...baseClips, [clipId]: hydrated };
+}
+
+function collectMergedClips(
+    tracks: readonly Track[],
+    baseClips: Record<string, KneadClipState>
+): Record<string, KneadClipState> | null {
+    // Copy lazily on the first changed clip so in-memory-only entries (clips
+    // not yet represented in the projected trackStore) survive while unchanged
+    // re-hydrations allocate nothing.
+    let mergedClips: Record<string, KneadClipState> | null = null;
+
+    for (const track of tracks) {
+        for (const clip of track.clips) {
+            if (!clip.kneadState || !isSafeRecordKey(clip.id)) {
+                continue;
+            }
+            const existing = readOwnClip(mergedClips ?? baseClips, clip.id);
+            const hydrated = expandClipKneadState(clip.id, clip.kneadState, existing);
+            if (!hydrated || hydrated === existing) {
+                continue;
+            }
+            mergedClips = writeMergedClip(baseClips, mergedClips, clip.id, hydrated);
+        }
+    }
+
+    return mergedClips;
+}
 
 /**
  * Hydrates the kneadStore with pitch-correction data extracted from
@@ -28,26 +71,7 @@ export function hydrateKneadFromTrackStore(): void {
         return;
     }
 
-    const { tracks } = trackStoreValue;
-    // Copy lazily on the first changed clip so in-memory-only entries (clips
-    // not yet represented in the projected trackStore) survive while unchanged
-    // re-hydrations allocate nothing.
-    let mergedClips: Record<string, KneadClipState> | null = null;
-
-    for (const track of tracks) {
-        for (const clip of track.clips) {
-            if (!clip.kneadState || !isSafeRecordKey(clip.id)) {
-                continue;
-            }
-            const existing = Object.hasOwn(currentKnead.clips, clip.id) ? currentKnead.clips[clip.id] : undefined;
-            const hydrated = expandClipKneadState(clip.id, clip.kneadState, existing);
-            if (hydrated && hydrated !== existing) {
-                mergedClips ??= Object.assign({}, currentKnead.clips);
-                mergedClips[clip.id] = hydrated;
-            }
-        }
-    }
-
+    const mergedClips = collectMergedClips(trackStoreValue.tracks, currentKnead.clips);
     if (!mergedClips) {
         return;
     }

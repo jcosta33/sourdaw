@@ -338,6 +338,50 @@ describe('hydrateKneadFromTrackStore', () => {
 
         reloadKneadFromCrdtDoc();
         expect(kneadStore.value?.clips['clip-1']?.blobs[0]?.originalPitchCenterCents).toBe(5900);
+
+        // When both projected and existing originalPitchCenterCents are absent
+        // or non-finite, hydration must fall back to the blob's pitchCenterCents.
+        kneadStore.set({
+            ...defaultKneadState,
+            clips: {
+                'clip-1': makeClipState('clip-1', {
+                    blobs: [
+                        makeBlob({
+                            id: 'blob-nan-original',
+                            pitchCenterCents: 6100,
+                            originalPitchCenterCents: Number.NaN,
+                        }),
+                    ],
+                }),
+            },
+        });
+        setTrackClips([
+            {
+                id: 'clip-1',
+                kneadState: {
+                    retuneSpeedMs: 30,
+                    humanizePercent: 20,
+                    formantPreserve: true,
+                    blobs: [
+                        {
+                            id: 'blob-nan-original',
+                            startTime: 0.25,
+                            endTime: 0.75,
+                            pitchCenterCents: 6250,
+                            pitchCurveCents: [-10, 0, 12],
+                            voicedConfidence: 0.92,
+                        },
+                    ],
+                },
+            },
+        ]);
+
+        hydrateKneadFromTrackStore();
+
+        expect(kneadStore.value?.clips['clip-1']?.blobs[0]?.originalPitchCenterCents).toBe(6250);
+
+        reloadKneadFromCrdtDoc();
+        expect(kneadStore.value?.clips['clip-1']?.blobs[0]?.originalPitchCenterCents).toBe(6250);
     });
 
     it('preserves Knead-only clip and per-blob tuning across projected updates including reorder, add, and remove', () => {
@@ -683,6 +727,11 @@ describe('hydrateKneadFromTrackStore', () => {
                 assert: (blob) => expect(blob?.endTime).toBe(0.85),
             },
             {
+                label: 'pitchCenterCents',
+                nextBlob: { ...baseBlob, pitchCenterCents: 6125 },
+                assert: (blob) => expect(blob?.pitchCenterCents).toBe(6125),
+            },
+            {
                 label: 'voicedConfidence',
                 nextBlob: { ...baseBlob, voicedConfidence: 0.77 },
                 assert: (blob) => expect(blob?.voicedConfidence).toBe(0.77),
@@ -916,9 +965,63 @@ describe('hydrateKneadFromTrackStore', () => {
 
         expect(fallbackSpy).not.toHaveBeenCalled();
         expect(kneadStore.value?.clips['clip-1']).toBe(beforeMalformed);
+
+        // Corrupted existing toleranceCents / toleranceTimeMs must heal to
+        // canonical defaults even when all projected clip fields match.
+        const matchingProjected = projectClipKneadState(makeClipState('clip-1'));
+        kneadStore.set({
+            ...defaultKneadState,
+            clips: { 'clip-1': makeClipState('clip-1', { toleranceCents: Number.NaN }) },
+        });
+        setTrackClips([{ id: 'clip-1', kneadState: matchingProjected }]);
+        fallbackSpy.mockClear();
+        hydrateKneadFromTrackStore();
+
+        expect(fallbackSpy).toHaveBeenCalledTimes(1);
+        expect(kneadStore.value?.clips['clip-1']?.toleranceCents).toBe(25);
+
+        kneadStore.set({
+            ...defaultKneadState,
+            clips: { 'clip-1': makeClipState('clip-1', { toleranceTimeMs: Number.POSITIVE_INFINITY }) },
+        });
+        setTrackClips([{ id: 'clip-1', kneadState: matchingProjected }]);
+        fallbackSpy.mockClear();
+        hydrateKneadFromTrackStore();
+
+        expect(fallbackSpy).toHaveBeenCalledTimes(1);
+        expect(kneadStore.value?.clips['clip-1']?.toleranceTimeMs).toBe(30);
+
+        // When both existing and projected clip settings are malformed,
+        // hydration must fall back all the way to canonical defaults.
+        const corruptedExisting = {
+            ...makeClipState('clip-1'),
+            retuneSpeedMs: Number.NaN,
+            humanizePercent: Number.POSITIVE_INFINITY,
+            formantPreserve: 'bad',
+        } as unknown as KneadClipState;
+        kneadStore.set({ ...defaultKneadState, clips: { 'clip-1': corruptedExisting } });
+        setTrackClips([
+            {
+                id: 'clip-1',
+                kneadState: {
+                    blobs: [],
+                    retuneSpeedMs: Number.NaN,
+                    humanizePercent: Number.NEGATIVE_INFINITY,
+                    formantPreserve: 'still-bad',
+                } as unknown as ClipKneadState,
+            },
+        ]);
+        fallbackSpy.mockClear();
+        hydrateKneadFromTrackStore();
+
+        expect(fallbackSpy).toHaveBeenCalledTimes(1);
+        expect(kneadStore.value?.clips['clip-1']).toEqual(makeClipState('clip-1'));
+
+        reloadKneadFromCrdtDoc();
+        expect(kneadStore.value?.clips['clip-1']).toEqual(makeClipState('clip-1'));
     });
 
-    it('skips prototype-polluting clip IDs and hydrates Object.prototype property names safely', () => {
+    it('skips prototype-polluting clip IDs, preserves clip-map prototype, and hydrates Object.prototype property names safely', () => {
         const projected = projectClipKneadState(makeClipState('toString', { retuneSpeedMs: 55 }));
         setTrackClips([
             { id: '__proto__', kneadState: projected },
@@ -937,6 +1040,23 @@ describe('hydrateKneadFromTrackStore', () => {
         expect(Object.getPrototypeOf(clips)).toBe(Object.prototype);
         expect(Object.hasOwn(clips!, 'toString')).toBe(true);
         expect(clips!.toString).toEqual(makeClipState('toString', { retuneSpeedMs: 55 }));
+
+        // Even if currentKnead.clips already carries an own enumerable
+        // '__proto__' property, merging a hydrated clip must not invoke the
+        // Object.prototype.__proto__ setter (as Object.assign would).
+        const poisonedClips: Record<string, KneadClipState> = {
+            ['__proto__']: makeClipState('other'),
+        };
+        kneadStore.set({ ...defaultKneadState, clips: poisonedClips });
+        setTrackClips([
+            { id: 'clip-1', kneadState: projectClipKneadState(makeClipState('clip-1', { retuneSpeedMs: 60 })) },
+        ]);
+
+        hydrateKneadFromTrackStore();
+
+        const nextClips = kneadStore.value?.clips;
+        expect(Object.getPrototypeOf(nextClips)).toBe(Object.prototype);
+        expect(nextClips?.['clip-1']).toEqual(makeClipState('clip-1', { retuneSpeedMs: 60 }));
     });
 
     it('preserves in-memory-only clips that do not have clip.kneadState in trackStore', () => {
