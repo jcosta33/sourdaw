@@ -689,8 +689,8 @@ function readsHeadAndTail(input: {
     return (
         !statesValueOrStretch(head.clause, head, context) &&
         !statesValueOrStretch(tail.clause, tail, context) &&
-        !namesStretchOfSong(headTokens, stretchWords, levelWords) &&
-        !namesStretchOfSong(tailTokens, stretchWords, levelWords) &&
+        !namesStretchOfSong(withoutFirstClosingPhrase(headTokens), stretchWords, levelWords) &&
+        !namesStretchOfSong(withoutClosingWords(tailTokens), stretchWords, levelWords) &&
         readsLevelHead(headTokens, levelWords) &&
         readsLevelTail(tailTokens, levelWords) &&
         headTokens.every(

@@ -1012,22 +1012,24 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
             throw new Error('Missing setTrackGain grounding rules');
         }
 
-        it.each(['warm up Vocals - oops', 'warm up Vocals - just kidding', 'warm up Vocals - no wait'])(
-            'refuses creative whole-prompt scope for %j',
-            (prompt) => {
-                expect(
-                    refusesCreativeWholePromptScope({
-                        actionName: 'setTrackGain',
-                        catalog,
-                        context,
-                        groundingRules,
-                        plannedActionNames: ['setTrackGain'],
-                        prompt,
-                        statedNames: [],
-                    })
-                ).toBe(true);
-            }
-        );
+        it.each([
+            'warm up Vocals - oops',
+            'warm up Vocals - just kidding',
+            'warm up Vocals - no wait',
+            'warm up Vocals - no wait please',
+        ])('refuses creative whole-prompt scope for %j', (prompt) => {
+            expect(
+                refusesCreativeWholePromptScope({
+                    actionName: 'setTrackGain',
+                    catalog,
+                    context,
+                    groundingRules,
+                    plannedActionNames: ['setTrackGain'],
+                    prompt,
+                    statedNames: [],
+                })
+            ).toBe(true);
+        });
 
         it('keeps creative whole-prompt scope when a correction is followed by an edit', () => {
             expect(
@@ -1042,5 +1044,86 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
                 })
             ).toBe(false);
         });
+    });
+
+    describe('unigram place-name words do not cause false-positive range refusals', () => {
+        const placeContext: ProjectContext = {
+            ...context,
+            sections: [{ id: 'section-kick-in', name: 'Kick-In', startBeat: 16, endBeat: 32 }],
+            markers: [
+                { id: 'marker-wait-for-it', name: 'Wait For It', beat: 24 },
+                { id: 'marker-too-loud', name: 'Too Loud', beat: 40 },
+            ],
+        };
+
+        const volumeCases = [
+            {
+                prompt: 'set Vocals volume to 75% in the mix',
+                args: { trackId: 'track-vocals', gain: 0.75 },
+            },
+            {
+                prompt: 'set the volume for Vocals to 75%',
+                args: { trackId: 'track-vocals', gain: 0.75 },
+            },
+            {
+                prompt: 'turn Vocals down 2 dB, because it sits in the mix',
+                args: { trackId: 'track-vocals', deltaDb: -2 },
+            },
+            {
+                prompt: 'turn Vocals down 2 dB, because it is too loud',
+                args: { trackId: 'track-vocals', deltaDb: -2 },
+            },
+            {
+                prompt: 'turn Vocals down 2 dB in the mix',
+                args: { trackId: 'track-vocals', deltaDb: -2 },
+            },
+            {
+                prompt: 'turn the volume for Vocals down 2 dB',
+                args: { trackId: 'track-vocals', deltaDb: -2 },
+            },
+        ];
+
+        it.each(volumeCases)(
+            'grounds global setTrackGain for $prompt alongside multi-word section/marker names',
+            ({ prompt, args }) => {
+                const result = bridgeGroundedLlmToolCalls({
+                    calls: [{ name: 'setTrackGain', arguments: args }],
+                    prompt,
+                    context: placeContext,
+                    markerSignatures: [],
+                    sectionSignatures: [],
+                });
+                expect(result.actions).toEqual([{ type: 'setTrackGain', payload: args }]);
+                expect(result.rejections).toEqual([]);
+            }
+        );
+
+        it.each([
+            {
+                prompt: 'turn Vocals down 2 dB, Wait For It',
+                args: { trackId: 'track-vocals', deltaDb: -2 },
+                qualifier: 'Wait For It',
+            },
+            {
+                prompt: 'set Vocals volume to 75% at Kick-In',
+                args: { trackId: 'track-vocals', gain: 0.75 },
+                qualifier: 'at Kick-In',
+            },
+        ])(
+            'still refuses range-limited setTrackGain for $prompt and names the range',
+            ({ prompt, args, qualifier }) => {
+                const result = bridgeGroundedLlmToolCalls({
+                    calls: [{ name: 'setTrackGain', arguments: args }],
+                    prompt,
+                    context: placeContext,
+                    markerSignatures: [],
+                    sectionSignatures: [],
+                });
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([
+                    { index: 0, name: 'setTrackGain', reason: describeRangeRefusal(qualifier) },
+                ]);
+            }
+        );
     });
 });

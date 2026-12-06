@@ -7,7 +7,6 @@ import { DETERMINER_PATTERN } from './determinerPattern';
 import { findMaskedSpans } from './findMaskedSpans';
 import { findRangePhrases } from './findRangePhrases';
 import { getLevelClauseWords } from './getLevelClauseWords';
-import { getStretchWords } from './getStretchWords';
 import { type ClauseToken, type LevelClause } from './levelClauseTypes';
 import { SONG_SECTION_NOUNS } from './levelClauseWords';
 import { MUSICAL_TIME_PATTERN } from './musicalTimePattern';
@@ -21,7 +20,7 @@ import { withSingularForm } from './withSingularForm';
 type GroundingCatalogEntry = ReturnType<typeof getExecutableAppActionGroundingCatalog>[number];
 
 const LEVEL_CONTROL_SET: ReadonlySet<string> = new Set(LEVEL_CONTROL_WORDS);
-const SECTION_RANGE_PREPOSITION_SET: ReadonlySet<string> = new Set(SECTION_RANGE_PREPOSITIONS);
+const SECTION_RANGE_PREPOSITION_SET: ReadonlySet<string> = new Set([...SECTION_RANGE_PREPOSITIONS, 'at']);
 const SONG_SECTION_NOUN_SET: ReadonlySet<string> = new Set(SONG_SECTION_NOUNS);
 const UNIT_WORDS: ReadonlySet<string> = new Set(['db', 'lu', 'lufs']);
 
@@ -151,6 +150,34 @@ function statesUnmaskedSongSection(tokens: readonly ClauseToken[], placeNames: R
 }
 
 /**
+ * Whether a standalone clause names one of the project's sections or markers directly (with an
+ * optional leading determiner) rather than using an ordinary level word that happens to match.
+ */
+function statesStandalonePlaceName(
+    tokens: readonly ClauseToken[],
+    placeNames: ReadonlySet<string>,
+    levelWords: ReadonlySet<string>
+): boolean {
+    const words: string[] = [];
+    for (const token of tokens) {
+        if (token.kind !== 'word') {
+            return false;
+        }
+        words.push(token.word);
+    }
+    const [headWord] = words;
+    const stripped = headWord !== undefined && DETERMINER_PATTERN.test(headWord) ? words.slice(1) : words;
+    if (stripped.length === 0) {
+        return false;
+    }
+    const [firstWord] = stripped;
+    if (stripped.length === 1 && firstWord !== undefined && levelWords.has(firstWord)) {
+        return false;
+    }
+    return placeNames.has(stripped.join(' '));
+}
+
+/**
  * Whether a clause limits a level to part of the song: it states a unit of musical time, a range
  * ("over 4 bars", "in <section>") or a stretch of the song ("in the chorus").
  */
@@ -162,11 +189,13 @@ export function statesLevelRange(input: {
     const { clause, context, entry } = input;
     const placeNames = getPlaceNames(context);
     const tokens = readTokens(clause, 0, clause.masked.length, context);
+    const levelWords = getLevelClauseWords(entry, clause.masked);
     return (
         MUSICAL_TIME_PATTERN.test(clause.masked) ||
         findRangePhrases(clause.text, context).length > 0 ||
         statesMaskedSongSection(clause, placeNames) ||
         statesUnmaskedSongSection(tokens, placeNames) ||
-        namesStretchOfSong(tokens, getStretchWords(context), getLevelClauseWords(entry, clause.masked))
+        statesStandalonePlaceName(tokens, placeNames, levelWords) ||
+        namesStretchOfSong(tokens, SONG_SECTION_NOUN_SET, levelWords)
     );
 }

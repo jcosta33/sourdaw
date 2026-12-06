@@ -12,6 +12,8 @@ import { getReferencedCancellationAction } from './groundingStrategies/getRefere
 import { getRetractionCues } from './groundingStrategies/getRetractionCues';
 import { isNegatedIntent } from './groundingStrategies/isNegatedIntent';
 import { maskObjectNames } from './groundingStrategies/maskObjectNames';
+import { normalizePromptText } from './groundingStrategies/normalizePromptText';
+import { refinementCourtesy } from './refinementCourtesy';
 
 type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog>;
 type GroundingRules = NonNullable<ReturnType<typeof getExecutableAppActionGroundingRules>>;
@@ -48,7 +50,8 @@ export function refusesCreativeWholePromptScope(input: {
     const trailingCorrectionWithdrawsThisAction = getRetractionCues(searchableText)
         .slice(explicitCues.length)
         .some((cue) => {
-            if (!/^[\p{P}\s]*$/u.test(searchableText.slice(cue.index + cue.text.length))) {
+            const afterCue = normalizePromptText(searchableText.slice(cue.index + cue.text.length));
+            if (afterCue.length > 0 && !refinementCourtesy.strict.has(afterCue)) {
                 return false;
             }
             const cancelledAction = getNearestIntentAction(

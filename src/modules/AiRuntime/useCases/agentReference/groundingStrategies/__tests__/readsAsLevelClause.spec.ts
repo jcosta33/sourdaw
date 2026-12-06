@@ -430,4 +430,18 @@ describe('readsAsLevelClause', () => {
     it('refuses the words a head opening on its range holds, which are no level words', () => {
         expect(reads('In Chorus Two lift Drums by 1.5 dB', 'automateParameterRange')).toBe(false);
     });
+
+    it('keeps non-range closing and preposition phrases clear alongside multi-word places while refusing "at <section>"', () => {
+        const kickIn = { id: 'section-kick-in', name: 'Kick-In', startBeat: 16, endBeat: 32 };
+        const waitForIt = { id: 'marker-wait-for-it', name: 'Wait For It', beat: 24 };
+        const project = {
+            ...contextWithoutMixTrack,
+            sections: [buildUp, kickIn, finale],
+            markers: [waitForIt],
+        };
+
+        expect(reads('lower Drums by 3 dB in the mix', 'setTrackGain', project)).toBe(true);
+        expect(reads('turn the volume for Drums down 3 dB', 'setTrackGain', project)).toBe(true);
+        expect(reads('set Drums volume to 75% at the finale', 'setTrackGain', project)).toBe(false);
+    });
 });
