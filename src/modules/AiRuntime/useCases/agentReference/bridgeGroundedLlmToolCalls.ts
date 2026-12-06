@@ -101,6 +101,7 @@ import {
     type BassProcessingCopyRequestScope,
 } from './getBassProcessingCopyPromptScope';
 import { getBulkDeviceInsertionTrackScope } from './getBulkDeviceInsertionTrackScope';
+import { getCompiledSelectorTermsByCallIndex } from './getCompiledSelectorTermsByCallIndex';
 import {
     getDrumPreviewBranchesPromptScope,
     type DrumPreviewBranchesRequestScope,
@@ -182,6 +183,7 @@ import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
+import { readScopedNumericInstructionPrompt } from './readScopedNumericInstructionPrompt';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
@@ -4482,34 +4484,6 @@ function compiledTargetRefusalReason(authority: CompiledTargetAuthority, argumen
 }
 
 /**
- * The selector each compiled call's targets came from, keyed by call index across the whole batch:
- * a `match` selector's compiled fields, a set slice's replay fields, or a `where`-only selector's own.
- */
-function getCompiledSelectorTermsByCallIndex(
-    evidence: ArbitraryCommandListEvidence | undefined,
-    callIndexOffset: number
-): ReadonlyMap<number, CompiledSelectorTerms> {
-    const termsByCallIndex = new Map<number, CompiledSelectorTerms>();
-    for (const item of evidence?.items ?? []) {
-        const selector = evidence?.selectors.find((candidate) => candidate.itemId === item.itemId);
-        if (selector === undefined) {
-            continue;
-        }
-        const replay = selector.slice?.selector;
-        const terms: CompiledSelectorTerms = {
-            targetArgument: item.targetArgument,
-            where: selector.where ?? selector.predicate?.where ?? replay?.where,
-            match: selector.predicate?.match ?? replay?.match,
-        };
-        const ownIndexes = Array.from({ length: item.commandCount }, (_, offset) => item.commandStart + offset);
-        for (const commandIndex of new Set([...ownIndexes, ...item.representativeCommandIndexes])) {
-            termsByCallIndex.set(commandIndex + callIndexOffset, terms);
-        }
-    }
-    return termsByCallIndex;
-}
-
-/**
  * The text values a call writes: its string arguments that are not target references, and not the
  * batch-local binding a creation names its result by, which nothing writes.
  */
@@ -5270,20 +5244,28 @@ function groundToolCall({
                       targetIds: compilerTargetOverride.stableIds,
                   }
                 : null;
+        const numericPromptScope =
+            compiledTargetAuthority === null
+                ? null
+                : {
+                      catalog,
+                      context,
+                      instructionPrompt:
+                          instruction === undefined
+                              ? getTargetPromptScope(actionScope, targetRule.promptRole)
+                              : targetPrompt,
+                      instructionRange: instruction,
+                      prompt,
+                  };
         if (
-            compiledTargetAuthority !== null &&
+            numericPromptScope !== null &&
             compilerTargetOverride !== undefined &&
             'stableIds' in compilerTargetOverride &&
             admitsCompiledTargetWithoutReferenceResolution({
                 actionName: call.name,
                 assertedValue,
                 capability: targetRule.capability,
-                catalog,
-                context,
-                instructionPrompt:
-                    instruction === undefined ? getTargetPromptScope(actionScope, targetRule.promptRole) : targetPrompt,
-                instructionRange: instruction,
-                prompt,
+                ...numericPromptScope,
                 selectorTerms: compiledSelectorTerms,
             })
         ) {
@@ -5367,8 +5349,9 @@ function groundToolCall({
         }
         if (
             compiledTargetAuthority !== null &&
+            numericPromptScope !== null &&
             result.evidence === 'selection' &&
-            hasNumericTrackPositionSyntax(maskQuotedLabels(maskProjectReferences(targetPrompt, context)))
+            hasNumericTrackPositionSyntax(readScopedNumericInstructionPrompt(numericPromptScope))
         ) {
             return rejection(
                 index,

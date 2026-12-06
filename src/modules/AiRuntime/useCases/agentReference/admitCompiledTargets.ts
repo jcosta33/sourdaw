@@ -14,6 +14,7 @@ import { findAgentReferenceNameSpans, type AgentReferenceTextRange } from './fin
 import { DEMONSTRATIVE_TRACK_REFERENCE, findBackReference, SELECTION_PRONOUN } from './findBackReference';
 import { type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
 import { getCompiledTargetProtectedIds } from './getCompiledTargetProtectedIds';
+import { getMaskedInstructionEnd } from './getMaskedInstructionEnd';
 import { findTrackControlRestrictionStarts } from './groundingStrategies/findTrackControlRestrictionStarts';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
@@ -22,6 +23,7 @@ import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseAc
 import { hasExplicitTrackSelection } from './hasExplicitTrackSelection';
 import { hasNumericTrackPositionSyntax } from './hasNumericTrackPositionSyntax';
 import { holdsFragmentAtWordStart } from './holdsFragmentAtWordStart';
+import { isNegatedActionClause } from './isNegatedActionClause';
 import { namesTrackSelectorForm } from './namesTrackSelectorForm';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { readFamilyStatement, type FamilyStatement } from './readFamilyStatement';
@@ -362,13 +364,14 @@ function maskRequest(prompt: string, context: ProjectContext): MaskedRequest {
  * instruction.
  */
 function getInstructionEnd(request: MaskedRequest, start: number, catalog: GroundingCatalog): number {
-    const sentenceEnd = /[;!?\n]|\.(?!\d)/u.exec(request.maskedPrompt.slice(start));
-    const limit = sentenceEnd === null ? request.prompt.length : start + sentenceEnd.index;
-    const nextInstruction = request.clauses.find(
-        (clause) =>
-            clause.start > start && clause.start < limit && resolveClauseActionIntent(clause.masked, catalog) !== null
-    );
-    return nextInstruction?.start ?? limit;
+    return getMaskedInstructionEnd(request.maskedPrompt, request.clauses, start, catalog);
+}
+
+/** Every negated action clause of the request, from its start to the end of its instruction. */
+function getNegatedActionRanges(request: MaskedRequest, catalog: GroundingCatalog): AgentReferenceTextRange[] {
+    return request.clauses
+        .filter((clause) => isNegatedActionClause(clause.masked, catalog))
+        .map((clause) => ({ start: clause.start, end: getInstructionEnd(request, clause.start, catalog) }));
 }
 
 /** Every restriction of the whole request, from its restriction phrase to the end of its instruction. */
@@ -427,13 +430,14 @@ function listActedDeviceNames(input: RequestReadingInput): string[] {
         .map((type) => type.name);
 }
 
-/** The whole request with its restrictions and the values the batch writes blanked. */
+/** The whole request with its restrictions, negated action clauses, and the values the batch writes blanked. */
 function getRequestText(
     input: RequestReadingInput,
     request: MaskedRequest,
     restrictionRanges: readonly AgentReferenceTextRange[]
 ): string {
-    const unrestricted = blankRanges(request.prompt, restrictionRanges, ' ');
+    const excludedRanges = [...restrictionRanges, ...getNegatedActionRanges(request, input.catalog)];
+    const unrestricted = blankRanges(request.prompt, excludedRanges, ' ');
     return maskWrittenValues(unrestricted, input.valueTexts, input.context);
 }
 
@@ -644,7 +648,8 @@ function statesTrack(text: string, trackId: string, context: ProjectContext): bo
  * read from the whole request, as it was before instructions were read apart.
  */
 function readOwnerTexts(texts: EvidenceTexts, context: ProjectContext): string[] {
-    return readTrackPosition(maskNumericNonPositions(texts.scoped, context)) === undefined
+    const maskedScoped = maskNumericNonPositions(texts.scoped, context);
+    return readTrackPosition(maskedScoped) === undefined || hasNumericTrackPositionSyntax(maskedScoped)
         ? [texts.scoped]
         : [texts.scoped, texts.whole];
 }

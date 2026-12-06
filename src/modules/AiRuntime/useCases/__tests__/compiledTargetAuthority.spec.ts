@@ -565,6 +565,7 @@ describe('a compiled selector the request authorizes still grounds', () => {
 
 const UNAUTHORIZED_TRACK = 'Compiled target trackId is not authorized by the user request';
 const UNGROUNDED_TRACK = 'Target trackId is not grounded in the user request';
+const MISMATCHED_TRACK = 'Provider target trackId does not match the uniquely grounded project reference';
 const PROTECTED_TRACK = 'Compiled target trackId is protected or excluded';
 
 const mixVocals = createTrack({
@@ -1958,10 +1959,47 @@ describe('an owner-track pick answers to a request that names or selects a track
         expect(result.rejections).toEqual([{ index: 1, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
     });
 
+    it.each(['2nd', '99th'])('refuses name fallback for the numeric ordinal owner "the %s track"', (ordinal) => {
+        const result = compileMix(`Mute Vocals. Bypass the EQ on the ${ordinal} track.`, [
+            trackItem('muteTrack', mixVocals, { muted: true }),
+            bypassItem(mixVocalsEq, mixVocals.id),
+        ]);
+
+        expect(payloadTargets(result)).toEqual([mixVocals.id]);
+        expect(result.rejections).toEqual([{ index: 1, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+    });
+
+    it('refuses "Bypass the EQ on Vocals and do not mute track 2." for the Keys EQ', () => {
+        const result = compileMix('Bypass the EQ on Vocals and do not mute track 2.', [
+            bypassItem(mixKeysEq, mixKeys.id),
+        ]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+    });
+
+    it('grounds "Bypass the EQ on Vocals and do not mute track 2." for the Vocals EQ', () => {
+        const result = compileMix('Bypass the EQ on Vocals and do not mute track 2.', [
+            bypassItem(mixVocalsEq, mixVocals.id),
+        ]);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result, 'deviceId')).toEqual([mixVocalsEq.id]);
+    });
+
+    it('refuses "Bypass the EQ on track #99." without selection', () => {
+        const result = compileMix('Bypass the EQ on track #99.', [bypassItem(mixVocalsEq, mixVocals.id)]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+    });
+
     it.each([
         'Bypass the EQ on track 99.',
         'Bypass the EQ on track 1.5.',
         'Bypass the EQ on track 99 so it sounds better.',
+        'Bypass the EQ on track #99.',
+        'Bypass the EQ on #99 so it sounds better.',
     ])('refuses selection fallback for "%s" when Vocals is selected', (prompt) => {
         const result = compileAndBridge(prompt, [bypassItem(mixVocalsEq, mixVocals.id)], [], {
             ...mixContext,
@@ -2102,6 +2140,36 @@ describe('an instruction naming no track takes no selected owner once another in
             expect(result.actions).toEqual([]);
             expect(result.rejections).toEqual([{ index: 0, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
         });
+
+        it('grounds named and numeric owners while refusing other EQs in "Bypass the EQ on Vocals and track 2."', () => {
+            const namedVocalsEq = { ...mixVocalsEq, name: 'EQ' };
+            const namedDrumsEq = { id: 'device-mix-drums-eq', type: 'builtin-eq', bypassed: false, name: 'EQ' };
+            const multiEqContext: ProjectContext = {
+                ...mixContext,
+                tracks: mixContext.tracks.map((track) => {
+                    if (track.id === mixVocals.id) {
+                        return { ...mixVocals, devices: [namedVocalsEq] };
+                    }
+                    if (track.id === mixKeys.id) {
+                        return { ...mixKeys, devices: [namedKeysEq] };
+                    }
+                    if (track.id === mixDrums.id) {
+                        return { ...mixDrums, devices: [namedDrumsEq] };
+                    }
+                    return track;
+                }),
+            };
+
+            const result = compileAndBridge(
+                'Bypass the EQ on Vocals and track 2.',
+                [bypassEqsItem([{ nameIncludes: 'EQ' }], 3)],
+                [],
+                multiEqContext
+            );
+
+            expect(targetsOf(result, 'deviceId')).toEqual([namedVocalsEq.id, namedKeysEq.id]);
+            expect(result.rejections).toEqual([{ index: 2, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+        });
     });
 
     it('refuses the selected Vocals EQ and mutes Keys for "Mute Keys. Bypass the EQ on the first track."', () => {
@@ -2230,7 +2298,7 @@ describe('compiled mute and solo targets read every stated numeric track positio
         ]);
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).not.toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'soloTrack', reason: MISMATCHED_TRACK }]);
     });
 
     it('keeps a quoted track name containing "and" isolated from an earlier numeric instruction', () => {
@@ -2255,8 +2323,7 @@ describe('compiled mute and solo targets read every stated numeric track positio
         );
 
         expect(payloadTargets(result)).toEqual([mixKeys.id]);
-        expect(result.rejections).toHaveLength(1);
-        expect(result.rejections[0]?.name).toBe('soloTrack');
+        expect(result.rejections).toEqual([{ index: 1, name: 'soloTrack', reason: MISMATCHED_TRACK }]);
     });
 
     it('still grounds both non-name role selectors in "Mute track 1 and track 2."', () => {
@@ -2297,6 +2364,8 @@ describe('compiled mute and solo targets read every stated numeric track positio
         'Mute track 99 to match this track.',
         'Mute track 1.5 to match this track.',
         'Mute track 2 to match this track.',
+        'Mute track #99 to match this track.',
+        'Mute the 99th track to match this track.',
     ])('refuses selection fallback for "%s" when Vocals is selected', (prompt) => {
         const result = compileAndBridge(prompt, [trackItem('muteTrack', mixVocals, { muted: true })], [], {
             ...mixContext,
@@ -2319,10 +2388,35 @@ describe('compiled mute and solo targets read every stated numeric track positio
         expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNGROUNDED_TRACK }]);
     });
 
+    it.each(['Mute this track and do not mute track 2.', 'Mute this track. Track 2 is quiet.'])(
+        'grounds selection on "%s" without false-positive numeric rejection',
+        (prompt) => {
+            const result = compileAndBridge(prompt, [trackItem('muteTrack', mixVocals, { muted: true })], [], {
+                ...mixContext,
+                selectedTrackId: mixVocals.id,
+            });
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([mixVocals.id]);
+        }
+    );
+
+    it('refuses negated numeric track clause on exact-name selector in "Mute Vocals and do not mute track 2."', () => {
+        const result = compileMix('Mute Vocals and do not mute track 2.', [
+            trackItem('muteTrack', mixVocals, { muted: true }),
+            trackItem('muteTrack', mixKeys, { muted: true }),
+        ]);
+
+        expect(payloadTargets(result)).toEqual([mixVocals.id]);
+        expect(result.rejections).toEqual([{ index: 1, name: 'muteTrack', reason: MISMATCHED_TRACK }]);
+    });
+
     it.each([
         'Mute track 99 to match this track.',
         'Mute track 1.5 to match this track.',
         'Mute track 2 to match this track.',
+        'Mute track #99 to match this track.',
+        'Mute the 99th track to match this track.',
     ])('refuses non-name selection fallback for "%s" when Vocals is selected', (prompt) => {
         const result = compileAndBridge(
             prompt,
@@ -2344,7 +2438,7 @@ describe('compiled mute and solo targets read every stated numeric track positio
 
     it.each([
         'Mute the midi track because "track 2" is loud.',
-        'Mute the midi track, leaving track 2 alone.',
+        'Mute the midi track, not including track 2.',
         'Mute the midi track and do not mute track 2.',
     ])('does not treat quoted, restricted, or negated "track 2" in "%s" as numeric position authority', (prompt) => {
         const result = compileMix(prompt, [
@@ -2357,7 +2451,47 @@ describe('compiled mute and solo targets read every stated numeric track positio
         ]);
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections).not.toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNGROUNDED_TRACK }]);
+    });
+
+    it('stops restriction blanking before a following positive numeric clause in "Mute the midi track, not including track 2 and solo track 2."', () => {
+        const result = compileMix('Mute the midi track, not including track 2 and solo track 2.', [
+            roleItem(
+                'muteTrack',
+                { muted: true },
+                { targetArgument: 'trackId', entity: 'track', where: { kind: 'midi' } },
+                1
+            ),
+            roleItem(
+                'soloTrack',
+                { soloed: true },
+                { targetArgument: 'trackId', entity: 'track', where: { kind: 'midi' } },
+                1
+            ),
+        ]);
+
+        expect(payloadTargets(result)).toEqual([mixKeys.id]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNGROUNDED_TRACK }]);
+    });
+
+    it('stops same-sentence positive clause boundary in "Mute the midi track and solo track 2."', () => {
+        const result = compileMix('Mute the midi track and solo track 2.', [
+            roleItem(
+                'muteTrack',
+                { muted: true },
+                { targetArgument: 'trackId', entity: 'track', where: { kind: 'midi' } },
+                1
+            ),
+            roleItem(
+                'soloTrack',
+                { soloed: true },
+                { targetArgument: 'trackId', entity: 'track', where: { kind: 'midi' } },
+                1
+            ),
+        ]);
+
+        expect(payloadTargets(result)).toEqual([mixKeys.id]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNGROUNDED_TRACK }]);
     });
 
     describe('a track literally named "Track 2" does not authorize index 2', () => {
@@ -2388,7 +2522,19 @@ describe('compiled mute and solo targets read every stated numeric track positio
             );
 
             expect(result.actions).toEqual([]);
-            expect(result.rejections).not.toEqual([]);
+            expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: MISMATCHED_TRACK }]);
+        });
+
+        it('mutes the track literally named "Track 2" for "Mute Track 2."', () => {
+            const result = compileAndBridge(
+                'Mute Track 2.',
+                [trackItem('muteTrack', namedTrack2, { muted: true })],
+                [],
+                literalTrack2Context
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([namedTrack2.id]);
         });
 
         it('refuses an owner-track EQ on index 2 for "Bypass the EQ on Track 2."', () => {
