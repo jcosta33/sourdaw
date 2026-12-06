@@ -1128,8 +1128,8 @@ async function cleanUpFailedStart(
 ): Promise<void> {
     try {
         await releaseInputMonitoring(backend, stagedMonitors);
-    } catch (cause) {
-        logger.error(new Error('Could not release staged native inputs', { cause }));
+    } catch (error) {
+        logger.error(new Error('Could not release staged native inputs', { cause: error }));
     } finally {
         abandonSessionStart(backend);
     }

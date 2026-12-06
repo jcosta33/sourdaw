@@ -32,16 +32,13 @@ export async function waitForNativeMonitorFence(
     if (incarnation === undefined || !isCallbackFence(fence)) {
         return false;
     }
-    let timedOut = false;
+    const deadlineAt = performance.now() + INPUT_READY_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<false>((resolve) => {
-        timer = setTimeout(() => {
-            timedOut = true;
-            resolve(false);
-        }, INPUT_READY_MS);
+        timer = setTimeout(() => resolve(false), INPUT_READY_MS);
     });
     try {
-        while (!timedOut && ownsInput()) {
+        while (performance.now() < deadlineAt && ownsInput()) {
             const position = await Promise.race([getEngineTransportPosition(), deadline]);
             if (!position || position.engineIncarnation !== incarnation) {
                 return false;

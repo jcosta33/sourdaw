@@ -228,6 +228,23 @@ function readGrinderReceipts(value: unknown): readonly NativeGrinderModelReceipt
     return receipts;
 }
 
+function readGraphObservation(payload: Record<string, unknown>, position: EngineTransportPosition): void {
+    const incarnation = readPositionIncarnation(payload);
+    if (incarnation !== undefined) {
+        position.engineIncarnation = incarnation;
+    }
+    if (typeof payload.inputMonitorReady === 'boolean') {
+        position.inputMonitorReady = payload.inputMonitorReady;
+    }
+    if (nativeIdentity(payload.engineId)) {
+        position.engineId = payload.engineId;
+    }
+    const models = readGrinderReceipts(payload.grinderModels);
+    if (models) {
+        position.grinderModels = models;
+    }
+}
+
 function toEngineTransportPosition(response: unknown): EngineTransportPosition {
     if (typeof response !== 'object' || response === null) {
         return stoppedEngineTransportPosition;
@@ -261,20 +278,7 @@ function toEngineTransportPosition(response: unknown): EngineTransportPosition {
         stripPeaks: readStripPeaks(payload),
         tunerTelemetry: readTunerTelemetry(payload),
     };
-    const incarnation = readPositionIncarnation(payload);
-    if (incarnation !== undefined) {
-        position.engineIncarnation = incarnation;
-    }
-    if (typeof payload.inputMonitorReady === 'boolean') {
-        position.inputMonitorReady = payload.inputMonitorReady;
-    }
-    if (nativeIdentity(payload.engineId)) {
-        position.engineId = payload.engineId;
-    }
-    const models = readGrinderReceipts(payload.grinderModels);
-    if (models) {
-        position.grinderModels = models;
-    }
+    readGraphObservation(payload, position);
     return position;
 }
 

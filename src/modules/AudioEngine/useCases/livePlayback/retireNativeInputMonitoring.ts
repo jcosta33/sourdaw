@@ -87,8 +87,8 @@ function scheduleRetirement(trackId: string | undefined, request: Retirement): v
         }
         setTimeout(() => scheduleRetirement(trackId, request), RETRY_MS);
     };
-    void queueOnNativeLiveGraphSession(() => retireMonitors(request, trackId)).then(settle, (cause: unknown) => {
-        logger.error(new Error('Could not release native input monitoring', { cause }));
+    void queueOnNativeLiveGraphSession(() => retireMonitors(request, trackId)).then(settle, (error: unknown) => {
+        logger.error(new Error('Could not release native input monitoring', { cause: error }));
         settle(false);
     });
 }
