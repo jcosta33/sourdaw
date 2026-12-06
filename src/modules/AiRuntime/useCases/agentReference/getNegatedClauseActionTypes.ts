@@ -24,14 +24,40 @@ const SELECTION_TARGET =
 const SINGLE_NEGATED_TARGET = `(?:${MASKED_REFERENCE_TARGET}|${NUMERIC_TRACK_TARGET}|${SELECTION_TARGET})`;
 const NEGATED_TARGET_GAP = `(?:${SINGLE_NEGATED_TARGET})(?:(?:\\s*,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)${SINGLE_NEGATED_TARGET})*`;
 
+const NEGATION_CUE_NORMALIZED_PATTERN = /\b(?:do not|don t|dont|never|not)\b/u;
+const ASCII_WORD_PATTERN = /^[a-z0-9]+$/u;
+const COMPILED_PATTERN_CAPACITY = 2048;
+const compiledPatterns = new Map<string, RegExp>();
+
+function getCompiledPattern(source: string): RegExp {
+    const cached = compiledPatterns.get(source);
+    if (cached) {
+        return cached;
+    }
+    const pattern = new RegExp(source, 'iu');
+    while (compiledPatterns.size >= COMPILED_PATTERN_CAPACITY) {
+        const oldest = compiledPatterns.keys().next().value;
+        if (oldest === undefined) {
+            break;
+        }
+        compiledPatterns.delete(oldest);
+    }
+    compiledPatterns.set(source, pattern);
+    return pattern;
+}
+
+function hasRequiredAsciiWords(words: readonly string[], clauseTokens: ReadonlySet<string>): boolean {
+    return words.every((word) => !ASCII_WORD_PATTERN.test(word) || clauseTokens.has(word));
+}
+
 function getMatchNormalizedIndex(clauseMasked: string, start: number): number {
     const normalizedPrefix = normalizePromptText(clauseMasked.slice(0, start));
     return normalizedPrefix.length === 0 ? 0 : normalizedPrefix.length + 1;
 }
 
-function matchesNegatedGappedPhrase(clauseMasked: string, phrase: string): boolean {
+function matchesNegatedGappedPhrase(clauseMasked: string, phrase: string, clauseTokens: ReadonlySet<string>): boolean {
     const words = normalizePromptText(phrase).split(' ').filter(Boolean);
-    if (words.length < 2) {
+    if (words.length < 2 || !hasRequiredAsciiWords(words, clauseTokens)) {
         return false;
     }
     return words.slice(1).some((_, index) => {
@@ -43,9 +69,8 @@ function matchesNegatedGappedPhrase(clauseMasked: string, phrase: string): boole
             .slice(index + 1)
             .map(escapeRegExp)
             .join('\\s+');
-        const pattern = new RegExp(
-            `(?<![\\p{L}\\p{N}])${head}\\s+${NEGATED_TARGET_GAP}\\s+${tail}(?![\\p{L}\\p{N}])`,
-            'iu'
+        const pattern = getCompiledPattern(
+            `(?<![\\p{L}\\p{N}])${head}\\s+${NEGATED_TARGET_GAP}\\s+${tail}(?![\\p{L}\\p{N}])`
         );
         const match = pattern.exec(clauseMasked);
         return (
@@ -54,15 +79,25 @@ function matchesNegatedGappedPhrase(clauseMasked: string, phrase: string): boole
     });
 }
 
-function matchesNegatedReferencedPhrase(clauseMasked: string, phrase: string): boolean {
+function matchesNegatedReferencedPhrase(
+    clauseMasked: string,
+    phrase: string,
+    clauseTokens: ReadonlySet<string>
+): boolean {
     const parts = phrase.split(' ').filter(Boolean);
     if (!parts.includes(REFERENCE_PLACEHOLDER)) {
+        return false;
+    }
+    const literalWords = parts
+        .filter((part) => part !== REFERENCE_PLACEHOLDER)
+        .flatMap((part) => normalizePromptText(part).split(' ').filter(Boolean));
+    if (!hasRequiredAsciiWords(literalWords, clauseTokens)) {
         return false;
     }
     const body = parts
         .map((word) => (word === REFERENCE_PLACEHOLDER ? NEGATED_TARGET_GAP : escapeRegExp(word)))
         .join('\\s+');
-    const pattern = new RegExp(`(?<![\\p{L}\\p{N}□])${body}(?![\\p{L}\\p{N}□])`, 'iu');
+    const pattern = getCompiledPattern(`(?<![\\p{L}\\p{N}□])${body}(?![\\p{L}\\p{N}□])`);
     const match = pattern.exec(clauseMasked);
     return match !== null && isNegatedIntent(clauseMasked, phrase, getMatchNormalizedIndex(clauseMasked, match.index));
 }
@@ -70,7 +105,8 @@ function matchesNegatedReferencedPhrase(clauseMasked: string, phrase: string): b
 function matchesNegatedEntry(
     clauseMasked: string,
     entry: GroundingCatalogEntry,
-    statedLevelForms: ReadonlySet<string>
+    statedLevelForms: ReadonlySet<string>,
+    clauseTokens: ReadonlySet<string>
 ): boolean {
     const contiguousText = clauseMasked.replaceAll('□', 'x');
     const vocabulary = getClauseIntentVocabulary(entry, statedLevelForms, undefined);
@@ -78,12 +114,14 @@ function matchesNegatedEntry(
         const contiguousIndex = getIntentPhraseIndex(contiguousText, phrase);
         return (
             (contiguousIndex >= 0 && isNegatedIntent(contiguousText, phrase, contiguousIndex)) ||
-            matchesNegatedGappedPhrase(clauseMasked, phrase)
+            matchesNegatedGappedPhrase(clauseMasked, phrase, clauseTokens)
         );
     });
     return (
         hasPhraseMatch ||
-        vocabulary.referencedPhrases.some((phrase) => matchesNegatedReferencedPhrase(clauseMasked, phrase))
+        vocabulary.referencedPhrases.some((phrase) =>
+            matchesNegatedReferencedPhrase(clauseMasked, phrase, clauseTokens)
+        )
     );
 }
 
@@ -92,11 +130,16 @@ function matchesNegatedEntry(
  * matching both contiguous intent phrases and phrases split across one target reference.
  */
 export function getNegatedClauseActionTypes(clauseMasked: string, catalog: GroundingCatalog): string[] {
+    const normalizedClause = normalizePromptText(clauseMasked);
+    if (!NEGATION_CUE_NORMALIZED_PATTERN.test(normalizedClause)) {
+        return [];
+    }
     if (resolveClauseActionIntent(clauseMasked, catalog) !== null) {
         return [];
     }
+    const clauseTokens = new Set(normalizedClause.split(' ').filter(Boolean));
     const statedLevelForms = getStatedDecibelLevelForms(clauseMasked);
     return catalog
-        .filter((entry) => matchesNegatedEntry(clauseMasked, entry, statedLevelForms))
+        .filter((entry) => matchesNegatedEntry(clauseMasked, entry, statedLevelForms, clauseTokens))
         .map((entry) => entry.actionType);
 }
