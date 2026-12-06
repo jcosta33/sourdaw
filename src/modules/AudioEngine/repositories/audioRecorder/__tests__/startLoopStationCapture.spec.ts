@@ -46,7 +46,9 @@ class RecorderPort {
 
     readControl(): Int32Array {
         const sab = this.postMessage.mock.calls.find(([message]) => message.type === 'init')?.[0].sab;
-        if (!sab) throw new Error('No working capture ring was installed');
+        if (!sab) {
+            throw new Error('No working capture ring was installed');
+        }
         return new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
     }
 
@@ -95,7 +97,9 @@ const getFileHandle = vi.fn((name: string) =>
     Promise.resolve({
         getFile: () => {
             const backing = backings.get(name);
-            if (!backing) throw new Error(`Backing not found: ${name}`);
+            if (!backing) {
+                throw new Error(`Backing not found: ${name}`);
+            }
             return Promise.resolve({
                 size: backing.byteLength,
                 slice: (start: number, end: number) => ({
@@ -119,7 +123,9 @@ function makeStream(channelCount?: number) {
 function backingName(index: number): string {
     const messages = workers[index]?.postMessage.mock.calls;
     const init = messages?.find(([message]) => message.type === 'init')?.[0] as { tempFile?: unknown } | undefined;
-    if (typeof init?.tempFile !== 'string') throw new Error('The worker did not claim an OPFS backing');
+    if (typeof init?.tempFile !== 'string') {
+        throw new TypeError('The worker did not claim an OPFS backing');
+    }
     return init.tempFile;
 }
 
@@ -147,7 +153,12 @@ function complete(
 
 function startSlot(slotId: string, inputId = 'microphone') {
     const handle = startLoopStationCapture({ slotId, trackId: 'same-track', inputId }, audioEngine);
-    void handle.firstFrame.catch(() => undefined);
+    void handle.firstFrame.catch(async (error: unknown) => {
+        const terminal = await handle.terminal;
+        if (terminal.kind === 'completed') {
+            throw new Error('A completed capture must publish its first frame', { cause: error });
+        }
+    });
     return handle;
 }
 
@@ -208,7 +219,9 @@ describe('startLoopStationCapture', () => {
         ]);
         expect(getUserMedia.mock.calls[0]?.[0].audio).not.toHaveProperty('channelCount');
         expect(nodes.map(({ options }) => options?.channelCount)).toEqual([1, 2, 2]);
-        for (const worker of workers) worker.emit({ type: 'ready' });
+        for (const worker of workers) {
+            worker.emit({ type: 'ready' });
+        }
         nodes[0]!.port.publish(100, 4);
         nodes[1]!.port.publish(200, 12);
         nodes[2]!.port.publish(300, 16);
@@ -315,7 +328,9 @@ describe('startLoopStationCapture', () => {
         slot.stop();
         complete(0, 123, frames * 2, 2, backing);
         const result = await slot.terminal;
-        if (result.kind !== 'completed') throw new Error(`Expected stereo PCM, received ${result.kind}`);
+        if (result.kind !== 'completed') {
+            throw new Error(`Expected stereo PCM, received ${result.kind}`);
+        }
         expect(result.buffer.length).toBe(frames);
         expect(result.buffer.numberOfChannels).toBe(2);
         expect(result.sampleZeroContextFrame).toBe(123);

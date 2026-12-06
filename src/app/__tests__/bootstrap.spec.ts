@@ -1014,7 +1014,9 @@ describe('bootstrap', () => {
 
     it('retires Loop Station audio on a new root epoch while ignoring duplicate installations', () => {
         const [onInstallation] = loopStationWiring.subscribeToActiveRootInstallations.mock.calls[0] ?? [];
-        if (!onInstallation) throw new Error('Loop Station did not observe active root installations');
+        if (!onInstallation) {
+            throw new Error('Loop Station did not observe active root installations');
+        }
 
         try {
             onInstallation({ kind: 'installed', document: undefined });

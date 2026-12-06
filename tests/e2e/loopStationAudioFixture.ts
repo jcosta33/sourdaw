@@ -64,7 +64,7 @@ export async function openLoopStationWithStereoInput(page: Page): Promise<string
         source.start();
         navigator.mediaDevices.getUserMedia = () => {
             const grant = media.stream.clone();
-            const track = grant.getAudioTracks()[0];
+            const track = grant.getAudioTracks().at(0);
             if (!track || track.getSettings().channelCount !== 2) {
                 throw new Error('The synthetic microphone did not expose two real channels');
             }
@@ -77,17 +77,20 @@ export async function openLoopStationWithStereoInput(page: Page): Promise<string
 }
 
 export async function waitForLoopStationInputFrames(page: Page, frames = 8192): Promise<void> {
-    await page.evaluate(async (frameCount) => {
+    const end = (await readFixtureFrame(page)) + frames;
+    await expect
+        .poll(() => readFixtureFrame(page), {
+            message: 'The fixture AudioContext rendered its capture window',
+            timeout: 10_000,
+        })
+        .toBeGreaterThanOrEqual(end);
+}
+
+async function readFixtureFrame(page: Page): Promise<number> {
+    return page.evaluate(async () => {
         const { getAudioContext }: typeof import('../../src/modules/AudioEngine/useCases') =
             await import('/src/modules/AudioEngine/useCases/index.ts');
         const context = getAudioContext();
-        const end = Math.round(context.currentTime * context.sampleRate) + frameCount;
-        const deadline = performance.now() + 10_000;
-        while (Math.round(context.currentTime * context.sampleRate) < end) {
-            if (performance.now() >= deadline) {
-                throw new Error('The fixture AudioContext did not render its capture window');
-            }
-            await new Promise((resolve) => setTimeout(resolve, 10));
-        }
-    }, frames);
+        return Math.round(context.currentTime * context.sampleRate);
+    });
 }

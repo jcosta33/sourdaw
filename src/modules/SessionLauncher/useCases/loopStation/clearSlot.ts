@@ -13,11 +13,12 @@ export function clearSlot(slotId: string): void {
 
     const { audioBufferId, ...metadata } = target;
     const cleared = { ...metadata, state: 'empty' as const, layers: [], lengthBeats: 0, loopCount: 0 };
-    const restored = audioBufferId
-        ? { ...target, state: 'stopped' as const }
-        : target.layers.length === 0
-          ? cleared
-          : target;
+    let restored = target;
+    if (audioBufferId) {
+        restored = { ...target, state: 'stopped' };
+    } else if (target.layers.length === 0) {
+        restored = cleared;
+    }
     stopLoopSlotAudio(slotId, true);
     loopStationStore.set({ ...state, slots: state.slots.map((slot) => (slot.id === slotId ? cleared : slot)) });
 

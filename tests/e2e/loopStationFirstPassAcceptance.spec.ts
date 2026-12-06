@@ -111,10 +111,13 @@ async function attachAudioWitness(page: Page, trackId: string): Promise<void> {
                         node: this,
                         stoppedSamples: null,
                         readFrames: () => {
-                            if (!control) return null;
-                            const publication = clock.readRecordingPublication(control);
-                            if (publication.status !== 'stable' || publication.sampleZeroContextFrame === null)
+                            if (!control) {
                                 return null;
+                            }
+                            const publication = clock.readRecordingPublication(control);
+                            if (publication.status !== 'stable' || publication.sampleZeroContextFrame === null) {
+                                return null;
+                            }
                             return { frame: publication.sampleZeroContextFrame, count: publication.sampleCount };
                         },
                     };
@@ -152,12 +155,16 @@ async function attachAudioWitness(page: Page, trackId: string): Promise<void> {
             window.Worker = class extends OriginalWorker {
                 constructor(url: string | URL, options?: WorkerOptions) {
                     super(url, options);
-                    if (!String(url).includes('recordingWorker')) return;
+                    if (!String(url).includes('recordingWorker')) {
+                        return;
+                    }
                     let tempFile: string | undefined;
                     this.postMessage = new Proxy(this.postMessage, {
                         apply(post, receiver, args) {
                             const message = args[0] as { type?: string; tempFile?: string } | undefined;
-                            if (message?.type === 'init') tempFile = message.tempFile;
+                            if (message?.type === 'init') {
+                                tempFile = message.tempFile;
+                            }
                             Reflect.apply(post, receiver, args);
                         },
                     });
@@ -179,8 +186,9 @@ async function attachAudioWitness(page: Page, trackId: string): Promise<void> {
                                 data.frameCount === undefined ||
                                 data.channelCount === undefined ||
                                 tempFile === undefined
-                            )
+                            ) {
                                 return;
+                            }
                             witness.finalized = {
                                 frame: data.sampleZeroContextFrame,
                                 rate: data.sampleRate,
@@ -209,7 +217,9 @@ async function attachAudioWitness(page: Page, trackId: string): Promise<void> {
                 Reflect.apply(realStart, this, args);
             };
             AudioBufferSourceNode.prototype.stop = function (...args): void {
-                if (watched.has(this)) witness.stops.push(Math.round(context.currentTime * rate));
+                if (watched.has(this)) {
+                    witness.stops.push(Math.round(context.currentTime * rate));
+                }
                 Reflect.apply(realStop, this, args);
             };
         },
@@ -231,9 +241,10 @@ async function observeLoop(page: Page, launchIndex: number) {
         const witness = (window as WitnessWindow).__firstPassWitness;
         const launch = witness?.launches[index];
         const finalized = witness?.finalized;
-        if (!witness || !launch || !finalized)
+        if (!witness || !launch || !finalized) {
             throw new Error('Missing production Web Audio or terminal recorder observation');
-        const processor = witness.captures[0];
+        }
+        const processor = witness.captures.at(0);
         const capture = processor?.readFrames();
         if (!capture || processor.stoppedSamples === null) {
             throw new Error('The recording processor did not acknowledge a final PCM frame count');
@@ -241,11 +252,15 @@ async function observeLoop(page: Page, launchIndex: number) {
         const stoppedSamples = processor.stoppedSamples;
         const expectedFrames = stoppedSamples / finalized.channels;
         const quantum = witness.blocks.values().next().value?.output[0]?.length;
-        if (!quantum) throw new Error('Monitor worklet rendered no output');
+        if (!quantum) {
+            throw new Error('Monitor worklet rendered no output');
+        }
         const samplesAt = (frame: number, side: 'output' | 'input', channel: number) => {
             const blockFrame = frame - (frame % quantum);
             const sample = witness.blocks.get(blockFrame)?.[side][channel]?.[frame - blockFrame];
-            if (sample === undefined) throw new Error(`Missing ${side} channel ${channel} at frame ${frame}`);
+            if (sample === undefined) {
+                throw new Error(`Missing ${side} channel ${channel} at frame ${frame}`);
+            }
             return sample;
         };
         const windowBoundaries = [32_768, 65_536].map((frame) => frame - witness.offsetFrames);
@@ -303,6 +318,48 @@ async function observeLoop(page: Page, launchIndex: number) {
     }, launchIndex);
 }
 
+async function observeStopSilence(page: Page) {
+    const stopFrame = await page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.stops.at(0));
+    if (stopFrame === undefined) {
+        throw new Error('The production loop source did not stop');
+    }
+    const start = stopFrame + 512;
+    const end = start + 2048;
+    await expect
+        .poll(() => page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.outputFrames() ?? 0), {
+            message: 'The monitor rendered the complete window after Stop',
+            timeout: 10_000,
+        })
+        .toBeGreaterThanOrEqual(end);
+    const peak = await page.evaluate(
+        ({ start, end }) => {
+            const witness = (window as WitnessWindow).__firstPassWitness;
+            if (!witness) {
+                throw new Error('Missing production Web Audio observation');
+            }
+            let peak = 0;
+            let observed = 0;
+            for (const { frame, output } of witness.blocks.values()) {
+                if (frame < start || frame >= end) {
+                    continue;
+                }
+                observed += output[0]?.length ?? 0;
+                for (const channel of output) {
+                    for (const sample of channel) {
+                        peak = Math.max(peak, Math.abs(sample));
+                    }
+                }
+            }
+            if (observed === 0) {
+                throw new Error('No measured output after Stop');
+            }
+            return peak;
+        },
+        { start, end }
+    );
+    return { stopFrame, start, end, peak };
+}
+
 test('captures stereo input and repeats the compensated first pass at measured output frames', async ({
     page,
 }, testInfo) => {
@@ -341,28 +398,7 @@ test('captures stereo input and repeats the compensated first pass at measured o
 
     await region.getByRole('button', { name: 'Stop slot 1', exact: true }).click();
     await expect(region.getByText('Stop', { exact: true })).toBeVisible();
-    const silence = await page.evaluate(async () => {
-        const witness = (window as WitnessWindow).__firstPassWitness;
-        const stopFrame = witness?.stops[0];
-        if (!witness || stopFrame === undefined) throw new Error('The production loop source did not stop');
-        const start = stopFrame + 512;
-        const end = start + 2048;
-        const deadline = performance.now() + 10_000;
-        while (witness.outputFrames() < end) {
-            if (performance.now() >= deadline) throw new Error('The monitor stopped rendering after Stop');
-            await new Promise((resolve) => setTimeout(resolve, 10));
-        }
-        const blocks = [...witness.blocks.values()].filter(({ frame }) => frame >= start && frame < end);
-        if (!blocks.length) throw new Error('No measured output after Stop');
-        return {
-            stopFrame,
-            start,
-            end,
-            peak: Math.max(
-                ...blocks.flatMap(({ output }) => output.map((samples) => Math.max(...samples.map(Math.abs))))
-            ),
-        };
-    });
+    const silence = await observeStopSilence(page);
     expect(silence.peak).toBe(0);
     await region.getByRole('button', { name: 'Play slot 1', exact: true }).click();
     const replay = await observeLoop(page, 1);

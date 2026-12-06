@@ -74,6 +74,19 @@ export function writeRingRelease(
     return nextHead;
 }
 
+function isInvalidStereoInput(
+    inputLength: number,
+    rightLength: number | undefined,
+    ringLength: number,
+    nextContextFrame: number | null
+): boolean {
+    return (
+        rightLength !== inputLength ||
+        ringLength % 2 !== 0 ||
+        (nextContextFrame !== null && nextContextFrame !== currentFrame)
+    );
+}
+
 class RecordingWorkletProcessor extends AudioWorkletProcessor {
     _control: Int32Array | null = null;
     _ring: Float32Array | null = null;
@@ -123,12 +136,10 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
             return true;
         }
 
-        const right = this._channelCount === 2 ? inputBus?.[1] : undefined;
+        const right = this._channelCount === 2 ? inputBus[1] : undefined;
         if (
             this._channelCount === 2 &&
-            (right?.length !== input.length ||
-                this._ring.length % 2 !== 0 ||
-                (this._nextContextFrame !== null && this._nextContextFrame !== currentFrame))
+            isInvalidStereoInput(input.length, right?.length, this._ring.length, this._nextContextFrame)
         ) {
             this._active = false;
             publishInvalidRecordingInput(this._control);

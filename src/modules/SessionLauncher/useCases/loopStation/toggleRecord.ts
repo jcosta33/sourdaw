@@ -9,36 +9,41 @@ import { triggerSlot } from './triggerSlot';
 import { updateLoopSlot } from './updateLoopSlot';
 
 export function toggleRecord(slotId: string): void {
-    const state = loopStationStore.value;
-    const slot = state?.slots.find((candidate) => candidate.id === slotId);
-    if (!state || !slot) {
+    const slot = loopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
+    if (!slot) {
         return;
     }
+    switch (slot.state) {
+        case 'empty':
+            beginLoopStationFirstPass(slot);
+            return;
+        case 'stopped':
+            if (slot.layers.length === 0) {
+                beginLoopStationFirstPass(slot);
+            } else {
+                triggerSlot(slotId);
+            }
+            return;
+        case 'finishing':
+            return;
+        case 'waiting':
+        case 'recording':
+            finishRecording(slotId);
+            return;
+        case 'playing':
+            notifyUser('This slot already holds a first pass.', 'info');
+            return;
+        case 'overdubbing':
+            updateLoopSlot(slotId, (current) => ({ ...current, state: 'playing' }));
+    }
+}
 
-    if (slot.state === 'empty' || (slot.state === 'stopped' && slot.layers.length === 0)) {
-        beginLoopStationFirstPass(slot);
+function finishRecording(slotId: string): void {
+    const owner = loopSlotAudio.get(slotId);
+    if (owner?.kind === 'capture') {
+        owner.finish();
         return;
     }
-    if (slot.state === 'finishing') {
-        return;
-    }
-    if (slot.state === 'waiting' || slot.state === 'recording') {
-        const owner = loopSlotAudio.get(slotId);
-        if (owner?.kind === 'capture') {
-            owner.finish();
-        } else {
-            stopSlot(slotId);
-            notifyUser('This loop’s recording is no longer available. Start a new pass.', 'error');
-        }
-        return;
-    }
-    if (slot.state === 'stopped') {
-        triggerSlot(slotId);
-        return;
-    }
-    if (slot.state === 'playing') {
-        notifyUser('This slot already holds a first pass.', 'info');
-        return;
-    }
-    updateLoopSlot(slotId, (current) => ({ ...current, state: 'playing' }));
+    stopSlot(slotId);
+    notifyUser('This loop’s recording is no longer available. Start a new pass.', 'error');
 }

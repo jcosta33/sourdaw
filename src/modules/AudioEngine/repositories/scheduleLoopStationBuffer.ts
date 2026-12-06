@@ -27,7 +27,9 @@ export function scheduleLoopStationBuffer({ trackId, buffer, volume }: ScheduleL
     source.loop = true;
     gain.gain.value = volume;
 
-    const detach = () => runAllEffects([() => source.disconnect(), () => gain.disconnect()]);
+    function detach(): void {
+        runAllEffects([() => source.disconnect(), () => gain.disconnect()]);
+    }
     let stopped = false;
     try {
         source.connect(gain);

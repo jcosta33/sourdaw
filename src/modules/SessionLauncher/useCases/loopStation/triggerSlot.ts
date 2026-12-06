@@ -14,6 +14,10 @@ import { loopSlotAudio } from './loopSlotAudio';
 import { stopLoopSlotAudio } from './stopLoopSlotAudio';
 import { stopSlot } from './stopSlot';
 
+import type { LoopSlot } from '../../stores/loopStationStore';
+
+type ResidentPcm = { bufferId: string; buffer: AudioBuffer };
+
 /** Start the resident loop on its track. A repeated Play leaves the current pass running. */
 export function triggerSlot(slotId: string): void {
     const state = loopStationStore.value;
@@ -21,47 +25,19 @@ export function triggerSlot(slotId: string): void {
     if (!state || !slot || slot.layers.length === 0) {
         return;
     }
-    const bufferId = slot.audioBufferId;
-    const buffer = bufferId ? getCachedAudioBuffer({ bufferId }) : null;
-    if (!buffer || !bufferId) {
+    const pcm = findResidentPcm(slot);
+    if (!pcm) {
         notifyUser('This loop’s recorded audio is unavailable.', 'error');
         stopSlot(slotId);
         return;
     }
 
-    const owner = loopSlotAudio.get(slotId);
-    if (owner?.kind === 'capture' || (owner?.kind === 'loop' && owner.playing && owner.bufferId === bufferId)) {
-        return;
-    }
-    if (owner && owner.bufferId !== bufferId) {
-        stopLoopSlotAudio(slotId, true);
-    }
     try {
-        const tracks = getAllTracks().filter((track) => track.id === slot.trackId);
-        if (tracks.length !== 1 || tracks[0]?.kind !== 'audio') {
-            throw new Error('The project no longer has an audio track for this loop.');
+        const playing = scheduleResidentLoop(slot, pcm);
+        if (!playing) {
+            return;
         }
-        // Stopped projects may never have projected this track's live strip.
-        // Arrangement validates its current owner and restores its saved routing.
-        if (!getTrackStrip(slot.trackId)) {
-            const result = projectTrackToLiveStrip({ trackId: slot.trackId });
-            if (result?.acceptance !== 'accepted' || result.application !== 'applied') {
-                throw new Error('Loop Station could not initialize the track’s playback route.');
-            }
-        }
-        const retained = owner?.bufferId === bufferId ? owner : null;
-        const cacheHold = retained ? retained.cacheHold : openCachedAudioBufferHold();
-        cacheHold.retain(bufferId);
-        let playback: ReturnType<typeof playLoopStationBuffer>;
-        try {
-            playback = playLoopStationBuffer({ trackId: slot.trackId, buffer, volume: slot.volume });
-        } catch (error) {
-            if (!retained) {
-                cacheHold.release();
-            }
-            throw error;
-        }
-        const playing = { kind: 'loop' as const, bufferId, cacheHold, playing: playback };
+        const playback = playing.playing;
         loopSlotAudio.set(slotId, playing);
         loopStationStore.set({
             ...state,
@@ -74,6 +50,63 @@ export function triggerSlot(slotId: string): void {
         });
     } catch (error) {
         failPlayback(slotId, error);
+    }
+}
+
+function findResidentPcm(slot: LoopSlot): ResidentPcm | null {
+    const bufferId = slot.audioBufferId;
+    if (!bufferId) {
+        return null;
+    }
+    const buffer = getCachedAudioBuffer({ bufferId });
+    return buffer ? { bufferId, buffer } : null;
+}
+
+function scheduleResidentLoop(slot: LoopSlot, pcm: ResidentPcm) {
+    const owner = loopSlotAudio.get(slot.id);
+    if (owner?.kind === 'capture') {
+        return null;
+    }
+    if (owner?.bufferId === pcm.bufferId) {
+        return owner.playing ? null : startPlaybackWithHold(slot, pcm, owner.cacheHold);
+    }
+    if (owner) {
+        stopLoopSlotAudio(slot.id, true);
+    }
+    return startPlaybackWithHold(slot, pcm);
+}
+
+function startPlaybackWithHold(
+    slot: LoopSlot,
+    { bufferId, buffer }: ResidentPcm,
+    retainedHold?: ReturnType<typeof openCachedAudioBufferHold>
+) {
+    requireLoopOutputRoute(slot.trackId);
+    const cacheHold = retainedHold ?? openCachedAudioBufferHold();
+    cacheHold.retain(bufferId);
+    try {
+        const playing = playLoopStationBuffer({ trackId: slot.trackId, buffer, volume: slot.volume });
+        return { kind: 'loop' as const, bufferId, cacheHold, playing };
+    } catch (error) {
+        if (!retainedHold) {
+            cacheHold.release();
+        }
+        throw error;
+    }
+}
+
+function requireLoopOutputRoute(trackId: string): void {
+    const tracks = getAllTracks().filter((track) => track.id === trackId);
+    if (tracks.length !== 1 || tracks[0]?.kind !== 'audio') {
+        throw new Error('The project no longer has an audio track for this loop.');
+    }
+    // Stopped projects may never have projected this track's live strip.
+    // Arrangement validates its current owner and restores its saved routing.
+    if (!getTrackStrip(trackId)) {
+        const result = projectTrackToLiveStrip({ trackId });
+        if (result?.acceptance !== 'accepted' || result.application !== 'applied') {
+            throw new Error('Loop Station could not initialize the track’s playback route.');
+        }
     }
 }
 

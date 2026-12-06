@@ -249,6 +249,16 @@ async function initWorker(
 
 type DrainResult = 'drained' | 'empty' | 'retry' | 'failed';
 
+function getPcmChunkError(chunkSamples: number, totalSamples: number, channelCount: 1 | 2): string | null {
+    if (chunkSamples % channelCount !== 0) {
+        return 'Recording ring contained an incomplete PCM frame; take abandoned';
+    }
+    if (!canAppendWavSamples(totalSamples, chunkSamples)) {
+        return `Recording exceeds the float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`;
+    }
+    return null;
+}
+
 async function drain(): Promise<DrainResult> {
     if (!ring || !control || !opfsWritable || takeAbandoned) {
         return 'failed';
@@ -294,14 +304,9 @@ async function drain(): Promise<DrainResult> {
     }
 
     const chunkSamples = chunk.byteLength / Float32Array.BYTES_PER_ELEMENT;
-    if (chunkSamples % workerChannelCount !== 0) {
-        abandonTake('Recording ring contained an incomplete PCM frame; take abandoned');
-        return 'failed';
-    }
-    if (!canAppendWavSamples(totalSamplesWritten, chunkSamples)) {
-        abandonTake(
-            `Recording exceeds the float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`
-        );
+    const chunkError = getPcmChunkError(chunkSamples, totalSamplesWritten, workerChannelCount);
+    if (chunkError !== null) {
+        abandonTake(chunkError);
         return 'failed';
     }
     const nextTotalSamples = totalSamplesWritten + chunkSamples;

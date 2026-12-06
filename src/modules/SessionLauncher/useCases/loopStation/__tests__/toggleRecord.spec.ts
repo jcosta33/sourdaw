@@ -159,7 +159,9 @@ describe('Loop Station first-pass Record', () => {
         expect(committed).toMatchObject({ state: 'playing', lengthBeats: 0.08, layers: [{ layerIndex: 0 }] });
         const bufferId = committed?.audioBufferId;
         const buffer = bufferId && audio.buffers.get(bufferId);
-        if (!buffer) throw new Error('The committed slot did not own resident PCM');
+        if (!buffer) {
+            throw new Error('The committed slot did not own resident PCM');
+        }
         expect(buffer.length).toBe(40);
         // 2 ms base + 1 ms output + 3 ms track alignment + 2 ms input at 1 kHz.
         expect(buffer.getChannelData(0)[8]).toBeCloseTo(0.8);
