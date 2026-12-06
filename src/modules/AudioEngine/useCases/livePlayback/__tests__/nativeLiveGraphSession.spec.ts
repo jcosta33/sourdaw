@@ -2515,6 +2515,84 @@ describe('startNativeLiveGraphSession', () => {
         expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
     });
 
+    it('releases a monitor introduced by the rebound topology when its NAM drain fails', async () => {
+        attachReportedInstancesInStore();
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const receipt = {
+            trackId: 'mic',
+            deviceId: 'd-nam',
+            engineId: '1',
+            targetGeneration: '42',
+            requestId: 'rebound',
+            contentHash: 'a'.repeat(64),
+        };
+        let projections = 0;
+        mocks.onTopologyProjection.mockImplementation(() => {
+            projections += 1;
+            if (projections === 1) {
+                mocks.topologyOverride = [{ ...CARRIED_STRIP, trackId: 'mic' }];
+            } else {
+                mocks.topologyOverride = [
+                    {
+                        ...CARRIED_STRIP,
+                        trackId: 'mic',
+                        devices: [
+                            {
+                                id: 'd-nam',
+                                name: 'Grinder',
+                                type: 'grinder',
+                                bypassed: false,
+                                parameterValues: {},
+                                grinderModel: {
+                                    requestId: 'rebound',
+                                    modelJson:
+                                        '{"architecture":"Linear","config":{"receptive_field":1,"bias":false},"weights":[0.5]}',
+                                },
+                            },
+                        ],
+                    },
+                    { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: true },
+                ];
+            }
+        });
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...APPLIED, attachedPlugins: [{ instanceId: 'i1' }] })
+            .mockResolvedValueOnce({ ...APPLIED, admittedBatch: 7, engineId: '1', grinderModels: [receipt] });
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({
+            ...rollingReading(0),
+            running: false,
+            engineId: '1',
+        });
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+        expect(result).toEqual({ outcome: 'declined', reason: 'Native NAM engine changed or stopped during drain' });
+        expect(appliedBatches()[0]?.commands).not.toContainEqual({
+            kind: 'set-track-input-monitoring',
+            trackId: 'mic',
+            enabled: true,
+        });
+        expect(appliedBatches()[1]?.commands).toContainEqual({
+            kind: 'set-track-input-monitoring',
+            trackId: 'mic',
+            enabled: true,
+        });
+        expect(appliedBatches()[2]?.commands).toEqual([
+            { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: false },
+        ]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+        expect(mocks.openedBackends.map((backend) => backend.disposed)).toEqual([true]);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+    });
+
     it('retains staged input when a NAM drain fails after topology application', async () => {
         trackStore.set({
             tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],

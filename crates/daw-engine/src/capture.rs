@@ -623,9 +623,9 @@ mod tests {
         let mut output = out(128);
         assert!(reader.read_monitor_into(&mut output));
         assert_eq!(output, first[..256]);
+        writer.write_monitor_block(&second, CHANNELS);
         assert!(reader.read_monitor_into(&mut output));
         assert_eq!(output, first[256..512]);
-        writer.write_monitor_block(&second, CHANNELS);
         assert!(reader.read_monitor_into(&mut output));
         assert_eq!(&output[..88], &first[512..]);
         assert_eq!(&output[88..], &second[..168]);

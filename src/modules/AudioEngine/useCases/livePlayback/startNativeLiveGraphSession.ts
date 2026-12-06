@@ -694,6 +694,14 @@ function instancesTheProjectionLacked(
  * refused re-send leaves the *first* batch's graph installed, and that graph is
  * the one every carrier decision past here has to be read against.
  */
+function mergeStagedMonitorIds(staged: readonly string[], commands: readonly AudioGraphCommand[]): readonly string[] {
+    const tracks = new Set(staged);
+    for (const trackId of nativeInputMonitorTrackIds(commands)) {
+        tracks.add(trackId);
+    }
+    return Array.from(tracks);
+}
+
 async function bindAttachedPlugins(input: {
     transport: NativeGraphTransport;
     backend: ReturnType<typeof createNativeLiveGraphBackend>;
@@ -705,6 +713,7 @@ async function bindAttachedPlugins(input: {
         attachedInstanceIds: ReadonlySet<string>,
         against: LiveGraphProgramme
     ) => readonly AudioGraphCommand[];
+    onReprojected: (commands: readonly AudioGraphCommand[]) => void;
 }): Promise<Readonly<{ resent: TopologyBatchOutcome; installed: InstalledProjection }>> {
     const { transport, backend, topology, started, programme, projectTopology } = input;
     const first: InstalledProjection = { attachedInstanceIds: topology.attachedInstanceIds, programme };
@@ -726,11 +735,9 @@ async function bindAttachedPlugins(input: {
             sampleRate: input.sampleRate,
         }),
     };
-    const resent = await applyTopologyBatch({
-        transport,
-        backend,
-        commands: projectTopology(bound.attachedInstanceIds, bound.programme),
-    });
+    const commands = projectTopology(bound.attachedInstanceIds, bound.programme);
+    input.onReprojected(commands);
+    const resent = await applyTopologyBatch({ transport, backend, commands });
     return { resent, installed: resent.outcome === 'applied' ? bound : first };
 }
 
@@ -873,6 +880,24 @@ async function installRolledSession(input: {
     // about the engine under both — so the watch runs whichever this session is.
     startNativeEngineLivenessWatch();
     return null;
+}
+
+async function declineFirstTopology(
+    backend: ReturnType<typeof createNativeLiveGraphBackend>,
+    stagedMonitors: readonly string[],
+    outcome: Exclude<TopologyBatchOutcome, { outcome: 'applied' }>,
+    priorChains: Parameters<typeof restoreNativeChains>[0]
+): Promise<NativeLiveGraphSessionResult> {
+    if (outcome.outcome === 'unreconciled') {
+        await releaseStagedNativeInputs(backend, stagedMonitors);
+    }
+    releaseCarriedStrips();
+    if (nativeLiveGraphSession.orphanedBackend !== backend) {
+        backend.dispose();
+        settleRefusedStartRecord(priorChains);
+    }
+    notifyNativeDecline(outcome.reason);
+    return { outcome: 'declined', reason: outcome.reason };
 }
 
 async function declineUnreconciledStart(
@@ -1021,16 +1046,7 @@ export function startNativeLiveGraphSession(
                     commands: firstCommands,
                 });
                 if (started.outcome !== 'applied') {
-                    if (started.outcome === 'unreconciled') {
-                        await releaseStagedNativeInputs(backend, stagedMonitors);
-                    }
-                    releaseCarriedStrips();
-                    if (nativeLiveGraphSession.orphanedBackend !== backend) {
-                        backend.dispose();
-                        settleRefusedStartRecord(chainsTheStartFound);
-                    }
-                    notifyNativeDecline(started.reason);
-                    return { outcome: 'declined', reason: started.reason };
+                    return await declineFirstTopology(backend, stagedMonitors, started, chainsTheStartFound);
                 }
                 const { resent, installed } = await bindAttachedPlugins({
                     transport: availability.transport,
@@ -1040,6 +1056,9 @@ export function startNativeLiveGraphSession(
                     started,
                     programme,
                     projectTopology,
+                    onReprojected: (commands) => {
+                        stagedMonitors = mergeStagedMonitorIds(stagedMonitors, commands);
+                    },
                 });
                 if (resent.outcome === 'unreconciled') {
                     return await declineUnreconciledStart(backend, stagedMonitors, resent.reason);
