@@ -2632,7 +2632,6 @@ describe('compiled mute and solo targets read every stated numeric track positio
 
         it.each([
             'Mute this track and do not turn the 2nd folder track down.',
-            'Mute this track and do not turn Keys down.',
             'Mute this track and do not set track 2 to -6 dB.',
         ])('recognizes gapped negated level clause in "%s"', (prompt) => {
             const result = compileAndBridge(prompt, [trackItem('muteTrack', mixVocals, { muted: true })], [], {
@@ -2642,6 +2641,27 @@ describe('compiled mute and solo targets read every stated numeric track positio
 
             expect(result.rejections).toEqual([]);
             expect(payloadTargets(result)).toEqual([mixVocals.id]);
+        });
+
+        it('excludes Keys in "Set the volume of every track to -6 dB and do not turn Keys down."', () => {
+            const result = compileAndBridge(
+                'Set the volume of every track to -6 dB and do not turn Keys down.',
+                [everyObjectItem('setTrackGain', { gainDb: -6 }, 'track', 4)],
+                [],
+                unmasteredContext
+            );
+
+            expect(payloadTargets(result)).toEqual([vocals.id, drums.id, bass.id]);
+            expect(result.rejections).toEqual([{ index: 1, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+        });
+
+        it('does not let negated level change on Keys block "Mute Keys and do not turn Keys down."', () => {
+            const result = compileMix('Mute Keys and do not turn Keys down.', [
+                trackItem('muteTrack', mixKeys, { muted: true }),
+            ]);
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([mixKeys.id]);
         });
 
         it('admits Vocals EQ and refuses Keys EQ in "Bypass the EQ on Vocals and do not turn track 2 down."', () => {

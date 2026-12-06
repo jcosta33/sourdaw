@@ -68,11 +68,12 @@ function matchesNegatedEntry(
     entry: GroundingCatalogEntry,
     statedLevelForms: ReadonlySet<string>
 ): boolean {
+    const contiguousText = clauseMasked.replaceAll('□', 'x');
     const vocabulary = getClauseIntentVocabulary(entry, statedLevelForms, undefined);
     const hasPhraseMatch = vocabulary.phrases.some((phrase) => {
-        const contiguousIndex = getIntentPhraseIndex(clauseMasked, phrase);
+        const contiguousIndex = getIntentPhraseIndex(contiguousText, phrase);
         return (
-            (contiguousIndex >= 0 && isNegatedIntent(clauseMasked, phrase, contiguousIndex)) ||
+            (contiguousIndex >= 0 && isNegatedIntent(contiguousText, phrase, contiguousIndex)) ||
             matchesNegatedGappedPhrase(clauseMasked, phrase)
         );
     });

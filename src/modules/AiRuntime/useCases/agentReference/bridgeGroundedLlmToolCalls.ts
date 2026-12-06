@@ -65,7 +65,6 @@ import {
 } from './admitCompiledTargets';
 import { admitCreativeCommandBatch, type CreativeCallAdmission } from './admitCreativeCommandBatch';
 import { admitsCompiledTargetWithoutReferenceResolution } from './admitsCompiledTargetWithoutReferenceResolution';
-import { getAgentReferenceCapabilityKind } from './agentReferenceCapabilityKinds';
 import { type BatchLocalActionIdentity } from './BatchLocalActionIdentity';
 import {
     BATCH_LOCAL_BINDING_PATTERN,
@@ -87,6 +86,7 @@ import { bridgeBackingVocalPlatePlan } from './bridgeBackingVocalPlatePlan';
 import { bridgeDrumRenderComparisonPlan } from './bridgeDrumRenderComparisonPlan';
 import { bridgeParallelCompressionBusPlan } from './bridgeParallelCompressionBusPlan';
 import { bridgeSharedVocalFxBusesPlan } from './bridgeSharedVocalFxBusesPlan';
+import { buildCompiledNumericPromptScope } from './buildCompiledNumericPromptScope';
 import { clipProtectionReading } from './clipProtectionReading';
 import {
     getSpentCreationBudgetReason,
@@ -176,7 +176,7 @@ import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingSt
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
-import { hasNumericTrackPositionSyntax } from './hasNumericTrackPositionSyntax';
+import { hasCompiledSelectionNumericTrackConflict } from './hasCompiledSelectionNumericTrackConflict';
 import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
 import { isBatchLocalDeviceParameterTarget } from './isBatchLocalDeviceParameterTarget';
 import { popQualifiedLevelScope } from './popQualifiedLevelScope';
@@ -185,7 +185,6 @@ import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
-import { readScopedNumericInstructionPrompt } from './readScopedNumericInstructionPrompt';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
 import { recordLevelRanges } from './recordInlineLevelRange';
@@ -5241,6 +5240,7 @@ function groundToolCall({
             groundedArguments[targetRule.argument] = assertedValue;
             continue;
         }
+        const dependencyId = typeof dependencyValue === 'string' ? dependencyValue : undefined;
         const compiledTargetAuthority: CompiledTargetCallTerms | null =
             compilerTargetOverride !== undefined && 'stableIds' in compilerTargetOverride
                 ? {
@@ -5248,27 +5248,24 @@ function groundToolCall({
                       argument: targetRule.argument,
                       capability: targetRule.capability,
                       context,
-                      dependencyId: typeof dependencyValue === 'string' ? dependencyValue : undefined,
+                      dependencyId,
                       referenceResolved: false,
                       selectorTerms: compiledSelectorTerms,
                       instruction,
                       targetIds: compilerTargetOverride.stableIds,
                   }
                 : null;
-        const numericPromptScope =
-            compiledTargetAuthority === null
-                ? null
-                : {
-                      catalog,
-                      context,
-                      instructionPrompt:
-                          instruction === undefined
-                              ? getTargetPromptScope(actionScope, targetRule.promptRole)
-                              : targetPrompt,
-                      instructionRange: instruction,
-                      prompt,
-                      valueTexts: getWrittenValueTexts(call),
-                  };
+        const numericPromptScope = buildCompiledNumericPromptScope({
+            actionScope,
+            catalog,
+            compiledTargetAuthority,
+            context,
+            instruction,
+            prompt,
+            promptRole: targetRule.promptRole,
+            targetPrompt,
+            valueTexts: getWrittenValueTexts(call),
+        });
         if (
             numericPromptScope !== null &&
             compilerTargetOverride !== undefined &&
@@ -5337,7 +5334,7 @@ function groundToolCall({
             assertedId: assertedValue,
             capability: targetRule.capability,
             context,
-            dependencyId: typeof dependencyValue === 'string' ? dependencyValue : undefined,
+            dependencyId,
             excludedIds: [
                 ...(typeof distinctValue === 'string' ? [distinctValue] : []),
                 ...bulkSiblingTargetIds,
@@ -5360,11 +5357,12 @@ function groundToolCall({
             return rejection(index, call.name, `Target ${targetRule.argument} is not grounded in the user request`);
         }
         if (
-            compiledTargetAuthority !== null &&
-            numericPromptScope !== null &&
-            result.evidence === 'selection' &&
-            getAgentReferenceCapabilityKind(targetRule.capability) !== 'clip' &&
-            hasNumericTrackPositionSyntax(readScopedNumericInstructionPrompt(numericPromptScope))
+            hasCompiledSelectionNumericTrackConflict({
+                capability: targetRule.capability,
+                compiledTargetAuthority,
+                numericPromptScope,
+                resultEvidence: result.evidence,
+            })
         ) {
             return rejection(
                 index,

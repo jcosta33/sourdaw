@@ -683,4 +683,17 @@ describe('numeric track position exclusions in compiled target admission', () =>
         expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'soloTrack' })).toEqual(ADMITTED);
         expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'muteTrack' })).toEqual(UNAUTHORIZED);
     });
+
+    it('excludes track 2 for setTrackGain in "Set the volume of every track to -6 dB and do not set track 2 to -6 dB."', () => {
+        const admission = createAdmission('Set the volume of every track to -6 dB and do not set track 2 to -6 dB.');
+
+        expect(admission({ ...muteTerms(context, 'track-vocals'), actionName: 'setTrackGain' })).toEqual(ADMITTED);
+        expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'setTrackGain' })).toEqual(UNAUTHORIZED);
+    });
+
+    it('does not exclude track 2 for muteTrack in "Mute track 2 and do not set track 2 to -6 dB."', () => {
+        const admission = createAdmission('Mute track 2 and do not set track 2 to -6 dB.');
+
+        expect(admission({ ...muteTerms(context, 'track-keys'), actionName: 'muteTrack' })).toEqual(ADMITTED);
+    });
 });

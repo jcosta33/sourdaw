@@ -24,6 +24,6 @@ export function maskNumericTrackNonPositions(text: string, context: ProjectConte
             `(?<!\\btracks?\\s+)(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`,
             'giu'
         );
-        return current.replace(pattern, (match) => ' '.repeat(match.length));
+        return current.replaceAll(pattern, (match) => ' '.repeat(match.length));
     }, masked);
 }
