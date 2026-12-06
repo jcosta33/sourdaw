@@ -7775,4 +7775,20 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
     it('still grounds a trailing exclamation mark on a linear-gain value clause ("80%!")', () => {
         expect(outcomeOf(refine(GAIN_CARD, '80%!', [vocalsGain(0.8)])).status).toBe('grounded');
     });
+
+    it.each([
+        ['mute Bass, never mind', { prompt: 'mute Bass', calls: [bassMute] }, [bassMute], 'never mind'],
+        ["mute Bass, don't do that", { prompt: 'mute Bass', calls: [bassMute] }, [bassMute], "don't do that"],
+        ['never mind', { prompt: 'mute Bass', calls: [bassMute] }, [bassMute], 'never mind'],
+        ['turn Vocals down, never mind', P0_CARD, [vocalsBy(-3)], 'never mind'],
+        ['turn Vocals down, not too loud, never mind', P0_CARD, [vocalsBy(-3)], 'never mind'],
+    ] as const)(
+        'asks %j when a negation-word cancellation cue trails a restatement or stands alone',
+        (refinement, card, calls, asked) => {
+            expect(outcomeOf(refine(card, refinement, calls))).toEqual({
+                status: 'clarify',
+                said: expect.stringContaining(`"${asked}" says what not to do`),
+            });
+        }
+    );
 });

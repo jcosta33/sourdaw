@@ -10,9 +10,12 @@ import {
     type RefinementClause,
 } from './bindRefinementFigure';
 import { findStatedNameSpans } from './groundingStrategies/findStatedNameSpans';
+import { getRetractionCues } from './groundingStrategies/getRetractionCues';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { restoreStandaloneRetractionCues } from './groundingStrategies/restoreStandaloneRetractionCues';
+import { withoutEnclosedNames } from './groundingStrategies/withoutEnclosedNames';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { refinementActionWords } from './refinementActionWords';
 import { refinementCardCommands, type CommandView } from './refinementCardCommands';
@@ -419,10 +422,16 @@ function bindRefinementValues(input: {
     return { status: 'bound', values, comparative };
 }
 
+function statesRetractionCue(clause: RefinementClause): boolean {
+    const maskedForCues = restoreStandaloneRetractionCues(clause.text, withoutEnclosedNames(clause.masked));
+    return getRetractionCues(maskedForCues.toLocaleLowerCase()).length > 0;
+}
+
 /**
  * A negation naming no object ("not as much", "never mind", "not less", "or not") says something about
- * a change no clause names. On its own it is read and left alone; beside a removal, an addition, a value
- * the refinement binds or changes, or a comparative it states, it is asked, whichever route grounded the
+ * a change no clause names. On its own it is read and left alone unless it holds a retraction cue
+ * ("never mind", "don't do that"), which always asks; beside a removal, an addition, a value the
+ * refinement binds or changes, or a comparative it states, it is asked, whichever route grounded the
  * batch: it may withdraw that removal, that added change or that value ("remove the snare, or not",
  * "mute Bass, never mind"). The inherited route asks it while binding, and the final check every route
  * passes asks it beside a removal, an addition or a pending value the batch changes.
@@ -453,12 +462,19 @@ function askUnreadNegation(input: {
             question: `"${negation}" beside an added change does not say whether that change stands. State only the changes you want, as in "mute Bass".`,
         };
     }
-    if (!input.bindsValue && readRefinementComparative(input.text, input.context) === null) {
+    if (input.bindsValue || readRefinementComparative(input.text, input.context) !== null) {
+        return {
+            reason: OPEN_VALUE_REASON,
+            question: `"${negation}" does not say what the value should be. State the new value alone, for example "make it 1.5 dB".`,
+        };
+    }
+    const retraction = input.unreadNegations.find(statesRetractionCue);
+    if (retraction === undefined) {
         return null;
     }
     return {
-        reason: OPEN_VALUE_REASON,
-        question: `"${negation}" does not say what the value should be. State the new value alone, for example "make it 1.5 dB".`,
+        reason: refinementRemovalReading.negatedClauseReason,
+        question: `"${retraction.text.trim()}" says what not to do. Name the pending change to remove, as in "not the snare", or say what it should be instead.`,
     };
 }
 
