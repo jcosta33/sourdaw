@@ -1677,7 +1677,7 @@ fn attach_capture<B: InputBackend>(
     // No allocation, no lock, no logging.
     let capture: CaptureFn = Box::new(move |data: &[f32], channels: usize| {
         writer.write_block(data, channels);
-        monitor.write_block(data, channels);
+        monitor.write_monitor_block(data, channels);
         retrospective.write_block(data, channels);
     });
 
@@ -5446,7 +5446,7 @@ mod capture_render_tests {
         let (mut recorder, mut feed) = capture_feed(OUTPUT_CHANNELS);
         let (mut monitor, monitor_feed) = capture_feed(OUTPUT_CHANNELS);
         write_blocks(&mut recorder, OUTPUT_CHANNELS, BLOCKS_AT_START);
-        write_blocks(&mut monitor, OUTPUT_CHANNELS, BLOCKS_AT_START);
+        write_monitor_blocks(&mut monitor, OUTPUT_CHANNELS, BLOCKS_AT_START);
         feed.monitor_reader = Some(monitor_feed.reader);
         (feed, BLOCKS_AT_START * DEVICE_BLOCK - CALLBACK_FRAMES)
     }
@@ -5471,6 +5471,20 @@ mod capture_render_tests {
                 frame += 1;
             }
             writer.write_block(&block, channels);
+        }
+    }
+
+    fn write_monitor_blocks(writer: &mut CaptureRingWriter, channels: usize, blocks: usize) {
+        let mut frame = 0;
+        for _ in 0..blocks {
+            let mut block = Vec::with_capacity(DEVICE_BLOCK * channels);
+            for _ in 0..DEVICE_BLOCK {
+                for channel in 0..channels {
+                    block.push(device_sample(frame, channel));
+                }
+                frame += 1;
+            }
+            writer.write_monitor_block(&block, channels);
         }
     }
 
