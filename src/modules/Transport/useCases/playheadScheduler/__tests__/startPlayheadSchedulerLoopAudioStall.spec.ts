@@ -325,7 +325,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     unwireSidechainRoute: vi.fn(),
     wireSidechainRoute: vi.fn(),
     startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
     writeNativeBuiltinParameters: vi.fn(),
     getAudioContext: () => audioContextStub,
     getCurrentTime: () => ctxTime.now,

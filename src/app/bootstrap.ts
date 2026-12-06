@@ -100,7 +100,7 @@ import {
 } from '#/modules/Crumbs/useCases';
 import { updateCrustMeters, deleteCrustMeters } from '#/modules/Crust/stores';
 import { setFermenterTelemetry } from '#/modules/Fermenter/stores';
-import { setFermenterMappedParam, setFermenterDependencies } from '#/modules/Fermenter/useCases';
+import { findFermenterDevice, setFermenterMappedParam, setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { updateGlutenMeters, deleteGlutenMeters } from '#/modules/Gluten/stores';
 import { initGrandBouleDocumentReconciliation } from '#/modules/GrandBoule/useCases';
 import { updateGrinderTelemetry } from '#/modules/Grinder/stores';
@@ -389,6 +389,7 @@ function configureDeviceControlDependencies(): void {
         setTrackPanArrangement,
         setDeviceParameter,
         setFermenterMappedParam,
+        findFermenterDevice,
         recordAutomationValue,
         getTransportIsPlaying: () => getTransportState()?.isPlaying ?? false,
         getTransportPlayheadPosition: () => getTransportState()?.playheadPosition ?? 0,
