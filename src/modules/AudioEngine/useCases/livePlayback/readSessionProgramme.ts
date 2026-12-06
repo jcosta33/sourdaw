@@ -39,6 +39,7 @@ export type ReadSessionProgrammeInput = Readonly<{
     projectTracks: readonly Track[];
     /** The tracks whose Web Audio strip is receiving a live input signal. */
     inputMonitoredTrackIds: ReadonlySet<string>;
+    nativeMonitoredTrackIds?: ReadonlySet<string>;
     /** The instances the native engine currently owns, from {@link readAttachedEngineInstanceIds}. */
     attachedInstanceIds: ReadonlySet<string>;
     /** The frame grid every beat is placed on, matching the caller's transport. */
@@ -58,6 +59,7 @@ export function readSessionProgramme(input: ReadSessionProgrammeInput): LiveGrap
             attachedInstanceIds: input.attachedInstanceIds,
             programme,
             inputMonitoredTrackIds: input.inputMonitoredTrackIds,
+            nativeMonitoredTrackIds: input.nativeMonitoredTrackIds,
         }),
         input.stripTracks
     );

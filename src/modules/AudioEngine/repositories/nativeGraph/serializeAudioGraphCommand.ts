@@ -147,6 +147,8 @@ export type NativeGraphWireCommand =
           contributesAudio: boolean;
       }>
     | Readonly<{ kind: 'set-track-output'; trackId: string; target: AudioGraphRouteTarget }>
+    | Readonly<{ kind: 'set-track-input-monitoring'; trackId: string; enabled: boolean }>
+    | Readonly<{ kind: 'release-track-input-carrier'; trackId: string }>
     | Readonly<{ kind: 'add-send'; trackId: string; busId: string; tap: AudioGraphSendTap; level: number }>
     | Readonly<{ kind: 'remove-send'; trackId: string; busId: string }>
     | Readonly<{ kind: 'insert-device'; trackId: string; device: NativeGraphWireDevice; index: number }>
@@ -415,12 +417,15 @@ function serializeTimelineMaterial(command: AudioGraphTimelineMaterialCommand): 
 }
 
 type AudioGraphLiveInputCommand =
+    | Extract<AudioGraphCommand, { kind: 'set-track-input-monitoring' | 'release-track-input-carrier' }>
     | AudioGraphSendMidiNoteCommand
     | AudioGraphSendMidiControlCommand
     | AudioGraphStartGrandBoulePreviewCommand
     | AudioGraphReleaseGrandBoulePreviewCommand;
 
 const LIVE_INPUT_COMMAND_KINDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<AudioGraphLiveInputCommand['kind']>([
+    'set-track-input-monitoring',
+    'release-track-input-carrier',
     'send-midi-note',
     'send-midi-control',
     'start-grand-boule-preview',
@@ -431,8 +436,14 @@ function isLiveInputCommand(command: AudioGraphCommand): command is AudioGraphLi
     return LIVE_INPUT_COMMAND_KINDS.has(command.kind);
 }
 
-/** Live input addresses a device by strip and id and carries no timeline position. */
+/** Live input addresses a strip or device and carries no timeline position. */
 function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWireCommand {
+    if (command.kind === 'set-track-input-monitoring') {
+        return { kind: command.kind, trackId: command.trackId, enabled: command.enabled };
+    }
+    if (command.kind === 'release-track-input-carrier') {
+        return { kind: command.kind, trackId: command.trackId };
+    }
     const target = { trackId: command.target.trackId, deviceId: command.target.deviceId };
     switch (command.kind) {
         case 'send-midi-note':

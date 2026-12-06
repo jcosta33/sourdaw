@@ -193,6 +193,8 @@ pub struct EngineTransportPosition {
     pub playhead_frame: f64,
     pub loop_wraps: f64,
     pub batches_applied: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_monitor_ready: Option<bool>,
     /// String: witnessed handle; null: modern no-handle; absent: unavailable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine_incarnation: Option<Option<String>>,
@@ -344,6 +346,7 @@ fn transport_position_payload(
         playhead_frame: snapshot.playhead_frame as f64,
         loop_wraps: snapshot.loop_wraps as f64,
         batches_applied: snapshot.batches_applied as f64,
+        input_monitor_ready: None,
         engine_incarnation: None,
         tempo: snapshot.tempo,
         time_sig_num: snapshot.time_sig_num,
@@ -667,6 +670,7 @@ pub async fn engine_transport_position(
         leaving_seconds: engine.capture_clock_now().1,
     });
     payload.engine_id = Some(engine.instance_id().to_string());
+    payload.input_monitor_ready = engine.timeline_input_monitor_ready().then_some(true);
     payload.grinder_models = registry_guard.native_grinder_readback(engine.instance_id());
     payload.engine_incarnation = registry_guard.engine_incarnation().map(Some);
     Ok(payload)
@@ -1229,6 +1233,7 @@ mod tests {
             playhead_frame: 72_000.0,
             loop_wraps: 2.0,
             batches_applied: 11.0,
+            input_monitor_ready: None,
             engine_incarnation: None,
             capture_clock: Some(EngineCaptureClock {
                 epoch: 7,
