@@ -1,0 +1,52 @@
+import { sha256 } from '@noble/hashes/sha2';
+import { bytesToHex } from '@noble/hashes/utils';
+
+const PCM_WINDOW_BYTES = 256 * 1024;
+let pcmReadTail = Promise.resolve();
+
+export type ProjectFileSnapshot = {
+    arrayBuffer: () => Promise<ArrayBuffer>;
+    size?: number;
+    slice?: (start: number, end: number) => { arrayBuffer: () => Promise<ArrayBuffer> };
+};
+
+export async function readProjectPcmChannel(
+    file: ProjectFileSnapshot,
+    entry: { path: string; byteLength: number; sha256: string },
+    checkCurrent: () => void,
+    copy: (frames: Float32Array<ArrayBuffer>, startFrame: number) => void
+): Promise<void> {
+    const integrityError = () => new Error(`Project file failed integrity verification: ${entry.path}`);
+    const fileSize = file.size;
+    if (fileSize !== undefined && fileSize !== entry.byteLength) {
+        throw integrityError();
+    }
+    const slice = fileSize === undefined ? undefined : file.slice?.bind(file);
+    const windowBytes = slice ? PCM_WINDOW_BYTES : entry.byteLength;
+
+    // Keep the turn until any pending Blob read has settled and its scratch
+    // bytes have been consumed, even when the open has been superseded.
+    const previousRead = pcmReadTail;
+    const turn = Promise.withResolvers<void>();
+    pcmReadTail = turn.promise;
+    try {
+        await previousRead;
+        const digest = sha256.create();
+        for (let start = 0; start < entry.byteLength; start += windowBytes) {
+            const end = Math.min(start + windowBytes, entry.byteLength);
+            checkCurrent();
+            const bytes = await (slice ? slice(start, end) : file).arrayBuffer();
+            checkCurrent();
+            if (bytes.byteLength !== end - start) {
+                throw integrityError();
+            }
+            digest.update(new Uint8Array(bytes));
+            copy(new Float32Array(bytes), start / Float32Array.BYTES_PER_ELEMENT);
+        }
+        if (`sha256:${bytesToHex(digest.digest())}` !== entry.sha256) {
+            throw integrityError();
+        }
+    } finally {
+        turn.resolve();
+    }
+}

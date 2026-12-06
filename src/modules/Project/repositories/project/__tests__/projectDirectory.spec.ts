@@ -7,15 +7,35 @@ class MemoryDirectory implements ProjectDirectoryHandle {
     readonly directories = new Map<string, MemoryDirectory>();
     failCloseName: string | null = null;
     corruptCloseName: string | null = null;
+    sliceable = true;
+    onSnapshotSize?: (name: string) => void;
+    backingRead?: (name: string, start: number, end: number) => Promise<number | void>;
 
     async getFileHandle(name: string, options?: { create?: boolean }) {
         if (!this.files.has(name) && !options?.create) {
             throw new DOMException('Missing file', 'NotFoundError');
         }
         return {
-            getFile: async () => ({
-                arrayBuffer: async () => Uint8Array.from(this.files.get(name) ?? []).buffer,
-            }),
+            getFile: async () => {
+                const snapshot = Uint8Array.from(this.files.get(name) ?? []);
+                const read = async (start: number, end: number) => {
+                    const actualEnd = (await this.backingRead?.(name, start, end)) ?? end;
+                    return snapshot.slice(start, actualEnd).buffer;
+                };
+                const file = { arrayBuffer: () => read(0, snapshot.byteLength) };
+                if (!this.sliceable) {
+                    return file;
+                }
+                const onSnapshotSize = this.onSnapshotSize;
+                return {
+                    ...file,
+                    get size() {
+                        onSnapshotSize?.(name);
+                        return snapshot.byteLength;
+                    },
+                    slice: (start: number, end: number) => ({ arrayBuffer: () => read(start, end) }),
+                };
+            },
             createWritable: async () => {
                 let pending: Uint8Array | null = null;
                 return {
@@ -78,17 +98,29 @@ async function write(
     });
 }
 
-function makePcm(): AudioBuffer {
-    const samples = new Float32Array([0.25, -0.5]);
+function makePcm(samples = new Float32Array([0.25, -0.5]), channels = [samples], sampleRate = 48_000): AudioBuffer {
     return {
-        duration: samples.length / 48_000,
+        duration: samples.length / sampleRate,
         length: samples.length,
-        numberOfChannels: 1,
-        sampleRate: 48_000,
-        getChannelData: () => samples,
-        copyFromChannel: (target) => target.set(samples),
-        copyToChannel: (source) => samples.set(source),
+        numberOfChannels: channels.length,
+        sampleRate,
+        getChannelData: (channel) => channels[channel]!,
+        copyFromChannel: (target, channel, start = 0) =>
+            target.set(channels[channel]!.subarray(start, start + target.length)),
+        copyToChannel: (source, channel, start = 0) => channels[channel]!.set(source, start),
     };
+}
+
+function createPcm(channelCount: number, length: number, sampleRate: number): AudioBuffer {
+    const channels = Array.from({ length: channelCount }, () => new Float32Array(length));
+    return makePcm(channels[0], channels, sampleRate);
+}
+
+const WINDOW_BYTES = 256 * 1024;
+const WINDOW_FRAMES = WINDOW_BYTES / Float32Array.BYTES_PER_ELEMENT;
+
+function longPcm(sign: number): Float32Array<ArrayBuffer> {
+    return Float32Array.from({ length: WINDOW_FRAMES * 2 + 5 }, (_, index) => (sign * (index % 61)) / 64);
 }
 
 describe('project directory manifest commit', () => {
@@ -150,5 +182,194 @@ describe('project directory manifest commit', () => {
         const name = `asset.${assetHash.slice(7)}.bin`;
         mediaDirectory?.files.set(name, new TextEncoder().encode('wrong'));
         await expect(projectDirectory.read(directory, projectId)).rejects.toThrow('No valid project manifest');
+    });
+});
+
+describe('project directory reopen PCM', () => {
+    const projectId = '00000000-0000-4000-8000-000000000001';
+
+    it.each(['same-size byte change', 'short file', 'short window', 'unreadable snapshot'] as const)(
+        'discards the attempted generation and reopens the previous one after a %s',
+        async (failure) => {
+            const directory = new MemoryDirectory();
+            const previousSamples = longPcm(1);
+            const first = await write(
+                directory,
+                projectId,
+                'previous',
+                new Map(),
+                new Map([['take', makePcm(previousSamples)]])
+            );
+            const currentSamples = longPcm(-1);
+            const second = await write(
+                directory,
+                projectId,
+                'attempt',
+                new Map(),
+                new Map([
+                    ['attempt-only', makePcm()],
+                    ['take', makePcm(currentSamples)],
+                ])
+            );
+            const channel = second.pcm.find((entry) => entry.bufferId === 'take')!.channels[0]!;
+            const name = channel.path.slice('pcm/'.length);
+            const pcm = await directory.getDirectoryHandle('pcm');
+            const bytes = pcm.files.get(name)!;
+            const allReads: [number, number][] = [];
+            pcm.backingRead = async (file, start, end) => {
+                if (file !== name) {
+                    return;
+                }
+                allReads.push([start, end]);
+                if (start === WINDOW_BYTES * 2) {
+                    if (failure === 'unreadable snapshot') {
+                        throw new DOMException('Backing changed', 'NotReadableError');
+                    }
+                    if (failure === 'short window') {
+                        return end - 4;
+                    }
+                }
+            };
+            if (failure === 'short file') {
+                pcm.files.set(name, bytes.subarray(0, -4));
+            } else if (failure === 'same-size byte change') {
+                bytes[bytes.length - 1] ^= 1;
+            }
+            const reopened = await projectDirectory.readForReopen(directory, projectId, () => true, createPcm);
+            expect(reopened.manifest.generation).toBe(first.generation);
+            expect([...reopened.pcm.decoded.keys()]).toEqual(['take']);
+            const samples = reopened.pcm.decoded.get('take')!.getChannelData(0);
+            expect(await hash(new Uint8Array(samples.buffer))).toBe(first.pcm[0]!.channels[0]!.sha256);
+            if (failure === 'short file') {
+                expect(allReads).toEqual([]);
+            } else {
+                expect(allReads).toEqual([
+                    [0, WINDOW_BYTES],
+                    [WINDOW_BYTES, WINDOW_BYTES * 2],
+                    [WINDOW_BYTES * 2, channel.byteLength],
+                ]);
+            }
+        }
+    );
+
+    it('falls back when otherwise valid channel entries describe unequal frame counts', async () => {
+        const directory = new MemoryDirectory();
+        const previous = await write(directory, projectId, 'previous', new Map(), new Map([['take', makePcm()]]));
+        const left = longPcm(1);
+        const right = longPcm(-1);
+        const current = await write(
+            directory,
+            projectId,
+            'current',
+            new Map(),
+            new Map([['take', makePcm(left, [left, right])]])
+        );
+        const mismatched = {
+            ...current,
+            pcm: [{ ...current.pcm[0], channels: [current.pcm[0]!.channels[0], previous.pcm[0]!.channels[0]] }],
+        };
+        directory.files.set('manifest.json', new TextEncoder().encode(JSON.stringify(mismatched)));
+
+        const reopened = await projectDirectory.readForReopen(directory, projectId, () => true, createPcm);
+        expect(reopened.manifest.generation).toBe(previous.generation);
+        expect(reopened.pcm.decoded.get('take')?.numberOfChannels).toBe(1);
+    });
+
+    it('keeps the original snapshot after a path changes between windows', async () => {
+        const directory = new MemoryDirectory();
+        const samples = longPcm(1);
+        const manifest = await write(directory, projectId, 'saved', new Map(), new Map([['take', makePcm(samples)]]));
+        const channel = manifest.pcm[0]!.channels[0]!;
+        const name = channel.path.slice('pcm/'.length);
+        const pcm = await directory.getDirectoryHandle('pcm');
+        let snapshots = 0;
+        pcm.onSnapshotSize = () => snapshots++;
+        pcm.backingRead = async (file, start) => {
+            if (file === name && start === 0) {
+                pcm.files.set(file, new Uint8Array(channel.byteLength));
+            }
+        };
+
+        const reopened = await projectDirectory.readForReopen(directory, projectId, () => true, createPcm);
+        const frames = reopened.pcm.decoded.get('take')!.getChannelData(0);
+        expect(snapshots).toBe(1);
+        expect(await hash(new Uint8Array(frames.buffer))).toBe(channel.sha256);
+        await expect(projectDirectory.readForReopen(directory, projectId, () => true, createPcm)).rejects.toThrow(
+            'No valid project manifest generation is available'
+        );
+    });
+
+    it('keeps an unsettled read exclusive while a successor prepares its snapshot', async () => {
+        const directory = new MemoryDirectory();
+        const samples = longPcm(1);
+        const manifest = await write(directory, projectId, 'saved', new Map(), new Map([['take', makePcm(samples)]]));
+        const pcm = await directory.getDirectoryHandle('pcm');
+        const firstRead = Promise.withResolvers<void>();
+        const secondSnapshot = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const ranges: [number, number][] = [];
+        let snapshots = 0;
+        pcm.onSnapshotSize = () => {
+            if (++snapshots === 2) {
+                secondSnapshot.resolve();
+            }
+        };
+        pcm.backingRead = async (_name, start, end) => {
+            ranges.push([start, end]);
+            if (ranges.length === 1) {
+                firstRead.resolve();
+                await release.promise;
+            }
+        };
+        let current = true;
+        let attempts = 0;
+        const old = projectDirectory.readForReopen(
+            directory,
+            projectId,
+            () => current,
+            (...args) => {
+                attempts++;
+                return createPcm(...args);
+            }
+        );
+        const withdrawn = expect(old).rejects.toThrow('superseded');
+        const successor = (async () => {
+            try {
+                await Promise.race([firstRead.promise, old]);
+                const prepared = projectDirectory.readForReopen(directory, projectId, () => true, createPcm);
+                await Promise.race([secondSnapshot.promise, prepared]);
+                expect(ranges).toEqual([[0, WINDOW_BYTES]]);
+                return prepared;
+            } finally {
+                current = false;
+                release.resolve();
+            }
+        })();
+        const [reopened] = await Promise.all([successor, withdrawn]);
+        expect(attempts).toBe(0);
+        expect(ranges).toEqual([
+            [0, WINDOW_BYTES],
+            [0, WINDOW_BYTES],
+            [WINDOW_BYTES, WINDOW_BYTES * 2],
+            [WINDOW_BYTES * 2, samples.byteLength],
+        ]);
+        expect(reopened.manifest.generation).toBe(manifest.generation);
+        expect(await hash(new Uint8Array(reopened.pcm.decoded.get('take')!.getChannelData(0).buffer))).toBe(
+            manifest.pcm[0]!.channels[0]!.sha256
+        );
+    });
+
+    it('verifies a legacy non-sliceable input before admitting decoded PCM', async () => {
+        const directory = new MemoryDirectory();
+        const manifest = await write(directory, projectId, 'saved', new Map(), new Map([['take', makePcm()]]));
+        const channel = manifest.pcm[0]!.channels[0]!;
+        const pcm = await directory.getDirectoryHandle('pcm');
+        pcm.sliceable = false;
+        const reopened = await projectDirectory.readForReopen(directory, projectId, () => true, createPcm);
+        expect(reopened.pcm.decoded.get('take')?.getChannelData(0)).toEqual(new Float32Array([0.25, -0.5]));
+        pcm.files.set(channel.path.slice('pcm/'.length), new Uint8Array(channel.byteLength + 4));
+        await expect(projectDirectory.readForReopen(directory, projectId, () => true, createPcm)).rejects.toThrow(
+            'No valid project manifest generation is available'
+        );
     });
 });
