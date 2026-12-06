@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
-import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
-
 await vi.hoisted(async () => {
     const { createMockAudioContext, createMockAudioNode } = await import('#/helpers/__tests__/audioContext.mock');
     // The engine mutes a disabled track's strip, which needs a context to build the strip on.
@@ -12,6 +9,8 @@ await vi.hoisted(async () => {
     });
 });
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
