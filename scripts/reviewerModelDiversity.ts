@@ -1,21 +1,7 @@
-/**
- * Fresh reviewer-model cost and diversity checks for `review:publish`.
- *
- * Enforces the AGENTS.md Review rule: "Assign reviewers a model different from
- * the author's when that set offers one; otherwise reuse the author's." The
- * authoring model is on the PR as the authorship label `lane:publish` applies
- * from the lane's recorded `--model`: a bare model-token name whose description
- * is the fence `Authored by <model>` (see `modelLabelName`/
- * `ensureModelLabelArgs` in `publishLane.ts`). The reviewer's model is the
- * `reviewerModel` field on the review document.
- *
- * The otherwise-reuse arm is deliberate, not silent: the review document must
- * carry `modelExhaustion` — one line naming what made every other model
- * unavailable — and the published body must name the reviewer model, so a
- * same-model review always discloses the deviation it rests on. The same
- * disclosure covers every draw the document records (ADR 0054): any draw on an
- * authoring model needs the document's `modelExhaustion` and its model named in
- * the body.
+/** Fresh reviewer tier and author-model admission for `review:publish`.
+ * Fenced authorship labels identify author models. Same-model draws require public attribution;
+ * opted-in governing bases require distinct head-bound blind session receipts, while older bases
+ * retain the model-exhaustion fallback. Actual reviewer isolation remains an operator duty.
  */
 import { ORCHESTRATOR_USER_NODE_ID } from './githubAppIdentity.ts';
 
@@ -34,7 +20,12 @@ export type ReviewerModelDocument = {
     reviewerModel?: string;
     modelExhaustion?: string;
     body: string;
-    draws?: readonly { stance: string; reviewerModel: string; tier?: string }[];
+    draws?: readonly {
+        stance: string;
+        reviewerModel: string;
+        tier?: string;
+        session?: { id: string; headSha: string };
+    }[];
 };
 
 /** Fresh publication alone calls this; canonical historical parsers retain every recorded tier. */
@@ -48,6 +39,7 @@ export function assertReviewerModelDiversity(input: {
     actorNodeId: string;
     authorLabels: readonly AuthorshipLabel[];
     document: ReviewerModelDocument;
+    blindSessions?: () => { head: string } | undefined;
 }): void {
     if (input.actorNodeId === ORCHESTRATOR_USER_NODE_ID) {
         return;
@@ -72,12 +64,30 @@ export function assertReviewerModelDiversity(input: {
     // Every fenced label names a model some lane publish declared as the author. A republish
     // reconciles the fence: the publisher's metadata edit removes every superseded authorship
     // label (#4296), so the set the pull request wears names the model its latest publish
-    // declared. A reviewer matching any declared author is the collusion this check exists
-    // to refuse.
+    // declared. A matching reviewer invokes the governing same-model policy.
     const models = [reviewerModel, ...(input.document.draws ?? []).map((draw) => draw.reviewerModel)];
-    for (const model of new Set(models.map(modelToken))) {
-        if (authorModels.includes(model)) {
-            assertSameModelDisclosed(input.document, model, authorModels);
+    const matchingModels = new Set(models.map(modelToken).filter((model) => authorModels.includes(model)));
+    if (matchingModels.size === 0) {
+        return;
+    }
+    const blindSessions = input.blindSessions?.();
+    for (const model of matchingModels) {
+        assertSameModelDisclosed(input.document, model, authorModels, blindSessions !== undefined);
+    }
+    if (blindSessions !== undefined) {
+        const draws = input.document.draws ?? [];
+        if (
+            authorModels.includes(modelToken(reviewerModel)) &&
+            !draws.some((draw) => modelToken(draw.reviewerModel) === modelToken(reviewerModel))
+        ) {
+            fail('same-model review summary must be represented by a completed draw');
+        }
+        const ids = new Set<string>();
+        for (const draw of draws) {
+            if (draw.session === undefined || draw.session.headSha !== blindSessions.head || ids.has(draw.session.id)) {
+                fail('same-model review requires distinct private sessions bound to the reviewed head');
+            }
+            ids.add(draw.session.id);
         }
     }
 }
@@ -109,10 +119,11 @@ function modelToken(model: string): string {
 function assertSameModelDisclosed(
     document: ReviewerModelDocument,
     model: string,
-    authorModels: readonly string[]
+    authorModels: readonly string[],
+    blindSessions: boolean
 ): void {
     const exhaustion = document.modelExhaustion?.trim();
-    if (exhaustion === undefined || exhaustion === '') {
+    if (!blindSessions && (exhaustion === undefined || exhaustion === '')) {
         fail(
             `reviewer model "${model}" matches one of the PR's authoring models ` +
                 `(${authorModels.join(', ')}); assign the review stance to a different model ` +

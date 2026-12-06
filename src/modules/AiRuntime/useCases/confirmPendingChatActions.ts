@@ -12,6 +12,7 @@ import { executeConfirmedCommandBatch } from './agentRequestOrchestration/execut
 import { proposeNextScheduledBatch } from './agentRequestOrchestration/proposeNextScheduledBatch';
 import { confirmationAdmission } from './agentRequestOrchestration/resolveConfirmationAdmission';
 import { settleConfirmedCommandExecution } from './agentRequestOrchestration/settleConfirmedCommandExecution';
+import { captureSettledCreativeThread } from './captureSettledCreativeThread';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 
 type ConfirmPendingChatActionsInput = {
@@ -67,6 +68,9 @@ export async function confirmPendingChatActions(
         recoveringPendingEffects: executionAdmission.recoveringPendingEffects,
     });
     const settled = await settleConfirmedCommandExecution({ executionAdmission, executionFlight });
+    if (settled.status === 'executed' || 'durableCommit' in settled) {
+        captureSettledCreativeThread({ confirmation: executionAdmission.confirmation, disposition: 'committed' });
+    }
     // A batch of a larger request settles on its own; the run then owes the next batch its own approval.
     if (settled.status === 'executed') {
         await proposeNextScheduledBatch({ runId: executionAdmission.confirmation.runId });

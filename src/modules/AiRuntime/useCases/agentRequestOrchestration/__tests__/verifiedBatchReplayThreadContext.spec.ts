@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -187,6 +188,7 @@ function resetThread(): void {
 }
 
 beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
     resetThread();
     registerHandlerMap(getAudioRenderingHandlers());
 });

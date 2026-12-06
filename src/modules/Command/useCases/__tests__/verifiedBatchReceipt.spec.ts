@@ -14,6 +14,13 @@ import {
 } from '#/modules/Command/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
+import {
+    fillCommandDeviceVersionsPort,
+    fillCommandProjectRevisionPort,
+    fillCommandTrackDefaultsPort,
+    fillProductionBriefAdmissionPort,
+    fillUndoReplayPreparationPort,
+} from '../../__tests__/fillRegisteredPorts';
 import { createEmptyTree } from '../../models/UndoTree';
 import { registerInMemoryCommandBatchIdempotency } from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { type ActionHistoryMetadata } from '../actionHistoryMetadataPort';
@@ -40,6 +47,12 @@ const GAIN_COMMAND_ID = '11111111-1111-4111-8111-111111111111';
 const PAN_COMMAND_ID = '22222222-2222-4222-8222-222222222222';
 // A durable batch writes the project edit, then journals its receipt in project truth.
 const PROJECT_COMMIT_AND_JOURNAL_MUTATIONS = 2;
+const REVISION_PROVIDER_UNAVAILABLE = 'revision provider unavailable';
+
+function unavailableRevisionProvider(): string {
+    throw new Error(REVISION_PROVIDER_UNAVAILABLE);
+}
+
 const JOURNALED_RECEIPT_HEADS_WARNING =
     'Resulting project heads are omitted because the verified receipt is itself journaled in project truth.';
 
@@ -328,6 +341,8 @@ describe('verified batch receipt', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        fillProductionBriefAdmissionPort();
+        fillUndoReplayPreparationPort();
         clearHandlerRegistry();
         registerInMemoryCommandBatchIdempotency();
         mutationCount = 0;
@@ -348,7 +363,7 @@ describe('verified batch receipt', () => {
                 mutationCount += 1;
                 if (removeRevisionProviderAfterPublication) {
                     removeRevisionProviderAfterPublication = false;
-                    commandProjectRevisionPort.setProvider(null);
+                    commandProjectRevisionPort.setProvider(unavailableRevisionProvider);
                 }
             },
         });
@@ -357,6 +372,9 @@ describe('verified batch receipt', () => {
         expect(gainStorage.hydrate?.()).toBe(true);
         expect(panStorage.hydrate?.()).toBe(true);
         let revisionCaptureCount = 0;
+        fillCommandProjectRevisionPort();
+        fillCommandDeviceVersionsPort();
+        fillCommandTrackDefaultsPort();
         commandProjectRevisionPort.setProvider(() => {
             revisionCaptureCount += 1;
             if (rejectObservedRevisionCapture && revisionCaptureCount === 1) {
@@ -392,7 +410,6 @@ describe('verified batch receipt', () => {
         undoTreeStore.set({ tree: createEmptyTree(), enabled: false });
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         clearHandlerRegistry();
     });
 
@@ -1068,12 +1085,12 @@ describe('verified batch receipt', () => {
         });
     });
 
-    it('refuses without writes or fabricated heads when no revision provider is configured before execution', async () => {
+    it('refuses without writes or fabricated heads when the revision provider cannot answer before execution', async () => {
         const batch = compileBatch();
         const documentBefore = structuredClone(projectDocument);
         const historyBefore = undoHistoryStore.value;
         const treeBefore = undoTreeStore.value;
-        commandProjectRevisionPort.setProvider(null);
+        commandProjectRevisionPort.setProvider(unavailableRevisionProvider);
 
         const result = await executeVersionedCommandBatchEnvelope({
             authority: batch.authority,
@@ -1082,8 +1099,8 @@ describe('verified batch receipt', () => {
         });
 
         expect(result).toMatchObject({
-            status: 'conflicted',
-            reason: 'Command batch execution preparation failed: Command batch postcondition authority requires a configured project revision provider',
+            status: 'rejected',
+            reason: `Command batch validation failed: ${REVISION_PROVIDER_UNAVAILABLE}`,
             actions: [],
         });
         expect(mutationCount).toBe(0);
@@ -1095,19 +1112,15 @@ describe('verified batch receipt', () => {
         expect(mocks.recordActionHistoryMetadata).not.toHaveBeenCalled();
         expect(mocks.recordAction).not.toHaveBeenCalled();
         expect(receiptFrom(result)).toMatchObject({
-            outcome: 'verification-failed',
+            outcome: 'rejected',
             commandOutcomes: [{ outcome: 'not-applied' }, { outcome: 'not-applied' }],
             affectedIds: [],
             observedBase: null,
             resulting: null,
-            warnings: [
-                'Observed base revision is unavailable: revision provider is not configured',
-                'Resulting project revision is unavailable: revision provider is not configured',
-            ],
         });
     });
 
-    it('retains committed effects without fabricating heads when the provider disappears after publication', async () => {
+    it('retains committed effects without fabricating heads when the provider fails after publication', async () => {
         const batch = compileBatch();
         const historyCountBefore = undoHistoryStore.value?.past.length ?? 0;
         removeRevisionProviderAfterPublication = true;
@@ -1127,14 +1140,13 @@ describe('verified batch receipt', () => {
             { action: { type: 'setTrackGain', payload: { gain: 0.8 } }, groupId: 'batch-receipt' },
             { action: { type: 'setTrackPan', payload: { pan: -0.2 } }, groupId: 'batch-receipt' },
         ]);
-        expect(commandProjectRevisionPort.isConfigured()).toBe(false);
         expect(receiptFrom(result)).toMatchObject({
             outcome: 'committed',
             observedBase: { normalizedRevision: revision(0) },
             resulting: null,
             commandOutcomes: [{ outcome: 'committed' }, { outcome: 'committed' }],
             warnings: [
-                'Resulting project revision is unavailable: revision provider is not configured',
+                `Resulting project revision could not be captured: ${REVISION_PROVIDER_UNAVAILABLE}`,
                 JOURNALED_RECEIPT_HEADS_WARNING,
             ],
             modelSummary: 'Committed 2 commands atomically, but resulting project heads are unavailable.',

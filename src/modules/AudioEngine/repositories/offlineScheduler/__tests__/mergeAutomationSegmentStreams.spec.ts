@@ -561,3 +561,58 @@ describe('mergeAutomationSegmentStreams', () => {
         });
     });
 });
+
+/**
+ * #7610: a compensated stream's seed is stated again where its delay ends
+ * (`restatesSeed`), for the live loop span that drops the hold before it. The
+ * mark names the frame its segment opens on, so it survives the merge only on
+ * a piece that still opens there.
+ */
+describe('mergeAutomationSegmentStreams — a restated seed', () => {
+    /** A track lane holding 0.3 from frame 0, stated again at 480 where its delay ends. */
+    const compensatedTrack = stream('track', [
+        { startFrame: 0, endFrame: 480, startValue: 0.3, endValue: 0.3 },
+        { startFrame: 480, endFrame: 1000, startValue: 0.3, endValue: 0.3, restatesSeed: true },
+        terminator(1000, 0.3),
+    ]);
+
+    function restated(segments: readonly OfflineAutomationSegment[]): readonly OfflineAutomationSegment[] {
+        return segments.filter((segment) => segment.restatesSeed);
+    }
+
+    it('keeps the mark on a lone stream', () => {
+        const result = mergeAutomationSegmentStreams([compensatedTrack]);
+
+        expect(restated(result.segments)).toEqual([
+            { startFrame: 480, endFrame: 1000, startValue: 0.3, endValue: 0.3, restatesSeed: true },
+        ]);
+    });
+
+    it('keeps the mark on a slice that opens on the restated segment’s own frame', () => {
+        const clip = stream(
+            'clip',
+            [{ startFrame: 100, endFrame: 300, startValue: 0.9, endValue: 0.9 }, terminator(300, 0.9)],
+            'clip'
+        );
+
+        const result = mergeAutomationSegmentStreams([compensatedTrack, clip]);
+
+        expect(restated(result.segments)).toEqual([
+            { startFrame: 480, endFrame: 1000, startValue: 0.3, endValue: 0.3, restatesSeed: true },
+        ]);
+        expect(isContiguousAutomationSchedule(result.segments)).toBe(true);
+    });
+
+    it('drops the mark from a slice a clip lane cut inside the restated segment', () => {
+        const clip = stream(
+            'clip',
+            [{ startFrame: 400, endFrame: 600, startValue: 0.9, endValue: 0.9 }, terminator(600, 0.9)],
+            'clip'
+        );
+
+        const result = mergeAutomationSegmentStreams([compensatedTrack, clip]);
+
+        expect(restated(result.segments)).toEqual([]);
+        expect(result.segments).toContainEqual({ startFrame: 600, endFrame: 1000, startValue: 0.3, endValue: 0.3 });
+    });
+});

@@ -129,11 +129,8 @@ function materializeBusCreationIds(
         });
     }
     if (cloned.payload.color === undefined && defaults.reserveApplicationDefaults) {
-        const color = commandTrackDefaultsPort.reserveTrackColor();
-        if (color !== undefined) {
-            cloned.payload.color = color;
-            changed = true;
-        }
+        cloned.payload.color = commandTrackDefaultsPort.reserveTrackColor();
+        changed = true;
     }
     return { action: changed ? cloned : action, applicationAssignedIds };
 }
@@ -258,6 +255,7 @@ const applicationIdMaterializerByActionType: {
     setBacteriaFactoryPatch: materializeByIdRule,
     setCrustFactoryPreset: materializeByIdRule,
     setGlutenFactoryPreset: materializeByIdRule,
+    setGrinderFactoryPreset: materializeByIdRule,
     setProofPatchSelection: materializeByIdRule,
     createBus: materializeBusCreationIds,
     createFolder: materializeByIdRule,

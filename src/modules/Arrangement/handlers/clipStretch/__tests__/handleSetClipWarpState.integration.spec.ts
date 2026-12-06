@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -59,6 +60,7 @@ function readRawState(clipId: string): unknown {
 
 describe('handleSetClipWarpState atomic integration', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('clip warp state atomic integration');
         removeCrdtDoc('root');

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { logger } from '#/infra/logger/appLogger';
 import {
@@ -51,6 +52,10 @@ import { captureFreezeStateSnapshot } from '../../../useCases/freezeBounce/freez
 import { activeFreezeTasks } from '../../../useCases/freezeBounce/freezeTrack';
 import { type renderTrackOffline } from '../../../useCases/freezeBounce/renderOffline';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const render = vi.hoisted(() => vi.fn<typeof renderTrackOffline>());
 vi.mock('../../../useCases/freezeBounce/renderOffline', () => ({ renderTrackOffline: render }));

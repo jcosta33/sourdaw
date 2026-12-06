@@ -1,3 +1,4 @@
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -26,6 +27,8 @@ const ACTIONS = [
     },
 ] satisfies readonly [Extract<AppAction, { type: 'addDevice' }>];
 
+// The batch below compiles when this module loads, before any spec setup runs, and compiling reads the Command ports.
+fillCommandRegisteredPorts();
 registerHandlerMap({ addDevice: getArrangementHandlers().addDevice });
 
 const COMMAND_BATCH = compileVersionedCommandBatchEnvelope({

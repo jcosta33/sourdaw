@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+
 await vi.hoisted(async () => {
     const { createMockAudioContext, createMockAudioNode } = await import('#/helpers/__tests__/audioContext.mock');
     // The engine mutes a disabled track's strip, which needs a context to build the strip on.
@@ -26,7 +29,6 @@ import {
     migrateLegacyAppActionToVersionedCommandEnvelope,
     resetActionReplayAuthority,
     serializeVersionedCommandEnvelope,
-    setActionHistoryMetadataPort,
 } from '#/modules/Command/useCases';
 import {
     captureProjectRevision,
@@ -41,12 +43,6 @@ import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
-
-const noActionHistoryMetadataPort = {
-    record: () => [],
-    markReverted: () => ({ status: 'unavailable' as const }),
-    clear: () => undefined,
-};
 
 function readTrack(trackId: string) {
     return trackStore.value?.tracks.find((track) => track.id === trackId);
@@ -111,7 +107,8 @@ describe('disableTrack through the versioned envelope route', () => {
         registerHandlerMap(getArrangementHandlers());
         clearUndoHistory();
         resetActionReplayAuthority();
-        setActionHistoryMetadataPort(noActionHistoryMetadataPort);
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         trackStore.set({
             tracks: [
                 TrackDummy.create({ id: 'master', name: 'Master', kind: 'master' }),
@@ -124,7 +121,6 @@ describe('disableTrack through the versioned envelope route', () => {
     });
 
     afterEach(() => {
-        commandProjectRevisionPort.setProvider(null);
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
         vi.unstubAllGlobals();
         clearUndoHistory();

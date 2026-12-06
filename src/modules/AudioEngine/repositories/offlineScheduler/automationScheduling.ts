@@ -227,6 +227,14 @@ export type ScheduleTrackAutomationInput = {
     projectSecondsToBeat?: (seconds: number) => number;
     sampleRate?: number;
     compensationDelaySec?: number;
+    /**
+     * Frame clamp horizon (in seconds) for `segments`-bound streams and their
+     * clip window bounds. Defaults to `durationSeconds` so offline renders clamp
+     * shifted segments to the bounced file; live loop projection extends it by
+     * `compensationDelaySec` so delayed overhang writes keep their shifted frames
+     * for the seam fold instead of collapsing onto `durationSeconds`.
+     */
+    segmentFrameHorizonSeconds?: number;
     clipBoundsById?: Map<string, { startBeat: number; endBeat: number }>;
     /**
      * The track's VCA group master as a plain multiplier (`1` outside a group).
@@ -548,6 +556,25 @@ function scheduleModulatedGroup(input: {
     binding.apply(segments);
 }
 
+function resolveClipWindowEndFrame(input: {
+    clipWindowEndSeconds: number | undefined;
+    compensationDelaySec: number;
+    durationSeconds: number;
+    segmentFrameHorizonSeconds: number | undefined;
+    sampleRate: number;
+}): number | undefined {
+    const { clipWindowEndSeconds, compensationDelaySec, durationSeconds, segmentFrameHorizonSeconds, sampleRate } =
+        input;
+    if (clipWindowEndSeconds === undefined) {
+        return undefined;
+    }
+    return eventStreamFrame(
+        (clipWindowEndSeconds > 0 ? compensationDelaySec : 0) + clipWindowEndSeconds,
+        segmentFrameHorizonSeconds ?? durationSeconds,
+        sampleRate
+    );
+}
+
 export function scheduleTrackAutomation({
     lanes,
     trackId,
@@ -565,6 +592,7 @@ export function scheduleTrackAutomation({
     projectSecondsToBeat,
     sampleRate = 44_100,
     compensationDelaySec = 0,
+    segmentFrameHorizonSeconds,
     clipBoundsById,
     vcaMultiplier = 1,
     modulatorPlans,
@@ -664,14 +692,13 @@ export function scheduleTrackAutomation({
         const clipWindowEndSeconds = activeWindowSeconds
             ? activeWindowSeconds.endSeconds - regionStartSeconds
             : undefined;
-        const clipWindowEndFrame =
-            clipWindowEndSeconds === undefined
-                ? undefined
-                : eventStreamFrame(
-                      (clipWindowEndSeconds > 0 ? compensationDelaySec : 0) + clipWindowEndSeconds,
-                      durationSeconds,
-                      sampleRate
-                  );
+        const clipWindowEndFrame = resolveClipWindowEndFrame({
+            clipWindowEndSeconds,
+            compensationDelaySec,
+            durationSeconds,
+            segmentFrameHorizonSeconds,
+            sampleRate,
+        });
 
         // AU-3: follow linked lanes to the authoritative source (cycle-guarded,
         // linkScale accumulated) exactly as the live path does — offline
@@ -946,7 +973,8 @@ export function scheduleTrackAutomation({
                         slew: { ...deviceSlewGrid, clampStep, quantiseEmit },
                         activeWindowSeconds,
                         valueScale: laneScale,
-                    }
+                    },
+                    segmentFrameHorizonSeconds
                 );
                 // Collected, not applied — see `segmentGroupsByKey` and the
                 // merge pass after this loop. `apply` is the same call on every

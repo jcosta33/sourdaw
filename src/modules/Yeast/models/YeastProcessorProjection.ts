@@ -37,7 +37,7 @@ export function createDurableYeastProcessorParams(
     type: ProcessorType,
     params: Record<string, number> | undefined
 ): Record<string, number> {
-    const durableParams = { ...(params ?? {}) };
+    const durableParams = { ...params };
     if (type === 'chordMemory') {
         delete durableParams.learn;
         delete durableParams.clear;

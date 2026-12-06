@@ -132,3 +132,39 @@ and renderer output used by the in-process desktop build. Unreferenced files
 also fail the candidate's closed file census. The aggregate release inventory,
 Electron provenance, LGPL provenance, and project-license gate runs for the
 same unchanged revision before the candidate directory is published.
+
+## Desktop asset verification
+
+Check the correspondence between a desktop candidate's package bytes and its smoke receipts:
+
+```sh
+node scripts/verifyDesktopReleaseAssets.ts <candidate-directory> <X.Y.Z> <40-hex-sha>
+```
+
+Supply the expected version and full source revision from the release proposal independently of the
+candidate. Keep the candidate in a private staging directory with no concurrent writers. The
+directory contains exactly four package files, their four `smokeDesktopPackage.ts` receipts named
+`dmg.json`, `zip.json`, `nsis.json` and `appimage.json`, and `desktop-release-assets.json`.
+
+The manifest has `schemaVersion` set to `1`, the release `version`, the full `sourceRevision`, and
+an `assets` array. Each row contains `format`, `platform`, `arch`, the package filename `name`, a
+positive byte `size` below GitHub Releases' 2 GiB per-file limit, and lowercase hexadecimal
+`sha256`. Include one asset for each row below and substitute the expected release version into
+each filename.
+
+| Format     | Platform | Architecture | Filename                          |
+| ---------- | -------- | ------------ | --------------------------------- |
+| `dmg`      | `darwin` | `arm64`      | `Sourdaw-<version>-arm64.dmg`     |
+| `zip`      | `darwin` | `arm64`      | `Sourdaw-<version>-arm64-mac.zip` |
+| `nsis`     | `win32`  | `x64`        | `Sourdaw Setup <version>.exe`     |
+| `appimage` | `linux`  | `x64`        | `Sourdaw-<version>.AppImage`      |
+
+The verifier checks the package name against the expected release version and the local file's size
+and SHA-256 against the manifest. Each matching receipt must record a successful launch, a bundled
+sample read, native IPC and CLAP fixture discovery on the required platform. The DMG and ZIP
+receipts must also report the pinned macOS minimum as the string `13.0`. Treat a pass as evidence
+of consistency between the filenames, bytes, manifest, and receipts. Release admission
+still requires verifying the version inside each installer, a trusted producer to authenticate
+the manifest and receipts, platform signature and notarization checks, corresponding source and
+notices, and workflow acceptance after downloading the exact distribution bytes. Those steps
+and public publication are outside this command.

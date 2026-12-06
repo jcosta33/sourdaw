@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
-import { defaultSoloModeState, soloModeStore } from '#/modules/Arrangement/stores';
+import { defaultSoloModeState, soloModeStore, type Device } from '#/modules/Arrangement/stores';
 
 import { renderOffline } from '../renderOffline';
 
@@ -1163,9 +1163,15 @@ describe('renderOffline residual branches', () => {
                         freezeState: { status: 'unfrozen' },
                         clips: [],
                         devices: [
-                            { id: 'bypassed-dev', type: 'builtin-sidechain-compressor', bypassed: true },
-                            { id: 'eq-dev', type: 'builtin-eq', bypassed: false },
-                        ],
+                            {
+                                id: 'bypassed-dev',
+                                name: 'Sidechain Compressor',
+                                type: 'builtin-sidechain-compressor',
+                                bypassed: true,
+                                parameterValues: {},
+                            },
+                            { id: 'eq-dev', name: 'EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} },
+                        ] satisfies Device[],
                         sends: [],
                     },
                 ],

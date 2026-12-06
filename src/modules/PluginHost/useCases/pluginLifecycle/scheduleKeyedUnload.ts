@@ -1,4 +1,6 @@
+import { externalPluginActivationTasks } from './externalPluginActivationTasks';
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
+import { forgetPluginInstance } from './forgetPluginInstance';
 import { loadedExternalInstances } from './loadedExternalInstances';
 import { letGoKeyedUnloadGenerations, pendingKeyedUnloadGenerations, pendingKeyedUnloads } from './pendingKeyedUnloads';
 import { serializePluginLifecycle } from './serializePluginLifecycle';
@@ -20,6 +22,21 @@ function trackPendingKeyedUnload(instanceId: string, unload: Promise<void>): voi
 }
 
 /**
+ * A load that failed before this unload's turn left its entries on an instance nothing holds any more,
+ * and no unload will ever answer for it. A task other than the one standing when the unload was admitted
+ * is an activation admitted since, and it keeps the id.
+ */
+function forgetUnloadedInstanceUnlessReactivated(
+    instanceId: string,
+    taskAtAdmission: ReturnType<typeof externalPluginActivationTasks.get>
+): void {
+    const task = externalPluginActivationTasks.get(instanceId);
+    if (task === undefined || task === taskAtAdmission) {
+        forgetPluginInstance(instanceId);
+    }
+}
+
+/**
  * Run `unloadLoaded` on the instance's lifecycle turn, only while it is still
  * loaded and still owns it. `wasLetGo` answers whether a rebuild fence has let
  * go of this unload since; its answer then belongs to no generation still
@@ -31,11 +48,16 @@ export function scheduleKeyedUnload(
 ): Promise<void> {
     externalPluginStateCaptureAuthority.invalidate(instanceId);
     const generation = admitKeyedUnload(instanceId);
+    const taskAtAdmission = externalPluginActivationTasks.get(instanceId);
     function wasLetGo(): boolean {
         return (letGoKeyedUnloadGenerations.get(instanceId) ?? 0) >= generation;
     }
     const unload = serializePluginLifecycle(instanceId, () => {
-        if (wasLetGo() || !loadedExternalInstances.has(instanceId)) {
+        if (wasLetGo()) {
+            return Promise.resolve();
+        }
+        if (!loadedExternalInstances.has(instanceId)) {
+            forgetUnloadedInstanceUnlessReactivated(instanceId, taskAtAdmission);
             return Promise.resolve();
         }
         return unloadLoaded(wasLetGo);

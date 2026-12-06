@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -76,6 +77,8 @@ const ACTIONS = [
     },
 ] satisfies readonly [Extract<AppAction, { type: 'importStemSet' }>, Extract<AppAction, { type: 'addDevice' }>];
 
+// The fixtures below compile at load, before any hook runs, and compiling reads the registered ports.
+fillActionDispatchRegisteredPorts();
 const arrangementHandlers = getArrangementHandlers();
 registerHandlerMap({
     addDevice: arrangementHandlers.addDevice,
@@ -185,6 +188,7 @@ describe('recordAgentRunReceiptSaga', () => {
     });
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         agentRunLifecycle.clear();
         createRun();
     });

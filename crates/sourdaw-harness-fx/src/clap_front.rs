@@ -58,8 +58,13 @@ use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::string_sizes::{CLAP_NAME_SIZE, CLAP_PATH_SIZE};
 use clap_sys::version::CLAP_VERSION;
 use std::ffi::{c_char, c_void, CStr};
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::mem::size_of;
+use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Mutex;
 
 /// The class that renders offline when asked.
 pub const CLAP_PLUGIN_ID: &str = "com.sourdaw.harness-fx";
@@ -182,11 +187,76 @@ struct Departures {
 
 // ── Entry and factory ───────────────────────────────────────────────────
 
-unsafe extern "C" fn entry_init(_plugin_path: *const c_char) -> bool {
+/// Whether `clap_entry.init` is currently paired with no subsequent `deinit`.
+/// Checked on the audio thread in `process` using a single atomic load.
+static ENTRY_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Detects overlapping `entry_init` / `entry_deinit` calls across threads.
+static ENTRY_TRANSITION_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+/// Number of currently live `clap_plugin` instances created from this DSO.
+static LIVE_INSTANCES: AtomicU32 = AtomicU32::new(0);
+/// Number of `process` calls observed while `ENTRY_ACTIVE` was false.
+static PROCESS_WHILE_DEINITED: AtomicU32 = AtomicU32::new(0);
+/// Optional per-test lifecycle log file (`<plugin_path>.lifecycle`), enabled
+/// only when a test pre-creates that file inside its own temp directory.
+static LIFECYCLE_LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn record_lifecycle_event(event: &str) {
+    let slot = LIFECYCLE_LOG_PATH
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(path) = slot.as_ref() {
+        if let Ok(mut file) = OpenOptions::new().append(true).open(path) {
+            let line = format!("{event}\n");
+            let _ = file.write_all(line.as_bytes());
+        }
+    }
+}
+
+unsafe extern "C" fn entry_init(plugin_path: *const c_char) -> bool {
+    let overlapped = ENTRY_TRANSITION_IN_FLIGHT.swap(true, Ordering::SeqCst);
+    let mut fail_init = false;
+    if !plugin_path.is_null() {
+        // SAFETY: CLAP passes a NUL-terminated UTF-8 path to `clap_entry.init`.
+        if let Ok(path_str) = unsafe { CStr::from_ptr(plugin_path) }.to_str() {
+            let log_path = PathBuf::from(format!("{path_str}.lifecycle"));
+            let mut slot = LIFECYCLE_LOG_PATH
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if log_path.is_file() {
+                *slot = Some(log_path);
+            } else {
+                *slot = None;
+            }
+            drop(slot);
+            fail_init = Path::new(&format!("{path_str}.fail-init")).is_file();
+        }
+    }
+    if overlapped {
+        record_lifecycle_event("concurrent_entry_transition");
+    }
+    if fail_init {
+        record_lifecycle_event("entry_init_refused");
+        ENTRY_TRANSITION_IN_FLIGHT.store(false, Ordering::SeqCst);
+        return false;
+    }
+    ENTRY_ACTIVE.store(true, Ordering::SeqCst);
+    record_lifecycle_event("entry_init");
+    ENTRY_TRANSITION_IN_FLIGHT.store(false, Ordering::SeqCst);
     true
 }
 
-unsafe extern "C" fn entry_deinit() {}
+unsafe extern "C" fn entry_deinit() {
+    let overlapped = ENTRY_TRANSITION_IN_FLIGHT.swap(true, Ordering::SeqCst);
+    if overlapped {
+        record_lifecycle_event("concurrent_entry_transition");
+    }
+    if LIVE_INSTANCES.load(Ordering::SeqCst) > 0 {
+        record_lifecycle_event("deinit_while_live");
+    }
+    ENTRY_ACTIVE.store(false, Ordering::SeqCst);
+    record_lifecycle_event("entry_deinit");
+    ENTRY_TRANSITION_IN_FLIGHT.store(false, Ordering::SeqCst);
+}
 
 unsafe extern "C" fn entry_get_factory(factory_id: *const c_char) -> *const c_void {
     if factory_id.is_null() {
@@ -289,6 +359,8 @@ unsafe extern "C" fn create_plugin(
         instrument: departures.instrument,
         voice: NoteVoice::new(),
     }));
+    LIVE_INSTANCES.fetch_add(1, Ordering::SeqCst);
+    record_lifecycle_event("plugin_create");
     Box::into_raw(Box::new(clap_plugin {
         desc,
         plugin_data: instance as *mut c_void,
@@ -345,6 +417,11 @@ unsafe extern "C" fn init(plugin: *const clap_plugin) -> bool {
 unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
     if plugin.is_null() {
         return;
+    }
+    record_lifecycle_event("plugin_destroy");
+    LIVE_INSTANCES.fetch_sub(1, Ordering::SeqCst);
+    if PROCESS_WHILE_DEINITED.swap(0, Ordering::SeqCst) > 0 {
+        record_lifecycle_event("process_while_deinited");
     }
     // SAFETY: `plugin` is non-null and live until `destroy` returns.
     let data = unsafe { (*plugin).plugin_data };
@@ -459,6 +536,9 @@ unsafe extern "C" fn process(
     };
     // SAFETY: `process` is valid for the duration of this call.
     let process = unsafe { &*process };
+    if !ENTRY_ACTIVE.load(Ordering::Relaxed) {
+        PROCESS_WHILE_DEINITED.fetch_add(1, Ordering::Relaxed);
+    }
     instance.echo.record_block_frames(process.frames_count);
     if instance.process_calls.this_call_fails() {
         return CLAP_PROCESS_ERROR;

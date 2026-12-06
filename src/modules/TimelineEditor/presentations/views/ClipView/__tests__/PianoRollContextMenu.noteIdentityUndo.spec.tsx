@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { pasteNotes } from '#/modules/Arrangement/useCases';
 import { undoStore } from '#/modules/Command/stores';
@@ -103,6 +104,7 @@ const renderMenu = (): { remove: () => void } => {
 
 describe('PianoRollContextMenu Cut/Delete undo preserves note identity (issue #3664)', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         clearUndoHistory();
         seedStore();
@@ -163,6 +165,7 @@ describe('PianoRollContextMenu Paste records one undo entry', () => {
     };
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         clearUndoHistory();
         seedStore();

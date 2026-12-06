@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+
 import { type UndoEntry } from '../../models/UndoEntry';
 import { revertActionGroupsAtomically } from '../revertActionGroupsAtomically';
 
@@ -52,6 +54,7 @@ function groupEntry(id: string, groupId: string, trackId: string): Extract<UndoE
 
 describe('revertActionGroupsAtomically', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         mocks.undoStoreValue.value = { past: [], future: [] };
         mocks.executeAppActionBatch.mockImplementation(async (actions, options) => {
