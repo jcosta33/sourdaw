@@ -1815,10 +1815,11 @@ fn a_track_output_reaches_the_hosted_programme_ports_on_the_native_callback() {
                 .render_pcm(BLOCK)
                 .expect("native stereo callback PCM");
             assert_eq!(pcm.len(), BLOCK * 2);
-            for (offset, samples) in pcm.chunks_exact(2).enumerate() {
+            let (frames, _) = pcm.as_chunks::<2>();
+            for (offset, samples) in frames.iter().enumerate() {
                 let frame = first_frame + offset;
                 assert_eq!(
-                    samples,
+                    *samples,
                     [expected[0][frame], expected[1][frame]],
                     "{format:?} frame {frame}",
                 );
