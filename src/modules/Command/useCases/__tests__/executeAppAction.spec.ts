@@ -12,6 +12,7 @@ import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases'
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { doesProductionBriefAllowActionBatch, productionBriefActionBatchAdmission } from '#/modules/Project/useCases';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import {
     AppActionCommittedError,
     AppActionConflictError,
@@ -37,6 +38,10 @@ import type {
 } from '#/utils/handlerContract';
 import type { ActionUndoEntry } from '../../models/UndoEntry';
 import type { ActionHistoryMetadata } from '../actionHistoryMetadataPort';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * The linear amplitude a fixture action states. Level commands accept decibel

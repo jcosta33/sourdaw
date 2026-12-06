@@ -5,6 +5,7 @@ import { type ReactElement } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
 import {
@@ -58,6 +59,10 @@ import { createTrack } from '../../useCases/createTrack';
 import { getArrangementHandlers } from '../../useCases/getArrangementHandlers';
 import { useTimelineFileDrop } from '../hooks/useTimelineFileDrop';
 import { TimelineEmptyMenu } from '../views/TimelineEmptyMenu';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const decoding = { decode: vi.fn<AudioContext['decodeAudioData']>() };
 

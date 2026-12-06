@@ -3,6 +3,7 @@ import { type ReactElement } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -35,6 +36,10 @@ import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { useTracks } from '../../../hooks/useTracks';
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * The mixer strip's own writes must reach the project the same way every other

@@ -9,6 +9,7 @@ import {
     transportStore,
 } from '#/modules/Transport/stores';
 
+import { fillMidiRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { mapNativeMidiTimestamp } from '../../../repositories/webMidi/mapNativeMidiTimestamp';
 import { resetChannelControllerState } from '../../../repositories/webMidi/resetChannelControllerState';
@@ -16,6 +17,10 @@ import { resetNativeMidiTimeAnchor } from '../../../repositories/webMidi/resetNa
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
 import { setTargetTrackId } from '../../../repositories/webMidi/setTargetTrackId';
 import { activeNotes } from '../../../repositories/webMidi/state';
+
+beforeEach(() => {
+    fillMidiRegisteredPorts();
+});
 
 const audio_clock = vi.hoisted(() => ({ currentTime: 1.1, sampleRate: 48000 }));
 const ensure_track_strip = vi.hoisted(() => vi.fn());

@@ -13,6 +13,7 @@ import {
 } from '@automerge/automerge';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -146,6 +147,10 @@ import { completeAcceptanceResults, createAcceptanceFixtureLifetime } from './ac
 import { installProviderHostGuard } from './acceptanceProviderHostGuard';
 import { createAcceptanceRenderLaw } from './acceptanceRenderLaw';
 import { readPersistedAgentRunText } from './readPersistedAgentRunText';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 

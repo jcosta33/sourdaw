@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -169,6 +170,7 @@ function composeFor(input: {
 
 describe('composeVerifiedProviderProposalScope', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
         vi.clearAllMocks();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
@@ -185,7 +187,6 @@ describe('composeVerifiedProviderProposalScope', () => {
 
     afterEach(() => {
         clearHandlerRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
     });
 
     it('takes the target ranges of a workflow capability from the commands it compiles', () => {
