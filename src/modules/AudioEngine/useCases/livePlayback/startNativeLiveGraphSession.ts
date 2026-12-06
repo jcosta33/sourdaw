@@ -672,6 +672,14 @@ function instancesTheProjectionLacked(
     return reported.filter((instanceId) => !projected.has(instanceId));
 }
 
+function mergeStagedMonitorIds(staged: readonly string[], commands: readonly AudioGraphCommand[]): readonly string[] {
+    const tracks = new Set(staged);
+    for (const trackId of nativeInputMonitorTrackIds(commands)) {
+        tracks.add(trackId);
+    }
+    return Array.from(tracks);
+}
+
 /**
  * Send the topology once more, bound to the instances the first batch attached.
  *
@@ -694,13 +702,6 @@ function instancesTheProjectionLacked(
  * refused re-send leaves the *first* batch's graph installed, and that graph is
  * the one every carrier decision past here has to be read against.
  */
-function mergeStagedMonitorIds(staged: readonly string[], commands: readonly AudioGraphCommand[]): readonly string[] {
-    const tracks = new Set(staged);
-    for (const trackId of nativeInputMonitorTrackIds(commands)) {
-        tracks.add(trackId);
-    }
-    return Array.from(tracks);
-}
 
 async function bindAttachedPlugins(input: {
     transport: NativeGraphTransport;
