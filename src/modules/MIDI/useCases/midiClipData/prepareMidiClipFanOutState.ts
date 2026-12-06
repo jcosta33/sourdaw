@@ -8,7 +8,17 @@ import { midiStore, type MidiStoreState } from '../../stores/midiStore';
 import { selectMidiNotesForRecordingPass } from '../../stores/selectMidiNotesForRecordingPass';
 
 import { materializeFrozenMidiTakeRows } from './materializeFrozenMidiTakeRows';
+import { projectClipPitchBendEvents } from './projectClipPitchBendEvents';
 import { snapshotMidiClipData } from './snapshotMidiClipData';
+
+type PrecedingTimelineBend = NonNullable<
+    Parameters<typeof materializeFrozenMidiTakeRows>[0]['prePrecedingPitchBends']
+>[number];
+
+type PrecedingPitchBendHistory = {
+    readonly pre: readonly PrecedingTimelineBend[];
+    readonly post: readonly PrecedingTimelineBend[];
+};
 
 type MidiClipFanOutCopy = {
     sourceClipId: string;
@@ -17,12 +27,17 @@ type MidiClipFanOutCopy = {
     recordingPassIndex?: number;
     /** Frozen MIDI take source for this fragment; materialized instead of live store rows. */
     frozenSource?: MidiTakeSourceSnapshot;
-    /** Fragment timeline span, used alongside `frozenSource` for read-bound and RPN projection. */
+    /** Fragment timeline span, used for frozen read-bound/RPN projection and cross-clip bend carry. */
     fragmentStartBeat?: number;
     fragmentEndBeat?: number;
-    /** Fragment loop geometry, used alongside `frozenSource` when the fragment repeats. */
+    /** Content offset of a non-frozen MIDI fragment, used when projecting its channel bends forward. */
+    midiOffsetBeats?: number;
+    /** Fragment loop geometry, used alongside `frozenSource` and cross-clip bend carry. */
     loopEnabled?: boolean;
     loopLength?: number;
+    loopOriginBeat?: number;
+    /** Muted fragments do not emit channel pitch bends onto later fragments. */
+    muted?: boolean;
 };
 
 type PrepareMidiClipFanOutStateInput = {
@@ -51,17 +66,21 @@ function hasIdentityDependentProbability(probability: number | undefined): boole
     return resolved > 0 && resolved < 100;
 }
 
+function isOptionalFiniteNumber(value: unknown): boolean {
+    return value === undefined || (typeof value === 'number' && Number.isFinite(value));
+}
+
 function isValidFragmentLoopFields(copy: MidiClipFanOutCopy): boolean {
     if (copy.loopEnabled !== undefined && typeof copy.loopEnabled !== 'boolean') {
         return false;
     }
-    if (
-        copy.loopLength !== undefined &&
-        (typeof copy.loopLength !== 'number' || !Number.isFinite(copy.loopLength) || copy.loopLength <= 0)
-    ) {
+    if (copy.loopLength !== undefined && (!isOptionalFiniteNumber(copy.loopLength) || copy.loopLength <= 0)) {
         return false;
     }
-    return true;
+    if (!isOptionalFiniteNumber(copy.midiOffsetBeats) || !isOptionalFiniteNumber(copy.loopOriginBeat)) {
+        return false;
+    }
+    return copy.muted === undefined || typeof copy.muted === 'boolean';
 }
 
 function isValidFragmentSpan(copy: MidiClipFanOutCopy): boolean {
@@ -127,7 +146,48 @@ function duplicatePitchBend(row: MidiPitchBend): MidiPitchBend {
     return { ...row, id: `pb-dup-${crypto.randomUUID()}` };
 }
 
-function materializeCopyData(state: MidiStoreState, copy: MidiClipFanOutCopy): MidiClipDataActionSnapshot | null {
+function projectCopyPitchBends(
+    copy: MidiClipFanOutCopy,
+    pitchBends: readonly MidiPitchBend[]
+): PrecedingTimelineBend[] {
+    if (
+        copy.muted ||
+        pitchBends.length === 0 ||
+        copy.fragmentStartBeat === undefined ||
+        copy.fragmentEndBeat === undefined
+    ) {
+        return [];
+    }
+    let midiOffsetBeats = copy.midiOffsetBeats ?? 0;
+    if (copy.frozenSource) {
+        midiOffsetBeats =
+            copy.frozenSource.sourceEntryBeat + (copy.fragmentStartBeat - copy.frozenSource.phaseHeadBeat);
+    }
+    return projectClipPitchBendEvents({
+        pitchBends,
+        clip: {
+            startBeat: copy.fragmentStartBeat,
+            endBeat: copy.fragmentEndBeat,
+            midiOffsetBeats,
+            loopEnabled: copy.loopEnabled,
+            loopLength: copy.loopLength,
+            loopOriginBeat: copy.frozenSource ? undefined : copy.loopOriginBeat,
+        },
+        fromBeat: Number.NEGATIVE_INFINITY,
+        toBeat: copy.fragmentEndBeat,
+    }).map((bend) => ({
+        beat: bend.beat,
+        recordedBeat: bend.recordedBeat,
+        channel: bend.channel,
+        channelScoped: bend.channelScoped === true,
+    }));
+}
+
+function materializeCopyData(
+    state: MidiStoreState,
+    copy: MidiClipFanOutCopy,
+    precedingBends: PrecedingPitchBendHistory
+): { data: MidiClipDataActionSnapshot; preFlattenBends: readonly PrecedingTimelineBend[] } | null {
     const source = copy.frozenSource ? copy.frozenSource.rows : snapshotMidiClipData(state, copy.sourceClipId);
     if (hasMalformedSourceRows(source)) {
         return null;
@@ -136,6 +196,7 @@ function materializeCopyData(state: MidiStoreState, copy: MidiClipFanOutCopy): M
     let notes: readonly MidiNote[];
     let controlChanges: readonly MidiCC[];
     let pitchBends: readonly MidiPitchBend[];
+    let preFlattenBends: readonly PrecedingTimelineBend[] = [];
 
     if (copy.frozenSource) {
         const materialized = materializeFrozenMidiTakeRows({
@@ -145,11 +206,14 @@ function materializeCopyData(state: MidiStoreState, copy: MidiClipFanOutCopy): M
             fragmentEndBeat: copy.fragmentEndBeat,
             loopEnabled: copy.loopEnabled,
             loopLength: copy.loopLength,
+            prePrecedingPitchBends: precedingBends.pre,
+            postPrecedingPitchBends: precedingBends.post,
         });
         if (!materialized) {
             return null;
         }
         ({ notes, controlChanges, pitchBends } = materialized);
+        preFlattenBends = copy.muted ? [] : materialized.preFlattenPitchBends;
     } else {
         notes = selectMidiNotesForRecordingPass(source.notes.value, copy.recordingPassIndex);
         controlChanges = source.controlChanges.value;
@@ -160,7 +224,7 @@ function materializeCopyData(state: MidiStoreState, copy: MidiClipFanOutCopy): M
         return null;
     }
 
-    return {
+    const data: MidiClipDataActionSnapshot = {
         notes: {
             present: source.notes.present,
             value: notes.map(duplicateNote),
@@ -174,6 +238,7 @@ function materializeCopyData(state: MidiStoreState, copy: MidiClipFanOutCopy): M
             value: pitchBends.map(duplicatePitchBend),
         },
     };
+    return { data, preFlattenBends };
 }
 
 /**
@@ -221,6 +286,30 @@ function hasOccupiedTarget(
         );
 }
 
+function materializeAllCopies(
+    state: MidiStoreState,
+    copies: readonly MidiClipFanOutCopy[]
+): { clipId: string; data: MidiClipDataActionSnapshot }[] | null {
+    const materializedCopies: { clipId: string; data: MidiClipDataActionSnapshot }[] = [];
+    const prePrecedingPitchBends: PrecedingTimelineBend[] = [];
+    const postPrecedingPitchBends: PrecedingTimelineBend[] = [];
+    for (const copy of copies) {
+        const result = materializeCopyData(state, copy, { pre: prePrecedingPitchBends, post: postPrecedingPitchBends });
+        if (!result) {
+            return null;
+        }
+        materializedCopies.push({ clipId: copy.targetClipId, data: result.data });
+        const postBends = projectCopyPitchBends(copy, result.data.pitchBends.value);
+        postPrecedingPitchBends.push(...postBends);
+        if (copy.frozenSource) {
+            prePrecedingPitchBends.push(...result.preFlattenBends);
+        } else {
+            prePrecedingPitchBends.push(...postBends);
+        }
+    }
+    return materializedCopies;
+}
+
 /**
  * The MIDI half of a transition that replaces a set of clips with a set of
  * copies cut from them — Flatten comp materialising the take programme, where
@@ -256,13 +345,9 @@ export function prepareMidiClipFanOutState({ sourceClipIds, copies }: PrepareMid
         return null;
     }
 
-    const materializedCopies: { clipId: string; data: MidiClipDataActionSnapshot }[] = [];
-    for (const copy of copies) {
-        const data = materializeCopyData(state, copy);
-        if (!data) {
-            return null;
-        }
-        materializedCopies.push({ clipId: copy.targetClipId, data });
+    const materializedCopies = materializeAllCopies(state, copies);
+    if (!materializedCopies) {
+        return null;
     }
 
     const previous: MidiClipGlueActionSnapshot = {

@@ -63,25 +63,36 @@ function toStoredClip(resolved: ResolvedClip): Clip {
 
 function toMidiFanOutCopy(
     resolved: ResolvedClip,
-    targetClipId: string
+    fragment: Clip
 ): Parameters<typeof prepareMidiClipFanOutState>[0]['copies'][number] {
     const copy: Parameters<typeof prepareMidiClipFanOutState>[0]['copies'][number] = {
         sourceClipId: resolved.id,
-        targetClipId,
+        targetClipId: fragment.id,
     };
+    if (resolved.type !== 'midi') {
+        return copy;
+    }
+    copy.fragmentStartBeat = resolved.startBeat;
+    copy.fragmentEndBeat = resolved.endBeat;
     if (resolved.midiTakeRecordingPassIndex !== undefined) {
         copy.recordingPassIndex = resolved.midiTakeRecordingPassIndex;
     }
     if (resolved.midiTakeSource !== undefined) {
         copy.frozenSource = resolved.midiTakeSource;
-        copy.fragmentStartBeat = resolved.startBeat;
-        copy.fragmentEndBeat = resolved.endBeat;
-        if (resolved.loopEnabled !== undefined) {
-            copy.loopEnabled = resolved.loopEnabled;
-        }
-        if (resolved.loopLength !== undefined) {
-            copy.loopLength = resolved.loopLength;
-        }
+    } else if (fragment.midiOffsetBeats !== undefined) {
+        copy.midiOffsetBeats = fragment.midiOffsetBeats;
+    }
+    if (resolved.loopEnabled !== undefined) {
+        copy.loopEnabled = resolved.loopEnabled;
+    }
+    if (resolved.loopLength !== undefined) {
+        copy.loopLength = resolved.loopLength;
+    }
+    if (resolved.loopOriginBeat !== undefined) {
+        copy.loopOriginBeat = resolved.loopOriginBeat;
+    }
+    if (resolved.muted) {
+        copy.muted = true;
     }
     return copy;
 }
@@ -131,7 +142,7 @@ function planFlatten(track: Track): FlattenPlan | null {
         // snapshots are what names the whole affected clip set to
         // `restoreClipGlueState`, and an unnamed clip would neither be retired
         // nor guarded.
-        copies: fragmentPairs.map(({ resolved, fragment }) => toMidiFanOutCopy(resolved, fragment.id)),
+        copies: fragmentPairs.map(({ resolved, fragment }) => toMidiFanOutCopy(resolved, fragment)),
     });
     if (!fanOut) {
         logger.warn('flattenComp: this track’s MIDI data cannot be copied onto the comped fragments');
