@@ -7619,6 +7619,42 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
                 }).status
             ).toBe('ambiguous');
         });
+
+        it('removes a non-creation command when a sibling pending creation shares an existing device or track name', () => {
+            const EQ_CONTEXT = projectContext([
+                projectTrack('track-vocals', 'Vocals', {
+                    deviceCount: 1,
+                    devices: [{ id: 'dev-eq-1', type: 'eq', name: 'EQ', bypassed: false, parameters: [] }],
+                }),
+                projectTrack('track-bass', 'Bass'),
+            ]);
+            const addEq = { type: 'addDevice' as const, payload: { trackId: 'track-bass', deviceType: 'eq' } };
+            const bypassEq = { type: 'bypassDevice' as const, payload: { deviceId: 'dev-eq-1', bypassed: true } };
+            const addVocalsBus = { type: 'createBus' as const, payload: { name: 'Vocals' } };
+            const vocalsPan = { type: 'setTrackPan' as const, payload: { trackId: 'track-vocals', pan: 20 } };
+
+            expect(
+                validateRefinedProposalActions({
+                    pendingActions: [addEq, bypassEq],
+                    actions: [addEq],
+                    prompt: 'remove the EQ bypass',
+                    context: EQ_CONTEXT,
+                    createdObject: proposalCommandShape.createdObject,
+                    readRemoval: readStoredCardRemoval,
+                })
+            ).toEqual({ status: 'valid' });
+
+            expect(
+                validateRefinedProposalActions({
+                    pendingActions: [addVocalsBus, vocalsPan],
+                    actions: [addVocalsBus],
+                    prompt: 'remove the Vocals pan',
+                    context: EQ_CONTEXT,
+                    createdObject: proposalCommandShape.createdObject,
+                    readRemoval: readStoredCardRemoval,
+                })
+            ).toEqual({ status: 'valid' });
+        });
     });
 
     it.each([

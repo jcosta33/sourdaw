@@ -747,6 +747,35 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
             expect(single.actions).toEqual([]);
             expect(both.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', deltaDb: -2 } }]);
         });
+
+        it('masks both quoted and unquoted prefixed cue-named creations in one batch', () => {
+            const grounded = bridgeGroundedLlmToolCalls({
+                calls: [
+                    { name: 'addTrack', arguments: { name: 'Forget That', kind: 'audio' } },
+                    { name: 'createBus', arguments: { name: 'Forget That' } },
+                ],
+                prompt: 'add an audio track named "Forget That" and create a bus named Forget That',
+                context,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+            const retracted = bridgeGroundedLlmToolCalls({
+                calls: [
+                    { name: 'addTrack', arguments: { name: 'Forget That', kind: 'audio' } },
+                    { name: 'createBus', arguments: { name: 'Forget That' } },
+                ],
+                prompt: 'add an audio track named "Forget That" and create a bus named Forget That - forget that',
+                context,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(grounded.rejections).toEqual([]);
+            expect(grounded.actions).toHaveLength(2);
+            expect(retracted.actions).toEqual([
+                { type: 'addTrack', payload: { name: 'Forget That', kind: 'audio', select: false } },
+            ]);
+        });
     });
 
     describe('shared track and section names across non-in prepositions', () => {
@@ -801,5 +830,74 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
             expect(result.rejections).toEqual([]);
             expect(result.actions).toHaveLength(1);
         });
+    });
+
+    describe('unmasked section and stretch names overlapping level words', () => {
+        const dropSectionContext: ProjectContext = {
+            ...context,
+            sections: [
+                { id: 'section-turn-down', name: 'Turn Down', startBeat: 0, endBeat: 16 },
+                { id: 'section-drop', name: 'Drop', startBeat: 32, endBeat: 48 },
+                { id: 'section-build-up', name: 'Build Up', startBeat: 16, endBeat: 32 },
+            ],
+        };
+
+        it.each([
+            [
+                'turn Vocals down 2 dB, over Turn Down',
+                { name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } },
+                'over Turn Down',
+            ],
+            [
+                'turn Vocals down 2 dB, over Drop',
+                { name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } },
+                'over Drop',
+            ],
+            [
+                'turn Vocals down 2 dB over Drop',
+                { name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } },
+                'over Drop',
+            ],
+            [
+                'set Vocals volume to 75%, over Drop',
+                { name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.75 } },
+                'over Drop',
+            ],
+            [
+                'turn Vocals down 2 dB, over Build Up',
+                { name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } },
+                'over Build Up',
+            ],
+        ] as const)('refuses %j and names %j when an unmasked stretch overlaps level words', (prompt, call, range) => {
+            const result = bridgeGroundedLlmToolCalls({
+                calls: [call],
+                prompt,
+                context: dropSectionContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: describeRangeRefusal(range) },
+            ]);
+        });
+
+        it.each(['turn Vocals down 2 dB', 'turn Vocals up 2 dB'])(
+            'still grounds %j as a level verb beside Turn Down, Drop, and Build Up sections',
+            (prompt) => {
+                const deltaDb = prompt.includes('down') ? -2 : 2;
+                const result = bridgeGroundedLlmToolCalls({
+                    calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb } }],
+                    prompt,
+                    context: dropSectionContext,
+                    markerSignatures: [],
+                    sectionSignatures: [],
+                });
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toHaveLength(1);
+            }
+        );
     });
 });

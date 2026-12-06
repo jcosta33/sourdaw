@@ -419,9 +419,12 @@ describe('readsAsLevelClause', () => {
     });
 
     it("reads a level word a section name holds as the level's own", () => {
-        const project = { ...contextWithoutPlaces, sections: [buildUp] };
+        const drop = { id: 'section-drop', name: 'Drop', startBeat: 32, endBeat: 48 };
+        const project = { ...contextWithoutPlaces, sections: [buildUp, drop] };
 
         expect(reads('turn Drums up 2 dB', 'setTrackGain', project)).toBe(true);
+        expect(reads('drop Drums by 3 dB', 'setTrackGain', project)).toBe(true);
+        expect(reads('turn Drums down 2 dB over Drop', 'setTrackGain', project)).toBe(false);
     });
 
     it('refuses the words a head opening on its range holds, which are no level words', () => {

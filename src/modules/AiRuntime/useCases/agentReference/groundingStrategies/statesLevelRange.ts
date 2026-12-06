@@ -8,7 +8,7 @@ import { findMaskedSpans } from './findMaskedSpans';
 import { findRangePhrases } from './findRangePhrases';
 import { getLevelClauseWords } from './getLevelClauseWords';
 import { getStretchWords } from './getStretchWords';
-import { type LevelClause } from './levelClauseTypes';
+import { type ClauseToken, type LevelClause } from './levelClauseTypes';
 import { SONG_SECTION_NOUNS } from './levelClauseWords';
 import { MUSICAL_TIME_PATTERN } from './musicalTimePattern';
 import { namesStretchOfSong } from './namesStretchOfSong';
@@ -23,6 +23,7 @@ type GroundingCatalogEntry = ReturnType<typeof getExecutableAppActionGroundingCa
 const LEVEL_CONTROL_SET: ReadonlySet<string> = new Set(LEVEL_CONTROL_WORDS);
 const SECTION_RANGE_PREPOSITION_SET: ReadonlySet<string> = new Set(SECTION_RANGE_PREPOSITIONS);
 const SONG_SECTION_NOUN_SET: ReadonlySet<string> = new Set(SONG_SECTION_NOUNS);
+const UNIT_WORDS: ReadonlySet<string> = new Set(['db', 'lu', 'lufs']);
 
 function getPlaceNames(context: ProjectContext): ReadonlySet<string> {
     const names = [
@@ -34,6 +35,10 @@ function getPlaceNames(context: ProjectContext): ReadonlySet<string> {
 
 function isSongSectionNoun(word: string): boolean {
     return withSingularForm(word).some((form) => SONG_SECTION_NOUN_SET.has(form));
+}
+
+function isTrackKindWord(word: string | undefined): boolean {
+    return word !== undefined && withSingularForm(word).some((form) => TRACK_KIND_NOUNS.has(form));
 }
 
 function readsMaskedPlace(
@@ -78,21 +83,70 @@ function hasRangePrepositionBefore(
     return !(preposition === 'for' && beforePreposition !== undefined && LEVEL_CONTROL_SET.has(beforePreposition));
 }
 
-function statesMaskedSongSection(clause: LevelClause, context: ProjectContext): boolean {
-    const placeNames = getPlaceNames(context);
+function statesMaskedSongSection(clause: LevelClause, placeNames: ReadonlySet<string>): boolean {
     return findMaskedSpans(clause, 0, clause.masked.length).some((span) => {
         const parsed = readsMaskedPlace(readWords(clause.text.slice(span.start, span.end), false), placeNames);
         if (parsed === null) {
             return false;
         }
         const nextWord = readWords(clause.masked.slice(span.end), false)[0]?.word;
-        if (nextWord !== undefined && withSingularForm(nextWord).some((form) => TRACK_KIND_NOUNS.has(form))) {
+        if (isTrackKindWord(nextWord)) {
             return false;
         }
         return hasRangePrepositionBefore(
             readWords(clause.masked.slice(0, span.start), false),
             parsed.startsWithDeterminer
         );
+    });
+}
+
+function matchesWordRun(tokens: readonly ClauseToken[], start: number, run: readonly string[]): boolean {
+    return run.every((word, offset) => {
+        const token = tokens[start + offset];
+        return token?.kind === 'word' && token.word === word;
+    });
+}
+
+function findUnmaskedPlaceLength(
+    tokens: readonly ClauseToken[],
+    start: number,
+    placeRuns: readonly (readonly string[])[]
+): number {
+    const matchedRun = placeRuns.find((run) => matchesWordRun(tokens, start, run));
+    if (matchedRun !== undefined) {
+        return matchedRun.length;
+    }
+    const current = tokens[start];
+    return current?.kind === 'word' && isSongSectionNoun(current.word) ? 1 : 0;
+}
+
+function trailingAdjacentWords(tokens: readonly ClauseToken[], end: number): Array<{ word: string }> {
+    const words: Array<{ word: string }> = [];
+    for (let index = end - 1; index >= 0; index -= 1) {
+        const token = tokens[index];
+        if (token?.kind !== 'word') {
+            break;
+        }
+        words.unshift({ word: token.word });
+    }
+    return words;
+}
+
+function statesUnmaskedSongSection(tokens: readonly ClauseToken[], placeNames: ReadonlySet<string>): boolean {
+    const placeRuns = [...placeNames]
+        .map((name) => name.split(' '))
+        .toSorted((left, right) => right.length - left.length);
+    return tokens.some((_token, index) => {
+        const length = findUnmaskedPlaceLength(tokens, index, placeRuns);
+        if (length === 0) {
+            return false;
+        }
+        const next = tokens[index + length];
+        const nextWord = next?.kind === 'word' ? next.word : undefined;
+        if (isTrackKindWord(nextWord) || (nextWord !== undefined && UNIT_WORDS.has(nextWord))) {
+            return false;
+        }
+        return hasRangePrepositionBefore(trailingAdjacentWords(tokens, index), false);
     });
 }
 
@@ -106,14 +160,13 @@ export function statesLevelRange(input: {
     entry: GroundingCatalogEntry;
 }): boolean {
     const { clause, context, entry } = input;
+    const placeNames = getPlaceNames(context);
+    const tokens = readTokens(clause, 0, clause.masked.length, context);
     return (
         MUSICAL_TIME_PATTERN.test(clause.masked) ||
         findRangePhrases(clause.text, context).length > 0 ||
-        statesMaskedSongSection(clause, context) ||
-        namesStretchOfSong(
-            readTokens(clause, 0, clause.masked.length, context),
-            getStretchWords(context),
-            getLevelClauseWords(entry, clause.masked)
-        )
+        statesMaskedSongSection(clause, placeNames) ||
+        statesUnmaskedSongSection(tokens, placeNames) ||
+        namesStretchOfSong(tokens, getStretchWords(context), getLevelClauseWords(entry, clause.masked))
     );
 }

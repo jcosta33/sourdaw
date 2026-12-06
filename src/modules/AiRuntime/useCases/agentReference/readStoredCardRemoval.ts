@@ -85,6 +85,9 @@ function operationPattern(actionType: string): RegExp | null {
     if (actionType === 'setTrackGain') {
         return /\b(?:gain|fader|level)\b/i;
     }
+    if (actionType === 'bypassDevice') {
+        return /\bbypass\b/i;
+    }
     const operation = actionType
         .match(/[A-Z][a-z]+|^[a-z]+/g)
         ?.map((word) => word.toLowerCase())
@@ -670,8 +673,11 @@ export const readStoredCardRemoval: ReadCommandRemoval = ({ prompt, command, pen
     if (targetIds.length === 0 || operation === null) {
         return { status: 'keeps' };
     }
+    const existingNames = new Set(refinementRequestReading.candidates(context).map((candidate) => candidate.name));
     const creationExtra = readPendingCreations(pendingActions, context).flatMap((creation) =>
-        creation.names.map((name) => ({ name, id: createdNameId(name) }))
+        creation.names
+            .filter((name) => !existingNames.has(normalizePromptText(name)))
+            .map((name) => ({ name, id: createdNameId(name) }))
     );
     const reading = readRequest(prompt, context, [...targetIds.map((id) => ({ name: id, id })), ...creationExtra]);
     const removes = targetIds.every((id) => removesMentioned(readMentionIntentions(reading, id, operation)));

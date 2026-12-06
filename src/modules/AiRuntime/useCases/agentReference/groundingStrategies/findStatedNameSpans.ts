@@ -89,16 +89,16 @@ export function findStatedNameSpans(
     const composedName = name.normalize('NFC');
     const lowerName = composedName.toLowerCase();
     const quoted = findQuotedSpans(text, lowerName);
-    if (quoted.length > 0) {
+    if (!PLAIN_NAME.test(composedName)) {
         return quoted;
     }
-    if (!PLAIN_NAME.test(composedName)) {
-        return [];
+    const nonOverlappingWholeWords = findWholeWordSpans(text, lowerName).filter(
+        (span) => !quoted.some((quote) => span.from < quote.end && quote.from < span.end)
+    );
+    const prefixed = nonOverlappingWholeWords.filter((span) => NAMING_PREFIX_PATTERN.test(text.slice(0, span.from)));
+    const marked = [...quoted, ...prefixed].toSorted((left, right) => left.from - right.from);
+    if (marked.length > 0) {
+        return marked;
     }
-    const wholeWord = findWholeWordSpans(text, lowerName);
-    const prefixed = wholeWord.filter((span) => NAMING_PREFIX_PATTERN.test(text.slice(0, span.from)));
-    if (prefixed.length > 0) {
-        return prefixed;
-    }
-    return options?.allowUnmarkedWordMatch === true ? wholeWord : [];
+    return options?.allowUnmarkedWordMatch === true ? nonOverlappingWholeWords : [];
 }
