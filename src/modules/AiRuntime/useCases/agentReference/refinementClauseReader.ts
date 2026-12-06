@@ -9,6 +9,8 @@ import {
     type BoundRefinementValue,
     type RefinementClause,
 } from './bindRefinementFigure';
+import { findStatedNameSpans } from './groundingStrategies/findStatedNameSpans';
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
@@ -61,13 +63,6 @@ const OPEN_VALUE_REASON = 'The refinement leaves part of the change it asks for 
 const COMPARATIVE =
     /^(?:(?:make it|go|do it)\s+)?(?:(?:a\s+)?(?:bit|little|touch|tad|lot)\s+|slightly\s+|much\s+|even\s+)?(less|more)(?:\s+please)?$/u;
 const RESTRICTED_ADDITION_REASON = 'The refinement adds a change without saying whether the pending changes stay.';
-/**
- * The closed restriction and replacement words an addition is asked for, in normalized words with
- * object names masked: each may say the addition stands alone or in place of the pending changes.
- */
-const RESTRICTION_WORDS =
-    /(?:^|\s)(?:only|just|alone|instead|exclusively|rather|solely|merely|simply|strictly|purely|afresh|anew|in\s+(?:(?:its|their|that|this|the)\s+)?place|on\s+(?:its|their)\s+own|by\s+(?:itself|themselves)|as\s+(?:a\s+)?replacement|replac(?:e|es|ed|ing)|from\s+scratch)(?:\s|$)/u;
-
 const normalizedClause = refinementRequestReading.clauseWords;
 
 /**
@@ -221,7 +216,7 @@ function readClauseCombination(input: {
 
 /** Whether a clause's words, object names masked, hold a restriction or replacement word. */
 function statesRestriction(clause: RefinementClause): boolean {
-    return RESTRICTION_WORDS.test(normalizePromptText(clause.masked));
+    return refinementActionWords.restrictionWords.test(normalizePromptText(clause.masked));
 }
 
 /**
@@ -318,13 +313,34 @@ function findClauseCombinationQuestion(input: {
 const UNREAD_MARK_REASON = 'The refinement holds a mark its clause grammar does not read.';
 
 /**
+ * The clause with each name its batch states for a new object blanked from the text the marks are read
+ * in: the name is the object's own text, so a mark inside it ("Kick-In", "Kick & Snare") or the
+ * quotation marks around it state nothing about the change. The text around the name is still read, so
+ * a retraction after a quoted name ("rename Bass to "Kick" - forget that") still holds its mark.
+ */
+function withoutStatedNames(clause: RefinementClause, names: readonly string[]): RefinementClause {
+    const characters = clause.masked.split('');
+    for (const name of names) {
+        for (const span of findStatedNameSpans(clause.text, name, { allowUnmarkedWordMatch: true })) {
+            characters.fill(PROJECT_REFERENCE_MASK_GLYPH, span.from, span.end);
+        }
+    }
+    return { ...clause, masked: characters.join('') };
+}
+
+/**
  * The first clause of a refinement, of any kind — filler, protection, removal, negation, addition,
  * restatement or value clause — holding a mark the grammar does not read, asked before any clause is
- * read, since the mark may withdraw, negate or qualify what the clause states.
+ * read, since the mark may withdraw, negate or qualify what the clause states. A name the batch gives
+ * a new object (`statedNames`) is read as its own text.
  */
-function askUnreadMark(input: { text: string; context: ProjectContext }): { reason: string; question: string } | null {
+function askUnreadMark(input: {
+    text: string;
+    context: ProjectContext;
+    statedNames?: readonly string[];
+}): { reason: string; question: string } | null {
     for (const clause of refinementRequestReading.clauses(input.text, input.context)) {
-        const question = refinementFigure.unreadMarkQuestion(clause);
+        const question = refinementFigure.unreadMarkQuestion(withoutStatedNames(clause, input.statedNames ?? []));
         if (question !== null) {
             return { reason: UNREAD_MARK_REASON, question };
         }
@@ -428,7 +444,7 @@ function askUnreadNegation(input: {
     if (input.removedCommandIndexes.size > 0) {
         return {
             reason: refinementRemovalReading.negatedClauseReason,
-            question: `"${negation}" beside a removal does not say whether that change is removed. Name each pending change to remove, as in "remove the snare".`,
+            question: refinementRemovalReading.askQualifierBesideRemoval(negation),
         };
     }
     if (statesAddition(input)) {

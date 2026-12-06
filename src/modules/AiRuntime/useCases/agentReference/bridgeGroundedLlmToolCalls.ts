@@ -112,6 +112,7 @@ import {
 } from './getMidiOverlapTransformPromptScope';
 import { getMutedEmptyTrackDeletionScope } from './getMutedEmptyTrackDeletionScope';
 import { getSidechainRoutingPromptScope } from './getSidechainRoutingPromptScope';
+import { getStatedNames } from './getStatedNames';
 import {
     getSyncopatedArpeggioPromptScope,
     type SyncopatedArpeggioRequestScope,
@@ -139,7 +140,6 @@ import { getAnchorValueScope } from './groundingStrategies/getAnchorValueScope';
 import { getCancellationCues } from './groundingStrategies/getCancellationCues';
 import { getGlueClipPairTargetPattern } from './groundingStrategies/getGlueClipPairTargetPattern';
 import { getIntentPhraseIndex } from './groundingStrategies/getIntentPhraseIndex';
-import { getNearestIntentAction } from './groundingStrategies/getNearestIntentAction';
 import { getPoliteCommandPrefixLength } from './groundingStrategies/getPoliteCommandPrefixLength';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { getReferencedCancellationAction } from './groundingStrategies/getReferencedCancellationAction';
@@ -151,7 +151,7 @@ import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailing
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
-import { isNegatedIntent } from './groundingStrategies/isNegatedIntent';
+import { maskObjectNames } from './groundingStrategies/maskObjectNames';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
@@ -176,18 +176,23 @@ import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutRefe
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
 import { isBatchLocalDeviceParameterTarget } from './isBatchLocalDeviceParameterTarget';
+import { popQualifiedLevelScope } from './popQualifiedLevelScope';
 import { projectBatchLocalCreation } from './projectBatchLocalCreation';
 import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
+import { readUngroundedReason } from './readUngroundedReason';
+import { recordInlineLevelRange } from './recordInlineLevelRange';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
 import { refinementCourtesy } from './refinementCourtesy';
 import { refinementRequestReading, type ReferenceCandidate } from './refinementRequestReading';
+import { refusesCreativeWholePromptScope } from './refusesCreativeWholePromptScope';
 import { resolveAgentReference, type ResolveAgentReferenceResult } from './resolveAgentReference';
 import { resolveCompleteClipReference } from './resolveCompleteClipReference';
+import { retainsCourtesyLevelContinuation } from './retainsCourtesyLevelContinuation';
 
 type BridgeGroundedLlmToolCallsInput = {
     calls: readonly ToolCallResult[];
@@ -246,6 +251,7 @@ type GroundToolCallInput = {
     plannedActionNames: readonly string[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
+    statedNames: readonly string[];
     compilerExpandedTargets?: boolean;
     compilerSameActionCalls?: boolean;
     compilerSetArguments?: readonly Readonly<Record<string, unknown>>[];
@@ -347,8 +353,10 @@ type ResolveActionPromptScopeInput = {
     context: ProjectContext;
     prompt: string;
     plannedActionNames: readonly string[];
+    ranges: string[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
+    statedNames: readonly string[];
     workflowCapabilityId?: WorkflowCapabilityId;
 };
 
@@ -1046,6 +1054,7 @@ type ActionCancellationInput = {
     context: ProjectContext;
     prompt: string;
     plannedActionNames: readonly string[];
+    statedNames: readonly string[];
 };
 
 /**
@@ -1059,10 +1068,11 @@ function isActionCancelledByPrompt({
     context,
     prompt,
     plannedActionNames,
+    statedNames,
 }: ActionCancellationInput): boolean {
     const cancellationPrompt = actionName === 'glueClips' ? maskGlueQuotedLabels(prompt) : prompt;
     let hasActionCancellation = hasTrailingIntentCancellation(
-        cancellationPrompt,
+        maskObjectNames(cancellationPrompt, context, statedNames),
         actionName,
         catalog,
         plannedActionNames
@@ -1095,37 +1105,6 @@ function isActionCancelledByPrompt({
         }
     }
     return hasActionCancellation;
-}
-
-/**
- * Whether the request refuses to let its whole text stand in as this action's scope.
- *
- * A whole-prompt scope claims the request as a whole delegated this command, so a withdrawal the
- * request did not hand to some other planned action lands on it, and so does a clause phrasing this
- * command's own intent negatively. Both are vocabulary about this work, which is what the creative
- * route may not paper over; a withdrawal aimed at a different planned action leaves it standing.
- */
-function refusesCreativeWholePromptScope(input: {
-    actionName: string;
-    catalog: GroundingCatalog;
-    groundingRules: GroundingRules;
-    prompt: string;
-    plannedActionNames: readonly string[];
-}): boolean {
-    const searchableText = input.prompt.toLocaleLowerCase();
-    const withdrawsThisAction = getCancellationCues(searchableText).some((cue) => {
-        const referencedAction = getReferencedCancellationAction(cue, input.catalog);
-        const cancelledAction =
-            referencedAction ??
-            getNearestIntentAction(searchableText, input.catalog, cue.index, input.plannedActionNames);
-        return cancelledAction === null || cancelledAction === input.actionName;
-    });
-    if (withdrawsThisAction) {
-        return true;
-    }
-    return getPromptClauses(input.prompt, input.prompt).some((clause) =>
-        input.groundingRules.intentPhrases.some((phrase) => isNegatedIntent(clause.masked, phrase))
-    );
 }
 
 type PromptClauseScope = ActionPromptScope & {
@@ -1686,8 +1665,10 @@ function resolveActionPromptScope({
     context,
     prompt,
     plannedActionNames,
+    ranges,
     sameActionAssertedArguments,
     sameActionCallCount,
+    statedNames,
     workflowCapabilityId,
 }: ResolveActionPromptScopeInput):
     | (ActionPromptScope &
@@ -1702,6 +1683,7 @@ function resolveActionPromptScope({
         context,
         prompt,
         plannedActionNames,
+        statedNames,
     });
     if (!groundingRules) {
         return null;
@@ -1804,6 +1786,7 @@ function resolveActionPromptScope({
                     continue;
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
+                    recordInlineLevelRange(ranges, { actionName, catalog, clause, context });
                     continue;
                 }
                 const sendSetScope = getSendSetScope({
@@ -1850,6 +1833,7 @@ function resolveActionPromptScope({
             takesContinuation = true;
             continue;
         }
+        popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
         const directionalIntentPhrase =
             groundingRules.directionalIntent &&
             isExplicitDirectionalCommandClause(clause.text, groundingRules.directionalIntent, controlTargetReferences)
@@ -1857,7 +1841,9 @@ function resolveActionPromptScope({
                 : null;
         if (directionalIntentPhrase) {
             matchingScopes.push({ ...clause, directional: true, matchedIntentPhrase: directionalIntentPhrase });
+            continue;
         }
+        takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
     }
     const appliesOneExplicitScopeToCompilerExpansion = compilerExpandedTargets && matchingScopes.length === 1;
     const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
@@ -4866,6 +4852,7 @@ function groundToolCall({
     resolvedTargetOverrides,
     sameActionAssertedArguments,
     sameActionCallCount,
+    statedNames,
     compilerExpandedTargets,
     compilerSameActionCalls,
     compilerSetArguments,
@@ -4929,6 +4916,7 @@ function groundToolCall({
      * below have nothing left to protect for the parts it covers.
      */
     const admitsCreativeCall = creativeAdmission?.status === 'admitted';
+    const ranges: string[] = [];
     const resolvedActionScope = resolveActionPromptScope({
         actionName: call.name,
         actionOrdinal,
@@ -4940,8 +4928,10 @@ function groundToolCall({
         context,
         prompt,
         plannedActionNames,
+        ranges,
         sameActionAssertedArguments,
         sameActionCallCount,
+        statedNames,
         workflowCapabilityId,
     });
     const admitsCreativeWholePrompt =
@@ -4949,16 +4939,18 @@ function groundToolCall({
         !refusesCreativeWholePromptScope({
             actionName: call.name,
             catalog,
+            context,
             groundingRules,
             prompt,
             plannedActionNames,
+            statedNames,
         });
     const actionScope =
         resolvedActionScope ??
         (admitsPlanCreatedObject || admitsCreativeWholePrompt ? buildWholePromptActionScope(prompt, context) : null);
     const instruction = getInstructionRange(resolvedActionScope);
     if (!actionScope) {
-        return rejection(index, call.name, 'Provider action is not grounded in the user request');
+        return rejection(index, call.name, readUngroundedReason(call.name, ranges));
     }
     const clipRenameCarrier = call.name === 'renameClip' ? getClipRenameCarrier(actionScope, context) : null;
     if (clipRenameCarrier?.kind === 'invalid') {
@@ -6931,7 +6923,7 @@ function bridgeRefinedLlmToolCalls(
     if (repeated !== null) {
         return refuseRefinement(repeated);
     }
-    const unreadMark = refinementClauseReader.unreadMark({ text: prompt, context });
+    const unreadMark = refinementClauseReader.unreadMark({ text: prompt, context, statedNames: getStatedNames(calls) });
     if (unreadMark !== null) {
         return {
             actions: [],
@@ -8434,6 +8426,7 @@ function bridgeUnrefinedLlmToolCalls(
                 plannedActionNames: effectiveCalls.map((candidate) => candidate.name),
                 sameActionAssertedArguments: sameActionCalls.map((candidate) => candidate.arguments),
                 sameActionCallCount,
+                statedNames: getStatedNames(effectiveCalls),
                 compilerExpandedTargets: index < transformCalls.length,
                 compilerSameActionCalls:
                     index < transformCalls.length &&
