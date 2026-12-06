@@ -2622,4 +2622,213 @@ describe('bounceTrack async authority and source guards', () => {
             true
         );
     });
+
+    it('commits bounceToNewTrack at actionIndex 0 of a 2-action open transaction followed by renameTrack on track-1', async () => {
+        const handlers = getArrangementHandlers();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+
+        const bounceAction = { type: 'bounceToNewTrack' as const, payload: { trackId: 'track-1' } };
+        const followUpRename = {
+            type: 'renameTrack' as const,
+            payload: { trackId: 'track-1', name: 'Post-Bounce Name', expectedName: 'Source' },
+        };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            (async () => {
+                const bounceResult = await scope(() =>
+                    handlers.bounceToNewTrack.execute(bounceAction, {
+                        actions: [bounceAction, followUpRename],
+                        actionIndex: 0,
+                    })
+                );
+                await scope(() =>
+                    handlers.renameTrack.execute(followUpRename, {
+                        actions: [bounceAction, followUpRename],
+                        actionIndex: 1,
+                    })
+                );
+                return bounceResult;
+            })()
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        const execution = await tx.value;
+        expect(execution?.status).toBe('written');
+        const guard = execution?.commitValidation;
+        expect(guard).toBeDefined();
+
+        tx.validateCommit(() => guard!.beforeCommit());
+        tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
+        tx.commit();
+        await execution?.afterCommit?.();
+        flushAutomergeStorageWrites();
+
+        const after = rawTracks();
+        expect(after).toHaveLength(3);
+        expect(after[1]?.name).toBe('Post-Bounce Name');
+        expect(after[2]?.id).not.toBe('track-1');
+    });
+
+    it('threads addedTrackIds through bounceTrack onCommitValidation to reject tampered newly inserted track fields', async () => {
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+        let capturedValidation: HandlerCommitValidation | undefined;
+
+        const didWrite = await bounceTrack('track-1', {
+            ...BOUNCE_NEW_TRACK,
+            onCommitValidation: (validation) => {
+                capturedValidation = validation;
+            },
+        });
+        flushAutomergeStorageWrites();
+
+        expect(didWrite).toBe(true);
+        expect(capturedValidation).toBeDefined();
+
+        const postDoc = structuredClone(getCrdtDoc<Record<string, unknown>>('root')!);
+        const postTracks = rawTracks();
+        const insertedTrack = postTracks.find((track) => track.id !== 'peer' && track.id !== 'track-1');
+        expect(insertedTrack).toBeDefined();
+
+        const divergentDoc = {
+            ...postDoc,
+            tracks: {
+                tracks: updateFixtureTrack(structuredClone(postTracks), insertedTrack!.id, (track) => ({
+                    ...track,
+                    gain: 0.25,
+                    name: 'Tampered Inserted Track',
+                })),
+            },
+        };
+
+        expect(capturedValidation!.validateDocument(postDoc)).toBeNull();
+        expect(capturedValidation!.validateDocument(divergentDoc)?.startsWith(BOUNCE_OUTPUT_MISMATCH_PREFIX)).toBe(
+            true
+        );
+    });
+
+    it('threads addedClipIds through bounceTrack onCommitValidation to reject divergent gainEnvelopes on bounced clip', async () => {
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+        let capturedValidation: HandlerCommitValidation | undefined;
+
+        const didWrite = await bounceTrack('track-1', {
+            ...BOUNCE_REPLACE,
+            onCommitValidation: (validation) => {
+                capturedValidation = validation;
+            },
+        });
+        flushAutomergeStorageWrites();
+
+        expect(didWrite).toBe(true);
+        expect(capturedValidation).toBeDefined();
+
+        const postDoc = structuredClone(getCrdtDoc<Record<string, unknown>>('root')!);
+        const bouncedClipId = rawTracks()[1]?.clips[0]?.id;
+        expect(bouncedClipId).toBeDefined();
+        expect(bouncedClipId).not.toBe('source');
+
+        const divergentEnvelopeDoc = {
+            ...postDoc,
+            gainEnvelopes: {
+                envelopes: {
+                    [bouncedClipId!]: {
+                        clipId: bouncedClipId!,
+                        enabled: true,
+                        points: [{ id: 'pt-bounced-clip', beatOffset: 1, gainDb: -6 }],
+                    },
+                },
+            },
+        };
+
+        expect(capturedValidation!.validateDocument(postDoc)).toBeNull();
+        expect(
+            capturedValidation!.validateDocument(divergentEnvelopeDoc)?.startsWith(BOUNCE_OUTPUT_MISMATCH_PREFIX)
+        ).toBe(true);
+    });
+
+    it('threads addedClipIds through handleConsolidateAllTracks commitValidation to reject divergent gainEnvelopes on consolidated clip', async () => {
+        const handlers = getArrangementHandlers();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+        const consolidateAction = { type: 'consolidateAllTracks' as const, payload: undefined };
+
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            scope(() =>
+                handlers.consolidateAllTracks.execute(consolidateAction, {
+                    actions: [consolidateAction],
+                    actionIndex: 0,
+                })
+            )
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        const execution = await tx.value;
+        expect(execution?.status).toBe('written');
+        const guard = execution?.commitValidation;
+        expect(guard).toBeDefined();
+
+        tx.validateCommit(() => guard!.beforeCommit());
+        tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
+        tx.commit();
+        await execution?.afterCommit?.();
+        flushAutomergeStorageWrites();
+
+        const postDoc = structuredClone(getCrdtDoc<Record<string, unknown>>('root')!);
+        const consolidatedClipId = rawTracks()[1]?.clips[0]?.id;
+        expect(consolidatedClipId).toBeDefined();
+        expect(consolidatedClipId).not.toBe('source');
+
+        const divergentEnvelopeDoc = {
+            ...postDoc,
+            gainEnvelopes: {
+                envelopes: {
+                    [consolidatedClipId!]: {
+                        clipId: consolidatedClipId!,
+                        enabled: true,
+                        points: [{ id: 'pt-consolidated-clip', beatOffset: 1, gainDb: -6 }],
+                    },
+                },
+            },
+        };
+
+        expect(guard!.validateDocument(postDoc)).toBeNull();
+        expect(guard!.validateDocument(divergentEnvelopeDoc)?.startsWith(BOUNCE_OUTPUT_MISMATCH_PREFIX)).toBe(true);
+    });
+
+    it('commits dry bounceTrack (includeSends false) even when a targeted send-return bus gain changes mid-render', async () => {
+        const state = trackStore.value!;
+        const returnBus = {
+            ...createTrack({ id: 'bus-return', name: 'Reverb Return', kind: 'bus' }),
+            gain: 0.8,
+        };
+        trackStore.set({
+            ...state,
+            tracks: [
+                ...updateFixtureTrack(state.tracks, 'track-1', (track) => ({
+                    ...track,
+                    sends: [{ busId: 'bus-return', level: 0.5, preFader: false }],
+                })),
+                returnBus,
+            ],
+        });
+        flushAutomergeStorageWrites();
+
+        const gate = gateRender();
+        const pending = bounceTrack('track-1', { ...BOUNCE_REPLACE, includeSends: false });
+        await gate.entered;
+
+        await executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: 'bus-return', expectedGain: 0.8, gain: 0.2 },
+        });
+        flushAutomergeStorageWrites();
+
+        gate.release(pcmBuffer());
+        const didWrite = await pending;
+        flushAutomergeStorageWrites();
+
+        expect(didWrite).toBe(true);
+        expect(rawTracks()[1]?.clips[0]?.id).not.toBe('source');
+        expect(rawTracks()[2]?.gain).toBe(0.2);
+        expect(notifications).toEqual([]);
+    });
 });
