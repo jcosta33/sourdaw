@@ -690,9 +690,9 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 name: 'a bypassed Web Audio-only built-in behind a native body',
                 devices: [
                     device({ id: 'glue-1', type: 'gluten' }),
-                    device({ id: 'pan-1', type: 'builtin-autopan', bypassed: true }),
+                    device({ id: 'flanger-1', type: 'builtin-flanger', bypassed: true }),
                 ],
-                reason: 'track "Chained A" carries device "builtin-autopan", which the native render has no body for',
+                reason: 'track "Chained A" carries device "builtin-flanger", which the native render has no body for',
             },
             {
                 name: 'an instrument the engine has a body for',

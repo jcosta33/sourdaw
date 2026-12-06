@@ -346,7 +346,25 @@ const STOCK_FILTER_PARAM_NAMES = new Map([
 
 const STOCK_GAIN_PARAM_NAMES = new Map([['gain-level', 'gain_db']]);
 
+function stockModulationBody(prefix: 'trem' | 'autopan'): NativeBuiltinBody {
+    const names = new Map([
+        [`${prefix}-rate`, 'rate_hz'],
+        [`${prefix}-depth`, 'depth'],
+        [`${prefix}-shape`, 'shape'],
+    ]);
+    return {
+        soundsNotes: false,
+        parameterName: (paramId) => names.get(paramId) ?? paramId,
+        projectPatch: tablePatch(({ paramId }) => names.get(paramId) ?? null),
+        addressesParameter: (paramId) => names.has(paramId),
+        takesClipNoteReleases: true,
+        latencyCompensatedByEngine: false,
+    };
+}
+
 const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
+    ['builtin-tremolo', stockModulationBody('trem')],
+    ['builtin-autopan', stockModulationBody('autopan')],
     [
         'builtin-eq',
         {

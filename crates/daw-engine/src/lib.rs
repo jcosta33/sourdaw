@@ -35,6 +35,7 @@ pub mod plugin_slot;
 pub mod scheduler;
 mod stock_eq;
 mod stock_filter;
+mod stock_modulation;
 pub mod timeline;
 pub mod transport_map;
 
