@@ -214,6 +214,8 @@ async function readSourceArchive(archive: string, capture: SourceArchiveCapture,
         if (
             capture.entries.length >= limits.entries ||
             path.split('/').length > limits.pathDepth ||
+            !Number.isSafeInteger(entry.size) ||
+            entry.size < 0 ||
             entry.size > limits.entryBytes ||
             expandedBytes > limits.expandedBytes
         ) {
@@ -224,7 +226,7 @@ async function readSourceArchive(archive: string, capture: SourceArchiveCapture,
             await captureSourceFile(entry, path, capture, types);
             return;
         }
-        if (entry.size !== 0) {
+        if (entry.size > 0) {
             throw new Error('Git archive non-file entry contains a body');
         }
         if (type === 'symlink') {
@@ -321,7 +323,7 @@ function sourceProofBuildInputs(read: (path: string) => Buffer) {
     const config = parseJsonWithUniqueKeys(read(FFMPEG_PATCH_CONFIG).toString('utf8'), FFMPEG_PATCH_CONFIG);
     const patchDir = `src/electron/${FFMPEG_PATCH_DIR}`;
     if (!Array.isArray(config)) {
-        throw new Error('pinned Electron patch configuration must be an array');
+        throw new TypeError('pinned Electron patch configuration must be an array');
     }
     const mappings = config.filter(
         (item: unknown) => isRecord(item) && (item.repo === FFMPEG_CHECKOUT_PATH || item.patch_dir === patchDir)
@@ -349,7 +351,7 @@ function sourceProofManifest(
     inputs: ReturnType<typeof sourceProofBuildInputs>,
     sha256Bytes: (bytes: Buffer) => string
 ) {
-    const buildInputs = Array.from(inputs.files, ([path, bytes]) => [path, sha256Bytes(bytes)]);
+    const buildInputs = Array.from(inputs.files, ([path, bytes]) => [path, sha256Bytes(bytes)] as const);
     return {
         schemaVersion: 1,
         artifact: 'electron-ffmpeg-corresponding-source',
