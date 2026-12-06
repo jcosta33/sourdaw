@@ -15,25 +15,13 @@ import { namesStretchOfSong } from './namesStretchOfSong';
 import { normalizePromptText } from './normalizePromptText';
 import { readTokens } from './readTokens';
 import { readWords } from './readWords';
+import { SECTION_RANGE_PREPOSITIONS } from './sectionRangePrepositions';
 import { withSingularForm } from './withSingularForm';
 
 type GroundingCatalogEntry = ReturnType<typeof getExecutableAppActionGroundingCatalog>[number];
 
 const LEVEL_CONTROL_SET: ReadonlySet<string> = new Set(LEVEL_CONTROL_WORDS);
-const SECTION_RANGE_PREPOSITIONS: ReadonlySet<string> = new Set([
-    'in',
-    'during',
-    'over',
-    'across',
-    'throughout',
-    'from',
-    'into',
-    'until',
-    'through',
-    'before',
-    'after',
-    'for',
-]);
+const SECTION_RANGE_PREPOSITION_SET: ReadonlySet<string> = new Set(SECTION_RANGE_PREPOSITIONS);
 const SONG_SECTION_NOUN_SET: ReadonlySet<string> = new Set(SONG_SECTION_NOUNS);
 
 function getPlaceNames(context: ProjectContext): ReadonlySet<string> {
@@ -83,7 +71,7 @@ function hasRangePrepositionBefore(
         index -= 1;
     }
     const preposition = precedingWords[index]?.word;
-    if (preposition === undefined || !SECTION_RANGE_PREPOSITIONS.has(preposition)) {
+    if (preposition === undefined || !SECTION_RANGE_PREPOSITION_SET.has(preposition)) {
         return false;
     }
     const beforePreposition = precedingWords[index - 1]?.word;

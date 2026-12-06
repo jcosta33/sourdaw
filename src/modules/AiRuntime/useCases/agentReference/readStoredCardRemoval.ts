@@ -554,16 +554,21 @@ function statesNoAction(
  * if it's loud"). A clause that itself removes is the removal, and one stating an action ("add an EQ")
  * asks for a change the batch answers, so neither stands beside it.
  */
+function isSplitActuallyNo(previousMasked: string | null, maskedForCues: string): boolean {
+    return (
+        previousMasked !== null &&
+        /\bactually\s*$/iu.test(previousMasked) &&
+        /^\s*no(?:\s+(?:please|thanks|thank\s+you))?[\s.!?)']*$/iu.test(maskedForCues)
+    );
+}
+
 function findUnreadQualifier(reading: readonly ClauseReading[], scope: ProtectionScope): ClauseReading | null {
     const catalog = getExecutableAppActionGroundingCatalog();
     let describesAddition = false;
     let previousMasked: string | null = null;
     for (const clause of reading) {
         const maskedForCues = maskRemovalClauseForCues(clause, scope.statedNames);
-        if (
-            previousMasked !== null &&
-            getRetractionCues(`${previousMasked}, ${maskedForCues}`.toLocaleLowerCase()).length > 0
-        ) {
+        if (isSplitActuallyNo(previousMasked, maskedForCues)) {
             return clause;
         }
         const verdict = readClauseBesideRemoval({ clause, describesAddition, scope, catalog, maskedForCues });

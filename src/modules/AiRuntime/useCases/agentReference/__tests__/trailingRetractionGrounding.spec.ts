@@ -638,6 +638,21 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
             ]);
         });
 
+        it('refuses "turn Vocals down 2 dB, throughout the chorus as is" even beside a track named Chorus', () => {
+            const result = bridgeGroundedLlmToolCalls({
+                calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+                prompt: 'turn Vocals down 2 dB, throughout the chorus as is',
+                context: chorusTrackContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: describeRangeRefusal('throughout the chorus as is') },
+            ]);
+        });
+
         it.each([
             ['turn Chorus down 2 dB', { name: 'setTrackGain', arguments: { trackId: 'track-chorus', deltaDb: -2 } }],
             ['set Chorus volume to 75%', { name: 'setTrackGain', arguments: { trackId: 'track-chorus', gain: 0.75 } }],
@@ -718,23 +733,25 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
             sections: [{ id: 'section-kick-in', name: 'Kick-In', startBeat: 32, endBeat: 48 }],
         };
 
-        it.each(['turn Vocals down 2 dB, over Kick-In', 'turn Vocals down 2 dB over Kick-In'])(
-            'refuses %j and names the range once a section shares the Kick-In track name',
-            (prompt) => {
-                const result = bridgeGroundedLlmToolCalls({
-                    calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
-                    prompt,
-                    context: kickInSectionContext,
-                    markerSignatures: [],
-                    sectionSignatures: [],
-                });
+        it.each([
+            'turn Vocals down 2 dB, over Kick-In',
+            'turn Vocals down 2 dB over Kick-In',
+            'turn Vocals down 2 dB, through Kick-In as is',
+        ])('refuses %j and names the range once a section shares the Kick-In track name', (prompt) => {
+            const range = prompt.replace(/^turn Vocals down 2 dB(?:,\s*|\s+)/u, '');
+            const result = bridgeGroundedLlmToolCalls({
+                calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+                prompt,
+                context: kickInSectionContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
 
-                expect(result.actions).toEqual([]);
-                expect(result.rejections).toEqual([
-                    { index: 0, name: 'setTrackGain', reason: describeRangeRefusal('over Kick-In') },
-                ]);
-            }
-        );
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: describeRangeRefusal(range) },
+            ]);
+        });
 
         it('keeps "turn Vocals down 2 dB, over Kick-In" grounded when no section carries that name', () => {
             const result = bridgeGroundedLlmToolCalls({

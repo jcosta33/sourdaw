@@ -7,9 +7,10 @@ import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { normalizePromptText } from './normalizePromptText';
 import { type PromptClause } from './promptScope';
 import { restoreStandaloneRetractionCues } from './restoreStandaloneRetractionCues';
+import { SECTION_RANGE_PREPOSITIONS } from './sectionRangePrepositions';
 import { withoutEnclosedNames } from './withoutEnclosedNames';
 
-const RANGE_PREPOSITION_START = /^\s*(?:in|during|over|across|from|for)\b/iu;
+const RANGE_PREPOSITION_START = new RegExp(`^\\s*(?:${SECTION_RANGE_PREPOSITIONS.join('|')})\\b`, 'iu');
 
 function readsExplicitProtection(masked: string): boolean {
     return protectionSlots.read(masked).some((slot) => {

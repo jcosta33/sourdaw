@@ -5,11 +5,12 @@ import { type ProjectContext } from '../../../models/ProjectContext';
 import { DECIBEL_UNIT_PATTERN } from './classifyPromptDecibelFigures';
 import { findPromptNumbers } from './findPromptNumbers';
 import { type LevelClause } from './levelClauseTypes';
+import { SECTION_RANGE_PREPOSITIONS } from './sectionRangePrepositions';
 import { statesLevelRange } from './statesLevelRange';
 
 type GroundingCatalogEntry = ReturnType<typeof getExecutableAppActionGroundingCatalog>[number];
 
-const LEVEL_RANGE_OPENER = /\b(?:in|during|over|across|throughout|from|into|until|through|before|after|for)\b/giu;
+const LEVEL_RANGE_OPENER = new RegExp(`\\b(?:${SECTION_RANGE_PREPOSITIONS.join('|')})\\b`, 'giu');
 const FALLBACK_RANGE_OPENER = /\b(?:at|on)\b/giu;
 const TRAILING_SEPARATORS = /[\s\-–—:/~*([]+$/u;
 

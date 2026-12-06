@@ -7589,6 +7589,31 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
                 reason: expect.stringContaining('"no wait" beside a removal'),
             });
         });
+
+        it('keeps "remove the Vocals gain, actually, no changes to Bass" valid while refusing trailing ", actually, no"', () => {
+            const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+            const bassCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-bass', deltaDb: -2 } };
+
+            expect(
+                readStoredCardRemoval({
+                    prompt: 'remove the Vocals gain, actually, no changes to Bass',
+                    command: vocalsCut,
+                    pendingActions: [vocalsCut, bassCut],
+                    actions: [bassCut],
+                    context: CONTEXT,
+                })
+            ).toEqual({ status: 'removes' });
+
+            expect(
+                readStoredCardRemoval({
+                    prompt: 'remove the Vocals gain, actually, no',
+                    command: vocalsCut,
+                    pendingActions: [vocalsCut, bassCut],
+                    actions: [bassCut],
+                    context: CONTEXT,
+                }).status
+            ).toBe('ambiguous');
+        });
     });
 
     it.each([
