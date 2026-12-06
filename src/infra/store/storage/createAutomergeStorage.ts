@@ -1499,9 +1499,6 @@ export function hasForeignPendingWritesForOwner(docId: AutomergeStorageDocId, ow
 /** Pending writes staged by the active transaction make projected stores newer than the committed document. */
 export function hasOwnedPendingAutomergeStorageWrites(docId: AutomergeStorageDocId): boolean {
     const owner = getCurrentAutomergeStorageMutationOwner();
-    if (!owner) {
-        return false;
-    }
     return [...pendingAutomergeStorageWrites].some(
         (pending) => pending.docId === docId && pending.commitOwner === owner
     );

@@ -76,7 +76,11 @@ const notifications: NotifyPayload[] = [];
 let publicationFault: 'none' | 'late-source' | 'late-modulation' = 'none';
 let publicationFaultCalls = 0;
 
-type RawRoot = { tracks?: { tracks: Track[] }; modulation?: { modulators: unknown[] } };
+type RawRoot = {
+    tracks?: { tracks: Track[] };
+    modulation?: { modulators: unknown[] };
+    transport?: Record<string, unknown>;
+};
 
 const BOUNCE_NEW_TRACK: BounceOptions = {
     includeInserts: true,
@@ -946,6 +950,7 @@ describe('bounceTrack async authority and source guards', () => {
         expect(rawTracks()).toEqual(before);
         expect(cache).not.toHaveBeenCalled();
         expect(undoStore.value?.past).toHaveLength(0);
+        expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
     });
 
     it('publishes all consolidated track buffers once consolidateAllTracks commits cleanly', async () => {
@@ -1321,6 +1326,18 @@ describe('bounceTrack async authority and source guards', () => {
     });
 
     it('tracks owned vs foreign pending writes via hasOwnedPendingAutomergeStorageWrites', () => {
+        expect(hasOwnedPendingAutomergeStorageWrites('root')).toBe(false);
+
+        const initialState = trackStore.value!;
+        trackStore.set({
+            ...initialState,
+            tracks: updateFixtureTrack(initialState.tracks, 'track-1', (track) => ({
+                ...track,
+                name: 'Untransacted Pending',
+            })),
+        });
+        expect(hasOwnedPendingAutomergeStorageWrites('root')).toBe(false);
+        flushAutomergeStorageWrites();
         expect(hasOwnedPendingAutomergeStorageWrites('root')).toBe(false);
 
         const tx1 = runWithAutomergeStorageTransaction(undefined, () => {
@@ -2053,5 +2070,131 @@ describe('bounceTrack async authority and source guards', () => {
         expect(rawTracks()).toEqual(expected);
         expect(rawTracks()[0]?.clips[0]?.id).toBe('peer-clip');
         expect(rawTracks()[1]?.gain).toBe(0.25);
+    });
+
+    it('commits open-transaction bounceInPlace at actionIndex 0 when Action 1 stages a modulationStore write', async () => {
+        const handlers = getArrangementHandlers();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+
+        const bounceAction = { type: 'bounceInPlace' as const, payload: { trackId: 'track-1' } };
+        const followUpModulation = {
+            type: 'addModulator' as const,
+            payload: {
+                modulatorId: 'mod-post-bounce',
+                modulator: {
+                    name: 'Post-Bounce LFO',
+                    trackId: 'track-1',
+                    kind: 'lfo' as const,
+                    config: {
+                        kind: 'lfo' as const,
+                        waveform: 'sine' as const,
+                        rate: 2,
+                        sync: false,
+                        phase: 0,
+                        depth: 0.5,
+                    },
+                    mappings: [
+                        {
+                            targetTrackId: 'track-1',
+                            targetDeviceId: 'dev-1',
+                            targetParamId: 'gain',
+                            amount: 0.5,
+                        },
+                    ],
+                    enabled: true,
+                },
+            },
+        };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            (async () => {
+                const bounceResult = await scope(() =>
+                    handlers.bounceInPlace.execute(bounceAction, {
+                        actions: [bounceAction, followUpModulation],
+                        actionIndex: 0,
+                    })
+                );
+                scope(() => {
+                    modulationStore.set({
+                        modulators: [
+                            {
+                                id: 'mod-post-bounce',
+                                name: 'Post-Bounce LFO',
+                                trackId: 'track-1',
+                                kind: 'lfo',
+                                config: { kind: 'lfo', waveform: 'sine', rate: 2, sync: false, phase: 0, depth: 0.5 },
+                                mappings: [
+                                    {
+                                        targetTrackId: 'track-1',
+                                        targetDeviceId: 'dev-1',
+                                        targetParamId: 'gain',
+                                        amount: 0.5,
+                                    },
+                                ],
+                                enabled: true,
+                            },
+                        ],
+                    });
+                });
+                return bounceResult;
+            })()
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        const execution = await tx.value;
+        expect(execution?.status).toBe('written');
+        const guard = execution?.commitValidation;
+        expect(guard).toBeDefined();
+
+        const preCommitDoc = getCrdtDoc<Record<string, unknown>>('root')!;
+        expect(guard!.beforeCommit()).toBeNull();
+        expect(guard!.beforeMutation?.(preCommitDoc)).toBeNull();
+
+        tx.validateCommit(() => guard!.beforeCommit());
+        tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
+        tx.commit();
+        await execution?.afterCommit?.();
+        flushAutomergeStorageWrites();
+
+        const afterDoc = getCrdtDoc<RawRoot>('root');
+        expect(rawTracks()[1]?.clips[0]?.id).not.toBe('source');
+        expect(afterDoc?.modulation?.modulators).toHaveLength(1);
+    });
+
+    it('rejects commit validation when non-CRDT runtime scheduleGrainMs changes after capture', () => {
+        const source = captureBounceTrackSource({ trackId: 'track-1', includeSends: false });
+        expect(source).not.toBeNull();
+
+        const replacementClip = ClipDummy.create({
+            id: 'bounced-clip-grain',
+            trackId: 'track-1',
+            startBeat: 0,
+            endBeat: 4,
+            audioBufferId: 'expected-buffer',
+        });
+        const replacementTracks = updateFixtureTrack(structuredClone(trackStore.value!.tracks), 'track-1', (track) => ({
+            ...track,
+            clips: [replacementClip],
+            devices: [],
+            gain: 1,
+            pan: 0,
+        }));
+        const validation = source!.commitValidation({
+            replacementTracks,
+            addedClipIds: [replacementClip.id],
+        });
+        expect(validation).toBeDefined();
+
+        const rootBefore = getCrdtDoc<Record<string, unknown>>('root')!;
+        expect(validation!.beforeCommit()).toBeNull();
+        expect(validation!.beforeMutation?.(rootBefore)).toBeNull();
+
+        transportStore.set({ ...transportStore.value!, scheduleGrainMs: 25 });
+        flushAutomergeStorageWrites();
+
+        const rootAfter = getCrdtDoc<RawRoot>('root')!;
+        expect(rootAfter.transport?.scheduleGrainMs).toBeUndefined();
+        expect(validation!.beforeCommit()).toBe(BOUNCE_SOURCE_CHANGED_REASON);
+        expect(validation!.beforeMutation?.(rootAfter as Record<string, unknown>)).toBe(BOUNCE_SOURCE_CHANGED_REASON);
     });
 });

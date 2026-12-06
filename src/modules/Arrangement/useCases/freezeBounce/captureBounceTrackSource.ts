@@ -63,22 +63,17 @@ export type BounceTrackSource = {
     readonly commitValidation: (input: BounceTrackCommitValidationInput) => HandlerCommitValidation | undefined;
 };
 
-function captureRuntimeFacts(
-    currentTracks: readonly Track[],
-    renderTracks: readonly Track[],
-    project: ProjectSource,
-    session: SessionSource
-) {
+function captureRuntimeFacts(currentTracks: readonly Track[], renderTracks: readonly Track[]) {
     const runtime = captureOfflineRenderRuntimeInput(currentTracks);
     const renderDeviceIds = new Set(renderTracks.flatMap((row) => row.devices.map((device) => device.id)));
     return {
         sampleRate: getAudioContext().sampleRate,
-        scheduleGrainMs: project.transport?.scheduleGrainMs,
+        // `scheduleGrainMs` is a runtime-only transport field omitted by `transportStore`'s `toCrdt`.
+        scheduleGrainMs: captureOfflineRenderProjectSource().transport?.scheduleGrainMs,
         latency: [...runtime.deviceLatencyMs],
         calibration: Array.from(runtime.calibrationByDevice).filter(([id]) => renderDeviceIds.has(id)),
         loadedPlugins: [...runtime.loadedExternalInstanceIds].toSorted(),
         externalParameters: runtime.externalPluginParameters,
-        modulators: session.modulators,
     };
 }
 
@@ -252,7 +247,7 @@ type BuildCommitValidationInput = {
     root: Readonly<Record<string, unknown>>;
     expectedDocSource: Record<string, unknown>;
     commitMatches: () => boolean;
-    runtimeMatches: (tracksOverride?: readonly Track[]) => boolean;
+    runtimeMatches: (tracks: readonly Track[]) => boolean;
     outcome: BounceTrackCommitValidationInput;
 };
 
@@ -418,11 +413,8 @@ function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSou
         return matchesCurrentProject(witness);
     }
 
-    function runtimeMatches(tracksOverride?: readonly Track[]): boolean {
-        const currentProject = captureOfflineRenderProjectSource();
-        const currentSession = captureOfflineRenderSessionSource();
-        const currentTracks = tracksOverride ?? currentProject.tracks?.tracks ?? [];
-        const currentRuntime = captureRuntimeFacts(currentTracks, witness.renderTracks, currentProject, currentSession);
+    function runtimeMatches(tracks: readonly Track[]): boolean {
+        const currentRuntime = captureRuntimeFacts(tracks, witness.renderTracks);
         return valuesEqual(currentRuntime, witness.runtime) && matchesCapturedMaterials(witness.materials);
     }
 
@@ -443,7 +435,7 @@ function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSou
         return (
             valuesEqual(witness.projectSource(liveDocument), witness.expectedLiveSource) &&
             matchesCommittedRoot(witness) &&
-            runtimeMatches()
+            runtimeMatches(currentProject.tracks?.tracks ?? [])
         );
     }
 
@@ -558,7 +550,7 @@ export function captureBounceTrackSource(input: CaptureBounceTrackSourceInput): 
         projectSource,
         expectedLiveSource: projectSource(buildLiveSourceDocument(project, session, initialAutomationLanes)),
         expectedDocSource: root ? projectSource(root) : null,
-        runtime: captureRuntimeFacts(tracks, renderTracks, project, session),
+        runtime: captureRuntimeFacts(tracks, renderTracks),
         materials: captureMaterialFacts(sourceTracks),
     });
 }
