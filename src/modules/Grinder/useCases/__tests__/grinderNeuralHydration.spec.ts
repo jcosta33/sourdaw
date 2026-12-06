@@ -22,6 +22,7 @@ import { encodeGrinderPatchCommands } from '../grinderParamBridge/encodeGrinderP
 import { rectifierHeavyInstallations } from '../grinderParamBridge/rectifierHeavyInstallationState';
 import { syncGrinderPatchToAudio } from '../grinderParamBridge/syncGrinderPatchToAudio';
 import { initGrinderSubscribers } from '../grinderSubscriber';
+import { hydrateGrinderNeuralModelFromProject } from '../hydrateGrinderNeuralModelFromProject';
 import { prepareOfflineGrinder } from '../prepareOfflineGrinder';
 import { reconcileGrinderNeuralModelsFromProject } from '../reconcileGrinderNeuralModelsFromProject';
 import { resetGrinderForProject } from '../resetGrinderForProject';
@@ -1931,15 +1932,17 @@ describe('live Grinder NAM reload hydration', () => {
             parameterValues: makeSavedParams(entryA),
         });
 
-        const bus = createEventBus();
-        disposeSubscribers = initGrinderSubscribers({ eventBus: bus, logger: { warn: loggerWarn } });
-
+        const coldHydration = hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-fence',
+            logger: { warn: loggerWarn },
+            force: true,
+            webOnly: true,
+        });
         try {
-            // First cold audioDevice.loaded starts awaiting IndexedDB on the 'web' channel.
-            bus.emit('audioDevice.loaded', { deviceId: 'grinder-web-fence', deviceType: 'grinder' });
+            // First cold web hydration starts awaiting IndexedDB on the 'web' channel.
             await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1));
 
-            // Library becomes hydrated and a newer warm audioDevice.loaded resolves entryB synchronously on 'web'.
+            // Library becomes hydrated and a newer warm web hydration resolves entryB synchronously on 'web'.
             grinderNeuralLibraryStore.set({
                 ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
                 hydrated: true,
@@ -1952,18 +1955,23 @@ describe('live Grinder NAM reload hydration', () => {
                 bypassed: false,
                 parameterValues: makeSavedParams(entryB),
             });
-            bus.emit('audioDevice.loaded', { deviceId: 'grinder-web-fence', deviceType: 'grinder' });
+            await hydrateGrinderNeuralModelFromProject({
+                deviceId: 'grinder-web-fence',
+                logger: { warn: loggerWarn },
+                force: true,
+                webOnly: true,
+            });
             expect(updateDevicePatch).toHaveBeenCalledTimes(1);
 
-            // Earlier cold restore finishes: must be fenced by the warm hydration's begin('web') and emit no duplicate patch.
+            // Earlier cold restore finishes: awaiting coldHydration guarantees its continuation ran and was fenced.
             pendingRestore.resolve({ ok: true, entries: [entryA, entryB] });
-            await restoreGrinderNeuralLibrary();
-            await vi.waitFor(() => expect(updateDevicePatch).toHaveBeenCalledTimes(1));
+            await coldHydration;
+            expect(updateDevicePatch).toHaveBeenCalledTimes(1);
             const sent = vi.mocked(updateDevicePatch).mock.calls[0]?.[2] as { modelJson: string };
             expect(JSON.parse(sent.modelJson)).toEqual(MODEL_B_DOCUMENT);
         } finally {
             pendingRestore.resolve({ ok: true, entries: [entryA, entryB] });
-            await restoreGrinderNeuralLibrary();
+            await coldHydration;
         }
     });
 
