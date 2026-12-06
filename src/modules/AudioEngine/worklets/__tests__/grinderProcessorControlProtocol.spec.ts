@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LATENCY_REPORT_MESSAGE_TYPE, REPORT_LATENCY_MESSAGE_TYPE } from '../../models/OfflineLatencyReport';
 import {
     createReadyGrinderProcessor,
     grinderCallCounts,
+    loadGrinderProcessorConstructor,
     grinderSetParamCalls,
     resetGrinderProcessorCalls,
     setGrinderLatencySamplesAfterSetParam,
@@ -206,6 +208,53 @@ describe('GrinderProcessor fallback-control protocol', () => {
 
         expect(grinderSetParamCalls).toEqual([{ name: 'sagAmount', value: 0.5 }]);
         expect(processor.port.postMessage).not.toHaveBeenCalled();
+    });
+
+    it('answers a report-latency request with null before an engine exists', async () => {
+        const Processor = await loadGrinderProcessorConstructor();
+        const processor = new Processor({});
+
+        processor.port.onmessage?.({ data: { type: REPORT_LATENCY_MESSAGE_TYPE } });
+
+        expect(processor.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with null once the processor has faulted', async () => {
+        const processor = await createReadyGrinderProcessor();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        processor.port.onmessage?.({
+            data: {
+                get type(): string {
+                    throw new Error('wasm trap');
+                },
+            },
+        });
+        vi.mocked(processor.port.postMessage).mockClear();
+
+        processor.port.onmessage?.({ data: { type: REPORT_LATENCY_MESSAGE_TYPE } });
+
+        expect(processor.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with the latency the already-applied parameters left behind', async () => {
+        setGrinderLatencySamplesAfterSetParam(96);
+        const processor = await createReadyGrinderProcessor();
+        initializeControlGeneration(processor);
+        processor.port.onmessage?.({ data: fallbackControl() });
+        vi.mocked(processor.port.postMessage).mockClear();
+
+        processor.port.onmessage?.({ data: { type: REPORT_LATENCY_MESSAGE_TYPE } });
+
+        expect(processor.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: 96,
+        });
     });
 
     it('applies a due latency-changing fallback control without posting from process()', async () => {

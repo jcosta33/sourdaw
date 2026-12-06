@@ -427,7 +427,6 @@ describe('recording terminals through actual project branch transitions', () => 
             activeRecordingRef.capturedRootIdentity = null;
             flushAutomergeStorageWrites();
             configureAutomergeStoragePort(null);
-            configureDurableAudioBufferOwnership(null);
             automergeRepository.reset();
             vi.restoreAllMocks();
             vi.unstubAllGlobals();

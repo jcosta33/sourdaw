@@ -5,6 +5,9 @@
  */
 export const THREAD_CONTEXT_MAX_TURNS = 16;
 
+/** Each earlier request is the user's own text, bounded like every other imported string. */
+export const MAX_THREAD_REQUEST_LENGTH = 512;
+
 /**
  * The UTF-8 bytes the serialized `thread_context` section may take, per message profile. Each is
  * part of its message's budget, never an addition to it. The hosted message carries its receipt and
@@ -25,6 +28,8 @@ export const THREAD_CONTEXT_MAX_BYTES = { hosted: 16_384, local: 5_120 } as cons
 export type ThreadCommand = {
     name: string;
     label: string;
+    /** A recorded owner of the command's target, as historical reference evidence. */
+    targetTrackId?: string;
     arguments?: Record<string, unknown>;
     /** Set when the arguments did not fit the section's cap and the command is stated by name and label alone. */
     argumentsOmitted?: true;
@@ -81,6 +86,8 @@ export type ThreadContext = {
         creativeInterpretation?: string;
         receiptIds: string[];
         standing: ThreadCommitStanding;
+        /** Reload history can inform planning but cannot start a last-commit command. */
+        restoredFromSession?: true;
         commands: ThreadCommand[];
         measuredDeltas: ThreadMeasuredDelta[];
     } | null;

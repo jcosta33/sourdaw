@@ -100,6 +100,30 @@ describe('prepareMidiClipGlueState', () => {
         expect(mocks.state.value.migratedAbsoluteNoteClipIds).toEqual(['unrelated', 'unrelated']);
     });
 
+    it('keeps a stored note beat exactly in a source whose offset is zero and whose window starts off the grid', () => {
+        const visibleStartBeat = 0.03;
+        const storedBeat = 0.29;
+        expect(visibleStartBeat + (storedBeat - visibleStartBeat)).not.toBe(storedBeat);
+        mocks.state.value = {
+            notesByClipId: {
+                'source-a': [{ id: 'off-grid', pitch: 60, startBeat: storedBeat, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+
+        const plan = prepareMidiClipGlueState({
+            sources: [
+                { clipId: 'source-a', beatOffset: 0, visibleStartBeat, visibleEndBeat: 4 },
+                { clipId: 'source-b', beatOffset: 4, visibleStartBeat: 0, visibleEndBeat: 4 },
+            ],
+            targetClipId: 'target',
+        });
+        const glued = plan?.next.clips.at(-1)?.data.notes.value.find((note) => note.id === 'off-grid');
+
+        expect(glued?.startBeat).toBe(storedBeat);
+    });
+
     it('folds a curve point into the scalar and rebases remaining points when the visible window starts after the first point', () => {
         mocks.state.value = {
             notesByClipId: {

@@ -215,7 +215,6 @@ describe('DAWproject import project truth and PCM publication', () => {
         runtime.command.clearUndoHistory();
         runtime.commandStores.clearHandlerRegistry();
         await runtime.audio.clearRuntimeCachedAudioBuffers();
-        runtime.audio.configureDurableAudioBufferOwnership(null);
         configureAutomergeStoragePort(null);
         vi.restoreAllMocks();
         vi.unstubAllGlobals();

@@ -67,6 +67,8 @@ function cloneNudgeClipForReplay(action: ActionOf<'nudgeClip'>): AppAction {
     delete replay.payload.expectedStartBeat;
     delete replay.payload.expectedPlacement;
     delete replay.payload.placement;
+    delete replay.payload.expectedAutomationLanes;
+    delete replay.payload.automationLanes;
     return replay;
 }
 
@@ -74,6 +76,8 @@ function cloneTrimClipStartForReplay(action: ActionOf<'trimClipStart'>): AppActi
     const replay = structuredClone(action);
     delete replay.payload.expectedStartBeat;
     delete replay.payload.expectedMidiOffsetBeats;
+    delete replay.payload.expectedLoopOriginBeat;
+    delete replay.payload.appliedLoopOriginBeat;
     return replay;
 }
 
@@ -183,6 +187,7 @@ const lowerByActionType: {
     setBacteriaFactoryPatch: cloneForReplay,
     setCrustFactoryPreset: cloneForReplay,
     setGlutenFactoryPreset: cloneForReplay,
+    setGrinderFactoryPreset: cloneForReplay,
     setProofPatchSelection: cloneForReplay,
     createBus: cloneForReplay,
     createFolder: cloneForReplay,
@@ -238,6 +243,7 @@ const lowerByActionType: {
     addAutomationPoint: cloneForReplay,
     insertAutomationLanePoints: cloneForReplay,
     quantizeNotes: cloneForReplay,
+    editMidiNotes: cloneForReplay,
     removeShortMidiOverlaps: cloneForReplay,
     createDrumPreviewBranches: cloneForReplay,
     deleteDrumPreviewBranches: cloneForReplay,
@@ -479,6 +485,7 @@ const lowerByActionType: {
     loadRaveModel: cloneForReplay,
     setRaveBlend: cloneForReplay,
     enableWarping: cloneForReplay,
+    setClipWarpState: cloneForReplay,
     setWarpAlgorithm: cloneForReplay,
     setWarpPitchShift: cloneForReplay,
     setYeastProcessorParam: cloneForReplay,

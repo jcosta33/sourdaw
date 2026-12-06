@@ -126,11 +126,7 @@ describe('saveProject audio durability integration', () => {
 
     afterEach(async () => {
         await settleNativePreparationWorkers();
-        const [{ configureDurableAudioBufferOwnership }, { stopActiveAutoSave }] = await Promise.all([
-            import('#/modules/AudioEngine/useCases'),
-            import('../../helpers/stopActiveAutoSave'),
-        ]);
-        configureDurableAudioBufferOwnership(null);
+        const { stopActiveAutoSave } = await import('../../helpers/stopActiveAutoSave');
         stopActiveAutoSave();
         clearHandlerRegistry();
         Container.clear();

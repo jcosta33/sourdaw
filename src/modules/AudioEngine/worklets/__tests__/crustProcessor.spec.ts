@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { LATENCY_REPORT_MESSAGE_TYPE, REPORT_LATENCY_MESSAGE_TYPE } from '../../models/OfflineLatencyReport';
 import { createGrowableMemory, installWorkletGlobals, type GrowableMemory } from '../../testing/wasmViewGrowthHarness';
 
 type CrustProcessorLike = {
@@ -16,7 +17,7 @@ class CrustInstanceMock {
     }
 
     get_latency_samples(): number {
-        return 0;
+        return 10 + paramCalls.length;
     }
 }
 
@@ -102,6 +103,56 @@ function control(
         scheduling,
     };
 }
+
+describe('CrustProcessor latency report', () => {
+    it('answers null before an engine exists', async () => {
+        const proc = await loadProcessor();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers null once the processor has faulted', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        send(proc, {
+            get type(): string {
+                throw new Error('wasm trap');
+            },
+        });
+        proc.port.postMessage.mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers with the latency the engine holds after the parameters posted before the request', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        initializeControl(proc);
+        paramCalls.length = 0;
+        send(proc, control('ceiling', -1, 1));
+        send(proc, control('gain', 3, 2));
+        proc.port.postMessage.mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(paramCalls).toHaveLength(2);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: 12,
+        });
+    });
+});
 
 describe('CrustProcessor control protocol', () => {
     it('rejects the legacy raw parameter message before it reaches WASM', async () => {
