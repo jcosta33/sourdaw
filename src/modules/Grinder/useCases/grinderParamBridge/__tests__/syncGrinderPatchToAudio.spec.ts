@@ -16,6 +16,7 @@ import {
 } from '../../../stores/grinderNeuralLibraryStore';
 import { grinderNeuralHydration } from '../../grinderNeuralHydrationState';
 import { GRINDER_PRESETS } from '../../grinderPresets';
+import { prepareOfflineGrinder } from '../../prepareOfflineGrinder';
 import { reconcileGrinderNeuralModelsFromProject } from '../../reconcileGrinderNeuralModelsFromProject';
 import { encodeGrinderPatchCommands } from '../encodeGrinderPatchCommands';
 import { syncGrinderPatchToAudio } from '../syncGrinderPatchToAudio';
@@ -486,6 +487,10 @@ mic2Gain=0`.split('\n');
             ['device-1', 'neuralCustomConvWeight1_0', 0.4],
             ['device-1', 'neuralCustomConvWeight1_1', 0.5],
             ['device-1', 'neuralCustomConvWeight1_2', 0.6],
+            ['device-1', 'neuralCustomModelDigest0', -1],
+            ['device-1', 'neuralCustomModelDigest1', -1],
+            ['device-1', 'neuralCustomModelDigest2', -1],
+            ['device-1', 'neuralCustomModelDigest3', -1],
             ['device-1', 'neuralModelMode', 1],
         ]);
 
@@ -802,5 +807,119 @@ mic2Gain=0`.split('\n');
         };
         expect(reconciledPatch.profile?.modelDigest).toBe(expectedDigestB);
         expect(JSON.parse(reconciledPatch.modelJson ?? 'null')).toEqual(documentB);
+    });
+
+    it('clears stale persisted digest words when switching from a digested capture to a legacy model-less entry so reconcile and offline render do not revert or fail', async () => {
+        const documentA = {
+            architecture: 'Linear',
+            version: '0.5.4',
+            sample_rate: 48_000,
+            config: { receptive_field: 2, bias: false },
+            weights: [0.25, -0.5],
+        };
+        const entryA = parseGrinderNamFile({ file_name: 'amp-a.nam', file_text: JSON.stringify(documentA) });
+        const legacyProfileL = {
+            ...entryA.profile,
+            inputDrive: 2.4,
+            asymmetry: 0.35,
+            model: null,
+            modelDigest: null,
+        };
+        const entryL = { ...entryA, id: 'legacy-l', name: 'Legacy L', profile: legacyProfileL };
+
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [entryA, entryL],
+        });
+
+        // 1. First persist digested entryA additively.
+        run(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: entryA.profile,
+            })
+        );
+        const persistedValues: Record<string, number> = {};
+        for (const [, key, value] of persist_device_param.mock.calls) {
+            persistedValues[key] = value;
+        }
+        expect(persistedValues.neuralCustomModelDigest0).toBeGreaterThanOrEqual(0);
+
+        // 2. Switch to legacy model-less entryL: stale digestA words must be cleared with -1 before neuralModelMode=1.
+        persist_device_param.mockClear();
+        update_device_patch.mockClear();
+        run(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: legacyProfileL,
+            })
+        );
+        for (const [, key, value] of persist_device_param.mock.calls) {
+            persistedValues[key] = value;
+        }
+        expect(persistedValues.neuralCustomModelDigest0).toBe(-1);
+        expect(persistedValues.neuralCustomModelDigest1).toBe(-1);
+        expect(persistedValues.neuralCustomModelDigest2).toBe(-1);
+        expect(persistedValues.neuralCustomModelDigest3).toBe(-1);
+
+        mocks.resolveEligibleDeviceWriteTarget.mockReturnValue({
+            status: 'eligible',
+            trackId: ref.trackId,
+            deviceId: ref.deviceId,
+        });
+        mocks.getEligibleDeviceParameterValues.mockReturnValue(persistedValues);
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    ...createTrack({ id: ref.trackId, name: 'Guitar', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: ref.deviceId,
+                            name: 'Grinder',
+                            type: 'grinder',
+                            bypassed: false,
+                            parameterValues: persistedValues,
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: ref.trackId,
+            ghostClips: [],
+        });
+        mocks.updateDevicePatch.mockClear();
+
+        // 3a. With entryA still in library: reconcile must NOT overwrite live audio back to entryA, and offline render must not load entryA.
+        reconcileGrinderNeuralModelsFromProject();
+        expect(mocks.updateDevicePatch).not.toHaveBeenCalled();
+
+        const offlineApplyWithA = vi.fn();
+        await prepareOfflineGrinder({
+            deviceId: ref.deviceId,
+            captured: { deviceId: ref.deviceId, parameterValues: persistedValues },
+            applyPatch: offlineApplyWithA,
+        });
+        expect(offlineApplyWithA).not.toHaveBeenCalled();
+
+        // 3b. With entryA deleted from library: reconcile must NOT warn unavailable and offline render must NOT fail.
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [entryL],
+        });
+        reconcileGrinderNeuralModelsFromProject();
+        expect(mocks.updateDevicePatch).not.toHaveBeenCalled();
+
+        const offlineApplyWithoutA = vi.fn();
+        await expect(
+            prepareOfflineGrinder({
+                deviceId: ref.deviceId,
+                captured: { deviceId: ref.deviceId, parameterValues: persistedValues },
+                applyPatch: offlineApplyWithoutA,
+            })
+        ).resolves.toBeUndefined();
+        expect(offlineApplyWithoutA).not.toHaveBeenCalled();
     });
 });

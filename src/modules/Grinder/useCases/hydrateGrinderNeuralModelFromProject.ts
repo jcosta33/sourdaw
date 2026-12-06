@@ -1,8 +1,9 @@
 import { type Logger } from '#/infra/logger/types';
 import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
-import { getEligibleDeviceParameterValues } from '#/modules/Arrangement/useCases';
+import { getEligibleDeviceParameterValues, getTrackStoreState } from '#/modules/Arrangement/useCases';
 import { updateDevicePatch } from '#/modules/AudioEngine/useCases';
 import { GRINDER_NEURAL_DIGEST_PARAM_KEYS, GRINDER_NEURAL_MODEL_MODE_KEY } from '#/utils/grinderNeuralParameterLaw';
+import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 import {
     needsGrinderNeuralLibraryRestore,
@@ -41,9 +42,19 @@ function pushNeuralPatch(live: LiveGrinderTarget, patch: Record<string, unknown>
     updateDevicePatch(...args);
 }
 
+function isLiveGrinderDevice(trackId: string, deviceId: string): boolean {
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const track = tracks.find((candidate) => candidate.id === trackId);
+    const device = track?.devices.find((candidate) => candidate.id === deviceId);
+    return device?.type === DEVICE_TYPE_IDS.grinder;
+}
+
 function readLiveGrinderTarget(deviceId: string): LiveGrinderTarget | null {
     const target = resolveEligibleDeviceWriteTarget(deviceId);
     if (target.status !== 'eligible') {
+        return null;
+    }
+    if (!isLiveGrinderDevice(target.trackId, target.deviceId)) {
         return null;
     }
     const parameterValues = getEligibleDeviceParameterValues(deviceId);
@@ -151,7 +162,9 @@ async function restoreLibraryAndReReadTarget(
     try {
         await restoreGrinderNeuralLibrary();
     } catch (error) {
-        options.logger.warn(`Failed to restore Grinder neural library for ${deviceId}: ${String(error)}`);
+        if (grinderNeuralHydration.isCurrent(deviceId, token)) {
+            options.logger.warn(`Failed to restore Grinder neural library for ${deviceId}: ${String(error)}`);
+        }
         return null;
     }
     if (!grinderNeuralHydration.isCurrent(deviceId, token)) {

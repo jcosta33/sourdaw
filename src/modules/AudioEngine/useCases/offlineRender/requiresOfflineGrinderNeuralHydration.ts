@@ -1,5 +1,5 @@
 import {
-    GRINDER_NEURAL_DIGEST_PARAM_KEYS,
+    carriesGrinderNeuralDigestWords,
     GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD,
     GRINDER_NEURAL_LEGACY_SCALAR_PARAM_KEYS,
     GRINDER_NEURAL_MODEL_MODE_KEY,
@@ -12,7 +12,7 @@ type OfflineGrinderDeviceLike = {
 };
 
 function carriesAnyDigestWord(values: Readonly<Record<string, unknown>>): boolean {
-    return GRINDER_NEURAL_DIGEST_PARAM_KEYS.some((key) => values[key] !== undefined);
+    return carriesGrinderNeuralDigestWords(values);
 }
 
 function carriesLegacyImportedProfileScalars(values: Readonly<Record<string, unknown>>): boolean {

@@ -337,4 +337,57 @@ describe('resolveGrinderImportedNeuralPatch', () => {
             reason: 'Imported Grinder NAM identity is ambiguous in the neural library',
         });
     });
+
+    it.each([
+        ['builtin mode 0', 0],
+        ['boundary mode 0.5', 0.5],
+        ['omitted mode', undefined],
+        ['non-numeric mode', '1' as unknown as number],
+    ])('treats %s with stale digest words as built-in (no restore, status none)', (_label, mode) => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const parameterValues: Record<string, unknown> = {
+            ...makeSavedParams(entryA),
+            neuralModelMode: mode,
+        };
+
+        expect(needsGrinderNeuralLibraryRestore(parameterValues)).toBe(false);
+        expect(resolveGrinderImportedNeuralPatch(parameterValues, [entryA])).toEqual({ status: 'none' });
+    });
+
+    it('treats all-four cleared digest words (-1) as a cleared digest while partial -1 still fails closed as unavailable', () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const clearedDigest = {
+            neuralCustomModelDigest0: -1,
+            neuralCustomModelDigest1: -1,
+            neuralCustomModelDigest2: -1,
+            neuralCustomModelDigest3: -1,
+        };
+        const legacyModelLessA = {
+            ...entryA,
+            id: 'legacy-model-less-a',
+            profile: { ...entryA.profile, model: null, modelDigest: null },
+        };
+
+        // All four words cleared (-1) with no legacy scalars needs no restore and resolves to none.
+        expect(needsGrinderNeuralLibraryRestore({ neuralModelMode: 1, ...clearedDigest })).toBe(false);
+        expect(resolveGrinderImportedNeuralPatch({ neuralModelMode: 1, ...clearedDigest }, [entryA])).toEqual({
+            status: 'none',
+        });
+
+        // All four words cleared (-1) with legacy scalars matching a model-less entry resolves to none (not unavailable).
+        const clearedWithScalars = { ...makeScalarOnlyParams(entryA), ...clearedDigest };
+        expect(resolveGrinderImportedNeuralPatch(clearedWithScalars, [legacyModelLessA])).toEqual({
+            status: 'none',
+        });
+
+        // Partial -1 (only one or three words set to -1) is NOT a valid cleared sentinel and fails closed.
+        expect(
+            resolveGrinderImportedNeuralPatch({ ...makeScalarOnlyParams(entryA), neuralCustomModelDigest0: -1 }, [
+                entryA,
+            ])
+        ).toEqual({
+            status: 'unavailable',
+            reason: 'Imported Grinder NAM content is unavailable in the neural library',
+        });
+    });
 });

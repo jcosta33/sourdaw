@@ -804,6 +804,57 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         expect(destroy).toHaveBeenCalledTimes(1);
     });
 
+    it('releases earlier built strategies in the chain when a later Grinder refuses offline setup', async () => {
+        const destroyEarlier = vi.fn();
+        const destroyGrinder = vi.fn();
+        const glutenWorklet = new FakeAudioWorkletNode(1);
+        creators.createGlutenNode.mockResolvedValueOnce({
+            workletNode: glutenWorklet,
+            ready: Promise.resolve({}),
+            destroy: destroyEarlier,
+        });
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            applyOfflineNeuralPatch: vi.fn(),
+            completeOfflineSetup: vi.fn().mockResolvedValue(undefined),
+            destroy: destroyGrinder,
+        });
+        setAudioDeviceRuntimeSink({
+            prepareOfflineInstrument: ({ deviceType }) => {
+                if (deviceType === 'grinder') {
+                    return Promise.reject(
+                        new Error('Imported Grinder NAM content is unavailable in the neural library')
+                    );
+                }
+                return Promise.resolve();
+            },
+        });
+        const { input, output } = makeChainEnds();
+
+        await expect(
+            buildDeviceChain(
+                {} as BaseAudioContext,
+                [
+                    makeDevice('gluten-earlier', 'gluten'),
+                    {
+                        id: 'grinder-later',
+                        name: 'Grinder',
+                        type: 'grinder',
+                        bypassed: false,
+                        parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                    },
+                ],
+                input,
+                output,
+                { contributesAudio: true }
+            )
+        ).rejects.toMatchObject({ failureKind: 'offline-grinder-setup' });
+
+        expect(destroyEarlier).toHaveBeenCalledTimes(1);
+        expect(destroyGrinder).toHaveBeenCalledTimes(1);
+    });
+
     it('forwards device.parameterValues to prepareOfflineInstrument on uncaptured offline renders', async () => {
         const prepareOfflineInstrument = vi.fn(() => Promise.resolve());
         const completeOfflineSetup = vi.fn(() => Promise.resolve());

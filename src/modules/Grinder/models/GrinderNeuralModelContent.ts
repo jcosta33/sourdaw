@@ -1,5 +1,5 @@
 import {
-    GRINDER_NEURAL_DIGEST_PARAM_KEYS,
+    carriesGrinderNeuralDigestWords,
     GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD,
     GRINDER_NEURAL_MODEL_MODE_KEY,
 } from '#/utils/grinderNeuralParameterLaw';
@@ -33,7 +33,7 @@ function hasGrinderImportedNeuralMode(parameterValues: Readonly<Record<string, u
 }
 
 function carriesGrinderNeuralModelDigest(parameterValues: Readonly<Record<string, unknown>>): boolean {
-    return GRINDER_NEURAL_DIGEST_PARAM_KEYS.some((key) => parameterValues[key] !== undefined);
+    return carriesGrinderNeuralDigestWords(parameterValues);
 }
 
 export function needsGrinderNeuralLibraryRestore(parameterValues: Readonly<Record<string, unknown>>): boolean {

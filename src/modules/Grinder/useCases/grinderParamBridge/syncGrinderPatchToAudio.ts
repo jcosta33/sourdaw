@@ -1,5 +1,10 @@
 import { type resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { type DeviceRef } from '#/utils/createFindDeviceRef';
+import {
+    GRINDER_NEURAL_CLEARED_DIGEST_WORD,
+    GRINDER_NEURAL_DIGEST_PARAM_KEYS,
+    GRINDER_NEURAL_MODEL_MODE_KEY,
+} from '#/utils/grinderNeuralParameterLaw';
 
 import { grinderNeuralModelDigest } from '../../models/GrinderNeuralProfileParams';
 import { type GrinderPatch } from '../../models/GrinderPatch';
@@ -58,14 +63,31 @@ function normalizeImportedNeuralPatch(patch: GrinderNeuralAudioPatch): {
     };
 }
 
+function needsPersistedDigestClear(patch: GrinderPatch): boolean {
+    if (patch.neuralModelSource !== 'imported' || !patch.neuralModelProfile) {
+        return false;
+    }
+    return !patch.neuralModelProfile.modelDigest && !patch.neuralModelProfile.model;
+}
+
+function clearPersistedDigestWords(input: Pick<SyncGrinderPatchToAudioInput, 'persist_device_param' | 'ref'>): void {
+    for (const key of GRINDER_NEURAL_DIGEST_PARAM_KEYS) {
+        input.persist_device_param(input.ref.deviceId, key, GRINDER_NEURAL_CLEARED_DIGEST_WORD);
+    }
+}
+
 export function syncGrinderPatchToAudio(input: SyncGrinderPatchToAudioInput): void {
     const target = input.resolve_eligible_device_write_target(input.ref.deviceId);
     if (target.status !== 'eligible' || target.trackId !== input.ref.trackId) {
         return;
     }
 
+    const shouldClearPersistedDigest = needsPersistedDigestClear(input.patch);
     for (const command of encodeGrinderPatchCommands(input.patch)) {
         if (command.kind === 'parameter') {
+            if (shouldClearPersistedDigest && command.key === GRINDER_NEURAL_MODEL_MODE_KEY) {
+                clearPersistedDigestWords(input);
+            }
             sendNumericParamToDevice(input, command.key, command.value);
         } else {
             const isImportedMode = command.patch.neuralModelMode === 'imported';

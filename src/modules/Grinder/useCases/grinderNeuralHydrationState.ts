@@ -29,6 +29,32 @@ function generationMapFor(channel: GrinderHydrationChannel): Map<string, number>
     return channel === 'web' ? webGenerationByDevice : dualGenerationByDevice;
 }
 
+function invalidateDeviceState(deviceId: string): void {
+    bumpChannelGeneration(webGenerationByDevice, deviceId);
+    bumpChannelGeneration(dualGenerationByDevice, deviceId);
+    bumpChannelGeneration(syncGenerationByDevice, deviceId);
+    lastHydratedDigestByDevice.delete(deviceId);
+    lastIssueKeyByDevice.delete(deviceId);
+    importedActiveDevices.delete(deviceId);
+}
+
+function collectTrackedDeviceIds(): Set<string> {
+    const ids = new Set<string>(importedActiveDevices);
+    const maps: ReadonlyArray<ReadonlyMap<string, unknown>> = [
+        webGenerationByDevice,
+        dualGenerationByDevice,
+        syncGenerationByDevice,
+        lastHydratedDigestByDevice,
+        lastIssueKeyByDevice,
+    ];
+    for (const map of maps) {
+        for (const id of map.keys()) {
+            ids.add(id);
+        }
+    }
+    return ids;
+}
+
 /**
  * Runtime coordination state for live Grinder `.nam` model hydration.
  * Isolates Web-only (`audioDevice.loaded`) and dual CRDT reconciliation
@@ -51,12 +77,14 @@ export const grinderNeuralHydration = {
         return token.projectEpoch === projectEpoch && syncGenerationByDevice.get(deviceId) === token.syncGeneration;
     },
     invalidateDevice(deviceId: string): void {
-        bumpChannelGeneration(webGenerationByDevice, deviceId);
-        bumpChannelGeneration(dualGenerationByDevice, deviceId);
-        bumpChannelGeneration(syncGenerationByDevice, deviceId);
-        lastHydratedDigestByDevice.delete(deviceId);
-        lastIssueKeyByDevice.delete(deviceId);
-        importedActiveDevices.delete(deviceId);
+        invalidateDeviceState(deviceId);
+    },
+    pruneAbsentDevices(liveGrinderIds: ReadonlySet<string>): void {
+        for (const deviceId of collectTrackedDeviceIds()) {
+            if (!liveGrinderIds.has(deviceId)) {
+                invalidateDeviceState(deviceId);
+            }
+        }
     },
     lastHydratedDigest(deviceId: string): string | undefined {
         return lastHydratedDigestByDevice.get(deviceId);

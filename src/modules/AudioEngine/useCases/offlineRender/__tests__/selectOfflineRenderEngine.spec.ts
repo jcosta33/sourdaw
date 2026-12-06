@@ -835,6 +835,41 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                         neuralCustomLstmBias: '0.05' as unknown as number,
                     },
                 }),
+                device({
+                    id: 'grind-mode-boundary-0-5-digest',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 0.5,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                        neuralCustomModelDigest2: 0x0506,
+                        neuralCustomModelDigest3: 0x0708,
+                    },
+                }),
+                device({
+                    id: 'grind-mode-boundary-0-5-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 0.5,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: 0.05,
+                    },
+                }),
+                device({
+                    id: 'grind-cleared-digest-only',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomModelDigest0: -1,
+                        neuralCustomModelDigest1: -1,
+                        neuralCustomModelDigest2: -1,
+                        neuralCustomModelDigest3: -1,
+                    },
+                }),
             ]);
 
             const selection = await selectOfflineRenderEngine({

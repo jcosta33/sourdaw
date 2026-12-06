@@ -239,6 +239,33 @@ describe('captureOfflineRenderInput', () => {
                     neuralCustomLstmBias: Number.POSITIVE_INFINITY,
                 },
             },
+            {
+                id: 'grinder-mode-boundary-0-5-digest',
+                parameterValues: {
+                    neuralModelMode: 0.5,
+                    neuralCustomModelDigest0: 0x0102,
+                    neuralCustomModelDigest1: 0x0304,
+                    neuralCustomModelDigest2: 0x0506,
+                    neuralCustomModelDigest3: 0x0708,
+                },
+            },
+            {
+                id: 'grinder-mode-boundary-0-5-scalars',
+                parameterValues: {
+                    ...LEGACY_IMPORTED_SCALARS,
+                    neuralModelMode: 0.5,
+                },
+            },
+            {
+                id: 'grinder-cleared-digest-only',
+                parameterValues: {
+                    neuralModelMode: 1,
+                    neuralCustomModelDigest0: -1,
+                    neuralCustomModelDigest1: -1,
+                    neuralCustomModelDigest2: -1,
+                    neuralCustomModelDigest3: -1,
+                },
+            },
         ]) {
             const captured = captureOfflineRenderInput(
                 { durationBeats: 4, sampleRate: 48_000 },
