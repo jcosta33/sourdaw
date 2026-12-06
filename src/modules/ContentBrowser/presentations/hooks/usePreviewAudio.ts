@@ -247,13 +247,16 @@ function startPreviewBuffer(
     if (!isCurrentPreview(state, owner)) {
         return null;
     }
-    const playback = playAudioBufferPreview({
+    const input: Parameters<typeof playAudioBufferPreview>[0] = {
         buffer,
         gain: 0.7,
         intent: playbackIntent,
-        ...(schedule && { schedule }),
         onEnded: () => finishPreview(state, owner),
-    });
+    };
+    if (schedule) {
+        input.schedule = schedule;
+    }
+    const playback = playAudioBufferPreview(input);
     if (playback === null) {
         return null;
     }
@@ -376,11 +379,10 @@ async function playPreviewFile(state: PreviewState, id: string, file: File, sche
     if (owner === null) {
         return;
     }
-    const onFailure: PreviewFailure | undefined = schedule
-        ? (currentOwner, error) =>
-              reportPreviewFailure(state, currentOwner, error, 'Could not prepare the synced sample preview.')
-        : undefined;
+    let onFailure: PreviewFailure | undefined;
     if (schedule) {
+        onFailure = (currentOwner, error) =>
+            reportPreviewFailure(state, currentOwner, error, 'Could not prepare the synced sample preview.');
         state.setPlayingId(id);
     }
     try {
