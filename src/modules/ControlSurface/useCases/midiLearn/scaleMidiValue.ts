@@ -1,12 +1,35 @@
 import { type MidiMappingScaleMode } from '../../stores/midiLearnStore';
 
+function scaleLogPosition(t: number, min: number, max: number): number {
+    if (min > 0 && max > min) {
+        if (t === 0) {
+            return min;
+        }
+        if (t === 1) {
+            return max;
+        }
+        // Geometric log curve for strictly positive ranges (frequency Hz,
+        // envelope/delay times), matching `RotaryKnob` and
+        // `DeviceParameterControl` so equal CC steps cover equal ratios/octaves.
+        return min * (max / min) ** t;
+    }
+
+    // Convex audio-pot taper when the range touches or crosses zero (e.g.
+    // trackGain [0, FADER_MAX_GAIN]): stays low longer so equal MIDI steps
+    // cover more range up high (matches perceived loudness).
+    return min + t * t * (max - min);
+}
+
 /**
  * Map a raw 7-bit MIDI value (0-127) into [min, max] using the given curve.
- * `linear` is the default and matches the historical behaviour; `log` is the
- * convex audio-pot taper for gain (equal MIDI steps cover more range near the
- * top, matching perceived loudness) and `exp` is its inverse (more range near
- * the bottom). The normalised position is clamped to [0, 1] so out-of-spec raw
- * values can't push the result outside the target range.
+ * `linear` is the default and matches the historical behaviour; `log` applies
+ * geometric logarithmic scaling `min * (max / min) ** t` on strictly positive
+ * ascending ranges (matching on-screen log knobs for Hz/time parameters) and
+ * falls back to the convex `t * t` audio-pot taper when `min <= 0` (such as
+ * track gain `[0, FADER_MAX_GAIN]`); `exp` is the concave `sqrt(t)` inverse
+ * taper (more range near the bottom). The normalised position is clamped to
+ * [0, 1] so out-of-spec raw values can't push the result outside the target
+ * range.
  *
  * `normalized` overrides `raw / 127` for controllers that arrived as a 14-bit
  * MSB/LSB pair (audit MD-7): the caller has already resolved the position at
@@ -22,22 +45,15 @@ export function scaleMidiValue(
 ): number {
     const position = normalized ?? raw / 127;
     const t = Math.max(0, Math.min(1, position));
-    let curved: number;
     switch (scaleMode) {
         case 'log':
-            // Convex audio-pot taper: stays low longer, so equal MIDI steps
-            // cover more range up high (matches perceived loudness).
-            curved = t * t;
-            break;
+            return scaleLogPosition(t, min, max);
         case 'exp':
             // Concave inverse taper: reaches higher faster, so equal MIDI
             // steps cover more range down low.
-            curved = Math.sqrt(t);
-            break;
+            return min + Math.sqrt(t) * (max - min);
         case 'linear':
         default:
-            curved = t;
-            break;
+            return min + t * (max - min);
     }
-    return min + curved * (max - min);
 }
