@@ -131,10 +131,6 @@ function makeLane(
     };
 }
 
-function flush(): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
 function frameOf(seconds: number): number {
     return Math.round(seconds * SAMPLE_RATE);
 }
@@ -243,7 +239,10 @@ describe('loop-seam automation alignment at 44.1 kHz (#7610)', () => {
             positionSeconds: 1,
             provenAfterBatch: 1,
         });
-        await flush();
+        await vi.waitFor(() => {
+            expect(applySpy).toHaveBeenCalled();
+            expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull();
+        });
 
         const loopFaderWrites =
             nativeLiveAutomationWriter.pass?.loopTargets?.find((t) => t.target.kind === 'track-fader')?.writes ?? [];
@@ -256,6 +255,9 @@ describe('loop-seam automation alignment at 44.1 kHz (#7610)', () => {
             { frame: expectedCutFrame - 1, value: 0.2 },
             { frame: expectedCutFrame, value: 0.4 },
         ]);
+        const writeTimes = loopFaderWrites.map((write) => (write.shape === 'ramp-to' ? write.startTime : write.time));
+        expect(writeTimes[0]).toBeCloseTo((expectedCutFrame - 1) / SAMPLE_RATE, 9);
+        expect(writeTimes[1]).toBeCloseTo(expectedCutFrame / SAMPLE_RATE, 9);
         expect(rows.some((row) => row.value === 0.05)).toBe(false);
 
         // Anchor the entry pass wrap count (0), then pump across the wrap into cutFrame (55,125 = 1.25 s)
@@ -266,14 +268,18 @@ describe('loop-seam automation alignment at 44.1 kHz (#7610)', () => {
             batchesApplied: 1,
             writerEpoch: nativeLiveAutomationWriter.epoch,
         });
-        await flush();
+        await vi.waitFor(() => {
+            expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull();
+        });
         await pumpNativeLiveAutomationWriter({
             positionSeconds: 1.2,
             loopWraps: 1,
             batchesApplied: 1,
             writerEpoch: nativeLiveAutomationWriter.epoch,
         });
-        await flush();
+        await vi.waitFor(() => {
+            expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull();
+        });
 
         const pumpedCommands = applySpy.mock.calls.flatMap(([batch]) =>
             batch.commands.filter(
@@ -295,19 +301,23 @@ describe('loop-seam automation alignment at 44.1 kHz (#7610)', () => {
     it('projects compensated device-parameter overhang across the seam, restates seed at cutFrame, and drops loop-end 0.05', async () => {
         // Loop spans 1.0s..3.0s (beats 2..6), delay = 0.25s, so authored material in
         // (2.75s, 3.0s) = (beat 5.5, beat 6) wraps to (1.0s, 1.25s) = frames [44,100, 55,125).
-        // Ramp 0.4 -> 0.8 across beats 5.6..5.9 (2.8s..2.95s, inside the overhang),
+        // Ramp 0.4 -> 0.8 across beats 5.7..5.98 (2.85s..2.99s, inside the overhang),
         // then jump to 0.05 right at beat 6 (3.0s = loopEnd).
         const deviceLane = makeLane({
             id: 'lane-plugin-7',
             parameterId: 'plugin-1:7',
             points: [
                 { beat: 2, value: 0.4, curve: 'step', tension: 0 },
-                { beat: 5.6, value: 0.4, curve: 'linear', tension: 0 },
-                { beat: 5.9, value: 0.8, curve: 'step', tension: 0 },
+                { beat: 5.7, value: 0.4, curve: 'linear', tension: 0 },
+                { beat: 5.98, value: 0.8, curve: 'step', tension: 0 },
                 { beat: 6, value: 0.05, curve: 'step', tension: 0 },
             ],
         });
         automationStore.set({ lanes: [deviceLane] });
+        const currentTransport = transportStore.value;
+        if (currentTransport) {
+            transportStore.set({ ...currentTransport, scheduleGrainMs: 3 });
+        }
 
         armNativeLiveAutomationWriter({
             stripTracks: [TRACK],
@@ -316,7 +326,10 @@ describe('loop-seam automation alignment at 44.1 kHz (#7610)', () => {
             positionSeconds: 1,
             provenAfterBatch: 1,
         });
-        await flush();
+        await vi.waitFor(() => {
+            expect(applySpy).toHaveBeenCalled();
+            expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull();
+        });
 
         const loopDeviceWrites =
             nativeLiveAutomationWriter.pass?.loopTargets?.find((t) => t.target.kind === 'device-parameter')?.writes ??
@@ -343,26 +356,33 @@ describe('loop-seam automation alignment at 44.1 kHz (#7610)', () => {
         // The loop-end stamp (0.05) and any downward slew toward 0.05 at loopEnd must be dropped.
         expect(rows.every((row) => row.value !== null && row.value >= 0.4)).toBe(true);
 
-        // Compare wrapped overhang frames directly against an unlooped projection over [1.0, 3.25]
-        // with the loop's exact whole-frame start and length: shifted overhang [132,300, 143,325)
-        // moved back by 88,200 frames must match the wrapped overhang sample-for-sample.
-        const unlooped = readLiveAutomationWrites({
+        // Compare wrapped overhang frames directly against the uncompensated projection over [1.0, 3.0]:
+        // uncompensated writes in [132,300 - expectedDelayFrames, 132,300) shifted by
+        // (+ expectedDelayFrames - loopLengthFrames) must match the wrapped overhang sample-for-sample.
+        nativeLiveGraphSession.compensationDelaysByStripId = new Map();
+        const uncompensated = readLiveAutomationWrites({
             stripTracks: [TRACK],
             sampleRate: SAMPLE_RATE,
             regionStartSeconds: 1,
             regionEndSeconds: 3,
         });
-        const unloopedDevice = unlooped.entries.find((e) => e.target.kind === 'device-parameter')?.writes ?? [];
+        nativeLiveGraphSession.compensationDelaysByStripId = new Map([[TRACK.id, compensationDelay]]);
+
+        const uncompensatedEntry = uncompensated.entries.find((e) => e.target.kind === 'device-parameter');
+        const uncompensatedDevice = uncompensatedEntry?.writes ?? [];
         const loopLengthFrames = 88_200;
-        const expectedOverhang = unloopedDevice
-            .map((write) => ({
-                frame: writeStartFrame(write),
-                value: write.shape === 'hold' ? null : write.value,
-            }))
-            .filter((row) => row.frame >= 132_300 && row.frame < 132_300 + expectedDelayFrames)
-            .map((row) => ({ frame: row.frame - loopLengthFrames, value: row.value }));
-        expect(rows.filter((row) => row.frame >= expectedStartFrame && row.frame < expectedCutFrame)).toEqual(
-            expectedOverhang
+        const uncompensatedRows = uncompensatedDevice.map((write) => ({
+            frame: writeStartFrame(write),
+            value: write.shape === 'hold' ? null : write.value,
+        }));
+        const uncompensatedOverhang = uncompensatedRows.filter(
+            (row) => row.frame >= 132_300 - expectedDelayFrames && row.frame < 132_300
         );
+        const expectedOverhang = uncompensatedOverhang.map((row) => ({
+            frame: row.frame + expectedDelayFrames - loopLengthFrames,
+            value: row.value,
+        }));
+        const wrappedOverhang = rows.filter((row) => row.frame >= expectedStartFrame && row.frame < expectedCutFrame);
+        expect(wrappedOverhang).toEqual(expectedOverhang);
     });
 });

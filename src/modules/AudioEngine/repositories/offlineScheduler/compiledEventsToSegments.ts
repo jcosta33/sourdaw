@@ -17,10 +17,9 @@ import { eventStreamFrame } from './eventStreamFrame';
  */
 export function compiledEventsToSegments(
     events: readonly CompiledAutomationEvent[],
-    durationSeconds: number,
+    frameHorizonSeconds: number,
     sampleRate: number,
-    compensationDelaySec: number,
-    frameHorizonSeconds = durationSeconds
+    compensationDelaySec: number
 ): OfflineAutomationSegment[] {
     // Clip scheduling shifts audio by the track's latency compensation
     // (M-038); a device parameter bound to a `segments` stream must land on
@@ -71,15 +70,18 @@ export function compiledEventsToSegments(
     for (let index = 1; index < events.length; index++) {
         const previous = events[index - 1]!;
         const event = events[index]!;
-        segments.push({
+        const segment: OfflineAutomationSegment = {
             startFrame: eventStreamFrame(previous.timeSeconds + shift, frameHorizonSeconds, sampleRate),
             endFrame: eventStreamFrame(event.timeSeconds + shift, frameHorizonSeconds, sampleRate),
             startValue: previous.value,
             endValue: event.type === 'linear' ? event.value : previous.value,
-            // The seed's own delayed segment: the hold above already carries
-            // its value, so only a reader that drops the hold needs it said.
-            ...(holdsSeed && index === 1 ? { restatesSeed: true as const } : {}),
-        });
+        };
+        // The seed's own delayed segment: the hold above already carries
+        // its value, so only a reader that drops the hold needs it said.
+        if (holdsSeed && index === 1) {
+            segment.restatesSeed = true;
+        }
+        segments.push(segment);
     }
     const last = events.at(-1)!;
     const lastFrame = eventStreamFrame(last.timeSeconds + shift, frameHorizonSeconds, sampleRate);

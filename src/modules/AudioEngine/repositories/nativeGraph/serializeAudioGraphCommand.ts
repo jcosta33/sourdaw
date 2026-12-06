@@ -287,7 +287,7 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
         // laundering into a silently flat file.
         throw new Error('a schedule-clip carrying a gain envelope cannot cross the native wire');
     }
-    const wire: NativeGraphWireClipPlayback = {
+    const wire: { -readonly [Key in keyof NativeGraphWireClipPlayback]: NativeGraphWireClipPlayback[Key] } = {
         trackId: playback.trackId,
         // The one deliberate omission in this file: the buffer stays behind.
         source: { sourceId: playback.source.sourceId },
@@ -297,11 +297,15 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
         playbackRate: playback.playbackRate,
         gain: playback.gain,
         fade: serializeFade(playback.fade),
-        // Absent is every pass and the whole playback on the Rust side, so
-        // only a stated scope or window travels.
-        ...(playback.passScope === undefined ? {} : { passScope: playback.passScope }),
-        ...(playback.window === undefined ? {} : { window: serializeWindow(playback.window) }),
     };
+    // Absent is every pass and the whole playback on the Rust side, so
+    // only a stated scope or window travels.
+    if (playback.passScope !== undefined) {
+        wire.passScope = playback.passScope;
+    }
+    if (playback.window !== undefined) {
+        wire.window = serializeWindow(playback.window);
+    }
     return wire;
 }
 
