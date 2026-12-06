@@ -738,6 +738,16 @@ describe('hydrateKneadFromTrackStore', () => {
                 assert: (blob) => expect(blob?.voicedConfidence).toBe(0.77),
             },
             {
+                label: 'pitchCurveCents first element changed',
+                nextBlob: { ...baseBlob, pitchCurveCents: [-11, 0, 12] },
+                assert: (blob) => expect(blob?.pitchCurveCents).toEqual([-11, 0, 12]),
+            },
+            {
+                label: 'pitchCurveCents last element changed',
+                nextBlob: { ...baseBlob, pitchCurveCents: [-10, 0, 13] },
+                assert: (blob) => expect(blob?.pitchCurveCents).toEqual([-10, 0, 13]),
+            },
+            {
                 label: 'pitchCurveCents appended with shared prefix',
                 nextBlob: { ...baseBlob, pitchCurveCents: [-10, 0, 12, 5] },
                 assert: (blob) => expect(blob?.pitchCurveCents).toEqual([-10, 0, 12, 5]),
@@ -779,6 +789,23 @@ describe('hydrateKneadFromTrackStore', () => {
 
         expect(setSpy).toHaveBeenCalledTimes(1);
         expect(kneadStore.value?.clips['clip-1']?.blobs.map((blob) => blob.id)).toEqual(['blob-1', 'blob-2']);
+
+        // Changing only blobs[1] while clip settings, blobs.length, and blobs[0]
+        // stay identical must still trigger hydration and update blobs[1].
+        setTrackClips([
+            {
+                id: 'clip-1',
+                kneadState: projectClipKneadState({
+                    ...baseClip,
+                    blobs: [baseBlob, { ...secondBlob, pitchCenterCents: 6300 }],
+                }),
+            },
+        ]);
+        setSpy.mockClear();
+        hydrateKneadFromTrackStore();
+
+        expect(setSpy).toHaveBeenCalledTimes(1);
+        expect(kneadStore.value?.clips['clip-1']?.blobs[1]?.pitchCenterCents).toBe(6300);
 
         setTrackClips([{ id: 'clip-1', kneadState: projectClipKneadState(baseClip) }]);
         setSpy.mockClear();
