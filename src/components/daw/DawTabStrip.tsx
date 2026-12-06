@@ -147,6 +147,7 @@ const useRecoverTabFocus = (
         if (!focusedTab || focusedTab.isConnected) {
             return;
         }
+        focusedTabRef.current = null;
         if (activeElement !== document.body && activeElement !== document.documentElement) {
             return;
         }

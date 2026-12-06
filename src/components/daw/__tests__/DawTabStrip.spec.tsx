@@ -142,27 +142,28 @@ describe('DawTabStrip focus recovery', () => {
     });
 
     it('keeps focus on the same tab when an unrelated tab is removed', () => {
-        const { rerender } = renderStrip({ activeId: 'b' });
+        const { rerender } = renderStrip({ activeId: 'c' });
         const focusedTab = tab('Beta');
         focusedTab.focus();
 
-        rerender({ items: ITEMS.slice(1), activeId: 'b' });
+        rerender({ items: ITEMS.slice(1), activeId: 'c' });
 
         expect(tab('Beta')).toBe(focusedTab);
         expect(tab('Beta')).toHaveFocus();
     });
 
+    const FocusOutside = ({ enabled }: { enabled: boolean }) => {
+        const outsideRef = useRef<HTMLButtonElement>(null);
+        // This earlier sibling runs after the tab unmounts but before DawTabStrip's recovery layout effect.
+        useLayoutEffect(() => {
+            if (enabled) {
+                outsideRef.current?.focus();
+            }
+        }, [enabled]);
+        return <button ref={outsideRef}>Outside</button>;
+    };
+
     it('does not reclaim focus deliberately moved outside the strip', () => {
-        const FocusOutside = ({ enabled }: { enabled: boolean }) => {
-            const outsideRef = useRef<HTMLButtonElement>(null);
-            // This earlier sibling runs after the tab unmounts but before DawTabStrip's recovery layout effect.
-            useLayoutEffect(() => {
-                if (enabled) {
-                    outsideRef.current?.focus();
-                }
-            }, [enabled]);
-            return <button ref={outsideRef}>Outside</button>;
-        };
         const onChange = vi.fn();
         const view = render(
             <>
@@ -186,6 +187,72 @@ describe('DawTabStrip focus recovery', () => {
         );
 
         expect(screen.getByRole('button', { name: 'Outside' })).toHaveFocus();
+    });
+
+    it('does not reclaim focus on a later items update after outside retarget during unmount', () => {
+        const onChange = vi.fn();
+        const view = render(
+            <>
+                <FocusOutside enabled={false} />
+                <DawTabStrip label="Letters" idPrefix="letters-tab" items={ITEMS} activeId="b" onChange={onChange} />
+            </>
+        );
+        tab('Beta').focus();
+
+        view.rerender(
+            <>
+                <FocusOutside enabled />
+                <DawTabStrip
+                    label="Letters"
+                    idPrefix="letters-tab"
+                    items={ITEMS.filter((item) => item.id !== 'b')}
+                    activeId="a"
+                    onChange={onChange}
+                />
+            </>
+        );
+        const outside = screen.getByRole('button', { name: 'Outside' });
+        expect(outside).toHaveFocus();
+
+        outside.blur();
+        expect(document.body).toHaveFocus();
+
+        view.rerender(
+            <>
+                <FocusOutside enabled />
+                <DawTabStrip
+                    label="Letters"
+                    idPrefix="letters-tab"
+                    items={ITEMS.slice(0, 1)}
+                    activeId="a"
+                    onChange={onChange}
+                />
+            </>
+        );
+
+        expect(document.body).toHaveFocus();
+    });
+
+    it('does not steal focus when an empty strip is later repopulated', () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        tab('Beta').focus();
+
+        rerender({ items: [], activeId: '' });
+        expect(document.body).toHaveFocus();
+
+        rerender({ items: ITEMS.slice(0, 1), activeId: 'a' });
+        expect(document.body).toHaveFocus();
+    });
+
+    it('does not reclaim focus when the focused tab blurred to document.body before unmount', () => {
+        const { rerender } = renderStrip({ activeId: 'b' });
+        tab('Beta').focus();
+        tab('Beta').blur();
+        expect(document.body).toHaveFocus();
+
+        rerender({ items: ITEMS.filter((item) => item.id !== 'b'), activeId: 'a' });
+
+        expect(document.body).toHaveFocus();
     });
 
     it('ignores a stale blur from a previously focused tab', () => {
