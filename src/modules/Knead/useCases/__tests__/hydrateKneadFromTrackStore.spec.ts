@@ -885,6 +885,14 @@ describe('hydrateKneadFromTrackStore', () => {
                     pitchCurveCents: 'not-an-array',
                     voicedConfidence: 0.9,
                 },
+                Object.assign([], {
+                    id: 'blob-array-record',
+                    startTime: 0.1,
+                    endTime: 0.5,
+                    pitchCenterCents: 6000,
+                    pitchCurveCents: [0],
+                    voicedConfidence: 0.9,
+                }),
             ],
         } as unknown as ClipKneadState;
 
@@ -1320,9 +1328,12 @@ describe('hydrateKneadFromTrackStore', () => {
 });
 
 describe('expandClipKneadState', () => {
-    it('returns null without throwing when projected state is null, primitive, or lacks a blobs array', () => {
+    it('returns null without throwing when projected state is null, primitive, array, or lacks a blobs array', () => {
         expect(expandClipKneadState('clip-1', null as unknown as ClipKneadState, undefined)).toBeNull();
         expect(expandClipKneadState('clip-1', 'bad' as unknown as ClipKneadState, undefined)).toBeNull();
+        expect(
+            expandClipKneadState('clip-1', Object.assign([], { blobs: [] }) as unknown as ClipKneadState, undefined)
+        ).toBeNull();
         expect(
             expandClipKneadState(
                 'clip-1',
