@@ -338,7 +338,8 @@ describe('scaleMidiValue', () => {
         expect(scaleMidiValue(127, 20000, 20, 'log')).toBe(20);
     });
 
-    it('log mode falls back to the quadratic taper on zero-crossing and zero-touching descending ranges without collapsing or producing NaN', () => {
+    it('log mode falls back to the quadratic taper on zero-crossing and zero-touching ranges without collapsing or producing NaN', () => {
+        expect(scaleMidiValue(64, -10, 10, 'log', 0.5)).toBe(-5);
         expect(scaleMidiValue(64, 10, -10, 'log', 0.5)).toBe(5);
         expect(scaleMidiValue(64, 10, 0, 'log', 0.5)).toBe(7.5);
     });
