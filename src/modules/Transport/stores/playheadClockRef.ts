@@ -21,6 +21,12 @@ export const playheadClockRef = {
     /** The AudioContext.currentTime that `beat` is the position for. */
     audioTimeSeconds: 0,
     generation: 0,
+    /** Timing in force when the scheduler committed the anchor for programme. */
+    browserPreview: null as {
+        epoch: number;
+        tempo: number;
+        tempoChanges: readonly TempoChange[] | null;
+    } | null,
     /** Next browser loop boundary already emitted by the scheduler. */
     pendingLoopSeam: null as {
         generation: number;

@@ -17,13 +17,13 @@ import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
-import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { getCachedAudioBuffer, type playAudioBufferPreview } from '#/modules/AudioEngine/useCases';
 import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
 import { SAMPLE_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { basename_from_path } from '#/utils/path-basename';
 
-import { type FolderNode, type SampleRecord, isBrowserDecodeRisky } from '../../models/LibraryTypes';
+import { type FolderNode, type SampleRecord, isBrowserDecodeRisky, toBpm } from '../../models/LibraryTypes';
 import {
     defaultLibraryState,
     libraryStore,
@@ -41,15 +41,19 @@ import { isNativeSampleLibraryRuntimeAvailable } from '../../useCases/isNativeSa
 import { readNativeLibrarySampleFile } from '../../useCases/readNativeLibrarySampleFile';
 import { requestPermission } from '../../useCases/requestPermission';
 import { toggleFavorite } from '../../useCases/toggleFavorite';
+import { LibraryAuditionControls } from '../components/LibraryAuditionControls';
 import { LibraryRootCard } from '../components/LibraryRootCard';
 import { SampleRow } from '../components/SampleRow';
 
 import { SpatialMapRenderer } from './SpatialMapRenderer';
 
+type PreviewSchedule = NonNullable<Parameters<typeof playAudioBufferPreview>[0]['schedule']>;
+
 type LibraryPreview = {
     playingId: string | null;
-    play: (id: string, buffer: AudioBuffer) => void;
-    playFile: (id: string, file: File) => Promise<void>;
+    prepareSync: (sourceBpm: number) => PreviewSchedule | null;
+    play: (id: string, buffer: AudioBuffer, schedule?: PreviewSchedule) => void;
+    playFile: (id: string, file: File, schedule?: PreviewSchedule) => Promise<void>;
     stop: () => void;
 };
 
@@ -110,6 +114,9 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
 
     const [showSearch, setShowSearch] = useState(false);
     const [showMap, setShowMap] = useState(false);
+    const [syncToProjectTempo, setSyncToProjectTempo] = useState(false);
+    const [sourceBpmDrafts, setSourceBpmDrafts] = useState<ReadonlyMap<string, string>>(() => new Map());
+    const [loadingSyncId, setLoadingSyncId] = useState<string | null>(null);
     // Roving-tabindex cursor for the sample listbox.
     const [activeIndex, setActiveIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
@@ -125,6 +132,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
 
     const handleStopPreview = (): void => {
         previewRequestIdRef.current++;
+        setLoadingSyncId(null);
         previewRef.current.stop();
     };
 
@@ -212,6 +220,20 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
     // ── Sample listbox: roving tabindex + arrow-key navigation ──
     const shownFiles = visibleFiles.slice(0, 500);
     const listCursor = Math.min(activeIndex, Math.max(0, shownFiles.length - 1));
+    const auditionCandidate = shownFiles[listCursor];
+    const isAuditioning = (sampleId: string): boolean => (loadingSyncId ?? preview.playingId) === sampleId;
+
+    const sourceBpmDraft = (sample: SampleRecord | undefined): string => {
+        if (!sample) {
+            return '';
+        }
+        const draft = sourceBpmDrafts.get(sample.id);
+        if (draft !== undefined) {
+            return draft;
+        }
+        const bpm = sample.analysis?.bpm;
+        return bpm !== undefined && Number.isFinite(bpm) && bpm > 0 ? String(bpm) : '';
+    };
     const moveListFocus = (next: number): void => {
         const clamped = Math.max(0, Math.min(shownFiles.length - 1, next));
         setActiveIndex(clamped);
@@ -245,10 +267,49 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
         void connectFolder();
     };
 
-    const playSample = async (sample: (typeof rootSamples)[number]): Promise<void> => {
-        previewRef.current.stop();
-        const requestId = ++previewRequestIdRef.current;
+    const playSample = async (sample: SampleRecord): Promise<void> => {
+        handleStopPreview();
+        const requestId = previewRequestIdRef.current;
+        if (!syncToProjectTempo) {
+            await openSamplePreview(sample, requestId);
+            return;
+        }
 
+        const sampleIndex = shownFiles.findIndex(({ id }) => id === sample.id);
+        if (sampleIndex !== -1) {
+            setActiveIndex(sampleIndex);
+        }
+        const sourceBpm = toBpm(Number(sourceBpmDraft(sample)));
+        if (sourceBpm === undefined) {
+            notifyUser('Enter a source BPM from 20 to 400, or turn off Sync to audition in Raw mode.', 'warning');
+            return;
+        }
+        const schedule = previewRef.current.prepareSync(sourceBpm);
+        if (schedule === null) {
+            return;
+        }
+        setLoadingSyncId(sample.id);
+        try {
+            await openSamplePreview(sample, requestId, schedule);
+        } finally {
+            if (previewRequestIdRef.current === requestId) {
+                setLoadingSyncId(null);
+            }
+        }
+    };
+
+    const openSamplePreview = async (
+        sample: SampleRecord,
+        requestId: number,
+        schedule?: PreviewSchedule
+    ): Promise<void> => {
+        const playBuffer = (buffer: AudioBuffer): void => {
+            if (schedule) {
+                previewRef.current.play(sample.id, buffer, schedule);
+            } else {
+                previewRef.current.play(sample.id, buffer);
+            }
+        };
         const root = roots.find((r) => r.id === sample.libraryRootId);
         if (!root) {
             return;
@@ -259,7 +320,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
             if (previewRequestIdRef.current !== requestId) {
                 return;
             }
-            previewRef.current.play(sample.id, cachedBuffer);
+            playBuffer(cachedBuffer);
             return;
         }
 
@@ -272,7 +333,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                 notifyUser(`"${sample.displayName}" can't be previewed — audio buffer is not available.`, 'warning');
                 return;
             }
-            previewRef.current.play(sample.id, factoryBuffer.buffer);
+            playBuffer(factoryBuffer.buffer);
             return;
         }
 
@@ -338,7 +399,11 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
             if (previewRequestIdRef.current !== requestId) {
                 return;
             }
-            await previewRef.current.playFile(sample.id, file);
+            if (schedule) {
+                await previewRef.current.playFile(sample.id, file, schedule);
+            } else {
+                await previewRef.current.playFile(sample.id, file);
+            }
         } catch {
             if (previewRequestIdRef.current !== requestId) {
                 return;
@@ -601,6 +666,19 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                         </span>
                     </div>
 
+                    <LibraryAuditionControls
+                        candidate={auditionCandidate}
+                        syncToProjectTempo={syncToProjectTempo}
+                        sourceBpm={sourceBpmDraft(auditionCandidate)}
+                        onSyncChange={(enabled) => {
+                            handleStopPreview();
+                            setSyncToProjectTempo(enabled);
+                        }}
+                        onSourceBpmChange={(sampleId, draft) => {
+                            setSourceBpmDrafts((drafts) => new Map(drafts).set(sampleId, draft));
+                        }}
+                    />
+
                     {/* Unified list: subfolders then files */}
                     <div className="flex-1 overflow-y-auto px-1">
                         {visibleSubfolders.map((subPath) => {
@@ -635,7 +713,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                                 <SampleRow
                                     key={sample.id}
                                     sample={sample}
-                                    isPlaying={preview.playingId === sample.id}
+                                    isPlaying={isAuditioning(sample.id)}
                                     showBrowserDecodeWarnings={showBrowserDecodeWarnings}
                                     tabIndex={index === listCursor ? 0 : -1}
                                     onKeyDown={onOptionKeyDown(index)}
@@ -662,7 +740,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                                     }}
                                     onClick={() => {
                                         setActiveIndex(index);
-                                        if (preview.playingId === sample.id) {
+                                        if (isAuditioning(sample.id)) {
                                             handleStopPreview();
                                         } else {
                                             void playSample(sample);

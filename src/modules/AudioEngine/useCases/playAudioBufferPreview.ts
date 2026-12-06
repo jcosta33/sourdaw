@@ -6,12 +6,29 @@ import { type AudioPreviewIntent } from '../models/AudioPreviewIntent';
 import { audioEngine, getAudioContext } from './engineAccess/getAudioContext';
 import { createBufferSource } from './scheduling/createBufferSource';
 
+type PreviewSegment = {
+    startTime: number;
+    endTime: number;
+    sourceOffset: number;
+    playbackRate: number;
+};
+
+type PreviewSegments = readonly [PreviewSegment, ...PreviewSegment[]];
+
+type PreviewSchedule = (input: {
+    bufferDuration: number;
+    sampleRate: number;
+    currentTime: number;
+    stop: () => void;
+}) => { segments: PreviewSegments; dispose: () => void } | null;
+
 type BufferPreviewInput = {
     buffer: AudioBuffer;
     onEnded: () => void;
     intent?: AudioPreviewIntent;
     gain?: number;
     destination?: AudioNode;
+    schedule?: PreviewSchedule;
 };
 
 function allocatePreviewNodes(context: AudioContext, input: BufferPreviewInput, intent: AudioPreviewIntent) {
@@ -35,6 +52,46 @@ function allocatePreviewNodes(context: AudioContext, input: BufferPreviewInput, 
     return { source, gain };
 }
 
+type PreviewSource = { node: AudioBufferSourceNode; started: boolean };
+type PreviewSources = [PreviewSource, ...PreviewSource[]];
+
+type SegmentPlayback = {
+    context: AudioContext;
+    sources: PreviewSources;
+    segments: PreviewSegments;
+    connectSource: (node: AudioBufferSourceNode) => void;
+    onEnded: () => void;
+};
+
+function startPreviewSegments({ context, sources, segments, connectSource, onEnded }: SegmentPlayback): void {
+    const firstSource = sources[0];
+    const firstSegment = segments[0];
+    const programmed = [{ source: firstSource, segment: firstSegment }];
+    // Playback rate is k-rate. Give each tempo step a source with a
+    // constant rate so the boundary can fall on any frame of a quantum.
+    firstSource.node.onended = null;
+    let finalNode = firstSource.node;
+    for (const segment of segments.slice(1)) {
+        const node = createBufferSource();
+        const source = { node, started: false };
+        sources.push(source);
+        connectSource(node);
+        node.playbackRate.value = segment.playbackRate;
+        programmed.push({ source, segment });
+        finalNode = node;
+    }
+    firstSource.node.playbackRate.value = firstSegment.playbackRate;
+    finalNode.onended = onEnded;
+    if (context.currentTime >= firstSegment.startTime) {
+        throw new Error('The scheduled audio preview missed its start time.');
+    }
+    for (const { source, segment } of programmed) {
+        source.node.start(segment.startTime, segment.sourceOffset);
+        source.started = true;
+        source.node.stop(segment.endTime);
+    }
+}
+
 /** Play an exact held buffer under its admitting gesture, without entering the project cache. */
 export function playAudioBufferPreview(input: BufferPreviewInput): { stop: () => void; ready: Promise<void> } | null {
     if (input.gain !== undefined && (!Number.isFinite(input.gain) || input.gain < 0 || input.gain > 1)) {
@@ -46,27 +103,35 @@ export function playAudioBufferPreview(input: BufferPreviewInput): { stop: () =>
     }
     const context = getAudioContext();
     const { source, gain } = allocatePreviewNodes(context, input, intent);
-    let ended = false;
-    let started = false;
+    const sources: PreviewSources = [{ node: source, started: false }];
+    const destination = input.destination ?? context.destination;
+    const output = gain ?? destination;
+    const lifetime: { ended: boolean; disposeSchedule?: () => void } = { ended: false };
     const abort = () => finish(true);
-    const detach = () => {
-        source.onended = null;
-        intent.signal.removeEventListener('abort', abort);
+    const connectSource = (node: AudioBufferSourceNode) => {
+        node.buffer = input.buffer;
+        node.connect(output);
     };
     const finish = (stopSource: boolean, notify = true) => {
-        if (ended) {
+        if (lifetime.ended) {
             return;
         }
-        ended = true;
-        detach();
+        lifetime.ended = true;
+        intent.signal.removeEventListener('abort', abort);
         runAllEffects([
+            () => lifetime.disposeSchedule?.(),
             () => gain?.gain.setValueAtTime(0, context.currentTime),
-            () => {
-                if (stopSource && started) {
-                    source.stop();
-                }
-            },
-            () => source.disconnect(),
+            ...sources.map(({ node, started }) => () => {
+                node.onended = null;
+                runAllEffects([
+                    () => {
+                        if (stopSource && started) {
+                            node.stop();
+                        }
+                    },
+                    () => node.disconnect(),
+                ]);
+            }),
             () => gain?.disconnect(),
             () => intent.release(),
             () => {
@@ -76,50 +141,80 @@ export function playAudioBufferPreview(input: BufferPreviewInput): { stop: () =>
             },
         ]);
     };
+    function isCurrent(): boolean {
+        return !lifetime.ended && intent.isCurrent();
+    }
+
     const start = () => {
-        if (ended || !intent.isCurrent()) {
+        if (!isCurrent()) {
             finish(false);
             throw new Error('The audio preview gesture was superseded before playback.');
         }
         try {
-            started = true;
-            source.start();
+            if (!input.schedule) {
+                source.start();
+                sources[0].started = true;
+                return;
+            }
+            const schedule = input.schedule({
+                bufferDuration: input.buffer.duration,
+                sampleRate: context.sampleRate,
+                currentTime: context.currentTime,
+                stop: abort,
+            });
+            if (schedule === null) {
+                finish(false);
+                return;
+            }
+            if (!isCurrent()) {
+                schedule.dispose();
+                return;
+            }
+            lifetime.disposeSchedule = schedule.dispose;
+            startPreviewSegments({
+                context,
+                sources,
+                segments: schedule.segments,
+                connectSource,
+                onEnded: () => finish(false),
+            });
         } catch (error) {
-            finish(false, false);
+            finish(true, false);
             throw error;
         }
     };
-    try {
-        source.buffer = input.buffer;
-        const destination = input.destination ?? context.destination;
-        if (gain === null) {
-            source.connect(destination);
-        } else {
-            source.connect(gain);
-            gain.connect(destination);
-        }
+    function wireOutput(): void {
+        connectSource(source);
+        gain?.connect(destination);
         source.onended = () => finish(false);
         intent.signal.addEventListener('abort', abort);
+    }
+
+    let ready: Promise<void>;
+    try {
+        wireOutput();
         if (!intent.isCurrent()) {
             finish(false);
             return null;
         }
         if (intent.ready === undefined) {
             start();
+            ready = Promise.resolve();
+        } else {
+            ready = intent.ready.then(start);
         }
     } catch (error) {
         finish(false, false);
         throw error;
     }
-    const ready = intent.ready === undefined ? Promise.resolve() : intent.ready.then(start);
     void ready.catch((error: unknown) => {
         const wasCancelled = intent.signal.aborted;
-        if (!ended) {
+        if (!lifetime.ended) {
             finish(false);
         }
         if (!wasCancelled) {
             logger.warn(new Error('Audio preview could not restore its listening output', { cause: error }));
         }
     });
-    return { stop: () => finish(true), ready };
+    return lifetime.ended ? null : { stop: () => finish(true), ready };
 }
