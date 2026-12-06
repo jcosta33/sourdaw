@@ -158,19 +158,22 @@ describe('compileRuntimeGrinderNeuralPatch', () => {
         expect(result).toMatchObject({ status: 'invalid' });
     });
 
-    it('compiles and freezes a builtin neural patch carrying a non-negative integer neuralModelSlot', () => {
-        const result = compileRuntimeGrinderNeuralPatch(
-            createPatch({
-                patch: { neuralModelMode: 'builtin', neuralModelSlot: 2 },
-            })
-        );
+    it.each([0, 2])(
+        'compiles and freezes a builtin neural patch carrying non-negative integer neuralModelSlot %i',
+        (neuralModelSlot) => {
+            const result = compileRuntimeGrinderNeuralPatch(
+                createPatch({
+                    patch: { neuralModelMode: 'builtin', neuralModelSlot },
+                })
+            );
 
-        expect(result).toMatchObject({
-            status: 'compiled',
-            patch: { patch: { neuralModelMode: 'builtin', neuralModelSlot: 2 } },
-        });
-        expect(Object.isFrozen(result.status === 'compiled' ? result.patch.patch : null)).toBe(true);
-    });
+            expect(result).toMatchObject({
+                status: 'compiled',
+                patch: { patch: { neuralModelMode: 'builtin', neuralModelSlot } },
+            });
+            expect(Object.isFrozen(result.status === 'compiled' ? result.patch.patch : null)).toBe(true);
+        }
+    );
 
     it.each([
         ['negative neuralModelSlot', { neuralModelMode: 'builtin', neuralModelSlot: -1 }],

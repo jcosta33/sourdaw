@@ -34,6 +34,15 @@ function makeScalarOnlyParams(entry: ReturnType<typeof makeImportedEntry>): Reco
     };
 }
 
+function makeSavedParams(entry: ReturnType<typeof makeImportedEntry>): Record<string, number> {
+    return {
+        neuralEnabled: 1,
+        engineMode: 1,
+        neuralModelMode: 1,
+        ...Object.fromEntries(grinderNeuralProfileParams(entry.profile)),
+    };
+}
+
 describe('resolveGrinderImportedNeuralPatch', () => {
     it.each([
         ['partial digest words', { neuralCustomModelDigest0: 0xdead }],
@@ -112,5 +121,72 @@ describe('resolveGrinderImportedNeuralPatch', () => {
 
         expect(result.status).toBe('resolved');
         expect(JSON.parse(result.status === 'resolved' ? result.patch.modelJson : 'null')).toEqual(MODEL_A_DOCUMENT);
+    });
+
+    it('ignores earlier pre-digest library entries with matching scalars when resolving a valid 64-bit digest', () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const entryB = makeImportedEntry('amp-b', MODEL_B_DOCUMENT);
+        const legacyNoModel = {
+            ...entryA,
+            id: 'legacy-no-model',
+            profile: { ...entryA.profile, model: null, modelDigest: null },
+        };
+        const legacyWrongModel = {
+            ...entryB,
+            id: 'legacy-wrong-model',
+            profile: { ...entryA.profile, model: entryB.profile.model, modelDigest: null },
+        };
+        const digestParams = makeSavedParams(entryA);
+
+        const afterNoModel = resolveGrinderImportedNeuralPatch(digestParams, [legacyNoModel, entryA]);
+        expect(afterNoModel.status).toBe('resolved');
+        expect(afterNoModel.status === 'resolved' ? afterNoModel.modelDigest : null).toBe(entryA.profile.modelDigest);
+        expect(JSON.parse(afterNoModel.status === 'resolved' ? afterNoModel.patch.modelJson : 'null')).toEqual(
+            MODEL_A_DOCUMENT
+        );
+
+        const afterWrongModel = resolveGrinderImportedNeuralPatch(digestParams, [legacyWrongModel, entryA]);
+        expect(afterWrongModel.status).toBe('resolved');
+        expect(afterWrongModel.status === 'resolved' ? afterWrongModel.modelDigest : null).toBe(
+            entryA.profile.modelDigest
+        );
+        expect(JSON.parse(afterWrongModel.status === 'resolved' ? afterWrongModel.patch.modelJson : 'null')).toEqual(
+            MODEL_A_DOCUMENT
+        );
+    });
+
+    it('returns ambiguous regardless of entry order when a legacy scalar-only record matches both a model-less entry and a modeled entry', () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const legacyNoModel = {
+            ...entryA,
+            id: 'legacy-no-model',
+            profile: { ...entryA.profile, model: null, modelDigest: null },
+        };
+        const legacyParams = makeScalarOnlyParams(entryA);
+
+        expect(resolveGrinderImportedNeuralPatch(legacyParams, [legacyNoModel, entryA])).toEqual({
+            status: 'ambiguous',
+            reason: 'Imported Grinder NAM identity is ambiguous in the neural library',
+        });
+        expect(resolveGrinderImportedNeuralPatch(legacyParams, [entryA, legacyNoModel])).toEqual({
+            status: 'ambiguous',
+            reason: 'Imported Grinder NAM identity is ambiguous in the neural library',
+        });
+    });
+
+    it.each([
+        ['null digest word', { neuralCustomModelDigest0: null }],
+        ['string digest word', { neuralCustomModelDigest0: '0102' }],
+    ])('returns unavailable when a non-numeric %s accompanies matching scalars', (_label, badDigest) => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const parameterValues: Record<string, unknown> = {
+            ...makeScalarOnlyParams(entryA),
+            ...badDigest,
+        };
+
+        expect(resolveGrinderImportedNeuralPatch(parameterValues, [entryA])).toEqual({
+            status: 'unavailable',
+            reason: 'Imported Grinder NAM content is unavailable in the neural library',
+        });
     });
 });

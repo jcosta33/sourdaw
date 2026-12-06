@@ -6,10 +6,12 @@ import {
 
 import { grinderNeuralModelJson } from './GrinderNeuralModelJson';
 import { grinderNeuralProfileFromParamValues, grinderNeuralProfilesEqual } from './GrinderNeuralProfileParams';
-import { DEFAULT_PATCH, type GrinderImportedNeuralModel, type GrinderNeuralProfile } from './GrinderPatch';
-import { applyGrinderProjectParameters } from './GrinderProjectParameterMap';
+import { type GrinderImportedNeuralModel, type GrinderNeuralProfile } from './GrinderPatch';
 
-export type ResolvedGrinderImportedNeuralAudioPatch = Readonly<{
+const UNAVAILABLE_REASON = 'Imported Grinder NAM content is unavailable in the neural library';
+const AMBIGUOUS_REASON = 'Imported Grinder NAM identity is ambiguous in the neural library';
+
+type ResolvedGrinderImportedNeuralAudioPatch = Readonly<{
     neuralModelMode: 'imported';
     profile: GrinderNeuralProfile;
     modelJson: string;
@@ -21,13 +23,13 @@ export type GrinderImportedNeuralPatchResolution =
     | Readonly<{ status: 'unavailable'; reason: string }>
     | Readonly<{ status: 'ambiguous'; reason: string }>;
 
-export function hasGrinderImportedNeuralMode(parameterValues: Readonly<Record<string, unknown>>): boolean {
+function hasGrinderImportedNeuralMode(parameterValues: Readonly<Record<string, unknown>>): boolean {
     const mode = parameterValues[GRINDER_NEURAL_MODEL_MODE_KEY];
     return typeof mode === 'number' && mode > GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD;
 }
 
-export function carriesGrinderNeuralModelDigest(parameterValues: Readonly<Record<string, unknown>>): boolean {
-    return GRINDER_NEURAL_DIGEST_PARAM_KEYS.some((key) => typeof parameterValues[key] === 'number');
+function carriesGrinderNeuralModelDigest(parameterValues: Readonly<Record<string, unknown>>): boolean {
+    return GRINDER_NEURAL_DIGEST_PARAM_KEYS.some((key) => parameterValues[key] !== undefined);
 }
 
 export function needsGrinderNeuralLibraryRestore(parameterValues: Readonly<Record<string, unknown>>): boolean {
@@ -40,16 +42,36 @@ export function needsGrinderNeuralLibraryRestore(parameterValues: Readonly<Recor
     );
 }
 
-function findMatchingLibraryEntries(
-    libraryEntries: readonly GrinderImportedNeuralModel[],
-    carriesDigest: boolean,
-    recordProfile: GrinderNeuralProfile | null,
-    resolvedDigest: string | null
-): readonly GrinderImportedNeuralModel[] {
-    if (!carriesDigest && recordProfile) {
-        return libraryEntries.filter((entry) => grinderNeuralProfilesEqual(entry.profile, recordProfile));
+function resolveCandidateMatches(
+    matches: readonly GrinderImportedNeuralModel[],
+    carriesDigest: boolean
+): GrinderImportedNeuralPatchResolution {
+    if (matches.length === 0) {
+        if (carriesDigest) {
+            return { status: 'unavailable', reason: UNAVAILABLE_REASON };
+        }
+        return { status: 'none' };
     }
-    return libraryEntries.filter((entry) => entry.profile.modelDigest === resolvedDigest);
+    if (!carriesDigest && matches.every((entry) => !entry.profile.model && !entry.profile.modelDigest)) {
+        return { status: 'none' };
+    }
+    const firstWithModel = matches.find((entry) => entry.profile.model !== null);
+    if (!firstWithModel?.profile.model) {
+        return { status: 'unavailable', reason: UNAVAILABLE_REASON };
+    }
+    const modelJson = grinderNeuralModelJson(firstWithModel.profile.model);
+    if (matches.some((entry) => !entry.profile.model || grinderNeuralModelJson(entry.profile.model) !== modelJson)) {
+        return { status: 'ambiguous', reason: AMBIGUOUS_REASON };
+    }
+    return {
+        status: 'resolved',
+        modelDigest: firstWithModel.profile.modelDigest ?? '',
+        patch: {
+            neuralModelMode: 'imported',
+            profile: firstWithModel.profile,
+            modelJson,
+        },
+    };
 }
 
 /** Resolve the imported NAM audio patch from project parameters and neural library entries. */
@@ -62,40 +84,19 @@ export function resolveGrinderImportedNeuralPatch(
     }
     const carriesDigest = carriesGrinderNeuralModelDigest(parameterValues);
     const recordProfile = grinderNeuralProfileFromParamValues(parameterValues);
-    if (carriesDigest && !recordProfile?.modelDigest) {
-        return {
-            status: 'unavailable',
-            reason: 'Imported Grinder NAM content is unavailable in the neural library',
-        };
+    if (carriesDigest) {
+        const digest = recordProfile?.modelDigest;
+        if (!digest) {
+            return { status: 'unavailable', reason: UNAVAILABLE_REASON };
+        }
+        const matches = libraryEntries.filter((entry) => entry.profile.modelDigest === digest);
+        return resolveCandidateMatches(matches, true);
     }
-    const patch = applyGrinderProjectParameters(DEFAULT_PATCH, parameterValues, libraryEntries);
-    const profile = patch.neuralModelProfile;
-    if (!profile?.modelDigest && !carriesDigest) {
+    if (!recordProfile) {
         return { status: 'none' };
     }
-    if (!profile?.model) {
-        return {
-            status: 'unavailable',
-            reason: 'Imported Grinder NAM content is unavailable in the neural library',
-        };
-    }
-    const modelJson = grinderNeuralModelJson(profile.model);
-    const matches = findMatchingLibraryEntries(libraryEntries, carriesDigest, recordProfile, profile.modelDigest);
-    if (matches.some((entry) => !entry.profile.model || grinderNeuralModelJson(entry.profile.model) !== modelJson)) {
-        return {
-            status: 'ambiguous',
-            reason: 'Imported Grinder NAM identity is ambiguous in the neural library',
-        };
-    }
-    return {
-        status: 'resolved',
-        modelDigest: profile.modelDigest ?? '',
-        patch: {
-            neuralModelMode: 'imported',
-            profile,
-            modelJson,
-        },
-    };
+    const matches = libraryEntries.filter((entry) => grinderNeuralProfilesEqual(entry.profile, recordProfile));
+    return resolveCandidateMatches(matches, false);
 }
 
 /** Read the selected library content without retaining its mutable model objects. */

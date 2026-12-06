@@ -64,15 +64,18 @@ describe('GrinderProcessor neural patch (applyNeuralPatch)', () => {
         expect(m.neuralCustomInputDrive).toBeUndefined();
     });
 
-    it('applies neuralModelMode 0 followed by neuralModelSlot for an atomic builtin revert patch', async () => {
-        const processor = await createReadyGrinderProcessor();
-        patch(processor, { neuralModelMode: 'builtin', neuralModelSlot: 2 });
+    it.each([0, 2])(
+        'applies neuralModelMode 0 followed by neuralModelSlot %i for an atomic builtin revert patch',
+        async (neuralModelSlot) => {
+            const processor = await createReadyGrinderProcessor();
+            patch(processor, { neuralModelMode: 'builtin', neuralModelSlot });
 
-        expect(grinderSetParamCalls).toEqual([
-            { name: 'neuralModelMode', value: 0 },
-            { name: 'neuralModelSlot', value: 2 },
-        ]);
-    });
+            expect(grinderSetParamCalls).toEqual([
+                { name: 'neuralModelMode', value: 0 },
+                { name: 'neuralModelSlot', value: neuralModelSlot },
+            ]);
+        }
+    );
 
     it.each([
         ['negative slot', { neuralModelMode: 'builtin', neuralModelSlot: -1 }],
