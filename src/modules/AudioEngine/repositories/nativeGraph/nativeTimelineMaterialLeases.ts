@@ -61,8 +61,8 @@ type Owner = {
 // Only the real synchronous snapshot producer (and owned fixtures) can issue
 // this witness. A bare mutable AudioBuffer is never an immutable-content claim.
 const ownedSnapshots = new WeakMap<object, Readonly<{ sourceId: string; version: string; owner: Owner }>>();
-// A merged span must still fit a single fenced descriptor
-// (timeline_sample_lifecycle.rs MaterialDescriptor::bytes).
+// Fenced native prepare limits in timeline_sample_lifecycle.rs.
+const MAX_MATERIALS = 8_192;
 const MAX_MATERIAL_FRAMES = 48_000 * 600;
 // The native mapper rounds both the source/device ratio and the composed rate
 // to f32. Four f32 units of roundoff cover both roundings and the f64 math.
@@ -351,6 +351,46 @@ function planSourceMaterials(
     }
 }
 
+function fitMaterialCount(
+    sources: Map<string, Material>,
+    groups: ReadonlyMap<string, readonly Placement[]>,
+    placements: Map<number, PlacementBinding>
+): void {
+    const eligible = [...indexMaterials(sources.values()).values()].filter((rows) => {
+        const frames = rows[0]!.parent.descriptor.frames;
+        return rows.length > 1 && Number.isSafeInteger(frames) && frames > 0 && frames <= MAX_MATERIAL_FRAMES;
+    });
+    // Collapse the fewest parent sources. For equal savings, widen the
+    // smaller whole PCM allocation first.
+    eligible.sort((a, b) => {
+        const parentA = a[0]!.parent.descriptor;
+        const parentB = b[0]!.parent.descriptor;
+        return b.length - a.length || parentA.frames * parentA.channels - parentB.frames * parentB.channels;
+    });
+
+    let excess = sources.size - MAX_MATERIALS;
+    let count = 0;
+    while (excess > 0) {
+        const rows = eligible[count];
+        if (!rows) {
+            return;
+        }
+        excess -= rows.length - 1;
+        count++;
+    }
+    for (const rows of eligible.slice(0, count)) {
+        const { parent } = rows[0]!;
+        const whole = materialForSpan(parent, wholeSource(parent));
+        for (const row of rows) {
+            sources.delete(materialKey(row.descriptor));
+        }
+        sources.set(materialKey(whole.descriptor), whole);
+        for (const placement of groups.get(whole.descriptor.sourceId) ?? []) {
+            placeMaterial(whole, placement, placements);
+        }
+    }
+}
+
 function prepareSources(
     commands: readonly AudioGraphCommand[],
     replace: boolean,
@@ -395,6 +435,12 @@ function prepareSources(
         // retired publication does not gain new authority from a sibling prime.
         const primedRows = group[0]!.parent.isCurrent() ? (primedBySource.get(sourceId) ?? []) : [];
         planSourceMaterials(group, prior, primedRows, sources, placements);
+    }
+
+    // A fresh topology can fall back to a whole source at descriptor
+    // pressure. Additive updates leave their accepted history pinned.
+    if (mode !== 'whole' && (replace || !accepted) && sources.size > MAX_MATERIALS) {
+        fitMaterialCount(sources, groups, placements);
     }
 
     const requireCurrent = new Map(captured);
