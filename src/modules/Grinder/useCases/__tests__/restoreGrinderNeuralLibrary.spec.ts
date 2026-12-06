@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { restoreGrinderNeuralLibraryResult } from '../../repositories/neuralLibraryPersistence/restoreGrinderNeuralLibrary';
+import { withGrinderNeuralLibraryWriteLock } from '../../services/withGrinderNeuralLibraryWriteLock';
 import {
     DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
     grinderNeuralLibraryStore,
@@ -76,5 +77,28 @@ describe('restoreGrinderNeuralLibrary use case', () => {
         expect(state?.error).toBeNull();
         expect(state?.entries.map((entry) => entry.id)).toEqual(['imported-1']);
         expect(state?.hydrated).toBe(true);
+    });
+
+    it('serializes cold restore behind an in-flight neural library write lock', async () => {
+        const events: string[] = [];
+        const gate = Promise.withResolvers<void>();
+        const lockedWrite = withGrinderNeuralLibraryWriteLock(async () => {
+            events.push('write-start');
+            await gate.promise;
+            events.push('write-end');
+        });
+        restoreMock.mockImplementation(async () => {
+            events.push('restore-read');
+            return { ok: true, entries: [] };
+        });
+
+        const restoring = restoreGrinderNeuralLibrary();
+        await Promise.resolve();
+        expect(events).toEqual(['write-start']);
+
+        gate.resolve();
+        await Promise.all([lockedWrite, restoring]);
+
+        expect(events).toEqual(['write-start', 'write-end', 'restore-read']);
     });
 });

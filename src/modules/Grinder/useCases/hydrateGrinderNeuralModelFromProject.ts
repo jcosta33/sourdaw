@@ -18,6 +18,7 @@ type HydrateGrinderNeuralModelInput = {
     deviceId: string;
     logger: Pick<Logger, 'warn'>;
     force: boolean;
+    webOnly?: boolean;
 };
 
 type LiveGrinderTarget = {
@@ -25,6 +26,18 @@ type LiveGrinderTarget = {
     deviceId: string;
     parameterValues: Record<string, number>;
 };
+
+function pushNeuralPatch(live: LiveGrinderTarget, patch: Record<string, unknown>, webOnly: boolean): void {
+    const args: [string, string, Record<string, unknown>, { webOnly?: boolean }?] = [
+        live.trackId,
+        live.deviceId,
+        patch,
+    ];
+    if (webOnly) {
+        args.push({ webOnly: true });
+    }
+    updateDevicePatch(...args);
+}
 
 function readLiveGrinderTarget(deviceId: string): LiveGrinderTarget | null {
     const target = resolveEligibleDeviceWriteTarget(deviceId);
@@ -74,23 +87,22 @@ function reportHydrationIssue(
 function applyResolvedHydration(
     live: LiveGrinderTarget,
     resolved: GrinderImportedNeuralPatchResolution,
-    force: boolean,
-    logger: Pick<Logger, 'warn'>
+    options: { force: boolean; webOnly: boolean; logger: Pick<Logger, 'warn'> }
 ): void {
     if (resolved.status === 'none') {
         grinderNeuralHydration.clearHydrated(live.deviceId);
         return;
     }
     if (resolved.status === 'unavailable' || resolved.status === 'ambiguous') {
-        reportHydrationIssue(live, resolved.reason, force, logger);
+        reportHydrationIssue(live, resolved.reason, options.force, options.logger);
         return;
     }
-    if (!force && grinderNeuralHydration.lastHydratedDigest(live.deviceId) === resolved.modelDigest) {
+    if (!options.force && grinderNeuralHydration.lastHydratedDigest(live.deviceId) === resolved.modelDigest) {
         return;
     }
     grinderNeuralHydration.markHydrated(live.deviceId, resolved.modelDigest);
     replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
-    updateDevicePatch(live.trackId, live.deviceId, resolved.patch);
+    pushNeuralPatch(live, resolved.patch, options.webOnly);
 }
 
 async function restoreLibraryAndReReadTarget(
@@ -119,20 +131,36 @@ async function restoreLibraryAndReReadTarget(
     return { live: current, resolved };
 }
 
+function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: boolean; webOnly: boolean }): void {
+    const wasHydrated = grinderNeuralHydration.lastHydratedDigest(live.deviceId) !== undefined;
+    grinderNeuralHydration.recordExplicitSync(live.deviceId, null);
+    if (!wasHydrated || options.force) {
+        return;
+    }
+    replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
+    pushNeuralPatch(live, { neuralModelMode: 'builtin' }, options.webOnly);
+}
+
 /**
  * Hydrate a live Grinder node with its persisted imported `.nam` neural model
  * from project truth without requiring `GrinderPanel` to mount. Restores the
- * neural library from IndexedDB on demand and fences stale async completions
- * across device removal, reload, project switch, or subsequent edits.
+ * neural library from IndexedDB on demand, handles CRDT revert-to-builtin
+ * transitions, and fences stale async completions across device removal,
+ * reload, project switch, or subsequent edits.
  */
 export async function hydrateGrinderNeuralModelFromProject({
     deviceId,
     logger,
     force,
+    webOnly = false,
 }: HydrateGrinderNeuralModelInput): Promise<void> {
     const initial = readLiveGrinderTarget(deviceId);
-    if (!initial || !needsGrinderNeuralLibraryRestore(initial.parameterValues)) {
+    if (!initial) {
         grinderNeuralHydration.clearHydrated(deviceId);
+        return;
+    }
+    if (!needsGrinderNeuralLibraryRestore(initial.parameterValues)) {
+        revertToBuiltinIfHydrated(initial, { force, webOnly });
         return;
     }
 
@@ -162,5 +190,5 @@ export async function hydrateGrinderNeuralModelFromProject({
     if (!grinderNeuralHydration.isCurrent(deviceId, token)) {
         return;
     }
-    applyResolvedHydration(live, resolved, force, logger);
+    applyResolvedHydration(live, resolved, { force, webOnly, logger });
 }

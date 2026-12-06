@@ -42,7 +42,7 @@ export const grinderNeuralHydration = {
         lastHydratedDigestByDevice.delete(deviceId);
         lastIssueKeyByDevice.delete(deviceId);
     },
-    recordExplicitSync(deviceId: string, modelDigest: string | null): void {
+    recordExplicitSync(deviceId: string, modelDigest: string | null): { projectEpoch: number; generation: number } {
         const generation = (generationByDevice.get(deviceId) ?? 0) + 1;
         generationByDevice.set(deviceId, generation);
         lastIssueKeyByDevice.delete(deviceId);
@@ -51,6 +51,7 @@ export const grinderNeuralHydration = {
         } else {
             lastHydratedDigestByDevice.set(deviceId, modelDigest);
         }
+        return { projectEpoch, generation };
     },
     resetForProject(): void {
         projectEpoch += 1;

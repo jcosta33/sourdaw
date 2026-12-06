@@ -9,7 +9,8 @@ import { hydrateGrinderNeuralModelFromProject } from './hydrateGrinderNeuralMode
 
 /**
  * Reconcile every Grinder device's imported `.nam` neural model against
- * project truth after document-origin changes (project load, undo, peer sync).
+ * project truth after document-origin changes (project load, undo, peer sync),
+ * including transitions from an imported capture back to a built-in model.
  */
 export function reconcileGrinderNeuralModelsFromProject(): void {
     const tracks = getTrackStoreState()?.tracks ?? [];
@@ -18,7 +19,8 @@ export function reconcileGrinderNeuralModelsFromProject(): void {
             if (device.type !== DEVICE_TYPE_IDS.grinder) {
                 continue;
             }
-            if (!needsGrinderNeuralLibraryRestore(device.parameterValues)) {
+            const needsRestore = needsGrinderNeuralLibraryRestore(device.parameterValues);
+            if (!needsRestore && grinderNeuralHydration.lastHydratedDigest(device.id) === undefined) {
                 grinderNeuralHydration.clearHydrated(device.id);
                 continue;
             }

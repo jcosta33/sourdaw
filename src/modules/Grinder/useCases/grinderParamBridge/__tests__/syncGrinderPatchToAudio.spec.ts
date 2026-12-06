@@ -610,4 +610,30 @@ mic2Gain=0`.split('\n');
         expect(grinderNeuralHydration.isCurrent(ref.deviceId, nextToken)).toBe(false);
         expect(grinderNeuralHydration.lastHydratedDigest(ref.deviceId)).toBeUndefined();
     });
+
+    it('invalidates the hydration token without marking a digest when an imported profile lacks modelJson', () => {
+        grinderNeuralHydration.resetForProject();
+        const inFlightToken = grinderNeuralHydration.begin(ref.deviceId);
+        const entry = parseGrinderNamFile({
+            file_name: 'model-less.nam',
+            file_text: JSON.stringify({
+                architecture: 'Linear',
+                version: '0.5.4',
+                sample_rate: 48_000,
+                config: { receptive_field: 2, bias: false },
+                weights: [0.25, -0.5],
+            }),
+        });
+
+        run(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: { ...entry.profile, model: null },
+            })
+        );
+
+        expect(grinderNeuralHydration.isCurrent(ref.deviceId, inFlightToken)).toBe(false);
+        expect(grinderNeuralHydration.lastHydratedDigest(ref.deviceId)).toBeUndefined();
+    });
 });

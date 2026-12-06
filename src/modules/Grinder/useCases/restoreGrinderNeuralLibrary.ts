@@ -1,37 +1,40 @@
 import { restoreGrinderNeuralLibraryResult } from '../repositories/neuralLibraryPersistence/restoreGrinderNeuralLibrary';
+import { withGrinderNeuralLibraryWriteLock } from '../services/withGrinderNeuralLibraryWriteLock';
 import { setGrinderNeuralLibraryState } from '../stores/grinderNeuralLibraryStore';
 
 let inFlightRestore: Promise<void> | null = null;
 
 async function runRestore(): Promise<void> {
     setGrinderNeuralLibraryState({ loading: true, error: null });
-    let result: Awaited<ReturnType<typeof restoreGrinderNeuralLibraryResult>>;
-    try {
-        result = await restoreGrinderNeuralLibraryResult();
-    } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        setGrinderNeuralLibraryState({ loading: false, error: message });
-        throw error;
-    }
+    await withGrinderNeuralLibraryWriteLock(async () => {
+        let result: Awaited<ReturnType<typeof restoreGrinderNeuralLibraryResult>>;
+        try {
+            result = await restoreGrinderNeuralLibraryResult();
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            setGrinderNeuralLibraryState({ loading: false, error: message });
+            throw error;
+        }
 
-    if (!result.ok) {
-        // Surface the differentiated quota / schema / permission failure instead
-        // of collapsing it to an empty library, which is indistinguishable from
-        // "nothing was ever imported".
+        if (!result.ok) {
+            // Surface the differentiated quota / schema / permission failure instead
+            // of collapsing it to an empty library, which is indistinguishable from
+            // "nothing was ever imported".
+            setGrinderNeuralLibraryState({
+                hydrated: true,
+                loading: false,
+                error: result.error.message,
+                entries: [],
+            });
+            return;
+        }
+
         setGrinderNeuralLibraryState({
             hydrated: true,
             loading: false,
-            error: result.error.message,
-            entries: [],
+            error: null,
+            entries: result.entries,
         });
-        return;
-    }
-
-    setGrinderNeuralLibraryState({
-        hydrated: true,
-        loading: false,
-        error: null,
-        entries: result.entries,
     });
 }
 

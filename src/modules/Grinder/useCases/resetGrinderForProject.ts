@@ -2,6 +2,7 @@ import { grinderStore } from '../stores/grinderStore';
 import { grinderTelemetryStore } from '../stores/grinderTelemetryStore';
 
 import { grinderNeuralHydration } from './grinderNeuralHydrationState';
+import { rectifierHeavyInstallations } from './grinderParamBridge/rectifierHeavyInstallationState';
 
 /**
  * End every Grinder instance at a project switch. The persistent patch state,
@@ -10,6 +11,7 @@ import { grinderNeuralHydration } from './grinderNeuralHydrationState';
  */
 export function resetGrinderForProject(): void {
     grinderNeuralHydration.resetForProject();
+    rectifierHeavyInstallations.clear();
     grinderStore.set({});
     grinderTelemetryStore.set({});
 }

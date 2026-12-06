@@ -416,8 +416,8 @@ async function createAndHydrateOfflineDevice({
     const hydrationState = { completed: false };
     const prepare = resolveCapturedOfflineSetup(context.instruments, device.id);
     const refuseFailure = refuseFaustFailure || device.type === 'grinder';
-    const runSetup = (port: MessagePort, applyPatch?: (patch: Record<string, unknown>) => void) =>
-        runOfflineInstrumentSetup({
+    function runSetup(port: MessagePort, applyPatch?: (patch: Record<string, unknown>) => void): Promise<void> {
+        return runOfflineInstrumentSetup({
             device,
             port,
             applyPatch,
@@ -426,6 +426,7 @@ async function createAndHydrateOfflineDevice({
             signal: context.cancellationSignal,
             refuseFailure,
         });
+    }
 
     let strategy: AudioDeviceStrategy;
     if (device.type === 'grinder') {
@@ -437,19 +438,21 @@ async function createAndHydrateOfflineDevice({
         strategy = await deviceRegistry.createDevice(ctx, device);
     }
 
-    if (!hydrationState.completed) {
-        const workletPort = resolveWorkletPort(strategy.node.inputNode);
-        if (workletPort) {
-            try {
-                await runSetup(workletPort);
-            } catch (error) {
-                destroyStrategyQuietly(strategy, device, logger);
-                if (device.type === 'grinder' && !isOfflineGrinderSetupError(error)) {
-                    throw createOfflineGrinderSetupError(error);
-                }
-                throw error;
-            }
+    if (hydrationState.completed) {
+        return strategy;
+    }
+    const workletPort = resolveWorkletPort(strategy.node.inputNode);
+    if (!workletPort) {
+        return strategy;
+    }
+    try {
+        await runSetup(workletPort);
+    } catch (error) {
+        destroyStrategyQuietly(strategy, device, logger);
+        if (device.type === 'grinder' && !isOfflineGrinderSetupError(error)) {
+            throw createOfflineGrinderSetupError(error);
         }
+        throw error;
     }
     return strategy;
 }

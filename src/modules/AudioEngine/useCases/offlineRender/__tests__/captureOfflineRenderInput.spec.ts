@@ -1,34 +1,44 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createTrack } from '#/modules/Arrangement/useCases';
-import {
-    DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
-    grinderNeuralLibraryStore,
-    readGrinderNeuralModelContent,
-} from '#/modules/Grinder/stores';
+import { DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, grinderNeuralLibraryStore } from '#/modules/Grinder/stores';
 import { projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
 import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
-import { neuralModelContent } from '../../livePlayback/neuralModelContent';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
 import { type OfflineRenderProjectSource, type OfflineRenderRuntimeSource } from '../OfflineRenderSource';
 
-function makeProjectWithImportedGrinder(): OfflineRenderProjectSource {
+const LEGACY_IMPORTED_SCALARS = {
+    neuralEnabled: 1,
+    engineMode: 1,
+    neuralModelMode: 1,
+    neuralCustomTier: 0,
+    neuralCustomInputDrive: 1.2,
+    neuralCustomAsymmetry: 0.1,
+    neuralCustomOutputTrim: 0.9,
+    neuralCustomContourMix: 0.3,
+    neuralCustomLstmBias: 0.05,
+};
+
+function makeProjectWithGrinder(device: {
+    id: string;
+    type?: string;
+    bypassed?: boolean;
+    mutedTrack?: boolean;
+    parameterValues: Record<string, number>;
+}): OfflineRenderProjectSource {
     const track = {
         ...createTrack({ id: 'guitar-1', name: 'Guitar', kind: 'audio' }),
+        muted: device.mutedTrack ?? false,
         devices: [
             {
-                id: 'grinder-1',
+                id: device.id,
                 name: 'Grinder',
-                type: 'grinder',
-                bypassed: false,
-                parameterValues: {
-                    neuralEnabled: 1,
-                    engineMode: 1,
-                    neuralModelMode: 1,
-                    neuralCustomModelDigest0: 0xdeadbeef,
-                },
+                type: device.type ?? 'grinder',
+                bypassed: device.bypassed ?? false,
+                parameterValues: device.parameterValues,
             },
         ],
     };
@@ -64,7 +74,7 @@ describe('captureOfflineRenderInput', () => {
     beforeEach(() => {
         grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
         configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
-        neuralModelContent.configure({ modelContent: readGrinderNeuralModelContent });
+        registerDeviceEnginePorts();
     });
 
     afterEach(() => {
@@ -78,11 +88,106 @@ describe('captureOfflineRenderInput', () => {
 
         const captured = captureOfflineRenderInput(
             { durationBeats: 4, sampleRate: 48_000 },
-            { project: makeProjectWithImportedGrinder(), runtime: makeEmptyRuntime() }
+            {
+                project: makeProjectWithGrinder({
+                    id: 'grinder-1',
+                    parameterValues: {
+                        neuralEnabled: 1,
+                        engineMode: 1,
+                        neuralModelMode: 1,
+                        neuralCustomModelDigest0: 0xdeadbeef,
+                    },
+                }),
+                runtime: makeEmptyRuntime(),
+            }
         );
 
         expect(captureOfflineInstrument).toHaveBeenCalledTimes(1);
         expect(captured.instruments.get('grinder-1')).toBe(capturedInstrument);
         expect(captured.nativeDevices.has('grinder-1')).toBe(false);
+    });
+
+    it('skips synchronous native projection for partial digests (Digest1..3 without Digest0), including bypassed/muted tracks and mixed case', () => {
+        const capturedInstrument = vi.fn(async () => {});
+        setAudioDeviceRuntimeSink({ captureOfflineInstrument: vi.fn(() => capturedInstrument) });
+
+        for (const scenario of [
+            {
+                id: 'grinder-d2',
+                type: 'Grinder',
+                bypassed: false,
+                mutedTrack: false,
+                digestKey: 'neuralCustomModelDigest2',
+            },
+            {
+                id: 'grinder-bypassed',
+                type: 'grinder',
+                bypassed: true,
+                mutedTrack: false,
+                digestKey: 'neuralCustomModelDigest1',
+            },
+            {
+                id: 'grinder-muted',
+                type: 'grinder',
+                bypassed: false,
+                mutedTrack: true,
+                digestKey: 'neuralCustomModelDigest3',
+            },
+        ]) {
+            const captured = captureOfflineRenderInput(
+                { durationBeats: 4, sampleRate: 48_000 },
+                {
+                    project: makeProjectWithGrinder({
+                        id: scenario.id,
+                        type: scenario.type,
+                        bypassed: scenario.bypassed,
+                        mutedTrack: scenario.mutedTrack,
+                        parameterValues: { neuralModelMode: 1, [scenario.digestKey]: 0x1234 },
+                    }),
+                    runtime: makeEmptyRuntime(),
+                }
+            );
+
+            expect(captured.instruments.get(scenario.id)).toBe(capturedInstrument);
+            expect(captured.nativeDevices.has(scenario.id)).toBe(false);
+        }
+    });
+
+    it('skips synchronous native projection for a legacy scalar-only imported Grinder without digest words', () => {
+        const capturedInstrument = vi.fn(async () => {});
+        setAudioDeviceRuntimeSink({ captureOfflineInstrument: vi.fn(() => capturedInstrument) });
+
+        const captured = captureOfflineRenderInput(
+            { durationBeats: 4, sampleRate: 48_000 },
+            {
+                project: makeProjectWithGrinder({
+                    id: 'grinder-legacy',
+                    parameterValues: LEGACY_IMPORTED_SCALARS,
+                }),
+                runtime: makeEmptyRuntime(),
+            }
+        );
+
+        expect(captured.instruments.get('grinder-legacy')).toBe(capturedInstrument);
+        expect(captured.nativeDevices.has('grinder-legacy')).toBe(false);
+    });
+
+    it('still captures nativeDevices for a built-in Grinder (positive control)', () => {
+        const capturedInstrument = vi.fn(async () => {});
+        setAudioDeviceRuntimeSink({ captureOfflineInstrument: vi.fn(() => capturedInstrument) });
+
+        const captured = captureOfflineRenderInput(
+            { durationBeats: 4, sampleRate: 48_000 },
+            {
+                project: makeProjectWithGrinder({
+                    id: 'grinder-builtin',
+                    parameterValues: { neuralEnabled: 1, neuralModelMode: 0, neuralModelSlot: 2 },
+                }),
+                runtime: makeEmptyRuntime(),
+            }
+        );
+
+        expect(captured.instruments.get('grinder-builtin')).toBe(capturedInstrument);
+        expect(captured.nativeDevices.has('grinder-builtin')).toBe(true);
     });
 });

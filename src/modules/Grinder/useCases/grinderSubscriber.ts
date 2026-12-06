@@ -31,6 +31,7 @@ export function initGrinderSubscribers(input: {
             deviceId: payload.deviceId,
             logger: input.logger,
             force: true,
+            webOnly: true,
         });
     });
     const unsubRemoved = input.eventBus.on('audioDevice.removed', (payload) => {

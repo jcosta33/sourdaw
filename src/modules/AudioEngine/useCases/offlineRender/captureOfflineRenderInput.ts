@@ -8,6 +8,7 @@ import { projectDeviceForNativeBody } from '../livePlayback/projectDeviceForNati
 import { captureOfflineRenderRuntimeInput } from './captureOfflineRenderRuntimeInput';
 import { captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { type OfflineRenderProjectSource, type OfflineRenderRuntimeSource } from './OfflineRenderSource';
+import { requiresOfflineGrinderNeuralHydration } from './requiresOfflineGrinderNeuralHydration';
 import { resolveHistoryAwareRenderContext } from './resolveHistoryAwareRenderContext';
 import { type OfflineRenderOptions } from './types';
 
@@ -16,12 +17,13 @@ function captureNativeDeviceProjection(
     sink: ReturnType<typeof getAudioDeviceRuntimeSink>,
     calibrationByDevice: ReadonlyMap<string, Readonly<Record<string, number>> | null>
 ): ReturnType<typeof projectDeviceForNativeBody> | null {
-    // A Grinder carrying digest words always degrades to Web Audio in
-    // `selectOfflineRenderEngine` (#3774), where `prepareOfflineGrinder`
-    // restores the neural library asynchronously before resolving the
-    // model. Skipping synchronous native projection here avoids failing
-    // on a cold boot before that async restore can run.
-    if (device.type === 'grinder' && device.parameterValues.neuralCustomModelDigest0 !== undefined) {
+    // A Grinder carrying digest words or a legacy imported scalar profile
+    // degrades to Web Audio in `selectOfflineRenderEngine` (#3774), where
+    // `prepareOfflineGrinder` restores the neural library asynchronously before
+    // resolving the model. Skipping synchronous native projection here avoids
+    // crashing on a cold boot (including partial digests on bypassed/muted
+    // tracks) before that async restore can run.
+    if (requiresOfflineGrinderNeuralHydration(device)) {
         return null;
     }
     return projectDeviceForNativeBody(device, {

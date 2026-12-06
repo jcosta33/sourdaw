@@ -205,4 +205,23 @@ describe('native Grinder model patch route', () => {
             values: { neuralModelSlot: 1, neuralModelMode: 0 },
         });
     });
+
+    it('writes only the Web Audio node and skips native delivery when webOnly is true', () => {
+        projectHolding(createDevice({ id: 'd-nam-web', type: 'grinder' }));
+        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
+        vi.mocked(audioEngine.updateDevicePatch).mockClear();
+        vi.mocked(sendNativeGrinderNeuralPatch).mockClear();
+        vi.mocked(sendNativeDeviceParameters).mockClear();
+        const patch = {
+            neuralModelMode: 'imported',
+            modelJson: '{"architecture":"Linear","weights":[0.5]}',
+            profile: { modelDigest: 'hint' },
+        };
+
+        updateDevicePatch('t1', 'd-nam-web', patch, { webOnly: true });
+
+        expect(audioEngine.updateDevicePatch).toHaveBeenCalledExactlyOnceWith('t1', 'd-nam-web', patch);
+        expect(sendNativeGrinderNeuralPatch).not.toHaveBeenCalled();
+        expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
+    });
 });

@@ -13,14 +13,13 @@ import { grinderNeuralHydration } from '../grinderNeuralHydrationState';
 import { buildRectifierHeavyPlayback } from './buildRectifierHeavyPlayback';
 import { getRectifierHeavyPresetImage } from './getRectifierHeavyPresetImage';
 import { paramBatcher } from './helpers';
+import { rectifierHeavyInstallations } from './rectifierHeavyInstallationState';
 
 type Payload = GrinderFactoryPresetAction['payload'];
 type Dependencies = Readonly<{
     play: typeof applyRuntimeGrinderPreset;
     readEffectiveValue: Parameters<typeof buildRectifierHeavyPlayback>[2];
 }>;
-
-const latestPresetInstallations = new Map<string, object>();
 
 function currentProjectValues(payload: Payload): Record<string, number> | null {
     const { trackId, deviceId } = payload;
@@ -61,13 +60,14 @@ export async function applyRectifierHeavyRuntime(
     }
     const { deviceId } = payload;
     const installation = {};
-    latestPresetInstallations.set(deviceId, installation);
+    rectifierHeavyInstallations.set(deviceId, installation);
+    let syncToken: { projectEpoch: number; generation: number } | null = null;
     try {
         const playback = buildRectifierHeavyPlayback(payload, values, readEffectiveValue);
         for (const { parameterId } of playback.web.parameters) {
             paramBatcher.cancel(`${deviceId}:${parameterId}`);
         }
-        grinderNeuralHydration.recordExplicitSync(
+        syncToken = grinderNeuralHydration.recordExplicitSync(
             deviceId,
             readPlaybackNeuralDigest(values, playback.native.modelJson)
         );
@@ -78,16 +78,20 @@ export async function applyRectifierHeavyRuntime(
         replaceGrinderProjectParameters(deviceId, values, name);
         await installed;
     } catch (error) {
-        if (latestPresetInstallations.get(deviceId) === installation) {
+        if (syncToken && grinderNeuralHydration.isCurrent(deviceId, syncToken)) {
             grinderNeuralHydration.clearHydrated(deviceId);
-            if (currentProjectValues(payload)) {
-                logger.error(new Error('Could not synchronize the Grinder preset to live audio', { cause: error }));
-                notifyUser('Grinder saved the preset change, but live audio could not confirm it.', 'warning');
-            }
         }
+        if (rectifierHeavyInstallations.get(deviceId) !== installation) {
+            return;
+        }
+        if (!currentProjectValues(payload)) {
+            return;
+        }
+        logger.error(new Error('Could not synchronize the Grinder preset to live audio', { cause: error }));
+        notifyUser('Grinder saved the preset change, but live audio could not confirm it.', 'warning');
     } finally {
-        if (latestPresetInstallations.get(deviceId) === installation) {
-            latestPresetInstallations.delete(deviceId);
+        if (rectifierHeavyInstallations.get(deviceId) === installation) {
+            rectifierHeavyInstallations.delete(deviceId);
         }
     }
 }
