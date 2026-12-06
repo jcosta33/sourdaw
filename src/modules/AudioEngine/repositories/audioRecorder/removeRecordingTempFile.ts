@@ -14,7 +14,7 @@ import { type RecordingSession } from './recordingSession';
  * created (initialization failed before `getFileHandle`). A missing entry is
  * fine; anything else is logged and dropped — the startup sweep retries.
  */
-export function removeRecordingTempFile(session: RecordingSession): void {
+export function removeRecordingTempFile(session: Pick<RecordingSession, 'tempFile'>): void {
     const { tempFile } = session;
     session.tempFile = null;
     if (tempFile === null || typeof navigator.storage?.getDirectory !== 'function') {

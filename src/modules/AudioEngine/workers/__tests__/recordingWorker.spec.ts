@@ -469,6 +469,15 @@ describe('buildWavHeader', () => {
         expect(view.getUint32(40, true)).toBe(100 * 4); // data size
     });
 
+    it('writes stereo IEEE-float format without doubling the interleaved sample count', () => {
+        const view = new DataView(mod.buildWavHeader(514, 48000, 2));
+        expect(view.getUint16(22, true)).toBe(2);
+        expect(view.getUint32(28, true)).toBe(384000);
+        expect(view.getUint16(32, true)).toBe(8);
+        expect(view.getUint32(40, true)).toBe(2056);
+        expect(() => mod.buildWavHeader(513, 48000, 2)).toThrow(RangeError);
+    });
+
     it('accepts the largest representable mono float32 RIFF and rejects the next sample', () => {
         const header = mod.buildWavHeader(MAX_MONO_FLOAT32_RIFF_SAMPLES, 48000);
         const view = new DataView(header);

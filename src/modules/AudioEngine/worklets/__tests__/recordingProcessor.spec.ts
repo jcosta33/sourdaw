@@ -165,6 +165,42 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         expect(publishedSampleZeroFrame(control)).toBe(0);
     });
 
+    it('publishes stereo as complete left/right pairs across wrap on the same frame clock', () => {
+        const { sab, control, ring } = makeSab(6);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start' });
+        vi.stubGlobal('currentFrame', 200);
+        proc.process([[new Float32Array([1, 2]), new Float32Array([-1, -2])]]);
+        vi.stubGlobal('currentFrame', 202);
+        proc.process([[new Float32Array([3, 4]), new Float32Array([-3, -4])]]);
+        send(proc, { type: 'stop' });
+
+        expect(Array.from(ring)).toEqual([4, -4, 2, -2, 3, -3]);
+        expect(publishedCount(control)).toBe(8);
+        expect(publishedSampleZeroFrame(control)).toBe(200);
+        expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'stopped', publishedSampleCount: 8 });
+    });
+
+    it('fails instead of publishing a partial stereo quantum', () => {
+        const { sab, control } = makeSab(8);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start' });
+        expect(proc.process([[new Float32Array([1, 2])]])).toBe(false);
+        expect(publishedCount(control)).toBe(0);
+        expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'invalid-capture-input' });
+    });
+
+    it('rejects a discontinuity rather than dating later stereo frames to the discarded interval', () => {
+        const { sab, control } = makeSab(8);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start' });
+        vi.stubGlobal('currentFrame', 300);
+        proc.process([[new Float32Array([1]), new Float32Array([-1])]]);
+        vi.stubGlobal('currentFrame', 302);
+        expect(proc.process([[new Float32Array([2]), new Float32Array([-2])]])).toBe(false);
+        expect(publishedCount(control)).toBe(2);
+    });
+
     it('stop sets inactive and acknowledges the final cumulative sample count', () => {
         const { sab, control } = makeSab(16);
         send(proc, { type: 'init', sab });

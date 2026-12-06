@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 
+import { liveLoopRecordingTempFiles } from './loopRecordingTempFiles';
 import { activeSessions } from './recordingSession';
 
 /** Every take's OPFS temp file: `rec-tmp-<uuid>.pcm`, minted by
@@ -56,6 +57,9 @@ async function sweep(): Promise<string[]> {
         [string, FileSystemFileHandle | FileSystemDirectoryHandle]
     >) {
         if (handle.kind !== 'file' || !RECORDING_TEMP_FILE_PATTERN.test(name) || isLiveSessionName(name)) {
+            continue;
+        }
+        if (liveLoopRecordingTempFiles.has(name)) {
             continue;
         }
         try {

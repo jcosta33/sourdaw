@@ -138,6 +138,24 @@ describe('sweepAbandonedRecordingTempFilesOnce', () => {
         expect(root.files.has('rec-tmp-late-session.pcm')).toBe(true);
     });
 
+    it('spares a live Loop Station backing without registering an arrangement session', async () => {
+        const { liveLoopRecordingTempFiles } = await import('../loopRecordingTempFiles');
+        const root = new FakeRecordingRoot();
+        const name = 'rec-tmp-live-slot.pcm';
+        root.files.set(name, { kind: 'file' });
+        root.files.set('rec-tmp-crashed-take.pcm', { kind: 'file' });
+        install_recording_storage(root);
+        liveLoopRecordingTempFiles.add(name);
+        try {
+            sweep();
+            await vi.waitFor(() => expect(root.removed).toEqual(['rec-tmp-crashed-take.pcm']));
+            expect(root.files.has(name)).toBe(true);
+            expect(activeSessions.size).toBe(0);
+        } finally {
+            liveLoopRecordingTempFiles.delete(name);
+        }
+    });
+
     it('finds nothing to do when OPFS is unavailable', async () => {
         install_recording_storage(null);
 
