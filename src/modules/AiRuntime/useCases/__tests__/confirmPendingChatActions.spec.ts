@@ -2,6 +2,7 @@ import { clone } from '@automerge/automerge';
 import { parse as parsePersistedValue } from 'superjson';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { asBaseAudioContext, createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { logger } from '#/infra/logger/appLogger';
@@ -63,6 +64,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { type ActionHandler, type AppAction, type AppActionType } from '#/utils/handlerContract';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import { MISSING_EXACT_CHECKPOINT_RECOVERY_REASON } from '../../models/GetPendingEffectRecoveryPolicy';
 import { agentRunStore, readAgentRunState, sanitizeAgentRunState } from '../../stores/agentRunStore';
 import { aiActionHistoryStore, clearAiHistory } from '../../stores/aiActionHistoryStore';
@@ -590,6 +592,10 @@ function createIdempotentReplayCancelledResult(
     };
 }
 
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
 describe('confirmPendingChatActions transaction admission', () => {
     beforeEach(() => {
         stemResourceMocks.releasePreviewAudioBuffer.mockClear();
@@ -639,7 +645,6 @@ describe('confirmPendingChatActions transaction admission', () => {
         clearUndoHistory();
         clearAiHistory();
         clearPendingActionConfirmations();
-        commandProjectRevisionPort.setProvider(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         removeCrdtDoc('root');
     });
@@ -4522,7 +4527,7 @@ describe('confirmPendingChatActions transaction admission', () => {
             }),
         ]);
 
-        const persistedState = window.localStorage.getItem('sourdaw-agent-runs');
+        const persistedState = readPersistedAgentRunText();
         if (!persistedState) {
             throw new Error('Expected mixed pending-effect recovery to be persisted.');
         }

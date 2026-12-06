@@ -60,6 +60,45 @@ function cloneForReplay(action: AppAction): AppAction {
     return structuredClone(action);
 }
 
+// A recorded inverse guards itself against the state it was captured from. A macro replays intent on
+// whatever the project holds now, so it keeps the request and drops the guard and the captured beats.
+function cloneNudgeClipForReplay(action: ActionOf<'nudgeClip'>): AppAction {
+    const replay = structuredClone(action);
+    delete replay.payload.expectedStartBeat;
+    delete replay.payload.expectedPlacement;
+    delete replay.payload.placement;
+    delete replay.payload.expectedAutomationLanes;
+    delete replay.payload.automationLanes;
+    return replay;
+}
+
+function cloneTrimClipStartForReplay(action: ActionOf<'trimClipStart'>): AppAction {
+    const replay = structuredClone(action);
+    delete replay.payload.expectedStartBeat;
+    delete replay.payload.expectedMidiOffsetBeats;
+    delete replay.payload.expectedLoopOriginBeat;
+    delete replay.payload.appliedLoopOriginBeat;
+    return replay;
+}
+
+function cloneTrimClipEndForReplay(action: ActionOf<'trimClipEnd'>): AppAction {
+    const replay = structuredClone(action);
+    delete replay.payload.expectedEndBeat;
+    return replay;
+}
+
+function cloneSlipClipContentForReplay(action: ActionOf<'slipClipContent'>): AppAction {
+    const replay = structuredClone(action);
+    delete replay.payload.expectedOffset;
+    return replay;
+}
+
+function cloneRenameClipForReplay(action: ActionOf<'renameClip'>): AppAction {
+    const replay = structuredClone(action);
+    delete replay.payload.expectedName;
+    return replay;
+}
+
 const lowerByActionType: {
     readonly [Type in AppActionType]: (action: ActionOf<Type>, tempoIds: ReadonlyMap<string, string>) => AppAction;
 } = {
@@ -118,14 +157,14 @@ const lowerByActionType: {
     duplicateClipToNextBar: cloneForReplay,
     duplicateTrack: cloneForReplay,
     removeClip: cloneForReplay,
-    renameClip: cloneForReplay,
+    renameClip: cloneRenameClipForReplay,
     splitClip: cloneForReplay,
     restoreClipSplitState: cloneForReplay,
-    trimClipStart: cloneForReplay,
-    trimClipEnd: cloneForReplay,
+    trimClipStart: cloneTrimClipStartForReplay,
+    trimClipEnd: cloneTrimClipEndForReplay,
     restoreAudioClipStartTrim: lowerRestoreAudioClipStartTrim,
     restoreAudioClipSlip: lowerRestoreAudioClipSlip,
-    slipClipContent: cloneForReplay,
+    slipClipContent: cloneSlipClipContentForReplay,
     drawClip: cloneForReplay,
     discardDrawnClip: cloneForReplay,
     restoreDrawnClip: cloneForReplay,
@@ -144,9 +183,11 @@ const lowerByActionType: {
     setLevainIdentity: cloneForReplay,
     setGrandBouleDeviceState: cloneForReplay,
     setToasterFactoryKit: cloneForReplay,
+    setToasterMasterGain: cloneForReplay,
     setBacteriaFactoryPatch: cloneForReplay,
     setCrustFactoryPreset: cloneForReplay,
     setGlutenFactoryPreset: cloneForReplay,
+    setGrinderFactoryPreset: cloneForReplay,
     setProofPatchSelection: cloneForReplay,
     createBus: cloneForReplay,
     createFolder: cloneForReplay,
@@ -202,6 +243,7 @@ const lowerByActionType: {
     addAutomationPoint: cloneForReplay,
     insertAutomationLanePoints: cloneForReplay,
     quantizeNotes: cloneForReplay,
+    editMidiNotes: cloneForReplay,
     removeShortMidiOverlaps: cloneForReplay,
     createDrumPreviewBranches: cloneForReplay,
     deleteDrumPreviewBranches: cloneForReplay,
@@ -232,7 +274,7 @@ const lowerByActionType: {
     setCompRegion: cloneForReplay,
     removeCompRegion: cloneForReplay,
     restoreCompRegionInterval: cloneForReplay,
-    nudgeClip: cloneForReplay,
+    nudgeClip: cloneNudgeClipForReplay,
     crossfadeClips: cloneForReplay,
     restoreCrossfadeClips: cloneForReplay,
     setClipGain: cloneForReplay,
@@ -361,7 +403,6 @@ const lowerByActionType: {
     variationMidi: cloneForReplay,
     generateBassline: cloneForReplay,
     replayGeneratedMidi: cloneForReplay,
-    stemSeparate: cloneForReplay,
     autoOrganizeProject: cloneForReplay,
     addChordEvent: cloneForReplay,
     moveChordEvent: cloneForReplay,
@@ -444,6 +485,7 @@ const lowerByActionType: {
     loadRaveModel: cloneForReplay,
     setRaveBlend: cloneForReplay,
     enableWarping: cloneForReplay,
+    setClipWarpState: cloneForReplay,
     setWarpAlgorithm: cloneForReplay,
     setWarpPitchShift: cloneForReplay,
     setYeastProcessorParam: cloneForReplay,

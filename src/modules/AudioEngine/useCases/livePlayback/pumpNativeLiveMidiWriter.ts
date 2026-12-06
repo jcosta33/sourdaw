@@ -37,6 +37,9 @@ export async function pumpNativeLiveMidiWriter(input: PumpNativeLiveMidiWriterIn
     if (!pass || nativeLiveMidiWriter.epoch !== input.writerEpoch) {
         return;
     }
+    if (pass.looping) {
+        pass.entryLoopWraps ??= input.loopWraps;
+    }
     // One batch in flight at a time. Stacking a second behind an unanswered one
     // would send the same events twice, since the first has not moved a cursor.
     if (nativeLiveMidiWriter.inFlightEpoch === input.writerEpoch) {

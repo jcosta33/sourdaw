@@ -38,6 +38,7 @@ const programme: LiveGraphProgramme = {
     bakedStripIds: new Set(),
     webVoicedStripIds: new Set(),
     exclusions: [],
+    compensationDelaysByStripId: new Map(),
 };
 function project(tracks: Track[], attached = new Set(['attached'])) {
     const input = {
@@ -121,7 +122,7 @@ describe('Transient Shaper native carrier admission', () => {
     it('retains existing monitoring and unrelated web-only obstructions', () => {
         const audio = {
             ...createTrack({ id: 'audio', name: 'Drums', kind: 'audio' }),
-            devices: [shaper, { ...shaper, id: 'web', type: 'builtin-filter' }],
+            devices: [shaper, { ...shaper, id: 'web', type: 'builtin-autopan' }],
         };
         expect(project([audio]).carriers.get('audio')).toMatchObject({ carrier: 'web' });
         expect(

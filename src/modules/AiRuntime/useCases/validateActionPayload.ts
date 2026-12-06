@@ -40,10 +40,12 @@ import {
 import { MIN_CLIP_LOOP_LENGTH_BEATS } from '#/utils/clipLoopProjection';
 import { normalizeDeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 import { resolveMarkerColorName } from '#/utils/markerColorPalette';
-import { MAX_TRACK_HEIGHT, MAX_TRACK_ZOOM_DELTA, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
+import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
+import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 import { MAX_TRANSPORT_BARS, MIN_TRANSPORT_BARS } from '#/utils/transportBarsLimits';
 
 import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAction';
+import { isMidiNoteEditProposal } from '../transformers/isMidiNoteEditProposal';
 import { normalizeSafeProjectName } from '../validators/normalizeSafeProjectName';
 
 type Extract2<ActionUnion, TypeString> = ActionUnion extends { type: TypeString } ? ActionUnion : never;
@@ -384,8 +386,6 @@ const validators = {
     freezeTrack: hasTrackId,
     unfreezeTrack: hasTrackId,
     flattenTrack: hasTrackId,
-    bounceInPlace: hasTrackId,
-    bounceToNewTrack: hasTrackId,
 
     // Clip lifecycle
     addClip: (param): param is PayloadOf<'addClip'> =>
@@ -654,6 +654,7 @@ const validators = {
         isPositiveNumber(param.gridSize) &&
         param.gridSize <= 64 &&
         isOptionalOwn(param, 'noteIds', isNonEmptyStringArray),
+    editMidiNotes: isMidiNoteEditProposal,
     removeShortMidiOverlaps: (param): param is PayloadOf<'removeShortMidiOverlaps'> =>
         isObj(param) &&
         hasExactKeys(param, ['clipId', 'maximumOverlapMs']) &&
@@ -774,12 +775,6 @@ const validators = {
     setSnapValue: 'unchecked',
     zoomToFit: 'unchecked',
     zoomToSelection: 'unchecked',
-    // A delta of zero would write nothing, and a larger one than the height range only saturates.
-    zoomTracksVertical: (param): param is PayloadOf<'zoomTracksVertical'> =>
-        isObj(param) &&
-        hasExactKeys(param, ['delta']) &&
-        isInRange(param.delta, -MAX_TRACK_ZOOM_DELTA, MAX_TRACK_ZOOM_DELTA) &&
-        param.delta !== 0,
     // The writer clamps a height, so an out-of-range one is refused here rather than silently moved.
     setTrackHeight: (param): param is PayloadOf<'setTrackHeight'> =>
         isObj(param) &&
@@ -850,13 +845,22 @@ const validators = {
         isNonEmptyString(param.outputId) &&
         param.trackId !== param.outputId &&
         isOptionalOwn(param, 'expectedOutputId', isNonEmptyString),
-    setTrackNotes: 'unchecked',
+    setTrackNotes: (param): param is PayloadOf<'setTrackNotes'> =>
+        isObj(param) &&
+        hasExactKeys(param, ['trackId', 'notes']) &&
+        isNonEmptyString(param.trackId) &&
+        typeof param.notes === 'string' &&
+        param.notes.length <= MAX_TRACK_NOTES_LENGTH,
     hideTrack: (param): param is PayloadOf<'hideTrack'> =>
         isObj(param) &&
         hasExactKeys(param, ['trackId', 'hidden']) &&
         isNonEmptyString(param.trackId) &&
         typeof param.hidden === 'boolean',
-    disableTrack: 'unchecked',
+    disableTrack: (param): param is PayloadOf<'disableTrack'> =>
+        isObj(param) &&
+        hasExactKeys(param, ['trackId', 'disabled']) &&
+        isNonEmptyString(param.trackId) &&
+        typeof param.disabled === 'boolean',
     foldTrack: (param): param is PayloadOf<'foldTrack'> =>
         isObj(param) &&
         hasExactKeys(param, ['trackId', 'folded']) &&
@@ -1027,8 +1031,6 @@ const validators = {
         isNonEmptyString(param.clipBId) &&
         param.clipAId !== param.clipBId &&
         isOptional(param.durationBeats, isNonNegativeNumber),
-    consolidateSelection: 'unchecked',
-    bounceSelection: 'unchecked',
     // A provider names the clip and the detection settings; the plan is application-materialized.
     stripSilence: (param): param is PayloadOf<'stripSilence'> =>
         isObj(param) &&
@@ -1119,7 +1121,6 @@ const validators = {
         isNonEmptyString(param.sectionId) &&
         normalizeSafeProjectName(param.name) !== null,
     addTimeSignatureChange: 'unchecked',
-    createAdjustmentLayer: 'unchecked',
     addAdjustmentRegion: (param): param is PayloadOf<'addAdjustmentRegion'> =>
         isObj(param) &&
         hasExactKeys(param, ['layerId', 'startBeat', 'endBeat', 'blend', 'fadeInBeats', 'fadeOutBeats']) &&
@@ -1194,14 +1195,8 @@ const validators = {
 
     // Preset / template
     savePreset: 'unchecked',
-    loadTrackTemplate: 'unchecked',
     saveTrackTemplate: 'unchecked',
     deleteTrackTemplate: 'unchecked',
-
-    // AI generation
-    generateDrumPattern: 'unchecked',
-    generateMelody: 'unchecked',
-    generateChordProgression: 'unchecked',
 
     // Analysis
     analyzeMix: 'unchecked',
@@ -1211,7 +1206,6 @@ const validators = {
     scanPlugins: 'unchecked',
     detectTempo: 'unchecked',
     detectKey: 'unchecked',
-    consolidateAllTracks: 'unchecked',
 
     // Scratch pad
     toggleScratchPad: 'unchecked',
@@ -1222,9 +1216,6 @@ const validators = {
     clearChordTrack: 'unchecked',
     toggleChordTrack: 'unchecked',
 
-    // MIDI routing + output
-    setMidiOutput: 'unchecked',
-    clearMidiOutput: 'unchecked',
     connectPush: 'unchecked',
     disconnectPush: 'unchecked',
     setControlSurface: 'unchecked',

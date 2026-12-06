@@ -166,6 +166,13 @@ export const executableAppActionEffectsByType = {
         scope: 'target',
         creates: ['notes'],
     },
+    editMidiNotes: {
+        dimensions: ['midi-content'],
+        scope: 'target',
+        creates: ['notes'],
+        removes: ['notes'],
+        noteFields: ['pitch', 'startBeat', 'duration', 'velocity'],
+    },
     quantizeNotes: {
         dimensions: ['midi-content'],
         scope: 'target',
@@ -297,6 +304,15 @@ export const executableAppActionEffectsByType = {
     },
     // Display edits write one row's saved view state; the folder's children keep their own flags.
     hideTrack: {
+        dimensions: ['cosmetic'],
+        scope: 'target',
+    },
+    // Disabling silences the track as a mute does; notes are saved text no sound or view reads.
+    disableTrack: {
+        dimensions: ['monitoring'],
+        scope: 'target',
+    },
+    setTrackNotes: {
         dimensions: ['cosmetic'],
         scope: 'target',
     },

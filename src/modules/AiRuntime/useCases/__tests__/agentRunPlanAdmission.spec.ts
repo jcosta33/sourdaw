@@ -1,14 +1,14 @@
 import { parse } from 'superjson';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import { type AgentRunPlan, type AgentRunState } from '../../models/AgentRun';
 import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
 import { persistAgentRunState, readAgentRunState, sanitizeAgentRunState } from '../../stores/agentRunStore';
-import { recordBatchPreviewEvidence } from '../agentRequestOrchestration/recordBatchPreviewEvidence';
+import { admitBatchPreviewEvidence } from '../agentRequestOrchestration/admitBatchPreviewEvidence';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 
 const RUN_ID = 'bounded-plan-run';
-const STORAGE_KEY = 'sourdaw-agent-runs';
 const RECEIPT_BOUND = 1024;
 const CAPABILITY_BOUND = 1280;
 const RECEIPT_MAX_BYTES = 16_384;
@@ -90,7 +90,7 @@ function liveRun() {
 }
 
 function rawStoredState(): string | null {
-    return window.localStorage.getItem(STORAGE_KEY);
+    return readPersistedAgentRunText();
 }
 
 /** What the next session reads: the stored text, decoded and sanitized exactly as the store loads it. */
@@ -135,7 +135,7 @@ describe('agent run plan admission', () => {
         const before = readAgentRunState();
         const storedBefore = rawStoredState();
 
-        const refusal = recordBatchPreviewEvidence(liveRun().run, 'revision-2', undefined, [
+        const refusal = admitBatchPreviewEvidence(liveRun().run, 'revision-2', undefined, [
             verificationReceipt(RECEIPT_BOUND),
         ]);
 
@@ -190,7 +190,7 @@ describe('agent run plan admission', () => {
         createRunWithReceipts([]);
         const before = readAgentRunState();
 
-        const refusal = recordBatchPreviewEvidence(liveRun().run, 'revision-2', undefined, [
+        const refusal = admitBatchPreviewEvidence(liveRun().run, 'revision-2', undefined, [
             receiptOfBytes(0, RECEIPT_MAX_BYTES + 1),
         ]);
 

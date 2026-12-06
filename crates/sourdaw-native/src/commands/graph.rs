@@ -175,18 +175,21 @@ use daw_dsp::proof::parameter_registry::{
 use daw_engine::midi::note_store::{MidiNoteStore, TimedMidiNote, MIDI_NOTE_STORE_CAPACITY};
 use daw_engine::midi_fx::{probability_percent_to_cutoff, PROBABILITY_CUTOFF_RANGE};
 use daw_engine::offline::OfflineRenderer;
-use daw_engine::plugin_slot::{MidiControlEvent, MidiNoteEvent};
+use daw_engine::plugin_slot::{
+    MidiChannelMessage, MidiControlEvent, MidiNoteEvent, PITCH_BEND_MAX,
+};
 use daw_engine::scheduler::{
     precedence_first, BuiltinEffectType, GrandBoulePreviewEvent, GraphCommand,
-    GraphProgressSnapshot, PluginCore, ScoringReading, ScoringTelemetry,
-    TIMELINE_CHAIN_SLOT_BUDGET,
+    GraphProgressSnapshot, GrinderModelUpdate, PluginCore, ScoringReading, ScoringTelemetry,
+    StockEqBody, StockFilterBody, StockGainBody, TIMELINE_CHAIN_SLOT_BUDGET,
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipFade,
-    ClipPlacement, ClipPlayback, DeviceKind, DeviceParam, DeviceParamTarget, RampShape,
-    RouteTarget, TimelineBus, TimelineClip, TimelineRtDiagnosticsSnapshot, TimelineTrack,
-    AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES,
-    MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
+    ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow, DeviceKind, DeviceParam,
+    DeviceParamTarget, RampShape, RouteTarget, TimelineBus, TimelineClip,
+    TimelineRtDiagnosticsSnapshot, TimelineTrack, AUTOMATION_QUEUE_CAPACITY,
+    DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
+    MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 use daw_engine::GraphBatchError;
 use serde::{Deserialize, Serialize};
@@ -251,6 +254,13 @@ const FIRST_GRAPH_EFFECT_ID: usize = 2_000_000;
 /// twice over.
 pub(super) const MAX_OFFLINE_RENDER_FRAMES: usize = 48_000 * 600;
 
+/// The text a trimmed render starts with when its requested frames fit the
+/// ceiling but the master's compensation head rendered ahead of them does not.
+/// The caller cannot see that head, so it answers this one by rendering
+/// elsewhere (`isNativeOfflineRenderHeadPastCeiling.ts`). A seam contract —
+/// never reword one side alone.
+pub(super) const OFFLINE_RENDER_HEAD_PAST_CEILING: &str = "offline-render-head-past-ceiling";
+
 /// The sample rates an offline render accepts, in Hz. A plugin is activated at
 /// the export rate, so a rate no plugin supports is refused before any state is
 /// read or any instance is built, rather than handed to the plugin.
@@ -306,8 +316,11 @@ pub(super) const MAX_BATCH_COMMANDS: usize = (MAX_TIMELINE_TRACKS + MAX_TIMELINE
 /// record is refused without ever parsing a single name.
 pub(super) const MAX_IMMEDIATE_DEVICE_PARAMETERS: usize = 128;
 
+/// Includes the maximum thirty capture weights and every fixed Grinder control.
+pub(super) const MAX_GRINDER_PRESET_PARAMETERS: usize = 148;
+
 /// The most immediate device parameters one whole batch may carry, summed
-/// across every [`GraphCommandPayload::SetDeviceParameters`] record in it.
+/// across every immediate parameter record, including a grouped Grinder update.
 ///
 /// This ceiling bounds the sum of every record's key count in one batch.
 /// The honest maximum is one full patch written to every device slot of
@@ -450,6 +463,10 @@ pub enum GraphCommandPayload {
         target: RouteTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
+    SetTrackInputMonitoring { track_id: String, enabled: bool },
+    #[serde(rename_all = "camelCase")]
+    ReleaseTrackInputCarrier { track_id: String },
+    #[serde(rename_all = "camelCase")]
     AddSend {
         track_id: String,
         bus_id: String,
@@ -478,6 +495,19 @@ pub enum GraphCommandPayload {
         target: DeviceParameterTargetPayload,
         write: DeviceParameterWritePayload,
     },
+    /// Swap the prepared Grinder model and write its parameters in the same
+    /// callback command. The values share the immediate parameter budgets.
+    #[serde(rename_all = "camelCase")]
+    SetGrinderModel {
+        track_id: String,
+        device_id: String,
+        request_id: String,
+        model_json: Option<String>,
+        values: HashMap<String, f64>,
+        /// Presence selects the bounded preset vocabulary, including when empty.
+        #[serde(default)]
+        reset_parameter_ids: Option<Vec<String>>,
+    },
     /// Land every named value on a built-in body at the next audio callback,
     /// replacing the value the body currently holds and leaving whatever the
     /// device's stamp queue is holding untouched.
@@ -502,14 +532,6 @@ pub enum GraphCommandPayload {
     /// resolved — because each entry becomes one `SetParam` op, and a batch
     /// of records at the per-record ceiling would otherwise carry no bound
     /// of its own.
-    #[serde(rename_all = "camelCase")]
-    SetGrinderModel {
-        track_id: String,
-        device_id: String,
-        request_id: String,
-        model_json: Option<String>,
-        values: HashMap<String, f64>,
-    },
     #[serde(rename_all = "camelCase")]
     SetDeviceParameters {
         track_id: String,
@@ -616,7 +638,11 @@ pub enum GraphCommandPayload {
         /// other carrier, and one arrangement would voice one way in the
         /// browser and another way through this wire.
         probability_seed: u32,
-        notes: Vec<MidiNotePayload>,
+        /// Keys and channel messages, each at its own timeline position. A
+        /// channel message shares the store, the frame stamp and the order a
+        /// note has, so a pedal written on a note-on's frame reaches the
+        /// instrument where its producer put it.
+        notes: Vec<ScheduledMidiPayload>,
     },
     /// Play one note now at a device that sinks notes.
     ///
@@ -696,6 +722,12 @@ pub enum GraphCommandPayload {
     },
     #[serde(rename_all = "camelCase")]
     ScheduleClip { playback: ClipPlaybackPayload },
+    /// Take every clip this registry scheduled off a track strip, so a
+    /// producer can re-place a strip's programme in the same batch — the
+    /// loop region moving under a running play re-cuts every compensated clip
+    /// at its seam.
+    #[serde(rename_all = "camelCase")]
+    ClearClips { track_id: String },
     #[serde(rename_all = "camelCase")]
     SetTransport {
         playing: bool,
@@ -976,6 +1008,41 @@ pub struct MidiNotePayload {
     pub articulation_id: Option<u16>,
 }
 
+/// One entry of a `schedule-midi` batch: a key, or a channel message.
+///
+/// Told apart by shape: a channel message carries a `message` and a key does
+/// not, so every batch written before channel messages existed reads as it
+/// always did.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum ScheduledMidiPayload {
+    Channel(MidiChannelEventPayload),
+    Note(MidiNotePayload),
+}
+
+/// One scheduled channel message, as the producer writes it. No frame offset,
+/// for the reason [`MidiNotePayload`] gives.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MidiChannelEventPayload {
+    /// Absolute timeline position, in seconds.
+    pub time: f64,
+    pub channel: u8,
+    pub message: MidiChannelMessagePayload,
+}
+
+/// The channel voice messages a producer may schedule beside its notes.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum MidiChannelMessagePayload {
+    /// Controller and value `0..=127`; sustain is controller 64.
+    ControlChange { controller: u8, value: u8 },
+    /// 14-bit `0..=16383`, centre 8192.
+    PitchBend { value: u16 },
+    /// `0..=127`.
+    ChannelPressure { value: u8 },
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipPlaybackPayload {
@@ -987,6 +1054,51 @@ pub struct ClipPlaybackPayload {
     pub playback_rate: f64,
     pub gain: f64,
     pub fade: ClipFadePayload,
+    /// The loop passes this playback sounds on. Absent means every pass,
+    /// which is what an offline render and every playback that does not meet
+    /// a loop seam ask for.
+    #[serde(default)]
+    pub pass_scope: Option<ClipPassScopePayload>,
+    /// The stretch of this playback that sounds, and where: a part a loop
+    /// seam cuts from it. Absent means the whole playback.
+    #[serde(default)]
+    pub window: Option<ClipWindowPayload>,
+    /// The contract's gain envelope. The native wire has no envelope
+    /// vocabulary; it is read only so a windowed playback carrying one is
+    /// refused rather than played flat.
+    #[serde(default)]
+    pub envelope: Option<serde::de::IgnoredAny>,
+}
+
+/// Mirror of the contract's `AudioGraphClipWindow`: frames counted at
+/// `sample_rate`, checked whole before they place anything.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipWindowPayload {
+    pub from_frame: f64,
+    pub to_frame: f64,
+    pub at_frame: f64,
+    pub sample_rate: f64,
+}
+
+/// Mirror of the contract's `AudioGraphClipPassScope`; any other value fails
+/// the batch's decode rather than playing on a pass nobody asked for.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClipPassScopePayload {
+    EveryPass,
+    EntryPass,
+    AfterWrap,
+}
+
+impl From<ClipPassScopePayload> for ClipPassScope {
+    fn from(scope: ClipPassScopePayload) -> Self {
+        match scope {
+            ClipPassScopePayload::EveryPass => Self::EveryPass,
+            ClipPassScopePayload::EntryPass => Self::EntryPass,
+            ClipPassScopePayload::AfterWrap => Self::AfterWrap,
+        }
+    }
 }
 
 /// The contract's `buffer` field is the *web* realisation of the source and
@@ -1343,7 +1455,9 @@ struct StripEntry {
     /// The realized insert chain, in chain order — what the strip report
     /// observes. A degraded device never enters it.
     device_ids: Vec<String>,
-    clip_count: usize,
+    /// The engine clip ids scheduled on this strip, so a later batch can take
+    /// them off again; the strip's clip capacity is counted against them.
+    clip_ids: Vec<usize>,
     send_bus_ids: Vec<String>,
     output: StripOutput,
 }
@@ -1630,10 +1744,10 @@ fn prepare_native_grinders(
                 .ops
                 .iter()
                 .find_map(|op| match op {
-                    GraphCommand::SetGrinderModel { effect_id, request }
+                    GraphCommand::SetGrinderModel { effect_id, update }
                         if *effect_id == device.native_effect_id =>
                     {
-                        Some(request)
+                        Some(&update.admission)
                     }
                     _ => None,
                 })
@@ -1697,10 +1811,8 @@ fn prepare_native_grinders(
                 .ops
                 .iter_mut()
                 .find_map(|op| match op {
-                    GraphCommand::SetGrinderModel { effect_id, request }
-                        if *effect_id == effect =>
-                    {
-                        Some(request)
+                    GraphCommand::SetGrinderModel { effect_id, update } if *effect_id == effect => {
+                        Some(&mut update.admission)
                     }
                     _ => None,
                 })
@@ -1738,6 +1850,7 @@ fn prepare_native_grinders(
 pub struct GraphRegistry {
     pub(crate) timeline_owner: Option<String>,
     strips: HashMap<String, StripEntry>,
+    input_monitor_tracks: HashSet<usize>,
     devices: HashMap<String, DeviceEntry>,
     track_count: usize,
     bus_count: usize,
@@ -1769,6 +1882,7 @@ impl Default for GraphRegistry {
         Self {
             timeline_owner: None,
             strips: HashMap::new(),
+            input_monitor_tracks: HashSet::new(),
             devices: HashMap::new(),
             track_count: 0,
             bus_count: 0,
@@ -1991,6 +2105,7 @@ impl GraphRegistry {
 
         self.timeline_owner = None;
         self.strips.clear();
+        self.input_monitor_tracks.clear();
         self.devices.clear();
         self.track_count = 0;
         self.bus_count = 0;
@@ -2324,7 +2439,7 @@ impl QueueBudgets {
         }
     }
 
-    /// Charges one `SetDeviceParameters` record's key count against both the
+    /// Charges one immediate parameter record's key count against both the
     /// per-record ceiling and the running total for the whole batch, before
     /// any of the record's keys are resolved. A refusal here leaves this
     /// record's ops unpushed — the caller (`map_command`) returns before
@@ -2340,6 +2455,13 @@ impl QueueBudgets {
                 parameters: record_len,
             });
         }
+        self.charge_immediate_device_parameter_batch(record_len)
+    }
+
+    fn charge_immediate_device_parameter_batch(
+        &mut self,
+        record_len: usize,
+    ) -> Result<(), GraphRefusal> {
         let running_total = self.immediate_device_parameters + record_len;
         if running_total > MAX_IMMEDIATE_DEVICE_PARAMETERS_PER_BATCH {
             return Err(GraphRefusal::BatchParameterCeiling {
@@ -2595,8 +2717,58 @@ fn map_midi_note(
             event_id_hash: note.event_id_hash.unwrap_or(0),
             absolute_occurrence_index: note.absolute_occurrence_index.unwrap_or(0),
             articulation_id: note.articulation_id,
+            message: MidiChannelMessage::Note,
         },
     })
+}
+
+/// Map one wire channel message onto the event the store holds.
+///
+/// A number MIDI has no room for is refused by name rather than masked, for
+/// the reason a note on no channel is: the instrument would read a different
+/// message from the one the producer wrote.
+fn map_midi_channel_message(
+    payload: &MidiChannelEventPayload,
+    sample_rate: f32,
+) -> Result<TimedMidiNote, GraphRefusal> {
+    let channel = i16::from(payload.channel);
+    check_channel_address(channel, "schedule-midi")?;
+    let message = match payload.message {
+        MidiChannelMessagePayload::ControlChange { controller, value } => {
+            check_seven_bit("controller", controller)?;
+            check_seven_bit("controller value", value)?;
+            MidiChannelMessage::ControlChange { controller, value }
+        }
+        MidiChannelMessagePayload::PitchBend { value } => {
+            if value > PITCH_BEND_MAX {
+                return Err(GraphRefusal::ChannelMessageOutOfRange {
+                    what: "pitch bend",
+                    value,
+                    max: PITCH_BEND_MAX,
+                });
+            }
+            MidiChannelMessage::PitchBend { value }
+        }
+        MidiChannelMessagePayload::ChannelPressure { value } => {
+            check_seven_bit("channel pressure", value)?;
+            MidiChannelMessage::ChannelPressure { value }
+        }
+    };
+    Ok(TimedMidiNote {
+        at_frame: seconds_to_frames(payload.time, sample_rate, "schedule-midi time")?,
+        event: MidiNoteEvent::channel_message(channel, message),
+    })
+}
+
+fn check_seven_bit(what: &'static str, value: u8) -> Result<(), GraphRefusal> {
+    if value > MAX_MIDI_CONTROLLER_VALUE {
+        return Err(GraphRefusal::ChannelMessageOutOfRange {
+            what,
+            value: u16::from(value),
+            max: u16::from(MAX_MIDI_CONTROLLER_VALUE),
+        });
+    }
+    Ok(())
 }
 
 fn frames_u32(frames: u64, what: &str) -> Result<u32, ValueRefusal> {
@@ -2723,6 +2895,66 @@ fn builtin_named_parameter(key: &str, device_id: &str) -> Result<BuiltinParamNam
     })
 }
 
+fn stock_eq_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, GraphRefusal> {
+    if !StockEqBody::addresses_parameter(key) {
+        return Err(GraphRefusal::NoStockEqParameter {
+            device_id: device_id.to_string(),
+            key: key.to_string(),
+        });
+    }
+    builtin_named_parameter(key, device_id)
+}
+
+fn stock_filter_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, GraphRefusal> {
+    if !StockFilterBody::addresses_parameter(key) {
+        return Err(GraphRefusal::NoStockFilterParameter {
+            device_id: device_id.to_string(),
+            key: key.to_string(),
+        });
+    }
+    builtin_named_parameter(key, device_id)
+}
+
+fn stock_gain_parameter(key: &str, device_id: &str) -> Result<BuiltinParamName, GraphRefusal> {
+    if !StockGainBody::addresses_parameter(key) {
+        return Err(GraphRefusal::NoStockGainParameter {
+            device_id: device_id.to_string(),
+            key: key.to_string(),
+        });
+    }
+    builtin_named_parameter(key, device_id)
+}
+
+fn normalized_builtin_parameter_value(
+    builtin: Option<BuiltinEffectType>,
+    key: &str,
+    device_id: &str,
+    value: f64,
+) -> Result<f64, GraphRefusal> {
+    match builtin {
+        Some(BuiltinEffectType::StockEq) => {
+            StockEqBody::clamp_parameter(key, value).ok_or_else(|| {
+                GraphRefusal::NoStockEqParameter {
+                    device_id: device_id.to_string(),
+                    key: key.to_string(),
+                }
+            })
+        }
+        Some(BuiltinEffectType::StockFilter) => StockFilterBody::normalize_parameter(key, value)
+            .ok_or_else(|| GraphRefusal::NoStockFilterParameter {
+                device_id: device_id.to_string(),
+                key: key.to_string(),
+            }),
+        Some(BuiltinEffectType::StockGain) => StockGainBody::clamp_parameter(key, value)
+            .ok_or_else(|| GraphRefusal::NoStockGainParameter {
+                device_id: device_id.to_string(),
+                key: key.to_string(),
+            }),
+        Some(BuiltinEffectType::TransientShaper) => Ok(value.clamp(0.0, 2.0)),
+        _ => Ok(value),
+    }
+}
+
 /// The keys of one wire record, in name order.
 ///
 /// A record off the wire is a `HashMap`, and name order is the one order
@@ -2756,19 +2988,14 @@ fn resolved_param_writes<T>(
     device: &DevicePayload,
     resolve: impl Fn(&str) -> Result<T, GraphRefusal>,
 ) -> Result<Vec<(T, f32)>, GraphRefusal> {
+    let builtin = builtin_device_type(&device.device_type);
     name_ordered_keys(&device.parameter_values)
         .into_iter()
         .map(|key| {
             let param = resolve(key)?;
             let value = device.parameter_values[key];
             let value = finite(value, "device parameter value")?;
-            let value = if builtin_device_type(&device.device_type)
-                == Some(BuiltinEffectType::TransientShaper)
-            {
-                value.clamp(0.0, 2.0)
-            } else {
-                value
-            };
+            let value = normalized_builtin_parameter_value(builtin, key, &device.id, value)?;
             Ok((param, value as f32))
         })
         .collect()
@@ -2893,6 +3120,15 @@ fn builtin_parameter(
             }
             builtin_named_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
         }
+        BuiltinEffectType::StockEq => {
+            stock_eq_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
+        }
+        BuiltinEffectType::StockFilter => {
+            stock_filter_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
+        }
+        BuiltinEffectType::StockGain => {
+            stock_gain_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
+        }
         BuiltinEffectType::Knead => {
             DeviceParam::from_name(key).ok_or_else(|| GraphRefusal::KneadUnmapped {
                 device_id: device_id.to_string(),
@@ -2956,11 +3192,7 @@ fn immediate_device_parameters(
             let param = builtin_parameter(builtin, key, device_id)
                 .map_err(|reason| GraphRefusal::with_command("set-device-parameters", reason))?;
             let value = finite(values[key], &format!("set-device-parameters value '{key}'"))?;
-            let value = if builtin == BuiltinEffectType::TransientShaper {
-                value.clamp(0.0, 2.0)
-            } else {
-                value
-            };
+            let value = normalized_builtin_parameter_value(Some(builtin), key, device_id, value)?;
             Ok((param, value as f32))
         })
         .collect::<Result<Vec<_>, GraphRefusal>>()?;
@@ -2971,6 +3203,178 @@ fn immediate_device_parameters(
         builtin.patch_precedence(),
     )
     .collect())
+}
+
+const GRINDER_PRESET_PARAMETERS: &[&str] = &[
+    "gain",
+    "bass",
+    "mid",
+    "treble",
+    "presence",
+    "resonance",
+    "master",
+    "inputGain",
+    "outputGain",
+    "transformerDrive",
+    "negFeedback",
+    "inputImpedance",
+    "inputMode",
+    "gateEnabled",
+    "gateThreshold",
+    "gateAttack",
+    "gateRelease",
+    "channel",
+    "bright",
+    "fat",
+    "tubeBias",
+    "tubeAge",
+    "millerCapacitance",
+    "gridConduction",
+    "couplingCapCharge",
+    "ampModel",
+    "toneStackType",
+    "brightCap",
+    "powerTubeType",
+    "rectifierType",
+    "sagAmount",
+    "sagRecovery",
+    "powerAmpBias",
+    "transformerHysteresis",
+    "transformerLfSaturation",
+    "cabType",
+    "routingMode",
+    "cabIrSlot",
+    "cabEnabled",
+    "micBlend",
+    "roomAmount",
+    "cabResonanceFreq",
+    "cabResonanceQ",
+    "cabDamping",
+    "cabOpenBack",
+    "coneBreakup",
+    "backEmf",
+    "outputMix",
+    "cleanBlend",
+    "limiterEnabled",
+    "limiterThreshold",
+    "bypass",
+    "engineMode",
+    "neuralEnabled",
+    "neuralPlacement",
+    "neuralMix",
+    "neuralTier",
+    "neuralCpuBudget",
+    "neuralModelMode",
+    "neuralModelSlot",
+    "neuralCustomTier",
+    "neuralCustomInputDrive",
+    "neuralCustomAsymmetry",
+    "neuralCustomOutputTrim",
+    "neuralCustomContourMix",
+    "neuralCustomLstmBias",
+];
+
+const GRINDER_PRESET_DEFAULTS: &[&str] = &[
+    "gateAttack",
+    "gateRelease",
+    "transformerDrive",
+    "transformerHysteresis",
+    "transformerLfSaturation",
+    "couplingCapCharge",
+];
+
+fn is_grinder_preset_parameter(name: &str) -> bool {
+    if let Some(weight) = name.strip_prefix("neuralCustomConvWeight") {
+        return matches!(weight.as_bytes(), [b'0'..=b'9', b'_', b'0'..=b'2']);
+    }
+    if let Some(mic) = name
+        .strip_prefix("mic1")
+        .or_else(|| name.strip_prefix("mic2"))
+    {
+        return matches!(
+            mic,
+            "Enabled" | "PositionX" | "PositionY" | "Distance" | "Gain"
+        );
+    }
+    if let Some(pedal) = name
+        .strip_prefix("pre")
+        .or_else(|| name.strip_prefix("post"))
+    {
+        if let Some(rest) = pedal.strip_prefix("Compressor") {
+            return matches!(
+                rest,
+                "Enabled" | "Threshold" | "Ratio" | "Attack" | "Release" | "Order"
+            );
+        }
+        if let Some(rest) = pedal
+            .strip_prefix("Overdrive")
+            .or_else(|| pedal.strip_prefix("Distortion"))
+        {
+            return matches!(rest, "Enabled" | "Drive" | "Tone" | "Level" | "Order");
+        }
+        if let Some(rest) = pedal.strip_prefix("Fuzz") {
+            return matches!(rest, "Enabled" | "Fuzz" | "Tone" | "Level" | "Order");
+        }
+    }
+    GRINDER_PRESET_PARAMETERS.contains(&name)
+}
+
+fn admit_grinder_preset_parameters(
+    values: &HashMap<String, f64>,
+    reset_parameter_ids: &[String],
+    device_id: &str,
+    budgets: &mut QueueBudgets,
+) -> Result<Box<[BuiltinParamName]>, GraphRefusal> {
+    if values.len() > MAX_GRINDER_PRESET_PARAMETERS {
+        return Err(GraphRefusal::GrinderPresetParameterCeiling {
+            parameters: values.len(),
+        });
+    }
+    if reset_parameter_ids.len() > GRINDER_PRESET_DEFAULTS.len() {
+        return Err(GraphRefusal::GrinderPresetInvalidDefaults);
+    }
+    let mut resets = Vec::with_capacity(reset_parameter_ids.len());
+    for (index, name) in reset_parameter_ids.iter().enumerate() {
+        if !GRINDER_PRESET_DEFAULTS.contains(&name.as_str())
+            || reset_parameter_ids[..index].contains(name)
+        {
+            return Err(GraphRefusal::GrinderPresetInvalidDefaults);
+        }
+        if !values.contains_key(name) {
+            resets.push(builtin_named_parameter(name, device_id)?);
+        }
+    }
+
+    let parameters = values.len() + resets.len();
+    if parameters > MAX_GRINDER_PRESET_PARAMETERS {
+        return Err(GraphRefusal::GrinderPresetParameterCeiling { parameters });
+    }
+    budgets
+        .charge_immediate_device_parameter_batch(parameters)
+        .map_err(|reason| GraphRefusal::with_command("set-grinder-model", reason))?;
+    for name in name_ordered_keys(values) {
+        if !is_grinder_preset_parameter(name) {
+            return Err(GraphRefusal::GrinderPresetUnknownParameter {
+                parameter_id: name.into(),
+            });
+        }
+        if !(values[name] as f32).is_finite() {
+            return Err(ValueRefusal::NotFinite {
+                what: format!("set-grinder-model preset parameter '{name}' at engine precision"),
+            }
+            .into());
+        }
+    }
+    Ok(resets.into_boxed_slice())
+}
+
+fn grinder_preset_parameter_phase(param: &DeviceParam) -> u8 {
+    match addressed_parameter_name(param) {
+        Some("neuralModelMode") => 2,
+        Some("neuralModelSlot") => 3,
+        Some(name) if name.starts_with("neuralCustom") => 1,
+        _ => 0,
+    }
 }
 
 /// One instance the engine already owns, as a device may bind to it: the
@@ -3544,6 +3948,28 @@ fn map_device(
                 Vec::new(),
             ))
         }),
+        BuiltinEffectType::StockEq => {
+            resolved_param_writes(device, |key| stock_eq_parameter(key, &device.id)).map(|patch| {
+                (
+                    PluginCore::stock_eq_with_patch(sample_rate, &patch),
+                    Vec::new(),
+                )
+            })
+        }
+        BuiltinEffectType::StockFilter => {
+            resolved_param_writes(device, |key| stock_filter_parameter(key, &device.id)).map(
+                |patch| {
+                    (
+                        PluginCore::stock_filter_with_patch(sample_rate, &patch),
+                        Vec::new(),
+                    )
+                },
+            )
+        }
+        BuiltinEffectType::StockGain => {
+            resolved_param_writes(device, |key| stock_gain_parameter(key, &device.id))
+                .map(|patch| (PluginCore::stock_gain_with_patch(&patch), Vec::new()))
+        }
         BuiltinEffectType::Scoring => {
             resolved_param_writes(device, |key| builtin_named_parameter(key, &device.id)).map(
                 |patch| {
@@ -4146,7 +4572,7 @@ fn map_command(
                     vca_multiplier: vca,
                     contributes_audio: *contributes_audio,
                     device_ids: built_device_ids,
-                    clip_count: 0,
+                    clip_ids: Vec::new(),
                     send_bus_ids: Vec::new(),
                     output: StripOutput::Master,
                 },
@@ -4259,7 +4685,7 @@ fn map_command(
                     vca_multiplier: vca,
                     contributes_audio: *contributes_audio,
                     device_ids: built_device_ids,
-                    clip_count: 0,
+                    clip_ids: Vec::new(),
                     send_bus_ids: Vec::new(),
                     output: StripOutput::Master,
                 },
@@ -4298,6 +4724,42 @@ fn map_command(
                     strip_id: track_id.clone(),
                 })?
                 .output = output;
+            Ok(())
+        }
+
+        GraphCommandPayload::SetTrackInputMonitoring { track_id, enabled } => {
+            if !enabled && !registry.strips.contains_key(track_id) {
+                return Ok(());
+            }
+            let strip = registry
+                .strips
+                .get(track_id)
+                .filter(|strip| {
+                    strip.kind == StripKind::Track && (!enabled || strip.contributes_audio)
+                })
+                .ok_or_else(|| GraphRefusal::InputMonitorNeedsCarriedTrack {
+                    track_id: track_id.clone(),
+                })?;
+            let id = strip.native_id;
+            if *enabled {
+                registry.input_monitor_tracks.insert(id);
+            } else {
+                registry.input_monitor_tracks.remove(&id);
+            }
+            ops.push(GraphCommand::SetTrackInputMonitoring(id, *enabled));
+            Ok(())
+        }
+
+        GraphCommandPayload::ReleaseTrackInputCarrier { track_id } => {
+            if let Some(strip) = registry
+                .strips
+                .get_mut(track_id)
+                .filter(|strip| strip.kind == StripKind::Track)
+            {
+                registry.input_monitor_tracks.remove(&strip.native_id);
+                ops.push(GraphCommand::ReleaseTrackInputCarrier(strip.native_id));
+                strip.contributes_audio = false;
+            }
             Ok(())
         }
 
@@ -4647,6 +5109,11 @@ fn map_command(
                 None => DeviceParamTarget::Hosted {
                     id: hosted_parameter_id(parameter_id)?,
                 },
+                Some(BuiltinEffectType::StockFilter) if parameter_id == "filter_type" => {
+                    return Err(GraphRefusal::NoNativeAddress {
+                        parameter_id: parameter_id.clone(),
+                    });
+                }
                 Some(builtin) => DeviceParamTarget::Builtin(
                     builtin_parameter(builtin, parameter_id, device_id).map_err(|_| {
                         GraphRefusal::NoNativeAddress {
@@ -4671,11 +5138,12 @@ fn map_command(
                     let at_frame =
                         seconds_to_frames(*time, sample_rate, "write-device-parameter time")?;
                     let value = finite(*value, "write-device-parameter value")?;
-                    let value = if device.builtin() == Some(BuiltinEffectType::TransientShaper) {
-                        value.clamp(0.0, 2.0)
-                    } else {
-                        value
-                    };
+                    let value = normalized_builtin_parameter_value(
+                        device.builtin(),
+                        parameter_id,
+                        device_id,
+                        value,
+                    )?;
                     budgets
                         .charge_device_param(effect_id, param, at_frame)
                         .map_err(|reason| {
@@ -4698,6 +5166,7 @@ fn map_command(
             request_id: _,
             model_json: _,
             values,
+            reset_parameter_ids,
         } => {
             let device = registry
                 .devices
@@ -4708,33 +5177,35 @@ fn map_command(
                 return Err(GraphRefusal::GrinderModelTargetMismatch);
             }
             let effect_id = device.native_effect_id;
-            map_command(
-                &GraphCommandPayload::SetDeviceParameters {
-                    track_id: track_id.clone(),
-                    device_id: device_id.clone(),
-                    values: values.clone(),
-                },
-                registry,
-                samples,
-                timeline_lease,
-                MapEnv {
-                    sample_rate,
-                    hosted: &mut *hosted,
-                    attached_crumbs: &mut *attached_crumbs,
-                    levain_banks: &mut *levain_banks,
-                    ops: &mut *ops,
-                },
-                budgets,
-                touched,
-            )?;
+            let resets = match reset_parameter_ids {
+                Some(ids) => admit_grinder_preset_parameters(values, ids, device_id, budgets)?,
+                None => {
+                    budgets
+                        .charge_immediate_device_parameters(values.len())
+                        .map_err(|reason| {
+                            GraphRefusal::with_command("set-device-parameters", reason)
+                        })?;
+                    Box::default()
+                }
+            };
+            let mut parameters =
+                immediate_device_parameters(BuiltinEffectType::Grinder, values, device_id)?;
+            if reset_parameter_ids.is_some() {
+                // Profile controls follow the base neural tier and precede the source selector.
+                parameters.sort_by_key(|(param, _)| grinder_preset_parameter_phase(param));
+            }
             let request = next_native_nam_request()?;
             ops.push(GraphCommand::SetGrinderModel {
                 effect_id,
-                request: Box::new(NativeGrinderModelRequest {
-                    model: None,
-                    authority: Arc::new(AtomicU64::new(request)),
-                    request,
-                    applied: Arc::new(AtomicBool::new(false)),
+                update: Box::new(GrinderModelUpdate {
+                    admission: NativeGrinderModelRequest {
+                        model: None,
+                        authority: Arc::new(AtomicU64::new(request)),
+                        request,
+                        applied: Arc::new(AtomicBool::new(false)),
+                    },
+                    parameters: parameters.into_boxed_slice(),
+                    reset_parameter_ids: resets,
                 }),
             });
             Ok(())
@@ -4950,7 +5421,14 @@ fn map_command(
             }
             let mut mapped = notes
                 .iter()
-                .map(|note| map_midi_note(note, *probability_seed, sample_rate))
+                .map(|entry| match entry {
+                    ScheduledMidiPayload::Note(note) => {
+                        map_midi_note(note, *probability_seed, sample_rate)
+                    }
+                    ScheduledMidiPayload::Channel(message) => {
+                        map_midi_channel_message(message, sample_rate)
+                    }
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             // The store refuses an unordered batch: sorting runs on the audio
             // thread only by allocating, so it belongs on this side of the ring
@@ -5005,6 +5483,7 @@ fn map_command(
                     event_id_hash: 0,
                     absolute_occurrence_index: 0,
                     articulation_id: None,
+                    message: MidiChannelMessage::Note,
                 },
             ));
             Ok(())
@@ -5079,6 +5558,8 @@ fn map_command(
             sample_rate,
             ops,
         ),
+
+        GraphCommandPayload::ClearClips { track_id } => map_clear_clips(track_id, registry, ops),
 
         GraphCommandPayload::SetTransport {
             playing,
@@ -5305,7 +5786,7 @@ fn map_schedule_clip(
             track_id: playback.track_id.clone(),
         });
     }
-    if strip.clip_count == MAX_TRACK_CLIPS {
+    if strip.clip_ids.len() == MAX_TRACK_CLIPS {
         return Err(GraphRefusal::ClipCapacity {
             track_id: playback.track_id.clone(),
         });
@@ -5401,36 +5882,152 @@ fn map_schedule_clip(
         }
     };
 
-    let clip_id = registry.allocate_node_id();
-    ops.push(GraphCommand::AddClip(
-        native_track_id,
-        TimelineClip::new(
-            clip_id,
-            // Shared, never copied: a take comped into forty regions, or looped
-            // across an arrangement, is forty clips over one allocation.
-            Arc::clone(&sample.left),
-            Arc::clone(&sample.right),
-            ClipPlacement {
-                start_frame,
-                source_offset_frames,
-                length_frames,
-            },
-            ClipPlayback {
-                gain: gain as f32,
-                fade: ClipFade {
-                    fade_in_frames,
-                    fade_out_frames,
-                    micro_fade_frames,
-                },
-                playback_rate: effective_rate as f32,
-            },
-        ),
+    let parent = ClipPlacement {
+        start_frame,
+        source_offset_frames,
+        length_frames,
+    };
+    let windowed = match &playback.window {
+        None => None,
+        Some(window) => Some(windowed_placement(
+            window,
+            parent,
+            playback.envelope.is_some(),
+            sample_rate,
+        )?),
+    };
+    let (placement, window) = windowed.unwrap_or((
+        parent,
+        ClipWindow {
+            parent_offset: 0,
+            parent_length: length_frames,
+        },
     ));
+
+    let clip_id = registry.allocate_node_id();
+    let clip = TimelineClip::new(
+        clip_id,
+        // Shared, never copied: a take comped into forty regions, or looped
+        // across an arrangement, is forty clips over one allocation.
+        Arc::clone(&sample.left),
+        Arc::clone(&sample.right),
+        placement,
+        ClipPlayback {
+            gain: gain as f32,
+            fade: ClipFade {
+                fade_in_frames,
+                fade_out_frames,
+                micro_fade_frames,
+            },
+            playback_rate: effective_rate as f32,
+        },
+    )
+    .with_pass_scope(
+        playback
+            .pass_scope
+            .map_or(ClipPassScope::EveryPass, Into::into),
+    )
+    .with_window(window)
+    .ok_or(GraphRefusal::ClipWindowPastParent {
+        to_frame: window.parent_offset.saturating_add(placement.length_frames),
+        parent_length: window.parent_length,
+    })?;
+    ops.push(GraphCommand::AddClip(native_track_id, clip));
     registry
         .strips
         .get_mut(&playback.track_id)
         .ok_or_else(unknown_strip)?
-        .clip_count += 1;
+        .clip_ids
+        .push(clip_id);
+    Ok(())
+}
+
+/// One window frame as the whole engine frame it must already be. A frame
+/// that is not finite, negative, fractional or past the frame range is a
+/// producer defect, never something to round.
+fn whole_window_frame(value: f64, field: &'static str) -> Result<u64, GraphRefusal> {
+    // 2^64, the first value a `u64` frame cannot hold.
+    const FRAME_RANGE_END: f64 = 18_446_744_073_709_551_616.0;
+    if !value.is_finite() || value < 0.0 || value.fract() != 0.0 || value >= FRAME_RANGE_END {
+        return Err(GraphRefusal::ClipWindowFrameInvalid { field, value });
+    }
+    Ok(value as u64)
+}
+
+/// Where a window of `parent` sounds and which stretch of it that is (#7610).
+/// The parent keeps its own source entry, so the source, the fades and the
+/// gain are all read at the window's position inside it.
+fn windowed_placement(
+    window: &ClipWindowPayload,
+    parent: ClipPlacement,
+    carries_envelope: bool,
+    sample_rate: f32,
+) -> Result<(ClipPlacement, ClipWindow), GraphRefusal> {
+    if carries_envelope {
+        return Err(GraphRefusal::ClipWindowWithEnvelope);
+    }
+    if window.sample_rate != f64::from(sample_rate) {
+        return Err(GraphRefusal::ClipWindowSampleRate {
+            window_rate: window.sample_rate,
+            engine_rate: sample_rate,
+        });
+    }
+    let from_frame = whole_window_frame(window.from_frame, "fromFrame")?;
+    let to_frame = whole_window_frame(window.to_frame, "toFrame")?;
+    let at_frame = whole_window_frame(window.at_frame, "atFrame")?;
+    if from_frame >= to_frame {
+        return Err(GraphRefusal::ClipWindowEmpty {
+            from_frame,
+            to_frame,
+        });
+    }
+    if to_frame > parent.length_frames {
+        return Err(GraphRefusal::ClipWindowPastParent {
+            to_frame,
+            parent_length: parent.length_frames,
+        });
+    }
+    let length_frames = to_frame - from_frame;
+    if at_frame.checked_add(length_frames).is_none() {
+        return Err(GraphRefusal::ClipWindowFrameInvalid {
+            field: "atFrame",
+            value: window.at_frame,
+        });
+    }
+    Ok((
+        ClipPlacement {
+            start_frame: at_frame,
+            source_offset_frames: parent.source_offset_frames,
+            length_frames,
+        },
+        ClipWindow {
+            parent_offset: from_frame,
+            parent_length: parent.length_frames,
+        },
+    ))
+}
+
+fn map_clear_clips(
+    track_id: &str,
+    registry: &mut GraphRegistry,
+    ops: &mut Vec<GraphCommand>,
+) -> Result<(), GraphRefusal> {
+    let strip = registry
+        .strips
+        .get_mut(track_id)
+        .ok_or_else(|| GraphRefusal::UnknownStrip {
+            command: "clear-clips",
+            strip_id: track_id.to_owned(),
+        })?;
+    // A bus holds no clips (`schedule-clip` refuses one), so clearing it
+    // removes nothing.
+    let native_track_id = strip.native_id;
+    ops.extend(
+        strip
+            .clip_ids
+            .drain(..)
+            .map(|clip_id| GraphCommand::RemoveClip(native_track_id, clip_id)),
+    );
     Ok(())
 }
 
@@ -6039,14 +6636,21 @@ async fn apply_live_batch(
     // refuses to drain past until every command is visible — the engine
     // applies the batch whole or does not observe it at all. Only this
     // thread pushes onto the ring (the engine mutex is held).
-    // The attach below pushes one `AddHostedPlugin` per instance it takes,
-    // onto a ring this batch sizes to exactly itself and then fills, so the
-    // batch leaves exactly that many slots free. The count and the limit are the
-    // same number: an instance parked after the count is read is left dormant
-    // for the next batch rather than pushed onto a ring with no room, which is
-    // what keeps the reservation exact and a batch with nothing parked as small
-    // as it was before any of this existed.
-    match engine.send_graph_batch_with_headroom(mapped.ops, dormant_plugin_count) {
+    // The attach below pushes `ENGINE_COMMANDS_PER_ATTACH` commands per
+    // instance it takes, onto a ring this batch sizes to exactly itself and
+    // then fills, so the batch leaves room free for the attach's first chunk.
+    // That is only a head start: the engine lock is let go before the attach,
+    // so the attach reserves its own room again under a hold of its own and
+    // re-checks it under the hold that pushes. The instance count is also the
+    // attach's limit: an instance parked after the count is read is left
+    // dormant for the next batch, and a batch with nothing parked stays as
+    // small as it was before any of this existed.
+    match engine.send_graph_batch_with_headroom(
+        mapped.ops,
+        crate::commands::plugins::attach_command_headroom(
+            dormant_plugin_count.min(crate::commands::plugins::DORMANT_ATTACH_CHUNK),
+        ),
+    ) {
         Ok(()) => {}
         Err(GraphBatchError::Refused(reason)) => {
             // Nothing of *this batch* was pushed: a refusal here is a clean
@@ -6101,6 +6705,7 @@ async fn apply_live_batch(
     // under a new native id resolves here. Registry, then engine, then the
     // recorded arm — the order the arm command takes them in too.
     crate::commands::engine_retrospective::apply_desired_retrospective_arm(state, &working, engine);
+    engine.set_timeline_input_monitoring(!working.input_monitor_tracks.is_empty());
 
     // The batch is fenced, so this call is `applied` and nothing below can turn
     // it into anything else. That is the whole reason a hosted plugin loaded
@@ -6118,8 +6723,9 @@ async fn apply_live_batch(
     // the load told it the plugin had no engine, and this result is the only
     // correction it will get.
     //
-    // The engine lock goes first: `attach_dormant_plugins` takes it itself, and
-    // this one is not reentrant.
+    // The engine lock goes first: `attach_dormant_plugins` takes it itself,
+    // once to reserve and once to push, and this one is not reentrant. The
+    // registry guard stays held, so no batch interleaves with the attach.
     let engine_incarnation = working.engine_incarnation();
     if !mapped.reports.is_empty() {
         populate_grand_boule_preview_targets(&working, &mut mapped.reports);
@@ -6641,6 +7247,31 @@ fn size_offline_note_stores(ops: &mut [GraphCommand]) -> Result<(), GraphRefusal
     Ok(())
 }
 
+/// Which engine frame an offline render's first returned frame is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OfflineRenderHead {
+    /// The engine's own frame zero. The master prints timeline frame zero as
+    /// late as the graph compensates its routes, so a caller measuring the
+    /// graph as it runs reads it here.
+    EngineFrameZero,
+    /// The master's compensation depth is rendered ahead of the requested
+    /// frames and dropped, so the first returned frame is the master's timeline
+    /// frame zero and the last compensation window is printed rather than cut.
+    /// The depth is the engine's own, hosted plugin latency included, which the
+    /// caller cannot derive.
+    MasterCompensationTrimmed,
+}
+
+impl OfflineRenderHead {
+    fn from_request(prints_compensation_head: Option<bool>) -> Self {
+        if prints_compensation_head == Some(true) {
+            Self::MasterCompensationTrimmed
+        } else {
+            Self::EngineFrameZero
+        }
+    }
+}
+
 /// Drive one mapped batch through the offline scheduler, refusing a render
 /// the engine did not take whole, one a hosted instance missed a block of, or
 /// one cancelled before its last block.
@@ -6649,9 +7280,15 @@ fn size_offline_note_stores(ops: &mut [GraphCommand]) -> Result<(), GraphRefusal
 /// scheduler's clone of every hosted slot — is gone before the caller's
 /// `plugins` releases the instances, on every path out, an unwinding panic
 /// included.
+///
+/// A trimmed head settles the graph before the first block, reads the master's
+/// compensation depth from it, renders that many frames more and drops them
+/// from the front, so the answer is always `frames` long. This runs on the
+/// calling worker, never on an audio callback.
 fn render_offline_ops(
     ops: Vec<GraphCommand>,
     frames: usize,
+    head: OfflineRenderHead,
     sample_rate: f32,
     plugins: Option<&OfflinePluginInstances<'_>>,
     render: &InFlightRender<'_>,
@@ -6677,16 +7314,33 @@ fn render_offline_ops(
     for op in ops {
         renderer.push(op).map_err(GraphRefusal::OfflineCommand)?;
     }
+    let head_frames = match head {
+        OfflineRenderHead::EngineFrameZero => 0,
+        OfflineRenderHead::MasterCompensationTrimmed => {
+            renderer.settle_graph();
+            renderer.master_summing_depth()
+        }
+    };
+    let rendered_frames = frames + head_frames;
+    if rendered_frames > MAX_OFFLINE_RENDER_FRAMES {
+        return Err(GraphRefusal::OfflineHeadPastCeiling {
+            frames,
+            head_frames,
+        });
+    }
 
     // This thread processes every block, so it is every instance's audio
     // thread, and the one that leaves their processing state — taken before
     // the first block so no way out of the loop can skip it.
     let leaving_processing = leaves_processing_on_drop(plugins);
-    let rendered = renderer.render_controlled(frames, render.control());
+    let rendered = renderer.render_controlled(rendered_frames, render.control());
     drop(leaving_processing);
-    let Ok(rendered) = rendered else {
+    let Ok((mut left, mut right)) = rendered else {
         return Err(GraphRefusal::OfflineRender(render.cancelled()));
     };
+    left.drain(..head_frames);
+    right.drain(..head_frames);
+    let rendered = (left, right);
     if let Some(plugins) = plugins {
         plugins
             .ensure_every_block_processed()
@@ -6749,6 +7403,7 @@ fn render_offline_batch(
     let (left, right) = render_offline_ops(
         ops,
         frames,
+        OfflineRenderHead::EngineFrameZero,
         sample_rate,
         None,
         &InFlightRender::uncancellable(),
@@ -6781,18 +7436,27 @@ fn render_offline_batch(
 /// `offline-render-limit-reached` before anything is mapped or built for it.
 /// It runs on the calling worker, never on `ui`, which is only ever asked to
 /// build and tear down instances.
+///
+/// `prints_compensation_head` set renders the master's compensation depth
+/// ahead of `frames` and drops it, so the answer's first frame is the
+/// master's timeline frame zero ([`OfflineRenderHead::MasterCompensationTrimmed`]);
+/// absent or false answers from the engine's own frame zero.
 pub async fn render_graph_offline(
     batch: Value,
     frames: u32,
     sample_rate: f64,
     render_id: Option<String>,
+    prints_compensation_head: Option<bool>,
     ui: &dyn UiThread,
     state: &AppState,
 ) -> Result<Vec<u8>, String> {
     render_graph_offline_with(
         batch,
-        frames,
-        sample_rate,
+        OfflineRenderRequest {
+            frames,
+            sample_rate,
+            head: OfflineRenderHead::from_request(prints_compensation_head),
+        },
         render_id,
         ui,
         state,
@@ -6802,17 +7466,39 @@ pub async fn render_graph_offline(
     .map_err(|refusal| refusal.to_string())
 }
 
+/// What one offline render prints: how many frames, at which rate, and from
+/// which engine frame the answer starts.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OfflineRenderRequest {
+    pub(crate) frames: u32,
+    pub(crate) sample_rate: f64,
+    pub(crate) head: OfflineRenderHead,
+}
+
 /// [`render_graph_offline`] over chosen plugin seams.
 pub(crate) async fn render_graph_offline_with(
     batch: Value,
-    frames: u32,
-    sample_rate: f64,
+    request: OfflineRenderRequest,
     render_id: Option<String>,
     ui: &dyn UiThread,
     state: &AppState,
     seams: &OfflinePluginSeams,
 ) -> Result<Vec<u8>, GraphRefusal> {
+    let OfflineRenderRequest {
+        frames,
+        sample_rate,
+        head,
+    } = request;
     let batch = parse_batch(batch)?;
+    if batch.commands.iter().any(|command| {
+        matches!(
+            command,
+            GraphCommandPayload::SetTrackInputMonitoring { .. }
+                | GraphCommandPayload::ReleaseTrackInputCarrier { .. }
+        )
+    }) {
+        return Err(GraphRefusal::InputMonitorLiveOnly);
+    }
     if !OFFLINE_RENDER_SAMPLE_RATES.contains(&sample_rate) {
         return Err(GraphRefusal::OfflineSampleRateOutOfRange { sample_rate });
     }
@@ -6867,8 +7553,14 @@ pub(crate) async fn render_graph_offline_with(
     let plugins = build_offline_instances(&hosted.bound(), sample_rate, state, ui, seams, &render)
         .await
         .map_err(GraphRefusal::OfflineRender)?;
-    let (left, right) =
-        render_offline_ops(ops, frames, sample_rate as f32, Some(&plugins), &render)?;
+    let (left, right) = render_offline_ops(
+        ops,
+        frames,
+        head,
+        sample_rate as f32,
+        Some(&plugins),
+        &render,
+    )?;
     drop(plugins);
 
     // Interleave straight into the byte payload; the render's planar pair is
@@ -6883,6 +7575,8 @@ pub(crate) async fn render_graph_offline_with(
 
 #[cfg(test)]
 mod tests {
+    mod channel_messages;
+
     use super::*;
     use crate::block_on_test;
     use crate::commands::plugins::serialize_against_exclusive_gate_holds;
@@ -7954,6 +8648,436 @@ mod tests {
         )));
     }
 
+    fn clip_with_pass_scope(scope: Option<&str>) -> Value {
+        let mut playback = json!({
+            "trackId": "t1", "source": { "sourceId": "source-a" },
+            "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 1,
+            "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 } });
+        if let Some(scope) = scope {
+            playback["passScope"] = json!(scope);
+        }
+        json!({ "schemaVersion": 1, "commands": [
+            { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
+              "devices": [], "honorMuted": true, "contributesAudio": true },
+            { "kind": "schedule-clip", "playback": playback }
+        ] })
+    }
+
+    fn mapped_pass_scope(scope: Option<&str>) -> ClipPassScope {
+        let payload = parse_batch(clip_with_pass_scope(scope))
+            .unwrap_or_else(|refusal| panic!("pass scope {scope:?} must decode: {refusal}"));
+        let mapped = map_unbound_batch(
+            &payload,
+            &mut GraphRegistry::default(),
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a scoped clip must map");
+        mapped
+            .ops
+            .iter()
+            .find_map(|op| match op {
+                GraphCommand::AddClip(_, clip) => Some(clip.pass_scope()),
+                _ => None,
+            })
+            .expect("the batch must add its clip")
+    }
+
+    #[test]
+    fn a_clip_pass_scope_maps_each_value_and_defaults_to_every_pass() {
+        let cases = [
+            (None, ClipPassScope::EveryPass),
+            (Some("every-pass"), ClipPassScope::EveryPass),
+            (Some("entry-pass"), ClipPassScope::EntryPass),
+            (Some("after-wrap"), ClipPassScope::AfterWrap),
+        ];
+        for (wire, expected) in cases {
+            assert_eq!(mapped_pass_scope(wire), expected, "passScope {wire:?}");
+        }
+    }
+
+    /// A faded parent playback a second long from 1 s, entering its source
+    /// half a second in, with `extra` merged into it.
+    fn windowed_clip_batch(extra: Value) -> Value {
+        let mut playback = json!({
+            "trackId": "t1", "source": { "sourceId": "source-a" },
+            "startTime": 1, "sourceOffsetSeconds": 0.25, "durationSeconds": 0.5,
+            "playbackRate": 1, "gain": 0.7,
+            "fade": { "fadeIn": { "reachesFullAt": 1.1 }, "fadeOut": { "beginsAt": 1.4 },
+                      "microFadeSeconds": 0.001 } });
+        for (key, value) in extra.as_object().expect("extra fields are an object") {
+            playback[key] = value.clone();
+        }
+        json!({ "schemaVersion": 1, "commands": [
+            { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
+              "devices": [], "honorMuted": true, "contributesAudio": true },
+            { "kind": "schedule-clip", "playback": playback }
+        ] })
+    }
+
+    fn map_windowed_clip(extra: Value) -> Result<Box<TimelineClip>, String> {
+        let payload = parse_batch(windowed_clip_batch(extra))
+            .unwrap_or_else(|refusal| panic!("the windowed clip must decode: {refusal}"));
+        let mapped = map_unbound_batch(
+            &payload,
+            &mut GraphRegistry::default(),
+            &sample_pool(),
+            48_000.0,
+        )?;
+        Ok(mapped
+            .ops
+            .into_iter()
+            .find_map(|op| match op {
+                GraphCommand::AddClip(_, clip) => Some(clip),
+                _ => None,
+            })
+            .expect("the batch must add its clip"))
+    }
+
+    #[test]
+    fn a_windowed_clip_sounds_its_stretch_of_the_parent_with_the_parents_fades() {
+        let parent = map_windowed_clip(json!({})).expect("the parent maps");
+        let window = json!({ "window": {
+            "fromFrame": 3_000, "toFrame": 21_000, "atFrame": 96_123, "sampleRate": 48_000 } });
+        let part = map_windowed_clip(window).expect("a valid window maps");
+
+        assert_eq!(
+            part.placement(),
+            ClipPlacement {
+                start_frame: 96_123,
+                source_offset_frames: parent.placement().source_offset_frames,
+                length_frames: 18_000,
+            }
+        );
+        assert_eq!(
+            part.window(),
+            ClipWindow {
+                parent_offset: 3_000,
+                parent_length: parent.placement().length_frames,
+            }
+        );
+        // The fades, gain and rate are the parent's, rounded against the
+        // parent's own start and end.
+        assert_eq!(part.playback(), parent.playback());
+        assert_eq!(parent.playback().fade.fade_in_frames, Some(4_800));
+        assert_eq!(parent.playback().fade.fade_out_frames, Some(4_800));
+        // A playback without a window is the whole parent.
+        assert_eq!(
+            parent.window(),
+            ClipWindow {
+                parent_offset: 0,
+                parent_length: 24_000,
+            }
+        );
+    }
+
+    #[test]
+    fn a_window_that_is_not_whole_frames_inside_its_parent_is_refused() {
+        let window = |from: Value, to: Value, at: Value, rate: Value| json!({ "window": { "fromFrame": from, "toFrame": to, "atFrame": at, "sampleRate": rate } });
+        let cases = [
+            (
+                window(json!(-1), json!(10), json!(0), json!(48_000)),
+                "window fromFrame -1 refused",
+            ),
+            (
+                window(json!(0), json!(10.5), json!(0), json!(48_000)),
+                "window toFrame 10.5 refused",
+            ),
+            (
+                window(json!(0), json!(10), json!(1e300), json!(48_000)),
+                "window atFrame 10000000000000000000000",
+            ),
+            (
+                window(json!(10), json!(10), json!(0), json!(48_000)),
+                "window [10, 10) holds no frame",
+            ),
+            (
+                window(json!(20), json!(10), json!(0), json!(48_000)),
+                "window [20, 10) holds no frame",
+            ),
+            (
+                window(json!(0), json!(24_001), json!(0), json!(48_000)),
+                "window ends at frame 24001, past its parent clip's 24000 frames",
+            ),
+            (
+                window(json!(0), json!(10), json!(0), json!(44_100)),
+                "window frames counted at 44100 Hz cannot be placed on an engine running at 48000 Hz",
+            ),
+        ];
+        for (extra, expected) in cases {
+            let refusal = map_windowed_clip(extra.clone())
+                .err()
+                .unwrap_or_else(|| panic!("{extra} must be refused"));
+            assert!(refusal.contains(expected), "{extra}: {refusal}");
+        }
+    }
+
+    #[test]
+    fn a_window_frame_past_the_frame_range_is_refused() {
+        // JSON numbers cannot carry a non-finite value, so the decoder's own
+        // number is checked here directly, beside the frame range's end.
+        let parent = ClipPlacement {
+            start_frame: 0,
+            source_offset_frames: 0,
+            length_frames: 5_000,
+        };
+        for at_frame in [f64::NAN, f64::INFINITY, 18_446_744_073_709_551_616.0] {
+            let window = ClipWindowPayload {
+                from_frame: 0.0,
+                to_frame: 10.0,
+                at_frame,
+                sample_rate: 48_000.0,
+            };
+            assert!(matches!(
+                windowed_placement(&window, parent, false, 48_000.0),
+                Err(GraphRefusal::ClipWindowFrameInvalid {
+                    field: "atFrame",
+                    ..
+                })
+            ));
+        }
+        // 2^64 - 2048 is the last whole frame a double holds below the range's
+        // end: a short window starting there still ends inside the range, a
+        // long one does not.
+        let near_end = 18_446_744_073_709_549_568.0;
+        let window_of = |to_frame: f64| ClipWindowPayload {
+            from_frame: 0.0,
+            to_frame,
+            at_frame: near_end,
+            sample_rate: 48_000.0,
+        };
+        assert!(windowed_placement(&window_of(10.0), parent, false, 48_000.0).is_ok());
+        assert!(matches!(
+            windowed_placement(&window_of(4_096.0), parent, false, 48_000.0),
+            Err(GraphRefusal::ClipWindowFrameInvalid {
+                field: "atFrame",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_windowed_clip_carrying_a_gain_envelope_is_refused() {
+        let envelope = json!([{ "timeSec": 1, "gain": 1 }, { "timeSec": 1.5, "gain": 0 }]);
+        let refusal = map_windowed_clip(json!({
+            "envelope": envelope,
+            "window": { "fromFrame": 0, "toFrame": 10, "atFrame": 0, "sampleRate": 48_000 } }))
+        .err()
+        .expect("a window with an envelope must be refused");
+        assert!(refusal.contains("carries a gain envelope"), "{refusal}");
+        // Without a window the field is ignored, exactly as before windows.
+        assert!(map_windowed_clip(json!({ "envelope": envelope })).is_ok());
+    }
+
+    #[test]
+    fn split_windowed_clips_through_map_schedule_clip_render_the_unsplit_parent_across_a_loop_wrap()
+    {
+        // Loop 0.1..0.3 s (4,800..14,400 frames) with 0.05 s (2,400-frame) delay:
+        // cutFrame = 7,200 (0.15 s), overhangEndFrame = 16,800 (0.35 s).
+        // Parent clip sounds 0.13..0.37 s (6,240..17,760, length 11,520) with a
+        // 100 ms fade-in (0.13..0.23 s) spanning cutFrame and an 80 ms fade-out
+        // (0.29..0.37 s) spanning loopEnd.
+        const SAMPLE_RATE: f32 = 48_000.0;
+        const LOOP_START: u64 = 4_800;
+        const LOOP_END: u64 = 14_400;
+        const LOOP_FRAMES: usize = (LOOP_END - LOOP_START) as usize;
+        const CLIP_HEAD: usize = 6_240;
+        const CLIP_LEN: usize = 11_520;
+
+        let mut samples = TimelineSamplePool::default();
+        let material: Arc<[f32]> = (0..48_000)
+            .map(|i| 0.5 * ((i as f32) * 0.013).sin() + 0.000_02 * i as f32)
+            .collect::<Vec<_>>()
+            .into();
+        samples.insert(
+            "ramp".to_string(),
+            TimelineSample {
+                left: Arc::clone(&material),
+                right: Arc::clone(&material),
+                sample_rate: SAMPLE_RATE,
+            },
+        );
+
+        let parent_playback = json!({
+            "trackId": "t1",
+            "source": { "sourceId": "ramp" },
+            "startTime": 0.13,
+            "sourceOffsetSeconds": 0.05,
+            "durationSeconds": 0.24,
+            "playbackRate": 1,
+            "gain": 0.75,
+            "fade": {
+                "fadeIn": { "reachesFullAt": 0.23 },
+                "fadeOut": { "beginsAt": 0.29 },
+                "microFadeSeconds": 0.002
+            }
+        });
+
+        let render_parent = || -> Vec<f32> {
+            let batch = parse_batch(json!({
+                "schemaVersion": 1,
+                "commands": [
+                    { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
+                      "devices": [], "honorMuted": true, "contributesAudio": true },
+                    { "kind": "schedule-clip", "playback": parent_playback },
+                    { "kind": "set-transport", "playing": true, "positionSeconds": 0.13 }
+                ]
+            }))
+            .expect("parent batch decodes");
+            let mapped =
+                map_unbound_batch(&batch, &mut GraphRegistry::default(), &samples, SAMPLE_RATE)
+                    .expect("parent batch maps");
+            let mut renderer = OfflineRenderer::new(SAMPLE_RATE, 64);
+            send_mapped(&mut renderer, mapped.ops);
+            renderer.render(CLIP_LEN).0
+        };
+        let parent_audio = render_parent();
+        assert!(parent_audio.iter().any(|s| s.abs() > 0.1));
+
+        let with_window = |from: u64, to: u64, at: u64, scope: &str| {
+            let mut playback = parent_playback.clone();
+            playback["window"] = json!({
+                "fromFrame": from,
+                "toFrame": to,
+                "atFrame": at,
+                "sampleRate": SAMPLE_RATE
+            });
+            playback["passScope"] = json!(scope);
+            json!({ "kind": "schedule-clip", "playback": playback })
+        };
+
+        let split_batch = parse_batch(json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
+                  "devices": [], "honorMuted": true, "contributesAudio": true },
+                with_window(0, 960, 6_240, "entry-pass"),
+                with_window(960, 11_520, 7_200, "every-pass"),
+                with_window(8_160, 10_560, 4_800, "after-wrap"),
+                { "kind": "set-transport", "playing": true, "positionSeconds": 0.1 }
+            ]
+        }))
+        .expect("split batch decodes");
+        let mapped = map_unbound_batch(
+            &split_batch,
+            &mut GraphRegistry::default(),
+            &samples,
+            SAMPLE_RATE,
+        )
+        .expect("split batch maps");
+        let mut renderer = OfflineRenderer::new(SAMPLE_RATE, 64);
+        renderer
+            .push(GraphCommand::SetLoopRegion(
+                daw_engine::transport_map::LoopRegion {
+                    enabled: true,
+                    start_frame: LOOP_START,
+                    end_frame: LOOP_END,
+                },
+            ))
+            .expect("loop region fits");
+        send_mapped(&mut renderer, mapped.ops);
+
+        let (entry_pass, _) = renderer.render(LOOP_FRAMES);
+        let (wrapped_pass, _) = renderer.render(LOOP_FRAMES);
+
+        let pre_entry = CLIP_HEAD - LOOP_START as usize;
+        assert!(entry_pass[..pre_entry].iter().all(|&s| s == 0.0));
+        assert_eq!(entry_pass[pre_entry..], parent_audio[..8_160]);
+        assert_eq!(wrapped_pass[..2_400], parent_audio[8_160..10_560]);
+        assert_eq!(wrapped_pass[2_400..], parent_audio[960..8_160]);
+    }
+
+    fn clip_on(track_id: &str) -> Value {
+        json!({ "kind": "schedule-clip", "playback": {
+            "trackId": track_id, "source": { "sourceId": "source-a" },
+            "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 1,
+            "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 } } })
+    }
+
+    fn added_clip_ids(ops: &[GraphCommand]) -> Vec<usize> {
+        ops.iter()
+            .filter_map(|op| match op {
+                GraphCommand::AddClip(_, clip) => Some(clip.clip_id()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn removed_clip_ids(ops: &[GraphCommand]) -> Vec<(usize, usize)> {
+        ops.iter()
+            .filter_map(|op| match op {
+                GraphCommand::RemoveClip(track, clip) => Some((*track, *clip)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A strip's programme can be re-placed under a running play: the clear
+    /// removes exactly the clips earlier batches scheduled on that strip, and
+    /// no other strip's, and the clips scheduled after it in the same batch
+    /// are the strip's only clips from then on.
+    #[test]
+    fn clear_clips_removes_the_clips_earlier_batches_scheduled_on_its_strip() {
+        let strip = |id: &str| {
+            json!({ "kind": "create-track-strip", "trackId": id, "name": id, "state": strip_state(1.0),
+                    "devices": [], "honorMuted": true, "contributesAudio": true })
+        };
+        let mut registry = GraphRegistry::default();
+        let first = map_unbound_batch(
+            &batch(json!([
+                strip("t1"),
+                strip("t2"),
+                clip_on("t1"),
+                clip_on("t1"),
+                clip_on("t2")
+            ])),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("the first programme must map");
+        let first_ids = added_clip_ids(&first.ops);
+        let t1 = registry.strips["t1"].native_id;
+
+        let resent = map_unbound_batch(
+            &batch(json!([{ "kind": "clear-clips", "trackId": "t1" }, clip_on("t1")])),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a clear and a re-send must map");
+
+        assert_eq!(
+            removed_clip_ids(&resent.ops),
+            vec![(t1, first_ids[0]), (t1, first_ids[1])]
+        );
+        let replacement = added_clip_ids(&resent.ops);
+        assert_eq!(registry.strips["t1"].clip_ids, replacement);
+        assert_eq!(registry.strips["t2"].clip_ids, vec![first_ids[2]]);
+
+        let refusal = map_unbound_batch(
+            &batch(json!([{ "kind": "clear-clips", "trackId": "missing" }])),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect_err("clearing an unknown strip must refuse");
+        assert!(refusal.contains("unknown strip 'missing'"));
+    }
+
+    #[test]
+    fn an_unknown_clip_pass_scope_refuses_the_batch() {
+        for wire in ["entry", "afterWrap", ""] {
+            let refusal = parse_batch(clip_with_pass_scope(Some(wire)))
+                .err()
+                .unwrap_or_else(|| panic!("passScope {wire:?} must refuse"));
+            assert!(
+                refusal.to_string().contains("unknown variant"),
+                "passScope {wire:?}: {refusal}"
+            );
+        }
+    }
+
     #[test]
     fn an_unregistered_sample_refuses_by_name() {
         let unknown = batch(json!([
@@ -8190,7 +9314,7 @@ mod tests {
 
         let alien_device = batch(json!([
             { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
-              "devices": [ { "id": "d1", "type": "builtin-eq", "bypassed": false, "parameterValues": {} } ],
+              "devices": [ { "id": "d1", "type": "builtin-autopan", "bypassed": false, "parameterValues": {} } ],
               "honorMuted": true, "contributesAudio": true }
         ]));
         let refusal = map_unbound_batch(
@@ -8208,7 +9332,7 @@ mod tests {
         let batch = batch(json!([
             { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
               "devices": [
-                  { "id": "d1", "type": "builtin-eq", "bypassed": false, "parameterValues": {} },
+                  { "id": "d1", "type": "builtin-autopan", "bypassed": false, "parameterValues": {} },
                   { "id": "d2", "type": "knead", "bypassed": false, "parameterValues": {} }
               ],
               "honorMuted": true, "contributesAudio": false }
@@ -8252,7 +9376,7 @@ mod tests {
         let degraded = map_unbound_batch(
             &batch(json!([
                 { "kind": "insert-device", "trackId": "t1", "index": 0,
-                  "device": { "id": "d-alien", "type": "builtin-eq", "bypassed": false,
+                  "device": { "id": "d-alien", "type": "builtin-autopan", "bypassed": false,
                               "parameterValues": {} } }
             ])),
             &mut registry,
@@ -8703,6 +9827,80 @@ mod tests {
         json!({ "kind": "create-track-strip", "trackId": track, "name": "T",
                 "state": strip_state(1.0), "devices": [],
                 "honorMuted": true, "contributesAudio": true })
+    }
+
+    fn assert_monitored_graph_closes_capture(release: Value) {
+        let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+        // Drop the command producer before the driver reclaims its ring.
+        let state = AppState::default();
+        let crumbs = CrumbsState::default();
+        *state.engine.lock().unwrap() = Some(engine);
+        let render_input = |enabled| json!({ "kind": "set-track-input-monitoring", "trackId": "t1", "enabled": enabled });
+        let first = block_on_test(apply_graph_commands(
+            json!({ "schemaVersion": 1, "commands": [track_strip("t1"), render_input(true)] }),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(first["application"], "applied", "{first}");
+        assert!(!state
+            .engine
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .timeline_input_monitor_ready());
+
+        driver.service_owner_commands();
+        let mut input = [0.0; 1024];
+        for frame in input.as_chunks_mut::<2>().0 {
+            *frame = [0.125, -0.25];
+        }
+        for _ in 0..4 {
+            driver.deliver_input(&input, 2).unwrap();
+        }
+        let pcm = driver.render_pcm(128).unwrap();
+        assert!(pcm
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|frame| *frame == [0.125, -0.25]));
+        let position =
+            block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+                .unwrap();
+        assert_eq!(position.input_monitor_ready, Some(true));
+
+        let stopped = block_on_test(apply_graph_commands(
+            json!({ "schemaVersion": 1, "commands": [release] }),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(stopped["application"], "applied", "{stopped}");
+        driver.service_owner_commands();
+        assert!(matches!(
+            driver.deliver_input(&input, 2),
+            Err(daw_engine::audio_thread::CaptureFixtureError::InputNotOpen)
+        ));
+        assert!(driver
+            .render_pcm(128)
+            .unwrap()
+            .iter()
+            .all(|sample| *sample == 0.0));
+    }
+
+    #[test]
+    fn disabling_monitoring_closes_default_capture() {
+        assert_monitored_graph_closes_capture(
+            json!({ "kind": "set-track-input-monitoring", "trackId": "t1", "enabled": false }),
+        );
+    }
+
+    #[test]
+    fn releasing_track_input_carrier_closes_default_capture() {
+        assert_monitored_graph_closes_capture(
+            json!({ "kind": "release-track-input-carrier", "trackId": "t1" }),
+        );
     }
 
     /// The RT-side automation queue holds eight pending writes per parameter
@@ -10256,8 +11454,32 @@ mod tests {
             1
         );
 
+        let invalid = block_on_test(apply_graph_commands(
+            json!({"schemaVersion":2,"commands":[
+                {"kind":"set-grinder-model", "trackId":"t1", "deviceId":"d-nam", "requestId":"invalid", "modelJson":"{", "values":{"outputGain":-24.0}}
+            ]}),
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(invalid["acceptance"], "rejected");
+        assert!(
+            command_rx.pop().is_err(),
+            "a refused model leaves the command ring untouched"
+        );
+
+        let superseded = block_on_test(apply_graph_commands(
+            json!({"schemaVersion":2,"commands":[
+                {"kind":"set-grinder-model", "trackId":"t1", "deviceId":"d-nam", "requestId":"superseded", "modelJson":null, "values":{"outputGain":-18.0}}
+            ]}),
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(superseded["application"], "applied");
+
         let replaced = block_on_test(apply_graph_commands(json!({"schemaVersion":2,"commands":[
-            {"kind":"set-grinder-model", "trackId":"t1", "deviceId":"d-nam", "requestId":"replacement", "modelJson":second, "values":{}},
+            {"kind":"set-grinder-model", "trackId":"t1", "deviceId":"d-nam", "requestId":"replacement", "modelJson":second, "values":{"engineMode":1.0,"neuralEnabled":0.0,"neuralPlacement":1.0}},
             {"kind":"set-transport", "playing":true, "positionSeconds":0}
         ]}), &state, &CrumbsState::default())).unwrap();
         assert_eq!(replaced["application"], "applied");
@@ -10269,14 +11491,43 @@ mod tests {
             replaced["grinderModels"][0]["targetGeneration"],
             effect_id.unwrap().to_string()
         );
+        let mut updates = Vec::new();
         while let Ok(command) = command_rx.pop() {
-            assert!(
-                !matches!(&command, GraphCommand::AddDetachedEffect(..)),
-                "rolling replacement rebuilt unrelated amp state"
-            );
+            match &command {
+                GraphCommand::SetGrinderModel {
+                    effect_id: target,
+                    update,
+                } => {
+                    assert_eq!(Some(*target), effect_id);
+                    updates.push((update.admission.model.is_some(), update.parameters.to_vec()));
+                }
+                GraphCommand::SetParam(..) => panic!("a model update emitted a numeric prefix"),
+                GraphCommand::AddDetachedEffect(..) => {
+                    panic!("a rolling replacement rebuilt the amp")
+                }
+                _ => {}
+            }
             renderer.push(command).unwrap();
         }
+        let param = |name| DeviceParam::BuiltinNamed(BuiltinParamName::parse(name).unwrap());
+        assert_eq!(
+            updates,
+            [
+                (false, vec![(param("outputGain"), -18.0)]),
+                (
+                    true,
+                    vec![
+                        (param("neuralEnabled"), 0.0),
+                        (param("engineMode"), 1.0),
+                        (param("neuralPlacement"), 1.0),
+                    ]
+                ),
+            ]
+        );
         let (replacement, _) = renderer.render(FRAMES);
+        reference.set_param("neuralEnabled", 0.0);
+        reference.set_param("engineMode", 1.0);
+        reference.set_param("neuralPlacement", 1.0);
         reference.load_neural_model(second).unwrap();
         let mut expected_replacement = material.clone();
         let mut right = material;
@@ -10286,10 +11537,13 @@ mod tests {
         {
             reference.process_block(left, right);
         }
-        assert!(replacement
-            .iter()
-            .zip(&expected_replacement)
-            .all(|(a, b)| (a - b).abs() < 1e-6));
+        assert!(
+            replacement
+                .iter()
+                .zip(&expected_replacement)
+                .all(|(a, b)| (a - b).abs() < 1e-6),
+            "an obsolete request's output gain leaked into the replacement PCM"
+        );
         assert!(
             replacement
                 .iter()
@@ -10312,11 +11566,123 @@ mod tests {
             64,
             48_000.0,
             None,
+            None,
             &NoWindowHost,
             &state
         ))
         .is_err());
         native_preparation_revalidates_exact_timeline_lease();
+    }
+
+    #[test]
+    fn grinder_model_preset_bounds_validates_and_orders_the_maximum_capture() {
+        let mut values: serde_json::Map<String, Value> = GRINDER_PRESET_PARAMETERS
+            .iter()
+            .map(|name| (name.to_string(), json!(0.0)))
+            .collect();
+        for layer in 0..10 {
+            for index in 0..3 {
+                values.insert(
+                    format!("neuralCustomConvWeight{layer}_{index}"),
+                    json!(0.25),
+                );
+            }
+        }
+        for position in ["pre", "post"] {
+            for (pedal, controls) in [
+                (
+                    "Compressor",
+                    &[
+                        "Enabled",
+                        "Threshold",
+                        "Ratio",
+                        "Attack",
+                        "Release",
+                        "Order",
+                    ][..],
+                ),
+                (
+                    "Overdrive",
+                    &["Enabled", "Drive", "Tone", "Level", "Order"][..],
+                ),
+                (
+                    "Distortion",
+                    &["Enabled", "Drive", "Tone", "Level", "Order"][..],
+                ),
+                ("Fuzz", &["Enabled", "Fuzz", "Tone", "Level", "Order"][..]),
+            ] {
+                for control in controls {
+                    values.insert(format!("{position}{pedal}{control}"), json!(0.0));
+                }
+            }
+        }
+        for mic in 1..=2 {
+            for control in ["Enabled", "PositionX", "PositionY", "Distance", "Gain"] {
+                values.insert(format!("mic{mic}{control}"), json!(0.0));
+            }
+        }
+        assert_eq!(values.len(), 148);
+        values.remove("transformerDrive");
+        values.remove("neuralModelSlot");
+        values.remove("bypass");
+        values.insert("engineMode".into(), json!(1.0));
+        values.insert("neuralCustomTier".into(), json!(3.0));
+
+        let mut command = json!({
+            "kind": "set-grinder-model", "trackId": "t1", "deviceId": "d-grinder",
+            "requestId": "restore", "modelJson": null, "values": values,
+            "resetParameterIds": ["transformerDrive", "gateAttack"]
+        });
+        let map = |command: &Value| {
+            let mut registry =
+                registry_with_builtin_device("t1", "d-grinder", BuiltinEffectType::Grinder);
+            let batch = parse_batch(json!({"schemaVersion": 2, "commands": [command]})).unwrap();
+            map_immediate(&batch, &mut registry)
+        };
+        let mapped = map(&command).unwrap();
+        let [GraphCommand::SetGrinderModel { effect_id, update }] = mapped.ops.as_slice() else {
+            panic!("the preset must be emitted as one command on the existing Grinder");
+        };
+        assert_eq!(*effect_id, IMMEDIATE_PARAM_EFFECT_ID);
+        assert_eq!(update.parameters.len(), 145);
+        assert_eq!(
+            update.reset_parameter_ids.as_ref(),
+            [BuiltinParamName::parse("transformerDrive").unwrap()]
+        );
+        let names: Vec<&str> = update
+            .parameters
+            .iter()
+            .map(|(param, _)| addressed_parameter_name(param).unwrap())
+            .collect();
+        assert_eq!(names[0], "neuralEnabled");
+        let position = |name: &str| {
+            names
+                .iter()
+                .position(|candidate| *candidate == name)
+                .unwrap()
+        };
+        assert!(position("neuralTier") < position("neuralCustomTier"));
+        assert!(position("neuralCustomTier") < position("neuralModelMode"));
+
+        command["values"]["neuralCustomConvWeight10_0"] = json!(0.5);
+        assert!(map(&command)
+            .err()
+            .unwrap()
+            .contains("unknown Grinder preset parameter"));
+        command["values"]
+            .as_object_mut()
+            .unwrap()
+            .remove("neuralCustomConvWeight10_0");
+        command["values"]["engineMode"] = json!(1e300);
+        assert!(map(&command).err().unwrap().contains("at engine precision"));
+        command["values"]["engineMode"] = json!(1.0);
+        command["resetParameterIds"] = json!(["transformerDrive", "transformerDrive"]);
+        assert!(map(&command)
+            .err()
+            .unwrap()
+            .contains("unique supported parameters"));
+        command.as_object_mut().unwrap().remove("resetParameterIds");
+        assert!(map(&command).err().unwrap().contains("ceiling of 128"));
     }
 
     /// The honesty slice (#3635): an `EngineHandle` can outlive its output
@@ -11791,7 +13157,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -11888,7 +13254,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -11986,7 +13352,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -12079,7 +13445,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -12771,7 +14137,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -13145,7 +14511,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: Vec::new(),
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -13286,7 +14652,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: Vec::new(),
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -15222,6 +16588,445 @@ mod tests {
         Ok((ops, hosted.bound()))
     }
 
+    struct HardClipPlugin;
+
+    impl daw_engine::plugin_slot::NativePlugin for HardClipPlugin {
+        fn process_audio(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
+            for sample in left[..frames].iter_mut().chain(&mut right[..frames]) {
+                *sample = sample.clamp(-0.45, 0.45);
+            }
+        }
+
+        fn name(&self) -> &str {
+            "Hard Clip Fixture"
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    #[derive(Default)]
+    struct RunningHostedEffect {
+        processed_frames: usize,
+    }
+
+    impl daw_engine::plugin_slot::NativePlugin for RunningHostedEffect {
+        fn process_audio(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
+            for frame in 0..frames {
+                let phase = self.processed_frames as f32;
+                left[frame] += (phase + 17.0) / 8192.0;
+                right[frame] -= (phase * 3.0 + 7.0) / 8192.0;
+                self.processed_frames += 1;
+            }
+        }
+
+        fn name(&self) -> &str {
+            "Running Hosted Effect Fixture"
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn stock_gain_splices_into_a_rolling_send_return_without_interrupting_the_hosted_effect() {
+        // The direct copy stays dry and the send carries half the signal.
+        assert_rolling_stock_gain("return", |gain| 1.0 + 0.5 * gain);
+    }
+
+    #[test]
+    fn stock_gain_splices_into_the_rolling_project_master_without_interrupting_the_hosted_effect() {
+        // Both copies pass through the Master rack.
+        assert_rolling_stock_gain("master", |gain| 1.5 * gain);
+    }
+
+    fn assert_rolling_stock_gain(strip_id: &str, mix_gain: impl Fn(f32) -> f32) {
+        const RATE: f32 = 48_000.0;
+        const BLOCK: usize = 8;
+        const FRAMES: usize = 5 * BLOCK;
+        const HOSTED_ID: usize = 1_007;
+
+        let mut samples = TimelineSamplePool::default();
+        samples.insert(
+            "phase".to_string(),
+            TimelineSample {
+                left: (1..=FRAMES)
+                    .map(|frame| frame as f32 / 8192.0)
+                    .collect::<Vec<_>>()
+                    .into(),
+                right: (0..FRAMES)
+                    .map(|frame| -((2 * frame + 1) as f32) / 8192.0)
+                    .collect::<Vec<_>>()
+                    .into(),
+                sample_rate: RATE,
+            },
+        );
+        let mut registry = GraphRegistry::default();
+        let mut renderer = OfflineRenderer::new(RATE, 128);
+        // Replace only the external plugin at its existing engine registration
+        // seam. Mapping and the running scheduler still own its placement.
+        renderer
+            .push(GraphCommand::AddHostedPlugin(
+                HOSTED_ID,
+                Box::new(RunningHostedEffect::default()),
+                MidiNoteStore::new(),
+            ))
+            .unwrap();
+        let mut setup = hosted_plugin_strip(true, false);
+        setup[0]["state"] = strip_state(1.0);
+        let commands = setup.as_array_mut().unwrap();
+        commands.insert(
+            0,
+            json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+        );
+        commands.extend([
+            json!({ "kind": "create-track-strip", "trackId": "master", "name": "Master",
+                    "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                    "contributesAudio": false }),
+            json!({ "kind": "create-bus-strip", "busId": "routed", "name": "Routed",
+                    "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                    "contributesAudio": false }),
+            json!({ "kind": "create-bus-strip", "busId": "return", "name": "Return",
+                    "state": strip_state(1.0), "devices": [], "honorMuted": true,
+                    "contributesAudio": false }),
+            json!({ "kind": "set-track-output", "trackId": "lead",
+                    "target": { "kind": "bus", "busId": "routed" } }),
+            json!({ "kind": "set-track-output", "trackId": "routed",
+                    "target": { "kind": "track", "trackId": "master" } }),
+            json!({ "kind": "add-send", "trackId": "routed", "busId": "return",
+                    "tap": "post-fader", "level": 0.5 }),
+            json!({ "kind": "set-track-output", "trackId": "return",
+                    "target": { "kind": "track", "trackId": "master" } }),
+            json!({ "kind": "set-track-output", "trackId": "master", "target": { "kind": "master" } }),
+            json!({ "kind": "schedule-clip", "playback": {
+                        "trackId": "lead", "source": { "sourceId": "phase" },
+                        "startTime": 0, "sourceOffsetSeconds": 0,
+                        "durationSeconds": FRAMES as f64 / f64::from(RATE),
+                        "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+                    } }),
+        ]);
+        let mapped = map_bound_batch(
+            &batch(setup),
+            &mut registry,
+            &samples,
+            RATE,
+            &attached("inst-1", HOSTED_ID),
+        )
+        .expect("the clip, attached effect and send route must map before the edit");
+        send_mapped(&mut renderer, mapped.ops);
+
+        let stages = [
+            ("before", None, 1.0),
+            (
+                "insert",
+                Some(
+                    json!({ "kind": "insert-device", "trackId": strip_id, "index": 0,
+                    "device": { "id": "gain", "type": "builtin-gain", "bypassed": false,
+                                "parameterValues": { "gain_db": 20 } } }),
+                ),
+                10.0,
+            ),
+            (
+                "bypass",
+                Some(json!({ "kind": "set-device-bypass", "trackId": strip_id,
+                             "deviceId": "gain", "bypassed": true })),
+                1.0,
+            ),
+            (
+                "enable before removing",
+                Some(json!({ "kind": "set-device-bypass", "trackId": strip_id,
+                             "deviceId": "gain", "bypassed": false })),
+                10.0,
+            ),
+            (
+                "remove",
+                Some(json!({ "kind": "remove-device", "trackId": strip_id, "deviceId": "gain" })),
+                1.0,
+            ),
+        ];
+        for (index, (stage, command, gain)) in stages.into_iter().enumerate() {
+            if let Some(command) = command {
+                admit_and_send(&mut registry, &mut renderer, json!([command]), &samples)
+                    .unwrap_or_else(|reason| panic!("{stage} must map: {reason}"));
+            }
+            let (left, right) = renderer.render(BLOCK);
+            let position = renderer.transport_position();
+            assert!(position.playing, "{stage}");
+            assert_eq!(
+                position.playhead_frame,
+                ((index + 1) * BLOCK) as u64,
+                "{stage}"
+            );
+            assert_eq!(renderer.master_summing_depth(), 0, "{stage}");
+            let mix = mix_gain(gain);
+            for offset in 0..BLOCK {
+                let frame = (index * BLOCK + offset) as f32;
+                assert_eq!(
+                    left[offset],
+                    (2.0 * frame + 18.0) / 8192.0 * mix,
+                    "{stage} left frame {frame}"
+                );
+                assert_eq!(
+                    right[offset],
+                    -(5.0 * frame + 8.0) / 8192.0 * mix,
+                    "{stage} right frame {frame}"
+                );
+            }
+        }
+        assert_eq!(
+            renderer.timeline_diagnostics(),
+            TimelineRtDiagnosticsSnapshot::default()
+        );
+    }
+
+    #[test]
+    fn stock_filter_saved_and_rolling_writes_change_pcm_after_an_attached_effect() {
+        const RATE: f32 = 48_000.0;
+        const BLOCK: usize = 4;
+        const HOSTED_ID: usize = 1_007;
+        let time = |frame: usize| frame as f64 / f64::from(RATE);
+
+        let mut samples = TimelineSamplePool::default();
+        samples.insert(
+            "pattern".to_string(),
+            TimelineSample {
+                left: vec![
+                    0.625, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.25, 0.0,
+                    0.0,
+                ]
+                .into(),
+                right: vec![
+                    -0.25, 0.125, 0.0, 0.0, 0.0, 0.0, 0.0, -0.25, 0.125, 0.0, 0.0, 0.0, 0.125, 0.0,
+                    0.25, 0.0,
+                ]
+                .into(),
+                sample_rate: RATE,
+            },
+        );
+        let mut registry = GraphRegistry::default();
+        let mut renderer = OfflineRenderer::new(RATE, 128);
+        renderer
+            .push(GraphCommand::AddHostedPlugin(
+                HOSTED_ID,
+                Box::new(HardClipPlugin),
+                MidiNoteStore::new(),
+            ))
+            .unwrap();
+        let mut setup = hosted_plugin_strip(true, false);
+        setup[0]["state"] = strip_state(1.0);
+        setup[0]["devices"].as_array_mut().unwrap().push(json!({
+            "id": "filter", "type": "builtin-filter", "bypassed": false,
+            "parameterValues": { "cutoff_hz": 6000, "resonance": f64::MAX, "filter_type": 0.5 }
+        }));
+        setup.as_array_mut().unwrap().extend([
+            json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+            json!({ "kind": "schedule-clip", "playback": {
+                "trackId": "lead", "source": { "sourceId": "pattern" },
+                "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": time(4 * BLOCK),
+                "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+            } }),
+        ]);
+        let mapped = map_bound_batch(
+            &batch(setup),
+            &mut registry,
+            &samples,
+            RATE,
+            &attached("inst-1", HOSTED_ID),
+        )
+        .expect("the saved Filter and attached effect must map as one rack");
+        assert_eq!(mapped.reports[0].device_ids, ["d-plugin", "filter"]);
+        send_mapped(&mut renderer, mapped.ops);
+
+        // Independent Web Audio recurrence on the clipped inputs: saved
+        // 6 kHz highpass (+20 dB), immediate 16 kHz bandpass (Q=20), then
+        // cutoff at frame 9 and resonance at frame 14. Built-in writes land
+        // at the head of the render span that reaches the stamp.
+        let expected_left = [
+            0.370_982_8,
+            -0.235_232_41,
+            -0.295_972_23,
+            -0.185_107_7,
+            0.469_910_74,
+            -0.282_690_32,
+            -0.178_592_58,
+            0.445_516_74,
+            0.616_634_9,
+            0.176_933_18,
+            -0.426_852_35,
+            -0.587_240_7,
+            -0.376_860_3,
+            -0.234_499_96,
+            -0.279_447_85,
+            -0.402_034_37,
+        ];
+        let expected_right = [
+            -0.206_101_55,
+            0.233_735_46,
+            0.099_086_68,
+            0.020_623_103,
+            -0.115_073_085,
+            0.092_885_46,
+            0.019_278_826,
+            -0.113_116_86,
+            -0.126_532_45,
+            -0.010_230_485,
+            0.108_506_89,
+            0.116_004_31,
+            0.191_104_62,
+            0.108_330_2,
+            0.241_269_81,
+            0.112_947_23,
+        ];
+        let step = |parameter: &str, frame: usize, value: f64| {
+            json!({ "kind": "write-device-parameter",
+                "target": { "kind": "device-parameter", "trackId": "lead", "deviceId": "filter",
+                            "parameterId": parameter },
+                "write": { "shape": "step", "time": time(frame), "value": value }
+            })
+        };
+        let stages = [
+            None,
+            Some(json!([
+                {
+                    "kind": "set-device-parameters", "trackId": "lead", "deviceId": "filter",
+                    "values": { "cutoff_hz": 16_000, "filter_type": 1.5 }
+                },
+                step("cutoff_hz", 9, 8_000.0),
+                step("resonance", 14, -f64::MAX)
+            ])),
+            None,
+            None,
+        ];
+        for (block, commands) in stages.into_iter().enumerate() {
+            if let Some(commands) = commands {
+                admit_and_send(&mut registry, &mut renderer, commands, &samples).unwrap();
+            }
+            let (left, right) = renderer.render(BLOCK);
+            assert_eq!(
+                renderer.transport_position().playhead_frame,
+                ((block + 1) * BLOCK) as u64
+            );
+            for (offset, (left, right)) in left.into_iter().zip(right).enumerate() {
+                let frame = block * BLOCK + offset;
+                assert!(
+                    (left - expected_left[frame]).abs() < 1e-6,
+                    "left frame {frame}: {left}"
+                );
+                assert!(
+                    (right - expected_right[frame]).abs() < 1e-6,
+                    "right frame {frame}: {right}"
+                );
+            }
+        }
+        assert_eq!(
+            renderer.timeline_diagnostics(),
+            TimelineRtDiagnosticsSnapshot::default()
+        );
+        let refusal = admit_and_send(
+            &mut registry,
+            &mut renderer,
+            json!([step("filter_type", 16, 0.0)]),
+            &samples,
+        )
+        .expect_err("Filter Type is not automatable");
+        assert!(refusal.contains("filter_type"), "{refusal}");
+    }
+
+    #[test]
+    fn offline_stock_eq_and_hosted_effect_render_in_rack_order() {
+        const HOSTED_ID: usize = 1_007;
+        let state = state_attaching("inst-1", HOSTED_ID, DeviceKind::Effect);
+        let mut samples = TimelineSamplePool::default();
+        samples.insert(
+            "impulse".to_string(),
+            TimelineSample {
+                left: vec![0.5, 0.0].into(),
+                right: vec![-0.25, 0.0].into(),
+                sample_rate: 48_000.0,
+            },
+        );
+        let render = |eq_first: bool, bypassed: bool| {
+            let mut commands = hosted_plugin_strip(true, false);
+            commands[0]["state"] = strip_state(1.0);
+            commands[0]["devices"].as_array_mut().unwrap().insert(
+                usize::from(!eq_first),
+                json!({
+                    "id": "d-eq", "type": "builtin-eq", "bypassed": bypassed,
+                    "parameterValues": { "high_gain": 12 }
+                }),
+            );
+            commands.as_array_mut().unwrap().push(json!({
+                "kind": "schedule-clip",
+                "playback": {
+                    "trackId": "lead",
+                    "source": { "sourceId": "impulse" },
+                    "startTime": 0,
+                    "sourceOffsetSeconds": 0,
+                    "durationSeconds": 2.0 / 48_000.0,
+                    "playbackRate": 1,
+                    "gain": 1,
+                    "fade": { "microFadeSeconds": 0 }
+                }
+            }));
+            let mut hosted = HostedInstances::offline(&state).unwrap();
+            let mut ops = map_offline_batch(
+                &batch(commands),
+                &samples,
+                &mut LevainBankStore::default(),
+                48_000.0,
+                &mut hosted,
+            )
+            .expect("the attached plugin and stock EQ map together");
+            assert_eq!(hosted.bound().len(), 1);
+            assert_eq!(hosted.bound()[0].engine_plugin_id, HOSTED_ID);
+
+            // Substitute a deterministic nonlinear plugin at the scheduler's
+            // existing hosted registration seam, after real offline mapping.
+            ops.insert(
+                0,
+                GraphCommand::AddHostedPlugin(
+                    HOSTED_ID,
+                    Box::new(HardClipPlugin),
+                    MidiNoteStore::new(),
+                ),
+            );
+            render_offline_ops(
+                ops,
+                2,
+                OfflineRenderHead::MasterCompensationTrimmed,
+                48_000.0,
+                None,
+                &InFlightRender::uncancellable(),
+            )
+            .unwrap()
+        };
+
+        let (eq_first_left, eq_first_right) = render(true, false);
+        let (hosted_first_left, hosted_first_right) = render(false, false);
+        let (bypassed_left, bypassed_right) = render(false, true);
+
+        // First coefficient of an 8 kHz, Q=1 peaking filter with +12 dB gain.
+        let a = 10.0_f32.powf(12.0 / 40.0);
+        let alpha = (std::f32::consts::TAU * 8_000.0 / 48_000.0).sin() / 2.0;
+        let b0 = (1.0 + alpha * a) / (1.0 + alpha / a);
+        assert_eq!(eq_first_left[0], 0.45, "the later plugin clips the boost");
+        assert!((hosted_first_left[0] - 0.45 * b0).abs() < 1e-6);
+        assert!((eq_first_right[0] - -0.25 * b0).abs() < 1e-6);
+        assert_eq!(hosted_first_right, eq_first_right);
+        assert_eq!(bypassed_left, vec![0.45, 0.0]);
+        assert_eq!(bypassed_right, vec![-0.25, 0.0]);
+    }
+
     /// The offline law's refusal side: an instance the engine does not hold
     /// still refuses a sounding strip, by device and instance name.
     #[test]
@@ -15640,6 +17445,190 @@ mod tests {
         }])
     }
 
+    #[test]
+    fn stock_eq_refuses_an_unknown_patch_parameter_naming_the_device() {
+        let refusal = map_unbound_batch(
+            &batch(strip_with_device(
+                "d-eq",
+                "builtin-eq",
+                json!({ "other_gain": 3 }),
+            )),
+            &mut GraphRegistry::default(),
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect_err("stock EQ rejects names outside its vocabulary");
+        assert!(
+            refusal.contains("device 'd-eq' has no stock EQ parameter 'other_gain'"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn stock_gain_refuses_an_unknown_patch_parameter_naming_the_device() {
+        let refusal = map_unbound_batch(
+            &batch(strip_with_device(
+                "d-gain",
+                "builtin-gain",
+                json!({ "level": 3 }),
+            )),
+            &mut GraphRegistry::default(),
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect_err("stock Gain rejects names outside its vocabulary");
+        assert!(
+            refusal.contains("device 'd-gain' has no stock Gain parameter 'level'"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn stock_gain_applies_default_saved_immediate_and_stamped_db_values_offline() {
+        use daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+
+        const RATE: f32 = 48_000.0;
+        let after_stamp = OFFLINE_BLOCK_FRAMES + 2;
+        let ceiling = 0.5 * 10.0_f32.powf(24.0 / 20.0);
+        let cases = [
+            ("unity default", json!({}), None, 0.5, 0.5),
+            (
+                "saved ceiling",
+                json!({ "gain_db": f64::MAX }),
+                None,
+                ceiling,
+                ceiling,
+            ),
+            (
+                "immediate floor",
+                json!({}),
+                Some(
+                    json!({ "kind": "set-device-parameters", "trackId": "t1", "deviceId": "d-gain",
+                             "values": { "gain_db": -f64::MAX } }),
+                ),
+                0.0005,
+                0.0005,
+            ),
+            (
+                "stamped ceiling at the next render block",
+                json!({ "gain_db": -20 }),
+                Some(json!({ "kind": "write-device-parameter",
+                    "target": { "kind": "device-parameter", "trackId": "t1", "deviceId": "d-gain",
+                                "parameterId": "gain_db" },
+                    "write": { "shape": "step", "time": OFFLINE_BLOCK_FRAMES as f64 / f64::from(RATE),
+                               "value": f64::MAX }
+                })),
+                0.05,
+                ceiling,
+            ),
+        ];
+        let samples = sample_pool();
+        for (route, patch, write, first_block, next_block) in cases {
+            let mut commands = strip_with_device("d-gain", "builtin-gain", patch);
+            let commands_list = commands.as_array_mut().unwrap();
+            commands_list.extend(write);
+            commands_list.push(json!({
+                "kind": "schedule-clip",
+                "playback": {
+                    "trackId": "t1", "source": { "sourceId": "source-a" },
+                    "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 0.1,
+                    "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+                }
+            }));
+            let ops = map_offline_batch(
+                &batch(commands),
+                &samples,
+                &mut LevainBankStore::default(),
+                RATE,
+                &mut HostedInstances::default(),
+            )
+            .unwrap_or_else(|refusal| panic!("{route} must map offline: {refusal}"));
+            let (left, right) = render_offline_ops(
+                ops,
+                after_stamp,
+                OfflineRenderHead::EngineFrameZero,
+                RATE,
+                None,
+                &InFlightRender::uncancellable(),
+            )
+            .unwrap();
+            assert_eq!(left, right, "{route}");
+            assert_eq!(left.len(), after_stamp, "{route}");
+            for (frame, sample) in left.into_iter().enumerate() {
+                let expected = if frame < OFFLINE_BLOCK_FRAMES {
+                    first_block
+                } else {
+                    next_block
+                };
+                assert!(
+                    (sample - expected).abs() < 1e-6,
+                    "{route} frame {frame}: {sample} != {expected}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn stock_eq_clamps_saved_immediate_and_stamped_values_before_narrowing() {
+        let value = f64::MAX;
+        let cases = [
+            ("saved patch", json!({ "high_gain": value }), None),
+            (
+                "immediate write",
+                json!({}),
+                Some(json!({
+                    "kind": "set-device-parameters", "trackId": "t1", "deviceId": "d-eq",
+                    "values": { "high_gain": value }
+                })),
+            ),
+            (
+                "stamped write",
+                json!({}),
+                Some(json!({
+                    "kind": "write-device-parameter",
+                    "target": { "kind": "device-parameter", "trackId": "t1", "deviceId": "d-eq",
+                                "parameterId": "high_gain" },
+                    "write": { "shape": "step", "time": 0, "value": value }
+                })),
+            ),
+        ];
+        // The descriptor ceiling (+24 dB) applied to the first sample at 8 kHz.
+        let a = 10.0_f32.powf(24.0 / 40.0);
+        let alpha = (std::f32::consts::TAU * 8_000.0 / 48_000.0).sin() / 2.0;
+        let expected = 0.5 * (1.0 + alpha * a) / (1.0 + alpha / a);
+        for (route, patch, write) in cases {
+            let mut commands = strip_with_device("d-eq", "builtin-eq", patch);
+            let commands_list = commands.as_array_mut().unwrap();
+            commands_list.extend(write);
+            commands_list.push(json!({
+                "kind": "schedule-clip",
+                "playback": {
+                    "trackId": "t1", "source": { "sourceId": "source-a" },
+                    "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 0.1,
+                    "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 }
+                }
+            }));
+            let mapped = map_unbound_batch(
+                &batch(commands),
+                &mut GraphRegistry::default(),
+                &sample_pool(),
+                48_000.0,
+            )
+            .unwrap();
+            let (left, right) = render_offline_ops(
+                mapped.ops,
+                1,
+                OfflineRenderHead::EngineFrameZero,
+                48_000.0,
+                None,
+                &InFlightRender::uncancellable(),
+            )
+            .unwrap();
+            assert!((left[0] - expected).abs() < 1e-6, "{route}: {left:?}");
+            assert_eq!(left, right, "{route}");
+        }
+    }
+
     /// The effect ids a mapping registered a body under, in the order it
     /// registered them. `GraphCommand` carries no `Debug`, so the ids are what
     /// a spec compares two mappings by.
@@ -15734,7 +17723,11 @@ mod tests {
     #[test]
     fn an_unbuildable_device_type_refuses_a_contributing_strip_naming_the_device_and_type() {
         let refusal = map_unbound_batch(
-            &batch(strip_with_device("d-unbuildable", "builtin-eq", json!({}))),
+            &batch(strip_with_device(
+                "d-unbuildable",
+                "builtin-autopan",
+                json!({}),
+            )),
             &mut GraphRegistry::default(),
             &sample_pool(),
             48_000.0,
@@ -15742,7 +17735,7 @@ mod tests {
         .expect_err("a type with no native body must refuse a contributing strip");
 
         assert!(
-            refusal.contains("d-unbuildable") && refusal.contains("builtin-eq"),
+            refusal.contains("d-unbuildable") && refusal.contains("builtin-autopan"),
             "the refusal must name the device and the type it read, got: {refusal}"
         );
     }
@@ -17938,7 +19931,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -18082,7 +20075,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec!["d-glu".to_string()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -19686,9 +21679,17 @@ mod tests {
         }
         let wire = json!({"schemaVersion": 1, "timelineLease": lease, "commands": commands});
         // Exercise the public production render body before holding a real mapped reader.
-        let output = render_graph_offline(wire.clone(), 200, 48000.0, None, &NoWindowHost, &state)
-            .await
-            .unwrap();
+        let output = render_graph_offline(
+            wire.clone(),
+            200,
+            48000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        )
+        .await
+        .unwrap();
         let decoded: Vec<_> = output
             .as_chunks::<4>()
             .0
@@ -19728,6 +21729,7 @@ mod tests {
             1,
             48000.0,
             None,
+            None,
             &NoWindowHost,
             &state
         )
@@ -19743,8 +21745,15 @@ mod tests {
             .unwrap_err()
             .contains("budget"));
         // These are the actual mapped clips, consumed by the existing scheduler.
-        let (left, right) =
-            render_offline_ops(ops, 200, 48000.0, None, &InFlightRender::uncancellable()).unwrap();
+        let (left, right) = render_offline_ops(
+            ops,
+            200,
+            OfflineRenderHead::EngineFrameZero,
+            48000.0,
+            None,
+            &InFlightRender::uncancellable(),
+        )
+        .unwrap();
         assert!(left.iter().chain(&right).all(|value| value.is_finite()));
         let complete =
             timeline_sample_lifecycle(json!({"action": "retire", "owner": owner}), &state)
@@ -19817,7 +21826,7 @@ mod tests {
             {"kind": "schedule-clip", "playback": {"trackId": "t1", "source": {"sourceId": "take", "materialVersion": "v2"},
                 "startTime": 4.0 / 48000.0, "sourceOffsetSeconds": 0, "durationSeconds": 4.0 / 48000.0, "playbackRate": 1, "gain": 1, "fade": {"microFadeSeconds": 0}}}
         ]});
-        let output = render_graph_offline(wire, 8, 48000.0, None, &NoWindowHost, &state)
+        let output = render_graph_offline(wire, 8, 48000.0, None, None, &NoWindowHost, &state)
             .await
             .unwrap();
         let first = f32::from_le_bytes(output[0..4].try_into().unwrap());

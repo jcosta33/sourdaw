@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillMidiRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
 import { activeNotes } from '../../../repositories/webMidi/state';
@@ -23,7 +24,9 @@ vi.mock('../resolveRecordingPlacement', () => ({
     }),
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    resolveStoredControllerHosting: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>())
+        .resolveStoredControllerHosting,
     builtinSynthVoice: { read: vi.fn() },
     audioEngine: { context: { currentTime: 3, sampleRate: 48_000, baseLatency: 0, outputLatency: 0 } },
     getCompensationDelay: () => 0,
@@ -31,12 +34,16 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     isDeviceCarriedByNativeSession: () => false,
     sendNativeLiveMidiControl: async () => true,
     sendNativeLiveMidiNote: async () => true,
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
 }));
 
 const { sealHeldRecordedMidiNotes } = await import('../sealHeldRecordedMidiNotes');
 
 describe('sealHeldRecordedMidiNotes', () => {
+    beforeEach(() => {
+        fillMidiRegisteredPorts();
+    });
+
     afterEach(() => {
         activeNotes.clear();
         appended.length = 0;

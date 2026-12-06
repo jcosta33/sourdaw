@@ -18,6 +18,8 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
@@ -67,14 +69,21 @@ import {
 } from '#/modules/Transport/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { type AudioGraphMidiNoteEvent, type AudioGraphScheduledMidiEvent } from '../../../models/AudioGraphBackend';
 import {
     type OfflineMidiEventProjector,
     type OfflineChordPitchProjector,
 } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type OfflinePpqEndpointProjector } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { isMidiNoteEvent } from '../isMidiNoteEvent';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 import { GENERATIVE_MIDI_EXCLUSION_REASON } from '../nativeMidiNoteSink';
 import { projectLiveMidiProgramme, type LiveMidiProgrammeInput } from '../projectLiveMidiProgramme';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillTransportRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -109,6 +118,19 @@ const projectMidiEvents: OfflineMidiEventProjector = (input) => {
     }
     const shift = input.iterationStartBeat - input.clipStartBeat;
     return input.events.map((event) => ({ ...event, startBeat: event.startBeat + input.clipStartBeat + shift }));
+};
+
+/** These cases schedule no channel message, so every event is a note: this says so to the type. */
+function notesOf(events: readonly AudioGraphScheduledMidiEvent[] | undefined): AudioGraphMidiNoteEvent[] {
+    return (events ?? []).filter(isMidiNoteEvent);
+}
+
+/** No stored controller reaches these notes; `projectHostedChannelMessages.spec.ts` owns that half. */
+const NO_HOSTED_CHANNEL_MESSAGES: LiveMidiProgrammeInput['hostedChannelMessages'] = {
+    ccByClipId: {},
+    pitchBendByClipId: {},
+    projectClipControllers: null,
+    projectChannelBend: null,
 };
 
 function seconds(beat: number): number {
@@ -204,6 +226,7 @@ function projectProgramme(
         selectProbability: shouldPlayMidiEvent,
         projectChordPitch: null,
         resolveArticulationId: null,
+        hostedChannelMessages: NO_HOSTED_CHANNEL_MESSAGES,
         span: { startSeconds: 0, endSeconds: 8 },
         ...overrides,
     });
@@ -370,11 +393,14 @@ describe('projectLiveMidiProgramme', () => {
                 selectProbability: shouldPlayMidiEvent,
                 projectChordPitch: null,
                 resolveArticulationId: null,
+                hostedChannelMessages: NO_HOSTED_CHANNEL_MESSAGES,
                 span: { startSeconds: 4, endSeconds: 6 },
             });
             expect(
                 programme.targets.flatMap(({ events }) =>
-                    events.filter((event) => event.isNoteOn).map((event) => event.note)
+                    notesOf(events)
+                        .filter((event) => event.isNoteOn)
+                        .map((event) => event.note)
                 )
             ).toEqual([64]);
         } finally {
@@ -454,7 +480,9 @@ describe('projectLiveMidiProgramme', () => {
             });
 
             expect(
-                programme.targets[0]?.events.filter((event) => event.isNoteOn).map((event) => [event.note, event.time])
+                notesOf(programme.targets[0]?.events)
+                    .filter((event) => event.isNoteOn)
+                    .map((event) => [event.note, event.time])
             ).toEqual([
                 [60, seconds(0.5)],
                 [60, seconds(4.5)],
@@ -516,7 +544,9 @@ describe('projectLiveMidiProgramme', () => {
             });
 
             expect(
-                programme.targets[0]?.events.filter((event) => event.isNoteOn).map((event) => [event.note, event.time])
+                notesOf(programme.targets[0]?.events)
+                    .filter((event) => event.isNoteOn)
+                    .map((event) => [event.note, event.time])
             ).toEqual([[61, seconds(6.5)]]);
         } finally {
             takeLaneStore.set(before ?? { lanes: [] });
@@ -615,7 +645,7 @@ describe('projectLiveMidiProgramme', () => {
                 notesByClipId: { 'clip-1': rows(shiftBeats) },
                 span: { startSeconds: 0, endSeconds: seconds(16) },
             });
-            return (programme.targets[0]?.events ?? []).filter((event) => event.time >= seconds(8));
+            return notesOf(programme.targets[0]?.events).filter((event) => event.time >= seconds(8));
         };
 
         const uncut = eventsFromBeatEight(0, 0, 0);
@@ -661,7 +691,7 @@ describe('projectLiveMidiProgramme', () => {
                 },
                 span: { startSeconds: 0, endSeconds: seconds(16) },
             });
-            return (programme.targets[0]?.events ?? []).filter((event) => event.time >= seconds(8));
+            return notesOf(programme.targets[0]?.events).filter((event) => event.time >= seconds(8));
         };
 
         const anchored = eventsFromBeatEight(4, 0);
@@ -756,7 +786,7 @@ describe('projectLiveMidiProgramme', () => {
             span: { startSeconds: 0, endSeconds: 8 },
         });
 
-        const events = programme.targets[0]?.events ?? [];
+        const events = notesOf(programme.targets[0]?.events);
         expect(events.map((event) => [event.time, event.isNoteOn])).toEqual([
             [seconds(0), true],
             [seconds(2) - FRAME, false],
@@ -779,7 +809,7 @@ describe('projectLiveMidiProgramme', () => {
             },
         });
 
-        const events = programme.targets[0]?.events ?? [];
+        const events = notesOf(programme.targets[0]?.events);
         expect(events).toHaveLength(2);
         expect(events[0]).toEqual({ time: seconds(1), note: 48, velocity: 100, channel: 0, isNoteOn: true });
     });
@@ -846,7 +876,7 @@ describe('projectLiveMidiProgramme', () => {
             },
         });
 
-        expect(programme.targets[0]?.events.map((event) => [event.time, event.isNoteOn])).toEqual([
+        expect(notesOf(programme.targets[0]?.events).map((event) => [event.time, event.isNoteOn])).toEqual([
             [seconds(0), true],
             [seconds(2) - FRAME, false],
             [seconds(2), true],
@@ -881,7 +911,7 @@ describe('projectLiveMidiProgramme', () => {
             },
         });
 
-        const events = programme.targets[0]?.events ?? [];
+        const events = notesOf(programme.targets[0]?.events);
         const admitted = chance('event-alpha') ? 60 : 62;
         expect(events.filter((event) => event.isNoteOn).map((event) => event.note)).toEqual([admitted]);
         expect(events.every((event) => event.probability === undefined)).toBe(true);
@@ -1038,7 +1068,7 @@ describe('projectLiveMidiProgramme', () => {
             projectChordPitch,
         });
 
-        expect((programme.targets[0]?.events ?? [])[0]?.note).toBe(63);
+        expect(notesOf(programme.targets[0]?.events)[0]?.note).toBe(63);
     });
 
     // A note is admitted by its note-on alone. A release the span dropped would
@@ -1051,7 +1081,7 @@ describe('projectLiveMidiProgramme', () => {
             span: { startSeconds: 0, endSeconds: seconds(2) },
         });
 
-        const events = programme.targets[0]?.events ?? [];
+        const events = notesOf(programme.targets[0]?.events);
         expect(events.map((event) => event.time)).toEqual([seconds(1), seconds(5)]);
     });
 
@@ -1257,10 +1287,11 @@ describe('projectLiveMidiProgramme for a take a split or Delete Time freezes, ag
             selectProbability: recordingRoll,
             projectChordPitch: null,
             resolveArticulationId: null,
+            hostedChannelMessages: NO_HOSTED_CHANNEL_MESSAGES,
             span: { startSeconds: 0, endSeconds: 32 * SECONDS_PER_BEAT },
         });
         return programme.targets
-            .flatMap(({ events }) => events.filter((event) => event.isNoteOn))
+            .flatMap(({ events }) => notesOf(events).filter((event) => event.isNoteOn))
             .map((event): [number, number] => [event.note, event.time / SECONDS_PER_BEAT]);
     }
 
@@ -1432,5 +1463,134 @@ describe('projectLiveMidiProgramme for a take a split or Delete Time freezes, ag
             expect(occurrencesOf('chance-1')).toEqual([0, 1, 2, 3]);
             expect(frozen.filter(outsideTheRestart)).toEqual(live.filter(outsideTheRestart));
         });
+    });
+});
+
+describe('projectLiveMidiProgramme track MIDI FX', () => {
+    function device(
+        type: 'arp' | 'velocity' | 'probability',
+        parameterValues: Record<string, number>,
+        bypassed = false
+    ) {
+        return { id: `fx-${type}`, name: type, type, bypassed, parameterValues };
+    }
+
+    const chord = [
+        note({ id: 'c4', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }),
+        note({ id: 'e4', pitch: 64, startBeat: 1, duration: 1, velocity: 100 }),
+    ];
+
+    /** [pitch, startBeat, durationBeats, velocity] per note, at 120 bpm where one beat is half a second. */
+    function programmeNotes(midiFx: Track['midiFx']): number[][] {
+        const clip = midiClip({ id: 'clip-1', trackId: 'midi-1' });
+        const track = createTrack({ id: 'midi-1', devices: [instrument('d1', 'i1')], clips: [clip], midiFx });
+        const programme = projectProgramme({ stripTracks: [track], notesByClipId: { 'clip-1': chord } });
+        const events = programme.targets.flatMap((target) => target.events).filter(isMidiNoteEvent);
+        const ons = events.filter((event) => event.isNoteOn);
+        const notes = ons.map((on) => {
+            const off = events.find((event) => !event.isNoteOn && event.note === on.note && event.time > on.time);
+            return [
+                on.note,
+                on.time / SECONDS_PER_BEAT,
+                ((off?.time ?? on.time) - on.time) / SECONDS_PER_BEAT,
+                on.velocity,
+            ];
+        });
+        return notes.sort((left, right) => (left[1] ?? 0) - (right[1] ?? 0) || (left[0] ?? 0) - (right[0] ?? 0));
+    }
+
+    // The same table the live synth, live Yeast and offline route specs pin, so equal tables are parity on every route.
+    it.each([
+        {
+            name: 'no device',
+            midiFx: [],
+            expected: [
+                [60, 1, 1, 100],
+                [64, 1, 1, 100],
+            ],
+        },
+        {
+            name: 'an arpeggiator',
+            midiFx: [device('arp', { rate: 0.5, mode: 0 })],
+            expected: [
+                [60, 1, 0.5, 100],
+                [64, 1.5, 0.5, 100],
+            ],
+        },
+        {
+            name: 'a velocity device',
+            midiFx: [device('velocity', { scale: 0.5, offset: 10 })],
+            expected: [
+                [60, 1, 1, 60],
+                [64, 1, 1, 60],
+            ],
+        },
+        { name: 'a probability device at 0 percent', midiFx: [device('probability', { chance: 0 })], expected: [] },
+        {
+            name: 'a bypassed arpeggiator',
+            midiFx: [device('arp', { rate: 0.5, mode: 0 }, true)],
+            expected: [
+                [60, 1, 1, 100],
+                [64, 1, 1, 100],
+            ],
+        },
+    ])('projects $name as the law says', ({ midiFx, expected }) => {
+        expect(programmeNotes(midiFx)).toEqual(expected);
+    });
+});
+
+describe('projectLiveMidiProgramme track MIDI FX on a frozen take', () => {
+    const takeLanes: LiveMidiProgrammeInput['takeLanes'] = {
+        lanes: [
+            {
+                id: 'lane-midi',
+                trackId: 'midi-1',
+                takes: [
+                    {
+                        id: 'selected',
+                        clipId: 'original',
+                        name: 'Selected',
+                        startBeat: 0,
+                        endBeat: 4,
+                        selected: true,
+                        sourceOffsetBeats: 5,
+                        recordingPassIndex: 1,
+                        midiSource: {
+                            sourceClipId: 'original',
+                            sourceEntryBeat: 5,
+                            sourceEndBeat: 9,
+                            phaseHeadBeat: 0,
+                            passLengthBeats: 4,
+                            rows: {
+                                notes: {
+                                    present: true,
+                                    value: [
+                                        note({ id: 'selected-row', pitch: 60, startBeat: 5.5, recordingPassIndex: 1 }),
+                                    ],
+                                },
+                                controlChanges: { present: false, value: [] },
+                                pitchBends: { present: false, value: [] },
+                            },
+                        },
+                    },
+                ],
+                activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'selected' }],
+            },
+        ],
+    };
+
+    it('applies the chain to the notes of the selected frozen source', () => {
+        const clip = midiClip({ id: 'original', trackId: 'midi-1', endBeat: 4 });
+        const midiFx: Track['midiFx'] = [
+            { id: 'fx-velocity', name: 'velocity', type: 'velocity', bypassed: false, parameterValues: { scale: 0.5 } },
+        ];
+        const track = createTrack({ id: 'midi-1', devices: [instrument('d1', 'i1')], clips: [clip], midiFx });
+
+        const programme = projectProgramme({ stripTracks: [track], takeLanes });
+
+        const noteOns = programme.targets.flatMap((target) => target.events).filter(isMidiNoteEvent);
+        expect(noteOns.filter((event) => event.isNoteOn).map((event) => [event.note, event.velocity])).toEqual([
+            [60, 50],
+        ]);
     });
 });

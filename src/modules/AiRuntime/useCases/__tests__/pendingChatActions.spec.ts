@@ -11,8 +11,13 @@ import {
     migrateLegacyAppActionToVersionedCommandEnvelope,
     serializeVersionedCommandEnvelope,
 } from '#/modules/Command/useCases';
-import { captureProjectIdentity, inspectAgentProjectDivergence } from '#/modules/CrdtDocument/useCases';
+import {
+    agentProjectInspectionPort,
+    captureProjectIdentity,
+    inspectAgentProjectDivergence,
+} from '#/modules/CrdtDocument/useCases';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import {
     clearPendingActionConfirmations,
     commitPendingActionResourceLease,
@@ -151,7 +156,8 @@ vi.mock('../../stores/chatStore', () => ({
     updateChatMessage: mocks.updateChatMessage,
 }));
 
-vi.mock('../../stores/aiActionHistoryStore', () => ({
+vi.mock('../../stores/aiActionHistoryStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../stores/aiActionHistoryStore')>()),
     pushAiActionGroup: mocks.pushAiActionGroup,
 }));
 
@@ -225,9 +231,15 @@ function proposePendingAppAction(
     });
 }
 
+// The divergence classifier answers an ambiguous divergence when its project inspection fails.
+function failProjectInspection(): never {
+    throw new Error('Project inspection is unavailable.');
+}
+
 describe('pending chat action confirmation', () => {
     beforeEach(() => {
         configureAiWorkflowCommandCheckpointRuntime();
+        agentProjectInspectionPort.setProvider(failProjectInspection);
         commandProjectDivergencePort.setProvider(inspectAgentProjectDivergence);
         commandBatchPreflightPort.setProvider(({ targetIds }) => ({
             audioGraphValid: true,
@@ -618,7 +630,7 @@ describe('pending chat action confirmation', () => {
         expect(agentRunLifecycle.get('confirm-1')?.phase).toBe('waiting-for-approval');
         expect(getPendingActionConfirmation('confirm-1')?.status).toBe('proposed');
         const result = await cancelPendingChatActions({ confirmationId: 'confirm-1' });
-        expect(parse(window.localStorage.getItem('sourdaw-agent-runs') ?? 'null')).toMatchObject({
+        expect(parse(readPersistedAgentRunText() ?? 'null')).toMatchObject({
             runs: [expect.objectContaining({ runId: 'confirm-1', phase: 'cancelled' })],
         });
         agentRunLifecycle.clear();

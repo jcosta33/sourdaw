@@ -19,14 +19,15 @@ use crate::output_notes::{OutputNoteQueue, OUTPUT_NOTE_CAPACITY};
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    signal_pending_process_refusal, signal_pending_service_change, AudioPlugin,
-    EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime,
-    LatencyChangeNotifier, PluginError, PluginHostRequestNotifier, ProcessMode, ProcessingGate,
-    ServiceChange, DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
+    signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
+    AudioPortLayoutUnavailable, EditorWindowResizer, HostMidiEvent, HostMidiMessage,
+    HostParameterUpdate, HostTransport, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
+    PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding, ServiceChange,
+    DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use crate::vst3_bus_layout::{
-    activate_main_audio_bus, negotiate_bus_layout, silent_channel_flags, BusGeometry, BusLayout,
-    BusLayoutError, HOST_CHANNELS,
+    activate_audio_buses, negotiate_bus_layout, silent_channel_flags, BusDirection, BusGeometry,
+    BusLayout, BusLayoutError, HOST_CHANNELS,
 };
 use crate::vst3_class_id::{same_class_id, ClassIdError};
 use crate::vst3_editor::{
@@ -36,6 +37,7 @@ use crate::vst3_host::{
     read_string128, MessageTarget, Vst3HostContext, Vst3HostState, COMPONENT_RESTART_FLAGS,
     MAX_PARAMETER_GESTURES,
 };
+use crate::vst3_midi_mapping::MidiControllerAssignments;
 use crate::vst3_module::{ModuleError, Vst3Module};
 use crate::vst3_scanner::{category_from_vst3_sub_categories, split_sub_categories};
 use std::cell::Cell;
@@ -50,7 +52,7 @@ use vst3::Steinberg::Vst::{
     IParamValueQueueTrait, IParameterChanges, IParameterChangesTrait, MediaTypes_, NoteOffEvent,
     NoteOnEvent, ParamID, ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_,
     ProcessContext, ProcessContext_::StatesAndFlags_, ProcessData, ProcessModes_, ProcessSetup,
-    RestartFlags_, SymbolicSampleSizes_,
+    RestartFlags_, String128, SymbolicSampleSizes_,
 };
 use vst3::Steinberg::{
     int32, int64, kInvalidArgument, kNotImplemented, kOutOfMemory, kResultFalse, kResultOk,
@@ -108,11 +110,15 @@ const STATE_HEADER_BYTES: usize = 14;
 // ---------------------------------------------------------------------------
 
 /// The most points one parameter's queue holds in one block. The value is
-/// `MAX_PARAMETER_QUEUES + 1`: 64, one point per slot of the queue table, plus
-/// one. It must stay at least `sourdaw-native`'s `PENDING_PARAMETER_CAPACITY`
+/// `MAX_PARAMETER_QUEUES + 1 + MAX_MIDI_EVENTS_PER_BLOCK`: 64, one point per
+/// slot of the queue table, plus one, plus a whole block of MIDI. The first
+/// part must stay at least `sourdaw-native`'s `PENDING_PARAMETER_CAPACITY`
 /// (64) plus one editor gesture, so no point of one parameter's ramp the engine
 /// admitted is cut here. No cross-crate check ties the two; they are kept equal
-/// by hand.
+/// by hand. The block of MIDI is room for a controller the plugin maps onto
+/// the same parameter (`IMidiMapping`): every channel message the block
+/// carried is a point at its own sample, so a whole block of one controller
+/// keeps every step beside that ramp.
 ///
 /// The bound on distinct parameters is different: gestures and host writes
 /// share the `MAX_PARAMETER_QUEUES` queue table, so parameters past it are
@@ -124,7 +130,7 @@ const STATE_HEADER_BYTES: usize = 14;
 /// the value was recorded as the one the parameter ends the block on; only the
 /// plugin's intermediate points are lost, and a block's final value is what
 /// `settled` and the echo check read.
-const MAX_QUEUE_POINTS: usize = MAX_PARAMETER_QUEUES + 1;
+const MAX_QUEUE_POINTS: usize = MAX_PARAMETER_QUEUES + 1 + MAX_MIDI_EVENTS_PER_BLOCK;
 
 /// One parameter's points for the coming block, each at the sample offset it
 /// applies at, in non-decreasing offset.
@@ -585,6 +591,7 @@ fn output_event(event: &Event, block_frames: usize) -> OutputEvent {
         channel,
         is_note_on,
         frame_offset,
+        message: HostMidiMessage::Note,
     })
 }
 
@@ -1506,15 +1513,35 @@ pub struct Vst3Wrapper {
     /// Scratch the audio thread drains editor gestures into, so draining costs
     /// no allocation.
     gesture_scratch: Box<[HostParameterUpdate; MAX_PARAMETER_QUEUES]>,
+    /// Which parameter each MIDI controller, the pitch wheel and channel
+    /// pressure drive, as the plugin's `IMidiMapping` answered on the control
+    /// path.
+    midi_controller_assignments: MidiControllerAssignments,
+    /// The block's mapped channel messages, `(parameter, offset, value)`,
+    /// waiting for the parameter list to be staged; `midi_parameter_count`
+    /// are live.
+    midi_parameter_scratch: Box<[(ParamID, u32, ParamValue); MAX_MIDI_EVENTS_PER_BLOCK]>,
+    midi_parameter_count: usize,
 
     /// The audio buses this instance runs with, agreed at activation.
     bus_layout: BusLayout,
+    input_programme: Option<ProgrammeBinding>,
+    output_programme: Option<ProgrammeBinding>,
+    audio_ports: Result<Vec<AudioPort>, AudioPortLayoutUnavailable>,
+    /// Bitmasks of audio buses previously activated by this host (`1u64 << index`),
+    /// preserved across `setActive(0)` restarts and mid-pass errors because VST3
+    /// `setActive(0)` does not reset per-bus activation state.
+    active_input_buses: u64,
+    active_output_buses: u64,
     /// One `AudioBusBuffers` per declared bus, sized at activation because the
     /// bus count is the plugin's and a block may not allocate.
     input_bus_buffers: Vec<AudioBusBuffers>,
     output_bus_buffers: Vec<AudioBusBuffers>,
     /// Consecutive blocks in which the plugin has refused to start processing.
     processing_start_refusals: u32,
+    /// The gate's start request those refusals answered. A later one is a new
+    /// episode with a fresh retry budget. Audio thread plain write.
+    refused_start_request: u32,
     /// Whether the plugin has refused a `process` call. Raised by the audio
     /// thread, which may not allocate or take the I/O lock, and read by the
     /// control path, which is the only thread that may report it.
@@ -1526,6 +1553,12 @@ pub struct Vst3Wrapper {
     /// still passed through: only a caller that needs every block processed
     /// (an offline print) refuses on it.
     processing_start_refused: bool,
+    /// Whether the refusal standing now has already raised the service hint.
+    /// Cleared when the start succeeds, or when the host stops wanting processing
+    /// (which raises the hint so the control path retracts the refusal), so each
+    /// refusal episode raises it once; `processing_start_refused` is the
+    /// sticky record that one ever happened. Audio thread plain write.
+    start_refusal_signalled: bool,
     /// Whether that refusal has already been reported. A plugin that refuses
     /// every block would otherwise print once per control visit for the rest of
     /// the session.
@@ -1611,6 +1644,10 @@ impl Vst3Wrapper {
             .controller()
             .map(read_only_parameter_ids)
             .unwrap_or_default();
+        let midi_controller_assignments = instance.controller().map_or_else(
+            MidiControllerAssignments::none,
+            MidiControllerAssignments::read,
+        );
         let mut wrapper = Self {
             editor: None,
             processor: None,
@@ -1636,12 +1673,22 @@ impl Vst3Wrapper {
             process_context: Box::new(empty_process_context(sample_rate)),
             has_transport: false,
             gesture_scratch: Box::new([HostParameterUpdate::default(); MAX_PARAMETER_QUEUES]),
+            midi_controller_assignments,
+            midi_parameter_scratch: Box::new([(0, 0, 0.0); MAX_MIDI_EVENTS_PER_BLOCK]),
+            midi_parameter_count: 0,
             bus_layout: BusLayout::default(),
+            input_programme: None,
+            output_programme: None,
+            audio_ports: Err(AudioPortLayoutUnavailable::Inactive),
+            active_input_buses: 0,
+            active_output_buses: 0,
             input_bus_buffers: Vec::new(),
             output_bus_buffers: Vec::new(),
             processing_start_refusals: 0,
+            refused_start_request: 0,
             process_refused: false,
             processing_start_refused: false,
+            start_refusal_signalled: false,
             process_refusal_reported: false,
             reported_restart_flags: 0,
             layout_refusal: None,
@@ -1689,14 +1736,41 @@ impl Vst3Wrapper {
         // shape is fixed by what the plugin agreed to here.
         // SAFETY: this fn's contract makes the component initialised and
         // inactive and `processor` its own audio processor.
-        let bus_layout =
-            unsafe { negotiate_bus_layout(component, processor, self.instance.name()) }?;
+        let negotiated = unsafe {
+            negotiate_bus_layout(
+                component,
+                processor,
+                &mut self.active_input_buses,
+                &mut self.active_output_buses,
+                self.instance.name(),
+            )
+        }?;
+        let bus_layout = negotiated.geometry;
 
         // SAFETY: the component is initialised and still inactive, the only
-        // state in which bus activation is defined.
-        unsafe { activate_main_audio_bus(component, BusDirections_::kInput as int32) };
+        // state in which bus activation is defined, and `bus_layout` was just
+        // negotiated from this component.
+        unsafe {
+            activate_audio_buses(
+                component,
+                BusDirection::Input,
+                &bus_layout.inputs,
+                negotiated.input_programme,
+                &mut self.active_input_buses,
+                self.instance.name(),
+            )
+        }?;
         // SAFETY: as above; the component is initialised and inactive.
-        unsafe { activate_main_audio_bus(component, BusDirections_::kOutput as int32) };
+        unsafe {
+            activate_audio_buses(
+                component,
+                BusDirection::Output,
+                &bus_layout.outputs,
+                negotiated.output_programme,
+                &mut self.active_output_buses,
+                self.instance.name(),
+            )
+        }?;
         if self.accepts_midi {
             // SAFETY: as above; the component is initialised and inactive.
             unsafe { activate_first_event_bus(component) };
@@ -1726,6 +1800,9 @@ impl Vst3Wrapper {
         self.input_bus_buffers = empty_bus_buffers(bus_layout.inputs.len());
         self.output_bus_buffers = empty_bus_buffers(bus_layout.outputs.len());
         self.bus_layout = bus_layout;
+        self.input_programme = negotiated.input_programme;
+        self.output_programme = negotiated.output_programme;
+        self.audio_ports = negotiated.ports;
         self.activated = true;
         self.processing_start_refusals = 0;
         // The first audio block enters the processing state, on the thread VST3
@@ -2083,6 +2160,10 @@ impl Vst3Wrapper {
                 .controller()
                 .map(read_only_parameter_ids)
                 .unwrap_or_default();
+            self.midi_controller_assignments = self.instance.controller().map_or_else(
+                MidiControllerAssignments::none,
+                MidiControllerAssignments::read,
+            );
             self.instance.host.state.request_parameters_rescan();
         }
         Ok(())
@@ -2110,7 +2191,7 @@ impl Vst3Wrapper {
     /// Whether a failed slot is silenced rather than passed dry: see
     /// [`Self::pass_failed_block`].
     fn fails_silent(&self) -> bool {
-        self.is_instrument || self.bus_layout.main_input_channels() == 0
+        self.is_instrument || self.input_programme.is_none()
     }
 
     /// The line saying this slot is out of service for a layout the host
@@ -2147,7 +2228,7 @@ impl Vst3Wrapper {
         if let Some(line) = self.layout_refusal_line() {
             return Some(line);
         }
-        // The latch never resets, so a refused start is current only while the
+        // The latch is sticky, so a refused start is current only while the
         // host still wants processing and the plugin is not in it; a requested
         // stop is not a refusal.
         let refused_now = self.processing_start_refused
@@ -2156,10 +2237,7 @@ impl Vst3Wrapper {
         // The refused-start path hands the engine's input back for every
         // plugin, instrument or not (`pass_through`).
         refused_now.then(|| {
-            format!(
-                "'{}' refused to start processing; its blocks pass through unprocessed",
-                self.instance.name()
-            )
+            "it refused to start processing; its blocks pass through unprocessed".to_string()
         })
     }
 
@@ -2331,10 +2409,22 @@ impl Vst3Wrapper {
             self.parameter_changes
                 .stage(update.param_id, update.sample_offset, update.value);
         }
+        // After the host's own writes, each at its sample: a controller the
+        // block carried moves its parameter from the value the host set, and
+        // on a sample both wrote the controller's value is the one that stands.
+        for &(param_id, offset, value) in &self.midi_parameter_scratch[..self.midi_parameter_count]
+        {
+            self.parameter_changes.stage(param_id, offset, value);
+        }
     }
 
-    fn stage_midi(&self, midi_events: &[HostMidiEvent]) {
+    /// Stage a block's MIDI: keys into the event list, and every channel
+    /// message the plugin maps onto a parameter into the scratch
+    /// [`Self::stage_parameter_updates`] adds after the host's writes. A
+    /// message the plugin maps to nothing is one it declined. **RT-safe.**
+    fn stage_midi(&mut self, midi_events: &[HostMidiEvent]) {
         self.event_list.reset();
+        self.midi_parameter_count = 0;
         if !self.accepts_midi {
             // A plugin with no event input bus must not be handed events. This
             // is the point at which VST3 declines to inherit the "every plugin
@@ -2342,7 +2432,22 @@ impl Vst3Wrapper {
             return;
         }
         for event in midi_events {
-            self.event_list.push(note_event(*event));
+            if event.message == HostMidiMessage::Note {
+                self.event_list.push(note_event(*event));
+                continue;
+            }
+            let Some((param_id, value)) = self.midi_controller_assignments.parameter_change(event)
+            else {
+                continue;
+            };
+            let Some(slot) = self
+                .midi_parameter_scratch
+                .get_mut(self.midi_parameter_count)
+            else {
+                continue;
+            };
+            *slot = (param_id, event.frame_offset, value);
+            self.midi_parameter_count += 1;
         }
     }
 
@@ -2377,7 +2482,15 @@ impl Vst3Wrapper {
         self.sync_processing_state();
 
         if !self.processing.is_processing() {
-            if self.processing.wants_processing() && !self.processing_start_refused {
+            if !self.processing.wants_processing() {
+                if self.start_refusal_signalled {
+                    // The host stopped what the plugin refused to start: the
+                    // control path retracts the out-of-service line.
+                    self.start_refusal_signalled = false;
+                    signal_pending_service_change();
+                }
+            } else if !self.start_refusal_signalled {
+                self.start_refusal_signalled = true;
                 self.processing_start_refused = true;
                 signal_pending_service_change();
             }
@@ -2399,8 +2512,8 @@ impl Vst3Wrapper {
         };
 
         let samples = num_samples.min(MAX_BUFFER);
-        let fed_channels = self.bus_layout.main_input_channels().min(CHANNELS);
-        let taken_channels = self.bus_layout.main_output_channels().min(CHANNELS);
+        let fed_channels = self.input_programme.map_or(0, |binding| binding.channels);
+        let taken_channels = self.output_programme.map_or(0, |binding| binding.channels);
 
         fill_input_scratch(&mut self.input_scratch, inputs, fed_channels, samples);
         self.output_scratch[0][..samples].fill(0.0);
@@ -2427,6 +2540,7 @@ impl Vst3Wrapper {
             point_buses_at_scratch(
                 &mut self.input_bus_buffers,
                 &self.bus_layout.inputs,
+                self.input_programme,
                 in_ptrs.as_mut_ptr(),
             )
         };
@@ -2435,6 +2549,7 @@ impl Vst3Wrapper {
             point_buses_at_scratch(
                 &mut self.output_bus_buffers,
                 &self.bus_layout.outputs,
+                self.output_programme,
                 out_ptrs.as_mut_ptr(),
             )
         };
@@ -2582,6 +2697,12 @@ impl AudioPlugin for Vst3Wrapper {
             .unwrap_or_default()
     }
 
+    fn parameter_value_text(&self, param_id: u32, value: f64) -> Option<String> {
+        self.instance
+            .controller()
+            .and_then(|controller| read_parameter_text(controller, param_id, value))
+    }
+
     /// Both chunks, or the plugin's refusal.
     ///
     /// A component that could not produce its state has not produced *empty*
@@ -2622,6 +2743,10 @@ impl AudioPlugin for Vst3Wrapper {
     /// tell the project it reloaded when it did not. The controller's two
     /// entry points stay tolerant, because `kNotImplemented` is the ordinary
     /// answer from a combined class that already took the same bytes.
+    ///
+    /// Once the processor has taken the state, every parameter write still
+    /// waiting for a block predates it and is dropped; a refused load keeps
+    /// them, because the processor is still running on what they were for.
     fn set_state(&mut self, state: &[u8]) -> Result<(), PluginError> {
         let (component, controller_chunk) = decode_state(state)?;
 
@@ -2635,6 +2760,7 @@ impl AudioPlugin for Vst3Wrapper {
             }
             .into());
         }
+        self.instance.host.state.discard_parameter_edits();
 
         let Some(controller) = self.instance.controller() else {
             return Ok(());
@@ -2756,6 +2882,14 @@ impl HostedPluginRuntime for Vst3Wrapper {
         self.activated
     }
 
+    fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
+        if self.activated {
+            self.audio_ports.as_deref().map_err(|reason| *reason)
+        } else {
+            Err(AudioPortLayoutUnavailable::Inactive)
+        }
+    }
+
     fn processing_gate(&self) -> Arc<ProcessingGate> {
         Arc::clone(&self.processing)
     }
@@ -2767,7 +2901,9 @@ impl HostedPluginRuntime for Vst3Wrapper {
     /// A plugin that keeps refusing to start is asked a bounded number of times
     /// and then left alone. Retrying on every block spends an unbounded number of
     /// vendor calls on the audio thread for an answer that has not changed, and
-    /// the block passes through either way.
+    /// the block passes through either way. The bound is per start request: a
+    /// stop and a later start — a cancelled unload, a recovery, a latency
+    /// re-setup — ask again, even when no block ran between them.
     fn sync_processing_state(&mut self) {
         let wants = self.processing.wants_processing();
         if wants == self.processing.is_processing() {
@@ -2786,6 +2922,11 @@ impl HostedPluginRuntime for Vst3Wrapper {
             return;
         }
 
+        let start_request = self.processing.start_request();
+        if start_request != self.refused_start_request {
+            self.refused_start_request = start_request;
+            self.processing_start_refusals = 0;
+        }
         if self.processing_start_refusals >= MAX_PROCESSING_START_REFUSALS {
             return;
         }
@@ -2794,8 +2935,9 @@ impl HostedPluginRuntime for Vst3Wrapper {
         if entered_processing(unsafe { processor.setProcessing(1) }) {
             self.processing.mark_started();
             self.processing_start_refusals = 0;
-            if self.processing_start_refused {
+            if self.start_refusal_signalled {
                 // A refused start has now succeeded: the slot is served again.
+                self.start_refusal_signalled = false;
                 signal_pending_service_change();
             }
             return;
@@ -2997,21 +3139,43 @@ pub fn read_parameters(controller: &ComPtr<IEditController>) -> Vec<PluginParame
             if info.flags & ParameterFlags_::kIsHidden != 0 {
                 return None;
             }
+            // SAFETY: live, initialised controller; `info.id` is an id the
+            // controller itself just reported.
+            let value = unsafe { controller.getParamNormalized(info.id) };
             Some(PluginParameter {
                 id: info.id,
                 name: read_string128(&info.title),
-                // SAFETY: live, initialised controller; `info.id` is an id the
-                // controller itself just reported.
-                value: unsafe { controller.getParamNormalized(info.id) },
+                value,
                 default_value: info.defaultNormalizedValue,
                 min_value: 0.0,
                 max_value: 1.0,
                 unit: non_empty(read_string128(&info.units)),
                 is_automatable: info.flags & ParameterFlags_::kCanAutomate != 0
                     && info.flags & ParameterFlags_::kIsReadOnly == 0,
+                display_text: read_parameter_text(controller, info.id, value),
+                step_count: info.stepCount.max(0) as u32,
+                is_list: info.flags & ParameterFlags_::kIsList != 0,
+                is_read_only: info.flags & ParameterFlags_::kIsReadOnly != 0,
             })
         })
         .collect()
+}
+
+/// The controller's own text for a normalised value of one parameter, or
+/// `None` when it refuses or answers an empty string.
+pub fn read_parameter_text(
+    controller: &ComPtr<IEditController>,
+    id: ParamID,
+    value: ParamValue,
+) -> Option<String> {
+    let mut text: String128 = [0; 128];
+    // SAFETY: control path only; live, initialised controller, and `text` is a
+    // local the plugin writes for the call's duration only.
+    let result = unsafe { controller.getParamStringByValue(id, value, &mut text) };
+    if result != kResultOk {
+        return None;
+    }
+    non_empty(read_string128(&text))
 }
 
 /// The name the factory gives a class, when it lists one with this CID.
@@ -3240,28 +3404,29 @@ fn empty_bus_buffers(count: usize) -> Vec<AudioBusBuffers> {
 
 /// Refill the per-bus buffer descriptors in place for one block.
 ///
-/// Only the main bus is fed: the host renders one stereo pair, so a sidechain or
-/// an auxiliary output gets a null channel array with every one of its declared
-/// channels flagged silent, which is how VST3 spells "this bus carries nothing
-/// this block" without inventing buffers for it.
+/// The resolved programme row receives scratch. Every other row receives a
+/// null channel array and flags all its declared channels silent.
 ///
 /// # Safety
 /// `scratch` must address at least `HOST_CHANNELS` valid channel pointers that
-/// outlive the `process` call these descriptors are handed to.
+/// outlive the process call. `programme`, when present, must be the active ABI
+/// row for this geometry with a width at most `HOST_CHANNELS`.
 unsafe fn point_buses_at_scratch(
     buffers: &mut [AudioBusBuffers],
     geometry: &[BusGeometry],
+    programme: Option<ProgrammeBinding>,
     scratch: *mut *mut f32,
 ) {
-    for (buffer, bus) in buffers.iter_mut().zip(geometry.iter()) {
+    for (buffer, bus) in buffers.iter_mut().zip(geometry) {
         buffer.numChannels = bus.channels as int32;
-        if bus.is_main && bus.channels > 0 {
-            buffer.silenceFlags = 0;
-            buffer.__field0.channelBuffers32 = scratch;
-            continue;
-        }
         buffer.silenceFlags = silent_channel_flags(bus.channels);
         buffer.__field0.channelBuffers32 = ptr::null_mut();
+    }
+    if let Some(binding) = programme {
+        let buffer = &mut buffers[binding.row];
+        buffer.numChannels = binding.channels as int32;
+        buffer.silenceFlags = 0;
+        buffer.__field0.channelBuffers32 = scratch;
     }
 }
 

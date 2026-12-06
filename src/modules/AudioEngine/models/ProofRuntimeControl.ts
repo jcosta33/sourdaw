@@ -1,5 +1,7 @@
 import contract from '../services/proofAppliedParameterContract.json';
 
+import { type ParamEngine } from './ParamEngine';
+
 /** Exact wire projection of the versioned Rust applied-parameter registry. */
 const parameters = new Map(contract.parameters.map((parameter) => [parameter.name, parameter]));
 const parameterIds = Object.freeze(
@@ -51,4 +53,22 @@ export function normalizeProofParameter(
         return null;
     }
     return normalized;
+}
+
+/**
+ * Write one parameter into a Proof engine through the same normalisation the
+ * worklet applies: the worklet's write and the offline latency capture's, so
+ * both hand the engine one value. `mode` is the wire the write arrived on.
+ */
+export function applyProofParam(
+    engine: ParamEngine,
+    name: string,
+    value: unknown,
+    mode: 'live' | 'legacy' = 'legacy'
+): void {
+    const normalized = normalizeProofParameter(name, value, mode);
+    if (normalized === null) {
+        return;
+    }
+    engine.set_param(name, normalized);
 }

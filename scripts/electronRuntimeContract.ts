@@ -34,25 +34,29 @@ export type ElectronRuntimeContract = {
     targets: ElectronReleaseTarget[];
 };
 
+export const MACOS_MINIMUM_SYSTEM_VERSION = '13.0';
+export const MACOS_ELECTRON_FRAMEWORK_VERSION_PATH = 'Contents/Frameworks/Electron Framework.framework/Versions/A';
+export const MACOS_ELECTRON_FFMPEG_PATH = `${MACOS_ELECTRON_FRAMEWORK_VERSION_PATH}/Libraries/libffmpeg.dylib`;
+
 export const ELECTRON_RUNTIME_CONTRACT: ElectronRuntimeContract = {
     schemaVersion: 1,
     package: 'electron',
-    version: '45.3.2',
-    specifier: '45.3.2',
-    integrity: 'sha512-bPO0MMvJCdKdPfXgd3ES8zupu+ocr6XmSuRGwyZazTiigTz8jE7rwukSkck0iomS6UZeFuCwzu0uanMD/D34uw==',
+    version: '45.6.1',
+    specifier: '45.6.1',
+    integrity: 'sha512-HgOQLBBGC7adDbgrU/d75XczdR/MFledQootE+nLeXieizOCKaY32LmSb5yzz8MD7R4ILv8FF4ygkl8YmXk8Lw==',
     license: 'MIT',
     repository: 'https://github.com/electron/electron',
-    revision: '9ee9e7718172287d068cee397097c2d79a137eec',
+    revision: '5be310e6f2e0fe786f6496fb7cfbf113f99c8139',
     licenseSha256: '5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d',
     chromium: {
-        version: '156.0.8078.100',
+        version: '156.0.8078.129',
         repository: 'https://chromium.googlesource.com/chromium/src',
-        revision: '46876a0c2df3492ed67a8846950ba6d37170b58c',
+        revision: '1a2e4e6fe632976b81792a677a258fff32de7c05',
     },
     node: {
-        version: 'v24.22.2',
+        version: 'v24.23.0',
         repository: 'https://github.com/nodejs/node',
-        revision: 'f7f273a9bb6445f6f7fb6349105e7532972045fb',
+        revision: '77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5',
     },
     ffmpeg: {
         repository: 'https://chromium.googlesource.com/chromium/third_party/ffmpeg',
@@ -63,30 +67,30 @@ export const ELECTRON_RUNTIME_CONTRACT: ElectronRuntimeContract = {
         {
             platform: 'darwin',
             arch: 'arm64',
-            archive: 'electron-v45.3.2-darwin-arm64.zip',
-            sha256: '8bdf5d55fbcc2c348b5d34b9e87a364cd2947d00b7c8bfadc6cc50233cd79ac6',
-            noticesSha256: '214152f78cc0b611f63ff8faefcc6670c4605ffbff05f092bb671e6df80ce741',
+            archive: 'electron-v45.6.1-darwin-arm64.zip',
+            sha256: 'dc75a922132e76691ab5fbbbd35c57faf0f584752ceb047cdb1cd207b3711eec',
+            noticesSha256: 'fc062f6fafed2689fda0d3e7d88b6375c9873fe18a73e38bebbca898cfc29618',
         },
         {
             platform: 'linux',
             arch: 'arm64',
-            archive: 'electron-v45.3.2-linux-arm64.zip',
-            sha256: 'e869334b60a1768b2cbb0ae066d25de333511cbb1957cdac9a345e120d41e11b',
-            noticesSha256: '214152f78cc0b611f63ff8faefcc6670c4605ffbff05f092bb671e6df80ce741',
+            archive: 'electron-v45.6.1-linux-arm64.zip',
+            sha256: '1943c907c218ad10579a0cab7b2a0e19c4ad3c3c0206f571de58b1cdba536213',
+            noticesSha256: 'fc062f6fafed2689fda0d3e7d88b6375c9873fe18a73e38bebbca898cfc29618',
         },
         {
             platform: 'linux',
             arch: 'x64',
-            archive: 'electron-v45.3.2-linux-x64.zip',
-            sha256: '0ae270dcca192d2f0a0e2be585307a2460f59303d76b7d19171fc6442d72a829',
-            noticesSha256: '214152f78cc0b611f63ff8faefcc6670c4605ffbff05f092bb671e6df80ce741',
+            archive: 'electron-v45.6.1-linux-x64.zip',
+            sha256: 'c0970f342bf3d1483195437015f1bb0d319478f6c3d210d538ed21e4222f6a3c',
+            noticesSha256: 'fc062f6fafed2689fda0d3e7d88b6375c9873fe18a73e38bebbca898cfc29618',
         },
         {
             platform: 'win32',
             arch: 'x64',
-            archive: 'electron-v45.3.2-win32-x64.zip',
-            sha256: 'cd1ab0d49c2f76838c0c9ff75afefb4d9d85ca59036691932bf35be8eceba98b',
-            noticesSha256: '7dac8267ac6da8d959cfe88f5f055b18a397f10230380b5329125e167bf5639b',
+            archive: 'electron-v45.6.1-win32-x64.zip',
+            sha256: 'e7677a96d51a3c6f4eb6b3d9fc68600f50720e31b9d9ce2f5afab1bbe091348d',
+            noticesSha256: '18dafa1588a758ede0cd0026f2878c8d613a88b99f05930816307b4ec340228e',
         },
     ],
 };

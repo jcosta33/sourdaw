@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
     createCrdtDoc,
     mutateCrdtDoc,
@@ -9,16 +10,22 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
 import { handleRemoveAllTracks } from '../handleRemoveAllTracks';
 
 const mocks = vi.hoisted(() => ({
+    unloadPluginCarryingLiveState: vi.fn<(instanceId: string) => Promise<void>>(),
     getTrackStoreState: vi.fn(),
     removeTrack: vi.fn(),
     captureTrackRemovalSnapshot: vi.fn(),
     publishTrackRemoved: vi.fn(),
     projectTrackToLiveStrip: vi.fn(),
     wireSidechainRoutes: vi.fn(),
-    unloadDiscardedHostedPlugins: vi.fn(),
+}));
+
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
+    unloadPluginCarryingLiveState: mocks.unloadPluginCarryingLiveState,
 }));
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({
@@ -38,12 +45,17 @@ vi.mock('../../../useCases/publishTrackRemoved', () => ({
 vi.mock('../../../useCases/projectTrackToLiveStrip', () => ({
     projectTrackToLiveStrip: mocks.projectTrackToLiveStrip,
 }));
-vi.mock('../../../useCases/device/unloadDiscardedHostedPlugins', () => ({
-    unloadDiscardedHostedPlugins: mocks.unloadDiscardedHostedPlugins,
-}));
 
 function hostedDevice(trackId: string) {
-    return { id: `${trackId}-plugin`, type: 'external-plugin', externalInstanceId: `${trackId}-instance` };
+    return {
+        id: `${trackId}-plugin`,
+        name: 'Reverb',
+        type: 'external-plugin',
+        bypassed: false,
+        parameterValues: {},
+        externalPluginId: 'plugin-abc',
+        externalInstanceId: `${trackId}-instance`,
+    } as const;
 }
 vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Routing/useCases')>()),
@@ -122,10 +134,73 @@ describe('handleRemoveAllTracks', () => {
             expect(mocks.publishTrackRemoved).toHaveBeenCalledWith({ trackId: 't2' });
         });
 
-        // #6557: the unload rechecks committed truth, so a track a peer restored keeps its plugins,
-        // and a replaced project root releases nothing.
+        it('finalizes one track after another, so a later release waits for an earlier one', async () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    { id: 't1', devices: [hostedDevice('t1')] },
+                    { id: 't2', devices: [hostedDevice('t2')] },
+                ],
+            });
+            let settleFirst: () => void = () => undefined;
+            const finalizeFirst = vi.fn(
+                () =>
+                    new Promise<void>((resolve) => {
+                        settleFirst = resolve;
+                    })
+            );
+            const finalizeSecond = vi.fn(() => Promise.resolve());
+            mocks.removeTrack
+                .mockReturnValueOnce({ removed: true, finalizeRuntimeRemoval: finalizeFirst })
+                .mockReturnValueOnce({ removed: true, finalizeRuntimeRemoval: finalizeSecond });
+
+            const result = await handleRemoveAllTracks.execute({ type: 'removeAllTracks', payload: undefined });
+            const committed = result?.afterCommit?.();
+            await Promise.resolve();
+
+            expect(finalizeFirst).toHaveBeenCalledOnce();
+            expect(finalizeSecond).not.toHaveBeenCalled();
+
+            settleFirst();
+            await committed;
+
+            expect(finalizeSecond).toHaveBeenCalledOnce();
+        });
+
+        it('unloads every removed track hosted instances through the action', async () => {
+            const actual = await vi.importActual<typeof import('../../../useCases/removeTrack')>(
+                '../../../useCases/removeTrack'
+            );
+            injectDependencies(actual.removeTrack, { eventBus: { emit: vi.fn() } });
+            mocks.removeTrack.mockImplementation(actual.removeTrack);
+            onTestFinished(() => {
+                mocks.removeTrack.mockReset();
+            });
+            mocks.unloadPluginCarryingLiveState.mockResolvedValue(undefined);
+            resetCrdtProjectAuthority('remove all tracks unload through the action');
+            removeCrdtDoc('root');
+            createCrdtDoc('root');
+            registerCrdtStorageRuntime();
+            onTestFinished(() => {
+                removeCrdtDoc('root');
+                trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+            });
+            const tracks = ['t1', 't2'].map((id) => TrackDummy.create({ id, devices: [hostedDevice(id)] }));
+            trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+            mocks.getTrackStoreState.mockReturnValue({ tracks, selectedTrackId: null });
+
+            const result = await handleRemoveAllTracks.execute({ type: 'removeAllTracks', payload: undefined });
+            await result?.afterCommit?.();
+
+            expect(mocks.unloadPluginCarryingLiveState.mock.calls).toEqual([['t1-instance'], ['t2-instance']]);
+        });
+
+        // #6557: the runtime removal, which releases a track's plugins, rechecks committed truth, so a
+        // track a peer restored keeps its plugins, and a replaced project root releases nothing.
         describe('against a committed project root', () => {
+            const finalizers: Record<string, ReturnType<typeof vi.fn>> = { t1: vi.fn(), t2: vi.fn() };
             beforeEach(() => {
+                finalizers.t1?.mockReset();
+                finalizers.t2?.mockReset();
                 resetCrdtProjectAuthority('remove all tracks unload guard');
                 removeCrdtDoc('root');
                 createCrdtDoc('root');
@@ -137,10 +212,13 @@ describe('handleRemoveAllTracks', () => {
                         { id: 't2', devices: [hostedDevice('t2')] },
                     ],
                 });
-                mocks.removeTrack.mockReturnValue({ removed: true, finalizeRuntimeRemoval: vi.fn() });
+                mocks.removeTrack.mockImplementation((trackId: string) => ({
+                    removed: true,
+                    finalizeRuntimeRemoval: finalizers[trackId],
+                }));
             });
 
-            it('releases only the plugins of tracks committed truth no longer holds', async () => {
+            it('finalizes only the tracks committed truth no longer holds', async () => {
                 const result = await handleRemoveAllTracks.execute({ type: 'removeAllTracks', payload: undefined });
                 mutateCrdtDoc<{ tracks: unknown }>({
                     id: 'root',
@@ -151,12 +229,11 @@ describe('handleRemoveAllTracks', () => {
 
                 await result?.afterCommit?.();
 
-                expect(mocks.unloadDiscardedHostedPlugins.mock.calls).toEqual([
-                    [[{ deviceId: 't2-plugin', instanceId: 't2-instance' }]],
-                ]);
+                expect(finalizers.t1).not.toHaveBeenCalled();
+                expect(finalizers.t2).toHaveBeenCalledOnce();
             });
 
-            it('keeps the plugins of a track an ambiguous commit leaves in committed truth only', async () => {
+            it('finalizes no track an ambiguous commit leaves in committed truth only', async () => {
                 const result = await handleRemoveAllTracks.execute({ type: 'removeAllTracks', payload: undefined });
                 mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
                 mutateCrdtDoc<{ tracks: unknown }>({
@@ -168,9 +245,8 @@ describe('handleRemoveAllTracks', () => {
 
                 await result?.afterAmbiguousCommit?.();
 
-                expect(mocks.unloadDiscardedHostedPlugins.mock.calls).toEqual([
-                    [[{ deviceId: 't2-plugin', instanceId: 't2-instance' }]],
-                ]);
+                expect(finalizers.t1).not.toHaveBeenCalled();
+                expect(finalizers.t2).toHaveBeenCalledOnce();
             });
 
             it.each(['afterCommit', 'afterAmbiguousCommit'] as const)(
@@ -184,7 +260,8 @@ describe('handleRemoveAllTracks', () => {
 
                     await result?.[phase]?.();
 
-                    expect(mocks.unloadDiscardedHostedPlugins).not.toHaveBeenCalled();
+                    expect(finalizers.t1).not.toHaveBeenCalled();
+                    expect(finalizers.t2).not.toHaveBeenCalled();
                 }
             );
         });
@@ -209,10 +286,6 @@ describe('handleRemoveAllTracks', () => {
 
             expect(finalizeFirst).toHaveBeenCalledOnce();
             expect(finalizeSecond).not.toHaveBeenCalled();
-            // Only the track absent from committed truth releases its plugins (#6557).
-            expect(mocks.unloadDiscardedHostedPlugins.mock.calls).toEqual([
-                [[{ deviceId: 't1-plugin', instanceId: 't1-instance' }]],
-            ]);
             expect(mocks.publishTrackRemoved).toHaveBeenCalledWith({ trackId: 't1' });
             expect(mocks.publishTrackRemoved).not.toHaveBeenCalledWith({ trackId: 't2' });
             expect(mocks.projectTrackToLiveStrip).toHaveBeenCalledWith({

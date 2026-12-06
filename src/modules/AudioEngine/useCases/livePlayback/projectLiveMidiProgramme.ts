@@ -59,8 +59,14 @@ import {
 } from '#/modules/MIDI/stores';
 import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
+import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
+import { type TrackMidiFxNote } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
-import { type AudioGraphDeviceTarget, type AudioGraphMidiNoteEvent } from '../../models/AudioGraphBackend';
+import {
+    type AudioGraphDeviceTarget,
+    type AudioGraphMidiNoteEvent,
+    type AudioGraphScheduledMidiEvent,
+} from '../../models/AudioGraphBackend';
 import {
     type OfflineChordPitchProjector,
     type OfflineMidiArticulationResolver,
@@ -72,8 +78,10 @@ import { getSourceOccurrenceOffset } from '../offlineRender/getSourceOccurrenceO
 import { resolveTrackClipsWithComping, type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
 import { type ResolutionTempoTimeline } from './liveTempoTimeline';
+import { mergeChannelMessages } from './mergeChannelMessages';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeMidiNoteSink } from './nativeMidiNoteSink';
+import { projectHostedChannelMessages, type HostedChannelMessageSource } from './projectHostedChannelMessages';
 
 /** The lowest velocity a sounding note may carry; `0` is a release on the wire. */
 const MIN_NOTE_ON_VELOCITY = 1;
@@ -81,8 +89,11 @@ const MAX_NOTE_VELOCITY = 127;
 
 export type LiveMidiProgrammeTarget = Readonly<{
     target: AudioGraphDeviceTarget;
-    /** Ascending by time, note-offs before note-ons at equal time. */
-    events: readonly AudioGraphMidiNoteEvent[];
+    /**
+     * Ascending by time; at equal time note-offs, then a hosted instrument's
+     * channel messages, then note-ons.
+     */
+    events: readonly AudioGraphScheduledMidiEvent[];
 }>;
 
 export type LiveMidiProgrammeExclusion = Readonly<{ stripId: string; reason: string }>;
@@ -151,7 +162,16 @@ export type LiveMidiProgrammeInput = Readonly<{
      * answer this producer gave before it carried one at all.
      */
     resolveArticulationId: OfflineMidiArticulationResolver | null;
+    /** The stored controller and bend rows a hosted instrument plays beside its notes (#7297). */
+    hostedChannelMessages: HostedChannelMessageSource;
     span: LiveMidiSpan;
+    /**
+     * The span one strip's notes are admitted against, in the strip's own
+     * (uncompensated) note time; absent, every strip answers to {@link span}.
+     * A caller that moves a strip's events after projection widens or narrows
+     * the span by that move, so a note is admitted by where it will sound.
+     */
+    spanForStrip?: (stripId: string) => LiveMidiSpan;
 }>;
 
 /** One projected note, before it becomes a note-on and a note-off. */
@@ -291,6 +311,21 @@ type ClipProjectionInput = Readonly<{
     projectBeatToSeconds: (beat: number) => number;
 }>;
 
+/** The track's MIDI FX chain over one pass of a clip's notes, the law the other routes run. */
+function applyPassMidiFx<TNote extends TrackMidiFxNote>(
+    input: LiveMidiProgrammeInput,
+    track: Track,
+    notes: readonly TNote[],
+    pass: { clipId: string; absoluteOccurrenceIndex: number }
+): readonly TNote[] {
+    return applyTrackMidiFx({
+        midiFx: track.midiFx,
+        notes,
+        pass: { projectProbabilitySeed: input.probabilitySeed, ...pass },
+        selectProbability: input.selectProbability,
+    });
+}
+
 function projectFrozenClipNotes({
     clip,
     track,
@@ -327,7 +362,10 @@ function projectFrozenClipNotes({
         if (!window) {
             throw new Error('Invalid frozen MIDI take window');
         }
-        const admitted = window.notes.filter((note) =>
+        const admitted = applyPassMidiFx(input, track, window.notes, {
+            clipId: source.sourceClipId,
+            absoluteOccurrenceIndex,
+        }).filter((note) =>
             input.selectProbability({
                 projectProbabilitySeed: input.probabilitySeed,
                 clipId: source.sourceClipId,
@@ -411,7 +449,10 @@ function projectClipNotes({
     const projected: ProjectedNote[] = [];
     for (let iteration = 0; iteration < loopPassGrid.passCount; iteration++) {
         const absoluteOccurrenceIndex = sourceOccurrenceOffset + iteration;
-        const admitted = sourceNotes.filter((note) =>
+        const admitted = applyPassMidiFx(input, track, sourceNotes, {
+            clipId: clip.id,
+            absoluteOccurrenceIndex,
+        }).filter((note) =>
             input.selectProbability({
                 projectProbabilitySeed: input.probabilitySeed,
                 clipId: clip.id,
@@ -469,6 +510,36 @@ function conformPitch(input: {
     return projectChordPitch({ pitch, referenceBeat, targetBeat });
 }
 
+/**
+ * What a target is sent: its notes, and for a hosted plugin the track's
+ * stored controllers and bend merged in, admitted against the same strip
+ * span as its notes. Every built-in — Crumbs too, which has no built-in body
+ * here — voices keys alone, so it is sent none.
+ */
+function scheduledEvents(
+    target: Readonly<{
+        hosted: boolean;
+        events: readonly AudioGraphMidiNoteEvent[];
+        clips: readonly ResolvedClip[];
+        span: LiveMidiSpan;
+    }>,
+    input: LiveMidiProgrammeInput,
+    projectBeatToSeconds: (beat: number) => number
+): readonly AudioGraphScheduledMidiEvent[] {
+    const { hosted, events, clips, span } = target;
+    if (!hosted) {
+        return events;
+    }
+    const messages = projectHostedChannelMessages({
+        clips,
+        source: input.hostedChannelMessages,
+        projectBeatToSeconds,
+        sampleRate: input.sampleRate,
+        span,
+    });
+    return mergeChannelMessages(events, messages);
+}
+
 export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMidiProgramme {
     const { stripTracks, attachedInstanceIds, bakedStripIds, carriedStripIds, sampleRate, span } = input;
     const frameSeconds = 1 / sampleRate;
@@ -507,31 +578,34 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
         }
         nativeVoicedStripIds.add(track.id);
 
-        const notes = resolveTrackClipsWithComping(track.id, track.clips, input.takeLanes, input.tempoTimeline)
+        const clips = resolveTrackClipsWithComping(track.id, track.clips, input.takeLanes, input.tempoTimeline)
             // Muted clips render nothing, exactly as `scheduleMidiNotes` skips
             // them on the Web Audio path.
-            .filter((clip) => clip.type === 'midi' && !clip.muted)
-            .flatMap((clip) =>
-                projectClipNotes({ clip, track, deviceType: sink.device.type, input, projectBeatToSeconds })
-            );
+            .filter((clip) => clip.type === 'midi' && !clip.muted);
+        const notes = clips.flatMap((clip) =>
+            projectClipNotes({ clip, track, deviceType: sink.device.type, input, projectBeatToSeconds })
+        );
 
         // A hosted instrument reports no body here and always takes its
         // releases: the engine holds one key per (channel, note) for it, so the
         // overlap trim and the release both apply.
         const body = nativeBuiltinBody(sink.device.type);
+        const stripSpan = input.spanForStrip ? input.spanForStrip(track.id) : span;
         const events =
             body && !body.takesClipNoteReleases
-                ? strikesForSpan(notes, span)
+                ? strikesForSpan(notes, stripSpan)
                 : eventsForSpan(
                       [...groupByKey(notes).values()].flatMap((keyNotes) =>
                           resolveSameKeyOverlaps(keyNotes, frameSeconds)
                       ),
-                      span
+                      stripSpan
                   );
-        if (events.length === 0) {
+        const hosted = sink.device.externalInstanceId !== undefined;
+        const scheduled = scheduledEvents({ hosted, events, clips, span: stripSpan }, input, projectBeatToSeconds);
+        if (scheduled.length === 0) {
             continue;
         }
-        targets.push({ target: { trackId: track.id, deviceId: sink.device.id }, events });
+        targets.push({ target: { trackId: track.id, deviceId: sink.device.id }, events: scheduled });
     }
 
     return { targets, exclusions, nativeVoicedStripIds };

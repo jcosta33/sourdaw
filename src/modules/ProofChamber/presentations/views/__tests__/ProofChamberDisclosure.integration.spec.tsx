@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -30,6 +31,7 @@ async function selectTier(name: string): Promise<void> {
 
 describe('Dutch Oven cumulative disclosure through the real project action', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('Dutch Oven disclosure view');
         removeCrdtDoc('root');

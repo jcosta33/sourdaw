@@ -6,6 +6,13 @@ import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { detectTransientsForClip } from '#/modules/ElasticAudio/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences } from '#/modules/Preferences/useCases';
+import {
+    DEFAULT_TEMPO_BPM,
+    readTempoAtBeat,
+    sanitize_tempo_map_state,
+    sanitize_transport_snapshot,
+    transportStore,
+} from '#/modules/Transport/stores';
 import { canonicalJson, digest } from '#/utils/canonicalDigest';
 import { createHandler } from '#/utils/createHandler';
 import { type HandlerExecutionResult } from '#/utils/handlerContract';
@@ -13,13 +20,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type TrackClipStateSnapshot } from '../../events/arrangementTrackSnapshots';
 import { createWarpMarker } from '../../models/WarpMarker';
-import {
-    getStoredWarpState,
-    getWarpState,
-    isDefaultWarpState,
-    prepareTransientWarpState,
-    setWarpState,
-} from '../../stores/warpStates';
+import { getWarpState, isDefaultWarpState, prepareTransientWarpState, setWarpState } from '../../stores/warpStates';
 import { captureTrackClipStates } from '../../useCases/captureTrackClipStates';
 
 type Capture = { before: TrackClipStateSnapshot[]; after: TrackClipStateSnapshot[] };
@@ -101,7 +102,7 @@ type DetectedSource = Parameters<DetectConsumer>[0];
 type DetectionLifetime = Parameters<DetectConsumer>[1];
 type StorageScope = ReturnType<typeof captureAutomergeStorageTransactionScope>;
 type PreparationScope = ReturnType<typeof captureAutomergeStoragePreparationScope>;
-type TransientRows = ReturnType<typeof planTransientRows>;
+type TransientRows = NonNullable<ReturnType<typeof planDetectRows>>;
 type TransientPlan = ReturnType<typeof prepareTransientWarpState>;
 type MaterializationOutcome = 'ready' | 'stale' | 'cancelled';
 
@@ -109,26 +110,120 @@ function transientConflict(): HandlerExecutionResult {
     return { status: 'conflict', reason: 'Transient detection was cancelled or its source changed' };
 }
 
-function planTransientRows(clipId: string, result: DetectedSource) {
-    const existing = getWarpState(clipId);
-    const preserved = existing.markers.filter(
+function findDocumentClip(document: Record<string, unknown>, trackId: string, clipId: string): unknown {
+    const tracks = record(document.tracks)?.tracks;
+    if (!Array.isArray(tracks)) {
+        return undefined;
+    }
+    const clips = record(tracks.find((entry: unknown) => record(entry)?.id === trackId))?.clips;
+    return Array.isArray(clips) ? clips.find((entry: unknown) => record(entry)?.id === clipId) : undefined;
+}
+
+function findDocumentClipStartBeat(
+    document: Record<string, unknown>,
+    trackId: string,
+    clipId: string
+): number | undefined {
+    const startBeat = record(findDocumentClip(document, trackId, clipId))?.startBeat;
+    return typeof startBeat === 'number' ? startBeat : undefined;
+}
+
+/** Which tempo Detect stamped, and so which one the commit must still find unchanged. */
+type TempoSource = { kind: 'clip-start' | 'base'; tempo: number };
+
+/**
+ * The tempo playback reads at the clip's start: the tempo-map and transport
+ * stores, which sanitize the document slots. Undefined when the clip cannot be
+ * found: no fallback tempo is invented.
+ */
+function readPlaybackClipStartTempo(trackId: string, clipId: string): number | undefined {
+    const document = getCrdtDoc<Record<string, unknown>>('root');
+    const beat = document ? findDocumentClipStartBeat(document, trackId, clipId) : undefined;
+    return beat === undefined ? undefined : readTempoAtBeat({ beat });
+}
+
+/** The project base tempo markers without a stored reference tempo are read at (the warp map's fallback). */
+function readPlaybackBaseTempo(): number {
+    return transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM;
+}
+
+/** The tempo of one source, derived from a raw document through the stores' own sanitizers. */
+function readDocumentTempo(
+    document: Record<string, unknown>,
+    trackId: string,
+    clipId: string,
+    kind: TempoSource['kind']
+): number | undefined {
+    const baseTempo = sanitize_transport_snapshot(document.transport).tempo;
+    if (kind === 'base') {
+        return baseTempo;
+    }
+    const beat = findDocumentClipStartBeat(document, trackId, clipId);
+    if (beat === undefined) {
+        return undefined;
+    }
+    const clock = { tempo: baseTempo, changes: sanitize_tempo_map_state(document.tempoMap).changes };
+    return readTempoAtBeat({ beat, clock });
+}
+
+/**
+ * A markerless result identical to the stored state (an absent one reads as the
+ * default) has nothing to record, as on main when marker removal deleted the
+ * state. A marked state still takes the ordinary write route.
+ */
+function replacementIsStored(clipId: string, replacement: TransientRows['replacement']): boolean {
+    return replacement.markers.length === 0 && transientStateMatches(getWarpState(clipId), replacement);
+}
+
+function preservedMarkers(existing: ReturnType<typeof getWarpState>) {
+    return existing.markers.filter(
         (marker) => marker.locked === true || (marker.origin ?? 'user') !== 'transient-auto'
     );
+}
+
+function planTransientRows(
+    result: DetectedSource,
+    existing: ReturnType<typeof getWarpState>,
+    referenceTempo: number,
+    tempoSource: TempoSource | null
+) {
+    const preserved = preservedMarkers(existing);
     const added = result.hits.flatMap((hit) => {
-        const beat = ((hit.sampleOffset / result.identity.sampleRate) * result.tempo) / 60;
+        const beat = ((hit.sampleOffset / result.identity.sampleRate) * referenceTempo) / 60;
         if (preserved.some((marker) => Math.abs(marker.originalBeat - beat) < 1e-3)) {
             return [];
         }
         return [createWarpMarker(beat, beat, { origin: 'transient-auto', confidence: hit.confidence })];
     });
-    return {
-        preserved,
-        added,
-        replacement: {
-            ...existing,
-            markers: [...preserved, ...added].sort((a, b) => a.originalBeat - b.originalBeat),
-        },
-    };
+    const markers = [...preserved, ...added].sort((a, b) => a.originalBeat - b.originalBeat);
+    // A markerless result has no beats to anchor, so it stamps no tempo: the stored
+    // one stays, and a clip with none stays a default state.
+    const originalTempo = markers.length > 0 ? referenceTempo : existing.originalTempo;
+    return { preserved, added, tempoSource, replacement: { ...existing, originalTempo, markers } };
+}
+
+/**
+ * A marker's originalBeat counts source beats at the reference tempo, so it stays
+ * the source position when the project tempo changes later. A stored tempo is
+ * kept and no tempo is read. A first stamp over kept markers takes the project
+ * base tempo, which is what the warp map already reads those markers at; a first
+ * stamp with none takes the tempo playback reads at the clip's start. Undefined
+ * when that clip-start tempo cannot be read.
+ */
+function planDetectRows(trackId: string, clipId: string, result: DetectedSource) {
+    const existing = getWarpState(clipId);
+    if (typeof existing.originalTempo === 'number') {
+        return planTransientRows(result, existing, existing.originalTempo, null);
+    }
+    if (preservedMarkers(existing).length > 0) {
+        const tempo = readPlaybackBaseTempo();
+        return planTransientRows(result, existing, tempo, { kind: 'base', tempo });
+    }
+    const tempo = readPlaybackClipStartTempo(trackId, clipId);
+    if (tempo === undefined) {
+        return undefined;
+    }
+    return planTransientRows(result, existing, tempo, { kind: 'clip-start', tempo });
 }
 
 /** Keep committed history rendering ahead of success feedback without waiting for a visible frame. */
@@ -185,6 +280,7 @@ function createTransientWriteResult(
     preserved: TransientRows['preserved'],
     added: TransientRows['added'],
     replacement: TransientRows['replacement'],
+    tempoSource: TempoSource | null,
     commitStarted: number
 ): HandlerExecutionResult {
     let storageCommitStarted: number | undefined;
@@ -229,16 +325,7 @@ function createTransientWriteResult(
             },
             documentId: 'root',
             validateDocument: (document) => {
-                const tracks = record(document.tracks)?.tracks;
-                let track: unknown;
-                if (Array.isArray(tracks)) {
-                    track = tracks.find((entry: unknown) => record(entry)?.id === trackId);
-                }
-                const clips = record(track)?.clips;
-                let clip: unknown;
-                if (Array.isArray(clips)) {
-                    clip = clips.find((entry: unknown) => record(entry)?.id === clipId);
-                }
+                const clip = findDocumentClip(document, trackId, clipId);
                 const bufferId = record(clip)?.audioBufferId;
                 const states = record(record(document.warpStates)?.states);
                 const validationStarted = performance.now();
@@ -248,7 +335,8 @@ function createTransientWriteResult(
                     record(clip)?.type === 'audio' &&
                     typeof bufferId === 'string' &&
                     digest(bufferId) === result.identity.bufferId &&
-                    record(document.transport)?.tempo === result.tempo &&
+                    (tempoSource === null ||
+                        readDocumentTempo(document, trackId, clipId, tempoSource.kind) === tempoSource.tempo) &&
                     transientStateMatches(states?.[clipId], expectedState)
                         ? null
                         : 'Transient detection authority changed inside commit');
@@ -281,6 +369,7 @@ function completeUnchangedDetection(
         rows.preserved,
         rows.added,
         rows.replacement,
+        rows.tempoSource,
         commitStarted
     ).commitValidation;
     const document = getCrdtDoc<Record<string, unknown>>('root');
@@ -308,13 +397,17 @@ function commitTransientRows(
     let rows = plannedRows;
     if (!plan) {
         // Ineligible ordinary writes are still planned from the latest rows at their final frame.
-        rows = planTransientRows(clipId, result);
+        const replanned = planDetectRows(trackId, clipId, result);
+        if (!replanned) {
+            return transientConflict();
+        }
+        rows = replanned;
     }
     if (!result.isCurrent() || context?.signal?.aborted) {
         return transientConflict();
     }
     const { preserved, added, replacement } = rows;
-    if (isDefaultWarpState(replacement) && getStoredWarpState(clipId) === undefined) {
+    if (replacementIsStored(clipId, replacement)) {
         return completeUnchangedDetection(result, context, rows, commitStarted);
     }
     const before = captureTransientClipStates(trackId, clipId);
@@ -338,7 +431,17 @@ function commitTransientRows(
         end: performance.now(),
     });
     performance.clearMeasures('elastic-transient-preparation-task');
-    return createTransientWriteResult(result, context, trackId, clipId, preserved, added, replacement, commitStarted);
+    return createTransientWriteResult(
+        result,
+        context,
+        trackId,
+        clipId,
+        preserved,
+        added,
+        replacement,
+        rows.tempoSource,
+        commitStarted
+    );
 }
 
 function readTransientCapture(action: DetectAction, result: DetectedSource): Capture | HandlerExecutionResult {
@@ -378,6 +481,30 @@ async function waitForTransientMaterialization(
     return (await lifetime.waitForFrame()) ? 'ready' : 'cancelled';
 }
 
+/**
+ * One planning attempt: the rows at the tempo playback reads at the clip start
+ * and, unless the replacement is already stored, its private preparation.
+ * Undefined when the clip-start tempo cannot be read.
+ */
+function planDetectAttempt(
+    preparationScope: PreparationScope,
+    result: DetectedSource,
+    trackId: string,
+    clipId: string
+): { rows: TransientRows; plan: TransientPlan } | undefined {
+    return measurePreparationTask('elastic-transient-plan-task', () => {
+        const rows = planDetectRows(trackId, clipId, result);
+        if (!rows) {
+            return undefined;
+        }
+        // An identical replacement needs no private preparation: it completes without a write.
+        if (replacementIsStored(clipId, rows.replacement)) {
+            return { rows, plan: undefined };
+        }
+        return { rows, plan: prepareTransientWarpState(preparationScope, clipId, rows.replacement) };
+    });
+}
+
 async function consumeDetectedTransients(
     action: DetectAction,
     context: DetectContext,
@@ -392,10 +519,10 @@ async function consumeDetectedTransients(
     }
     const { clipId, trackId } = result.identity;
     while (lifetime.isCurrent()) {
-        const attempt = measurePreparationTask('elastic-transient-plan-task', () => {
-            const rows = planTransientRows(clipId, result);
-            return { rows, plan: prepareTransientWarpState(preparationScope, clipId, rows.replacement) };
-        });
+        const attempt = planDetectAttempt(preparationScope, result, trackId, clipId);
+        if (!attempt) {
+            return transientConflict();
+        }
         const rows = attempt.rows;
         const plan = attempt.plan;
         try {
@@ -413,8 +540,6 @@ async function consumeDetectedTransients(
                 if (!plan.isCurrent()) {
                     continue;
                 }
-            }
-            if (plan) {
                 const request = plan.requestMaterialization;
                 let materialization: MaterializationOutcome = 'ready';
                 if (request) {

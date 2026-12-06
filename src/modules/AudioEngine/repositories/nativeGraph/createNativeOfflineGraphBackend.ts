@@ -130,6 +130,12 @@ export type NativeOfflineRenderOptions = Readonly<{
      * builds anything. Nothing is sent for an abort after the render settles.
      */
     abortSignal?: AbortSignal;
+    /**
+     * Have the engine render its master compensation depth ahead of `frames`
+     * and drop it, so the returned PCM starts on the master's timeline frame
+     * zero (`RenderGraphOfflineInput.printsCompensationHead`).
+     */
+    printsCompensationHead?: boolean;
 }>;
 
 export type NativeOfflineGraphBackend = AudioGraphBackend &
@@ -158,6 +164,8 @@ export type NativeOfflineGraphBackend = AudioGraphBackend &
  * owe the caller the same answer.
  */
 const UNSUPPORTED_COMMAND_REASONS: Partial<Record<AudioGraphCommand['kind'], string>> = {
+    'set-track-input-monitoring': 'an offline render cannot open live input',
+    'release-track-input-carrier': 'an offline render does not carry live input',
     'start-grand-boule-preview': 'a Grand Boule preview requires a live native graph',
     'release-grand-boule-preview': 'a Grand Boule preview requires a live native graph',
     'set-monitor-shadow': 'an offline render has no monitor to shadow: its output is the file, not a speaker',
@@ -431,6 +439,7 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
                         frames,
                         sampleRate,
                         renderId,
+                        printsCompensationHead: options.printsCompensationHead ?? false,
                     });
                     material.assertOpen();
                     return deinterleaveStereoPcm({ bytes, frames });

@@ -74,10 +74,22 @@ export const LEGACY_FREEZE_MIN_TAIL_BEATS = 4;
  * rendered identically, against a false negative that is a track playing a
  * half-second-late reverb with no indication anything is wrong.
  *
+ * Version 3 combines #7387 and #7479. Under #7387, a freeze renders its track
+ * late by the track's latency compensation, and before that fix it stopped at
+ * the region end, so whatever the compensation pushed into the last window was
+ * never printed. A freeze now renders that far past its end and records the
+ * extra time in its tail. A buffer baked earlier is short by that window, and
+ * its inputs are unchanged, so only the version can mark it.
+ *
+ * Under #7479, the freeze render now prints the track's MIDI FX chain; a buffer
+ * baked before that holds the notes played without it, while the same track
+ * played live now runs them through the chain. A frozen track's content hash is
+ * unchanged by this, so only the version can mark such a take stale.
+ *
  * Bounced clips and exported stems carry no version at all and are outside this
  * mechanism entirely. They can only be handled in the release note.
  */
-export const FREEZE_BAKE_VERSION = 2;
+export const FREEZE_BAKE_VERSION = 3;
 
 /**
  * Floor for an unknown baked tail, in seconds.

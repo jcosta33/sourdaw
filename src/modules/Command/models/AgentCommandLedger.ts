@@ -138,6 +138,8 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['setTrackPan', 'track', 'Arrangement'],
     ['setTrackColor', 'track', 'Arrangement'],
     ['hideTrack', 'track', 'Arrangement'],
+    ['disableTrack', 'track', 'Arrangement'],
+    ['setTrackNotes', 'track', 'Arrangement'],
     ['foldTrack', 'track', 'Arrangement'],
     ['setTrackHeight', 'track', 'Arrangement'],
     ['clearSolos', 'track', 'Arrangement'],
@@ -228,6 +230,7 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
 
     // MIDI — midi
     ['addNotes', 'midi', 'MIDI'],
+    ['editMidiNotes', 'midi', 'MIDI'],
     ['quantizeNotes', 'midi', 'MIDI'],
     ['removeShortMidiOverlaps', 'midi', 'MIDI'],
     ['copyMidiArticulations', 'midi', 'MIDI'],
@@ -359,33 +362,10 @@ const RUNTIME_ACTION_PACKET = '#6473';
 export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccountingRecord[] = [
     {
         kind: 'interim-unsupported',
-        category: 'track',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Track-level edits whose handlers carry no executable descriptor, target capability, effect declaration or session replay contract yet.',
-        actionTypes: ['disableTrack', 'setTrackNotes', 'loadTrackTemplate'],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'track',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: "A vertical zoom's sign must follow the user's words, and no grounding rule yet tells a shrink from a grow reliably in ordinary prompts, so the command is registered once a direction rule is proven.",
-        actionTypes: ['zoomTracksVertical'],
-    },
-    {
-        kind: 'interim-unsupported',
         category: 'render-freeze-export',
         packet: RUNTIME_ACTION_PACKET,
-        reason: 'Render and freeze edits replace live tracks or clips with rendered audio through asynchronous jobs; none publishes a preview capability or an inverse a saved history can replay.',
-        actionTypes: [
-            'freezeTrack',
-            'unfreezeTrack',
-            'flattenTrack',
-            'bounceInPlace',
-            'consolidateSelection',
-            'bounceSelection',
-            'consolidateAllTracks',
-            'bounceToNewTrack',
-        ],
+        reason: 'Freeze edits replace live tracks with rendered audio through asynchronous jobs; none publishes a preview capability or an inverse a saved history can replay.',
+        actionTypes: ['freezeTrack', 'unfreezeTrack', 'flattenTrack'],
     },
     {
         kind: 'interim-unsupported',
@@ -417,13 +397,6 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
     },
     {
         kind: 'interim-unsupported',
-        category: 'midi',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Generative note actions that predate the MIDI transform route; the packet registers each as a transform that compiles to addNotes or retires it from the runtime vocabulary.',
-        actionTypes: ['generateDrumPattern', 'generateMelody', 'generateChordProgression'],
-    },
-    {
-        kind: 'interim-unsupported',
         category: 'project-timeline',
         packet: RUNTIME_ACTION_PACKET,
         reason: 'Timeline edits that move or rewrite content across every track; none is registered with a preview capability or a project-wide effect declaration yet.',
@@ -434,20 +407,6 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
             'insertTime',
             'duplicateTimeRange',
         ],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'automation',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Automation edits with no executable descriptor yet.',
-        actionTypes: ['createAdjustmentLayer'],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'routing',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'MIDI output edits target hardware ports, which no target capability grounds yet.',
-        actionTypes: ['setMidiOutput', 'clearMidiOutput'],
     },
     {
         kind: 'outside-agent-scope',

@@ -1,5 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
-import { nativeLiveGraphSessionSplice, reportLatency } from '#/modules/AudioEngine/useCases';
+import { hostsPadOutputs, nativeLiveGraphSessionSplice, reportLatency } from '#/modules/AudioEngine/useCases';
 import { activateExternalPlugin, findSupportedPlugin } from '#/modules/PluginHost/useCases';
 import { createHandler } from '#/utils/createHandler';
 
@@ -75,7 +75,7 @@ export const handleLoadExternalPlugin = createHandler<'loadExternalPlugin'>({
             return toHandlerExecutionResult(didWrite);
         }
         didWrite = true;
-        if (!before || !shouldCreateLiveTrackStrip(before)) {
+        if (!before || !shouldCreateLiveTrackStrip(before, hostsPadOutputs)) {
             return toHandlerExecutionResult(didWrite);
         }
 

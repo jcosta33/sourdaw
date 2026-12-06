@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -35,6 +36,10 @@ import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeL
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { selectTake } from '../selectTake';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type NotificationEvents = {
     'ui.notify': NotifyPayload;

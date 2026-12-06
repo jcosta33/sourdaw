@@ -1,6 +1,7 @@
 import { change, clone, toJS } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { logger } from '#/infra/logger/appLogger';
 import {
@@ -20,7 +21,6 @@ import {
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
 import {
-    configureInputMonitoringProjectAccess,
     rearmCommittedTrackInputMonitoring,
     reconcileAutoInputMonitoring,
     startInputMonitoring,
@@ -163,6 +163,7 @@ describe('track deletion releases the input monitor at Command commit', () => {
     }
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         stopInputMonitoring();
         vi.clearAllMocks();
@@ -255,7 +256,6 @@ describe('track deletion releases the input monitor at Command commit', () => {
         failAfterPublication = false;
         unsubscribe?.();
         unsubscribe = undefined;
-        configureInputMonitoringProjectAccess(null);
         stopInputMonitoring();
         clearUndoHistory();
         clearHandlerRegistry();

@@ -14,6 +14,10 @@ function band(overrides: Partial<BacteriaBand>): BacteriaBand {
     return { ...DEFAULT_BAND, ...overrides };
 }
 
+function defaultBands(count: number): BacteriaBand[] {
+    return Array.from({ length: count }, () => ({ ...DEFAULT_BAND }));
+}
+
 function preset(id: string, name: string, category: string, overrides: Partial<BacteriaPatch>): BacteriaPreset {
     return { id, name, category, patch: { ...DEFAULT_PATCH, ...overrides, name } };
 }
@@ -24,14 +28,14 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
         bandCount: 1,
         bands: [
             band({ distortionEnabled: true, distortionMode: 'soft-clip', drive: 35, asymmetry: 0.15 }),
-            ...Array.from({ length: 5 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(5),
         ],
     }),
     preset('bac-tube-crunch', 'Tube Crunch', 'Saturation', {
         bandCount: 1,
         bands: [
             band({ distortionEnabled: true, distortionMode: 'tube', drive: 55, tubeBias: 0.6 }),
-            ...Array.from({ length: 5 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(5),
         ],
     }),
     preset('bac-fold-mangler', 'Fold Mangler', 'Destruction', {
@@ -42,7 +46,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
             band({ distortionEnabled: true, distortionMode: 'foldback', drive: 70, foldbackThreshold: 0.4 }),
             band({ distortionEnabled: true, distortionMode: 'soft-clip', drive: 45 }),
             band({ distortionEnabled: true, distortionMode: 'wavefold', drive: 60 }),
-            ...Array.from({ length: 3 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(3),
         ],
     }),
     preset('bac-breakdown', 'Sub Breakdown', 'Destruction', {
@@ -51,7 +55,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
         bands: [
             band({ distortionEnabled: true, distortionMode: 'breakdown', drive: 80, breakdownDepth: 2 }),
             band({ distortionEnabled: true, distortionMode: 'soft-clip', drive: 30 }),
-            ...Array.from({ length: 4 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(4),
         ],
     }),
 
@@ -68,7 +72,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
                 filterEnvAttack: 15,
                 filterEnvRelease: 400,
             }),
-            ...Array.from({ length: 5 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(5),
         ],
     }),
     preset('bac-resonant-sweep', 'Resonant Sweep', 'Filter', {
@@ -80,7 +84,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
                 filterCutoff: 1500,
                 filterResonance: 0.7,
             }),
-            ...Array.from({ length: 5 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(5),
         ],
     }),
 
@@ -96,7 +100,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
                 grainPitch: 0,
                 grainMix: 0.6,
             }),
-            ...Array.from({ length: 5 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(5),
         ],
     }),
     preset('bac-frozen-texture', 'Frozen Texture', 'Granular', {
@@ -109,7 +113,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
                 grainPitch: 7,
                 grainMix: 0.8,
             }),
-            ...Array.from({ length: 5 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(5),
         ],
     }),
 
@@ -122,7 +126,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
                 spectralBlur: 0.8,
                 spectralMix: 0.6,
             }),
-            ...Array.from({ length: 5 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(5),
         ],
     }),
     preset('bac-metallic-shift', 'Metallic Shift', 'Spectral', {
@@ -136,7 +140,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
                 distortionMode: 'soft-clip',
                 drive: 20,
             }),
-            ...Array.from({ length: 5 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(5),
         ],
     }),
 
@@ -149,7 +153,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
                 lofiAmount: 60,
                 codecArtifact: 0.5,
             }),
-            ...Array.from({ length: 5 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(5),
         ],
     }),
     preset('bac-bitcrush-cascade', 'Bitcrush Cascade', 'Lo-Fi', {
@@ -178,7 +182,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
                 distortionMode: 'bitcrush',
                 bitDepth: 4,
             }),
-            ...Array.from({ length: 3 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(3),
         ],
     }),
 
@@ -200,7 +204,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
             }),
             band({ granularEnabled: true, grainSize: 50, grainDensity: 30, grainMix: 0.4 }),
             band({ distortionEnabled: true, distortionMode: 'bitcrush', bitDepth: 6, drive: 30 }),
-            ...Array.from({ length: 2 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(2),
         ],
         mix: 0.7,
     }),
@@ -216,7 +220,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
                 filterMode: 'highpass',
                 filterCutoff: 300,
             }),
-            ...Array.from({ length: 5 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(5),
         ],
     }),
 
@@ -233,7 +237,7 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
             band({ distortionEnabled: true, distortionMode: 'soft-clip', drive: 20 }),
             band({ filterEnabled: true, filterMode: 'bandpass', filterCutoff: 2000, filterResonance: 0.4 }),
             band({ chorusEnabled: true, chorusRate: 2, chorusDepth: 0.3, chorusMix: 0.3 }),
-            ...Array.from({ length: 3 }, () => ({ ...DEFAULT_BAND })),
+            ...defaultBands(3),
         ],
     }),
 ];

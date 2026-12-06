@@ -14,9 +14,9 @@ use crate::clap_wrapper::ClapWrapper;
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    AudioPlugin, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
-    HostTransport, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
-    PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
+    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, EditorWindowAsks, EditorWindowResizer,
+    HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime, LatencyChangeNotifier,
+    PluginError, PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
 };
 use crate::vst3_wrapper::Vst3Wrapper;
 use std::ffi::c_void;
@@ -85,6 +85,10 @@ impl AudioPlugin for HostedRuntime {
 
     fn get_parameters(&self) -> Vec<PluginParameter> {
         delegate!(self, backend => backend.get_parameters())
+    }
+
+    fn parameter_value_text(&self, param_id: u32, value: f64) -> Option<String> {
+        delegate!(self, backend => backend.parameter_value_text(param_id, value))
     }
 
     fn get_state(&self) -> Result<Vec<u8>, PluginError> {
@@ -182,6 +186,10 @@ impl AudioPlugin for HostedRuntime {
 impl HostedPluginRuntime for HostedRuntime {
     fn is_activated(&self) -> bool {
         delegate!(self, backend => backend.is_activated())
+    }
+
+    fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
+        delegate!(self, backend => backend.audio_ports())
     }
 
     fn processing_gate(&self) -> Arc<ProcessingGate> {

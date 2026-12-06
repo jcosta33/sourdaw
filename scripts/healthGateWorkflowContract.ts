@@ -31,6 +31,9 @@ import { join } from 'node:path';
 
 import { parseDocument } from 'yaml';
 
+import { DESKTOP_MEASURE_CONDITIONAL_STEPS, DESKTOP_MEASURE_STEPS } from './desktopMeasureWorkflowContract.ts';
+import { LEDGER_MEASUREMENT_STEPS } from './ledgerMeasurementWorkflowContract.ts';
+
 export const HEALTH_GATE_WORKFLOW_FILES = [
     'health-gates.yml',
     'heavy-gates.yml',
@@ -40,6 +43,8 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'quantum-measurements.yml',
     'wasm-artifacts.yml',
     'cargo-dependency-seed.yml',
+    'desktop-package-smoke.yml',
+    'ledger-measurement.yml',
 ] as const;
 
 export const WORKFLOW_SNAPSHOT_PATH = 'scripts/__tests__/fixtures/health-gate-workflows.snapshot.json';
@@ -94,6 +99,28 @@ const NATIVE_MACOS_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+// The seed and the required Linux native leg run the same ordered steps, so
+// the seed archives exactly the dependency graph the leg consumes offline.
+const NATIVE_LINUX_STEPS = [
+    'Checkout',
+    'Install ALSA development headers',
+    'Restore pinned Rust toolchain',
+    'Install the pinned Rust toolchain',
+    'Cache cargo build',
+    'Cache Cargo dependencies',
+    'Lint the native crate',
+    'Test the native crate',
+] as const;
+// The seed and the required Windows native-crate leg run the same ordered
+// steps, for the reason the Linux pair above records.
+const NATIVE_WINDOWS_CRATE_STEPS = [
+    'Checkout',
+    'Install the pinned Rust toolchain',
+    'Cache cargo build',
+    'Cache Cargo dependencies',
+    'Lint the native crate',
+    'Test the native crate',
+] as const;
 const STATIC_SUITE_STEPS = [
     'Artifact freshness',
     'App types',
@@ -117,6 +144,7 @@ const VALIDATION_STATIC_SUITE_STEPS = [
     'Campaign fixture freshness',
     'Size baseline only shrinks',
     ...STATIC_SUITE_STEPS.slice(1),
+    'List surviving processes',
 ] as const;
 const NIGHTLY_STATIC_SUITE_STEPS = STATIC_SUITE_STEPS;
 
@@ -125,6 +153,23 @@ const NIGHTLY_STATIC_SUITE_STEPS = STATIC_SUITE_STEPS;
 // deleted proof step leaves its job green while the proof never runs, and an
 // added one runs unpinned; both directions refuse the drift.
 export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, readonly string[] | null>>>> = {
+    'desktop-package-smoke.yml': {
+        packages: [
+            'Checkout the package source revision',
+            'Set up pnpm',
+            'Set up Node',
+            'Install the pinned Rust toolchain',
+            'Install Linux audio and display prerequisites',
+            'Install dependencies',
+            'Install the real CLAP fixture',
+            'Build the desktop packages',
+            'Launch the macOS DMG or installed Windows package and scan the fixture',
+            'Launch the extracted macOS ZIP and scan the fixture',
+            'Launch the AppImage payload under Xvfb and scan the fixture',
+            'Upload package smoke receipts',
+        ],
+    },
+    'ledger-measurement.yml': { measure: LEDGER_MEASUREMENT_STEPS },
     'nightly-evidence-report.yml': {
         validate: [
             'Checkout trusted default-branch reporter',
@@ -144,6 +189,8 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Rust workspace health gates',
         ],
         'native-macos': NATIVE_MACOS_STEPS,
+        'native-linux': NATIVE_LINUX_STEPS,
+        'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
     },
     'quantum-measurements.yml': {
         measure: [
@@ -221,7 +268,15 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Cache the cargo registry index',
             'Lint the Windows audio crates',
             'Test the audio crates',
+            'Test scanning canonical Windows paths',
         ],
+        'native-linux': [
+            ...NATIVE_LINUX_STEPS,
+            'Fetch a generic kernel with the ALSA sequencer',
+            'Enable KVM for the sequencer guest',
+            'Test the ALSA sequencer paths under the generic kernel',
+        ],
+        'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
         'native-parity': [
             'Checkout',
             'Install the pinned Rust toolchain',
@@ -287,32 +342,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
         e2e: SHARDED_BROWSER_STEPS,
         'browser-ai-webgpu': [...SETUP_PNPM_NODE, 'Install Chromium', 'Run Browser AI WebGPU admission'],
-        'desktop-measure': [
-            'Checkout',
-            'Enable Corepack',
-            'Set up pnpm',
-            'Set up Node',
-            'Install the pinned Rust toolchain',
-            'Cache cargo build',
-            'Install dependencies',
-            'Install a virtual audio output device',
-            'Select the virtual device as the output',
-            'Install the harness plugin',
-            'Build the packaged desktop app',
-            'Capture the Fermenter build receipt',
-            'Measure the packaged app',
-            'Prove the agent workspace in the packaged app',
-            'Upload the measurement record',
-            'Upload the agent workspace proof record',
-            'Prove Fermenter in the packaged app',
-            'Upload the Fermenter proof record',
-            'Prove premium editor mounts in the packaged app',
-            'Upload the premium editor proof record',
-            'Prove premium editor workspace in the packaged app',
-            'Upload the premium editor workspace proof record',
-            'Observe Grand Boule output audition in the packaged app',
-            'Upload the Grand Boule output audition record',
-        ],
+        'desktop-measure': DESKTOP_MEASURE_STEPS,
         'e2e-report': [...SETUP_PNPM_NODE, 'Download blob reports', 'Merge into one report', 'Upload report'],
         'e2e-coverage': [
             ...BROWSER_SETUP,
@@ -368,7 +398,6 @@ export type ConditionalStepPin = Readonly<{
 
 const SHARD_FAIL = "${{ !cancelled() && steps.run_shard.outcome == 'failure' }}";
 const BLOB_UPLOAD = '${{ !cancelled() }}';
-const ALWAYS = 'always()';
 const ALWAYS_EXPRESSION = '${{ always() }}';
 const WASM_SELECT = "steps.plan.outputs.selected == 'true'";
 const DEPLOY_CRED = "env.DEPLOY_CREDENTIAL_PRESENT == 'true'";
@@ -377,17 +406,35 @@ const DEPLOY_SKIP = `${DEPLOY_CRED} && steps.production.outputs.deploy != 'true'
 const DEPLOY_NO_CRED = "env.DEPLOY_CREDENTIAL_PRESENT != 'true'";
 const PRODUCT_SCOPE = "needs.decide.outputs.tooling != 'true'";
 
-const FERMENTER_ADMISSION =
-    "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}";
-const FERMENTER_UPLOAD_ADMISSION =
-    "${{ !cancelled() && (steps.prove-fermenter.outcome == 'success' || steps.prove-fermenter.outcome == 'failure') }}";
-
 function pin(workflow: string, job: string, step: string, condition: string): ConditionalStepPin {
     return { workflow, job, step, condition };
 }
 
 export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
+    ...[
+        'Install Linux audio and display prerequisites',
+        'Launch the AppImage payload under Xvfb and scan the fixture',
+    ].map((step) => pin('desktop-package-smoke.yml', 'packages', step, "runner.os == 'Linux'")),
+    pin(
+        'desktop-package-smoke.yml',
+        'packages',
+        'Launch the macOS DMG or installed Windows package and scan the fixture',
+        "runner.os != 'Linux'"
+    ),
+    pin(
+        'desktop-package-smoke.yml',
+        'packages',
+        'Launch the extracted macOS ZIP and scan the fixture',
+        "${{ !cancelled() && runner.os == 'macOS' && steps.build-packages.outcome == 'success' }}"
+    ),
+    pin(
+        'desktop-package-smoke.yml',
+        'packages',
+        'Upload package smoke receipts',
+        "${{ !cancelled() && steps.build-packages.outcome == 'success' }}"
+    ),
     pin('validation.yml', 'native-macos', 'Upload native transport mutation evidence', ALWAYS_EXPRESSION),
+    pin('validation.yml', 'static', 'List surviving processes', ALWAYS_EXPRESSION),
     pin('health-gates.yml', 'gate', 'Require selected checks to succeed', ALWAYS_EXPRESSION),
     pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', ALWAYS_EXPRESSION),
     pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', ALWAYS_EXPRESSION),
@@ -421,43 +468,9 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
     pin('heavy-gates.yml', 'e2e', 'Upload blob report', BLOB_UPLOAD),
     pin('heavy-gates.yml', 'browser-ai-webgpu', 'Upload Browser AI WebGPU diagnostics', ALWAYS_EXPRESSION),
     pin('nightly.yml', 'unit', 'Report shard failure', SHARD_FAIL),
-    pin('nightly.yml', 'desktop-measure', 'Prove premium editor workspace in the packaged app', FERMENTER_ADMISSION),
-    pin(
-        'nightly.yml',
-        'desktop-measure',
-        'Upload the premium editor workspace proof record',
-        "${{ !cancelled() && (steps.prove-editor-workspace.outcome == 'success' || steps.prove-editor-workspace.outcome == 'failure') }}"
+    ...DESKTOP_MEASURE_CONDITIONAL_STEPS.map(([step, condition]) =>
+        pin('nightly.yml', 'desktop-measure', step, condition)
     ),
-    pin(
-        'nightly.yml',
-        'desktop-measure',
-        'Observe Grand Boule output audition in the packaged app',
-        FERMENTER_ADMISSION
-    ),
-    pin(
-        'nightly.yml',
-        'desktop-measure',
-        'Upload the Grand Boule output audition record',
-        "${{ !cancelled() && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}"
-    ),
-    pin('nightly.yml', 'desktop-measure', 'Capture the Fermenter build receipt', FERMENTER_ADMISSION),
-    pin('nightly.yml', 'desktop-measure', 'Prove Fermenter in the packaged app', FERMENTER_ADMISSION),
-    pin('nightly.yml', 'desktop-measure', 'Upload the Fermenter proof record', FERMENTER_UPLOAD_ADMISSION),
-    pin('nightly.yml', 'desktop-measure', 'Prove premium editor mounts in the packaged app', FERMENTER_ADMISSION),
-    pin(
-        'nightly.yml',
-        'desktop-measure',
-        'Upload the premium editor proof record',
-        "${{ !cancelled() && (steps.prove-premium-editors.outcome == 'success' || steps.prove-premium-editors.outcome == 'failure') }}"
-    ),
-    pin('nightly.yml', 'desktop-measure', 'Upload the measurement record', ALWAYS),
-    pin(
-        'nightly.yml',
-        'desktop-measure',
-        'Prove the agent workspace in the packaged app',
-        "always() && steps.build-packaged-app.outcome == 'success'"
-    ),
-    pin('nightly.yml', 'desktop-measure', 'Upload the agent workspace proof record', ALWAYS),
     pin('nightly.yml', 'e2e', 'Report shard failure', SHARD_FAIL),
     pin('nightly.yml', 'e2e', 'Upload blob report', BLOB_UPLOAD),
     pin('nightly.yml', 'deploy-web', 'Report the missing deployment credential', DEPLOY_NO_CRED),

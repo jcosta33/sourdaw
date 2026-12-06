@@ -13,9 +13,9 @@ const registration = vi.hoisted(() => {
     };
     const isProjectCurrent = (): boolean => true;
     return {
-        configureDurableOwnership: vi.fn<(provider: (() => Promise<OwnershipCensus>) | null) => void>(),
-        configureLiveReferences: vi.fn<(reader: (() => readonly string[]) | null) => void>(),
-        configureHistoryReferences: vi.fn<(reader: (() => ReadonlySet<string>) | null) => void>(),
+        configureDurableOwnership: vi.fn<(provider: () => Promise<OwnershipCensus>) => void>(),
+        configureLiveReferences: vi.fn<(reader: () => readonly string[]) => void>(),
+        configureHistoryReferences: vi.fn<(reader: () => ReadonlySet<string>) => void>(),
         setReplayProvider: vi.fn<(provider: ReplayProvider | null) => void>(),
         prepareForReplay: vi.fn<(ids: readonly string[]) => Promise<() => void>>(),
         isProjectCurrent,

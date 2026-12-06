@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { toJS } from '@automerge/automerge';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
@@ -20,6 +21,7 @@ import {
     cacheAudioBuffer,
     clearRuntimeCachedAudioBuffers,
     configureDurableAudioBufferOwnership,
+    configureHistoryAudioBufferReferences,
     configureLiveAudioBufferReferences,
     getCachedAudioBuffer,
     getAudioContext,
@@ -54,6 +56,10 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { placeLibrarySample } from '../placeLibrarySample';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const filesystem = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock('#/modules/SampleLibrary/useCases', async (importOriginal) => ({
@@ -292,6 +298,7 @@ describe('imported sample placement after real cache eviction', () => {
         configureCollaborationAssetOwner({ captureOwnerId: () => `library-residency-${owner}` });
         setClipAudioAssetStager(stageAudioBufferAsset);
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
+        configureHistoryAudioBufferReferences(() => []);
         configureLiveAudioBufferReferences(() => [
             ...extraProtectedIds,
             ...projectedTracks().flatMap((track) =>
@@ -308,10 +315,8 @@ describe('imported sample placement after real cache eviction', () => {
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
-        configureLiveAudioBufferReferences(null);
         audioBufferCache.clear();
         await withProjectAudioStorageLock(async () => undefined);
-        configureDurableAudioBufferOwnership(null);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         vi.restoreAllMocks();

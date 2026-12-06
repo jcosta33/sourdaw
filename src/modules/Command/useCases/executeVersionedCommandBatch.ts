@@ -128,7 +128,7 @@ export async function executeVersionedCommandBatch(input: ExecuteVersionedComman
                 });
                 return 'Command batch base revision does not match current project state';
             }
-            if (commandProjectRevisionPort.isConfigured() && batchRevision !== currentRevision) {
+            if (batchRevision !== currentRevision) {
                 divergenceState.current = commandProjectDivergencePort.classify({
                     baseRevision: batchRevision,
                     commandsCompatible,

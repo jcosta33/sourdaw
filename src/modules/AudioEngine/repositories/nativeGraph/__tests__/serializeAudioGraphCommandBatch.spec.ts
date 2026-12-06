@@ -523,10 +523,34 @@ describe('serializeAudioGraphCommandBatch', () => {
         if (scheduled?.kind !== 'schedule-midi') {
             throw new Error('the batch must serialize as schedule-midi');
         }
-        expect(scheduled.notes[0]?.articulationId).toBe(10);
+        expect(scheduled.notes[0]).toHaveProperty('articulationId', 10);
         // The key itself: the mapper reads an absent articulation as the
         // device's own current one, which a stated `undefined` is not.
         expect(scheduled.notes[1]).not.toHaveProperty('articulationId');
+    });
+
+    it('carries a channel message onto the wire as its time, channel and message alone (#7297)', () => {
+        const message = { kind: 'pitch-bend', value: 12_288 } as const;
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'schedule-midi',
+                    target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                    probabilitySeed: 0xdecafbad,
+                    notes: [{ time: 0.25, channel: 3, message }],
+                },
+            ],
+        });
+
+        const scheduled = wire.commands[0];
+        if (scheduled?.kind !== 'schedule-midi') {
+            throw new Error('the batch must serialize as schedule-midi');
+        }
+        // `graph.rs` tells a channel message from a note by shape and refuses
+        // unknown fields on it, so no note field may ride along.
+        expect(scheduled.notes).toEqual([{ time: 0.25, channel: 3, message }]);
+        expect(Object.keys(scheduled.notes[0] ?? {})).toEqual(['time', 'channel', 'message']);
     });
 
     it('carries a clear-midi window onto the wire with an open end left null', () => {
@@ -595,6 +619,90 @@ describe('serializeAudioGraphCommandBatch', () => {
                 fade: { fadeOut: {}, microFadeSeconds: 0 },
             },
         });
+    });
+
+    it('carries a stated clip pass scope and a clip clear onto the graph.rs spellings, and leaves no scope unstated', () => {
+        const playback = {
+            trackId: 'track-1',
+            source: { sourceId: 'take-1' },
+            startTime: 2.25,
+            sourceOffsetSeconds: 0,
+            durationSeconds: 0.25,
+            playbackRate: 1,
+            gain: 1,
+            fade: { microFadeSeconds: 0 },
+        };
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                { kind: 'clear-clips', trackId: 'track-1' },
+                { kind: 'schedule-clip', playback: { ...playback, passScope: 'after-wrap' } },
+                { kind: 'schedule-clip', playback: { ...playback, passScope: 'entry-pass' } },
+                { kind: 'schedule-clip', playback },
+            ],
+        });
+
+        expect(wire.commands.slice(0, 3)).toEqual([
+            { kind: 'clear-clips', trackId: 'track-1' },
+            { kind: 'schedule-clip', playback: { ...playback, passScope: 'after-wrap' } },
+            { kind: 'schedule-clip', playback: { ...playback, passScope: 'entry-pass' } },
+        ]);
+        // Absent is every pass on the Rust side, so the key must not appear.
+        const unscoped = wire.commands[3];
+        expect(unscoped?.kind === 'schedule-clip' && 'passScope' in unscoped.playback).toBe(false);
+    });
+
+    it('carries a clip window onto the graph.rs spelling beside the parent fields, and leaves no window unstated', () => {
+        const playback = {
+            trackId: 'track-1',
+            source: { sourceId: 'take-1' },
+            startTime: 2.25,
+            sourceOffsetSeconds: 0.5,
+            durationSeconds: 1,
+            playbackRate: 1.25,
+            gain: 0.5,
+            fade: { fadeIn: { reachesFullAt: 2.5 }, fadeOut: { beginsAt: 3 }, microFadeSeconds: 0.002 },
+        };
+        const window = { fromFrame: 12_000, toFrame: 36_000, atFrame: 96_000, sampleRate: 48_000 };
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                { kind: 'schedule-clip', playback: { ...playback, passScope: 'after-wrap', window } },
+                { kind: 'schedule-clip', playback },
+            ],
+        });
+
+        expect(wire.commands[0]).toEqual({
+            kind: 'schedule-clip',
+            playback: { ...playback, passScope: 'after-wrap', window },
+        });
+        const whole = wire.commands[1];
+        expect(whole?.kind === 'schedule-clip' && 'window' in whole.playback).toBe(false);
+    });
+
+    it('refuses a windowed schedule-clip carrying a gain envelope', () => {
+        expect(() =>
+            serializeAudioGraphCommandBatch({
+                schemaVersion: 1,
+                commands: [
+                    {
+                        kind: 'schedule-clip',
+                        playback: {
+                            trackId: 'track-1',
+                            source: { sourceId: 'take-1' },
+                            startTime: 0,
+                            sourceOffsetSeconds: 0,
+                            durationSeconds: 0.5,
+                            playbackRate: 1,
+                            gain: 1,
+                            envelope: [{ timeSec: 0, gain: 0.5 }],
+                            fade: { microFadeSeconds: 0 },
+                            window: { fromFrame: 0, toFrame: 100, atFrame: 0, sampleRate: 48_000 },
+                        },
+                    },
+                ],
+            })
+        ).toThrow('gain envelope cannot cross the native wire');
     });
 
     /**
@@ -836,6 +944,26 @@ describe('collectBufferedClipSources', () => {
 });
 
 describe('native NAM protocol migration', () => {
+    it('keeps the grouped admission field even when the preset needs no constructor resets', () => {
+        const command = {
+            kind: 'set-grinder-model' as const,
+            target: { trackId: 'track', deviceId: 'device' },
+            requestId: 'request',
+            modelJson: null,
+            values: { gain: 9 },
+        };
+        function encode(resetParameterIds?: readonly string[]) {
+            return serializeAudioGraphCommandBatch({
+                schemaVersion: 1,
+                commands: [{ ...command, resetParameterIds }],
+            }).commands[0];
+        }
+
+        expect(encode()).not.toHaveProperty('resetParameterIds');
+        expect(encode([])).toHaveProperty('resetParameterIds', []);
+        expect(encode(['gateAttack'])).toHaveProperty('resetParameterIds', ['gateAttack']);
+    });
+
     it('carries NAM wire v2 and the consumer exact PCM lease and version together', () => {
         const batch: AudioGraphCommandBatch = {
             schemaVersion: 1,

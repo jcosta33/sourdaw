@@ -71,13 +71,19 @@
                 ],
                 "max-params": ["error", { "max": 4 }],
                 "no-new-wrappers": "error",
+                "eslint/no-sequences": ["error", { "allowInParentheses": true }],
+                "eslint/no-unreachable-loop": [
+                    "error",
+                    { "ignore": ["ForOfStatement", "ForInStatement", "DoWhileStatement"] }
+                ],
+                "eslint/prefer-object-has-own": "error",
                 "sourdaw-craft/no-positional-boolean-flags": "error",
                 "typescript/no-non-null-assertion": "error",
                 "unicorn/no-invalid-remove-event-listener": "error"
             }
         },
         {
-            "files": ["src/{app,helpers,infra,routes,utils}/**/*.{ts,tsx}"],
+            "files": ["src/{app,components,helpers,infra,modules,routes,utils}/**/*.{ts,tsx}"],
             "excludeFiles": [
                 "**/*.d.ts",
                 "**/*.{spec,test,mock}.{ts,tsx}",
@@ -87,6 +93,19 @@
             ],
             "rules": {
                 "eslint/no-lonely-if": "error"
+            }
+        },
+        {
+            "files": ["src/modules/{Automation,Grinder,Yeast}/**/*.{ts,tsx}"],
+            "excludeFiles": [
+                "**/*.d.ts",
+                "**/*.{spec,test,mock}.{ts,tsx}",
+                "**/setupTests.ts",
+                "**/__tests__/**",
+                "src/**/testing/**"
+            ],
+            "rules": {
+                "unicorn/no-useless-fallback-in-spread": "error"
             }
         },
         {

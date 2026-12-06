@@ -10,6 +10,16 @@ import { compress } from './acceptanceRenderLawCompressor';
 type TrackRenderInput = Parameters<typeof renderTrackSubgraphOffline>[0];
 type MixdownRenderInput = Parameters<typeof renderOffline>[0];
 type Stereo = { left: Float64Array; right: Float64Array };
+
+/** What a render law source reads from its position unless a spec overrides it. */
+export type SourceProfile = {
+    /** The fraction of the strike the source holds between strikes; 1 is a steady tone. */
+    sustain?: number;
+    /** The weight of each partial in `PARTIAL_HZ`, before normalisation to unit energy. */
+    weights?: readonly number[];
+    /** The right channel's phase lag of partial `k`, in radians, times `k + 1`. */
+    lag?: number;
+};
 type Biquad = { b0: number; b1: number; b2: number; a1: number; a2: number };
 
 const SAMPLE_RATE = 48_000;
@@ -17,6 +27,15 @@ const SOURCE_CACHE_BYTES = 64 * 1024 * 1024;
 
 /** One partial in each analysis band from bass to air, so every spectral figure has something to move. */
 const PARTIAL_HZ = [110, 330, 1000, 3000, 6000, 12_000] as const;
+
+/**
+ * Butterworth Q (1/sqrt 2) in the decibels Web Audio's `highpass` reads Q in; the widener's mono-bass stages use it.
+ * Stated here, not imported from the engine, so the law stays an independent model of the node: the engine's
+ * own constant is held to the 1.122 and 0.5 responses by the real-render spec createStereoWidenerMonoBass.spec.ts.
+ */
+const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
+/** A Web Audio filter node's default Q, which `highpass` reads in decibels: the legacy mono-bass stage's. */
+const LEGACY_HIGH_PASS_Q_DB = 1;
 
 /** Every source strikes once a beat and decays to its sustain floor this fast. */
 const STRIKE_DECAY_SECONDS = 0.03;
@@ -52,8 +71,10 @@ const STRIKE_RISE_SECONDS = 0.005;
  *   node's automatic makeup while its Auto Makeup switch is on (off cancels it, an absent switch reads
  *   on, `isCompressorAutoMakeupEngaged`), then the device's own makeup gain.
  * - `builtin-gain`: its level in decibels.
- * - `builtin-stereo-widener`: the mid scaled by its mid level, the side by its width and side level,
- *   with the side below its mono-bass frequency removed.
+ * - `builtin-stereo-widener`: the mid scaled by its mid level, the side through the Linkwitz-Riley (4th-order)
+ *   high-pass its mono-bass frequency sets (two Butterworth Web Audio high-pass biquads in series) while Steep
+ *   Mono Bass is on, or, for a record without the switch, the one resonant biquad a stored widener always had,
+ *   then by its width and side level.
  * A device no rule covers throws, so no case can lean on a sound the law does not make.
  *
  * Mixer: the fader's linear gain, then a constant-power pan. A bus sums the post-fader (or pre-fader)
@@ -68,6 +89,11 @@ export function createAcceptanceRenderLaw(input: {
     /** The live tracks and master gain a mixdown of the live project sums. */
     liveTracks: () => readonly Track[];
     masterGain: () => number;
+    /**
+     * Overrides of what a track's position fixes, for a spec that needs a source shape no position gives (a
+     * steady sustained part, a flat spectrum, a wide stereo image). A field left out keeps the position's.
+     */
+    sourceProfile?: (trackId: string) => SourceProfile;
 }) {
     const sourceCache = new Map<string, Stereo>();
     let sourceCacheBytes = 0;
@@ -80,7 +106,8 @@ export function createAcceptanceRenderLaw(input: {
         const position = input.trackPosition(track.id);
         const beatSeconds = seconds(1);
         const start = seconds(startBeat);
-        const key = JSON.stringify([position, beatSeconds, start, frames]);
+        const profile = input.sourceProfile?.(track.id) ?? {};
+        const key = JSON.stringify([position, beatSeconds, start, frames, profile]);
         const cached = sourceCache.get(key);
         if (cached !== undefined) {
             sourceCache.delete(key);
@@ -88,11 +115,11 @@ export function createAcceptanceRenderLaw(input: {
             return cached;
         }
         const centre = position % PARTIAL_HZ.length;
-        const weights = PARTIAL_HZ.map((_, index) => 2 ** -Math.abs(index - centre));
+        const weights = profile.weights ?? PARTIAL_HZ.map((_, index) => 2 ** -Math.abs(index - centre));
         const norm = Math.sqrt(weights.reduce((total, weight) => total + weight * weight, 0));
         const level = 0.12 + 0.03 * (position % 4);
-        const sustain = 0.2 + 0.2 * (position % 4);
-        const lag = ((position % 3) * Math.PI) / 18;
+        const sustain = profile.sustain ?? 0.2 + 0.2 * (position % 4);
+        const lag = profile.lag ?? ((position % 3) * Math.PI) / 18;
         const left = new Float64Array(frames);
         const right = new Float64Array(frames);
         // All partials are multiples of 10 Hz, so their weighted sum repeats every 4,800 frames.
@@ -182,6 +209,8 @@ export function createAcceptanceRenderLaw(input: {
                     midDb: read('width-mid'),
                     sideDb: read('width-side'),
                     monoBassHz: read('width-mono-bass'),
+                    // A record without the switch is a stored widener: the legacy single resonant stage.
+                    steepMonoBass: (device.parameterValues['width-mono-bass-steep'] ?? 0) !== 0,
                 });
             default:
                 throw new Error(`The acceptance render law has no rule for ${device.type}.`);
@@ -286,12 +315,16 @@ function peaking(frequency: number, gainDb: number, q: number): Biquad {
     return normalise(1 + alpha * a, -2 * cos, 1 - alpha * a, 1 + alpha / a, -2 * cos, 1 - alpha / a);
 }
 
-/** The Audio EQ Cookbook low-pass at Butterworth Q, which the widener's mono-bass split reads. */
-function lowPass(frequency: number): Biquad {
+/**
+ * One stage of the widener's mono-bass filter: the Audio EQ Cookbook high-pass, with the node's Q read in
+ * decibels. Steep Mono Bass on cascades two Butterworth stages into a Linkwitz-Riley high-pass; off is one stage
+ * at the node's default 1 dB, the legacy resonant filter.
+ */
+function highPass(frequency: number, qDb: number): Biquad {
     const omega = (2 * Math.PI * frequency) / SAMPLE_RATE;
-    const alpha = Math.sin(omega) / Math.SQRT2;
+    const alpha = Math.sin(omega) / (2 * 10 ** (qDb / 20));
     const cos = Math.cos(omega);
-    return normalise((1 - cos) / 2, 1 - cos, (1 - cos) / 2, 1 + alpha, -2 * cos, 1 - alpha);
+    return normalise((1 + cos) / 2, -(1 + cos), (1 + cos) / 2, 1 + alpha, -2 * cos, 1 - alpha);
 }
 
 function filter(samples: Float64Array, filters: readonly Biquad[]): Float64Array {
@@ -318,20 +351,24 @@ function filterStereo(signal: Stereo, filters: readonly Biquad[]): Stereo {
     return { left: filter(signal.left, filters), right: filter(signal.right, filters) };
 }
 
-function widen(signal: Stereo, settings: { width: number; midDb: number; sideDb: number; monoBassHz: number }): Stereo {
+function widen(
+    signal: Stereo,
+    settings: { width: number; midDb: number; sideDb: number; monoBassHz: number; steepMonoBass: boolean }
+): Stereo {
     const frames = signal.left.length;
     const side = new Float64Array(frames);
     for (let frame = 0; frame < frames; frame++) {
         side[frame] = (signal.left[frame]! - signal.right[frame]!) / 2;
     }
-    const sideLow = filter(side, [lowPass(settings.monoBassHz), lowPass(settings.monoBassHz)]);
+    const monoBass = highPass(settings.monoBassHz, settings.steepMonoBass ? BUTTERWORTH_Q_DB : LEGACY_HIGH_PASS_Q_DB);
+    const sideHigh = filter(side, settings.steepMonoBass ? [monoBass, monoBass] : [monoBass]);
     const midGain = 10 ** (settings.midDb / 20);
     const sideGain = settings.width * 10 ** (settings.sideDb / 20);
     const left = new Float64Array(frames);
     const right = new Float64Array(frames);
     for (let frame = 0; frame < frames; frame++) {
         const mid = ((signal.left[frame]! + signal.right[frame]!) / 2) * midGain;
-        const wide = (side[frame]! - sideLow[frame]!) * sideGain;
+        const wide = sideHigh[frame]! * sideGain;
         left[frame] = mid + wide;
         right[frame] = mid - wide;
     }

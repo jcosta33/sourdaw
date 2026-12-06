@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
 import {
     configureAutomergeStoragePort,
@@ -16,8 +17,6 @@ import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import {
     cacheAudioBuffer,
     configureDurableAudioBufferOwnership,
-    configureHistoryAudioBufferReferences,
-    configureLiveAudioBufferReferences,
     garbageCollectCachedAudioBuffersByAge,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
@@ -30,7 +29,6 @@ import {
     setActionHistoryMetadataPort,
     syncActionReplayMetadata,
     undo,
-    undoReplayPreparationPort,
 } from '#/modules/Command/useCases';
 import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import {
@@ -47,6 +45,10 @@ import {
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 
 import { initAudioBufferCacheAccess } from '../initAudioBufferCacheAccess';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
@@ -193,9 +195,6 @@ describe('undo history audio buffer residency (#6003)', () => {
     });
 
     afterEach(async () => {
-        configureLiveAudioBufferReferences(null);
-        configureHistoryAudioBufferReferences(null);
-        undoReplayPreparationPort.setProvider(null);
         // No saved project owns this file's PCM, so the store clear may delete it.
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
         clearUndoHistory();
@@ -209,7 +208,6 @@ describe('undo history audio buffer residency (#6003)', () => {
         await settleAudioPersistence();
         audioBufferCache.clear();
         await settleAudioPersistence();
-        configureDurableAudioBufferOwnership(null);
     });
 
     it('lets a stored deleted take go and rehydrates it before undo restores the clip', async () => {

@@ -564,6 +564,7 @@ describe('a compiled selector the request authorizes still grounds', () => {
 });
 
 const UNAUTHORIZED_TRACK = 'Compiled target trackId is not authorized by the user request';
+const UNGROUNDED_TRACK = 'Target trackId is not grounded in the user request';
 const PROTECTED_TRACK = 'Compiled target trackId is protected or excluded';
 
 const mixVocals = createTrack({
@@ -1116,6 +1117,14 @@ describe('compiled selectors for objects the request names or selects still grou
         expect(result.rejections).toEqual([]);
         expect(targetsOf(result)).toEqual([mixDrums.id, mixBass.id, mixGuitar.id]);
     });
+
+    it('refuses that selection when words after its figure name another control', () => {
+        const result = compileMix('lower every audio track other than Vocals by 3 dB on the send', [
+            everyAudioTrackExceptVocals('setTrackGain', { deltaDb: -3 }),
+        ]);
+
+        expect(targetsOf(result)).toEqual([]);
+    });
 });
 
 const renameTrack: ProjectTrack = {
@@ -1433,12 +1442,13 @@ describe('supported named prohibitions protect rather than state their object', 
         });
     });
 
-    it('retains the unsupported skip-Keys name-pick gap tracked by open #5385', () => {
+    it('refuses the Keys selector the request skips', () => {
         const result = compileMix('set Vocals volume to 75%, skip Keys', [
             trackItem('setTrackGain', mixKeys, { gain: 0.75 }),
         ]);
 
-        expect(authorityRefusals(result)).toEqual([]);
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: PROTECTED_TRACK }]);
     });
 
     it.each([
@@ -1450,12 +1460,39 @@ describe('supported named prohibitions protect rather than state their object', 
         'turn Vocals down 3 dB relative to Keys',
         'turn Vocals down 3 dB because Keys is too loud',
         'turn Vocals down 3 dB like Keys',
+        'turn Vocals down 3 dB compared to Keys',
+        'turn Vocals down 3 dB compared to the Keys',
+        'turn Vocals down 3 dB compared with Keys',
+        'turn Vocals down 3 dB compared with the Keys',
+        'turn Vocals down 3 dB like Keys in the mix',
+        'turn Vocals down 3 dB so the Keys sit better',
+        'turn Vocals down 3 dB so the Keys track sits better',
+        'turn Vocals down 3 dB like the Keys track',
     ])('grounds the named Vocals selector in "%s"', (prompt) => {
         const value = prompt.startsWith('set') ? { gain: 0.75 } : { deltaDb: -3 };
         const result = compileMix(prompt, [trackItem('setTrackGain', mixVocals, value)]);
 
         expect(result.rejections).toEqual([]);
         expect(targetsOf(result)).toEqual([mixVocals.id]);
+    });
+
+    it.each([
+        'turn Vocals down 3 dB like Keys on the send',
+        'turn Vocals down 3 dB like Keys panned hard left',
+        'turn Vocals down 3 dB relative to Keys at -12 dB',
+        'turn Vocals down 3 dB so the Keys',
+    ])('refuses the named Vocals selector in "%s", whose words after Keys name more than Keys', (prompt) => {
+        const result = compileMix(prompt, [trackItem('setTrackGain', mixVocals, { deltaDb: -3 })]);
+
+        expect(targetsOf(result)).toEqual([]);
+    });
+
+    it('refuses the named Vocals selector compared against nothing the project holds', () => {
+        const result = compileMix('turn Vocals down 3 dB like the snare', [
+            trackItem('setTrackGain', mixVocals, { deltaDb: -3 }),
+        ]);
+
+        expect(targetsOf(result)).toEqual([]);
     });
 
     it('grounds a named source routed to a bus whose name holds another bus name', () => {
@@ -1899,6 +1936,97 @@ describe('an owner-track pick answers to a request that names or selects a track
             reason: 'Compiled target deviceId is not authorized by the user request',
         });
     });
+});
+
+describe('an instruction naming no track takes no selected owner once another instruction names one', () => {
+    const vocalsSelected: ProjectContext = { ...mixContext, selectedTrackId: mixVocals.id };
+
+    it.each(['Mute Keys. Bypass the EQ.', 'Mute Keys and bypass the EQ.'])(
+        'refuses the selected Vocals EQ and mutes Keys for "%s"',
+        (prompt) => {
+            const result = compileAndBridge(
+                prompt,
+                [trackItem('muteTrack', mixKeys, { muted: true }), bypassItem(mixVocalsEq, mixVocals.id)],
+                [],
+                vocalsSelected
+            );
+
+            expect(payloadTargets(result)).toEqual([mixKeys.id]);
+            expect(result.rejections).toEqual([
+                {
+                    index: 1,
+                    name: 'bypassDevice',
+                    reason: 'Compiled target deviceId is not authorized by the user request',
+                },
+            ]);
+        }
+    );
+
+    it('grounds the selected Vocals EQ for "Bypass the EQ."', () => {
+        const result = compileAndBridge('Bypass the EQ.', [bypassItem(mixVocalsEq, mixVocals.id)], [], vocalsSelected);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result, 'deviceId')).toEqual([mixVocalsEq.id]);
+    });
+
+    it('mutes Keys and grounds the selected Keys EQ for "Mute Keys. Bypass the EQ on track 2."', () => {
+        const result = compileAndBridge(
+            'Mute Keys. Bypass the EQ on track 2.',
+            [trackItem('muteTrack', mixKeys, { muted: true }), bypassItem(mixKeysEq, mixKeys.id)],
+            [],
+            { ...mixContext, selectedTrackId: mixKeys.id }
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(payloadTargets(result)).toEqual([mixKeys.id, mixKeysEq.id]);
+    });
+
+    describe('through a name fragment pick', () => {
+        const namedKeysEq = { ...mixKeysEq, name: 'EQ' };
+        const fragmentContext: ProjectContext = {
+            ...mixContext,
+            tracks: mixContext.tracks.map((track) =>
+                track.id === mixKeys.id ? { ...mixKeys, devices: [namedKeysEq] } : track
+            ),
+            selectedTrackId: mixKeys.id,
+        };
+        const items = [trackItem('muteTrack', mixKeys, { muted: true }), bypassEqsItem([{ nameIncludes: 'EQ' }], 1)];
+
+        it('mutes Keys and grounds the Keys EQ for "Mute Keys. Bypass the EQ on track 2."', () => {
+            const result = compileAndBridge('Mute Keys. Bypass the EQ on track 2.', items, [], fragmentContext);
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([mixKeys.id, namedKeysEq.id]);
+        });
+
+        it('refuses the Keys EQ and mutes Keys for "Mute Keys. Bypass the EQ."', () => {
+            const result = compileAndBridge('Mute Keys. Bypass the EQ.', items, [], fragmentContext);
+
+            expect(payloadTargets(result)).toEqual([mixKeys.id]);
+            expect(result.rejections).toEqual([{ index: 1, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+        });
+    });
+
+    it.each(['Mute Keys. Bypass the EQ on the first track.', 'Mute Keys. Bypass the EQ on track 1.'])(
+        'refuses the selected Vocals EQ and mutes Keys for "%s"',
+        (prompt) => {
+            const result = compileAndBridge(
+                prompt,
+                [trackItem('muteTrack', mixKeys, { muted: true }), bypassItem(mixVocalsEq, mixVocals.id)],
+                [],
+                vocalsSelected
+            );
+
+            expect(payloadTargets(result)).toEqual([mixKeys.id]);
+            expect(result.rejections).toEqual([
+                {
+                    index: 1,
+                    name: 'bypassDevice',
+                    reason: 'Compiled target deviceId is not authorized by the user request',
+                },
+            ]);
+        }
+    );
 });
 
 describe('a selection reference stands for no track once the request names one', () => {
@@ -2444,6 +2572,27 @@ describe('a device name fragment picks only on the track the request names as ow
         });
     });
 
+    it.each(['Mute Keys. Bypass the EQ.', 'Mute Keys and bypass the EQ.'])(
+        'refuses every EQ when only another instruction of "%s" names a track',
+        (prompt) => {
+            const result = compileAndBridge(
+                prompt,
+                [trackItem('muteTrack', ownedKeys, { muted: true }), bypassEqs],
+                [],
+                ownedContext
+            );
+
+            expect(payloadTargets(result)).toEqual([ownedKeys.id]);
+            expect(result.rejections).toEqual(
+                [1, 2].map((index) => ({
+                    index,
+                    name: 'bypassDevice',
+                    reason: 'Compiled target deviceId is not authorized by the user request',
+                }))
+            );
+        }
+    );
+
     it.each(['bypass the EQs on Vocals and Keys', 'bypass the Vocals and Keys EQs', 'bypass every EQ'])(
         'grounds both EQs for "%s"',
         (prompt) => {
@@ -2867,5 +3016,1061 @@ describe('a typed name reads every dash as the hyphen and its letters composed',
         );
         expect(siblingResult.actions).toEqual([]);
         expect(siblingResult.rejections).toContainEqual({ index: 0, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK });
+    });
+});
+
+const ROLE_AUDIO_TRACK_IDS = roleContext.tracks.filter((track) => track.kind === 'audio').map((track) => track.id);
+
+describe('a role, family or kind selection never widens past the role its clause states', () => {
+    it('refuses the backing vocals a vocal-family selection reaches for "turn down the lead vocal by 3 dB"', () => {
+        const result = compileAndBridge(
+            'turn down the lead vocal by 3 dB',
+            [turnDown({ roleFamily: 'vocal' }, 3)],
+            [],
+            roleContext
+        );
+
+        expect(targetsOf(result)).not.toContain(backingVoxOne.id);
+        expect(targetsOf(result)).not.toContain(backingVoxTwo.id);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    it('refuses the backing vocals a role protection names for "... but not the backing vocals"', () => {
+        const result = compileAndBridge(
+            'turn down the vocals by 3 dB but not the backing vocals',
+            [turnDown({ roleFamily: 'vocal' }, 3)],
+            [],
+            roleContext
+        );
+
+        expect(targetsOf(result)).not.toContain(backingVoxOne.id);
+        expect(targetsOf(result)).not.toContain(backingVoxTwo.id);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    it('refuses the vocals a kind selection reaches for "turn down every audio track by 3 dB, not the vocals"', () => {
+        const result = compileAndBridge(
+            'turn down every audio track by 3 dB, not the vocals',
+            [
+                roleItem(
+                    'setTrackGain',
+                    { deltaDb: -3 },
+                    { targetArgument: 'trackId', entity: 'track', where: { kind: 'audio' } },
+                    ROLE_AUDIO_TRACK_IDS.length
+                ),
+            ],
+            [],
+            roleContext
+        );
+
+        expect(targetsOf(result)).not.toContain(leadVox.id);
+        expect(targetsOf(result)).not.toContain(backingVoxOne.id);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    it('refuses the drums a prohibition continues to past a coordinated not', () => {
+        const result = compileAndBridge(
+            'Do not change Rhodes, not Bass DI and the drums. Turn down every audio track by 3 dB.',
+            [
+                roleItem(
+                    'setTrackGain',
+                    { deltaDb: -3 },
+                    { targetArgument: 'trackId', entity: 'track', where: { kind: 'audio' } },
+                    ROLE_AUDIO_TRACK_IDS.length
+                ),
+            ],
+            [],
+            roleContext
+        );
+
+        expect(targetsOf(result)).toContain(bassDi.id);
+        expect(targetsOf(result)).not.toContain(rhodes.id);
+        expect(targetsOf(result)).not.toContain(kickIn.id);
+        expect(targetsOf(result)).not.toContain(snareTop.id);
+        expect(result.rejections).not.toEqual([]);
+    });
+});
+
+describe('a compiled value pairs with the track its clause states it for', () => {
+    it('refuses Drums at the value "set Vocals volume to 75%, Drums to 60%" gives Vocals', () => {
+        const result = compileMix('set Vocals volume to 75%, Drums to 60%', [
+            trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
+            trackItem('setTrackGain', mixVocals, { gain: 0.6 }),
+        ]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(2);
+    });
+
+    it('grounds the correctly paired "set Vocals volume to 75%, Drums to 60%"', () => {
+        const result = compileMix('set Vocals volume to 75%, Drums to 60%', [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixDrums, { gain: 0.6 }),
+        ]);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixDrums.id]);
+    });
+});
+
+describe('a call reads the figures of the other tracks in its scope only where they may be its own', () => {
+    it.each([
+        // Vocals binds no figure of its own, so the 60% Drums states is read for it too.
+        ['set Drums volume to 60% and Vocals too', [mixDrums, mixVocals], 0.6],
+    ])('grounds "%s" for every track', (prompt, tracks, gain) => {
+        const result = compileMix(
+            prompt,
+            tracks.map((track) => trackItem('setTrackGain', track, { gain }))
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual(tracks.map((track) => track.id));
+    });
+
+    it.each([
+        ['set the volume to 75% on Vocals from bar 5 and Drums from bar 9', '"from bar 5"'],
+        ['set the volume to 75% on Vocals and Drums from bar 9', '"Drums from bar 9"'],
+    ])('refuses %j: a bar range limits a whole-song level', (prompt, quotedRange) => {
+        const result = compileMix(prompt, [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
+        ]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(2);
+        for (const rejection of result.rejections) {
+            expect(rejection.reason).toContain('limits it to part of the song');
+        }
+        expect(result.rejections.some((rejection) => rejection.reason.includes(quotedRange))).toBe(true);
+    });
+
+    it.each([
+        ['set the volume to 75% on Vocals and Drums'],
+        ['set the volume to 75% on Vocals from bar 5 and Drums from bar 9'],
+        ['set the volume to 75% on Vocals, Drums to 60%'],
+    ])('refuses Vocals at 90 percent for "%s", which states 75 percent before every track it names', (prompt) => {
+        const result = compileMix(prompt, [trackItem('setTrackGain', mixVocals, { gain: 0.9 })]);
+
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    // Each clause states its own track's level, though Vocals' stands before its name.
+    it('grounds both tracks for "set the volume to 75% on Vocals, Drums to 60%"', () => {
+        const result = compileMix('set the volume to 75% on Vocals, Drums to 60%', [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixDrums, { gain: 0.6 }),
+        ]);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixDrums.id]);
+    });
+
+    it.each([
+        ['set the volume to 75% on Vocals, Drums to 60%'],
+        ['set the volume to 75% on Vocals, Drums to 60%, Keys to 50%'],
+    ])('refuses Drums at the level "%s" gives Vocals', (prompt) => {
+        const result = compileMix(prompt, [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
+        ]);
+
+        expect(targetsOf(result)).toEqual([mixVocals.id]);
+        expect(result.rejections).toHaveLength(1);
+    });
+
+    it('refuses Keys at the 60% "set the volume to 75% on Vocals, Drums to 60%, Keys to 50%" gives Drums', () => {
+        const result = compileMix('set the volume to 75% on Vocals, Drums to 60%, Keys to 50%', [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixDrums, { gain: 0.6 }),
+            trackItem('setTrackGain', mixKeys, { gain: 0.6 }),
+        ]);
+
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixDrums.id]);
+        expect(result.rejections).toHaveLength(1);
+    });
+
+    it('refuses Drums at the 75% Vocals takes in a continued scope that opens after another instruction', () => {
+        const result = compileMix('Mute Bass, then set the volume to 75% on Vocals, Drums to 60%', [
+            trackItem('muteTrack', mixBass, { muted: true }),
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixDrums, { gain: 0.75 }),
+        ]);
+
+        expect(targetsOf(result)).toEqual([mixBass.id, mixVocals.id]);
+        expect(result.rejections).toHaveLength(1);
+    });
+
+    it.each([
+        ['set Vocals volume to 75%, the Drums to 60%', 0.6],
+        ['set Vocals volume to 75%, Drums at 60%', 0.6],
+        ['set Vocals volume to 75%, Drums to .5%', 0.005],
+    ])('grounds the Drums continuation of "%s"', (prompt, drumsGain) => {
+        const result = compileMix(prompt, [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixDrums, { gain: drumsGain }),
+        ]);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixDrums.id]);
+    });
+
+    it('grounds Vocals for "set Vocals volume to 75%, Reverb to 30%", whose Reverb is a device parameter, never a track', () => {
+        const vocalsWithReverb = createTrack({
+            id: mixVocals.id,
+            name: mixVocals.name,
+            devices: [
+                ...mixVocals.devices,
+                {
+                    id: 'device-mix-vocals-reverb',
+                    type: 'builtin-reverb',
+                    bypassed: false,
+                    parameters: [
+                        { id: 'mix', name: 'Reverb', type: 'float', value: 0.2, minValue: 0, maxValue: 1, unit: '%' },
+                    ],
+                },
+            ],
+        });
+        const reverbContext: ProjectContext = {
+            ...mixContext,
+            tracks: mixContext.tracks.map((track) => (track.id === mixVocals.id ? vocalsWithReverb : track)),
+        };
+
+        const result = compileAndBridge(
+            'set Vocals volume to 75%, Reverb to 30%',
+            [trackItem('setTrackGain', vocalsWithReverb, { gain: 0.75 })],
+            [],
+            reverbContext
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id]);
+    });
+
+    // A continuation is the track and its figure alone, as a decibel continuation is; a lead word asks.
+    it.each([['set Vocals volume to 75%, plus Drums to 60%'], ['set Vocals volume to 75%, also Drums to 60%']])(
+        'refuses Drums for "%s", whose clause opens on a word no continuation takes',
+        (prompt) => {
+            const result = compileMix(prompt, [
+                trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+                trackItem('setTrackGain', mixDrums, { gain: 0.6 }),
+            ]);
+
+            expect(targetsOf(result)).toEqual([mixVocals.id]);
+            expect(result.rejections.map((rejection) => rejection.index)).toEqual([1]);
+        }
+    );
+
+    it('refuses Vocals at 75% for "set Vocals volume to 75%, Drums to 60%, Vocals to 50%", which states Vocals twice', () => {
+        const result = compileMix('set Vocals volume to 75%, Drums to 60%, Vocals to 50%', [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+        ]);
+
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    it('refuses Drums for "set Vocals volume to 75%, Drums to 60% of Bass", which says more than a level', () => {
+        const result = compileMix('set Vocals volume to 75%, Drums to 60% of Bass', [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('setTrackGain', mixDrums, { gain: 0.6 }),
+        ]);
+
+        expect(targetsOf(result)).not.toContain(mixDrums.id);
+    });
+
+    it('refuses Drums at 60% for "set Vocals volume to -6 dB, Drums to 60%", which continues no percent level', () => {
+        const result = compileMix('set Vocals volume to -6 dB, Drums to 60%', [
+            trackItem('setTrackGain', mixVocals, { gainDb: -6 }),
+            trackItem('setTrackGain', mixDrums, { gain: 0.6 }),
+        ]);
+
+        expect(targetsOf(result)).toEqual([mixVocals.id]);
+        expect(result.rejections).toEqual([
+            {
+                index: 1,
+                name: 'setTrackGain',
+                reason: 'Provider value gain must use the decibel form the request states',
+            },
+        ]);
+    });
+});
+
+describe('a word of a track name that is a stop word of the request states no track', () => {
+    it('grounds "Mute Vocals. Add a compressor to it." beside a track named Synth A', () => {
+        const synthA = createTrack({ id: 'track-mix-synth-a', name: 'Synth A' });
+        const result = compileAndBridge(
+            'Mute Vocals. Add a compressor to it.',
+            [trackItem('muteTrack', mixVocals, { muted: true }), addDeviceItem(mixVocals, 'builtin-compressor')],
+            [],
+            { ...mixContext, tracks: [...mixContext.tracks, synthA] }
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixVocals.id]);
+    });
+
+    it('grounds "Mute Vocals. Add 1 compressor to it." beside a track named Synth 1', () => {
+        const synth1 = createTrack({ id: 'track-mix-synth-1', name: 'Synth 1' });
+        const result = compileAndBridge(
+            'Mute Vocals. Add 1 compressor to it.',
+            [trackItem('muteTrack', mixVocals, { muted: true }), addDeviceItem(mixVocals, 'builtin-compressor')],
+            [],
+            { ...mixContext, tracks: [...mixContext.tracks, synth1] }
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixVocals.id]);
+    });
+});
+
+describe('an ordinary word that only starts a track name states no track', () => {
+    it('grounds "Mute Vocals. Add a compressor to it." beside a track named Toms', () => {
+        const toms = createTrack({ id: 'track-mix-toms', name: 'Toms' });
+        const result = compileAndBridge(
+            'Mute Vocals. Add a compressor to it.',
+            [trackItem('muteTrack', mixVocals, { muted: true }), addDeviceItem(mixVocals, 'builtin-compressor')],
+            [],
+            { ...mixContext, tracks: [...mixContext.tracks, toms] }
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixVocals.id]);
+    });
+
+    it('grounds "Mute Vocals. Pan it to the left." beside a track named Atmos', () => {
+        const atmos = createTrack({ id: 'track-mix-atmos', name: 'Atmos' });
+        const result = compileAndBridge(
+            'Mute Vocals. Pan it to the left.',
+            [trackItem('muteTrack', mixVocals, { muted: true }), trackItem('setTrackPan', mixVocals, { pan: -50 })],
+            [],
+            { ...mixContext, tracks: [...mixContext.tracks, atmos] }
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixVocals.id]);
+    });
+});
+
+describe('a negated skip verb includes what it names rather than protecting it', () => {
+    it.each([
+        "Lower Vocals and Drums by 3 dB, and don't skip Keys",
+        'Lower Vocals and Drums by 3 dB without skipping Keys',
+    ])('refuses no Keys cut as protected for "%s"', (prompt) => {
+        const result = compileMix(prompt, [trackItem('setTrackGain', mixKeys, { deltaDb: -3 })]);
+
+        expect(result.rejections.map((rejection) => rejection.reason)).not.toContain(PROTECTED_TRACK);
+    });
+});
+
+describe('an instruction naming its own track before "that track" refers back to none', () => {
+    it.each([
+        'Turn Vocals down 3 dB. Then bypass the EQ on -- Keys, that track.',
+        'Turn Vocals down 3 dB.    Bypass the EQ on Keys, that track.',
+    ])('refuses the Vocals EQ for "%s"', (prompt) => {
+        const result = compileMix(prompt, [bypassItem(mixVocalsEq, mixVocals.id)]);
+
+        expect(targetsOf(result, 'deviceId')).not.toContain(mixVocalsEq.id);
+        expect(result.rejections).not.toEqual([]);
+    });
+});
+
+/** The mix, whose Reverb Bus holds the word "reverb", with a catalog offering a reverb, a delay and a synth. */
+const effectContext: ProjectContext = {
+    ...mixContext,
+    availableDeviceTypes: [
+        { id: 'builtin-eq', name: 'EQ' },
+        { id: 'builtin-compressor', name: 'Compressor' },
+        { id: 'builtin-reverb', name: 'Reverb' },
+        { id: 'builtin-delay', name: 'Delay' },
+        { id: 'builtin-synth', name: 'Synth' },
+    ],
+};
+
+describe('the device an instruction adds or acts with states no track before its back-reference', () => {
+    it.each([
+        ['Mute Vocals. Add a reverb to it.', mixVocals, 'builtin-reverb'],
+        ['Mute Keys. Add a synth to it.', mixKeys, 'builtin-synth'],
+    ])('grounds "%s" on the track the first instruction names', (prompt, track, deviceType) => {
+        const result = compileAndBridge(
+            prompt,
+            [trackItem('muteTrack', track, { muted: true }), addDeviceItem(track, deviceType)],
+            [],
+            effectContext
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([track.id, track.id]);
+    });
+
+    it('grounds "Mute Vocals. Bypass the reverb on it." on the Vocals reverb', () => {
+        const reverb = { id: 'device-mix-vocals-reverb', type: 'builtin-reverb', bypassed: false };
+        const reverbVocals = { ...mixVocals, devices: [...mixVocals.devices, reverb] };
+        const result = compileAndBridge(
+            'Mute Vocals. Bypass the reverb on it.',
+            [trackItem('muteTrack', reverbVocals, { muted: true }), bypassItem(reverb, reverbVocals.id)],
+            [],
+            {
+                ...effectContext,
+                tracks: effectContext.tracks.map((track) => (track.id === mixVocals.id ? reverbVocals : track)),
+            }
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(payloadTargets(result)).toEqual([mixVocals.id, reverb.id]);
+    });
+
+    it('never grounds the reverb on Vocals for "Mute Vocals. Add a reverb to it." beside a bus named Reverb', () => {
+        const reverbBus = createTrack({ id: 'track-mix-reverb', name: 'Reverb', kind: 'bus' });
+        const result = compileAndBridge(
+            'Mute Vocals. Add a reverb to it.',
+            [trackItem('muteTrack', mixVocals, { muted: true }), addDeviceItem(mixVocals, 'builtin-reverb')],
+            [],
+            { ...effectContext, tracks: [...effectContext.tracks, reverbBus] }
+        );
+
+        expect(targetsOf(result)).toEqual([mixVocals.id]);
+        expect(result.rejections).toEqual([expect.objectContaining({ index: 1, name: 'addDevice' })]);
+    });
+
+    it.each([
+        'Mute Keys. Set the strings volume to 75% so it sits better',
+        'Mute Keys. Set the kick volume to 75% so it sits better',
+    ])('refuses the Keys gain for "%s", whose role statement before "it" leaves no antecedent', (prompt) => {
+        const result = compileAndBridge(
+            prompt,
+            [trackItem('setTrackGain', mixKeys, { gain: 0.75 })],
+            [],
+            effectContext
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+    });
+});
+
+describe('a whole word of a track name before a back-reference states that track', () => {
+    it.each([
+        ['digits', 'Lead2Vox'],
+        ['a capital', 'MainLead'],
+    ])('refuses the Keys gain for "the lead" beside a track whose name %s split into words, as %s', (_split, name) => {
+        const lead = createTrack({ id: 'track-mix-split-lead', name });
+        const result = compileAndBridge(
+            'Mute Keys. Set the lead volume to 75% so it sits better',
+            [trackItem('setTrackGain', mixKeys, { gain: 0.75 })],
+            [],
+            { ...mixContext, tracks: [...mixContext.tracks, lead] }
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+    });
+});
+
+describe('a name fragment picks only tracks whose name has it as a word start', () => {
+    it('refuses Launchpad for "turn down the pads by 3 dB"', () => {
+        const { context, track } = namedTracksContext(['Warm Pad', 'Dark Pad', 'Launchpad']);
+        const result = compileAndBridge('turn down the pads by 3 dB', [nameFragmentItem('pad', 3)], [], context);
+
+        expect(targetsOf(result)).not.toContain(track('Launchpad').id);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    it('refuses Bass Guitar for "turn down Bass Drum by 3 dB" with a "bass" fragment', () => {
+        const { context, track } = namedTracksContext(['Bass Drum', 'Bass Guitar']);
+        const result = compileAndBridge('turn down Bass Drum by 3 dB', [nameFragmentItem('bass', 2)], [], context);
+
+        expect(targetsOf(result)).not.toContain(track('Bass Guitar').id);
+        expect(result.rejections).not.toEqual([]);
+    });
+});
+
+describe('a name inside a negation protects rather than states its track', () => {
+    it.each([
+        "set Vocals volume to 75% but don't touch Keys",
+        'set Vocals volume to 75% and skip Keys',
+        'set Vocals volume to 75%, skip Keys',
+        'set Vocals volume to 75%, Keys should stay as is',
+    ])('refuses the Keys selector in "%s"', (prompt) => {
+        const result = compileMix(prompt, [trackItem('setTrackGain', mixKeys, { gain: 0.75 })]);
+
+        expect(result.actions).toEqual([]);
+        expect(authorityRefusals(result)).not.toEqual([]);
+    });
+
+    it('refuses the selected Keys for "set the first track volume to 75% so it sits better"', () => {
+        const result = compileAndBridge(
+            'set the first track volume to 75% so it sits better',
+            [trackItem('setTrackGain', mixKeys, { gain: 0.75 })],
+            [],
+            { ...mixContext, selectedTrackId: mixKeys.id }
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(authorityRefusals(result)).not.toEqual([]);
+    });
+});
+
+describe('a compiled pick is stated only by the instruction that asks for its change', () => {
+    it('refuses a Keys gain for "set Vocals volume to 75% and mute Keys"', () => {
+        const result = compileMix('set Vocals volume to 75% and mute Keys', [
+            trackItem('setTrackGain', mixKeys, { gain: 0.75 }),
+        ]);
+
+        expect(result.actions).toEqual([]);
+        expect(authorityRefusals(result)).not.toEqual([]);
+    });
+
+    it('grounds the correctly paired "set Vocals volume to 75% and mute Keys"', () => {
+        const result = compileMix('set Vocals volume to 75% and mute Keys', [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+            trackItem('muteTrack', mixKeys, { muted: true }),
+        ]);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixVocals.id, mixKeys.id]);
+    });
+
+    it('refuses a Keys gain for "set Vocals volume to 50% and rename Keys to Vocals"', () => {
+        const result = compileMix('set Vocals volume to 50% and rename Keys to Vocals', [
+            trackItem('setTrackGain', mixKeys, { gain: 0.5 }),
+            trackItem('renameTrack', mixKeys, { name: 'Vocals' }),
+        ]);
+
+        expect(result.actions).not.toContainEqual(
+            expect.objectContaining({ type: 'setTrackGain', payload: expect.objectContaining({ trackId: mixKeys.id }) })
+        );
+        expect(authorityRefusals(result)).not.toEqual([]);
+    });
+
+    it('refuses a Lead gain for "set Lead Vox volume to 75% and mute Lead"', () => {
+        const { context, track } = namedTracksContext(['Lead Vox', 'Lead']);
+        const result = compileAndBridge(
+            'set Lead Vox volume to 75% and mute Lead',
+            [trackItem('setTrackGain', track('Lead'), { gain: 0.75 })],
+            [],
+            context
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(authorityRefusals(result)).not.toEqual([]);
+    });
+});
+
+describe('a singular pronoun reads back only the nearest earlier clause that names a track', () => {
+    it.each([
+        [
+            'mute Keys and set Vocals volume to 75% so it sits better',
+            [trackItem('muteTrack', mixKeys, { muted: true }), trackItem('setTrackGain', mixKeys, { gain: 0.75 })],
+            [mixKeys.id],
+        ],
+        [
+            'mute Keys and set Vocals volume to 50%, then pan it 20% left',
+            [
+                trackItem('muteTrack', mixKeys, { muted: true }),
+                trackItem('setTrackGain', mixVocals, { gain: 0.5 }),
+                trackItem('setTrackPan', mixKeys, { pan: -20 }),
+            ],
+            [mixKeys.id, mixVocals.id],
+        ],
+    ])('refuses the Keys call "%s" reads back no Keys for', (prompt, items, admitted) => {
+        const result = compileMix(prompt, items);
+
+        expect(targetsOf(result)).toEqual(admitted);
+        expect(authorityRefusals(result)).not.toEqual([]);
+    });
+
+    it.each([
+        [
+            'mute Keys and set Vocals volume to 75% so it sits better',
+            [trackItem('muteTrack', mixKeys, { muted: true }), trackItem('setTrackGain', mixVocals, { gain: 0.75 })],
+            [mixKeys.id, mixVocals.id],
+        ],
+        [
+            'mute Keys and set Vocals volume to 50%, then pan it 20% left',
+            [
+                trackItem('muteTrack', mixKeys, { muted: true }),
+                trackItem('setTrackGain', mixVocals, { gain: 0.5 }),
+                trackItem('setTrackPan', mixVocals, { pan: -20 }),
+            ],
+            [mixKeys.id, mixVocals.id, mixVocals.id],
+        ],
+    ])('grounds the correctly paired "%s"', (prompt, items, expected) => {
+        const result = compileMix(prompt, items);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual(expected);
+    });
+});
+
+describe('an instruction naming no track reads the leading clause of its sentence that does', () => {
+    it.each([
+        ['On Vocals, set volume to 75%', [trackItem('setTrackGain', mixVocals, { gain: 0.75 })], [mixVocals.id]],
+        ['For Vocals, set the volume to 75%', [trackItem('setTrackGain', mixVocals, { gain: 0.75 })], [mixVocals.id]],
+        [
+            'Vocals and Keys: set volume to 75%',
+            [trackItem('setTrackGain', mixVocals, { gain: 0.75 }), trackItem('setTrackGain', mixKeys, { gain: 0.75 })],
+            [mixVocals.id, mixKeys.id],
+        ],
+    ])('grounds "%s"', (prompt, items, expected) => {
+        const result = compileMix(prompt, items);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual(expected);
+    });
+});
+
+function namedTrackGroupItem(names: readonly string[]): CompiledItem {
+    return {
+        id: 'group-named-tracks',
+        name: 'createVcaGroup',
+        arguments: { name: 'Rhythm' },
+        selector: {
+            targetArgument: 'trackIds',
+            entity: 'track',
+            match: { any: names.map((name) => ({ nameIncludes: name })) },
+            quantity: { unit: 'targets', exactly: names.length },
+        },
+    };
+}
+
+describe('a compiled set is stated only by the instruction that asks for it', () => {
+    it('refuses Keys in the group for "create VCA group for Vocals named Rhythm and mute Keys"', () => {
+        const result = compileAndBridge(
+            'create VCA group for Vocals named Rhythm and mute Keys',
+            [namedTrackGroupItem(['Vocals', 'Keys'])],
+            [vocals.id, keys.id]
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(authorityRefusals(result)).not.toEqual([]);
+    });
+
+    it('grounds the correctly named "create VCA group for Vocals and Drums named Rhythm and mute Keys"', () => {
+        const result = compileAndBridge(
+            'create VCA group for Vocals and Drums named Rhythm and mute Keys',
+            [namedTrackGroupItem(['Vocals', 'Drums']), trackItem('muteTrack', keys, { muted: true })],
+            [vocals.id, drums.id, keys.id]
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            { type: 'createVcaGroup', payload: { name: 'Rhythm', trackIds: [vocals.id, drums.id] } },
+            expect.objectContaining({ type: 'muteTrack', payload: expect.objectContaining({ trackId: keys.id }) }),
+        ]);
+    });
+});
+
+describe('an instruction naming no track reads the nearest earlier clause that names one', () => {
+    it.each([
+        ['Select Vocals and set the volume to 75%', [mixVocals]],
+        ['Vocals and Keys:\nset volume to 75%', [mixVocals, mixKeys]],
+        ['Vocals\nKeys\nset volume to 75%', [mixVocals, mixKeys]],
+        ['I want Vocals louder. Set the volume to 75%.', [mixVocals]],
+    ])('grounds "%s"', (prompt, tracks) => {
+        const result = compileMix(
+            prompt,
+            tracks.map((track) => trackItem('setTrackGain', track, { gain: 0.75 }))
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual(tracks.map((track) => track.id));
+    });
+
+    it('refuses Vocals for "Mute Vocals. Set Keys volume at 1:30 to 75%", whose other instruction names its track', () => {
+        const result = compileMix('Mute Vocals. Set Keys volume at 1:30 to 75%', [
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+        ]);
+
+        expect(targetsOf(result)).not.toContain(mixVocals.id);
+        expect(authorityRefusals(result)).not.toEqual([]);
+    });
+});
+
+describe('a name fragment picks a name holding it at a word start, a camel-case one included', () => {
+    it.each([
+        ['turn down the guitars by 3 dB', 'guitar', ['Guitar1', 'Guitar2']],
+        ['turn down the bass by 3 dB', 'bass', ['BassGuitar']],
+        ['turn down the guitar by 3 dB', 'guitar', ['BassGuitar']],
+        ['turn down the pad by 3 dB', 'pad', ['Drum-pad']],
+        ['turn down the DI by 3 dB', 'di', ['BassDI']],
+        ['turn down the pad by 3 dB', 'pad', ['Launchpad Pad']],
+    ])('grounds "%s" with a "%s" fragment for %j', (prompt, fragment, names) => {
+        const { context, track } = namedTracksContext(names);
+        const result = compileAndBridge(prompt, [nameFragmentItem(fragment, names.length)], [], context);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual(names.map((name) => track(name).id));
+    });
+});
+
+describe('a "not" opening a coordinated part protects what it names', () => {
+    it('refuses the protected Keys selector in "set Vocals volume to 75% and not Keys"', () => {
+        const result = compileMix('set Vocals volume to 75% and not Keys', [
+            trackItem('setTrackGain', mixKeys, { gain: 0.75 }),
+        ]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toContainEqual(
+            expect.objectContaining({ reason: 'Compiled target trackId is protected or excluded' })
+        );
+    });
+});
+
+describe('an instruction naming no track reads back one whole antecedent', () => {
+    function gainItems(tracks: readonly ProjectTrack[], arguments_: Record<string, unknown>): CompiledItem[] {
+        return tracks.map((track) => trackItem('setTrackGain', track, arguments_));
+    }
+
+    it.each([
+        [
+            'Mute Vocals and Keys, then pan them left',
+            [trackItem('setTrackPan', mixVocals, { pan: -50 }), trackItem('setTrackPan', mixKeys, { pan: -50 })],
+            [mixVocals.id, mixKeys.id],
+        ],
+        [
+            'Solo Vocals and Keys, then turn down their volume by 3 dB',
+            gainItems([mixVocals, mixKeys], { deltaDb: -3 }),
+            [mixVocals.id, mixKeys.id],
+        ],
+        [
+            '1. Bass\n2. Drums\nTurn down both by 3 dB',
+            gainItems([mixBass, mixDrums], { deltaDb: -3 }),
+            [mixBass.id, mixDrums.id],
+        ],
+        [
+            '1) Bass\n2) Drums\nSet volume to 75%',
+            gainItems([mixBass, mixDrums], { gain: 0.75 }),
+            [mixBass.id, mixDrums.id],
+        ],
+        [
+            'Bass & Drums\nKeys\nset volume to 75%',
+            gainItems([mixBass, mixDrums, mixKeys], { gain: 0.75 }),
+            [mixBass.id, mixDrums.id, mixKeys.id],
+        ],
+    ])('grounds "%s"', (prompt, items, expected) => {
+        const result = compileMix(prompt, items);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual(expected);
+    });
+
+    // The gain instruction refers back to nothing, so the Vocals the mute names is not its own.
+    it('refuses the Vocals gain for "Mute Vocals, then set volume at 1:30 to 75%"', () => {
+        const result = compileMix('Mute Vocals, then set volume at 1:30 to 75%', [
+            trackItem('muteTrack', mixVocals, { muted: true }),
+            trackItem('setTrackGain', mixVocals, { gain: 0.75 }),
+        ]);
+
+        expect(targetsOf(result)).toEqual([mixVocals.id]);
+        expect(authorityRefusals(result)).not.toEqual([]);
+    });
+
+    it('refuses the backing vocals a vocal-family pan reaches for "turn down the lead vocal by 3 dB and pan it 20% left"', () => {
+        const result = compileAndBridge(
+            'turn down the lead vocal by 3 dB and pan it 20% left',
+            [
+                roleItem(
+                    'setTrackGain',
+                    { deltaDb: -3 },
+                    { targetArgument: 'trackId', entity: 'track', match: { all: [{ role: 'lead vocal' }] } },
+                    1
+                ),
+                roleItem(
+                    'setTrackPan',
+                    { pan: -20 },
+                    { targetArgument: 'trackId', entity: 'track', match: { all: [{ roleFamily: 'vocal' }] } },
+                    3
+                ),
+            ],
+            [],
+            roleContext
+        );
+
+        expect(targetsOf(result)).not.toContain(backingVoxOne.id);
+        expect(targetsOf(result)).not.toContain(backingVoxTwo.id);
+        expect(authorityRefusals(result)).not.toEqual([]);
+    });
+});
+
+describe('a fragment starts a word at a capital opening a lowercase run after capitals', () => {
+    it.each([
+        ['turn down the vox by 3 dB', 'vox', ['BGVox']],
+        ['turn down the reverb by 3 dB', 'reverb', ['FXReverb']],
+    ])('grounds "%s" with a "%s" fragment for %j', (prompt, fragment, names) => {
+        const { context, track } = namedTracksContext(names);
+        const result = compileAndBridge(prompt, [nameFragmentItem(fragment, names.length)], [], context);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual(names.map((name) => track(name).id));
+    });
+});
+
+describe('text giving no instruction states the tracks of the instruction it follows', () => {
+    it.each([
+        ['Pan Vocals left. Same for Keys.', [trackItem('setTrackPan', mixKeys, { pan: -50 })], [mixKeys.id]],
+        [
+            'Turn down these tracks by 3 dB\nBass\nDrums',
+            [trackItem('setTrackGain', mixBass, { deltaDb: -3 }), trackItem('setTrackGain', mixDrums, { deltaDb: -3 })],
+            [mixBass.id, mixDrums.id],
+        ],
+    ])('grounds "%s"', (prompt, items, expected) => {
+        const result = compileMix(prompt, items);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual(expected);
+    });
+});
+
+describe('a name picks its track by the words a user types for it (#5395)', () => {
+    it.each([
+        ['set the kick volume to 75%', ['01 Kick', 'Vocals'], '01 Kick'],
+        ['set Guitar2 volume to 75%', ['Guitar 2', 'Vocals'], 'Guitar 2'],
+        ['set Bobs Guitar volume to 75%', ["Bob's Guitar", 'Vocals'], "Bob's Guitar"],
+        ['set the kick volume to 75%', ['Kick', '01 Kick'], 'Kick'],
+        ['set Guitar2 volume to 75%', ['Guitar', 'Guitar 2'], 'Guitar 2'],
+    ])('grounds "%s" among %j for %s', (prompt, names, picked) => {
+        const { context, track } = namedTracksContext(names);
+        const result = compileAndBridge(
+            prompt,
+            [trackItem('setTrackGain', track(picked), { gain: 0.75 })],
+            [],
+            context
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([track(picked).id]);
+    });
+
+    it.each([
+        ['set the kick volume to 75%', ['Kick', '01 Kick'], '01 Kick'],
+        ['set Guitar2 volume to 75%', ['Guitar', 'Guitar 2'], 'Guitar'],
+        ['set Guitar2 volume to 75%', ['Guitar', 'Vocals'], 'Guitar'],
+        ['set 02 kick volume to 75%', ['01 Kick', 'Vocals'], '01 Kick'],
+    ])('refuses "%s" among %j for %s, which it does not state', (prompt, names, picked) => {
+        const { context, track } = namedTracksContext(names);
+        const result = compileAndBridge(
+            prompt,
+            [trackItem('setTrackGain', track(picked), { gain: 0.75 })],
+            [],
+            context
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toContainEqual({ index: 0, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK });
+    });
+});
+
+describe('a figure-led word before the words of an indexed name replaces its index (#5395)', () => {
+    const indexed = namedTracksContext(['01 Kick', '02 Snare']);
+    const setKick = trackItem('setTrackGain', indexed.track('01 Kick'), { gain: 0.75 });
+
+    it.each([
+        'set the 2nd kick volume to 75%',
+        'set 02: kick volume to 75%',
+        'set (02) kick volume to 75%',
+        'set the second kick volume to 75%',
+        'set track2 kick volume to 75%',
+        'set kick 2 volume to 75%',
+        'set kick two volume to 75%',
+        'set kick track 2 volume to 75%',
+        'set kick track two volume to 75%',
+    ])('refuses a 01 Kick pick for "%s"', (prompt) => {
+        const result = compileAndBridge(prompt, [setKick], [], indexed.context);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toContainEqual({ index: 0, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK });
+    });
+
+    it.each(['mute kick two', 'mute kick number 2', 'mute kick no. 2', 'mute kick track 2', 'mute kick track two'])(
+        'refuses a 01 Kick mute for "%s"',
+        (prompt) => {
+            const result = compileAndBridge(
+                prompt,
+                [trackItem('muteTrack', indexed.track('01 Kick'), { muted: true })],
+                [],
+                indexed.context
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toContainEqual({ index: 0, name: 'muteTrack', reason: UNGROUNDED_TRACK });
+        }
+    );
+
+    it.each(['mute kick', 'mute the kick, no more'])(
+        'grounds a 01 Kick mute for "%s", which states no figure',
+        (prompt) => {
+            const result = compileAndBridge(
+                prompt,
+                [trackItem('muteTrack', indexed.track('01 Kick'), { muted: true })],
+                [],
+                indexed.context
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(targetsOf(result)).toEqual([indexed.track('01 Kick').id]);
+        }
+    );
+
+    it.each([
+        ['set kick 50% volume', { gain: 0.5 }],
+        ['set kick 12.5% volume', { gain: 0.125 }],
+        ['set kick -1.5 dB volume', { gainDb: -1.5 }],
+        ['set kick -6db volume', { gainDb: -6 }],
+    ])('grounds a 01 Kick pick for "%s", whose figure right after the words carries a value unit', (prompt, args) => {
+        const result = compileAndBridge(
+            prompt,
+            [trackItem('setTrackGain', indexed.track('01 Kick'), args)],
+            [],
+            indexed.context
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([indexed.track('01 Kick').id]);
+    });
+
+    it('grounds a 01 Kick pick for "set kick volume to 50%", since "volume" beside the name is no position word', () => {
+        const result = compileAndBridge(
+            'set kick volume to 50%',
+            [trackItem('setTrackGain', indexed.track('01 Kick'), { gain: 0.5 })],
+            [],
+            indexed.context
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([indexed.track('01 Kick').id]);
+    });
+
+    it('grounds a 01 Kick pick for "set the kick track volume to 75%", whose number sign states no figure', () => {
+        const result = compileAndBridge('set the kick track volume to 75%', [setKick], [], indexed.context);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([indexed.track('01 Kick').id]);
+    });
+
+    it('grounds a 01 Kick pick for "set the kick volume to 75%", since neither word beside the name is a position word', () => {
+        const result = compileAndBridge('set the kick volume to 75%', [setKick], [], indexed.context);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([indexed.track('01 Kick').id]);
+    });
+});
+
+describe('the selected-track reference "it" beside a word read as a literal id never names the selected track', () => {
+    it('refuses the selected track for "set it and keys volume to 50%" where keys is the id of the Lead track', () => {
+        const lead = createTrack({ id: 'keys', name: 'Lead' });
+        const keysTrack = createTrack({ id: 'track-keys-named', name: 'Keys' });
+        const selected = createTrack({ id: 'track-selected', name: 'Vocals' });
+        const context: ProjectContext = {
+            ...projectContext,
+            tracks: [lead, keysTrack, selected, master],
+            selectedTrackId: selected.id,
+        };
+        const result = compileAndBridge(
+            'set it and keys volume to 50%',
+            [trackItem('setTrackGain', lead, { gain: 0.5 }), trackItem('setTrackGain', selected, { gain: 0.5 })],
+            [],
+            context
+        );
+
+        expect(targetsOf(result)).toEqual([lead.id]);
+        expect(result.rejections).toEqual([{ index: 1, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+    });
+
+    it('refuses the selected track for "set it and keys volume to 50%" where keys is both the id and the name of one track', () => {
+        const keysTrack = createTrack({ id: 'keys', name: 'Keys' });
+        const selected = createTrack({ id: 'track-selected', name: 'Vocals' });
+        const context: ProjectContext = {
+            ...projectContext,
+            tracks: [keysTrack, selected, master],
+            selectedTrackId: selected.id,
+        };
+        const result = compileAndBridge(
+            'set it and keys volume to 50%',
+            [trackItem('setTrackGain', keysTrack, { gain: 0.5 }), trackItem('setTrackGain', selected, { gain: 0.5 })],
+            [],
+            context
+        );
+
+        expect(targetsOf(result)).toEqual([keysTrack.id]);
+        expect(result.rejections).toEqual([{ index: 1, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+    });
+});
+
+describe('a user-set device name states that device (#5450)', () => {
+    const fixItVocals = createTrack({
+        id: 'track-fix-it-vocals',
+        name: 'Vocals',
+        devices: [{ id: 'eq-fix-it', type: 'builtin-eq', name: 'Fix It EQ', bypassed: false }],
+    });
+    const plainKeys = createTrack({
+        id: 'track-fix-it-keys',
+        name: 'Keys',
+        kind: 'midi',
+        devices: [namedEq('eq-plain-keys')],
+    });
+
+    it.each([null, plainKeys.id])(
+        'grounds only the Fix It EQ for "bypass the Fix It EQ" with %s selected',
+        (selectedTrackId) => {
+            const result = compileAndBridge('bypass the Fix It EQ', [bypassEqsItem([{ nameIncludes: 'EQ' }], 2)], [], {
+                ...projectContext,
+                tracks: [fixItVocals, plainKeys, master],
+                selectedTrackId,
+            });
+
+            expect(targetsOf(result, 'deviceId')).toEqual(['eq-fix-it']);
+            expect(result.rejections).toEqual([{ index: 1, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+        }
+    );
+    const fixItContext: ProjectContext = { ...projectContext, tracks: [fixItVocals, plainKeys, master] };
+
+    it('grounds only the Keys EQ for "bypass the EQ on Keys"', () => {
+        const result = compileAndBridge(
+            'bypass the EQ on Keys',
+            [bypassEqsItem([{ nameIncludes: 'EQ' }], 2)],
+            [],
+            fixItContext
+        );
+
+        expect(targetsOf(result, 'deviceId')).toEqual(['eq-plain-keys']);
+        expect(result.rejections).toEqual([{ index: 0, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+    });
+
+    it('grounds both EQs for "bypass every EQ"', () => {
+        const result = compileAndBridge(
+            'bypass every EQ',
+            [bypassEqsItem([{ nameIncludes: 'EQ' }], 2)],
+            [],
+            fixItContext
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result, 'deviceId')).toEqual(['eq-fix-it', 'eq-plain-keys']);
+    });
+});
+
+describe('punctuation the name lacks breaks it only into a list of two or more siblings (#5450)', () => {
+    it.each([
+        ['set kick/snare/room volume to 50%', ['Kick', 'Snare', 'Kick/Snare', 'Kick Snare Room'], 'Kick Snare Room'],
+    ])('grounds "%s" among %j for %s and refuses every sibling', (prompt, names, picked) => {
+        const { context, track } = namedTracksContext(names);
+        const grounded = compileAndBridge(
+            prompt,
+            [trackItem('setTrackGain', track(picked), { gain: 0.5 })],
+            [],
+            context
+        );
+        expect(grounded.rejections).toEqual([]);
+        expect(targetsOf(grounded)).toEqual([track(picked).id]);
+
+        for (const sibling of names.filter((name) => name !== picked)) {
+            const refused = compileAndBridge(
+                prompt,
+                [trackItem('setTrackGain', track(sibling), { gain: 0.5 })],
+                [],
+                context
+            );
+            expect(refused.actions).toEqual([]);
+            expect(refused.rejections).toContainEqual({ index: 0, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK });
+        }
     });
 });

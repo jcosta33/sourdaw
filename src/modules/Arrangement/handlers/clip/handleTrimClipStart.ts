@@ -14,10 +14,15 @@ import { audioClipTrimTakeSources } from '../../useCases/clipEditing/audioClipTr
 import { prepareAudioClipStartTrim } from '../../useCases/clipEditing/prepareAudioClipStartTrim';
 import { prepareLegacyAudioClipStartTrim } from '../../useCases/clipEditing/prepareLegacyAudioClipStartTrim';
 import { trimClipStart } from '../../useCases/clipEditing/trimClipStart';
+import { trimmedLoopOriginBeat } from '../../useCases/clipEditing/trimmedLoopOriginBeat';
+import { trimmedMidiOffset } from '../../useCases/clipEditing/trimmedMidiOffset';
+import { trimmedStartBeat } from '../../useCases/clipEditing/trimmedStartBeat';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { admitsBatchClipEdit } from './admitsBatchClipEdit';
 import { createMidiRowCoordinateReplay } from './midiRowCoordinateReplay';
+import { readPlannedClip } from './readPlannedClip';
 
 const rowReplay = createMidiRowCoordinateReplay('trimClipStart');
 
@@ -107,6 +112,11 @@ function executeCapturedAudioTrim(alpha: TrimClipStartAction, audio: AudioTrimCa
     return { status: 'written', commitValidation: proof };
 }
 
+/** The anchor the trim writes: the exact one a recorded redo carries, else the request's own. */
+function writtenAnchor(payload: TrimClipStartAction['payload']): number | null | undefined {
+    return payload.appliedLoopOriginBeat === undefined ? payload.loopOriginBeat : payload.appliedLoopOriginBeat;
+}
+
 function executeFreshTrim(alpha: TrimClipStartAction): HandlerExecutionResult {
     let capturesMidi = alpha.payload.midiOffsetBeats !== undefined || alpha.payload.midiRowCoordinates !== undefined;
     if (!capturesMidi) {
@@ -124,7 +134,7 @@ function executeFreshTrim(alpha: TrimClipStartAction): HandlerExecutionResult {
             trimClipStart(
                 alpha.payload.clipId,
                 alpha.payload.newStartBeat,
-                alpha.payload.loopOriginBeat,
+                writtenAnchor(alpha.payload),
                 alpha.payload.midiOffsetBeats
             )
         );
@@ -135,7 +145,7 @@ function executeFreshTrim(alpha: TrimClipStartAction): HandlerExecutionResult {
     const didWrite = trimClipStart(
         alpha.payload.clipId,
         alpha.payload.newStartBeat,
-        alpha.payload.loopOriginBeat,
+        writtenAnchor(alpha.payload),
         alpha.payload.midiOffsetBeats,
         coordinates
     );
@@ -151,12 +161,16 @@ function executeFreshTrim(alpha: TrimClipStartAction): HandlerExecutionResult {
     return { status: 'written' };
 }
 
+/** The scalar inverse and redo of a trim of the planned clip: each leg expects the state the other leaves. */
 function describeScalarTrim(alpha: TrimClipStartAction, clip: Clip, label: string): HandlerDescribeResult {
     const inversePayload: {
         clipId: string;
         newStartBeat: number;
         loopOriginBeat: number | null;
         midiOffsetBeats?: number;
+        expectedStartBeat: number;
+        expectedMidiOffsetBeats?: number;
+        expectedLoopOriginBeat?: number | null;
     } = {
         clipId: clip.id,
         // The inverse records the pre-action anchor exactly (#5198): a
@@ -167,35 +181,110 @@ function describeScalarTrim(alpha: TrimClipStartAction, clip: Clip, label: strin
         // and replay the mint law they always did.
         loopOriginBeat: clip.loopOriginBeat ?? null,
         newStartBeat: clip.startBeat,
+        // The writer moves the head only to a start before the clip's end, clamped at beat 0.
+        expectedStartBeat: trimmedStartBeat(clip, alpha.payload.newStartBeat),
     };
-    if (clip.type === 'midi') {
-        // The inverse also records the pre-action stored offset
-        // (#5512): the replay must restore the figures the trim's wrap
-        // displaced, not re-derive them against a duration the trim
-        // moved. Keyed like the slip's `rowLiftBeats` — the replay
-        // keys the verbatim restoration on the key's presence — and
-        // midi-only, the only type whose trim re-bases offset and rows
-        // through the wrap law.
-        inversePayload.midiOffsetBeats = clip.midiOffsetBeats ?? 0;
-    }
     const inverseAction = { type: 'trimClipStart' as const, payload: inversePayload };
-    if (clip.type === 'midi') {
-        return {
-            label,
-            ...rowReplay.describe(alpha, inverseAction, {
-                type: 'trimClipStart',
-                payload: structuredClone(alpha.payload),
-            }),
-        };
+    const redoAction = {
+        type: 'trimClipStart' as const,
+        payload: { ...structuredClone(alpha.payload), expectedStartBeat: clip.startBeat },
+    };
+    if (clip.type !== 'midi') {
+        return { label, inverseAction, redoAction };
     }
-    return { label, inverseAction };
+    // The inverse also records the pre-action stored offset
+    // (#5512): the replay must restore the figures the trim's wrap
+    // displaced, not re-derive them against a duration the trim
+    // moved. Keyed like the slip's `rowLiftBeats` — the replay
+    // keys the verbatim restoration on the key's presence — and
+    // midi-only, the only type whose trim re-bases offset and rows
+    // through the wrap law.
+    inversePayload.midiOffsetBeats = clip.midiOffsetBeats ?? 0;
+    inversePayload.expectedMidiOffsetBeats = trimmedMidiOffset(clip, alpha.payload);
+    redoAction.payload.expectedMidiOffsetBeats = clip.midiOffsetBeats ?? 0;
+    // Each leg also guards the loop anchor it writes over, and the redo writes the exact anchor the forward
+    // trim left rather than re-deriving it from the loop flag and start the redo finds.
+    const anchorAfter = trimmedLoopOriginBeat(clip, alpha.payload);
+    inversePayload.expectedLoopOriginBeat = anchorAfter;
+    redoAction.payload.expectedLoopOriginBeat = clip.loopOriginBeat ?? null;
+    redoAction.payload.appliedLoopOriginBeat = anchorAfter;
+    return { label, ...rowReplay.describe(alpha, inverseAction, redoAction) };
+}
+
+/** The captured audio trim: both legs restore the whole clip and the take sources the trim moves. */
+function describeAudioTrim(alpha: TrimClipStartAction, clip: Clip, label: string): HandlerDescribeResult {
+    const before = structuredClone(clip);
+    const clock = audioClipStartTrimState.captureClock();
+    const after = prepareAudioClipStartTrim(
+        before,
+        alpha.payload.newStartBeat,
+        audioClipStartTrimState.timeline(clock)
+    );
+    if (!after) {
+        return { label, inverseAction: null };
+    }
+    const takeSourceTransitions = audioClipTrimTakeSources.capture(
+        before,
+        takeLaneStore.value?.lanes ?? [],
+        audioClipStartTrimState.timeline(clock)
+    );
+    const capture: AudioTrimCapture = {
+        clipId: clip.id,
+        before,
+        after,
+        clock,
+        takeSourceTransitions,
+        direction: 'restore',
+    };
+    preparedAudioTrims.set(alpha, capture);
+    return {
+        label,
+        inverseAction: { type: 'restoreAudioClipStartTrim', payload: capture },
+        redoAction: { type: 'restoreAudioClipStartTrim', payload: { ...capture, direction: 'apply' } },
+    };
+}
+
+function hasExpectation(payload: TrimClipStartAction['payload']): boolean {
+    return (
+        payload.expectedStartBeat !== undefined ||
+        payload.expectedMidiOffsetBeats !== undefined ||
+        payload.expectedLoopOriginBeat !== undefined
+    );
+}
+
+/** Whether the clip is where a recorded leg expects it: the head, and for MIDI the stored offset and loop anchor. */
+function holdsExpectedState(payload: TrimClipStartAction['payload'], clip: Clip | undefined): boolean {
+    if (payload.expectedStartBeat !== undefined && clip?.startBeat !== payload.expectedStartBeat) {
+        return false;
+    }
+    if (
+        payload.expectedMidiOffsetBeats !== undefined &&
+        (clip?.midiOffsetBeats ?? 0) !== payload.expectedMidiOffsetBeats
+    ) {
+        return false;
+    }
+    return (
+        payload.expectedLoopOriginBeat === undefined ||
+        (clip?.loopOriginBeat ?? null) === payload.expectedLoopOriginBeat
+    );
 }
 
 export const handleTrimClipStart = createHandler<'trimClipStart'>({
     canReportConflict: true,
+    canReapplyAfterDivergence: (alpha) => hasExpectation(alpha.payload),
+    validate: (alpha, context) =>
+        admitsBatchClipEdit(alpha, hasExpectation(alpha.payload), context) &&
+        (!hasExpectation(alpha.payload) ||
+            holdsExpectedState(alpha.payload, readPlannedClip(alpha.payload.clipId, context))),
     validateSessionEntry: (entry) =>
         audioClipStartTrimState.isSessionEntry(entry) && rowReplay.validateSessionEntry(entry),
     execute: (alpha) => {
+        if (
+            hasExpectation(alpha.payload) &&
+            !holdsExpectedState(alpha.payload, readPlannedClip(alpha.payload.clipId))
+        ) {
+            return { status: 'conflict' };
+        }
         if (!rowReplay.canExecute(alpha)) {
             return { status: 'conflict' };
         }
@@ -220,10 +309,7 @@ export const handleTrimClipStart = createHandler<'trimClipStart'>({
             preparedLegacyRedos.set(alpha, null);
         }
         try {
-            const state = getTrackStoreState();
-            const clip = state?.tracks
-                .flatMap((time) => time.clips)
-                .find((context) => context.id === alpha.payload.clipId);
+            const clip = readPlannedClip(alpha.payload.clipId, context);
             if (!clip) {
                 return { label, inverseAction: null };
             }
@@ -255,35 +341,7 @@ export const handleTrimClipStart = createHandler<'trimClipStart'>({
                 !Object.hasOwn(alpha.payload, 'loopOriginBeat') &&
                 !Object.hasOwn(alpha.payload, 'midiOffsetBeats')
             ) {
-                const before = structuredClone(clip);
-                const clock = audioClipStartTrimState.captureClock();
-                const after = prepareAudioClipStartTrim(
-                    before,
-                    alpha.payload.newStartBeat,
-                    audioClipStartTrimState.timeline(clock)
-                );
-                if (!after) {
-                    return { label, inverseAction: null };
-                }
-                const takeSourceTransitions = audioClipTrimTakeSources.capture(
-                    before,
-                    takeLaneStore.value?.lanes ?? [],
-                    audioClipStartTrimState.timeline(clock)
-                );
-                const capture: AudioTrimCapture = {
-                    clipId: clip.id,
-                    before,
-                    after,
-                    clock,
-                    takeSourceTransitions,
-                    direction: 'restore',
-                };
-                preparedAudioTrims.set(alpha, capture);
-                return {
-                    label,
-                    inverseAction: { type: 'restoreAudioClipStartTrim', payload: capture },
-                    redoAction: { type: 'restoreAudioClipStartTrim', payload: { ...capture, direction: 'apply' } },
-                };
+                return describeAudioTrim(alpha, clip, label);
             }
 
             return describeScalarTrim(alpha, clip, label);

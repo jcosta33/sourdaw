@@ -445,17 +445,16 @@ impl ResponseDirectory {
             crate::host::runtime_scope::RuntimeScope::path("native/data/private/scan-responses")?
                 .unwrap_or_else(std::env::temp_dir);
         let path = parent.join(format!("sourdaw-plugin-scan-{}", uuid::Uuid::new_v4()));
-        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let created = {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder
-            .create(&path)
-            .map_err(|error| ScanFailure::ResponseDirectoryUncreatable {
-                cause: error.to_string(),
-            })?;
+            fs::DirBuilder::new().mode(0o700).create(&path)
+        };
+        #[cfg(not(unix))]
+        let created = fs::create_dir(&path);
+        created.map_err(|error| ScanFailure::ResponseDirectoryUncreatable {
+            cause: error.to_string(),
+        })?;
         // Owned before the pin is opened, so a refused pin still removes the
         // directory on the way out.
         let mut directory = Self { path, pin: None };
@@ -1289,14 +1288,14 @@ const TREE_REPORT_MAX_BYTES: usize = 1024;
 /// Test builds only: a tree supervisor whose environment names this dies of
 /// `SIGKILL` right after spawning its helper, before it reports the start —
 /// the death a plugin can cause by killing its parent.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 const TEST_TREE_SUPERVISOR_DIES_AFTER_SPAWN_ENV: &str =
     "SOURDAW_TEST_TREE_SUPERVISOR_DIES_AFTER_SPAWN";
 
 /// Test builds only: a tree supervisor whose environment names this dies of
 /// `SIGKILL` when the application releases it, before its own end path —
 /// the death a plugin or the OOM killer can cause inside the release grace.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 const TEST_TREE_SUPERVISOR_DIES_ON_RELEASE_ENV: &str =
     "SOURDAW_TEST_TREE_SUPERVISOR_DIES_ON_RELEASE";
 

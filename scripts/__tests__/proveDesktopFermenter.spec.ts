@@ -18,10 +18,12 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { runGrandBouleBufferComparison } from '../compareDesktopGrandBouleBuffer.ts';
 import { type EditorFamilyDrive } from '../desktopEditorFamilyEvidence.ts';
 import { driveDesktopEditorWorkspace, runWorkspaceGroups } from '../desktopEditorWorkspaceDrive.ts';
 import {
     pausePreservesProgress,
+    nativePauseClassification,
     renderedPlayheadBeat,
     freshWorkspaceObservations,
     type EditorWorkspaceDrive,
@@ -32,6 +34,15 @@ import { heldReadingsMatch } from '../desktopEditorWorkspacePlayhead.ts';
 import { scaleStep } from '../desktopEditorWorkspaceScale.ts';
 import * as editorSession from '../desktopFermenterDrive.ts';
 import { FermenterDriveError, FERMENTER_OBSERVATIONS, type FermenterDrive } from '../desktopFermenterEvidence.ts';
+import {
+    CaptureReadError,
+    freshAuditionObservations,
+    measureEarlyPreview,
+    measurePreviewCoverage,
+    measureReferencePhase,
+    measureSignalWindow,
+    type AuditionObservations,
+} from '../desktopGrandBouleAuditionEvidence.ts';
 import { readPayloadIdentity } from '../desktopLatencyRecord.ts';
 import {
     captureBuildReceipt,
@@ -39,6 +50,7 @@ import {
     runEditorFamilyProof,
     runProof,
     runGrandBouleAuditionProof,
+    runCrumbsSamplerProof,
 } from '../proveDesktopFermenter.ts';
 
 const tempDirs: string[] = [];
@@ -47,6 +59,93 @@ afterEach(() => {
     for (const dir of tempDirs.splice(0)) {
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+describe('bound Crumbs sampler record', () => {
+    it('retains capture unavailability after a normal teardown', async () => {
+        const { options, env } = fixture();
+        const record = await runCrumbsSamplerProof(
+            options,
+            { ...env, GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main' },
+            {
+                hostSupported: true,
+                async drive(_binary, observations) {
+                    observations.unavailable = 'capture-continuity-lost';
+                    observations.quits.push({ code: 0, signal: null, forced: false });
+                },
+            }
+        );
+        expect(record).toMatchObject({
+            verdict: 'not-run',
+            failureCode: 'capture-unavailable',
+            observations: { unavailable: 'capture-continuity-lost' },
+        });
+    });
+    it('fails an observed crash even when capture was unavailable', async () => {
+        const { options, env } = fixture();
+        const record = await runCrumbsSamplerProof(
+            options,
+            { ...env, GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main' },
+            {
+                hostSupported: true,
+                async drive(_binary, observations) {
+                    observations.unavailable = 'capture-clock-or-input-unavailable';
+                    observations.quits.push({ code: null, signal: 'SIGSEGV', forced: false });
+                },
+            }
+        );
+        expect(record).toMatchObject({ verdict: 'failed', failureCode: 'crumbs-observations-incomplete' });
+    });
+    it('fails when teardown throws even if capture was already unavailable', async () => {
+        const { options, env } = fixture();
+        const record = await runCrumbsSamplerProof(
+            options,
+            { ...env, GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main' },
+            {
+                hostSupported: true,
+                async drive(_binary, observations) {
+                    observations.unavailable = 'capture-clock-or-input-unavailable';
+                    throw new Error('packaged process exit timed out');
+                },
+            }
+        );
+        expect(record).toMatchObject({ verdict: 'failed', failureCode: 'driver-failed' });
+    });
+    it('rejects partial observations after admitting the matching package', async () => {
+        const { options, env } = fixture();
+        const record = await runCrumbsSamplerProof(
+            options,
+            { ...env, GITHUB_EVENT_NAME: 'schedule', GITHUB_REF: 'refs/heads/main' },
+            { hostSupported: true, drive: async () => {} }
+        );
+        expect(record).toMatchObject({
+            verdict: 'failed',
+            failureCode: 'crumbs-observations-incomplete',
+            scope: 'packaged-crumbs-sampler',
+        });
+    });
+    it('rejects a foreign run before driving the package', async () => {
+        const { options, env } = fixture();
+        const drive = vi.fn();
+        const record = await runCrumbsSamplerProof(
+            options,
+            { ...env, GITHUB_RUN_ATTEMPT: '3' },
+            { hostSupported: true, drive }
+        );
+        expect(record.failureCode).toBe('build-receipt-run-mismatch');
+        expect(drive).not.toHaveBeenCalled();
+    });
+    it('does not drive on a non-scheduled branch', async () => {
+        const { options, env } = fixture();
+        const drive = vi.fn();
+        const record = await runCrumbsSamplerProof(
+            options,
+            { ...env, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main' },
+            { hostSupported: true, drive }
+        );
+        expect(record).toMatchObject({ verdict: 'not-run', failureCode: 'crumbs-not-scheduled-main' });
+        expect(drive).not.toHaveBeenCalled();
+    });
 });
 
 const completeDrive: FermenterDrive = async (_binary, report) => {
@@ -86,7 +185,7 @@ const completeFamilyDrive: EditorFamilyDrive = async (_binary, observations) => 
     observations.appQuit = true;
 };
 
-function fixture() {
+function fixture(attempt = '2') {
     const directory = mkdtempSync(join(tmpdir(), 'sourdaw-fermenter-spec-'));
     tempDirs.push(directory);
     const git = (args: string[]): string =>
@@ -112,7 +211,7 @@ function fixture() {
     const env = {
         GITHUB_SHA: git(['rev-parse', 'HEAD']),
         GITHUB_RUN_ID: '12345678',
-        GITHUB_RUN_ATTEMPT: '2',
+        GITHUB_RUN_ATTEMPT: attempt,
         FERMENTER_CAPTURE_OUTCOME: 'success',
     };
     const receipt = captureBuildReceipt(options, env, true);
@@ -460,6 +559,39 @@ const completeWorkspaceDrive: EditorWorkspaceDrive = async (_binary, observation
             stopped: 0,
             stopHold: 2,
         },
+        pauseCapture: { trusted: true, ageMs: 30, clickTimeMs: 1000 },
+        nativePause: {
+            before: {
+                issuedAtMs: 980,
+                answeredAtMs: 990,
+                running: true,
+                playing: true,
+                engineId: '1',
+                batchesApplied: 3,
+                playheadFrame: 100,
+            },
+            lastPlaying: {
+                issuedAtMs: 1001,
+                answeredAtMs: 1002,
+                running: true,
+                playing: true,
+                engineId: '1',
+                batchesApplied: 3,
+                playheadFrame: 200,
+            },
+            parked: {
+                issuedAtMs: 1010,
+                answeredAtMs: 1011,
+                running: true,
+                playing: false,
+                engineId: '1',
+                batchesApplied: 5,
+                playheadFrame: 200,
+            },
+            advanceFrom: null,
+            advanceTo: null,
+            failure: null,
+        },
         trackBefore: 'track-1',
         trackAfter: 'track-1',
         deviceBefore: 'device-1',
@@ -476,6 +608,35 @@ describe('packaged editor workspace proof', () => {
         [['Bars3.1.000'], false],
     ] as const)('requires the expected beat throughout the hold window: %s', (values, expected) => {
         expect(heldReadingsMatch([...values], 8)).toBe(expected);
+    });
+    it('classifies prompt, late and overlapping native brackets from their bounds', async () => {
+        const observations = freshWorkspaceObservations();
+        await completeWorkspaceDrive('', observations);
+        const timeline = observations.stages.find(({ stage }) => stage === 'timeline-transport')!.timeline!;
+        const native = timeline.nativePause!;
+        timeline.pauseCapture!.ageMs = 185;
+        expect(nativePauseClassification(native, 1000)).toBe('prompt');
+        native.parked!.answeredAtMs = 1125;
+        expect(nativePauseClassification(native, 1000)).toBe('prompt');
+        native.parked!.answeredAtMs = 1125.01;
+        expect(nativePauseClassification(native, 1000)).toBe('inconclusive');
+        native.parked!.answeredAtMs = 1130;
+        expect(nativePauseClassification(native, 1000)).toBe('inconclusive');
+        native.lastPlaying!.issuedAtMs = 1250;
+        native.lastPlaying!.answeredAtMs = 1251;
+        native.parked!.issuedAtMs = 1280;
+        native.parked!.answeredAtMs = 1281;
+        expect(nativePauseClassification(native, 1000)).toBe('inconclusive');
+        native.advanceFrom = { ...native.lastPlaying!, playheadFrame: 100 };
+        native.advanceTo = { ...native.lastPlaying!, issuedAtMs: 1260, answeredAtMs: 1261, playheadFrame: 100 };
+        native.lastPlaying = structuredClone(native.advanceTo);
+        expect(nativePauseClassification(native, 1000)).toBe('inconclusive');
+        native.advanceTo.playheadFrame = 200;
+        native.lastPlaying.playheadFrame = 200;
+        expect(nativePauseClassification(native, 1000)).toBe('late');
+        native.advanceFrom.issuedAtMs = 1125;
+        native.advanceFrom.answeredAtMs = 1126;
+        expect(nativePauseClassification(native, 1000)).toBe('inconclusive');
     });
     it('rejects passed stage flags when timeline evidence is missing', async () => {
         const { options, env } = fixture();
@@ -494,6 +655,93 @@ describe('packaged editor workspace proof', () => {
         expect(record.failureCode).toBe('workspace-observations-incomplete');
     });
     it.each([
+        [
+            'missing click capture',
+            (timeline) => {
+                delete timeline.pauseCapture;
+            },
+        ],
+        [
+            'untrusted click',
+            (timeline) => {
+                timeline.pauseCapture = { trusted: false, ageMs: 30, clickTimeMs: 1000 };
+            },
+        ],
+        [
+            'stale click readout',
+            (timeline) => {
+                timeline.pauseCapture = { trusted: true, ageMs: 125.01, clickTimeMs: 1000 };
+            },
+        ],
+        [
+            'missing click age',
+            (timeline) => {
+                timeline.pauseCapture = { trusted: true, ageMs: null, clickTimeMs: 1000 };
+            },
+        ],
+        [
+            'missing native bracket',
+            (timeline) => {
+                delete timeline.nativePause;
+            },
+        ],
+        [
+            'native zero engine',
+            (timeline) => {
+                timeline.nativePause!.before!.engineId = '0';
+            },
+        ],
+        [
+            'missing pre-click native roll',
+            (timeline) => {
+                timeline.nativePause!.before = null;
+            },
+        ],
+        [
+            'invalid native frame',
+            (timeline) => {
+                timeline.nativePause!.before!.playheadFrame = NaN;
+            },
+        ],
+        [
+            'overlapping serial polls',
+            (timeline) => {
+                timeline.nativePause!.lastPlaying!.issuedAtMs = 985;
+            },
+        ],
+        [
+            'different native engine',
+            (timeline) => {
+                timeline.nativePause!.parked!.engineId = '2';
+            },
+        ],
+        [
+            'native engine stopped',
+            (timeline) => {
+                timeline.nativePause!.parked!.running = false;
+            },
+        ],
+        [
+            'native batch did not advance',
+            (timeline) => {
+                timeline.nativePause!.parked!.batchesApplied = 3;
+            },
+        ],
+        [
+            'late native park',
+            (timeline) => {
+                timeline.nativePause!.lastPlaying!.issuedAtMs = 1250;
+                timeline.nativePause!.lastPlaying!.answeredAtMs = 1251;
+                timeline.nativePause!.parked!.issuedAtMs = 1260;
+                timeline.nativePause!.parked!.answeredAtMs = 1261;
+            },
+        ],
+        [
+            'inconclusive native bracket',
+            (timeline) => {
+                timeline.nativePause!.parked!.answeredAtMs = 1130;
+            },
+        ],
         [
             'missing sample',
             (timeline) => {
@@ -869,12 +1117,83 @@ describe('packaged editor workspace proof', () => {
 });
 
 describe('bound Grand Boule audition record', () => {
+    it.each([
+        { unavailable: null, message: 'unexpected decoder failure' },
+        { unavailable: 'capture-window-stale', message: 'unexpected decoder failure' },
+        { unavailable: 'capture-window-stale', message: 'capture-window-stale' },
+    ])(
+        'keeps an unexpected admitted driver error failed with unavailable=$unavailable and message=$message',
+        async ({ unavailable, message }) => {
+            const { options, env } = fixture();
+            const error = new Error(message, { cause: new Error('private observer detail') });
+            const record = await runGrandBouleAuditionProof(options, env, {
+                hostSupported: true,
+                async drive(_binary, observations) {
+                    observations.input = 'BlackHole 2ch';
+                    observations.output = 'BlackHole 2ch';
+                    observations.appQuit = true;
+                    observations.unavailable = unavailable;
+                    throw error;
+                },
+            });
+            expect(record).toMatchObject({
+                verdict: 'failed',
+                failureCode: 'driver-failed',
+                scope: 'packaged-grand-boule-output-audition',
+                observations: { unavailable, quiet: null, trials: [], appQuit: true },
+                build: { sourceSha: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID, runAttempt: env.GITHUB_RUN_ATTEMPT },
+            });
+            expect(JSON.stringify(record)).not.toContain('unexpected decoder failure');
+            expect(JSON.stringify(record)).not.toContain('private observer detail');
+        }
+    );
+
+    it('retains a bounded trial failure on an admitted failed report', async () => {
+        const { options, env } = fixture();
+        const operationFailure = {
+            operation: 'check-scheduled-a3',
+            trial: 'held',
+            error: 'assertion',
+            signal: { measured: 0, threshold: 0.00001 },
+        } as const;
+        const record = await runGrandBouleAuditionProof(options, env, {
+            hostSupported: true,
+            async drive(_binary, observations) {
+                observations.operationFailure = operationFailure;
+                observations.appQuit = true;
+                throw new Error('private driver detail');
+            },
+        });
+        expect(record).toMatchObject({
+            verdict: 'failed',
+            failureCode: 'driver-failed',
+            scope: 'packaged-grand-boule-output-audition',
+            observations: { operationFailure, unavailable: null, appQuit: true },
+        });
+        expect(JSON.stringify(record)).not.toContain('private driver detail');
+    });
+    it('keeps a typed thrown capture rejection as unavailable after teardown', async () => {
+        const { options, env } = fixture();
+        const record = await runGrandBouleAuditionProof(options, env, {
+            hostSupported: true,
+            async drive(_binary, observations) {
+                observations.unavailable = 'capture-window-stale';
+                observations.appQuit = true;
+                throw new CaptureReadError('capture-window-stale');
+            },
+        });
+        expect(record).toMatchObject({
+            verdict: 'not-run',
+            failureCode: 'capture-unavailable',
+            observations: { unavailable: 'capture-window-stale', quiet: null, trials: [], appQuit: true },
+        });
+    });
     it('retains an unavailable capture with the admitted build and source identity', async () => {
         const { options, env } = fixture();
         const record = await runGrandBouleAuditionProof(options, env, {
             hostSupported: true,
             async drive(_binary, o) {
-                o.unavailable = 'permission-or-capture-unavailable';
+                o.unavailable = 'capture-window-stale';
                 o.appQuit = true;
             },
         });
@@ -882,6 +1201,7 @@ describe('bound Grand Boule audition record', () => {
             verdict: 'not-run',
             failureCode: 'capture-unavailable',
             scope: 'packaged-grand-boule-output-audition',
+            observations: { operationFailure: null, unavailable: 'capture-window-stale' },
             build: { sourceSha: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID, runAttempt: env.GITHUB_RUN_ATTEMPT },
         });
     });
@@ -896,4 +1216,249 @@ describe('bound Grand Boule audition record', () => {
         expect(record.failureCode).toBe('build-receipt-run-mismatch');
         expect(drive).not.toHaveBeenCalled();
     });
+});
+
+const bufferArms = ['held', 'release', 'close'] as const;
+
+function bufferObservation(frames: number): AuditionObservations {
+    const sampleRate = 48000;
+    const tone = (firstFrame: number, length: number, a3: number, c4: number) => ({
+        firstFrame,
+        endFrame: firstFrame + length,
+        sampleRate,
+        values: Array.from({ length }, (_, index) => {
+            const time = (firstFrame + index) / sampleRate;
+            return a3 * Math.sin(2 * Math.PI * 220 * time) + c4 * Math.sin(2 * Math.PI * 261.625565 * time);
+        }),
+    });
+    return {
+        ...freshAuditionObservations(),
+        input: 'BlackHole 2ch',
+        output: 'BlackHole 2ch',
+        trackId: 'grand-boule-track',
+        referenceTrackId: '220hz-track',
+        deviceId: 'grand-boule',
+        appQuit: true,
+        quiet: measureSignalWindow(tone(0, 32768, 0, 0)),
+        trials: bufferArms.map((kind) => {
+            const actionFrame = 70144;
+            const late = tone(69632, 98304, 0.02, kind === 'held' ? 0.002 : 0);
+            return {
+                kind,
+                pressFrame: 32768,
+                scheduled: measureSignalWindow(tone(0, 32768, 0.02, 0)),
+                positive: measureSignalWindow(tone(36864, 32768, 0.02, 0.02)),
+                late: measureSignalWindow(late),
+                early: measureEarlyPreview(late, actionFrame),
+                coverage: measurePreviewCoverage(late),
+                referencePhase: measureReferencePhase(late),
+                actionFrame,
+                nativeCarrier: true,
+                advancing: true,
+            };
+        }),
+        receiverIntegrity: bufferArms.map((kind, index) => ({
+            kind,
+            status: 'complete',
+            reason: null,
+            events: 800,
+            peakBufferUsage: 0.3,
+            onData: 300,
+            provideInput: 300,
+            fifoFull: 0,
+            underruns: 0,
+            upstream: {
+                status: 'complete',
+                rendererClock: { pid: 1, tid: 2, rendererMs: index * 8000, traceUs: index * 8_000_000 },
+                captureCallbacks: 100,
+                captureBlockSizes: [{ frames, callbacks: 100 }],
+                captureBlockSizesOmitted: 0,
+                faultCount: 0,
+                faults: [],
+            },
+        })),
+    };
+}
+
+async function comparisonFixture(attempt = '1') {
+    const { options, env, tracked } = fixture(attempt);
+    const scheduled = {
+        ...env,
+        RUNNER_ENVIRONMENT: 'github-hosted',
+        GITHUB_EVENT_NAME: 'schedule',
+        GITHUB_REF: 'refs/heads/main',
+    };
+    const baseline = join(options.checkout, 'canonical-audition.json');
+    const observations = bufferObservation(128);
+    observations.trials[1]!.referencePhase = null;
+    const canonical = await runGrandBouleAuditionProof(options, env, {
+        hostSupported: true,
+        async drive(_binary, o) {
+            Object.assign(o, observations);
+        },
+    });
+    expect(canonical).toMatchObject({
+        scope: 'packaged-grand-boule-output-audition',
+        verdict: 'failed',
+        failureCode: 'reference-continuity-invalid',
+    });
+    writeFileSync(baseline, JSON.stringify(canonical));
+    return { options: { ...options, baseline }, scheduled, canonical, tracked };
+}
+
+describe('scheduled BlackHole buffer comparison', () => {
+    it('writes the standalone diagnostic on refused admission and refuses to write it at the baseline path', () => {
+        const { options, env } = fixture();
+        const script = fileURLToPath(new URL('../compareDesktopGrandBouleBuffer.ts', import.meta.url));
+        const baseline = join(options.checkout, 'canonical-audition.json');
+        const diagnostic = join(options.checkout, 'buffer-comparison.json');
+        const run = (output: string) =>
+            spawnSync(
+                process.execPath,
+                [script, '--baseline', baseline, '--receipt', options.receipt, '--json', output],
+                {
+                    cwd: options.checkout,
+                    env: { ...process.env, ...env, GITHUB_SHA: 'invalid' },
+                    encoding: 'utf8',
+                }
+            );
+
+        expect(run(baseline).status).toBe(2);
+        expect(() => readFileSync(baseline)).toThrow();
+
+        const result = run(diagnostic);
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('Grand Boule buffer comparison: inconclusive.');
+        const record: unknown = JSON.parse(readFileSync(diagnostic, 'utf8'));
+        expect(record).toMatchObject({
+            diagnostic: 'inconclusive',
+            scope: 'packaged-grand-boule-buffer-comparison',
+            audition: { verdict: 'not-run', failureCode: 'invalid-run-identity', build: null },
+        });
+        expect(record).not.toHaveProperty('verdict');
+        expect(() => readFileSync(baseline)).toThrow();
+    });
+
+    it.each([
+        ['self-hosted', 'schedule', 'refs/heads/main', '1'],
+        ['github-hosted', 'workflow_dispatch', 'refs/heads/main', '1'],
+        ['github-hosted', 'schedule', 'refs/heads/other', '1'],
+        ['github-hosted', 'schedule', 'refs/heads/main', '2'],
+    ])('refuses runner=%s event=%s ref=%s attempt=%s before launch', async (host, event, ref, attempt) => {
+        const { options, scheduled } = await comparisonFixture(attempt);
+        const drive = vi.fn();
+        const result = await runGrandBouleBufferComparison(
+            options,
+            { ...scheduled, RUNNER_ENVIRONMENT: host, GITHUB_EVENT_NAME: event, GITHUB_REF: ref },
+            { hostSupported: true, drive }
+        );
+        expect(result).toMatchObject({
+            diagnostic: 'inconclusive',
+            audition: { verdict: 'not-run', failureCode: 'buffer-comparison-not-scheduled-hosted-main' },
+        });
+        expect(drive).not.toHaveBeenCalled();
+    });
+
+    it.each(['scope', 'schema', 'expected-run', 'build-source', 'executable-digest', 'payload-digest', 'quit'])(
+        'rejects a baseline with foreign %s before launch',
+        async (kind) => {
+            const { options, scheduled, canonical } = await comparisonFixture();
+            const build = canonical.build!;
+            const changes = {
+                scope: { scope: 'packaged-grand-boule-buffer-comparison' },
+                schema: { schemaVersion: 2 },
+                'expected-run': { expected: { ...canonical.expected, runId: '4321' } },
+                'build-source': { build: { ...build, sourceSha: 'a'.repeat(40) } },
+                'executable-digest': { build: { ...build, executableSha256: 'a'.repeat(64) } },
+                'payload-digest': { build: { ...build, payloadSha256: 'a'.repeat(64) } },
+                quit: { observations: { ...canonical.observations, appQuit: false } },
+            };
+            writeFileSync(options.baseline, JSON.stringify({ ...canonical, ...changes[kind as keyof typeof changes] }));
+            const drive = vi.fn();
+            const result = await runGrandBouleBufferComparison(options, scheduled, { hostSupported: true, drive });
+            expect(result).toMatchObject({
+                diagnostic: 'inconclusive',
+                baselineSha256: null,
+                audition: { verdict: 'not-run', failureCode: 'buffer-comparison-baseline-invalid' },
+            });
+            expect(drive).not.toHaveBeenCalled();
+        }
+    );
+
+    it('does not launch a second app when the canonical buffer measurement is incomplete', async () => {
+        const { options, scheduled, canonical } = await comparisonFixture();
+        canonical.observations.receiverIntegrity.pop();
+        writeFileSync(options.baseline, JSON.stringify(canonical));
+        const drive = vi.fn();
+        const result = await runGrandBouleBufferComparison(options, scheduled, { hostSupported: true, drive });
+        expect(result).toMatchObject({
+            diagnostic: 'inconclusive',
+            audition: { verdict: 'not-run', failureCode: 'buffer-comparison-baseline-unmeasured' },
+        });
+        expect(drive).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { change: 'larger buffer', diagnostic: 'improved-in-this-pair', verdict: 'proven', code: null },
+        { change: 'unchanged', diagnostic: 'inconclusive', verdict: 'proven', code: null },
+        { change: 'mixed', diagnostic: 'inconclusive', verdict: 'proven', code: null },
+        { change: 'omitted', diagnostic: 'inconclusive', verdict: 'proven', code: null },
+        { change: 'wrong callback total', diagnostic: 'inconclusive', verdict: 'proven', code: null },
+        {
+            change: 'same failure',
+            diagnostic: 'failure-reproduced',
+            verdict: 'failed',
+            code: 'reference-continuity-invalid',
+        },
+        {
+            change: 'different failure',
+            diagnostic: 'inconclusive',
+            verdict: 'failed',
+            code: 'receiver-integrity-invalid',
+        },
+        { change: 'changed checkout', diagnostic: 'inconclusive', verdict: 'failed', code: 'checkout-changed' },
+    ])(
+        'records $change as $diagnostic while retaining the strict B verdict',
+        async ({ change, diagnostic, verdict, code }) => {
+            const { options, scheduled, canonical, tracked } = await comparisonFixture();
+            const bytes = readFileSync(options.baseline);
+            const observations = bufferObservation(change === 'unchanged' ? 128 : 512);
+            const trace = observations.receiverIntegrity[1]!.upstream!;
+            if (change === 'mixed') {
+                trace.captureBlockSizes = [
+                    { frames: 512, callbacks: 99 },
+                    { frames: 128, callbacks: 1 },
+                ];
+            } else if (change === 'omitted') {
+                trace.captureBlockSizesOmitted = 1;
+            } else if (change === 'wrong callback total') {
+                trace.captureBlockSizes[0]!.callbacks = 99;
+            } else if (change === 'same failure') {
+                observations.trials[1]!.referencePhase = null;
+            } else if (change === 'different failure') {
+                observations.receiverIntegrity[1]!.underruns = 1;
+            }
+            const drive = vi.fn(async (_binary: string, o: AuditionObservations) => {
+                Object.assign(o, observations);
+                if (change === 'changed checkout') {
+                    writeFileSync(tracked, 'changed after drive');
+                }
+            });
+            const result = await runGrandBouleBufferComparison(options, scheduled, { hostSupported: true, drive });
+            expect(result).toMatchObject({
+                scope: 'packaged-grand-boule-buffer-comparison',
+                requestedFrames: 512,
+                sampleRate: 48000,
+                diagnostic,
+                baselineSha256: createHash('sha256').update(bytes).digest('hex'),
+                audition: { verdict, failureCode: code, build: canonical.build, observations },
+            });
+            expect(result).not.toHaveProperty('verdict');
+            expect(drive).toHaveBeenCalledExactlyOnceWith(
+                join(options.app, 'Contents/MacOS/Sourdaw'),
+                expect.any(Object)
+            );
+            expect(readFileSync(options.baseline)).toEqual(bytes);
+        }
+    );
 });

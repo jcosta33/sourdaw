@@ -22,8 +22,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    resetAutomergeStorageProjections,
+} from '#/infra/store/storage/createAutomergeStorage';
 import {
     defaultSoloModeState,
     soloModeStore,
@@ -76,6 +80,10 @@ import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { pumpNativeLiveAutomationWriter } from '../pumpNativeLiveAutomationWriter';
 import { rearmNativeLiveAutomationWriterInPlace } from '../rearmNativeLiveAutomationWriterInPlace';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const SAMPLE_RATE = 48_000;
 const SECONDS_PER_BEAT = 0.5;
@@ -182,6 +190,21 @@ function publishProjectChain(devices: readonly Device[]): void {
 
 function publishEngineChain(deviceIds: readonly string[]): void {
     nativeLiveGraphSession.nativeChainByStripId = new Map([[STRIP_ID, [...deviceIds]]]);
+}
+
+/**
+ * Replace the root document the way a project authority switch does: drop
+ * every store's projection of the outgoing document, with the writes it
+ * buffered. Otherwise a store keeps an earlier case's value as the base of its
+ * next write, and a write equal to that stale base carries no delta for the
+ * fresh document to receive.
+ */
+function installFreshRootDocument(): void {
+    configureAutomergeStoragePort(null);
+    removeCrdtDoc('root');
+    createCrdtDoc('root');
+    registerCrdtStorageRuntime();
+    resetAutomergeStorageProjections('root');
 }
 
 beforeEach(() => {
@@ -1396,10 +1419,7 @@ describe('live store edits on the existing writer pass', () => {
         'restores a pending $control control after typed revert and re-arm following $application',
         async ({ control, application }) => {
             Container.clear();
-            configureAutomergeStoragePort(null);
-            removeCrdtDoc('root');
-            createCrdtDoc('root');
-            registerCrdtStorageRuntime();
+            installFreshRootDocument();
             clearHandlerRegistry();
             registerHandlerMap(getArrangementHandlers());
             clearUndoHistory();
@@ -1619,10 +1639,7 @@ describe('live store edits on the existing writer pass', () => {
 
     it('replays raw gain after the owning typed VCA action with a gain lane, without one and with automation off', async () => {
         Container.clear();
-        configureAutomergeStoragePort(null);
-        removeCrdtDoc('root');
-        createCrdtDoc('root');
-        registerCrdtStorageRuntime();
+        installFreshRootDocument();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
         clearUndoHistory();

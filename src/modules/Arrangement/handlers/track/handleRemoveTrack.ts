@@ -7,8 +7,6 @@ import { getAlternativeClips } from '../../models/TrackAlternativeClips';
 import { getVcaGroupsState } from '../../stores/vcaGroupStore';
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
-import { collectHostedPluginInstances } from '../../useCases/device/collectHostedPluginInstances';
-import { unloadDiscardedHostedPlugins } from '../../useCases/device/unloadDiscardedHostedPlugins';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip';
 import { publishTrackRemoved } from '../../useCases/publishTrackRemoved';
@@ -87,9 +85,9 @@ function currentStateMatches(action: RemoveTrackAction): boolean {
 }
 
 /**
- * The track is restored as the earlier actions of its batch left its display state, so a hide, fold
- * or resize the batch made before the removal is not undone by the restore and the inverse of that
- * edit finds the state it guards.
+ * The track is restored as the earlier actions of its batch left its display state, activation and
+ * notes, so a hide, fold, resize, disable or notes edit the batch made before the removal is not
+ * undone by the restore and the inverse of that edit finds the state it guards.
  */
 function withDisplayStateOfBatch(
     snapshot: NonNullable<ReturnType<typeof captureTrackRemovalSnapshot>>,
@@ -99,8 +97,8 @@ function withDisplayStateOfBatch(
     if (!context || !live) {
         return snapshot;
     }
-    const { hidden, collapsed, height } = projectTrackThroughPriorBatchActions(live, context);
-    const trackSnapshot = { ...snapshot.trackSnapshot, hidden, collapsed, height };
+    const { hidden, collapsed, height, disabled, notes } = projectTrackThroughPriorBatchActions(live, context);
+    const trackSnapshot = { ...snapshot.trackSnapshot, hidden, collapsed, height, disabled, notes };
     return { ...snapshot, trackSnapshot };
 }
 
@@ -116,8 +114,6 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
         if (removedTrack && context?.undoEntryId !== undefined) {
             recordDiscardedPluginStates(context.undoEntryId, [removedTrack]);
         }
-        // Read before removeTrack: the instances are unreachable once the track leaves the store.
-        const hostedInstances = removedTrack ? collectHostedPluginInstances(removedTrack) : [];
         const runtimeAuthority = captureTrackRemovalRuntimeAuthority();
         const result = removeTrack(action.payload.trackId, {
             deferRuntimeEffects: true,
@@ -136,9 +132,6 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
                 runAllAsyncEffects(
                     [
                         runtimeAuthority.guardAbsent(action.payload.trackId, result.finalizeRuntimeRemoval),
-                        runtimeAuthority.guardAbsent(action.payload.trackId, () =>
-                            unloadDiscardedHostedPlugins(hostedInstances)
-                        ),
                         finalizeModulationRemoval.afterCommit,
                         runtimeAuthority.guardAbsent(action.payload.trackId, () =>
                             publishTrackRemoved({ trackId: action.payload.trackId })
@@ -166,9 +159,6 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
                 } else {
                     effects.unshift(
                         runtimeAuthority.guardAbsent(action.payload.trackId, result.finalizeRuntimeRemoval),
-                        runtimeAuthority.guardAbsent(action.payload.trackId, () =>
-                            unloadDiscardedHostedPlugins(hostedInstances)
-                        ),
                         runtimeAuthority.guardAbsent(action.payload.trackId, () =>
                             publishTrackRemoved({ trackId: action.payload.trackId })
                         )

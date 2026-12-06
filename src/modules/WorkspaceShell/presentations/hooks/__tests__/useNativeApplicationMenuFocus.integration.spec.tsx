@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { TimelineClipNavigator } from '#/modules/Arrangement/presentations/views';
 import {
@@ -31,6 +32,10 @@ import { useNativeApplicationMenu } from '../useNativeApplicationMenu';
 
 import type { Clip, Track } from '#/modules/Arrangement/stores';
 import type { NativeMenuIntent } from '../../../../../../electron/applicationMenu';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const native = vi.hoisted(() => ({ listener: undefined as ((intent: NativeMenuIntent) => void) | undefined }));
 

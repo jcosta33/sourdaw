@@ -1,6 +1,7 @@
 import { change, from, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -21,6 +22,7 @@ let waitForSnapshotTransaction: (() => Promise<void>) | undefined;
 
 describe('readLegacyChordTrackMigration', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         flushAutomergeStorageWrites();
         clearHandlerRegistry();

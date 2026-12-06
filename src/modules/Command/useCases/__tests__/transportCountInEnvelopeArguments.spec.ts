@@ -4,6 +4,7 @@ import { defaultTransportState, transportStore } from '#/modules/Transport/store
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
 import { clearUndoHistory } from '../clearUndoHistory';
@@ -71,6 +72,7 @@ async function executionOutcome(serialized: string): Promise<'executed' | 'refus
 
 describe('count-in and pre-roll envelope arguments', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
         clearHandlerRegistry();
         registerHandlerMap(getTransportHandlers());
         clearUndoHistory();

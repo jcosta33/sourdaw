@@ -126,11 +126,7 @@ describe('saveProject audio durability integration', () => {
 
     afterEach(async () => {
         await settleNativePreparationWorkers();
-        const [{ configureDurableAudioBufferOwnership }, { stopActiveAutoSave }] = await Promise.all([
-            import('#/modules/AudioEngine/useCases'),
-            import('../../helpers/stopActiveAutoSave'),
-        ]);
-        configureDurableAudioBufferOwnership(null);
+        const { stopActiveAutoSave } = await import('../../helpers/stopActiveAutoSave');
         stopActiveAutoSave();
         clearHandlerRegistry();
         Container.clear();
@@ -173,6 +169,10 @@ describe('saveProject audio durability integration', () => {
             { registerProjectLifecycle },
             { registerDeviceEnginePorts },
             { registerSupportingServicePorts },
+            { configureProjectOriginalMediaPort },
+            { fillCommandRegisteredPorts },
+            { fillCrdtDocumentRegisteredPorts },
+            { fillTransportRegisteredPorts },
         ] = await Promise.all([
             import('#/modules/AudioEngine/useCases'),
             import('#/modules/AudioEngine/stores'),
@@ -188,6 +188,10 @@ describe('saveProject audio durability integration', () => {
             import('#/app/registerProjectLifecycle'),
             import('#/app/registerDeviceEnginePorts'),
             import('#/app/registerSupportingServicePorts'),
+            import('#/app/configureProjectOriginalMediaPort'),
+            import('#/app/__tests__/fillCommandRegisteredPorts'),
+            import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
+            import('#/app/__tests__/fillTransportRegisteredPorts'),
         ]);
         const context = audioEngine.context as AudioContext & {
             createBuffer: typeof createAudioBuffer;
@@ -209,6 +213,10 @@ describe('saveProject audio durability integration', () => {
         registerProjectLifecycle();
         registerDeviceEnginePorts();
         registerSupportingServicePorts();
+        configureProjectOriginalMediaPort();
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        fillTransportRegisteredPorts();
         resetModuleStoresToDefault();
         projectStore.set({
             ...createFreshProjectMetadata({

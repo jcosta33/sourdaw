@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -50,6 +51,10 @@ import type * as mapAllTracksRepo from '../../../repositories/track/mapAllTracks
 import type * as resolverModule from '../../../stores/resolveEligibleClipWriteTarget';
 import type * as crossfadeModule from '../../../useCases/clipEditing/crossfadeClips';
 import type * as trackStoreStateModule from '../../../useCases/getTrackStoreState';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const mocks = vi.hoisted(() => ({
     crossfadeClips: vi.fn<(typeof crossfadeModule)['crossfadeClips']>(),

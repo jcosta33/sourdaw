@@ -29,7 +29,12 @@ Report a probe that cannot run with its exact mutation, named check and limitati
    first-read PCM miss even while permanent absence fails with the right message (#6342). Return null once at the
    actual cached-buffer read while retaining the real PCM, then allow later reads: the case must fail on the
    one-shot miss, with hydration and document-witness refusals also remaining strict.
-   (#6342, #5661, #5874, #5363, #5849, #5520, #5613, #5517, #3318, #5464)
+   An exact count of a timer's callbacks after a wait with no time bound counts elapsed time: #7568 replaced
+   a fixed snapshot poll with a wait for the save's outcome but kept asserting one firing of the 30 s
+   autosave callback, so a slow save retry let a second tick fire and the case failed with one save landed
+   (#7680). Count what the claim names (committed writes, not ticks), and slow the producer past the next
+   tick: the count must not move.
+   (#6342, #5661, #5874, #5363, #5849, #5520, #5613, #5517, #3318, #5464, #7680)
 
 2. **The case's deadline pays for work it does not observe.**
    Runs: author. Phase timing and CPU measurement are author work; the reviewer reads per-case durations in the
@@ -132,6 +137,12 @@ Report a probe that cannot run with its exact mutation, named check and limitati
    run its subject on import or read refs, history or remotes its CI job never fetches (grep `origin/`,
    `HEAD~`, `merge-base` against each collecting job's checkout depth). Isolate inherited
    configuration and run under both CI values.
+   #7778 added real compaction to the external directory replacement spec after #7633 made the undo
+   witness port require registration. The earlier compare-and-swap review missed the fixture dependency.
+   `Validation / Unit suite 1/4` caught it on the combined tree (#7812). Run
+   `prepareExternalProjectDocument.spec.ts` alone on the resulting tree. Keep compaction, IndexedDB and
+   branch-state assertions real. Remove the fixture's stamp double and require the spec to fail at
+   `sessionUndoWitnessStampPort.stamp()`.
    (#5899, #4390, #5646, #5852, #4292, #4057, #4854, #3513, #4356, #5917, #2)
 
 4. **One terminal observation hides an interleaving window or a repeated call.**

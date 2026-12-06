@@ -1,5 +1,6 @@
 import { startInputMonitoring as startInputMonitoringRepo } from '../../repositories/audioRecorder/inputMonitoring';
 import { captureInputMonitoringProjectRootIdentity } from '../../stores/inputMonitoringProjectAccess';
+import { retireNativeInputMonitoring } from '../livePlayback/retireNativeInputMonitoring';
 
 import { inputMonitoringAdmissions, type Admission, type ReadIntent } from './inputMonitoringAdmission';
 
@@ -8,15 +9,23 @@ export function admitInputMonitoring(
     captureInputId: string | null | undefined,
     readIntent: ReadIntent
 ): Promise<boolean> {
-    const requestingRootIdentity = captureInputMonitoringProjectRootIdentity();
+    const requestingRootIdentity = captureInputMonitoringProjectRootIdentity('admitInputMonitoring');
     // Reconciliation reuses this reader when input changes; it must retain the original root authority.
-    const readAuthorizedIntent: ReadIntent = () =>
-        captureInputMonitoringProjectRootIdentity() === requestingRootIdentity ? readIntent() : null;
+    const readAuthorizedIntent: ReadIntent = () => {
+        if (captureInputMonitoringProjectRootIdentity('admitInputMonitoring') !== requestingRootIdentity) {
+            return null;
+        }
+        return readIntent();
+    };
     const intent = readAuthorizedIntent();
     if (!intent) {
         return Promise.resolve(false);
     }
     const requestedInputId = captureInputId === undefined ? intent.inputId : captureInputId;
+    const usesDefaultOn = requestedInputId === null && intent.inputMonitoring === 'on';
+    if (!usesDefaultOn) {
+        retireNativeInputMonitoring(trackId, 'retarget');
+    }
     const admission: Admission = {
         selectorInputId: intent.inputId,
         captureInputId: requestedInputId,
@@ -24,7 +33,7 @@ export function admitInputMonitoring(
     };
     inputMonitoringAdmissions.set(trackId, admission);
     const isCurrent = (): boolean | 'retain' => {
-        if (captureInputMonitoringProjectRootIdentity() !== requestingRootIdentity) {
+        if (captureInputMonitoringProjectRootIdentity('admitInputMonitoring') !== requestingRootIdentity) {
             return false;
         }
         const current = readAuthorizedIntent();
@@ -33,7 +42,23 @@ export function admitInputMonitoring(
         }
         return current.canAttach === false ? 'retain' : true;
     };
+    function handOffDefaultGrant(): void {
+        if (!usesDefaultOn || inputMonitoringAdmissions.get(trackId) !== admission) {
+            return;
+        }
+        const current = readAuthorizedIntent();
+        if (
+            current?.inputMonitoring === 'on' &&
+            current.inputId === admission.selectorInputId &&
+            current.canAttach !== false
+        ) {
+            retireNativeInputMonitoring(trackId, 'renew-default');
+        }
+    }
     return startInputMonitoringRepo(trackId, requestedInputId, isCurrent).then((opened) => {
+        if (opened) {
+            handOffDefaultGrant();
+        }
         if (!opened && inputMonitoringAdmissions.get(trackId) === admission) {
             const current = readAuthorizedIntent();
             // A held retarget can outlive its cancelled old grant. Keep its

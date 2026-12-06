@@ -18,6 +18,10 @@ function isCompRegionSupportPath(path: string): boolean {
     );
 }
 
+function isMidiNoteEditSupportPath(path: string): boolean {
+    return path.startsWith('guard.') && path !== 'guard.trackId';
+}
+
 /** The arguments paths an action derives from a source it promotes, which carry no intent of their own. */
 const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportPathPredicate | null } = {
     importStemSet: noSupportPath,
@@ -101,9 +105,11 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     setLevainIdentity: noSupportPath,
     setGrandBouleDeviceState: noSupportPath,
     setToasterFactoryKit: noSupportPath,
+    setToasterMasterGain: noSupportPath,
     setBacteriaFactoryPatch: noSupportPath,
     setCrustFactoryPreset: noSupportPath,
     setGlutenFactoryPreset: noSupportPath,
+    setGrinderFactoryPreset: noSupportPath,
     setProofPatchSelection: noSupportPath,
     createBus: noSupportPath,
     createFolder: noSupportPath,
@@ -159,6 +165,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     addAutomationPoint: noSupportPath,
     insertAutomationLanePoints: noSupportPath,
     quantizeNotes: noSupportPath,
+    editMidiNotes: isMidiNoteEditSupportPath,
     removeShortMidiOverlaps: noSupportPath,
     createDrumPreviewBranches: noSupportPath,
     deleteDrumPreviewBranches: noSupportPath,
@@ -318,7 +325,6 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     variationMidi: noSupportPath,
     generateBassline: noSupportPath,
     replayGeneratedMidi: noSupportPath,
-    stemSeparate: noSupportPath,
     autoOrganizeProject: noSupportPath,
     addChordEvent: noSupportPath,
     moveChordEvent: noSupportPath,
@@ -401,6 +407,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     loadRaveModel: noSupportPath,
     setRaveBlend: noSupportPath,
     enableWarping: noSupportPath,
+    setClipWarpState: noSupportPath,
     setWarpAlgorithm: noSupportPath,
     setWarpPitchShift: noSupportPath,
     setYeastProcessorParam: noSupportPath,

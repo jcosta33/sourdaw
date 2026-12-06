@@ -138,6 +138,30 @@ const guardedPayloadContractCases = [
         ],
     }),
     guardedPayloadCase({
+        actionType: 'disableTrack',
+        validPayload: { trackId: 'track-1', disabled: true },
+        invalidPayloads: [
+            { trackId: '', disabled: true },
+            { trackId: 'track-1', disabled: 'yes' },
+            { trackId: 'track-1' },
+            { disabled: true },
+            { trackId: 'track-1', disabled: true, extra: true },
+        ],
+    }),
+    guardedPayloadCase({
+        actionType: 'setTrackNotes',
+        validPayload: { trackId: 'track-1', notes: 'x'.repeat(2000) },
+        invalidPayloads: [
+            { trackId: '', notes: 'a' },
+            { trackId: 'track-1', notes: 5 },
+            { trackId: 'track-1' },
+            { notes: 'a' },
+            { trackId: 'track-1', notes: 'x'.repeat(2001) },
+            { trackId: 'track-1', notes: 'a', expectedNotes: 'b' },
+            { trackId: 'track-1', notes: 'a', extra: true },
+        ],
+    }),
+    guardedPayloadCase({
         actionType: 'foldTrack',
         validPayload: { trackId: 'track-1', folded: false },
         invalidPayloads: [
@@ -161,20 +185,6 @@ const guardedPayloadContractCases = [
             { trackId: 'track-1' },
             { trackId: 'track-1', height: 120, expectedHeight: 120 },
             { trackId: 'track-1', height: 120, extra: true },
-        ],
-    }),
-    guardedPayloadCase({
-        actionType: 'zoomTracksVertical',
-        validPayload: { delta: -40 },
-        invalidPayloads: [
-            { delta: 0 },
-            { delta: 271 },
-            { delta: -271 },
-            { delta: Number.NaN },
-            { delta: Number.POSITIVE_INFINITY },
-            { delta: '40' },
-            {},
-            { delta: 40, extra: true },
         ],
     }),
     guardedPayloadCase({
@@ -1076,15 +1086,13 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
         );
     });
 
-    it('admits a track height and a zoom delta at the edges of their ranges', () => {
+    it('admits a track height at the edges of its range', () => {
         const height = PAYLOAD_VALIDATORS.setTrackHeight;
-        const zoom = PAYLOAD_VALIDATORS.zoomTracksVertical;
-        if (height === 'unchecked' || zoom === 'unchecked') {
-            throw new Error('Expected real payload guards for the display edits');
+        if (height === 'unchecked') {
+            throw new Error('Expected a real payload guard for the display edit');
         }
 
         expect([30, 300].map((value) => height({ trackId: 'track-1', height: value }))).toEqual([true, true]);
-        expect([270, -270, 1, -1].map((delta) => zoom({ delta }))).toEqual([true, true, true, true]);
     });
 
     it.each([

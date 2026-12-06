@@ -72,13 +72,11 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     mocks.previewEngine = actual.audioEngine;
     return {
-        audioEngine: {
-            beginAudioPreviewIntent: () => {
-                if (mocks.previewEngine === null) {
-                    throw new Error('Missing actual hover registry.');
-                }
-                return mocks.previewEngine.beginAudioPreviewIntent();
-            },
+        beginAudioPreviewIntent: () => {
+            if (mocks.previewEngine === null) {
+                throw new Error('Missing actual hover registry.');
+            }
+            return mocks.previewEngine.beginAudioPreviewIntent();
         },
         playAuditionNote: mocks.playAuditionNote,
     };

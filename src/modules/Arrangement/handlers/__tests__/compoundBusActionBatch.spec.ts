@@ -9,6 +9,7 @@ await vi.hoisted(async () => {
     });
 });
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import {
     audioEngine,
@@ -35,6 +36,10 @@ import { trackStore } from '../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../useCases/getArrangementHandlers';
 import { runtimeGraphTopology } from '../../useCases/runtimeGraphTopology';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const runtimeMocks = vi.hoisted(() => ({
     addDeviceToStrip: vi.fn(),

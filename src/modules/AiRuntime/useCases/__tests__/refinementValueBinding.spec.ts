@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -57,6 +58,10 @@ import {
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
 import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -3527,8 +3532,13 @@ describe('binding a terse refinement to the pending card it refines', () => {
             expect(
                 [first, second].map(
                     (command) =>
-                        readStoredCardRemoval({ prompt, command, pendingActions: pending, context: PAIRING_CONTEXT })
-                            .status
+                        readStoredCardRemoval({
+                            prompt,
+                            command,
+                            pendingActions: pending,
+                            actions: [],
+                            context: PAIRING_CONTEXT,
+                        }).status
                 )
             ).toEqual(['keeps', 'keeps']);
             for (const next of [[vocalGain(0.5)], [second, vocalGain(0.5)], [first, vocalGain(0.5)]]) {
@@ -3543,7 +3553,13 @@ describe('binding a terse refinement to the pending card it refines', () => {
             const prompt = 'drop the snare gain a bit and the vocal gain';
 
             expect(
-                readStoredCardRemoval({ prompt, command: vocalGain(0.5), pendingActions: pending, context }).status
+                readStoredCardRemoval({
+                    prompt,
+                    command: vocalGain(0.5),
+                    pendingActions: pending,
+                    actions: [],
+                    context,
+                }).status
             ).toBe('keeps');
             expect(admission(pending, [snareGain], prompt, context)).toBe('refused');
             // The same bare name after a removal that ends at its object continues it.
@@ -3552,6 +3568,7 @@ describe('binding a terse refinement to the pending card it refines', () => {
                     prompt: 'drop the snare gain and the vocal gain',
                     command: vocalGain(0.5),
                     pendingActions: pending,
+                    actions: [],
                     context,
                 }).status
             ).toBe('removes');
@@ -3567,8 +3584,13 @@ describe('binding a terse refinement to the pending card it refines', () => {
             for (const [prompt, command] of rows) {
                 expect({
                     prompt,
-                    read: readStoredCardRemoval({ prompt, command, pendingActions: pending, context: PAIRING_CONTEXT })
-                        .status,
+                    read: readStoredCardRemoval({
+                        prompt,
+                        command,
+                        pendingActions: pending,
+                        actions: [],
+                        context: PAIRING_CONTEXT,
+                    }).status,
                 }).toEqual({ prompt, read: 'keeps' });
             }
             expect(admission(pending, [vocalGain(0.5)], 'remove "Compressor')).toBe('refused');
@@ -5011,6 +5033,12 @@ describe('binding a terse refinement to the pending card it refines', () => {
             expect(refine(P0_CARD, 'make it so', [vocalsBy(-3)]).status).toBe('rejected');
         });
 
+        it('never reads a bare "s" as seconds after a word that only holds a figure', () => {
+            // "v２" holds a full-width figure the value reading does not bind but is no figure itself, so the
+            // "s" after it states no unit and the clause stands as an unanswered addition, as "make it so" does.
+            expect(refine(P0_CARD, 'make it v２ s', [vocalsBy(-3)]).status).toBe('rejected');
+        });
+
         it('"preserving" opens a protection like "keeping", so it protects the object off the card it names', () => {
             const refinement = 'make the vocals 1.5 dB, preserving the Bass unchanged';
             const calls = [vocalsBy(-1.5), snareBy(-2)];
@@ -5678,7 +5706,8 @@ describe('binding a terse refinement to the pending card it refines', () => {
                     `turn Vocals down ${mark}`,
                     [vocalsBy(-3)],
                 ]),
-                [P0_CARD, 'turn Vocals down 1.5 dB!', [vocalsBy(-1.5)]],
+                [P0_CARD, 'turn Vocals down 1.5 dB! thanks', [vocalsBy(-1.5)]],
+                [P0_CARD, 'turn Vocals down 1.5 dB? thanks', [vocalsBy(-1.5)]],
                 ...['mute Bass ❌', 'mute Bass 🚫', 'mute Bass ✗', 'mute Bass and arm Keys 🚫'].map(
                     (refinement): [Card, string, readonly ProviderCall[]] => [
                         MUTE_ARM_CARD,
@@ -5703,6 +5732,8 @@ describe('binding a terse refinement to the pending card it refines', () => {
             // apostrophe inside a word still read.
             for (const [card, refinement, calls] of [
                 [P0_CARD, 'turn Vocals down 1.5 dB.', [vocalsBy(-1.5)]],
+                [P0_CARD, 'turn Vocals down 1.5 dB!', [vocalsBy(-1.5)]],
+                [P0_CARD, 'turn Vocals down 1.5 dB?!', [vocalsBy(-1.5)]],
                 [P0_CARD, 'make it 1.5 dB.', [vocalsBy(-1.5)]],
                 [P0_CARD, 'turn Vocals down 1.5 dB. Thanks.', [vocalsBy(-1.5)]],
                 [P0_CARD, 'turn it by – 1.5 dB', [vocalsBy(-1.5)]],
@@ -6814,4 +6845,950 @@ describe('recorded protection facet owners', () => {
             validate({ name: 'renameTrack', arguments: { trackId: 'track-keys', name: 'Piano' } }, 'track-keys').status
         ).toBe('refused');
     });
+});
+
+describe('#5541 and #5479: a refinement asks a retraction, negation or mark it cannot read', () => {
+    const bassMute: ProviderCall = { name: 'muteTrack', arguments: { trackId: 'track-bass', muted: true } };
+    const keysBy = (deltaDb: number): ProviderCall => ({
+        name: 'setTrackGain',
+        arguments: { trackId: 'track-keys', deltaDb },
+    });
+    const keysArm: ProviderCall = { name: 'armTrack', arguments: { trackId: 'track-keys', armed: true } };
+    const CUT_AND_MUTE_CARD = { prompt: 'turn Vocals down 3 dB and mute Bass', calls: [vocalsBy(-3), bassMute] };
+    const NAMED_CONTEXT = projectContext([
+        ...BASE_TRACKS,
+        projectTrack('track-cafe', 'Café'),
+        projectTrack('track-lead-vox', 'Lead-Vox'),
+    ]);
+    const muteOf = (trackId: string): ProviderCall => ({ name: 'muteTrack', arguments: { trackId, muted: true } });
+
+    function outcomeOf(result: ReturnType<typeof ground>) {
+        if (result.status === 'rejected') {
+            return { status: result.status, said: result.rejectionReason };
+        }
+        if (result.status === 'clarify') {
+            return { status: result.status, said: result.planningOutcome.questions.join(' ') };
+        }
+        return { status: result.status, said: commandsOf(result) };
+    }
+
+    const negationBesideAddition = (clause: string) => ({
+        status: 'clarify',
+        said: expect.stringContaining(`"${clause}" beside an added change does not say whether that change stands`),
+    });
+    const unreadMark = { status: 'clarify', said: expect.stringContaining('What does') };
+
+    it.each([
+        ['mute Bass, never mind', [vocalsBy(-3), bassMute], 'never mind'],
+        ['mute Bass, or not', [vocalsBy(-3), bassMute], 'or not'],
+        ['mute Bass, maybe not', [vocalsBy(-3), bassMute], 'maybe not'],
+        ['mute Bass, not sure', [vocalsBy(-3), bassMute], 'not sure'],
+        ['mute Bass, not now', [vocalsBy(-3), bassMute], 'not now'],
+        ['mute Bass, not yet', [vocalsBy(-3), bassMute], 'not yet'],
+        ['mute Bass, never', [vocalsBy(-3), bassMute], 'never'],
+        ["mute Bass, don't touch it", [vocalsBy(-3), bassMute], "don't touch it"],
+        ["mute Bass, don't do that", [vocalsBy(-3), bassMute], "don't do that"],
+        ['mute Bass, without it', [vocalsBy(-3), bassMute], 'without it'],
+        ['never mind, mute Bass', [vocalsBy(-3), bassMute], 'never mind'],
+        ['turn Keys down 2 dB, never mind', [vocalsBy(-3), keysBy(-2)], 'never mind'],
+        ['arm Keys, never mind', [vocalsBy(-3), keysArm], 'never mind'],
+    ] as const)(
+        'asks "%s" on a "turn Vocals down 3 dB" card: a negation naming nothing beside an addition',
+        (refinement, calls, clause) => {
+            expect(outcomeOf(refine(P0_CARD, refinement, calls))).toEqual(negationBesideAddition(clause));
+        }
+    );
+
+    it.each([
+        "don't change the rest of the mix",
+        "don't touch the rest of the song",
+        "don't change the rest of the project",
+        "don't change the rest of the tracks",
+        "don't touch the other tracks",
+        "don't change everything else in the mix",
+        'keep the rest of the mix as is',
+        'keep everything else in the mix unchanged',
+        'the other tracks stay',
+        'the rest of the mix as is',
+    ])('asks "mute Bass, %s" as restricting the pending changes, as "nothing else" does', (clause) => {
+        expect(outcomeOf(refine(P0_CARD, `mute Bass, ${clause}`, [vocalsBy(-3), bassMute]))).toEqual({
+            status: 'clarify',
+            said: expect.stringContaining('adds a change and says it replaces or restricts'),
+        });
+    });
+
+    it.each([
+        "don't change anything else",
+        'do not change anything else',
+        "don't touch anything else",
+        "don't change the rest",
+    ])('reads "mute Bass, %s" as the rest-of-mix protection "without changing anything else" reads', (clause) => {
+        const calls = [vocalsBy(-3), bassMute];
+
+        expect(outcomeOf(refine(P0_CARD, `mute Bass, ${clause}`, calls))).toEqual(
+            outcomeOf(refine(P0_CARD, 'mute Bass, without changing anything else', calls))
+        );
+    });
+
+    it.each([
+        ["mute Bass, don't touch Bass", [vocalsBy(-3), bassMute], "don't touch Bass"],
+        ["mute Bass, don't change Snare", [vocalsBy(-3), bassMute], "don't change Snare"],
+        ["turn Vocals down 3 dB, don't touch Bass", [vocalsBy(-3)], "don't touch Bass"],
+    ] as const)('asks the named "%s", which is no protection of that object', (refinement, calls, clause) => {
+        expect(outcomeOf(refine(P0_CARD, refinement, calls))).toEqual({
+            status: 'clarify',
+            said: expect.stringContaining(`"${clause}" says what not to do`),
+        });
+    });
+
+    it.each([
+        [
+            'an addition with no negation',
+            P0_CARD,
+            'mute Bass',
+            [vocalsBy(-3), bassMute],
+            CONTEXT,
+            ['track-vocals', 'track-bass'],
+        ],
+        ['a plain restatement', P0_CARD, 'turn Vocals down 3 dB', [vocalsBy(-3)], CONTEXT, ['track-vocals']],
+        [
+            'a negation naming nothing beside a restatement',
+            P1_CARD,
+            'turn Vocals down, not too loud',
+            P1_PLAN,
+            CONTEXT,
+            ['track-vocals', 'track-snare'],
+        ],
+        [
+            'a composed accent in a name',
+            P0_CARD,
+            'mute Café',
+            [vocalsBy(-3), muteOf('track-cafe')],
+            NAMED_CONTEXT,
+            ['track-vocals', 'track-cafe'],
+        ],
+        [
+            'a decomposed accent in a name',
+            P0_CARD,
+            'mute Cafe\u0301',
+            [vocalsBy(-3), muteOf('track-cafe')],
+            NAMED_CONTEXT,
+            ['track-vocals', 'track-cafe'],
+        ],
+        [
+            'a hyphen inside a name',
+            P0_CARD,
+            'mute Lead-Vox',
+            [vocalsBy(-3), muteOf('track-lead-vox')],
+            NAMED_CONTEXT,
+            ['track-vocals', 'track-lead-vox'],
+        ],
+    ] as const)('admits %s', (_kind, card, refinement, calls, context, trackIds) => {
+        const result = refine(card, refinement, calls, context);
+
+        expect({
+            status: result.status,
+            tracks: result.status === 'grounded' ? result.actions.map((action) => payloadOf(action).trackId) : [],
+        }).toEqual({
+            status: 'grounded',
+            tracks: trackIds,
+        });
+    });
+
+    it.each([
+        ['mute Bass\u20E0', [vocalsBy(-3), bassMute]],
+        ['mute Bass \u20E0', [vocalsBy(-3), bassMute]],
+        ['mute Bass\u0336', [vocalsBy(-3), bassMute]],
+        ['turn Vocals down 2 dB\u0338', [vocalsBy(-2), bassMute]],
+        ['turn Vocals down 2 dB \u0336', [vocalsBy(-2), bassMute]],
+    ] as const)('asks the combining mark in %j, which composes no read character', (refinement, calls) => {
+        expect(outcomeOf(refine(CUT_AND_MUTE_CARD, refinement, calls))).toEqual(unreadMark);
+    });
+
+    it.each([' - ', ' — ', ': ', ' / ', ' -- ', '? ', '! ', ' ('])(
+        'asks a retraction after %j on the refinement route rather than applying the cuts',
+        (separator) => {
+            const refinement = `turn Vocals down 2 dB and turn Snare down 2 dB${separator}forget that`;
+
+            expect(outcomeOf(refine(P1_CARD, refinement, [vocalsBy(-2), snareBy(-2)]))).toEqual(unreadMark);
+        }
+    );
+
+    describe('a card without a basis, held against its stored batch', () => {
+        const STORED_CONTEXT = projectContext([
+            ...BASE_TRACKS,
+            projectTrack('track-guitar', 'Guitar'),
+            projectTrack('track-vocal', 'Vocal'),
+        ]);
+        const pendingActions = [
+            { type: 'setTrackPan', payload: { trackId: 'track-guitar', pan: 20 } },
+            { type: 'setTrackGain', payload: { trackId: 'track-vocal', gain: 0.5 } },
+        ];
+        const admit = (prompt: string) =>
+            validateRefinedProposalActions({
+                pendingActions,
+                actions: [{ type: 'setTrackGain', payload: { trackId: 'track-vocal', gain: 0.6 } }],
+                prompt,
+                context: STORED_CONTEXT,
+                createdObject: proposalCommandShape.createdObject,
+                readRemoval: readStoredCardRemoval,
+            });
+
+        // The splitter cuts at `but`, so the asked clause is the qualifier after it.
+        it.each([
+            ['actually keep it', 'actually keep it'],
+            ['no wait', 'no wait'],
+            ['never mind', 'never mind'],
+            ['scratch that', 'scratch that'],
+            ['forget that', 'forget that'],
+            ['or not', 'or not'],
+            ['maybe not', 'maybe not'],
+            ['not sure', 'not sure'],
+            ["but only if it's loud", "only if it's loud"],
+        ] as const)('asks "%s" beside a removal instead of dropping the pan', (clause, asked) => {
+            expect(admit(`Set the vocal gain to 60%, remove the guitar pan, ${clause}`)).toEqual({
+                status: 'refused',
+                reason: expect.stringContaining(
+                    `"${asked}" beside a removal does not say whether that change is removed`
+                ),
+            });
+        });
+
+        it.each([
+            'Remove the guitar pan too',
+            'Remove the guitar pan, too',
+            'Remove the guitar pan, for now',
+            'Remove the guitar pan, from the card',
+            'Remove the guitar pan, entirely',
+        ])('reads the reference trailer in "%s" as part of the removal', (prompt) => {
+            expect(admit(prompt)).toEqual({ status: 'valid' });
+        });
+
+        const importStems = { type: 'importStemSet', payload: { selectionId: 'selection-1' } };
+        const admitWithImport = (prompt: string) =>
+            validateRefinedProposalActions({
+                pendingActions,
+                actions: [{ type: 'setTrackGain', payload: { trackId: 'track-vocal', gain: 0.6 } }, importStems],
+                prompt,
+                context: STORED_CONTEXT,
+                createdObject: proposalCommandShape.createdObject,
+                readRemoval: readStoredCardRemoval,
+            });
+
+        it.each([
+            'import the selected stems using the published role-based gain and pan values',
+            'import the selected stems, using the published role-based gain and pan values',
+        ])('admits the described addition "%s" beside a removal', (clause) => {
+            expect(admitWithImport(`Remove the guitar pan and ${clause}`)).toEqual({ status: 'valid' });
+        });
+
+        it.each([
+            ['import the selected stems, or not', 'or not'],
+            ["import the selected stems, don't do that", "don't do that"],
+            ['import the selected stems, never mind', 'never mind'],
+        ])('asks "%s" beside a removal, which may withdraw it', (clause, asked) => {
+            expect(admitWithImport(`Remove the guitar pan and ${clause}`)).toEqual({
+                status: 'refused',
+                reason: expect.stringContaining(
+                    `"${asked}" beside a removal does not say whether that change is removed`
+                ),
+            });
+        });
+
+        it.each([
+            ['actually keep it', 'on the Drum Bus'],
+            ['no wait', 'for the Bass'],
+        ])(
+            'asks "%s" after the clause "%s", which names its own object and does not continue the described addition',
+            (qualifier, objectClause) => {
+                expect(
+                    admitWithImport(
+                        `Remove the guitar pan and import the selected stems using the published gain values, ${objectClause}, ${qualifier}`
+                    )
+                ).toEqual({
+                    status: 'refused',
+                    reason: expect.stringContaining(
+                        `"${qualifier}" beside a removal does not say whether that change is removed`
+                    ),
+                });
+            }
+        );
+
+        it.each(['actually no', 'no wait', 'oops', 'just kidding', 'forget that', 'skip it', 'scratch that'])(
+            'asks the bare retraction "%s" after a described addition beside a removal',
+            (retraction) => {
+                expect(
+                    admitWithImport(
+                        `Remove the guitar pan and import the selected stems using the published gain values, ${retraction}`
+                    )
+                ).toEqual({
+                    status: 'refused',
+                    reason: expect.stringContaining(
+                        `"${retraction}" beside a removal does not say whether that change is removed`
+                    ),
+                });
+            }
+        );
+
+        it('asks a qualifier beside a removal when the batch adds nothing the clause names', () => {
+            expect(admit('Remove the guitar pan and import the selected stems')).toEqual({
+                status: 'refused',
+                reason: expect.stringContaining('beside a removal does not say whether that change is removed'),
+            });
+        });
+
+        it.each([
+            "don't touch Bass",
+            "don't change Snare",
+            'do not touch Bass',
+            "don't touch the drum bus",
+            "don't change the rest of the mix",
+            "don't touch the other tracks",
+            'keep the rest of the mix as is',
+            "don't change everything else in the mix",
+            'the other tracks stay',
+        ])('admits "%s" beside a removal, which names nothing the removal drops', (clause) => {
+            expect(admit(`Set the vocal gain to 60%, remove the guitar pan, ${clause}`)).toEqual({
+                status: 'valid',
+            });
+        });
+
+        it.each([
+            "don't touch the guitar pan",
+            "don't touch the guitar",
+            "don't touch the vocal",
+            "don't touch it",
+            "don't worry about the rest",
+        ])('asks "%s" beside a removal, which names a change the batch makes or nothing', (clause) => {
+            expect(admit(`Set the vocal gain to 60%, remove the guitar pan, ${clause}`)).toEqual({
+                status: 'refused',
+                reason: expect.stringContaining(
+                    `"${clause}" beside a removal does not say whether that change is removed`
+                ),
+            });
+        });
+
+        it.each([
+            'Set the vocal gain to 60%, remove the guitar pan',
+            'Set the vocal gain to 60%, remove the guitar pan, please',
+            'Set the vocal gain to 60%, remove the guitar pan, thanks',
+            'Set the vocal gain to 60%, remove the guitar pan, leaving the Drum Bus unchanged',
+            'Set the vocal gain to 60%, remove the guitar pan, keep the rest as is',
+            'Set the vocal gain to 60%, remove the guitar pan, everything else stays',
+            'Set the vocal gain to 60%, remove the guitar pan, nothing else',
+            'Set the vocal gain to 60%, remove the guitar pan, keep everything else unchanged',
+            'Set the vocal gain to 60%, remove the guitar pan, without changing anything else',
+        ])('admits "%s", whose every other clause it reads', (prompt) => {
+            expect(admit(prompt)).toEqual({ status: 'valid' });
+        });
+    });
+});
+
+describe('#5541 (3): a refinement grounds the forms the closed grammar reads', () => {
+    const bassMute: ProviderCall = { name: 'muteTrack', arguments: { trackId: 'track-bass', muted: true } };
+    const rename = (name: string): ProviderCall => ({
+        name: 'renameTrack',
+        arguments: { trackId: 'track-bass', name },
+    });
+    const addAudioTrack = (name: string): ProviderCall => ({ name: 'addTrack', arguments: { name, kind: 'audio' } });
+    const vocalsGain = (gain: number): ProviderCall => ({
+        name: 'setTrackGain',
+        arguments: { trackId: 'track-vocals', gain },
+    });
+    const MUTE_CARD = { prompt: 'mute Bass', calls: [bassMute] };
+    const GAIN_CARD = { prompt: 'set Vocals gain to 50%', calls: [vocalsGain(0.5)] };
+
+    function outcomeOf(result: ReturnType<typeof ground>) {
+        if (result.status === 'rejected') {
+            return { status: result.status, said: result.rejectionReason };
+        }
+        if (result.status === 'clarify') {
+            return { status: result.status, said: result.planningOutcome.questions.join(' ') };
+        }
+        return { status: result.status, said: commandsOf(result) };
+    }
+
+    it.each([
+        ['a quoted rename', P1_CARD, 'rename Bass to "Kick"', [vocalsBy(-3), snareBy(-2), rename('Kick')]],
+        ['a guillemet-quoted rename', P1_CARD, 'rename Bass to «Kick»', [vocalsBy(-3), snareBy(-2), rename('Kick')]],
+        ['a backtick-quoted rename', P1_CARD, 'rename Bass to `Kick`', [vocalsBy(-3), snareBy(-2), rename('Kick')]],
+        ['a hyphenated new name', P1_CARD, 'rename Bass to Kick-In', [vocalsBy(-3), snareBy(-2), rename('Kick-In')]],
+        ['a slashed new name', P1_CARD, 'rename Bass to Kick/Snare', [vocalsBy(-3), snareBy(-2), rename('Kick/Snare')]],
+        [
+            'a quoted track name added',
+            P1_CARD,
+            'add an audio track named "Congas"',
+            [vocalsBy(-3), snareBy(-2), addAudioTrack('Congas')],
+        ],
+        ['the noun track in a restatement', P0_CARD, 'turn the Vocals track down 3 dB', [vocalsBy(-3)]],
+        ['the noun track in a mute restatement', MUTE_CARD, 'mute the Bass track', [bassMute]],
+        ['could you before a value clause', P0_CARD, 'could you make it 4 dB', [vocalsBy(-4)]],
+        ['can you before a value clause', P0_CARD, 'can you make it 4 dB', [vocalsBy(-4)]],
+        ['a trailing question mark', P0_CARD, 'make it 4 dB?', [vocalsBy(-4)]],
+    ] as const)('grounds %s', (_kind, card, refinement, calls) => {
+        const outcome = outcomeOf(refine(card, refinement, calls));
+
+        expect(outcome.status, JSON.stringify(outcome.said)).toBe('grounded');
+    });
+
+    // Pin of behaviour that predates #5541 (3): it grounds identically on the merge base.
+    it('grounds the card’s own gain wording with a new figure', () => {
+        const outcome = outcomeOf(refine(GAIN_CARD, 'set Vocals gain to 80%', [vocalsGain(0.8)]));
+
+        expect(outcome.status, JSON.stringify(outcome.said)).toBe('grounded');
+    });
+
+    it.each(['Forget It', 'Skip It', 'Oops'])(
+        'reads a removal beside an addition named %s as that addition',
+        (name) => {
+            const result = refine(P0_CARD, `remove the Vocals gain and add an audio track named ${name}`, [
+                addAudioTrack(name),
+            ]);
+
+            expect(result.status, JSON.stringify(result)).toBe('grounded');
+        }
+    );
+
+    it('still refuses a new name holding an ampersand, which the project name rule never admits', () => {
+        const outcome = outcomeOf(
+            refine(P1_CARD, 'rename Bass to Kick & Snare', [vocalsBy(-3), snareBy(-2), rename('Kick & Snare')])
+        );
+
+        expect(outcome).toEqual({
+            status: 'rejected',
+            said: expect.stringContaining('without framing or control characters'),
+        });
+    });
+
+    it.each(['Kick-In, rename Bass to Kick-In', 'rename Bass to Kick-In and Kick-In'])(
+        'reads a clause that is exactly a stated hyphenated name as that name in %j, with no unread-mark question',
+        (refinement) => {
+            const outcome = outcomeOf(refine(P1_CARD, refinement, [vocalsBy(-3), snareBy(-2), rename('Kick-In')]));
+
+            expect(JSON.stringify(outcome.said)).not.toMatch(/What does .* mean\?/u);
+        }
+    );
+
+    it('still reads the spaced dash inside a stated name, which no unquoted name makes part of itself', () => {
+        const outcome = outcomeOf(
+            refine(P1_CARD, 'rename Bass to Kick - Snare', [vocalsBy(-3), snareBy(-2), rename('Kick - Snare')])
+        );
+
+        expect(outcome).toEqual({ status: 'clarify', said: expect.stringMatching(/What does .* mean\?/u) });
+    });
+
+    describe('a retraction word inside an object name is the name, not a retraction', () => {
+        const NAMED_CONTEXT = projectContext([
+            ...BASE_TRACKS,
+            projectTrack('track-oops-pad', 'Oops Pad'),
+            projectTrack('track-no-wait-fx', 'No Wait FX'),
+            projectTrack('track-lead-pad', 'Lead Pad'),
+        ]);
+        const addTrackNamed = (name: string): ProviderCall => ({
+            name: 'addTrack',
+            arguments: { name, kind: 'audio' },
+        });
+
+        it.each(['Skip It', 'Forget That', 'Oops', 'No Wait'])(
+            'grounds adding an audio track named %j beside a cut',
+            (name) => {
+                const result = ground(
+                    `add an audio track named ${name} and turn Vocals down 3 dB`,
+                    [addTrackNamed(name), vocalsBy(-3)],
+                    undefined,
+                    NAMED_CONTEXT
+                );
+
+                expect(result.status, JSON.stringify(result)).toBe('grounded');
+            }
+        );
+
+        const gainBy = (trackId: string, deltaDb: number): ProviderCall => ({
+            name: 'setTrackGain',
+            arguments: { trackId, deltaDb },
+        });
+
+        it.each([
+            ['Oops Pad', 'track-oops-pad'],
+            ['No Wait FX', 'track-no-wait-fx'],
+            ['Lead Pad', 'track-lead-pad'],
+        ])('grounds a refinement removing the %s track from the card', (name, trackId) => {
+            const card = {
+                prompt: `turn Vocals down 3 dB and turn ${name} down 2 dB`,
+                calls: [vocalsBy(-3), gainBy(trackId, -2)],
+            };
+            const result = refine(
+                card,
+                `turn Vocals down 3 dB, remove the ${name} track`,
+                [vocalsBy(-3)],
+                NAMED_CONTEXT
+            );
+
+            expect(result.status, JSON.stringify(result)).toBe('grounded');
+        });
+
+        it.each(['Oops Pad', 'No Wait FX', 'Lead Pad'])(
+            'admits a stored-card refinement removing the pending card’s new %s track from a project that has none',
+            (name) => {
+                const card = {
+                    prompt: `add an audio track named ${name} and turn Vocals down 3 dB`,
+                    calls: [addTrackNamed(name), vocalsBy(-3)],
+                };
+
+                expect(
+                    refineStoredCard(card, `turn Vocals down 3 dB, remove the ${name} track`, [vocalsBy(-3)], CONTEXT)
+                ).toEqual({ status: 'valid', reason: null });
+            }
+        );
+
+        it.each([
+            ['Oops Pad', 'oops'],
+            ['No Wait FX', 'no wait'],
+        ])(
+            'refuses removing the pending card’s new %s track when followed by trailing bare retraction %j',
+            (name, retraction) => {
+                const card = {
+                    prompt: `add an audio track named ${name} and turn Vocals down 3 dB`,
+                    calls: [addTrackNamed(name), vocalsBy(-3)],
+                };
+                const prompt = `turn Vocals down 3 dB, remove the ${name} track, ${retraction}`;
+
+                expect(refineStoredCard(card, prompt, [vocalsBy(-3)], CONTEXT).status).not.toBe('valid');
+
+                const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+                const addCreated = { type: 'addTrack' as const, payload: { name, kind: 'audio' as const } };
+                expect(
+                    validateRefinedProposalActions({
+                        pendingActions: [addCreated, vocalsCut],
+                        actions: [vocalsCut],
+                        prompt,
+                        context: CONTEXT,
+                        createdObject: proposalCommandShape.createdObject,
+                        readRemoval: readStoredCardRemoval,
+                    })
+                ).toEqual({
+                    status: 'refused',
+                    reason: expect.stringContaining(`"${retraction}" beside a removal`),
+                });
+            }
+        );
+
+        it('refuses a trailing retraction after adding an object whose stated name shares the cue wording on a stored card', () => {
+            const STORED_CONTEXT = projectContext([
+                ...BASE_TRACKS,
+                projectTrack('track-guitar', 'Guitar'),
+                projectTrack('track-vocal', 'Vocal'),
+            ]);
+            const pendingActions = [
+                { type: 'setTrackPan', payload: { trackId: 'track-guitar', pan: 20 } },
+                { type: 'setTrackGain', payload: { trackId: 'track-vocal', gain: 0.5 } },
+            ];
+            const admission = validateRefinedProposalActions({
+                pendingActions,
+                actions: [
+                    { type: 'setTrackGain', payload: { trackId: 'track-vocal', gain: 0.6 } },
+                    { type: 'addTrack', payload: { name: 'Forget That', kind: 'audio' } },
+                ],
+                prompt: 'Remove the guitar pan and add an audio track named "Forget That", forget that',
+                context: STORED_CONTEXT,
+                createdObject: proposalCommandShape.createdObject,
+                readRemoval: readStoredCardRemoval,
+            });
+
+            expect(admission).toEqual({
+                status: 'refused',
+                reason: expect.stringContaining('"forget that" beside a removal'),
+            });
+        });
+
+        it.each(['Oops Pad', 'No Wait FX', 'Lead Pad'])(
+            'grounds a request removing the %s track beside a cut',
+            (name) => {
+                const result = ground(
+                    `turn Vocals down 3 dB, remove the ${name} track`,
+                    [vocalsBy(-3)],
+                    undefined,
+                    NAMED_CONTEXT
+                );
+
+                expect(result.status, JSON.stringify(result)).toBe('grounded');
+            }
+        );
+
+        it.each([
+            ['Oops Pad', 'track-oops-pad'],
+            ['No Wait FX', 'track-no-wait-fx'],
+            ['Lead Pad', 'track-lead-pad'],
+        ])('admits a refinement removing the %s track against a stored card', (name, trackId) => {
+            const card = {
+                prompt: `add an audio track named Congas, turn Vocals down 3 dB and turn ${name} down 2 dB`,
+                calls: [addTrackNamed('Congas'), vocalsBy(-3), gainBy(trackId, -2)],
+            };
+
+            expect(
+                refineStoredCard(
+                    card,
+                    `add an audio track named Congas and turn Vocals down 3 dB, remove the ${name} gain`,
+                    [addTrackNamed('Congas'), vocalsBy(-3)],
+                    NAMED_CONTEXT
+                )
+            ).toEqual({ status: 'valid', reason: null });
+        });
+
+        it.each([
+            ['Oops Pad', 'track-oops-pad', 'turn Vocals down 3 dB, remove the Oops Pad track - forget that'],
+            ['Oops Pad', 'track-oops-pad', 'turn Vocals down 3 dB, remove the Oops Pad track, oops'],
+            ['No Wait FX', 'track-no-wait-fx', 'turn Vocals down 3 dB, remove the No Wait FX track, no wait'],
+        ])('still asks the retraction after removing %s in %j', (name, trackId, refinement) => {
+            const card = {
+                prompt: `turn Vocals down 3 dB and turn ${name} down 2 dB`,
+                calls: [vocalsBy(-3), gainBy(trackId, -2)],
+            };
+            const result = refine(card, refinement, [vocalsBy(-3)], NAMED_CONTEXT);
+
+            expect(result.status).not.toBe('grounded');
+        });
+
+        it('still asks a standalone trailing retraction when a card track is named "No Wait"', () => {
+            const noWaitContext = projectContext([...BASE_TRACKS, projectTrack('track-no-wait', 'No Wait')]);
+            const card = {
+                prompt: 'turn Vocals down 3 dB and turn No Wait down 2 dB',
+                calls: [vocalsBy(-3), gainBy('track-no-wait', -2)],
+            };
+            const result = refine(
+                card,
+                'turn Vocals down 3 dB, remove the No Wait track, no wait',
+                [vocalsBy(-3)],
+                noWaitContext
+            );
+
+            expect(result.status).not.toBe('grounded');
+        });
+
+        it('asks when a stored card removal beside a described addition ends with comma-separated "actually, no"', () => {
+            const bassPan = { type: 'setTrackPan' as const, payload: { trackId: 'track-bass', pan: -20 } };
+            const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+            const renameVocals = { type: 'renameTrack' as const, payload: { trackId: 'track-vocals', name: 'Lead' } };
+
+            const result = readStoredCardRemoval({
+                prompt: 'remove the Bass pan and rename Vocals to "Lead" using the saved mix, actually, no',
+                command: bassPan,
+                pendingActions: [vocalsCut, bassPan],
+                actions: [vocalsCut, renameVocals],
+                context: CONTEXT,
+            });
+
+            expect(result.status).toBe('ambiguous');
+        });
+
+        it('asks when a stored card removal ends with ", and forget that" beside a track named "Forget That"', () => {
+            const forgetContext = projectContext([...BASE_TRACKS, projectTrack('track-forget-that', 'Forget That')]);
+            const bassPan = { type: 'setTrackPan' as const, payload: { trackId: 'track-bass', pan: -20 } };
+            const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+
+            const result = readStoredCardRemoval({
+                prompt: 'remove the Bass pan, and forget that',
+                command: bassPan,
+                pendingActions: [vocalsCut, bassPan],
+                actions: [vocalsCut],
+                context: forgetContext,
+            });
+
+            expect(result.status).toBe('ambiguous');
+        });
+
+        it('does not treat a renameSection replacement name "Forget That" as a retraction beside a stored-card removal', () => {
+            const verseContext: ProjectContext = {
+                ...projectContext(BASE_TRACKS),
+                sections: [{ id: 'sec-verse', name: 'Verse', startBeat: 0, endBeat: 16 }],
+            };
+            const bassPan = { type: 'setTrackPan' as const, payload: { trackId: 'track-bass', pan: -20 } };
+            const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+            const renameVerse = {
+                type: 'renameSection' as const,
+                payload: { sectionId: 'sec-verse', name: 'Forget That' },
+            };
+
+            const result = readStoredCardRemoval({
+                prompt: 'remove the Bass pan and rename section Verse from beat 0 to beat 16 to "Forget That"',
+                command: bassPan,
+                pendingActions: [vocalsCut, bassPan],
+                actions: [vocalsCut, renameVerse],
+                context: verseContext,
+            });
+
+            expect(result).toEqual({ status: 'removes' });
+        });
+
+        it.each(['Oops Pad', 'No Wait FX'])(
+            'removes a non-creation command when a stored card also removes pending created track %s',
+            (name) => {
+                const addCreated = { type: 'addTrack' as const, payload: { name, kind: 'audio' as const } };
+                const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+                const bassPan = { type: 'setTrackPan' as const, payload: { trackId: 'track-bass', pan: -20 } };
+
+                const result = readStoredCardRemoval({
+                    prompt: `turn Vocals down 3 dB, remove the Bass pan and remove the ${name} track`,
+                    command: bassPan,
+                    pendingActions: [addCreated, vocalsCut, bassPan],
+                    actions: [vocalsCut],
+                    context: CONTEXT,
+                });
+
+                expect(result).toEqual({ status: 'removes' });
+            }
+        );
+
+        it('removes a non-creation command when a stored card preserves a pending created track named "Oops Pad"', () => {
+            const addCreated = { type: 'addTrack' as const, payload: { name: 'Oops Pad', kind: 'audio' as const } };
+            const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+
+            const result = readStoredCardRemoval({
+                prompt: 'keep the Oops Pad track and remove the Vocals gain',
+                command: vocalsCut,
+                pendingActions: [addCreated, vocalsCut],
+                actions: [addCreated],
+                context: CONTEXT,
+            });
+
+            expect(result).toEqual({ status: 'removes' });
+        });
+
+        it('admits a stored-card removal beside an action naming a pending created track called "No Wait" and still refuses trailing ", no wait"', () => {
+            const STORED_CONTEXT = projectContext([
+                ...BASE_TRACKS,
+                projectTrack('track-guitar', 'Guitar'),
+                projectTrack('track-vocal', 'Vocal'),
+            ]);
+            const addNoWait = { type: 'addTrack' as const, payload: { name: 'No Wait', kind: 'audio' as const } };
+            const guitarPan = { type: 'setTrackPan' as const, payload: { trackId: 'track-guitar', pan: 20 } };
+            const vocalGain = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocal', gain: 0.5 } };
+            const muteCreatedNoWait = {
+                type: 'muteTrack' as const,
+                payload: { trackId: 'track-created-no-wait', muted: true },
+            };
+            const pendingActions = [addNoWait, guitarPan, vocalGain];
+
+            expect(
+                validateRefinedProposalActions({
+                    pendingActions,
+                    actions: [addNoWait, vocalGain, muteCreatedNoWait],
+                    prompt: 'Remove the guitar pan and mute No Wait',
+                    context: STORED_CONTEXT,
+                    createdObject: proposalCommandShape.createdObject,
+                    readRemoval: readStoredCardRemoval,
+                })
+            ).toEqual({ status: 'valid' });
+
+            expect(
+                validateRefinedProposalActions({
+                    pendingActions,
+                    actions: [addNoWait, vocalGain],
+                    prompt: 'Remove the guitar pan, no wait',
+                    context: STORED_CONTEXT,
+                    createdObject: proposalCommandShape.createdObject,
+                    readRemoval: readStoredCardRemoval,
+                })
+            ).toEqual({
+                status: 'refused',
+                reason: expect.stringContaining('"no wait" beside a removal'),
+            });
+        });
+
+        it('keeps "remove the Vocals gain, actually, no changes to Bass" valid while refusing trailing ", actually, no"', () => {
+            const vocalsCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-vocals', deltaDb: -3 } };
+            const bassCut = { type: 'setTrackGain' as const, payload: { trackId: 'track-bass', deltaDb: -2 } };
+
+            expect(
+                readStoredCardRemoval({
+                    prompt: 'remove the Vocals gain, actually, no changes to Bass',
+                    command: vocalsCut,
+                    pendingActions: [vocalsCut, bassCut],
+                    actions: [bassCut],
+                    context: CONTEXT,
+                })
+            ).toEqual({ status: 'removes' });
+
+            expect(
+                readStoredCardRemoval({
+                    prompt: 'remove the Vocals gain, actually, no',
+                    command: vocalsCut,
+                    pendingActions: [vocalsCut, bassCut],
+                    actions: [bassCut],
+                    context: CONTEXT,
+                }).status
+            ).toBe('ambiguous');
+        });
+
+        it('removes a non-creation command when a sibling pending creation shares an existing device or track name', () => {
+            const EQ_CONTEXT = projectContext([
+                projectTrack('track-vocals', 'Vocals', {
+                    deviceCount: 1,
+                    devices: [{ id: 'dev-eq-1', type: 'eq', name: 'EQ', bypassed: false, parameters: [] }],
+                }),
+                projectTrack('track-bass', 'Bass'),
+            ]);
+            const addEq = { type: 'addDevice' as const, payload: { trackId: 'track-bass', deviceType: 'eq' } };
+            const bypassEq = { type: 'bypassDevice' as const, payload: { deviceId: 'dev-eq-1', bypassed: true } };
+            const addVocalsBus = { type: 'createBus' as const, payload: { name: 'Vocals' } };
+            const vocalsPan = { type: 'setTrackPan' as const, payload: { trackId: 'track-vocals', pan: 20 } };
+
+            expect(
+                validateRefinedProposalActions({
+                    pendingActions: [addEq, bypassEq],
+                    actions: [addEq],
+                    prompt: 'remove the EQ bypass',
+                    context: EQ_CONTEXT,
+                    createdObject: proposalCommandShape.createdObject,
+                    readRemoval: readStoredCardRemoval,
+                })
+            ).toEqual({ status: 'valid' });
+
+            expect(
+                validateRefinedProposalActions({
+                    pendingActions: [addVocalsBus, vocalsPan],
+                    actions: [addVocalsBus],
+                    prompt: 'remove the Vocals pan',
+                    context: EQ_CONTEXT,
+                    createdObject: proposalCommandShape.createdObject,
+                    readRemoval: readStoredCardRemoval,
+                })
+            ).toEqual({ status: 'valid' });
+
+            expect(
+                validateRefinedProposalActions({
+                    pendingActions: [vocalsPan, bypassEq],
+                    actions: [],
+                    prompt: 'remove the Vocals pan and the EQ bypass',
+                    context: EQ_CONTEXT,
+                    createdObject: proposalCommandShape.createdObject,
+                    readRemoval: readStoredCardRemoval,
+                })
+            ).toEqual({ status: 'valid' });
+
+            expect(
+                validateRefinedProposalActions({
+                    pendingActions: [vocalsPan, bypassEq],
+                    actions: [vocalsPan],
+                    prompt: 'remove the bypass of EQ',
+                    context: EQ_CONTEXT,
+                    createdObject: proposalCommandShape.createdObject,
+                    readRemoval: readStoredCardRemoval,
+                })
+            ).toEqual({ status: 'valid' });
+
+            const vocalsPanCall: ProviderCall = {
+                name: 'setTrackPan',
+                arguments: { trackId: 'track-vocals', pan: 20 },
+            };
+            const bypassEqCall: ProviderCall = {
+                name: 'bypassDevice',
+                arguments: { deviceId: 'dev-eq-1', bypassed: true },
+            };
+            const eqBasisOutcome = refine(
+                { prompt: 'pan Vocals 20 right and bypass EQ', calls: [vocalsPanCall, bypassEqCall] },
+                'remove the EQ bypass',
+                [vocalsPanCall],
+                EQ_CONTEXT
+            );
+            expect(commandsOf(eqBasisOutcome)).toEqual([{ type: 'setTrackPan', trackId: 'track-vocals', pan: 20 }]);
+        });
+    });
+
+    it.each([
+        ['rename Bass to "Re"', [vocalsBy(-3), snareBy(-2), rename('Re')]],
+        ['rename Bass to "To"', [vocalsBy(-3), snareBy(-2), rename('To')]],
+        ['rename Bass to «Bass»', [vocalsBy(-3), snareBy(-2), rename('Bass')]],
+        ['add an audio track named "Audio"', [vocalsBy(-3), snareBy(-2), addAudioTrack('Audio')]],
+    ] as const)(
+        'grounds %j when the stated name matches an earlier prefix or word in the clause',
+        (refinement, calls) => {
+            expect(outcomeOf(refine(P1_CARD, refinement, calls)).status).toBe('grounded');
+        }
+    );
+
+    it('asks when a stated new name is followed by a trailing retraction sharing its words', () => {
+        const result = refine(P1_CARD, 'add an audio track named "Forget That", forget that', [
+            vocalsBy(-3),
+            snareBy(-2),
+            addAudioTrack('Forget That'),
+        ]);
+
+        expect(result.status).not.toBe('grounded');
+    });
+
+    it.each([
+        'turn Vocals down 3 dB, turn Snare down 2 dB, mute Bass oops',
+        'turn Vocals down 3 dB, turn Snare down 2 dB, mute Bass\toops',
+        'turn Vocals down 3 dB, turn Snare down 2 dB, mute Bass no wait',
+    ])('refuses or asks an addition ending with a bare retraction in %j', (refinement) => {
+        const result = refine(P1_CARD, refinement, [vocalsBy(-3), snareBy(-2), bassMute]);
+
+        expect(result.status).not.toBe('grounded');
+    });
+
+    it.each([
+        'set Vocals gain to 80% in the chorus',
+        'set Vocals gain to 80% only for now',
+        'set Vocals gain to 80% oops',
+    ])('refuses non-dB gain refinement with trailing qualifier or retraction %j', (refinement) => {
+        const result = refine(GAIN_CARD, refinement, [vocalsGain(0.8)]);
+
+        expect(result.status).not.toBe('grounded');
+    });
+
+    it('grounds a trailing exclamation mark on a value clause', () => {
+        expect(outcomeOf(refine(P0_CARD, 'make it 4 dB!', [vocalsBy(-4)])).status).toBe('grounded');
+    });
+
+    it.each([
+        ['rename Bass to "Kick" - forget that', [vocalsBy(-3), snareBy(-2), rename('Kick')]],
+        ['rename Bass to "Kick", scratch that', [vocalsBy(-3), snareBy(-2), rename('Kick')]],
+        ['rename Bass to Kick-In - forget that', [vocalsBy(-3), snareBy(-2), rename('Kick-In')]],
+    ] as const)('still asks the retraction in %j', (refinement, calls) => {
+        expect(outcomeOf(refine(P1_CARD, refinement, calls)).status).not.toBe('grounded');
+    });
+
+    it.each(['in the chorus', 'only for now', 'over 4 bars'])('asks the qualifier %j after a comma', (qualifier) => {
+        for (const text of [`make it 4 dB, ${qualifier}`, `make it 4 dB ${qualifier}`]) {
+            expect(outcomeOf(refine(P0_CARD, text, [vocalsBy(-4)])).status).not.toBe('grounded');
+        }
+    });
+
+    it.each([
+        ['rename Bass to "Cafe\u0301"', 'Caf\u00E9'],
+        ['rename Bass to Cafe\u0301', 'Caf\u00E9'],
+        ['rename Bass to "Caf\u00E9"', 'Cafe\u0301'],
+    ] as const)('grounds NFC/NFD accented stated name in %j against call name %j', (refinement, targetName) => {
+        expect(outcomeOf(refine(P1_CARD, refinement, [vocalsBy(-3), snareBy(-2), rename(targetName)])).status).toBe(
+            'grounded'
+        );
+    });
+
+    it.each(['make it 2 dB, ???', 'make it 2 dB, !'])(
+        'asks instead of consuming standalone punctuation clause in %j',
+        (refinement) => {
+            expect(outcomeOf(refine(P0_CARD, refinement, [vocalsBy(-2)])).status).not.toBe('grounded');
+        }
+    );
+
+    it('still grounds a trailing exclamation mark on a linear-gain value clause ("80%!")', () => {
+        expect(outcomeOf(refine(GAIN_CARD, '80%!', [vocalsGain(0.8)])).status).toBe('grounded');
+    });
+
+    it.each([
+        ['mute Bass, never mind', { prompt: 'mute Bass', calls: [bassMute] }, [bassMute], 'never mind'],
+        ["mute Bass, don't do that", { prompt: 'mute Bass', calls: [bassMute] }, [bassMute], "don't do that"],
+        ['never mind', { prompt: 'mute Bass', calls: [bassMute] }, [bassMute], 'never mind'],
+        ['turn Vocals down, never mind', P0_CARD, [vocalsBy(-3)], 'never mind'],
+        ['turn Vocals down, not too loud, never mind', P0_CARD, [vocalsBy(-3)], 'never mind'],
+    ] as const)(
+        'asks %j when a negation-word cancellation cue trails a restatement or stands alone',
+        (refinement, card, calls, asked) => {
+            expect(outcomeOf(refine(card, refinement, calls))).toEqual({
+                status: 'clarify',
+                said: expect.stringContaining(`"${asked}" says what not to do`),
+            });
+        }
+    );
 });

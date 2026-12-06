@@ -19,6 +19,7 @@ import { compileRuntimeDeviceControl } from '../services/compileRuntimeDeviceCon
 import glutenProcessorUrl from '../worklets/glutenProcessor.ts?worker&url';
 
 import { requireSharedArrayBuffer } from './pluginHostingErrors';
+import { requestLatencyReport } from './requestLatencyReport';
 import { telemetryAllocator, createTelemetryReader, GLUTEN_IDX, type TelemetrySlot } from './telemetryAllocator';
 
 // Canonical combined DSP build — the legacy /wasm/gluten/ snapshot goes stale
@@ -66,6 +67,8 @@ export type GlutenNodeResult = {
     disconnect: () => void;
     destroy: () => void;
     ready: Promise<Record<string, unknown>>;
+    /** The engine's latency in frames after every parameter already posted. */
+    requestLatencySamples?: () => Promise<number>;
 };
 
 export function isGlutenDevice(deviceType: string): boolean {
@@ -256,5 +259,6 @@ export async function createGlutenNode(
             node.port.close();
         },
         ready: readyPromise,
+        requestLatencySamples: () => requestLatencyReport(node.port, 'gluten'),
     };
 }
