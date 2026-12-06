@@ -1,5 +1,5 @@
 //! What this host puts on a VST3 plugin's audio buses, agreed once at
-//! activation and unchanged for the instance's life.
+//! activation and replaced together on an I/O or component restart.
 //!
 //! VST3 makes the host responsible for the whole bus picture. `ProcessData`
 //! must carry *every* bus the component declared — a plugin reads
@@ -14,10 +14,15 @@
 //! block. Everything the audio thread needs is a plain channel count it can
 //! index; nothing in this module runs on the audio thread.
 
+use crate::traits::{
+    AudioPort, AudioPortConnection, AudioPortIdentity, AudioPortLayoutUnavailable, AudioPortRole,
+    AudioPortUnavailable, AvailableAudioPort, Vst3LiveAudioPortId,
+};
+use crate::vst3_host::read_string128;
 use vst3::ComPtr;
 use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, IAudioProcessor, IAudioProcessorTrait,
-    IComponent, IComponentTrait, MediaTypes_, SpeakerArr, SpeakerArrangement,
+    IComponent, IComponentTrait, MediaTypes_, SpeakerArr, SpeakerArrangement, String128,
 };
 use vst3::Steinberg::{int32, kResultOk};
 
@@ -127,12 +132,7 @@ pub fn silent_channel_flags(channels: usize) -> u64 {
     (1u64 << channels) - 1
 }
 
-/// Which way an audio bus carries signal, as a refusal names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BusDirection {
-    Input,
-    Output,
-}
+pub use crate::traits::AudioPortDirection as BusDirection;
 
 impl BusDirection {
     const fn label(self) -> &'static str {
@@ -201,8 +201,50 @@ impl std::fmt::Display for BusLayoutError {
 
 impl std::error::Error for BusLayoutError {}
 
+pub(crate) struct NegotiatedBusLayout {
+    pub geometry: BusLayout,
+    pub ports: Result<Vec<AudioPort>, AudioPortLayoutUnavailable>,
+}
+
+#[derive(PartialEq, Eq)]
+struct BusDescription {
+    name: String128,
+    media: int32,
+    direction: int32,
+    bus_type: int32,
+    control_voltage: bool,
+}
+
+impl BusDescription {
+    fn role(&self) -> Option<AudioPortRole> {
+        match self.bus_type {
+            kind if kind == BusTypes_::kMain as int32 => Some(AudioPortRole::Main),
+            kind if kind == BusTypes_::kAux as int32 => Some(AudioPortRole::Auxiliary),
+            _ => None,
+        }
+    }
+}
+
+impl From<&BusInfo> for BusDescription {
+    fn from(info: &BusInfo) -> Self {
+        let mut name = info.name;
+        if let Some(end) = name.iter().position(|unit| *unit == 0) {
+            name[end..].fill(0);
+        }
+        let cv_flag = u32::from_ne_bytes(BusFlags_::kIsControlVoltage.to_ne_bytes());
+        Self {
+            name,
+            media: info.mediaType,
+            direction: info.direction,
+            bus_type: info.busType,
+            control_voltage: (info.flags & cv_flag) != 0,
+        }
+    }
+}
+
 /// What the component says about one audio bus before anything is negotiated.
 struct DeclaredBus {
+    description: Option<BusDescription>,
     channels: usize,
     channels_known: bool,
     is_main: bool,
@@ -233,38 +275,51 @@ fn seed_default_active_buses(buses: &[BusGeometry], active_mask: &mut u64) {
 /// # Safety
 /// `component` must be initialised and inactive, and `processor` must be its
 /// own audio processor: `setBusArrangements` is defined only in that state.
-pub unsafe fn negotiate_bus_layout(
+pub(crate) unsafe fn negotiate_bus_layout(
     component: &ComPtr<IComponent>,
     processor: &ComPtr<IAudioProcessor>,
     active_inputs: &mut u64,
     active_outputs: &mut u64,
     name: &str,
-) -> Result<BusLayout, BusLayoutError> {
+) -> Result<NegotiatedBusLayout, BusLayoutError> {
     // SAFETY: this fn's own contract makes `component` initialised, which is
     // all `declared_buses` requires.
-    let inputs = unsafe { declared_buses(component, BusDirections_::kInput as int32) };
+    let (inputs, inputs_readable) = unsafe { declared_buses(component, BusDirection::Input) };
     // SAFETY: as above; `component` is initialised by this fn's contract.
-    let outputs = unsafe { declared_buses(component, BusDirections_::kOutput as int32) };
+    let (outputs, outputs_readable) = unsafe { declared_buses(component, BusDirection::Output) };
 
     // SAFETY: this fn's contract makes `processor` the audio processor of an
     // initialised, inactive component, the state `setBusArrangements` needs.
     unsafe { negotiate_main_pair(processor, &inputs, &outputs) };
 
-    let layout = BusLayout {
-        // SAFETY: `processor` belongs to an initialised component by this fn's
-        // contract, which is all `getBusArrangement` needs.
-        inputs: unsafe { accepted_geometry(processor, &inputs, BusDirections_::kInput as int32) },
-        // SAFETY: as for the inputs above.
-        outputs: unsafe {
-            accepted_geometry(processor, &outputs, BusDirections_::kOutput as int32)
-        },
+    // SAFETY: the processor is initialised by this fn's contract, which is
+    // all `getBusArrangement` needs.
+    let (input_geometry, mut input_ports) =
+        unsafe { accepted_geometry(processor, &inputs, BusDirection::Input) };
+    // SAFETY: as for the inputs above.
+    let (output_geometry, output_ports) =
+        unsafe { accepted_geometry(processor, &outputs, BusDirection::Output) };
+    let geometry = BusLayout {
+        inputs: input_geometry,
+        outputs: output_geometry,
     };
 
-    seed_default_active_buses(&layout.inputs, active_inputs);
-    seed_default_active_buses(&layout.outputs, active_outputs);
-
-    refuse_unfeedable_main_bus(&layout, name)?;
-    Ok(layout)
+    seed_default_active_buses(&geometry.inputs, active_inputs);
+    seed_default_active_buses(&geometry.outputs, active_outputs);
+    refuse_unfeedable_main_bus(&geometry, name)?;
+    let ports = if !inputs_readable || !outputs_readable {
+        Err(AudioPortLayoutUnavailable::UnreadableMetadata)
+    // SAFETY: the component is still initialised and inactive by this fn's contract.
+    } else if !unsafe {
+        descriptions_match(component, BusDirection::Input, &inputs)
+            && descriptions_match(component, BusDirection::Output, &outputs)
+    } {
+        Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation)
+    } else {
+        input_ports.extend(output_ports);
+        Ok(input_ports)
+    };
+    Ok(NegotiatedBusLayout { geometry, ports })
 }
 
 /// Apply the frozen bus layout's active state for one audio direction: activate
@@ -350,28 +405,25 @@ pub unsafe fn activate_audio_buses(
 ///
 /// # Safety
 /// `component` must be initialised.
-unsafe fn declared_buses(component: &ComPtr<IComponent>, direction: int32) -> Vec<DeclaredBus> {
+unsafe fn declared_buses(
+    component: &ComPtr<IComponent>,
+    direction: BusDirection,
+) -> (Vec<DeclaredBus>, bool) {
+    let direction = direction.vst3_code();
     // SAFETY: the `ComPtr` holds a reference on a live component, initialised
     // by this fn's contract.
-    let count = unsafe { component.getBusCount(MediaTypes_::kAudio as int32, direction) }
-        .clamp(0, MAX_AUDIO_BUSES);
+    let reported_count = unsafe { component.getBusCount(MediaTypes_::kAudio as int32, direction) };
+    let count = reported_count.clamp(0, MAX_AUDIO_BUSES);
 
     let mut buses: Vec<DeclaredBus> = (0..count)
         .map(|index| {
-            // SAFETY: `BusInfo` is a plain C struct of integers and a UTF-16
-            // array, for which all-zero bytes are a valid value.
-            let mut info: BusInfo = unsafe { std::mem::zeroed() };
-            // SAFETY: live, initialised component (this fn's contract); `info`
-            // is a local the plugin writes through for the call's duration only,
-            // and `index` is below the count the component reported.
-            let described = unsafe {
-                component.getBusInfo(MediaTypes_::kAudio as int32, direction, index, &mut info)
-            } == kResultOk;
+            // SAFETY: live initialised component and `index < count` from that component.
+            let info = unsafe { read_bus_info(component, direction, index) };
             // SAFETY: `component` is initialised by this fn's contract.
             let reported = unsafe { processor_arrangement_of(component, direction, index) };
-            let described_channels = described
-                .then(|| usize::try_from(info.channelCount).ok())
-                .flatten();
+            let described_channels = info
+                .as_ref()
+                .and_then(|info| usize::try_from(info.channelCount).ok());
             let (channels, channels_known) = match (described_channels, reported) {
                 (Some(count), _) => (count, true),
                 (None, Some(arrangement)) => (arrangement_channels(arrangement), true),
@@ -380,11 +432,14 @@ unsafe fn declared_buses(component: &ComPtr<IComponent>, direction: int32) -> Ve
             // The flag constant is `c_int` on Windows and `c_uint` elsewhere,
             // while `BusInfo::flags` is always `u32`.
             let default_active_flag = u32::from_ne_bytes(BusFlags_::kDefaultActive.to_ne_bytes());
-            let is_main = described && info.busType == BusTypes_::kMain as int32;
-            let default_active = !described
-                || info.busType != BusTypes_::kAux as int32
-                || (info.flags & default_active_flag) != 0;
+            let is_main = info
+                .as_ref()
+                .is_some_and(|info| info.busType == BusTypes_::kMain as int32);
+            let default_active = info.as_ref().is_none_or(|info| {
+                info.busType != BusTypes_::kAux as int32 || (info.flags & default_active_flag) != 0
+            });
             DeclaredBus {
+                description: info.as_ref().map(BusDescription::from),
                 channels,
                 channels_known,
                 is_main,
@@ -395,7 +450,50 @@ unsafe fn declared_buses(component: &ComPtr<IComponent>, direction: int32) -> Ve
         .collect();
 
     normalize_main_bus(&mut buses);
-    buses
+    (buses, reported_count == count)
+}
+
+/// Read one descriptor without changing the processing layout.
+///
+/// # Safety
+/// The component must be initialised and the index within its reported count.
+unsafe fn read_bus_info(
+    component: &ComPtr<IComponent>,
+    direction: int32,
+    index: int32,
+) -> Option<BusInfo> {
+    // SAFETY: `BusInfo` is a C struct of integers and a fixed UTF-16 array.
+    let mut info: BusInfo = unsafe { std::mem::zeroed() };
+    // SAFETY: the caller supplies an initialised component and a reported
+    // index; `info` is writable for the duration of the call.
+    (unsafe { component.getBusInfo(MediaTypes_::kAudio as int32, direction, index, &mut info) }
+        == kResultOk)
+        .then_some(info)
+}
+
+/// A component may change its bus list inside `setBusArrangements`. An
+/// accepted width belongs to the pre-negotiation descriptor only if the row
+/// still describes the same port. This check never drives activation.
+///
+/// # Safety
+/// The component must be initialised.
+unsafe fn descriptions_match(
+    component: &ComPtr<IComponent>,
+    direction: BusDirection,
+    declared: &[DeclaredBus],
+) -> bool {
+    let direction = direction.vst3_code();
+    // SAFETY: the caller supplies an initialised component.
+    let count = unsafe { component.getBusCount(MediaTypes_::kAudio as int32, direction) };
+    if usize::try_from(count) != Ok(declared.len()) {
+        return false;
+    }
+    declared.iter().enumerate().all(|(index, old)| {
+        // SAFETY: this function's contract makes the component initialised,
+        // and the current count equals `declared.len()`.
+        let info = unsafe { read_bus_info(component, direction, index as int32) };
+        old.description == info.as_ref().map(BusDescription::from)
+    })
 }
 
 /// Enforce the single-main-bus invariant on one direction's declared buses.
@@ -524,22 +622,24 @@ fn requested_arrangements(
 unsafe fn accepted_geometry(
     processor: &ComPtr<IAudioProcessor>,
     declared: &[DeclaredBus],
-    direction: int32,
-) -> Vec<BusGeometry> {
-    build_accepted_geometry(declared, |index| {
+    direction: BusDirection,
+) -> (Vec<BusGeometry>, Vec<AudioPort>) {
+    build_accepted_geometry(declared, direction, |index| {
         let mut arrangement: SpeakerArrangement = SpeakerArr::kEmpty;
         // SAFETY: initialised processor by this fn's contract; `arrangement`
         // is a local the plugin writes for the call's duration only.
-        (unsafe { processor.getBusArrangement(direction, index as int32, &mut arrangement) }
-            == kResultOk)
+        (unsafe {
+            processor.getBusArrangement(direction.vst3_code(), index as int32, &mut arrangement)
+        } == kResultOk)
             .then_some(arrangement)
     })
 }
 
 fn build_accepted_geometry(
     declared: &[DeclaredBus],
+    direction: BusDirection,
     mut reported_arrangement: impl FnMut(usize) -> Option<SpeakerArrangement>,
-) -> Vec<BusGeometry> {
+) -> (Vec<BusGeometry>, Vec<AudioPort>) {
     let mut seen_main = false;
     declared
         .iter()
@@ -549,15 +649,59 @@ fn build_accepted_geometry(
             if is_main {
                 seen_main = true;
             }
-            let accepted = reported_arrangement(index);
-            BusGeometry {
-                channels: accepted.map_or(bus.channels, arrangement_channels),
+            let accepted_channels = reported_arrangement(index).map(arrangement_channels);
+            let geometry = BusGeometry {
+                channels: accepted_channels.unwrap_or(bus.channels),
                 is_main,
                 default_active: bus.default_active,
-                channels_known: bus.channels_known || accepted.is_some(),
-            }
+                channels_known: bus.channels_known || accepted_channels.is_some(),
+            };
+            // The DSP fallback keeps existing plugins running when readback is
+            // missing. It cannot attest that the negotiated width was accepted.
+            let port = describe_audio_port(
+                direction,
+                bus.description.as_ref(),
+                accepted_channels,
+                geometry.is_main,
+            );
+            (geometry, port)
         })
-        .collect()
+        .unzip()
+}
+
+fn describe_audio_port(
+    direction: BusDirection,
+    description: Option<&BusDescription>,
+    channels: Option<usize>,
+    is_programme: bool,
+) -> AudioPort {
+    let role = description.and_then(BusDescription::role);
+    let availability = match (description, channels) {
+        (None, _) | (_, None) => Err(AudioPortUnavailable::UnreadableMetadata),
+        (Some(info), Some(1 | 2))
+            if info.media == MediaTypes_::kAudio as int32
+                && info.direction == direction.vst3_code()
+                && role.is_some()
+                && !info.control_voltage =>
+        {
+            Ok(AvailableAudioPort {
+                identity: AudioPortIdentity::Vst3Live(Vst3LiveAudioPortId::new()),
+                connection: if is_programme {
+                    AudioPortConnection::Programme
+                } else {
+                    AudioPortConnection::Disconnected
+                },
+            })
+        }
+        _ => Err(AudioPortUnavailable::UnsupportedLayout),
+    };
+    AudioPort {
+        direction,
+        name: description.map(|info| read_string128(&info.name)),
+        role,
+        channels,
+        availability,
+    }
 }
 
 fn refuse_unfeedable_main_bus(layout: &BusLayout, name: &str) -> Result<(), BusLayoutError> {
@@ -707,6 +851,7 @@ mod tests {
 
     fn declared(channels: usize, is_main: bool, arrangement: SpeakerArrangement) -> DeclaredBus {
         DeclaredBus {
+            description: None,
             channels,
             channels_known: true,
             is_main,
@@ -776,11 +921,12 @@ mod tests {
             vec![SpeakerArr::kMono, six_ch]
         );
 
-        let geometry = build_accepted_geometry(&unnormalized, |index| match index {
-            0 => Some(SpeakerArr::kStereo),
-            1 => Some(six_ch),
-            _ => None,
-        });
+        let (geometry, _) =
+            build_accepted_geometry(&unnormalized, BusDirection::Input, |index| match index {
+                0 => Some(SpeakerArr::kStereo),
+                1 => Some(six_ch),
+                _ => None,
+            });
         assert_eq!(
             geometry,
             vec![

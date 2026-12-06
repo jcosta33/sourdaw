@@ -603,6 +603,18 @@ unsafe fn component_bus_info(
                 declared.flags,
             )
         };
+        if !bus.is_null() {
+            let name = match declared.bus_type {
+                kind if kind == BusTypes_::kMain as int32 => "Main",
+                kind if kind == BusTypes_::kAux as int32 => "Detector",
+                _ => "Unknown",
+            };
+            // SAFETY: the non-null out-parameter is writable per this fn's contract.
+            let name_out = unsafe { &mut (*bus).name };
+            for (slot, code_unit) in name_out.iter_mut().zip(name.encode_utf16()) {
+                *slot = code_unit;
+            }
+        }
         return kResultOk;
     }
     if index != 0 || component_bus_count(state, media, direction) == 0 {
@@ -3296,19 +3308,65 @@ fn an_instrument_with_no_audio_input_is_handed_no_input_bus() {
 /// invitation to read it.
 #[test]
 fn a_sidechain_bus_is_declared_to_the_plugin_and_flagged_silent() {
+    use crate::traits::{
+        AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortRole,
+        AudioPortUnavailable,
+    };
+
+    let mut control_voltage = FakeBus::aux(SpeakerArr::kMono);
+    control_voltage.flags = BusFlags_::kIsControlVoltage as uint32;
     let state = FakeState::with_buses(
         vec![
             FakeBus::main(SpeakerArr::kStereo),
             FakeBus::aux(SpeakerArr::kMono),
         ],
-        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![FakeBus::main(SpeakerArr::kStereo), control_voltage],
     );
     let mut wrapper = load(&state, COMBINED_CID);
+
+    let ports = wrapper
+        .audio_ports()
+        .expect("the activated component answers");
+    let summary: Vec<_> = ports
+        .iter()
+        .take(3)
+        .map(|port| {
+            let available = port.availability.as_ref().expect("usable VST3 port");
+            assert!(matches!(available.identity, AudioPortIdentity::Vst3Live(_)));
+            (
+                port.direction,
+                port.role.unwrap(),
+                port.channels.unwrap(),
+                available.connection,
+            )
+        })
+        .collect();
+    use AudioPortConnection::{Disconnected, Programme};
+    use AudioPortDirection::{Input, Output};
+    use AudioPortRole::{Auxiliary, Main};
+    assert_eq!(
+        summary,
+        [
+            (Input, Main, 2, Programme),
+            (Input, Auxiliary, 1, Disconnected),
+            (Output, Main, 2, Programme),
+        ]
+    );
+    assert_eq!(ports[1].name.as_deref(), Some("Detector"));
+    assert_ne!(
+        ports[0].availability.as_ref().unwrap().identity,
+        ports[1].availability.as_ref().unwrap().identity,
+    );
+    assert_eq!(ports.len(), 4);
+    assert_eq!(
+        ports[3].availability,
+        Err(AudioPortUnavailable::UnsupportedLayout)
+    );
 
     render(&mut wrapper, 1.0, 8);
 
     assert_eq!(state.observed_inputs(), vec![fed(2), unfed(1)]);
-    assert_eq!(state.observed_outputs(), vec![fed(2)]);
+    assert_eq!(state.observed_outputs(), vec![fed(2), unfed(1)]);
 }
 
 /// Stating the host's own width on the main pair is the whole reason
@@ -3322,6 +3380,16 @@ fn a_surround_capable_plugin_that_accepts_stereo_runs_stereo() {
     );
     let mut wrapper = load(&state, COMBINED_CID);
 
+    let ports = wrapper.audio_ports().expect("negotiated main ports");
+    assert_eq!(ports.len(), 2);
+    for port in ports {
+        assert_eq!(
+            port.channels,
+            Some(2),
+            "the six-channel declaration negotiated stereo"
+        );
+        assert!(port.availability.is_ok());
+    }
     render(&mut wrapper, 1.0, 8);
 
     assert!(
@@ -3520,72 +3588,77 @@ fn a_second_stereo_main_output_bus_does_not_alias_output_scratch() {
 }
 
 /// Bus activation must drive `activateBus` strictly from the frozen `BusLayout`
-/// negotiated by `negotiate_bus_layout`, without re-querying `getBusCount` or
-/// `getBusInfo`: a plugin that mutates its bus declarations after
-/// `setBusArrangements` must still have the negotiated main bus activated and
-/// the negotiated non-main bus deactivated.
+/// negotiated by `negotiate_bus_layout`. A component can change the count or
+/// reorder descriptors in `setBusArrangements`; the changed descriptions must
+/// be unavailable while activation still follows the frozen mapping.
 #[test]
 fn audio_bus_activation_follows_the_frozen_layout_when_bus_info_changes_after_negotiation() {
-    let state = FakeState::with_buses(
-        vec![
-            FakeBus::aux(SpeakerArr::kStereo),
-            FakeBus::main(SpeakerArr::kStereo),
-        ],
-        vec![
-            FakeBus::aux(SpeakerArr::kStereo),
-            FakeBus::main(SpeakerArr::kStereo),
-        ],
-    );
-    *state
-        .buses_after_arrangements
-        .lock()
-        .expect("bus mutation mutex") = Some(FakeBuses {
-        inputs: vec![
+    for reordered_count in [2, 3] {
+        let state = FakeState::with_buses(
+            vec![
+                FakeBus::aux(SpeakerArr::kStereo),
+                FakeBus::main(SpeakerArr::kStereo),
+            ],
+            vec![
+                FakeBus::aux(SpeakerArr::kStereo),
+                FakeBus::main(SpeakerArr::kStereo),
+            ],
+        );
+        let mut reordered = vec![
             FakeBus::main(SpeakerArr::kStereo),
             FakeBus::aux(SpeakerArr::kStereo),
-            FakeBus::main(SpeakerArr::kStereo),
-        ],
-        outputs: vec![
-            FakeBus::main(SpeakerArr::kStereo),
-            FakeBus::aux(SpeakerArr::kStereo),
-            FakeBus::main(SpeakerArr::kStereo),
-        ],
-    });
-    let mut wrapper = load(&state, COMBINED_CID);
+        ];
+        if reordered_count == 3 {
+            reordered.push(FakeBus::main(SpeakerArr::kStereo));
+        }
+        *state
+            .buses_after_arrangements
+            .lock()
+            .expect("bus mutation mutex") = Some(FakeBuses {
+            inputs: reordered.clone(),
+            outputs: reordered,
+        });
+        let mut wrapper = load(&state, COMBINED_CID);
 
-    render(&mut wrapper, 1.0, 8);
+        assert_eq!(
+            wrapper.audio_ports(),
+            Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation),
+            "{reordered_count} buses after negotiation"
+        );
+        render(&mut wrapper, 1.0, 8);
 
-    let expected_frozen = vec![
-        BusGeometry {
-            channels: 2,
-            is_main: false,
-            default_active: false,
-            channels_known: true,
-        },
-        BusGeometry {
-            channels: 2,
-            is_main: true,
-            default_active: true,
-            channels_known: true,
-        },
-    ];
-    assert_eq!(wrapper.bus_layout.inputs, expected_frozen);
-    assert_eq!(wrapper.bus_layout.outputs, expected_frozen);
-    assert_eq!(
-        state.audio_bus_activations(),
-        vec![
-            (BusDirections_::kInput as int32, 0, false),
-            (BusDirections_::kInput as int32, 1, true),
-            (BusDirections_::kOutput as int32, 0, false),
-            (BusDirections_::kOutput as int32, 1, true),
-        ]
-    );
-    assert_eq!(state.observed_inputs(), vec![unfed(2), fed(2)]);
-    assert_eq!(state.observed_outputs(), vec![unfed(2), fed(2)]);
-    assert!(
-        !state.active_null_buffer_violation.load(Ordering::Acquire),
-        "an active bus with channels > 0 received a null channelBuffers32 pointer"
-    );
+        let expected_frozen = vec![
+            BusGeometry {
+                channels: 2,
+                is_main: false,
+                default_active: false,
+                channels_known: true,
+            },
+            BusGeometry {
+                channels: 2,
+                is_main: true,
+                default_active: true,
+                channels_known: true,
+            },
+        ];
+        assert_eq!(wrapper.bus_layout.inputs, expected_frozen);
+        assert_eq!(wrapper.bus_layout.outputs, expected_frozen);
+        assert_eq!(
+            state.audio_bus_activations(),
+            vec![
+                (BusDirections_::kInput as int32, 0, false),
+                (BusDirections_::kInput as int32, 1, true),
+                (BusDirections_::kOutput as int32, 0, false),
+                (BusDirections_::kOutput as int32, 1, true),
+            ]
+        );
+        assert_eq!(state.observed_inputs(), vec![unfed(2), fed(2)]);
+        assert_eq!(state.observed_outputs(), vec![unfed(2), fed(2)]);
+        assert!(
+            !state.active_null_buffer_violation.load(Ordering::Acquire),
+            "an active bus with channels > 0 received a null channelBuffers32 pointer"
+        );
+    }
 }
 
 /// When a secondary bus starts active by default — either because the plugin
@@ -3677,18 +3750,22 @@ fn an_inactive_aux_bus_still_loads_when_activate_bus_returns_not_implemented() {
 /// deactivation succeeds, bus 1 is deactivated and loading succeeds cleanly.
 #[test]
 fn an_undescribed_or_unknown_type_secondary_bus_fails_closed_on_deactivation() {
+    use crate::traits::AudioPortUnavailable;
+
     let cases = [
         (
             "getBusInfo fails",
             FakeBus::undescribed(SpeakerArr::kStereo),
+            AudioPortUnavailable::UnreadableMetadata,
         ),
         (
             "unknown busType",
             FakeBus::unknown_type(SpeakerArr::kStereo, 99),
+            AudioPortUnavailable::UnsupportedLayout,
         ),
     ];
 
-    for (label, secondary_output) in cases {
+    for (label, secondary_output, reason) in cases {
         let refusing = FakeState::with_buses(
             vec![FakeBus::main(SpeakerArr::kStereo)],
             vec![FakeBus::main(SpeakerArr::kStereo), secondary_output],
@@ -3723,6 +3800,12 @@ fn an_undescribed_or_unknown_type_secondary_bus_fails_closed_on_deactivation() {
             vec![FakeBus::main(SpeakerArr::kStereo), secondary_output],
         );
         let mut wrapper = load(&accepting, COMBINED_CID);
+        let ports = wrapper
+            .audio_ports()
+            .expect("the component's other ports were readable");
+        assert_eq!(ports.len(), 3);
+        assert_eq!(ports[2].channels, Some(2));
+        assert_eq!(ports[2].availability, Err(reason), "{label}");
         render(&mut wrapper, 1.0, 8);
 
         assert_eq!(
@@ -3757,6 +3840,7 @@ fn an_undescribed_or_unknown_type_secondary_bus_fails_closed_on_deactivation() {
 /// null bus.
 #[test]
 fn a_previously_activated_bus_that_becomes_aux_after_io_changed_must_deactivate() {
+    use crate::traits::{AudioPortConnection, AudioPortDirection, AudioPortLayoutUnavailable};
     let state = FakeState::with_buses(
         vec![FakeBus::main(SpeakerArr::kStereo)],
         vec![FakeBus::main(SpeakerArr::kStereo)],
@@ -3794,6 +3878,10 @@ fn a_previously_activated_bus_that_becomes_aux_after_io_changed_must_deactivate(
         !wrapper.activated,
         "wrapper must stay inactive after restart refusal"
     );
+    assert_eq!(
+        wrapper.audio_ports(),
+        Err(AudioPortLayoutUnavailable::Inactive)
+    );
     render(&mut wrapper, 1.0, 8);
     assert!(
         !state.active_null_buffer_violation.load(Ordering::Acquire),
@@ -3806,6 +3894,17 @@ fn a_previously_activated_bus_that_becomes_aux_after_io_changed_must_deactivate(
         vec![FakeBus::main(SpeakerArr::kStereo)],
     );
     let mut ok_wrapper = load(&ok_state, COMBINED_CID);
+    let original_output = ok_wrapper
+        .audio_ports()
+        .unwrap()
+        .iter()
+        .find(|port| port.direction == AudioPortDirection::Output)
+        .unwrap()
+        .availability
+        .as_ref()
+        .unwrap()
+        .identity
+        .clone();
     render(&mut ok_wrapper, 1.0, 8);
 
     ok_state.buses.lock().expect("bus mutex").outputs =
@@ -3814,6 +3913,21 @@ fn a_previously_activated_bus_that_becomes_aux_after_io_changed_must_deactivate(
 
     assert_eq!(ok_wrapper.apply_component_restart().ok(), Some(true));
     assert!(ok_wrapper.activated);
+    let output_ports: Vec<_> = ok_wrapper
+        .audio_ports()
+        .unwrap()
+        .iter()
+        .filter(|port| port.direction == AudioPortDirection::Output)
+        .map(|port| port.availability.as_ref().unwrap())
+        .collect();
+    assert!(output_ports
+        .iter()
+        .all(|port| port.identity != original_output));
+    assert_eq!(
+        output_ports[0].connection,
+        AudioPortConnection::Disconnected
+    );
+    assert_eq!(output_ports[1].connection, AudioPortConnection::Programme);
     render(&mut ok_wrapper, 1.0, 8);
     assert_eq!(
         ok_state.active_buses(BusDirections_::kOutput as int32),

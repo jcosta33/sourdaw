@@ -61,10 +61,12 @@ use crate::parameter_events::{
 use crate::params::PluginParameter;
 use crate::scanner::{category_from_clap_features, owned_feature_list, ScanError};
 use crate::traits::{
-    signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, EditorClosed,
-    EditorVisibility, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
-    HostTransport, HostedPluginRuntime, PluginError, PluginHostRequestNotifier, ProcessMode,
-    ProcessingGate, ServiceChange, SharedEditorWindow, MAX_MIDI_EVENTS_PER_BLOCK,
+    signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
+    AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortLayoutUnavailable,
+    AudioPortRole, AudioPortUnavailable, AvailableAudioPort, EditorClosed, EditorVisibility,
+    EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport,
+    HostedPluginRuntime, PluginError, PluginHostRequestNotifier, ProcessMode, ProcessingGate,
+    ServiceChange, SharedEditorWindow, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::entry::clap_plugin_entry;
@@ -76,7 +78,7 @@ use clap_sys::events::{
     CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE, CLAP_TRANSPORT_IS_PLAYING,
 };
 use clap_sys::ext::audio_ports::{
-    clap_audio_port_info, clap_plugin_audio_ports, CLAP_EXT_AUDIO_PORTS,
+    clap_audio_port_info, clap_plugin_audio_ports, CLAP_AUDIO_PORT_IS_MAIN, CLAP_EXT_AUDIO_PORTS,
 };
 #[cfg(target_os = "windows")]
 use clap_sys::ext::gui::CLAP_WINDOW_API_WIN32;
@@ -100,6 +102,7 @@ use clap_sys::ext::tail::{clap_plugin_tail, CLAP_EXT_TAIL};
 use clap_sys::factory::plugin_factory::{clap_plugin_factory, CLAP_PLUGIN_FACTORY_ID};
 use clap_sys::fixedpoint::{CLAP_BEATTIME_FACTOR, CLAP_SECTIME_FACTOR};
 use clap_sys::host::clap_host;
+use clap_sys::id::CLAP_INVALID_ID;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{clap_process, clap_process_status, CLAP_PROCESS_ERROR, CLAP_PROCESS_TAIL};
 use clap_sys::stream::{clap_istream, clap_ostream};
@@ -364,6 +367,9 @@ type PortBuffers = (Box<[f32]>, Vec<*mut f32>, Vec<clap_audio_buffer>);
 /// ports" — the spec's own words — so it is handed zero buffers and its slot
 /// passes audio through, which is the truthful treatment of a note effect.
 struct AudioBusLayout {
+    ports: Vec<AudioPort>,
+    programme_input_channels: usize,
+    programme_output_channels: usize,
     /// One flat sample scratch per direction, sized to that direction's
     /// declared channels × MAX_BUFFER and carved up per port by the buffer
     /// tables below. Channels past the engine's stereo pair stay zeroed on the
@@ -394,6 +400,9 @@ impl AudioBusLayout {
     /// The layout of a plugin that declares no audio ports.
     fn portless() -> Self {
         Self {
+            ports: Vec::new(),
+            programme_input_channels: 0,
+            programme_output_channels: 0,
             input_scratch: Box::new([]),
             output_scratch: Box::new([]),
             input_channel_ptrs: Vec::new(),
@@ -452,6 +461,9 @@ impl AudioBusLayout {
         let (output_scratch, output_channel_ptrs, output_buffers) =
             build(output_ports, PortDirection::Output)?;
         Ok(Self {
+            ports: Vec::new(),
+            programme_input_channels: input_ports.first().copied().unwrap_or(0) as usize,
+            programme_output_channels: output_ports.first().copied().unwrap_or(0) as usize,
             input_scratch,
             output_scratch,
             input_channel_ptrs,
@@ -460,6 +472,53 @@ impl AudioBusLayout {
             output_buffers,
         })
     }
+}
+
+fn describe_audio_ports(
+    direction: AudioPortDirection,
+    descriptors: &[clap_audio_port_info],
+) -> impl Iterator<Item = AudioPort> + '_ {
+    // CLAP requires the single marked main port, when present, to be first.
+    // The callback retains its first-row mapping for old or malformed plugins.
+    let malformed_roles = descriptors
+        .iter()
+        .skip(1)
+        .any(|port| port.flags & CLAP_AUDIO_PORT_IS_MAIN != 0);
+    descriptors.iter().enumerate().map(move |(index, info)| {
+        let name = bounded_clap_name(&info.name);
+        let role = if info.flags & CLAP_AUDIO_PORT_IS_MAIN != 0 {
+            AudioPortRole::Main
+        } else {
+            AudioPortRole::Auxiliary
+        };
+        let duplicate_id = descriptors
+            .iter()
+            .enumerate()
+            .any(|(other_index, other)| other_index != index && other.id == info.id);
+        let availability = if info.id == CLAP_INVALID_ID || duplicate_id {
+            Err(AudioPortUnavailable::AmbiguousIdentity)
+        } else if malformed_roles || !matches!(info.channel_count, 1 | 2) {
+            Err(AudioPortUnavailable::UnsupportedLayout)
+        } else if name.is_none() {
+            Err(AudioPortUnavailable::UnreadableMetadata)
+        } else {
+            Ok(AvailableAudioPort {
+                identity: AudioPortIdentity::Clap(info.id),
+                connection: if index == 0 {
+                    AudioPortConnection::Programme
+                } else {
+                    AudioPortConnection::Disconnected
+                },
+            })
+        };
+        AudioPort {
+            direction,
+            name,
+            role: Some(role),
+            channels: Some(info.channel_count as usize),
+            availability,
+        }
+    })
 }
 
 /// Empty input events list (no MIDI/parameter events for now).
@@ -1227,7 +1286,7 @@ fn state_load_result(plugin_name: &str, loaded: bool) -> Result<(), ClapError> {
 /// NUL somewhere; a name that fills the array reads past it. The scanner has
 /// always failed closed on exactly this; the runtime host owes it the same
 /// refusal rather than an unbounded read.
-fn bounded_parameter_name(value: &[std::os::raw::c_char]) -> Option<String> {
+fn bounded_clap_name(value: &[std::os::raw::c_char]) -> Option<String> {
     let length = value.iter().position(|character| *character == 0)?;
     let bytes = value[..length]
         .iter()
@@ -1914,7 +1973,7 @@ impl ClapWrapper {
         // SAFETY: non-null (checked above); CLAP keeps an extension struct valid for
         // the life of the instance, which outlives this call.
         let audio_ports = unsafe { &*extension };
-        let read_direction = |is_input: bool| -> Result<Vec<u32>, ClapError> {
+        let read_direction = |is_input: bool| -> Result<Vec<clap_audio_port_info>, ClapError> {
             let direction = if is_input {
                 PortDirection::Input
             } else {
@@ -1932,7 +1991,7 @@ impl ClapWrapper {
             let get = audio_ports
                 .get
                 .ok_or(ClapError::AudioPortsNoInfo { direction })?;
-            let mut channels = Vec::with_capacity(count as usize);
+            let mut ports = Vec::with_capacity(count as usize);
             for index in 0..count {
                 // SAFETY: `clap_audio_port_info` is a C struct of integers, a char
                 // array and a raw pointer, for all of which all-zero bytes are valid.
@@ -1942,13 +2001,19 @@ impl ClapWrapper {
                 if !unsafe { get(plugin_ref as *const clap_plugin, index, is_input, &mut info) } {
                     return Err(ClapError::AudioPortNoInfo { direction, index });
                 }
-                channels.push(info.channel_count);
+                ports.push(info);
             }
-            Ok(channels)
+            Ok(ports)
         };
         let inputs = read_direction(true)?;
         let outputs = read_direction(false)?;
-        AudioBusLayout::declared(&inputs, &outputs)
+        let input_widths: Vec<_> = inputs.iter().map(|port| port.channel_count).collect();
+        let output_widths: Vec<_> = outputs.iter().map(|port| port.channel_count).collect();
+        let mut layout = AudioBusLayout::declared(&input_widths, &output_widths)?;
+        layout.ports = describe_audio_ports(AudioPortDirection::Input, &inputs)
+            .chain(describe_audio_ports(AudioPortDirection::Output, &outputs))
+            .collect();
+        Ok(layout)
     }
 
     /// Whether the plugin takes note events in the dialect this host sends.
@@ -3398,11 +3463,7 @@ fn silence_outputs(outputs: &mut [&mut [f32]], num_samples: usize) {
 /// port — the sidechain detector of a compressor tracking the very signal it
 /// was meant to duck against.
 fn fill_input_scratch(audio: &mut AudioBusLayout, inputs: &[&[f32]], n_samp: usize) {
-    let connected_channels = audio
-        .input_buffers
-        .first()
-        .map_or(0, |main_port| main_port.channel_count as usize);
-    let channels = (inputs.len().min(2)).min(connected_channels);
+    let channels = inputs.len().min(2).min(audio.programme_input_channels);
     for (channel, source) in inputs.iter().enumerate().take(channels) {
         let destination = &mut audio.input_scratch[channel * MAX_BUFFER..][..n_samp];
         let len = source.len().min(n_samp);
@@ -3423,10 +3484,7 @@ fn fill_input_scratch(audio: &mut AudioBusLayout, inputs: &[&[f32]], n_samp: usi
 /// every DAW duplicates it to both channels, where a literal copy would leave
 /// the right channel silent.
 fn read_output_scratch(audio: &AudioBusLayout, outputs: &mut [&mut [f32]], n_samp: usize) {
-    let main_port_channels = audio
-        .output_buffers
-        .first()
-        .map_or(0, |main_port| main_port.channel_count as usize);
+    let main_port_channels = audio.programme_output_channels;
     let copy_channel = |channel: usize, out: &mut [f32]| {
         let len = n_samp.min(out.len());
         out[..len].copy_from_slice(&audio.output_scratch[channel * MAX_BUFFER..][..len]);
@@ -4051,7 +4109,7 @@ impl AudioPlugin for ClapWrapper {
             // array the moment it is treated as a C string. A parameter
             // whose name cannot be read within its own bounds is skipped,
             // exactly as one whose `get_info` refused to answer.
-            let Some(name) = bounded_parameter_name(&info.name) else {
+            let Some(name) = bounded_clap_name(&info.name) else {
                 continue;
             };
 
@@ -4111,7 +4169,7 @@ impl AudioPlugin for ClapWrapper {
         if !answered {
             return None;
         }
-        bounded_parameter_name(&buffer).filter(|text| !text.is_empty())
+        bounded_clap_name(&buffer).filter(|text| !text.is_empty())
     }
 
     /// The plugin's saved state, or its refusal to produce one.
@@ -4279,6 +4337,14 @@ impl AudioPlugin for ClapWrapper {
 impl HostedPluginRuntime for ClapWrapper {
     fn is_activated(&self) -> bool {
         ClapWrapper::is_activated(self)
+    }
+
+    fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
+        if self.activated {
+            Ok(&self.audio.ports)
+        } else {
+            Err(AudioPortLayoutUnavailable::Inactive)
+        }
     }
 
     fn processing_gate(&self) -> Arc<ProcessingGate> {
@@ -7476,8 +7542,8 @@ mod tests {
             .collect();
         assert_eq!(
             (input_channels.as_slice(), output_channels.as_slice()),
-            ([2, 1].as_slice(), [2].as_slice()),
-            "stereo main plus mono sidechain in, stereo out — exactly what the plugin declared"
+            ([2, 1].as_slice(), [1, 2, 1].as_slice()),
+            "stereo main plus mono sidechain in, with separate mono and stereo outputs"
         );
 
         // And a plugin that does not implement the extension is portless, which
@@ -7490,6 +7556,7 @@ mod tests {
         let portless = unsafe { ClapWrapper::read_audio_bus_layout(&bare) }
             .expect("a plugin without audio-ports loads");
         assert!(portless.input_buffers.is_empty() && portless.output_buffers.is_empty());
+        assert!(portless.ports.is_empty());
     }
 
     /// The wiring half: a wrapper built by the real load path carries the
@@ -7522,10 +7589,10 @@ mod tests {
                 destroy: Some(port_declaring_plugin_destroy),
                 activate: Some(stub_activate),
                 deactivate: Some(stub_deactivate),
-                start_processing: None,
-                stop_processing: None,
+                start_processing: Some(stub_start_processing),
+                stop_processing: Some(stub_stop_processing),
                 reset: None,
-                process: None,
+                process: Some(stub_process_input_sampling),
                 get_extension: Some(audio_ports_get_extension),
                 on_main_thread: None,
             }))
@@ -7549,7 +7616,7 @@ mod tests {
         };
 
         // SAFETY: a static fake entry with no `init` to have run, live for the process.
-        let wrapper = unsafe {
+        let mut wrapper = unsafe {
             ClapWrapper::load_initialized_entry(
                 &raw const PORT_DECLARING_ENTRY,
                 "org.sourdaw.test.port-declaring",
@@ -7559,34 +7626,97 @@ mod tests {
         }
         .expect("a plugin describing its ports loads");
 
-        let input_channels: Vec<u32> = wrapper
-            .audio
-            .input_buffers
+        use crate::traits::{
+            AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortRole,
+        };
+
+        let ports = wrapper.audio_ports().expect("active CLAP port layout");
+        let actual: Vec<_> = ports
             .iter()
-            .map(|buffer| buffer.channel_count)
+            .take(3)
+            .map(|port| {
+                let usable = port.availability.as_ref().expect("fixture port is usable");
+                (
+                    port.direction,
+                    port.role.unwrap(),
+                    port.name.as_deref().unwrap(),
+                    port.channels.unwrap(),
+                    usable.identity.clone(),
+                    usable.connection,
+                )
+            })
             .collect();
-        let output_channels: Vec<u32> = wrapper
-            .audio
-            .output_buffers
-            .iter()
-            .map(|buffer| buffer.channel_count)
-            .collect();
+        use AudioPortConnection::{Disconnected, Programme};
+        use AudioPortDirection::{Input, Output};
+        use AudioPortRole::{Auxiliary, Main};
         assert_eq!(
-            (input_channels.as_slice(), output_channels.as_slice()),
-            ([2, 1].as_slice(), [2].as_slice()),
-            "the load path wires the declaration into the buffers process will hand the plugin"
+            actual,
+            [
+                (
+                    Input,
+                    Main,
+                    "Main In",
+                    2,
+                    AudioPortIdentity::Clap(91),
+                    Programme
+                ),
+                (
+                    Input,
+                    Auxiliary,
+                    "Detector",
+                    1,
+                    AudioPortIdentity::Clap(42),
+                    Disconnected
+                ),
+                (
+                    Output,
+                    Main,
+                    "Main Out",
+                    1,
+                    AudioPortIdentity::Clap(91),
+                    Programme
+                ),
+            ]
         );
+
+        assert_eq!(ports.len(), 5);
+        for auxiliary in &ports[3..] {
+            assert_eq!(auxiliary.direction, Output);
+            assert_eq!(auxiliary.role, Some(Auxiliary));
+            assert_eq!(
+                auxiliary.availability,
+                Err(AudioPortUnavailable::AmbiguousIdentity)
+            );
+        }
+
+        let stereo = process_stereo_block(&mut wrapper, 0.75, -0.25);
+
+        assert_eq!(
+            stereo,
+            (10.0, 10.0),
+            "only the mono main reaches the return"
+        );
+        assert_eq!(*SAMPLED_INPUT_CHANNELS.lock().unwrap(), [0.75, -0.25, 0.0]);
+        let captured = captured_buffers();
+        assert_eq!((captured.input_count, captured.output_count), (2, 3));
+        assert_eq!(
+            (
+                captured.first_input_channels,
+                captured.second_input_channels
+            ),
+            (2, 1)
+        );
+        assert_eq!(captured.first_output_channels, 1);
     }
 
     /// A plugin's port description, answering the runtime's audio-ports query
-    /// with an asymmetric layout: a stereo main input plus a mono sidechain,
-    /// and a stereo output. Shared by the reader test and the load-wiring test
-    /// so both fail against the same hardcode.
+    /// with an asymmetric layout: stereo programme and mono detector inputs,
+    /// and a mono main output followed by two auxiliary outputs with a duplicate ID.
     unsafe extern "C" fn stub_audio_port_count(_plugin: *const clap_plugin, is_input: bool) -> u32 {
         if is_input {
             2
         } else {
-            1
+            3
         }
     }
 
@@ -7599,18 +7729,28 @@ mod tests {
         if info.is_null() {
             return false;
         }
-        let channel_count = match (is_input, index) {
-            (true, 0) => 2,
-            (true, 1) => 1,
-            (false, 0) => 2,
+        let (id, label, channel_count): (u32, &[u8], u32) = match (is_input, index) {
+            (true, 0) => (91, b"Main In", 2),
+            (true, 1) => (42, b"Detector", 1),
+            (false, 0) => (91, b"Main Out", 1),
+            (false, 1) => (28, b"First Aux", 2),
+            (false, 2) => (28, b"Second Aux", 1),
             _ => return false,
         };
+        let mut name = [0; clap_sys::string_sizes::CLAP_NAME_SIZE];
+        for (slot, byte) in name.iter_mut().zip(label) {
+            *slot = *byte as std::os::raw::c_char;
+        }
         // SAFETY: non-null (checked above); the host passes a live, writable out-param.
         unsafe {
             *info = clap_audio_port_info {
-                id: index,
-                name: [0; clap_sys::string_sizes::CLAP_NAME_SIZE],
-                flags: 0,
+                id,
+                name,
+                flags: if index == 0 {
+                    CLAP_AUDIO_PORT_IS_MAIN
+                } else {
+                    0
+                },
                 channel_count,
                 port_type: ptr::null(),
                 in_place_pair: clap_sys::id::CLAP_INVALID_ID,
@@ -8283,7 +8423,9 @@ mod tests {
         // Keep the output write the other stubs perform, so the block still
         // carries observable audio.
         // SAFETY: forwards the same live process struct the host handed this call.
-        unsafe { stub_process_buffer_capturing(_plugin, process) }
+        unsafe { stub_process_buffer_capturing(_plugin, process) };
+        // SAFETY: the same live process struct lets the test distinguish output ports.
+        unsafe { stub_process_port_distinct_output(_plugin, process) }
     }
 
     fn input_sampling_plugin_ptr() -> *const clap_plugin {
@@ -8330,11 +8472,11 @@ mod tests {
             .map(|byte| *byte as std::os::raw::c_char)
             .collect();
         terminated[..name.len()].copy_from_slice(&name);
-        assert_eq!(bounded_parameter_name(&terminated).as_deref(), Some("Gain"));
+        assert_eq!(bounded_clap_name(&terminated).as_deref(), Some("Gain"));
 
         let unterminated = [b'x' as std::os::raw::c_char; 64];
         assert_eq!(
-            bounded_parameter_name(&unterminated),
+            bounded_clap_name(&unterminated),
             None,
             "a name with no terminator inside its own array cannot be read as a C string"
         );

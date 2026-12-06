@@ -19,11 +19,11 @@ use crate::output_notes::{OutputNoteQueue, OUTPUT_NOTE_CAPACITY};
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    signal_pending_process_refusal, signal_pending_service_change, AudioPlugin,
-    EditorWindowResizer, HostMidiEvent, HostMidiMessage, HostParameterUpdate, HostTransport,
-    HostedPluginRuntime, LatencyChangeNotifier, PluginError, PluginHostRequestNotifier,
-    ProcessMode, ProcessingGate, ServiceChange, DEFAULT_EDITOR_CONTENT_SCALE,
-    MAX_MIDI_EVENTS_PER_BLOCK,
+    signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
+    AudioPortLayoutUnavailable, EditorWindowResizer, HostMidiEvent, HostMidiMessage,
+    HostParameterUpdate, HostTransport, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
+    PluginHostRequestNotifier, ProcessMode, ProcessingGate, ServiceChange,
+    DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use crate::vst3_bus_layout::{
     activate_audio_buses, negotiate_bus_layout, silent_channel_flags, BusDirection, BusGeometry,
@@ -1525,6 +1525,7 @@ pub struct Vst3Wrapper {
 
     /// The audio buses this instance runs with, agreed at activation.
     bus_layout: BusLayout,
+    audio_ports: Result<Vec<AudioPort>, AudioPortLayoutUnavailable>,
     /// Bitmasks of audio buses previously activated by this host (`1u64 << index`),
     /// preserved across `setActive(0)` restarts and mid-pass errors because VST3
     /// `setActive(0)` does not reset per-bus activation state.
@@ -1674,6 +1675,7 @@ impl Vst3Wrapper {
             midi_parameter_scratch: Box::new([(0, 0, 0.0); MAX_MIDI_EVENTS_PER_BLOCK]),
             midi_parameter_count: 0,
             bus_layout: BusLayout::default(),
+            audio_ports: Err(AudioPortLayoutUnavailable::Inactive),
             active_input_buses: 0,
             active_output_buses: 0,
             input_bus_buffers: Vec::new(),
@@ -1730,7 +1732,7 @@ impl Vst3Wrapper {
         // shape is fixed by what the plugin agreed to here.
         // SAFETY: this fn's contract makes the component initialised and
         // inactive and `processor` its own audio processor.
-        let bus_layout = unsafe {
+        let negotiated = unsafe {
             negotiate_bus_layout(
                 component,
                 processor,
@@ -1739,6 +1741,7 @@ impl Vst3Wrapper {
                 self.instance.name(),
             )
         }?;
+        let bus_layout = negotiated.geometry;
 
         // SAFETY: the component is initialised and still inactive, the only
         // state in which bus activation is defined, and `bus_layout` was just
@@ -1791,6 +1794,7 @@ impl Vst3Wrapper {
         self.input_bus_buffers = empty_bus_buffers(bus_layout.inputs.len());
         self.output_bus_buffers = empty_bus_buffers(bus_layout.outputs.len());
         self.bus_layout = bus_layout;
+        self.audio_ports = negotiated.ports;
         self.activated = true;
         self.processing_start_refusals = 0;
         // The first audio block enters the processing state, on the thread VST3
@@ -2866,6 +2870,14 @@ impl AudioPlugin for Vst3Wrapper {
 impl HostedPluginRuntime for Vst3Wrapper {
     fn is_activated(&self) -> bool {
         self.activated
+    }
+
+    fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
+        if self.activated {
+            self.audio_ports.as_deref().map_err(|reason| *reason)
+        } else {
+            Err(AudioPortLayoutUnavailable::Inactive)
+        }
     }
 
     fn processing_gate(&self) -> Arc<ProcessingGate> {
