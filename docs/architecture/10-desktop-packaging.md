@@ -83,6 +83,8 @@ and extracts and runs the Linux x64 AppImage under Xvfb. Each launch uses a fres
 profile and checks the packaged `app://` renderer, a bundled sample, native IPC and
 CLAP discovery through the shipped scanner. Receipts bind those observations to
 the source revision and package checksum.
+Each receipt also records digests from the installed FFmpeg library and legal files. The
+installed Electron license and Chromium notices must match the pinned target before launch.
 
 The macOS packages declare macOS 13.0 (Ventura) as the minimum, following the
 [Electron runtime requirement](https://www.electronjs.org/docs/latest/breaking-changes#removed-macos-12-support).

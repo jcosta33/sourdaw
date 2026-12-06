@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { FuseState, FuseV1Options, FuseVersion, flipFuses, getCurrentFuseWire } from '@electron/fuses';
 import { parse } from 'smol-toml';
@@ -16,6 +16,7 @@ import {
     resolvePackagedResourcesPath,
     type AfterPackContext,
 } from '../flipElectronFuses';
+import { readPackagedRuntimeProvenance } from '../smokeDesktopPackage';
 
 vi.mock('@electron/fuses', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@electron/fuses')>()),
@@ -175,5 +176,84 @@ describe('portable desktop build inputs', () => {
         for (const target of Object.values(config.target ?? {})) {
             expect(target).not.toHaveProperty('ar');
         }
+    });
+});
+
+describe('installed desktop runtime provenance', () => {
+    const layouts = [
+        {
+            platform: 'darwin',
+            arch: 'arm64',
+            launch: 'Contents/MacOS/Sourdaw',
+            library: 'Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Libraries/libffmpeg.dylib',
+            legal: 'Contents/Resources/legal',
+        },
+        { platform: 'win32', arch: 'x64', launch: 'Sourdaw.exe', library: 'ffmpeg.dll', legal: 'resources/legal' },
+        { platform: 'linux', arch: 'x64', launch: 'AppRun', library: 'libffmpeg.so', legal: 'resources/legal' },
+    ] as const;
+
+    function installedFixture(layout: (typeof layouts)[number]) {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-installed-package-'));
+        roots.push(root);
+        const legal = join(root, layout.legal);
+        const library = join(root, layout.library);
+        mkdirSync(legal, { recursive: true });
+        mkdirSync(dirname(library), { recursive: true });
+        writeFileSync(library, layout.platform + ' library');
+        const notices = {
+            'electron-LICENSE.txt': 'electron license',
+            'electron-LICENSES.chromium.html': 'chromium notices',
+            'DEPENDENCY-LICENSES.txt': 'dependency notices',
+            'ELECTRON-SOURCES.json': 'electron source manifest',
+            'RELINKING.md': 'relinking directions',
+            'THIRD-PARTY-NOTICES.md': 'third-party notices',
+        };
+        for (const [name, contents] of Object.entries(notices)) {
+            writeFileSync(join(legal, name), contents);
+        }
+        const contract = {
+            ...ELECTRON_RUNTIME_CONTRACT,
+            licenseSha256: digest(notices['electron-LICENSE.txt']),
+            targets: ELECTRON_RUNTIME_CONTRACT.targets.map((target) => ({
+                ...target,
+                noticesSha256: digest(notices['electron-LICENSES.chromium.html']),
+            })),
+        };
+        return { binary: join(root, layout.launch), contract, legal, library, notices };
+    }
+
+    it.each(layouts)('records the FFmpeg and legal file digests from the $platform installation', async (layout) => {
+        const { binary, contract, notices } = installedFixture(layout);
+        const result = await readPackagedRuntimeProvenance(binary, layout, contract);
+        expect(result).toEqual({
+            electronRevision: contract.revision,
+            ffmpegRevision: contract.ffmpeg.revision,
+            files: expect.arrayContaining([
+                { path: layout.library, sha256: digest(layout.platform + ' library') },
+                ...Object.entries(notices).map(([name, contents]) => ({
+                    path: layout.legal + '/' + name,
+                    sha256: digest(contents),
+                })),
+            ]),
+        });
+        expect(result.files).toHaveLength(7);
+    });
+
+    it('refuses an installed Chromium notice that differs from the pinned target', async () => {
+        const layout = layouts[1];
+        const { binary, contract, legal } = installedFixture(layout);
+        writeFileSync(join(legal, 'electron-LICENSES.chromium.html'), 'different notices');
+        await expect(readPackagedRuntimeProvenance(binary, layout, contract)).rejects.toThrow(
+            'electron-LICENSES.chromium.html does not match the pinned Electron runtime'
+        );
+    });
+
+    it('refuses an empty installed FFmpeg library', async () => {
+        const layout = layouts[2];
+        const { binary, contract, library } = installedFixture(layout);
+        writeFileSync(library, '');
+        await expect(readPackagedRuntimeProvenance(binary, layout, contract)).rejects.toThrow(
+            'libffmpeg.so: expected a nonempty packaged file'
+        );
     });
 });
