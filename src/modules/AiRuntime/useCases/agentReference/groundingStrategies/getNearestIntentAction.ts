@@ -15,8 +15,10 @@ export function getNearestIntentAction(
     const plannedCatalog = catalog.filter((entry) => plannedActionNames.includes(entry.actionType));
     let actionType: string | null = null;
     for (const clause of getPromptClauses(prefix, prefix)) {
-        const intent = resolveClauseActionIntent(clause.masked, plannedCatalog);
-        if (intent) {
+        const intent =
+            resolveClauseActionIntent(clause.masked, plannedCatalog) ??
+            resolveClauseActionIntent(clause.masked, catalog);
+        if (intent !== null && plannedActionNames.includes(intent.actionType)) {
             actionType = intent.actionType;
         }
     }

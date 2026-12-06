@@ -1109,6 +1109,8 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     it('binary-reopens complete pending-draft Undo and discrete Redo patches through the project owner', async () => {
         vi.stubGlobal('indexedDB', new IDBFactory());
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+        const { createControlledLockManager } = await import('#/infra/testing/createControlledLockManager');
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         const callbacks = new Map<number, FrameRequestCallback>();
         let nextId = 0;
         vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
@@ -1148,7 +1150,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
                 [savedN, n],
             ] as const) {
                 const prepared = await prepareExternalProjectDocument(bytes, projectId);
-                expect(await prepared.commit(() => true)).toBe(true);
+                expect(await prepared.commit({ isQuietAtSwitch: () => true })).toMatchObject({ status: 'replaced' });
                 trackStore.hydrate();
                 fermenterStore.set({});
                 expect(committedPatch()).toEqual(expected);
