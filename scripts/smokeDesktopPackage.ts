@@ -124,23 +124,21 @@ export async function readPackagedRuntimeProvenance(
         'packaged legal files must match the source legal tree and Electron notices'
     );
 
-    const inputs: { path: string; expected?: string; origin?: string }[] = [
+    const inputs: { path: string; expected?: { sha256: string; origin: string } }[] = [
         { path: PACKAGED_FFMPEG_PATHS[platform] },
         ...Object.entries(pinnedNotices).map(([name, expected]) => ({
             path: `${legal}/${name}`,
-            expected,
-            origin: 'pinned Electron runtime',
+            expected: { sha256: expected, origin: 'pinned Electron runtime' },
         })),
     ];
     for (const name of publicNames) {
         inputs.push({
             path: `${legal}/${name}`,
-            expected: await sha256(join(sourceLegal, name)),
-            origin: 'source legal file',
+            expected: { sha256: await sha256(join(sourceLegal, name)), origin: 'source legal file' },
         });
     }
     const files = [];
-    for (const { path, expected, origin } of inputs) {
+    for (const { path, expected } of inputs) {
         const installed = await realpath(join(root, path));
         const address = relative(root, installed);
         assert(
@@ -151,7 +149,7 @@ export async function readPackagedRuntimeProvenance(
         assert(metadata.isFile() && metadata.size > 0, `${path}: expected a nonempty packaged file`);
         const digest = await sha256(installed);
         if (expected !== undefined) {
-            assert.equal(digest, expected, `${path} does not match the ${origin}`);
+            assert.equal(digest, expected.sha256, `${path} does not match the ${expected.origin}`);
         }
         files.push({ path, sha256: digest });
     }

@@ -214,7 +214,7 @@ describe('installed desktop runtime provenance', () => {
         const library = join(root, layout.library);
         mkdirSync(legal, { recursive: true });
         mkdirSync(dirname(library), { recursive: true });
-        writeFileSync(library, layout.platform + ' library');
+        writeFileSync(library, `${layout.platform} library`);
         const sourceLegal = join(root, 'source-legal');
         const publicNotices = {
             'Apache-TVM/3rdparty/tvm-ffi/NOTICE': 'nested model notice',
@@ -240,6 +240,7 @@ describe('installed desktop runtime provenance', () => {
                 writeFileSync(path, contents);
             }
         }
+        const noticeDigest = digest(notices['electron-LICENSES.chromium.html']);
         const contract = {
             ...ELECTRON_RUNTIME_CONTRACT,
             licenseSha256: digest(notices['electron-LICENSE.txt']),
@@ -247,7 +248,7 @@ describe('installed desktop runtime provenance', () => {
                 ...target,
                 noticesSha256:
                     target.platform === layout.platform && target.arch === layout.arch
-                        ? digest(notices['electron-LICENSES.chromium.html'])
+                        ? noticeDigest
                         : target.noticesSha256,
             })),
         };
@@ -261,9 +262,9 @@ describe('installed desktop runtime provenance', () => {
             electronRevision: contract.revision,
             ffmpegRevision: contract.ffmpeg.revision,
             files: expect.arrayContaining([
-                { path: layout.library, sha256: digest(layout.platform + ' library') },
+                { path: layout.library, sha256: digest(`${layout.platform} library`) },
                 ...Object.entries(notices).map(([name, contents]) => ({
-                    path: layout.legal + '/' + name,
+                    path: `${layout.legal}/${name}`,
                     sha256: digest(contents),
                 })),
             ]),
