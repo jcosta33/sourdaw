@@ -316,10 +316,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderMicParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderPedalParamWithAudio.ts': 2,
-        // Count provenance: new file entry, measured 2 — the `updateDevicePatch`
-        // import and its single runtime hydration call pushing a persisted
-        // imported `.nam` model onto a newly loaded or reconciled Grinder node.
-        'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts': 2,
+        // Count provenance: measured 4 — `updateDevicePatch` + `updateDeviceParam`
+        // imports and their single runtime hydration calls pushing a persisted
+        // imported `.nam` model (or reverting to built-in + slot) onto a live Grinder.
+        'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts': 4,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `persistDevicePatch` as the reason this codec for Levain's
         // `Device.deviceState` chunk exists: it keeps only finite numbers, so

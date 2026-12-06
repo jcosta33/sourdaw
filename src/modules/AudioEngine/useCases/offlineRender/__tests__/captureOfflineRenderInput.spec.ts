@@ -190,4 +190,29 @@ describe('captureOfflineRenderInput', () => {
         expect(captured.instruments.get('grinder-builtin')).toBe(capturedInstrument);
         expect(captured.nativeDevices.has('grinder-builtin')).toBe(true);
     });
+
+    it('keeps a reverted built-in Grinder carrying stale additive digest words in nativeDevices', () => {
+        const capturedInstrument = vi.fn(async () => {});
+        setAudioDeviceRuntimeSink({ captureOfflineInstrument: vi.fn(() => capturedInstrument) });
+
+        const captured = captureOfflineRenderInput(
+            { durationBeats: 4, sampleRate: 48_000 },
+            {
+                project: makeProjectWithGrinder({
+                    id: 'grinder-reverted-builtin',
+                    parameterValues: {
+                        neuralEnabled: 1,
+                        neuralModelMode: 0,
+                        neuralModelSlot: 2,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                    },
+                }),
+                runtime: makeEmptyRuntime(),
+            }
+        );
+
+        expect(captured.instruments.get('grinder-reverted-builtin')).toBe(capturedInstrument);
+        expect(captured.nativeDevices.has('grinder-reverted-builtin')).toBe(true);
+    });
 });

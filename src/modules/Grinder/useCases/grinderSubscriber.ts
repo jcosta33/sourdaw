@@ -26,7 +26,6 @@ export function initGrinderSubscribers(input: {
         if (payload.deviceType !== DEVICE_TYPE_IDS.grinder) {
             return;
         }
-        grinderNeuralHydration.clearHydrated(payload.deviceId);
         void hydrateGrinderNeuralModelFromProject({
             deviceId: payload.deviceId,
             logger: input.logger,

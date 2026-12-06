@@ -8,7 +8,7 @@ import { type GrinderFactoryPresetAction } from '../../events/grinderAppActions'
 import { resolveGrinderImportedNeuralPatch } from '../../models/GrinderNeuralModelContent';
 import { grinderNeuralLibraryStore } from '../../stores/grinderNeuralLibraryStore';
 import { getGrinderState, replaceGrinderProjectParameters } from '../../stores/grinderStore';
-import { grinderNeuralHydration } from '../grinderNeuralHydrationState';
+import { grinderNeuralHydration, type GrinderExplicitSyncToken } from '../grinderNeuralHydrationState';
 
 import { buildRectifierHeavyPlayback } from './buildRectifierHeavyPlayback';
 import { getRectifierHeavyPresetImage } from './getRectifierHeavyPresetImage';
@@ -61,7 +61,7 @@ export async function applyRectifierHeavyRuntime(
     const { deviceId } = payload;
     const installation = {};
     rectifierHeavyInstallations.set(deviceId, installation);
-    let syncToken: { projectEpoch: number; generation: number } | null = null;
+    let syncToken: GrinderExplicitSyncToken | null = null;
     try {
         const playback = buildRectifierHeavyPlayback(payload, values, readEffectiveValue);
         for (const { parameterId } of playback.web.parameters) {
@@ -78,7 +78,10 @@ export async function applyRectifierHeavyRuntime(
         replaceGrinderProjectParameters(deviceId, values, name);
         await installed;
     } catch (error) {
-        if (syncToken && grinderNeuralHydration.isCurrent(deviceId, syncToken)) {
+        if (syncToken !== null && !grinderNeuralHydration.isExplicitSyncCurrent(deviceId, syncToken)) {
+            return;
+        }
+        if (syncToken !== null) {
             grinderNeuralHydration.clearHydrated(deviceId);
         }
         if (rectifierHeavyInstallations.get(deviceId) !== installation) {

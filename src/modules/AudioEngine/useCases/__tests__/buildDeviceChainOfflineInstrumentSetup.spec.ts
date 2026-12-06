@@ -652,4 +652,121 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         expect(entries).toEqual([]);
         expect(destroy).toHaveBeenCalledTimes(1);
     });
+
+    it('forwards applyPatch to a captured Grinder setup in context.instruments before completeOfflineSetup and propagates failure', async () => {
+        const events: string[] = [];
+        const applyOfflineNeuralPatch = vi.fn((patch: Record<string, unknown>) => {
+            events.push(`apply-patch:${String(patch.neuralModelMode)}`);
+        });
+        const completeOfflineSetup = vi.fn(async () => {
+            events.push('complete-offline-setup');
+        });
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            applyOfflineNeuralPatch,
+            completeOfflineSetup,
+            destroy: vi.fn(),
+        });
+        const capturedSetup = vi.fn(async (input: { applyPatch?: (patch: Record<string, unknown>) => void }) => {
+            events.push('captured-start');
+            input.applyPatch?.({ neuralModelMode: 'imported', modelJson: '{"architecture":"Linear"}' });
+            events.push('captured-end');
+        });
+        const { input, output } = makeChainEnds();
+
+        const entries = await buildDeviceChain(
+            {} as BaseAudioContext,
+            [
+                {
+                    id: 'grinder-captured',
+                    name: 'Grinder',
+                    type: 'grinder',
+                    bypassed: false,
+                    parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                },
+            ],
+            input,
+            output,
+            { instruments: new Map([['grinder-captured', capturedSetup]]) }
+        );
+
+        expect(entries).toHaveLength(1);
+        expect(capturedSetup).toHaveBeenCalledTimes(1);
+        expect(applyOfflineNeuralPatch).toHaveBeenCalledExactlyOnceWith({
+            neuralModelMode: 'imported',
+            modelJson: '{"architecture":"Linear"}',
+        });
+        expect(events).toEqual(['captured-start', 'apply-patch:imported', 'captured-end', 'complete-offline-setup']);
+
+        const destroyFailed = vi.fn();
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            applyOfflineNeuralPatch: vi.fn(),
+            completeOfflineSetup: vi.fn().mockResolvedValue(undefined),
+            destroy: destroyFailed,
+        });
+        const failingCaptured = vi.fn(async () => {
+            throw new Error('Captured Grinder NAM missing');
+        });
+        const ends2 = makeChainEnds();
+
+        await expect(
+            buildDeviceChain(
+                {} as BaseAudioContext,
+                [
+                    {
+                        id: 'grinder-captured-fail',
+                        name: 'Grinder',
+                        type: 'grinder',
+                        bypassed: false,
+                        parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                    },
+                ],
+                ends2.input,
+                ends2.output,
+                { instruments: new Map([['grinder-captured-fail', failingCaptured]]) }
+            )
+        ).rejects.toMatchObject({
+            failureKind: 'offline-grinder-setup',
+            cause: expect.objectContaining({ message: 'Captured Grinder NAM missing' }),
+        });
+        expect(destroyFailed).toHaveBeenCalledTimes(1);
+    });
+
+    it('wraps a contributing Grinder fallback setup failure into OfflineGrinderSetupError and destroys the strategy', async () => {
+        const destroy = vi.fn();
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            destroy,
+        });
+        setAudioDeviceRuntimeSink({
+            prepareOfflineInstrument: () => Promise.reject(new Error('Fallback Grinder NAM missing')),
+        });
+        const { input, output } = makeChainEnds();
+
+        await expect(
+            buildDeviceChain(
+                {} as BaseAudioContext,
+                [
+                    {
+                        id: 'grinder-fallback-fail',
+                        name: 'Grinder',
+                        type: 'grinder',
+                        bypassed: false,
+                        parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                    },
+                ],
+                input,
+                output,
+                { contributesAudio: true }
+            )
+        ).rejects.toMatchObject({
+            failureKind: 'offline-grinder-setup',
+            cause: expect.objectContaining({ message: 'Fallback Grinder NAM missing' }),
+        });
+        expect(destroy).toHaveBeenCalledTimes(1);
+    });
 });

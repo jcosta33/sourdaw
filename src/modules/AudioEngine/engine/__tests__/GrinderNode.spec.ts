@@ -699,6 +699,12 @@ describe('createGrinderNode', () => {
             /GrinderNode offline processor failed/i
         );
         expect(await readyRejection).toBeInstanceOf(Error);
+
+        const unboundNode = await createGrinderNode(new FakeOfflineAudioContext() as unknown as OfflineAudioContext);
+        expect(() => unboundNode.applyOfflineNeuralPatch?.({ neuralModelMode: 'builtin' })).toThrow(
+            /requires an open control target/i
+        );
+        unboundNode.destroy();
     });
     it('posts reset only while the worklet port is open', async () => {
         const node = await createGrinderNode(makeCtx());

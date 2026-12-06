@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createGrinderNode } from '../../../engine/GrinderNode';
+import { createOfflineGrinderSetupError } from '../../../errors/OfflineGrinderSetupError';
 import {
     loadGrinderProcessorConstructor,
     grinderLoadModelCalls,
@@ -395,6 +396,28 @@ describe('offline Grinder startup consumption', () => {
                 message: 'Imported Grinder NAM content is unavailable in the neural library',
             }),
         });
+        expect(worklets[0]!.port.close).toHaveBeenCalledOnce();
+        expect(worklets[0]!.disconnect).toHaveBeenCalledOnce();
+    });
+
+    it('preserves an existing OfflineGrinderSetupError without double-wrapping it on pre-setup hydration failure', async () => {
+        const originalError = createOfflineGrinderSetupError(new Error('already wrapped NAM error'));
+        const building = createNativeDspStrategy(
+            new OfflineContext() as unknown as BaseAudioContext,
+            {
+                id: 'grinder-1',
+                name: 'Grinder',
+                type: 'grinder',
+                bypassed: false,
+                parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+            },
+            async () => {
+                throw originalError;
+            }
+        );
+
+        const caught = await building.catch((error: unknown) => error);
+        expect(caught).toBe(originalError);
         expect(worklets[0]!.port.close).toHaveBeenCalledOnce();
         expect(worklets[0]!.disconnect).toHaveBeenCalledOnce();
     });

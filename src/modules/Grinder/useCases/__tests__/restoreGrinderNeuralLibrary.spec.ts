@@ -5,6 +5,7 @@ import { withGrinderNeuralLibraryWriteLock } from '../../services/withGrinderNeu
 import {
     DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
     grinderNeuralLibraryStore,
+    setGrinderNeuralLibraryState,
 } from '../../stores/grinderNeuralLibraryStore';
 import { restoreGrinderNeuralLibrary } from '../restoreGrinderNeuralLibrary';
 
@@ -100,5 +101,72 @@ describe('restoreGrinderNeuralLibrary use case', () => {
         await Promise.all([lockedWrite, restoring]);
 
         expect(events).toEqual(['write-start', 'write-end', 'restore-read']);
+    });
+
+    it('preserves imported entries and quota error banners when a queued restore finds the store already hydrated', async () => {
+        const gate = Promise.withResolvers<void>();
+        const importedEntry = {
+            id: 'imported-quota',
+            source: 'imported' as const,
+            name: 'Quota Amp',
+            family: 'NAM import',
+            placement: 'amp-capture' as const,
+            description: 'Imported from quota.nam',
+            importedAt: 2,
+            sourceFileName: 'quota.nam',
+            sourceFileText: '{"name":"quota"}',
+            profile: {
+                derivedFrom: 'nam' as const,
+                sourceArchitecture: 'Linear',
+                sourceSampleRate: 48_000,
+                sourceWeightCount: 2,
+                preferredTier: 'standard' as const,
+                inputDrive: 1,
+                asymmetry: 0,
+                outputTrim: 1,
+                contourMix: 0,
+                recurrentBias: 0,
+                convWeights: [[0.1, 0.2, 0.3]] as [number, number, number][],
+                model: null,
+                modelDigest: null,
+            },
+        };
+        const lockedImport = withGrinderNeuralLibraryWriteLock(async () => {
+            await gate.promise;
+            setGrinderNeuralLibraryState({
+                hydrated: true,
+                loading: false,
+                entries: [importedEntry],
+                error: 'Storage is full — the imported neural models could not be saved.',
+            });
+        });
+
+        const restoring = restoreGrinderNeuralLibrary();
+        gate.resolve();
+        await Promise.all([lockedImport, restoring]);
+
+        expect(restoreMock).not.toHaveBeenCalled();
+        expect(grinderNeuralLibraryStore.value?.entries).toEqual([importedEntry]);
+        expect(grinderNeuralLibraryStore.value?.error).toBe(
+            'Storage is full — the imported neural models could not be saved.'
+        );
+        expect(grinderNeuralLibraryStore.value?.loading).toBe(false);
+    });
+
+    it('clears loading, records error, and remains retryable when restoreGrinderNeuralLibraryResult throws', async () => {
+        restoreMock.mockRejectedValueOnce(new Error('IndexedDB transaction aborted'));
+
+        await expect(restoreGrinderNeuralLibrary()).rejects.toThrow('IndexedDB transaction aborted');
+
+        expect(grinderNeuralLibraryStore.value?.loading).toBe(false);
+        expect(grinderNeuralLibraryStore.value?.hydrated).toBe(false);
+        expect(grinderNeuralLibraryStore.value?.error).toBe('IndexedDB transaction aborted');
+
+        restoreMock.mockResolvedValueOnce({ ok: true, entries: [] });
+        await restoreGrinderNeuralLibrary();
+
+        expect(grinderNeuralLibraryStore.value?.hydrated).toBe(true);
+        expect(grinderNeuralLibraryStore.value?.loading).toBe(false);
+        expect(grinderNeuralLibraryStore.value?.error).toBeNull();
     });
 });

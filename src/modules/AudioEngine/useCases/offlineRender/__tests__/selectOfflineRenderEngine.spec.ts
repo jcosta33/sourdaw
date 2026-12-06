@@ -764,7 +764,7 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
             },
         ];
 
-        it('hands a built-in Grinder and a Grinder with no digest or legacy scalar profile to the native engine', async () => {
+        it('hands a built-in Grinder (including one with stale additive digest words) and a Grinder with no digest or legacy scalar profile to the native engine', async () => {
             mocks.availability = { available: true, transport: stubTransport };
             const track = chainedTrack('Chained A', [
                 device({ id: 'grind-1', type: 'grinder', parameterValues: { neuralModelMode: 1 } }),
@@ -772,6 +772,16 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                     id: 'grind-builtin',
                     type: 'grinder',
                     parameterValues: { neuralModelMode: 0, neuralModelSlot: 2 },
+                }),
+                device({
+                    id: 'grind-reverted-builtin',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 0,
+                        neuralModelSlot: 2,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                    },
                 }),
             ]);
 

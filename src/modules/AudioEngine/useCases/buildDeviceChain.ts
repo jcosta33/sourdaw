@@ -7,6 +7,7 @@ import {
     isFaustInstrumentModule,
     isFaustModule,
 } from '#/modules/PluginHost/useCases';
+import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 import { type CapturedOfflineInstrument } from '../engine/audioDeviceRuntimeSink';
 import { isPluginRequiresIsolationError } from '../engine/pluginHostingErrors';
@@ -415,7 +416,7 @@ async function createAndHydrateOfflineDevice({
 }): Promise<AudioDeviceStrategy> {
     const hydrationState = { completed: false };
     const prepare = resolveCapturedOfflineSetup(context.instruments, device.id);
-    const refuseFailure = refuseFaustFailure || device.type === 'grinder';
+    const refuseFailure = refuseFaustFailure || device.type === DEVICE_TYPE_IDS.grinder;
     function runSetup(port: MessagePort, applyPatch?: (patch: Record<string, unknown>) => void): Promise<void> {
         return runOfflineInstrumentSetup({
             device,
@@ -429,7 +430,7 @@ async function createAndHydrateOfflineDevice({
     }
 
     let strategy: AudioDeviceStrategy;
-    if (device.type === 'grinder') {
+    if (device.type === DEVICE_TYPE_IDS.grinder) {
         strategy = await deviceRegistry.createDevice(ctx, device, async ({ port, applyPatch }) => {
             hydrationState.completed = true;
             await runSetup(port, applyPatch);
@@ -449,7 +450,7 @@ async function createAndHydrateOfflineDevice({
         await runSetup(workletPort);
     } catch (error) {
         destroyStrategyQuietly(strategy, device, logger);
-        if (device.type === 'grinder' && !isOfflineGrinderSetupError(error)) {
+        if (device.type === DEVICE_TYPE_IDS.grinder && !isOfflineGrinderSetupError(error)) {
             throw createOfflineGrinderSetupError(error);
         }
         throw error;

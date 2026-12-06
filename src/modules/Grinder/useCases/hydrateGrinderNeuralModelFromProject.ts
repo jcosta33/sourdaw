@@ -1,7 +1,8 @@
 import { type Logger } from '#/infra/logger/types';
 import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { getEligibleDeviceParameterValues } from '#/modules/Arrangement/useCases';
-import { updateDevicePatch } from '#/modules/AudioEngine/useCases';
+import { updateDeviceParam, updateDevicePatch } from '#/modules/AudioEngine/useCases';
+import { GRINDER_NEURAL_DIGEST_PARAM_KEYS } from '#/utils/grinderNeuralParameterLaw';
 
 import {
     needsGrinderNeuralLibraryRestore,
@@ -9,9 +10,10 @@ import {
     type GrinderImportedNeuralPatchResolution,
 } from '../models/GrinderNeuralModelContent';
 import { grinderNeuralLibraryStore } from '../stores/grinderNeuralLibraryStore';
-import { replaceGrinderProjectParameters } from '../stores/grinderStore';
+import { getGrinderState, replaceGrinderProjectParameters } from '../stores/grinderStore';
 
-import { grinderNeuralHydration } from './grinderNeuralHydrationState';
+import { grinderNeuralHydration, type GrinderHydrationToken } from './grinderNeuralHydrationState';
+import { getNeuralModelSlot } from './grinderParamBridge/getNeuralModelSlot';
 import { restoreGrinderNeuralLibrary } from './restoreGrinderNeuralLibrary';
 
 type HydrateGrinderNeuralModelInput = {
@@ -51,6 +53,10 @@ function readLiveGrinderTarget(deviceId: string): LiveGrinderTarget | null {
     return { trackId: target.trackId, deviceId: target.deviceId, parameterValues };
 }
 
+function readLibraryEntries() {
+    return grinderNeuralLibraryStore.value?.entries ?? [];
+}
+
 function shouldAwaitLibraryRestore(resolved: GrinderImportedNeuralPatchResolution): boolean {
     if (grinderNeuralLibraryStore.value?.hydrated) {
         return false;
@@ -59,12 +65,10 @@ function shouldAwaitLibraryRestore(resolved: GrinderImportedNeuralPatchResolutio
 }
 
 function readDigestSignature(parameterValues: Readonly<Record<string, number>>): string {
-    const words: string[] = [];
-    for (let index = 0; index < 4; index += 1) {
-        const value = parameterValues[`neuralCustomModelDigest${index}`];
-        words.push(typeof value === 'number' && Number.isFinite(value) ? String(value) : '');
-    }
-    return words.join(',');
+    return GRINDER_NEURAL_DIGEST_PARAM_KEYS.map((key) => {
+        const value = parameterValues[key];
+        return typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+    }).join(',');
 }
 
 function reportHydrationIssue(
@@ -84,6 +88,23 @@ function reportHydrationIssue(
     logger.warn(`Could not hydrate imported Grinder NAM model for ${live.deviceId}: ${detail}`);
 }
 
+function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: boolean; webOnly: boolean }): void {
+    const wasImportedActive = grinderNeuralHydration.needsBuiltinRevert(live.deviceId);
+    grinderNeuralHydration.recordExplicitSync(live.deviceId, null);
+    if (!wasImportedActive || options.force) {
+        return;
+    }
+    replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
+    pushNeuralPatch(live, { neuralModelMode: 'builtin' }, options.webOnly);
+    if (options.webOnly) {
+        return;
+    }
+    const slot = getNeuralModelSlot(getGrinderState(live.deviceId).patch.neuralModelId);
+    if (slot !== null) {
+        updateDeviceParam(live.trackId, live.deviceId, 'neuralModelSlot', slot);
+    }
+}
+
 function applyResolvedHydration(
     live: LiveGrinderTarget,
     resolved: GrinderImportedNeuralPatchResolution,
@@ -100,52 +121,48 @@ function applyResolvedHydration(
     if (!options.force && grinderNeuralHydration.lastHydratedDigest(live.deviceId) === resolved.modelDigest) {
         return;
     }
-    grinderNeuralHydration.markHydrated(live.deviceId, resolved.modelDigest);
+    if (options.webOnly) {
+        grinderNeuralHydration.markWebHydrated(live.deviceId);
+    } else {
+        grinderNeuralHydration.markHydrated(live.deviceId, resolved.modelDigest);
+    }
     replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
     pushNeuralPatch(live, resolved.patch, options.webOnly);
 }
 
 async function restoreLibraryAndReReadTarget(
     deviceId: string,
-    token: { projectEpoch: number; generation: number },
-    logger: Pick<Logger, 'warn'>
+    token: GrinderHydrationToken,
+    options: { webOnly: boolean; logger: Pick<Logger, 'warn'> }
 ): Promise<{ live: LiveGrinderTarget; resolved: GrinderImportedNeuralPatchResolution } | null> {
     try {
         await restoreGrinderNeuralLibrary();
     } catch (error) {
-        logger.warn(`Failed to restore Grinder neural library for ${deviceId}: ${String(error)}`);
+        options.logger.warn(`Failed to restore Grinder neural library for ${deviceId}: ${String(error)}`);
         return null;
     }
     if (!grinderNeuralHydration.isCurrent(deviceId, token)) {
         return null;
     }
     const current = readLiveGrinderTarget(deviceId);
-    if (!current || !needsGrinderNeuralLibraryRestore(current.parameterValues)) {
+    if (!current) {
         grinderNeuralHydration.clearHydrated(deviceId);
         return null;
     }
-    const resolved = resolveGrinderImportedNeuralPatch(
-        current.parameterValues,
-        grinderNeuralLibraryStore.value?.entries ?? []
-    );
-    return { live: current, resolved };
-}
-
-function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: boolean; webOnly: boolean }): void {
-    const wasHydrated = grinderNeuralHydration.lastHydratedDigest(live.deviceId) !== undefined;
-    grinderNeuralHydration.recordExplicitSync(live.deviceId, null);
-    if (!wasHydrated || options.force) {
-        return;
+    if (!needsGrinderNeuralLibraryRestore(current.parameterValues)) {
+        revertToBuiltinIfHydrated(current, { force: false, webOnly: options.webOnly });
+        return null;
     }
-    replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
-    pushNeuralPatch(live, { neuralModelMode: 'builtin' }, options.webOnly);
+    const resolved = resolveGrinderImportedNeuralPatch(current.parameterValues, readLibraryEntries());
+    return { live: current, resolved };
 }
 
 /**
  * Hydrate a live Grinder node with its persisted imported `.nam` neural model
  * from project truth without requiring `GrinderPanel` to mount. Restores the
  * neural library from IndexedDB on demand, handles CRDT revert-to-builtin
- * transitions, and fences stale async completions across device removal,
+ * transitions (including built-in slot re-selection), isolates Web-only vs
+ * dual CRDT fences, and fences stale async completions across device removal,
  * reload, project switch, or subsequent edits.
  */
 export async function hydrateGrinderNeuralModelFromProject({
@@ -165,10 +182,7 @@ export async function hydrateGrinderNeuralModelFromProject({
     }
 
     let live = initial;
-    let resolved = resolveGrinderImportedNeuralPatch(
-        live.parameterValues,
-        grinderNeuralLibraryStore.value?.entries ?? []
-    );
+    let resolved = resolveGrinderImportedNeuralPatch(live.parameterValues, readLibraryEntries());
     if (
         !force &&
         resolved.status === 'resolved' &&
@@ -177,9 +191,10 @@ export async function hydrateGrinderNeuralModelFromProject({
         return;
     }
 
-    const token = grinderNeuralHydration.begin(deviceId);
+    const token = grinderNeuralHydration.begin(deviceId, webOnly ? 'web' : 'dual');
     if (shouldAwaitLibraryRestore(resolved)) {
-        const refreshed = await restoreLibraryAndReReadTarget(deviceId, token, logger);
+        grinderNeuralHydration.markImportedPending(deviceId);
+        const refreshed = await restoreLibraryAndReReadTarget(deviceId, token, { webOnly, logger });
         if (!refreshed) {
             return;
         }

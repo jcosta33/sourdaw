@@ -1,12 +1,15 @@
 import { restoreGrinderNeuralLibraryResult } from '../repositories/neuralLibraryPersistence/restoreGrinderNeuralLibrary';
 import { withGrinderNeuralLibraryWriteLock } from '../services/withGrinderNeuralLibraryWriteLock';
-import { setGrinderNeuralLibraryState } from '../stores/grinderNeuralLibraryStore';
+import { grinderNeuralLibraryStore, setGrinderNeuralLibraryState } from '../stores/grinderNeuralLibraryStore';
 
 let inFlightRestore: Promise<void> | null = null;
 
 async function runRestore(): Promise<void> {
-    setGrinderNeuralLibraryState({ loading: true, error: null });
     await withGrinderNeuralLibraryWriteLock(async () => {
+        if (grinderNeuralLibraryStore.value?.hydrated) {
+            return;
+        }
+        setGrinderNeuralLibraryState({ loading: true, error: null });
         let result: Awaited<ReturnType<typeof restoreGrinderNeuralLibraryResult>>;
         try {
             result = await restoreGrinderNeuralLibraryResult();

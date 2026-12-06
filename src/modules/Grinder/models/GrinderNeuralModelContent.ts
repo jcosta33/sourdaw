@@ -1,3 +1,9 @@
+import {
+    GRINDER_NEURAL_DIGEST_PARAM_KEYS,
+    GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD,
+    GRINDER_NEURAL_MODEL_MODE_KEY,
+} from '#/utils/grinderNeuralParameterLaw';
+
 import { grinderNeuralModelJson } from './GrinderNeuralModelJson';
 import { grinderNeuralProfileFromParamValues } from './GrinderNeuralProfileParams';
 import { DEFAULT_PATCH, type GrinderImportedNeuralModel, type GrinderNeuralProfile } from './GrinderPatch';
@@ -15,14 +21,13 @@ export type GrinderImportedNeuralPatchResolution =
     | Readonly<{ status: 'unavailable'; reason: string }>
     | Readonly<{ status: 'ambiguous'; reason: string }>;
 
-const DIGEST_PARAM_INDICES = [0, 1, 2, 3] as const;
-
 export function hasGrinderImportedNeuralMode(parameterValues: Readonly<Record<string, unknown>>): boolean {
-    return typeof parameterValues.neuralModelMode === 'number' && parameterValues.neuralModelMode > 0.5;
+    const mode = parameterValues[GRINDER_NEURAL_MODEL_MODE_KEY];
+    return typeof mode === 'number' && mode > GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD;
 }
 
 export function carriesGrinderNeuralModelDigest(parameterValues: Readonly<Record<string, unknown>>): boolean {
-    return DIGEST_PARAM_INDICES.some((index) => typeof parameterValues[`neuralCustomModelDigest${index}`] === 'number');
+    return GRINDER_NEURAL_DIGEST_PARAM_KEYS.some((key) => typeof parameterValues[key] === 'number');
 }
 
 export function needsGrinderNeuralLibraryRestore(parameterValues: Readonly<Record<string, unknown>>): boolean {
