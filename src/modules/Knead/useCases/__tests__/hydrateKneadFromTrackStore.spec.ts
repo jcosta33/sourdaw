@@ -1075,6 +1075,144 @@ describe('hydrateKneadFromTrackStore', () => {
         expect(kneadStore.value?.clips.persisted).toEqual(makeClipState('persisted', { retuneSpeedMs: 45 }));
     });
 
+    it('hydrates multiple changed clips across tracks in one write while preserving unchanged and session-only clips', () => {
+        const unchanged = makeClipState('clip-unchanged', {
+            toleranceCents: 44,
+            blobs: [makeBlob({ id: 'u-1', driftPercent: 11 })],
+        });
+        const sessionOnly = makeClipState('clip-session-only', {
+            toleranceTimeMs: 17,
+            blobs: [makeBlob({ id: 's-1', gainDb: -2 })],
+        });
+        const existingSecond = makeClipState('clip-changed-2', {
+            retuneSpeedMs: 25,
+            toleranceCents: 38,
+            blobs: [makeBlob({ id: 'b-2', vibratoDepthPercent: 22 })],
+        });
+        kneadStore.set({
+            ...defaultKneadState,
+            clips: {
+                'clip-unchanged': unchanged,
+                'clip-session-only': sessionOnly,
+                'clip-changed-2': existingSecond,
+            },
+        });
+
+        const track1 = makeTrack([
+            { id: 'clip-unchanged', kneadState: projectClipKneadState(unchanged) },
+            {
+                id: 'clip-changed-1',
+                kneadState: projectClipKneadState(
+                    makeClipState('clip-changed-1', { retuneSpeedMs: 60, blobs: [makeBlob({ id: 'b-1' })] })
+                ),
+            },
+        ]);
+        const track2: Track = {
+            ...makeTrack([
+                {
+                    id: 'clip-changed-2',
+                    kneadState: projectClipKneadState({ ...existingSecond, retuneSpeedMs: 90 }),
+                },
+                {
+                    id: 'clip-changed-3',
+                    kneadState: projectClipKneadState(
+                        makeClipState('clip-changed-3', { humanizePercent: 15, formantPreserve: false })
+                    ),
+                },
+            ]),
+            id: 'track-2',
+            name: 'Harmony',
+        };
+        trackStore.set({ ...defaultTrackState, tracks: [track1, track2] });
+
+        const setSpy = vi.spyOn(kneadStore, 'set');
+        hydrateKneadFromTrackStore();
+
+        expect(setSpy).toHaveBeenCalledTimes(1);
+        const clips = kneadStore.value?.clips;
+        expect(clips?.['clip-unchanged']).toBe(unchanged);
+        expect(clips?.['clip-session-only']).toBe(sessionOnly);
+        expect(clips?.['clip-changed-1']).toEqual(
+            makeClipState('clip-changed-1', { retuneSpeedMs: 60, blobs: [makeBlob({ id: 'b-1' })] })
+        );
+        expect(clips?.['clip-changed-2']).toEqual({ ...existingSecond, retuneSpeedMs: 90 });
+        expect(clips?.['clip-changed-3']).toEqual(
+            makeClipState('clip-changed-3', { humanizePercent: 15, formantPreserve: false })
+        );
+    });
+
+    it('deduplicates duplicate clip IDs so the last valid clip wins idempotently without losing Knead-only tuning', () => {
+        const blobB = makeBlob({
+            id: 'blob-b',
+            startTime: 1,
+            endTime: 1.5,
+            pitchCenterCents: 6100,
+            originalPitchCenterCents: 6000,
+            driftPercent: 18,
+            gainDb: 3,
+            muted: true,
+        });
+        kneadStore.set({
+            ...defaultKneadState,
+            clips: {
+                'clip-1': makeClipState('clip-1', {
+                    retuneSpeedMs: 25,
+                    toleranceCents: 41,
+                    blobs: [blobB],
+                }),
+            },
+        });
+
+        const earlierDuplicate: ClipKneadState = {
+            retuneSpeedMs: 10,
+            humanizePercent: 40,
+            formantPreserve: true,
+            blobs: [],
+        };
+        const winningDuplicate: ClipKneadState = {
+            retuneSpeedMs: 20,
+            humanizePercent: 40,
+            formantPreserve: true,
+            blobs: [
+                {
+                    id: 'blob-b',
+                    startTime: 1,
+                    endTime: 1.5,
+                    pitchCenterCents: 6250,
+                    pitchCurveCents: [-10, 0, 12],
+                    voicedConfidence: 0.92,
+                },
+            ],
+        };
+        setTrackClips([
+            { id: 'clip-1', kneadState: earlierDuplicate },
+            { id: 'clip-1', kneadState: winningDuplicate },
+        ]);
+
+        const setSpy = vi.spyOn(kneadStore, 'set');
+        hydrateKneadFromTrackStore();
+
+        expect(setSpy).toHaveBeenCalledTimes(1);
+        const hydrated = kneadStore.value?.clips['clip-1'];
+        expect(hydrated?.retuneSpeedMs).toBe(20);
+        expect(hydrated?.toleranceCents).toBe(41);
+        expect(hydrated?.blobs).toEqual([
+            {
+                ...blobB,
+                pitchCenterCents: 6250,
+                originalPitchCenterCents: 6000,
+                driftPercent: 18,
+                gainDb: 3,
+                muted: true,
+            },
+        ]);
+
+        // Re-hydrating the same unchanged duplicate trackStore must be a no-op.
+        setSpy.mockClear();
+        hydrateKneadFromTrackStore();
+        expect(setSpy).not.toHaveBeenCalled();
+    });
+
     it('does nothing when trackStore or kneadStore has not been initialized yet', () => {
         const existing = makeClipState('clip-1');
         kneadStore.set({ ...defaultKneadState, clips: { 'clip-1': existing } });

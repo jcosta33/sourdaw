@@ -1,6 +1,6 @@
-import { trackStore, type Track } from '#/modules/Arrangement/stores';
+import { trackStore, type ClipKneadState, type Track } from '#/modules/Arrangement/stores';
 
-import { isSafeRecordKey } from '../models/KneadSanitizeGuards';
+import { isRecord, isSafeRecordKey } from '../models/KneadSanitizeGuards';
 import { kneadStore, type KneadClipState } from '../stores/kneadStore';
 
 import { expandClipKneadState } from './expandClipKneadState';
@@ -22,6 +22,22 @@ function writeMergedClip(
     return { ...baseClips, [clipId]: hydrated };
 }
 
+function collectProjectedClipStates(tracks: readonly Track[]): Map<string, ClipKneadState> {
+    const byClipId = new Map<string, ClipKneadState>();
+    for (const track of tracks) {
+        for (const clip of track.clips) {
+            if (!clip.kneadState || !isSafeRecordKey(clip.id)) {
+                continue;
+            }
+            if (!isRecord(clip.kneadState) || !Array.isArray(clip.kneadState.blobs)) {
+                continue;
+            }
+            byClipId.set(clip.id, clip.kneadState);
+        }
+    }
+    return byClipId;
+}
+
 function collectMergedClips(
     tracks: readonly Track[],
     baseClips: Record<string, KneadClipState>
@@ -31,18 +47,13 @@ function collectMergedClips(
     // re-hydrations allocate nothing.
     let mergedClips: Record<string, KneadClipState> | null = null;
 
-    for (const track of tracks) {
-        for (const clip of track.clips) {
-            if (!clip.kneadState || !isSafeRecordKey(clip.id)) {
-                continue;
-            }
-            const existing = readOwnClip(mergedClips ?? baseClips, clip.id);
-            const hydrated = expandClipKneadState(clip.id, clip.kneadState, existing);
-            if (!hydrated || hydrated === existing) {
-                continue;
-            }
-            mergedClips = writeMergedClip(baseClips, mergedClips, clip.id, hydrated);
+    for (const [clipId, projected] of collectProjectedClipStates(tracks)) {
+        const existing = readOwnClip(baseClips, clipId);
+        const hydrated = expandClipKneadState(clipId, projected, existing);
+        if (!hydrated || hydrated === existing) {
+            continue;
         }
+        mergedClips = writeMergedClip(baseClips, mergedClips, clipId, hydrated);
     }
 
     return mergedClips;

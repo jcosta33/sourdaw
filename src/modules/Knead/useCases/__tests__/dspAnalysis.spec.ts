@@ -51,6 +51,12 @@ describe('ingestDspAnalysis', () => {
         // Last frame at 0.05 + one hop (0.01) so the final frame's window is
         // covered (see "extends endTime by one hop" test for the rationale).
         expect(blob.endTime).toBeCloseTo(0.06);
+        expect(blob.driftPercent).toBe(0);
+        expect(blob.vibratoDepthPercent).toBe(0);
+        expect(blob.vibratoRateHz).toBe(0);
+        expect(blob.formantShiftCents).toBe(0);
+        expect(blob.gainDb).toBe(0);
+        expect(blob.muted).toBe(false);
     });
 
     it('discards voiced regions shorter than 6 frames', () => {
