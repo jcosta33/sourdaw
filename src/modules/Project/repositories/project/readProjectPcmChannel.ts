@@ -1,7 +1,7 @@
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
 
-const PCM_WINDOW_BYTES = 256 * 1024;
+export const PCM_WINDOW_BYTES = 256 * 1024;
 let pcmReadTail = Promise.resolve();
 
 export type ProjectFileSnapshot = {
@@ -10,11 +10,13 @@ export type ProjectFileSnapshot = {
     slice?: (start: number, end: number) => { arrayBuffer: () => Promise<ArrayBuffer> };
 };
 
+export type ProjectPcmFile = { path: string; byteLength: number; sha256: string };
+
 export async function readProjectPcmChannel(
     file: ProjectFileSnapshot,
-    entry: { path: string; byteLength: number; sha256: string },
+    entry: ProjectPcmFile,
     checkCurrent: () => void,
-    copy: (frames: Float32Array<ArrayBuffer>, startFrame: number) => void
+    copy?: (frames: Float32Array<ArrayBuffer>, startFrame: number) => void
 ): Promise<void> {
     function integrityError(): Error {
         return new Error(`Project file failed integrity verification: ${entry.path}`);
@@ -44,7 +46,7 @@ export async function readProjectPcmChannel(
                 throw integrityError();
             }
             digest.update(new Uint8Array(bytes));
-            copy(new Float32Array(bytes), start / Float32Array.BYTES_PER_ELEMENT);
+            copy?.(new Float32Array(bytes), start / Float32Array.BYTES_PER_ELEMENT);
         }
         if (`sha256:${bytesToHex(digest.digest())}` !== entry.sha256) {
             throw integrityError();

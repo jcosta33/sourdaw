@@ -719,6 +719,9 @@ test.describe('Offline project smoke', () => {
             await useExternalProjectFolder(page, folderPath);
             const name = 'Smoke saved PCM';
             await renameProject(page, name);
+            await page.keyboard.press(`${MODIFIER}+s`);
+            await expect(dirtyIndicator(page)).toHaveCount(0);
+            const existingFolder = await expectCommittedProjectFolder(page, folderPath);
             await page.keyboard.press(`${MODIFIER}+k`);
             await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add Audio Track');
             await page.getByRole('option', { name: 'Add Audio Track' }).click();
@@ -739,6 +742,7 @@ test.describe('Offline project smoke', () => {
             await page.keyboard.press(`${MODIFIER}+s`);
             await expect(dirtyIndicator(page)).toHaveCount(0);
             const savedFolder = await expectCommittedProjectFolder(page, folderPath);
+            expect(savedFolder).toBe(existingFolder);
             const pcmFolder = join(savedFolder, 'pcm');
             const channels = await readdir(pcmFolder);
             expect(channels).toHaveLength(1);
