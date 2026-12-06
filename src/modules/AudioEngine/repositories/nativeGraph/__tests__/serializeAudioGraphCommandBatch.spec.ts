@@ -992,7 +992,7 @@ describe('native NAM protocol migration', () => {
                 },
             ],
         };
-        const materials = { lease: 'consumer-lease', versions: new Map([['take-1', 'publication-7']]) };
+        const materials = { lease: 'consumer-lease', placements: new Map([[1, { materialVersion: 'publication-7' }]]) };
         expect(serializeAudioGraphCommandBatch(batch, materials)).toEqual({
             schemaVersion: 2,
             timelineLease: 'consumer-lease',
@@ -1021,7 +1021,7 @@ describe('native NAM protocol migration', () => {
                 },
             ],
         });
-        expect(() => serializeAudioGraphCommandBatch(batch, { ...materials, versions: new Map() })).toThrow(
+        expect(() => serializeAudioGraphCommandBatch(batch, { ...materials, placements: new Map() })).toThrow(
             'Native clip source "take-1" has no exact material version'
         );
     });

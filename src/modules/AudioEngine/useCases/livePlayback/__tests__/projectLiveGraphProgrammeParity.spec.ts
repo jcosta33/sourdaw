@@ -98,21 +98,31 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type Track } from '#/modules/Arrangement/stores';
+import { trackStore, type Track } from '#/modules/Arrangement/stores';
 
 import { NATIVE_ADDON_FILE } from '../../../../../../electron/native';
 import { type AudioGraphCommand } from '../../../models/AudioGraphBackend';
+import { createNativeLiveGraphBackend } from '../../../repositories/nativeGraph/createNativeLiveGraphBackend';
 import { deinterleaveStereoPcm } from '../../../repositories/nativeGraph/deinterleaveStereoPcm';
-import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
+import { type NativeGraphAvailability } from '../../../repositories/nativeGraph/probeNativeGraphTransport';
+import {
+    type NativeGraphTransport,
+    type NativeTimelineMaterialDescriptor,
+} from '../../../repositories/nativeGraph/nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from '../../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { serializeAudioGraphCommandBatch } from '../../../repositories/nativeGraph/serializeAudioGraphCommandBatch';
 import {
+    offlinePpqEndpointProjectorState,
     type OfflinePpqEndpointProjector,
     type OfflineTempoAtBeatResolver,
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { audioBufferCache, clearRuntimeAudioBufferCache } from '../../../stores/audioBufferCache';
 import { renderOfflineWithNativeEngine } from '../../offlineRender/renderOfflineWithNativeEngine';
+import { primeNativeTimelineSamples } from '../primeNativeTimelineSamples';
 import { projectLiveGraphProgramme } from '../projectLiveGraphProgramme';
 import { projectLiveGraphTopology } from '../projectLiveGraphTopology';
+import { readLiveGraphProgramme } from '../readLiveGraphProgramme';
+import { withNativeTimelineMaterialTransport } from '../../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
 
 const SAMPLE_RATE = 48_000;
 const TEMPO = 120;
@@ -139,17 +149,11 @@ const projectPpqEndpoints: OfflinePpqEndpointProjector = ({ startPpq, endPpq, sa
 };
 const resolveTempoAtBeat: OfflineTempoAtBeatResolver = () => TEMPO;
 
-// ── The seams: the material cache, and lanes the export must not find ─────
+// The desktop availability seam and lanes the export must not find.
+const probeNativeGraphTransport = vi.hoisted(() => vi.fn<() => Promise<NativeGraphAvailability>>());
 
-const mocks = vi.hoisted(() => ({ audioBuffers: new Map<string, AudioBuffer>() }));
-
-vi.mock('../../../stores/audioBufferCache', () => ({
-    audioBufferCache: {
-        readRuntimeMaterialPublication: () => undefined,
-        get: (id: string) => mocks.audioBuffers.get(id),
-        has: (id: string) => mocks.audioBuffers.has(id),
-        set: () => undefined,
-    },
+vi.mock('../../../repositories/nativeGraph/probeNativeGraphTransport', () => ({
+    probeNativeGraphTransport,
 }));
 
 vi.mock('#/modules/Automation/stores', async (importOriginal) => {
@@ -182,6 +186,10 @@ class StubAudioBuffer {
             throw new Error(`StubAudioBuffer has no channel ${String(channel)}`);
         }
         return data;
+    }
+
+    copyFromChannel(destination: Float32Array, channel: number, start = 0): void {
+        destination.set(this.getChannelData(channel).subarray(start, start + destination.length));
     }
 
     copyToChannel(source: Float32Array, channel: number): void {
@@ -670,7 +678,7 @@ function projectLiveTopologyBatch(extraTracks: readonly Track[] = []): readonly 
             changes: [],
             projectPpqEndpoints,
             resolveTempoAtBeat,
-            readBuffer: (bufferId) => mocks.audioBuffers.get(bufferId),
+            readBuffer: (bufferId) => audioBufferCache.get(bufferId),
             compensationDelaySeconds: () => 0,
             loopRegion: null,
         }),
@@ -709,7 +717,7 @@ function projectLiveSessionCommands(options?: {
 
 async function renderLiveLeg(commands: readonly AudioGraphCommand[]): Promise<Float32Array[]> {
     const transport = inProcessNativeTransport(requireNativeHost());
-    const material = nativeTimelineMaterialLeases.createConsumer(transport);
+    const material = nativeTimelineMaterialLeases.createConsumer(transport, undefined, 'live');
     const claim = await material.run(() => material.prepare(commands));
     await material.accept(claim);
     // Straight at the transport, not through `createNativeOfflineGraphBackend`:
@@ -753,13 +761,13 @@ describe('live and export projections render one project the same way (#3068)', 
         // Retire the previous actual native generation before creating this
         // case's privately owned fixture material.
         await nativeTimelineMaterialLeases.retire();
-        mocks.audioBuffers = new Map<string, AudioBuffer>([
+        const buffers: [string, AudioBuffer][] = [
             ['mat-a', createMaterial(2, 220)],
             ['mat-b', createMaterial(1.25, 330)],
             ['bake-1', createMaterial(BAKE_SECONDS, 110)],
-        ]);
-        for (const [id, buffer] of mocks.audioBuffers) {
-            nativeTimelineMaterialLeases.ownSnapshot(id, buffer);
+        ];
+        for (const [id, buffer] of buffers) {
+            audioBufferCache.set(id, buffer);
         }
     });
 
@@ -912,5 +920,741 @@ describe('live and export projections render one project the same way (#3068)', 
             expect(firstDifference(rolled, relocating)).not.toBe(-1);
         },
         30_000
+    );
+});
+
+const LONG_TAKE_ID = 'long-take';
+const MAX_WINDOW_FRAMES = 64;
+const LONG_TAKE_CASES = [
+    { frames: 28_799_999, sourceRate: 48_000, channels: 1 },
+    { frames: 28_800_000, sourceRate: 48_000, channels: 2 },
+    { frames: 28_800_001, sourceRate: 48_000, channels: 1 },
+    { frames: 28_799_999, sourceRate: 96_000, channels: 2 },
+    { frames: 28_800_000, sourceRate: 96_000, channels: 1 },
+    { frames: 28_800_001, sourceRate: 96_000, channels: 2 },
+] as const;
+
+function takeMarker(channel: number, frame: number): number {
+    const step = (frame % 127) / 512;
+    return channel === 0 ? 0.125 + step : -0.5 + step;
+}
+
+function makeVirtualTake({ frames, sourceRate, channels }: (typeof LONG_TAKE_CASES)[number]) {
+    const reads: { start: number; end: number; channel: number }[] = [];
+    let publishing = false;
+    const buffer: AudioBuffer = {
+        length: frames,
+        sampleRate: sourceRate,
+        numberOfChannels: channels,
+        duration: frames / sourceRate,
+        getChannelData() {
+            // The cache makes its own persistence snapshot at publication. Its
+            // storage payload is outside the native transfer tested here.
+            if (publishing) {
+                return new Float32Array(1);
+            }
+            throw new Error('native preparation read the whole virtual take');
+        },
+        copyFromChannel(destination, channel, start = 0) {
+            const end = start + destination.length;
+            if (destination.length > MAX_WINDOW_FRAMES || end > frames) {
+                throw new Error('native preparation read outside a bounded source interval');
+            }
+            reads.push({ start, end, channel });
+            for (let offset = 0; offset < destination.length; offset++) {
+                destination[offset] = takeMarker(channel, start + offset);
+            }
+        },
+        copyToChannel() {
+            throw new Error('the playback fixture must not write PCM');
+        },
+    };
+    function publish() {
+        publishing = true;
+        try {
+            audioBufferCache.set(LONG_TAKE_ID, buffer);
+        } finally {
+            publishing = false;
+        }
+    }
+    return { buffer, reads, publish };
+}
+
+function longTakeTrack(buffer: AudioBuffer, playbackRate = 1): Track {
+    const start = 137;
+    const nearEnd = buffer.length - (8 * buffer.sampleRate * playbackRate) / SAMPLE_RATE;
+    const lengthBeats = 8 / SAMPLE_RATE / SECONDS_PER_BEAT;
+    const makeRegion = (id: string, at: number, offset: number) =>
+        audioClip({
+            id,
+            trackId: 'long-strip',
+            startBeat: at,
+            endBeat: at + lengthBeats,
+            audioOffsetBeats: offset / buffer.sampleRate / SECONDS_PER_BEAT,
+            audioBufferId: LONG_TAKE_ID,
+            ...(playbackRate === 1 ? {} : { stretchMode: 'repitch', stretchRatio: playbackRate }),
+        });
+    return createTrack({
+        id: 'long-strip',
+        gain: 0.5,
+        clips: [makeRegion('trim', 0, start), makeRegion('repeat', 1, start), makeRegion('tail', 2, nearEnd)],
+    });
+}
+
+function longTakeCommands(
+    track: Track,
+    positionSeconds = 0,
+    programme?: Pick<Parameters<typeof readLiveGraphProgramme>[0], 'loopRegion' | 'compensationDelaysByStripId'>
+): readonly AudioGraphCommand[] {
+    const stripTracks = [track];
+    return projectLiveGraphTopology({
+        stripTracks,
+        projectTracks: stripTracks,
+        soloGatedTrackIds: new Set(),
+        vcaMultiplierByTrackId: new Map(),
+        attachedInstanceIds: new Set(),
+        inputMonitoredTrackIds: new Set(),
+        transport: { playing: true, positionSeconds },
+        monitor: 'shadowed',
+        masterGain: 1,
+        programme: readLiveGraphProgramme({
+            stripTracks,
+            attachedInstanceIds: new Set(),
+            sampleRate: SAMPLE_RATE,
+            ...programme,
+        }),
+    });
+}
+
+function boundedTransport() {
+    const applyGraphCommands = vi.fn<NativeGraphTransport['applyGraphCommands']>().mockResolvedValue({
+        acceptance: 'accepted',
+        application: 'applied',
+        runtimeRevision: 1,
+        reports: [],
+    });
+    const native = withNativeTimelineMaterialTransport({
+        applyGraphCommands,
+        registerTimelineSample: vi.fn(),
+        beginLevainBank: vi.fn(),
+        registerLevainSample: vi.fn(),
+        commitLevainBank: vi.fn(),
+        releaseLevainBank: vi.fn(),
+        renderGraphOffline: vi.fn(),
+        mapGraphBatch: vi.fn(),
+    });
+    const descriptors: NativeTimelineMaterialDescriptor[][] = [];
+    const transport = {
+        ...native,
+        timelineSampleLifecycle: vi.fn<NonNullable<NativeGraphTransport['timelineSampleLifecycle']>>(
+            async (request) => {
+                if (request.action === 'prepare') {
+                    descriptors.push([...request.materials]);
+                    for (const { frames } of request.materials) {
+                        if (frames > MAX_WINDOW_FRAMES) {
+                            throw new Error(`native prepare requested ${String(frames)} frames for a short region`);
+                        }
+                    }
+                }
+                return native.timelineSampleLifecycle?.(request);
+            }
+        ),
+        registerTimelineMaterial: vi.fn<NonNullable<NativeGraphTransport['registerTimelineMaterial']>>(async (input) =>
+            native.registerTimelineMaterial?.(input)
+        ),
+    };
+    return { transport, descriptors, applyGraphCommands };
+}
+
+function pauseOperation() {
+    const reached = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    return {
+        reached: reached.promise,
+        release: () => resume.resolve(),
+        async hold() {
+            reached.resolve();
+            await resume.promise;
+        },
+    };
+}
+
+function setLongTakeTrack(track: Track): void {
+    trackStore.set({ tracks: [track], selectedTrackId: null, ghostClips: [] });
+}
+
+function scheduledClips(commands: readonly AudioGraphCommand[]) {
+    return commands.filter((command) => command.kind === 'schedule-clip');
+}
+
+describe('trimmed regions of a long decoded take', () => {
+    beforeEach(async () => {
+        await nativeTimelineMaterialLeases.retire();
+        offlinePpqEndpointProjectorState.project = projectPpqEndpoints;
+        offlinePpqEndpointProjectorState.resolveTempoAtBeat = resolveTempoAtBeat;
+    });
+
+    afterEach(async () => {
+        await nativeTimelineMaterialLeases.retire();
+        offlinePpqEndpointProjectorState.project = null;
+        offlinePpqEndpointProjectorState.resolveTempoAtBeat = null;
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        clearRuntimeAudioBufferCache();
+    });
+
+    it.each(LONG_TAKE_CASES)(
+        'primes and reuses bounded windows from $frames frames at $sourceRate Hz',
+        async (fixture) => {
+            const take = makeVirtualTake(fixture);
+            take.publish();
+            const track = longTakeTrack(take.buffer);
+            setLongTakeTrack(track);
+            const { transport, descriptors, applyGraphCommands } = boundedTransport();
+            probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+
+            await expect(primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE })).resolves.toEqual({
+                outcome: 'primed',
+                sampleIds: [LONG_TAKE_ID],
+            });
+            const headStart = 137;
+            const sourceFrames = fixture.sourceRate === 48_000 ? 8 : 16;
+            const windows = [
+                { start: headStart, end: headStart + sourceFrames + 2 },
+                { start: fixture.frames - sourceFrames, end: fixture.frames },
+            ];
+            const [primed] = descriptors;
+            expect(primed?.map(({ frames }) => frames)).toEqual(windows.map(({ start, end }) => end - start));
+            expect(take.reads).toEqual(
+                windows.flatMap(({ start, end }) =>
+                    Array.from({ length: fixture.channels }, (_, channel) => ({ start, end, channel }))
+                )
+            );
+            const uploads = transport.registerTimelineMaterial.mock.calls.map(([upload]) => upload);
+            expect(uploads).toHaveLength(2);
+            for (const [index, { start, end }] of windows.entries()) {
+                const upload = uploads[index]!;
+                expect(upload).toMatchObject({
+                    sampleId: LONG_TAKE_ID,
+                    version: primed?.[index]?.version,
+                    sampleRate: fixture.sourceRate,
+                    channels: fixture.channels,
+                });
+                const { pcm } = upload;
+                expect(pcm.byteLength).toBe((end - start) * fixture.channels * 4);
+                const bytes = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+                const samples = Array.from({ length: pcm.byteLength / 4 }, (_, sample) =>
+                    bytes.getFloat32(sample * 4, true)
+                );
+                expect(samples).toEqual(
+                    Array.from({ length: end - start }, (_, offset) =>
+                        Array.from({ length: fixture.channels }, (_, channel) => takeMarker(channel, start + offset))
+                    ).flat()
+                );
+            }
+
+            const backend = createNativeLiveGraphBackend({ transport });
+            await expect(backend.apply({ schemaVersion: 1, commands: longTakeCommands(track) })).resolves.toMatchObject(
+                {
+                    acceptance: 'accepted',
+                    application: 'applied',
+                }
+            );
+            expect(descriptors).toEqual([primed, primed]);
+            expect(transport.registerTimelineMaterial).toHaveBeenCalledTimes(2);
+            const clips = applyGraphCommands.mock.calls[0]?.[0].batch.commands
+                .filter((command) => command.kind === 'schedule-clip')
+                .map(({ playback }) => [playback.source.materialVersion, playback.sourceOffsetSeconds]);
+            expect(clips).toEqual([
+                [primed?.[0]?.version, 0],
+                [primed?.[0]?.version, 0],
+                [primed?.[1]?.version, 0],
+            ]);
+            backend.dispose();
+        }
+    );
+
+    it.each(LONG_TAKE_CASES)(
+        'applies bounded windows from $frames frames at $sourceRate Hz with no prime',
+        async (fixture) => {
+            const take = makeVirtualTake(fixture);
+            take.publish();
+            const { transport, descriptors, applyGraphCommands } = boundedTransport();
+            const backend = createNativeLiveGraphBackend({ transport });
+            const commands = longTakeCommands(longTakeTrack(take.buffer));
+
+            await expect(backend.apply({ schemaVersion: 1, commands })).resolves.toMatchObject({
+                acceptance: 'accepted',
+                application: 'applied',
+            });
+            expect(descriptors[0]?.map(({ frames }) => frames)).toEqual(
+                fixture.sourceRate === 48_000 ? [10, 8] : [18, 16]
+            );
+            expect(applyGraphCommands).toHaveBeenCalledOnce();
+            backend.dispose();
+        }
+    );
+
+    it('coalesces overlapping trims and reuses the covered prime after live strips are narrowed', async () => {
+        const take = makeVirtualTake(LONG_TAKE_CASES[1]);
+        take.publish();
+        const track = longTakeTrack(take.buffer);
+        const [head, , tail] = track.clips;
+        const overlapTrack = createTrack({
+            id: 'overlap',
+            clips: [
+                {
+                    ...head!,
+                    id: 'overlap-trim',
+                    trackId: 'overlap',
+                    audioOffsetBeats: 141 / SAMPLE_RATE / SECONDS_PER_BEAT,
+                },
+            ],
+        });
+        trackStore.set({ tracks: [track, overlapTrack], selectedTrackId: null, ghostClips: [] });
+        const { transport, descriptors, applyGraphCommands } = boundedTransport();
+        probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+
+        await expect(primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE })).resolves.toEqual({
+            outcome: 'primed',
+            sampleIds: [LONG_TAKE_ID],
+        });
+        expect(take.reads.filter(({ channel }) => channel === 0).map(({ start, end }) => [start, end])).toEqual([
+            [137, 151],
+            [take.buffer.length - 8, take.buffer.length],
+        ]);
+
+        const backend = createNativeLiveGraphBackend({ transport });
+        const commands = longTakeCommands({
+            ...overlapTrack,
+            clips: [...overlapTrack.clips, { ...tail!, trackId: 'overlap' }],
+        });
+        await expect(backend.apply({ schemaVersion: 1, commands })).resolves.toMatchObject({ application: 'applied' });
+        expect(descriptors[1]).toEqual(descriptors[0]);
+        expect(transport.registerTimelineMaterial).toHaveBeenCalledTimes(2);
+        const clip = applyGraphCommands.mock.calls[0]?.[0].batch.commands.find(
+            (command) => command.kind === 'schedule-clip'
+        );
+        expect(clip?.playback).toMatchObject({
+            source: { sourceId: LONG_TAKE_ID, materialVersion: descriptors[0]?.[0]?.version },
+            sourceOffsetSeconds: 4 / SAMPLE_RATE,
+        });
+        backend.dispose();
+    });
+
+    it('uses one parent source window across a compensated loop split and preserves pass scopes on wire', async () => {
+        const take = makeVirtualTake(LONG_TAKE_CASES[1]);
+        take.publish();
+        const all = longTakeTrack(take.buffer);
+        const track = { ...all, clips: all.clips.slice(0, 1) };
+        const commands = longTakeCommands(track, 0, {
+            loopRegion: { startSeconds: 0, endSeconds: 8 / SAMPLE_RATE },
+            compensationDelaysByStripId: new Map([[track.id, 4 / SAMPLE_RATE]]),
+        });
+        const windows = scheduledClips(commands).map(({ playback }) => ({
+            window: playback.window,
+            passScope: playback.passScope,
+        }));
+        expect(windows).toEqual([
+            { window: { fromFrame: 0, toFrame: 8, atFrame: 4, sampleRate: SAMPLE_RATE }, passScope: 'every-pass' },
+            { window: { fromFrame: 4, toFrame: 8, atFrame: 0, sampleRate: SAMPLE_RATE }, passScope: 'after-wrap' },
+        ]);
+        const { transport, descriptors, applyGraphCommands } = boundedTransport();
+        const backend = createNativeLiveGraphBackend({ transport });
+        await expect(backend.apply({ schemaVersion: 1, commands })).resolves.toMatchObject({ application: 'applied' });
+
+        expect(transport.registerTimelineMaterial).toHaveBeenCalledOnce();
+        const clips = applyGraphCommands.mock.calls[0]?.[0].batch.commands.filter(
+            (command) => command.kind === 'schedule-clip'
+        );
+        expect(
+            clips?.map(({ playback }) => ({
+                window: playback.window,
+                passScope: playback.passScope,
+                source: playback.source,
+                sourceOffsetSeconds: playback.sourceOffsetSeconds,
+            }))
+        ).toEqual(
+            windows.map((window) => ({
+                ...window,
+                source: { sourceId: LONG_TAKE_ID, materialVersion: descriptors[0]?.[0]?.version },
+                sourceOffsetSeconds: 0,
+            }))
+        );
+        backend.dispose();
+    });
+
+    it.each(['same object', 'new object'])(
+        'refuses a prime when the publication changes during the probe with a %s',
+        async (replacement) => {
+            const take = makeVirtualTake(LONG_TAKE_CASES[1]);
+            take.publish();
+            setLongTakeTrack(longTakeTrack(take.buffer));
+            const { transport } = boundedTransport();
+            const probe = pauseOperation();
+            probeNativeGraphTransport.mockImplementation(async () => {
+                await probe.hold();
+                return { available: true, transport };
+            });
+            const pending = primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE });
+            await probe.reached;
+            (replacement === 'same object' ? take : makeVirtualTake(LONG_TAKE_CASES[1])).publish();
+            probe.release();
+
+            await expect(pending).resolves.toMatchObject({
+                outcome: 'declined',
+                reason: expect.stringContaining('publication changed'),
+            });
+            expect(transport.timelineSampleLifecycle).not.toHaveBeenCalled();
+            expect(transport.registerTimelineMaterial).not.toHaveBeenCalled();
+        }
+    );
+
+    it.each([false, true])('refuses replaced live publication while prepare awaits (resident %s)', async (resident) => {
+        const take = makeVirtualTake(LONG_TAKE_CASES[1]);
+        take.publish();
+        const track = longTakeTrack(take.buffer);
+        const { transport, applyGraphCommands } = boundedTransport();
+        if (resident) {
+            setLongTakeTrack(track);
+            probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            await expect(primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE })).resolves.toMatchObject({
+                outcome: 'primed',
+            });
+            transport.registerTimelineMaterial.mockClear();
+        }
+        const gate = pauseOperation();
+        const lifecycle = transport.timelineSampleLifecycle.getMockImplementation()!;
+        transport.timelineSampleLifecycle.mockImplementation(async (request) => {
+            const result = await lifecycle(request);
+            if (request.action === 'prepare') {
+                await gate.hold();
+            }
+            return result;
+        });
+        const backend = createNativeLiveGraphBackend({ transport });
+        const applying = backend.apply({ schemaVersion: 1, commands: longTakeCommands(track) });
+        await gate.reached;
+        (resident ? take : makeVirtualTake(LONG_TAKE_CASES[1])).publish();
+        gate.release();
+
+        await expect(applying).resolves.toMatchObject({
+            application: 'not-applied',
+            reason: expect.stringContaining('publication changed'),
+        });
+        expect(applyGraphCommands).not.toHaveBeenCalled();
+        expect(transport.registerTimelineMaterial).not.toHaveBeenCalled();
+        expect(transport.timelineSampleLifecycle).toHaveBeenCalledWith({
+            action: 'release',
+            lease: expect.any(String),
+        });
+        backend.dispose();
+    });
+
+    it('releases a prime claim that became stale while the previous prime lease was being released', async () => {
+        const take = makeVirtualTake(LONG_TAKE_CASES[1]);
+        take.publish();
+        setLongTakeTrack(longTakeTrack(take.buffer));
+        const { transport } = boundedTransport();
+        probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+        await expect(primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE })).resolves.toMatchObject({
+            outcome: 'primed',
+        });
+        transport.registerTimelineMaterial.mockClear();
+
+        const gate = pauseOperation();
+        const lifecycle = transport.timelineSampleLifecycle.getMockImplementation()!;
+        transport.timelineSampleLifecycle.mockImplementation(async (request) => {
+            const result = await lifecycle(request);
+            if (request.action === 'release') {
+                await gate.hold();
+            }
+            return result;
+        });
+        const pending = primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE });
+        await gate.reached;
+        take.publish();
+        gate.release();
+
+        await expect(pending).resolves.toMatchObject({
+            outcome: 'declined',
+            reason: expect.stringContaining('publication changed'),
+        });
+        expect(transport.registerTimelineMaterial).not.toHaveBeenCalled();
+        const releases = transport.timelineSampleLifecycle.mock.calls.flatMap(([request]) =>
+            request.action === 'release' ? [request.lease] : []
+        );
+        expect(new Set(releases).size).toBe(2);
+    });
+
+    it.each(['republished', 'replaced', 'disposed'])(
+        'fences live admission after the final upload when %s',
+        async (event) => {
+            const take = makeVirtualTake(LONG_TAKE_CASES[1]);
+            take.publish();
+            const track = longTakeTrack(take.buffer);
+            const { transport, applyGraphCommands } = boundedTransport();
+            const gate = pauseOperation();
+            const upload = transport.registerTimelineMaterial.getMockImplementation()!;
+            transport.registerTimelineMaterial
+                .mockImplementationOnce(upload)
+                .mockImplementationOnce(async (request) => {
+                    const result = await upload(request);
+                    await gate.hold();
+                    return result;
+                });
+            const backend = createNativeLiveGraphBackend({ transport });
+            const applying = backend.apply({ schemaVersion: 1, commands: longTakeCommands(track) });
+            await gate.reached;
+            if (event === 'disposed') {
+                backend.dispose();
+            } else {
+                (event === 'republished' ? take : makeVirtualTake(LONG_TAKE_CASES[1])).publish();
+            }
+            gate.release();
+
+            await expect(applying).resolves.toMatchObject({
+                application: 'not-applied',
+                reason: expect.stringContaining(event === 'disposed' ? 'closed' : 'publication changed'),
+            });
+            expect(applyGraphCommands).not.toHaveBeenCalled();
+            expect(transport.timelineSampleLifecycle).toHaveBeenCalledWith({
+                action: 'release',
+                lease: expect.any(String),
+            });
+            backend.dispose();
+        }
+    );
+
+    it('declines a queued buffered apply after its publication is replaced', async () => {
+        const take = makeVirtualTake(LONG_TAKE_CASES[1]);
+        take.publish();
+        const { transport, applyGraphCommands, descriptors } = boundedTransport();
+        const backend = createNativeLiveGraphBackend({ transport });
+        const gate = pauseOperation();
+        const apply = applyGraphCommands.getMockImplementation()!;
+        applyGraphCommands.mockImplementationOnce(async (request) => {
+            await gate.hold();
+            return apply(request);
+        });
+        const blocker = backend.apply({ schemaVersion: 1, commands: [] });
+        await gate.reached;
+        const pending = backend.apply({ schemaVersion: 1, commands: longTakeCommands(longTakeTrack(take.buffer)) });
+        makeVirtualTake(LONG_TAKE_CASES[1]).publish();
+        gate.release();
+
+        await expect(blocker).resolves.toMatchObject({ application: 'applied' });
+        await expect(pending).resolves.toMatchObject({
+            application: 'not-applied',
+            reason: expect.stringContaining('publication changed'),
+        });
+        expect(applyGraphCommands).toHaveBeenCalledOnce();
+        expect(descriptors).toEqual([[]]);
+        backend.dispose();
+    });
+
+    it('keeps a bare placement on accepted historical material but refuses another historical interval held only by prime', async () => {
+        const take = makeVirtualTake(LONG_TAKE_CASES[1]);
+        take.publish();
+        const track = longTakeTrack(take.buffer);
+        setLongTakeTrack(track);
+        const { transport, applyGraphCommands, descriptors } = boundedTransport();
+        probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+        await expect(primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE })).resolves.toMatchObject({
+            outcome: 'primed',
+        });
+
+        const backend = createNativeLiveGraphBackend({ transport });
+        const [head, , tail] = scheduledClips(longTakeCommands(track));
+        await expect(
+            backend.apply({
+                schemaVersion: 1,
+                commands: longTakeCommands({ ...track, clips: track.clips.slice(0, 1) }),
+            })
+        ).resolves.toMatchObject({ application: 'applied' });
+
+        const bare = (command: NonNullable<typeof head>): AudioGraphCommand => ({
+            ...command,
+            playback: { ...command.playback, source: { sourceId: LONG_TAKE_ID } },
+        });
+        makeVirtualTake(LONG_TAKE_CASES[1]).publish();
+        await expect(backend.apply({ schemaVersion: 1, commands: [bare(head!)] })).resolves.toMatchObject({
+            application: 'applied',
+        });
+        await expect(backend.apply({ schemaVersion: 1, commands: [bare(tail!)] })).resolves.toMatchObject({
+            application: 'not-applied',
+            reason: expect.stringContaining('outside its accepted material'),
+        });
+        expect(descriptors.map((rows) => rows.map(({ version }) => version))).toEqual([
+            descriptors[0]?.map(({ version }) => version),
+            [descriptors[0]?.[0]?.version],
+            [descriptors[0]?.[0]?.version],
+        ]);
+        expect(transport.registerTimelineMaterial).toHaveBeenCalledTimes(2);
+        expect(applyGraphCommands).toHaveBeenCalledTimes(2);
+        backend.dispose();
+    });
+
+    it('rejects new bare coverage from a prime that became stale during prepare', async () => {
+        const take = makeVirtualTake(LONG_TAKE_CASES[1]);
+        take.publish();
+        const track = longTakeTrack(take.buffer);
+        setLongTakeTrack(track);
+        const { transport, applyGraphCommands } = boundedTransport();
+        probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+        await expect(primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE })).resolves.toMatchObject({
+            outcome: 'primed',
+        });
+
+        const backend = createNativeLiveGraphBackend({ transport });
+        const [, , tail] = scheduledClips(longTakeCommands(track));
+        await expect(
+            backend.apply({
+                schemaVersion: 1,
+                commands: longTakeCommands({ ...track, clips: track.clips.slice(0, 1) }),
+            })
+        ).resolves.toMatchObject({ application: 'applied' });
+
+        const gate = pauseOperation();
+        const lifecycle = transport.timelineSampleLifecycle.getMockImplementation()!;
+        transport.timelineSampleLifecycle.mockImplementation(async (request) => {
+            const result = await lifecycle(request);
+            if (request.action === 'prepare') {
+                expect(result).toMatchObject({ missing: [] });
+                await gate.hold();
+            }
+            return result;
+        });
+        const pending = backend.apply({
+            schemaVersion: 1,
+            commands: [{ ...tail!, playback: { ...tail!.playback, source: { sourceId: LONG_TAKE_ID } } }],
+        });
+        await gate.reached;
+        take.publish();
+        gate.release();
+
+        await expect(pending).resolves.toMatchObject({
+            application: 'not-applied',
+            reason: expect.stringContaining('publication changed'),
+        });
+        expect(transport.registerTimelineMaterial).toHaveBeenCalledTimes(2);
+        expect(applyGraphCommands).toHaveBeenCalledTimes(1);
+        backend.dispose();
+    });
+
+    it('declines a batch with buffered placements from different authenticated generations', async () => {
+        const take = makeVirtualTake(LONG_TAKE_CASES[1]);
+        take.publish();
+        const [old] = scheduledClips(longTakeCommands(longTakeTrack(take.buffer)));
+        nativeTimelineMaterialLeases.ownSnapshot(LONG_TAKE_ID, take.buffer, take.buffer);
+        const replacement = makeVirtualTake(LONG_TAKE_CASES[1]);
+        replacement.publish();
+        const [incoming] = scheduledClips(longTakeCommands(longTakeTrack(replacement.buffer)));
+        const { transport, applyGraphCommands } = boundedTransport();
+        const backend = createNativeLiveGraphBackend({ transport });
+        await expect(backend.apply({ schemaVersion: 1, commands: [old!, incoming!] })).resolves.toMatchObject({
+            application: 'not-applied',
+            reason: expect.stringContaining('conflicting versions'),
+        });
+        expect(transport.timelineSampleLifecycle).not.toHaveBeenCalled();
+        expect(applyGraphCommands).not.toHaveBeenCalled();
+        backend.dispose();
+    });
+
+    it.runIf(nativeAddonPresent).each(
+        LONG_TAKE_CASES.map((fixture) => ({
+            fixture,
+            playbackRate: fixture.sourceRate === 96_000 && fixture.frames === 28_800_001 ? 1.5 : 1,
+        }))
+    )(
+        'renders trimmed starts, locates, fades and EOF in the native scheduler ($fixture.frames frames at $fixture.sourceRate Hz, $playbackRate×)',
+        async ({ fixture, playbackRate }) => {
+            const deviceRate = 96_000;
+            const clipFrames = 16;
+            const take = makeVirtualTake(fixture);
+            take.publish();
+            const sourceTrack = longTakeTrack(take.buffer, playbackRate);
+            const track: Track = {
+                ...sourceTrack,
+                devices: [
+                    {
+                        id: 'native-gain',
+                        name: 'Native Gain',
+                        type: 'builtin-gain',
+                        bypassed: false,
+                        parameterValues: { 'gain-level': -6 },
+                    },
+                ],
+                clips: sourceTrack.clips.map((clip) =>
+                    clip.id === 'repeat' ? { ...clip, fadeInBeats: 4 / SAMPLE_RATE / SECONDS_PER_BEAT } : clip
+                ),
+            };
+            const native = inProcessNativeTransport(requireNativeHost());
+            const output: Uint8Array[] = [];
+            const transport: NativeGraphTransport = {
+                ...native,
+                async applyGraphCommands({ batch }) {
+                    output.push(
+                        await native.renderGraphOffline({ batch, frames: clipFrames + 1, sampleRate: deviceRate })
+                    );
+                    return {
+                        acceptance: 'accepted',
+                        application: 'applied',
+                        runtimeRevision: output.length,
+                        reports: [],
+                    };
+                },
+            };
+            const backend = createNativeLiveGraphBackend({ transport });
+            async function renderAt(positionSeconds: number) {
+                const result = await backend.apply({
+                    schemaVersion: 1,
+                    replaceTopology: true,
+                    commands: longTakeCommands(track, positionSeconds),
+                });
+                expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied' });
+                return deinterleaveStereoPcm({ bytes: output.at(-1)!, frames: clipFrames + 1 });
+            }
+            const ratio = (fixture.sourceRate / deviceRate) * playbackRate;
+            const gain = 0.5 * 10 ** (-6 / 20);
+            // Absolute source positions, independent of the admitted wire windows.
+            function expectFrame(
+                pcm: Awaited<ReturnType<typeof renderAt>>,
+                outputFrame: number,
+                sourceStart: number,
+                relativeFrame: number
+            ) {
+                // Every short projected clip gets the anti-click edges. The repeat
+                // also authors a fade ending at the same halfway point.
+                const fade = Math.min(relativeFrame, clipFrames - relativeFrame) / (clipFrames / 2);
+                const position = sourceStart + relativeFrame * ratio;
+                const base = Math.floor(position);
+                const next = Math.min(base + 1, fixture.frames - 1);
+                for (const [channel, actual] of [pcm.left, pcm.right].entries()) {
+                    const markerChannel = fixture.channels === 1 ? 0 : channel;
+                    const a = takeMarker(markerChannel, base);
+                    const b = takeMarker(markerChannel, next);
+                    expect(actual[outputFrame]).toBeCloseTo((a + (b - a) * (position - base)) * gain * fade, 6);
+                }
+            }
+            const head = await renderAt(0);
+            expectFrame(head, 0, 137, 0);
+            expectFrame(head, 1, 137, 1);
+            expectFrame(head, 15, 137, 15);
+            expect(head.left[16]).toBe(0);
+            expect(head.right[16]).toBe(0);
+            const located = await renderAt(5 / deviceRate);
+            expectFrame(located, 0, 137, 5);
+            const repeat = await renderAt(0.5);
+            expectFrame(repeat, 0, 137, 0);
+            expectFrame(repeat, 4, 137, 4);
+            expectFrame(repeat, 8, 137, 8);
+            const eof = await renderAt(1 + 14 / deviceRate);
+            const tailStart = fixture.frames - clipFrames * ratio;
+            expectFrame(eof, 0, tailStart, 14);
+            expectFrame(eof, 1, tailStart, 15);
+            expect(eof.left[2]).toBe(0);
+            expect(eof.right[2]).toBe(0);
+            backend.dispose();
+        }
     );
 });
