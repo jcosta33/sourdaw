@@ -4,6 +4,7 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { clampDeviceParamWrite, trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 
 import { audioEngine } from '../../../repositories/createWebAudioEngine';
+import { deviceParameterRuntimeWriteContexts } from '../../../stores/deviceParameterRuntimeWriteOwners';
 import { isDeviceCarriedByNativeSession } from '../../livePlayback/isDeviceCarriedByNativeSession';
 import { sendNativeDeviceParameters } from '../../livePlayback/sendNativeDeviceParameters';
 import { updateWebDeviceParam } from '../updateWebDeviceParam';
@@ -61,14 +62,20 @@ describe('updateWebDeviceParam', () => {
         trackStore.set(null);
     });
 
-    it('clamps and writes only Web Audio without invoking native parameter delivery', () => {
+    it('clamps, forwards runtimeOwner, and writes only Web Audio without invoking native parameter delivery', () => {
         vi.mocked(clampDeviceParamWrite).mockReturnValue(2);
+        const runtimeOwner = Symbol('web-only-owner');
+        let observedOwner: symbol | undefined;
+        vi.mocked(audioEngine.updateDeviceParam).mockImplementationOnce(() => {
+            observedOwner = deviceParameterRuntimeWriteContexts.at(-1)?.owner;
+        });
 
         updateWebDeviceParam({
             trackId: 't1',
             deviceId: 'd-grinder',
             paramId: 'neuralModelSlot',
             value: 9,
+            runtimeOwner,
         });
 
         expect(clampDeviceParamWrite).toHaveBeenCalledExactlyOnceWith({
@@ -76,6 +83,8 @@ describe('updateWebDeviceParam', () => {
             paramId: 'neuralModelSlot',
             value: 9,
         });
+        expect(observedOwner).toBe(runtimeOwner);
+        expect(deviceParameterRuntimeWriteContexts).toEqual([]);
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledExactlyOnceWith('t1', 'd-grinder', 'neuralModelSlot', 2);
         expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
     });

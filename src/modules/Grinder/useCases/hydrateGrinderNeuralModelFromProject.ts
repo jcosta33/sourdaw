@@ -184,34 +184,6 @@ async function restoreLibraryAndReReadTarget(
     return { live: current, resolved };
 }
 
-function canSkipHydrationBeforeBegin(
-    live: LiveGrinderTarget,
-    resolved: GrinderImportedNeuralPatchResolution,
-    force: boolean
-): boolean {
-    if (
-        !force &&
-        resolved.status === 'resolved' &&
-        grinderNeuralHydration.lastHydratedDigest(live.deviceId) === resolved.modelDigest
-    ) {
-        return true;
-    }
-    if (shouldAwaitLibraryRestore(resolved)) {
-        return false;
-    }
-    if (resolved.status === 'none') {
-        grinderNeuralHydration.clearHydratedDigestOnly(live.deviceId);
-        return true;
-    }
-    if (!force && (resolved.status === 'unavailable' || resolved.status === 'ambiguous')) {
-        const detail = buildHydrationIssueDetail(resolved.reason);
-        return (
-            grinderNeuralHydration.lastIssueKey(live.deviceId) === buildHydrationIssueKey(live.parameterValues, detail)
-        );
-    }
-    return false;
-}
-
 /**
  * Hydrate a live Grinder node with its persisted imported `.nam` neural model
  * from project truth without requiring `GrinderPanel` to mount. Restores the
@@ -237,24 +209,28 @@ export async function hydrateGrinderNeuralModelFromProject({
     }
 
     grinderNeuralHydration.markImportedPending(deviceId);
-    let live = initial;
-    let resolved = resolveGrinderImportedNeuralPatch(live.parameterValues, readLibraryEntries());
-    if (canSkipHydrationBeforeBegin(live, resolved, force)) {
+    const resolved = resolveGrinderImportedNeuralPatch(initial.parameterValues, readLibraryEntries());
+    if (
+        !force &&
+        resolved.status === 'resolved' &&
+        grinderNeuralHydration.lastHydratedDigest(deviceId) === resolved.modelDigest
+    ) {
         return;
     }
 
-    const token = grinderNeuralHydration.begin(deviceId, webOnly ? 'web' : 'dual');
-    if (shouldAwaitLibraryRestore(resolved)) {
-        const refreshed = await restoreLibraryAndReReadTarget(deviceId, token, { webOnly, logger });
-        if (!refreshed) {
-            return;
+    const channel = webOnly ? 'web' : 'dual';
+    if (!shouldAwaitLibraryRestore(resolved)) {
+        if (resolved.status === 'resolved') {
+            grinderNeuralHydration.begin(deviceId, channel);
         }
-        live = refreshed.live;
-        resolved = refreshed.resolved;
-    }
-
-    if (!grinderNeuralHydration.isCurrent(deviceId, token)) {
+        applyResolvedHydration(initial, resolved, { force, webOnly, logger });
         return;
     }
-    applyResolvedHydration(live, resolved, { force, webOnly, logger });
+
+    const token = grinderNeuralHydration.begin(deviceId, channel);
+    const refreshed = await restoreLibraryAndReReadTarget(deviceId, token, { webOnly, logger });
+    if (!refreshed) {
+        return;
+    }
+    applyResolvedHydration(refreshed.live, refreshed.resolved, { force, webOnly, logger });
 }

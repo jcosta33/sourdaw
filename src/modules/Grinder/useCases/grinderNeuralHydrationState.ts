@@ -8,12 +8,13 @@ export type GrinderHydrationToken = Readonly<{
 
 export type GrinderExplicitSyncToken = Readonly<{
     projectEpoch: number;
-    dualGeneration: number;
+    syncGeneration: number;
 }>;
 
 let projectEpoch = 0;
 const webGenerationByDevice = new Map<string, number>();
 const dualGenerationByDevice = new Map<string, number>();
+const syncGenerationByDevice = new Map<string, number>();
 const lastHydratedDigestByDevice = new Map<string, string>();
 const lastIssueKeyByDevice = new Map<string, string>();
 const importedActiveDevices = new Set<string>();
@@ -47,11 +48,12 @@ export const grinderNeuralHydration = {
         );
     },
     isExplicitSyncCurrent(deviceId: string, token: GrinderExplicitSyncToken): boolean {
-        return token.projectEpoch === projectEpoch && dualGenerationByDevice.get(deviceId) === token.dualGeneration;
+        return token.projectEpoch === projectEpoch && syncGenerationByDevice.get(deviceId) === token.syncGeneration;
     },
     invalidateDevice(deviceId: string): void {
         bumpChannelGeneration(webGenerationByDevice, deviceId);
         bumpChannelGeneration(dualGenerationByDevice, deviceId);
+        bumpChannelGeneration(syncGenerationByDevice, deviceId);
         lastHydratedDigestByDevice.delete(deviceId);
         lastIssueKeyByDevice.delete(deviceId);
         importedActiveDevices.delete(deviceId);
@@ -69,6 +71,7 @@ export const grinderNeuralHydration = {
         importedActiveDevices.add(deviceId);
     },
     markHydrated(deviceId: string, modelDigest: string): void {
+        bumpChannelGeneration(syncGenerationByDevice, deviceId);
         lastHydratedDigestByDevice.set(deviceId, modelDigest);
         lastIssueKeyByDevice.delete(deviceId);
         importedActiveDevices.add(deviceId);
@@ -98,7 +101,8 @@ export const grinderNeuralHydration = {
         options?: { importedActive?: boolean }
     ): GrinderExplicitSyncToken {
         bumpChannelGeneration(webGenerationByDevice, deviceId);
-        const dualGeneration = bumpChannelGeneration(dualGenerationByDevice, deviceId);
+        bumpChannelGeneration(dualGenerationByDevice, deviceId);
+        const syncGeneration = bumpChannelGeneration(syncGenerationByDevice, deviceId);
         lastIssueKeyByDevice.delete(deviceId);
         if (modelDigest === null) {
             lastHydratedDigestByDevice.delete(deviceId);
@@ -111,12 +115,13 @@ export const grinderNeuralHydration = {
             lastHydratedDigestByDevice.set(deviceId, modelDigest);
             importedActiveDevices.add(deviceId);
         }
-        return { projectEpoch, dualGeneration };
+        return { projectEpoch, syncGeneration };
     },
     resetForProject(): void {
         projectEpoch += 1;
         webGenerationByDevice.clear();
         dualGenerationByDevice.clear();
+        syncGenerationByDevice.clear();
         lastHydratedDigestByDevice.clear();
         lastIssueKeyByDevice.clear();
         importedActiveDevices.clear();

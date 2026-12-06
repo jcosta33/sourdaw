@@ -82,9 +82,11 @@ describe('restoreGrinderNeuralLibrary use case', () => {
 
     it('serializes cold restore behind an in-flight neural library write lock', async () => {
         const events: string[] = [];
+        const writeEntered = Promise.withResolvers<void>();
         const gate = Promise.withResolvers<void>();
         const lockedWrite = withGrinderNeuralLibraryWriteLock(async () => {
             events.push('write-start');
+            writeEntered.resolve();
             await gate.promise;
             events.push('write-end');
         });
@@ -93,8 +95,8 @@ describe('restoreGrinderNeuralLibrary use case', () => {
             return { ok: true, entries: [] };
         });
 
+        await writeEntered.promise;
         const restoring = restoreGrinderNeuralLibrary();
-        await Promise.resolve();
         expect(events).toEqual(['write-start']);
 
         gate.resolve();
@@ -168,5 +170,22 @@ describe('restoreGrinderNeuralLibrary use case', () => {
         expect(grinderNeuralLibraryStore.value?.hydrated).toBe(true);
         expect(grinderNeuralLibraryStore.value?.loading).toBe(false);
         expect(grinderNeuralLibraryStore.value?.error).toBeNull();
+    });
+
+    it('deduplicates concurrent restore calls onto one shared promise even when IndexedDB rejects', async () => {
+        const pendingRead = Promise.withResolvers<{ ok: true; entries: [] }>();
+        restoreMock.mockReturnValueOnce(pendingRead.promise);
+
+        const first = restoreGrinderNeuralLibrary();
+        const second = restoreGrinderNeuralLibrary();
+
+        expect(second).toBe(first);
+
+        pendingRead.reject(new Error('IndexedDB locked'));
+        await expect(first).rejects.toThrow('IndexedDB locked');
+        await expect(second).rejects.toThrow('IndexedDB locked');
+        expect(restoreMock).toHaveBeenCalledTimes(1);
+        expect(grinderNeuralLibraryStore.value?.hydrated).toBe(false);
+        expect(grinderNeuralLibraryStore.value?.loading).toBe(false);
     });
 });

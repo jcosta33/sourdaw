@@ -165,6 +165,7 @@ describe('prepareOfflineDeviceSetup — Proof chain order', () => {
 
 describe('prepareOfflineDeviceSetup — hydration table routing', () => {
     beforeEach(() => {
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
         vi.mocked(getTrackStoreState).mockReset();
         vi.mocked(getTrackStoreState).mockReturnValue({ tracks: [], selectedTrackId: null });
         vi.mocked(prepareOfflineLevain).mockClear();
@@ -172,6 +173,10 @@ describe('prepareOfflineDeviceSetup — hydration table routing', () => {
         vi.mocked(prepareOfflineToaster).mockClear();
         vi.mocked(prepareOfflineGrandBoule).mockClear();
         vi.mocked(prepareOfflineBacteria).mockClear();
+    });
+
+    afterEach(() => {
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
     });
 
     it('routes levain to its own hydration, forwarding the abort signal it needs to cancel a fetch', async () => {
