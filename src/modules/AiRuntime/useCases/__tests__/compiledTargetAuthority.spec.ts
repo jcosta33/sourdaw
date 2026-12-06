@@ -2703,6 +2703,36 @@ describe('compiled mute and solo targets read every stated numeric track positio
             }
         );
 
+        it('refuses unselected clip in "Rename clip selected clip to Track 2."', () => {
+            const result = compileAndBridge(
+                'Rename clip selected clip to Track 2.',
+                [
+                    {
+                        id: 'rename-clip-unselected-lead',
+                        name: 'renameClip',
+                        arguments: { name: 'Track 2' },
+                        selector: {
+                            targetArgument: 'clipId',
+                            entity: 'clip',
+                            where: { name: 'Lead' },
+                            quantity: { unit: 'targets', exactly: 1 },
+                        },
+                    },
+                ],
+                [],
+                renameContext
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                {
+                    index: 0,
+                    name: 'renameClip',
+                    reason: 'Provider target clipId does not match the uniquely grounded project reference',
+                },
+            ]);
+        });
+
         it('grounds selected track in "Rename this track to Track 2."', () => {
             const result = compileAndBridge(
                 'Rename this track to Track 2.',
@@ -3396,6 +3426,45 @@ describe('compiled mute and solo targets read every stated numeric track positio
         it('excludes Vocals and Keys in "Set the volume of every track to -6 dB and do not turn Vocals and Keys down."', () => {
             const result = compileAndBridge(
                 'Set the volume of every track to -6 dB and do not turn Vocals and Keys down.',
+                [everyObjectItem('setTrackGain', { gainDb: -6 }, 'track', 4)],
+                [],
+                unmasteredContext
+            );
+
+            expect(payloadTargets(result)).toEqual([drums.id, bass.id]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK },
+                { index: 1, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK },
+            ]);
+        });
+
+        it('excludes quoted Keys in "Set the volume of every track to -6 dB and do not turn \\"Keys\\" down."', () => {
+            const result = compileAndBridge(
+                'Set the volume of every track to -6 dB and do not turn "Keys" down.',
+                [everyObjectItem('setTrackGain', { gainDb: -6 }, 'track', 4)],
+                [],
+                unmasteredContext
+            );
+
+            expect(payloadTargets(result)).toEqual([vocals.id, drums.id, bass.id]);
+            expect(result.rejections).toEqual([{ index: 1, name: 'setTrackGain', reason: UNAUTHORIZED_TRACK }]);
+        });
+
+        it('does not exclude quoted Keys for setTrackGain in "Set the volume of every track to -6 dB and do not mute \\"Keys\\"."', () => {
+            const result = compileAndBridge(
+                'Set the volume of every track to -6 dB and do not mute "Keys".',
+                [everyObjectItem('setTrackGain', { gainDb: -6 }, 'track', 4)],
+                [],
+                unmasteredContext
+            );
+
+            expect(payloadTargets(result)).toEqual([vocals.id, keys.id, drums.id, bass.id]);
+            expect(result.rejections).toEqual([]);
+        });
+
+        it('excludes quoted Vocals and Keys in "Set the volume of every track to -6 dB and do not turn \\"Vocals\\" and \\"Keys\\" down."', () => {
+            const result = compileAndBridge(
+                'Set the volume of every track to -6 dB and do not turn "Vocals" and "Keys" down.',
                 [everyObjectItem('setTrackGain', { gainDb: -6 }, 'track', 4)],
                 [],
                 unmasteredContext

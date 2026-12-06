@@ -13,6 +13,7 @@ import { ORDINAL_WORDS } from './positionWords';
 type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog>;
 type GroundingCatalogEntry = GroundingCatalog[number];
 
+const GAP_SEPARATOR = '[^\\p{L}\\p{N}□]+';
 const MASKED_REFERENCE_TARGET =
     '(?:(?:the|a|an|my|your|our)\\s+)?(?:(?:audio|midi|bus|folder)\\s+)?(?:tracks?|clips?|channels?|buses|bus)?\\s*(?:clip)?□+';
 const NUMERIC_TRACK_NUMBER_LIST =
@@ -22,7 +23,8 @@ const NUMERIC_TRACK_TARGET = `(?:the\\s+)?(?:tracks?\\s+${NUMERIC_TRACK_NUMBER_L
 const SELECTION_TARGET =
     '(?:this|that|the\\s+(?:selected|current))(?:\\s+(?:audio|midi|bus|folder))?\\s+(?:track|clip|channel|bus)|it|them|this\\s+one|that\\s+one';
 const SINGLE_NEGATED_TARGET = `(?:${MASKED_REFERENCE_TARGET}|${NUMERIC_TRACK_TARGET}|${SELECTION_TARGET})`;
-const NEGATED_TARGET_GAP = `(?:${SINGLE_NEGATED_TARGET})(?:(?:\\s*,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)${SINGLE_NEGATED_TARGET})*`;
+const TARGET_LIST_JOINER = `["'”’]?(?:\\s*,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)["'“‘]?`;
+const NEGATED_TARGET_GAP = `(?:${SINGLE_NEGATED_TARGET})(?:${TARGET_LIST_JOINER}${SINGLE_NEGATED_TARGET})*`;
 
 const NEGATION_CUE_NORMALIZED_PATTERN = /\b(?:do not|don t|dont|never|not)\b/u;
 const ASCII_WORD_PATTERN = /^[a-z0-9]+$/u;
@@ -70,7 +72,7 @@ function matchesNegatedGappedPhrase(clauseMasked: string, phrase: string, clause
             .map(escapeRegExp)
             .join('\\s+');
         const pattern = getCompiledPattern(
-            `(?<![\\p{L}\\p{N}])${head}\\s+${NEGATED_TARGET_GAP}\\s+${tail}(?![\\p{L}\\p{N}])`
+            `(?<![\\p{L}\\p{N}])${head}${GAP_SEPARATOR}${NEGATED_TARGET_GAP}${GAP_SEPARATOR}${tail}(?![\\p{L}\\p{N}])`
         );
         const match = pattern.exec(clauseMasked);
         return (
@@ -96,7 +98,7 @@ function matchesNegatedReferencedPhrase(
     }
     const body = parts
         .map((word) => (word === REFERENCE_PLACEHOLDER ? NEGATED_TARGET_GAP : escapeRegExp(word)))
-        .join('\\s+');
+        .join(GAP_SEPARATOR);
     const pattern = getCompiledPattern(`(?<![\\p{L}\\p{N}□])${body}(?![\\p{L}\\p{N}□])`);
     const match = pattern.exec(clauseMasked);
     return match !== null && isNegatedIntent(clauseMasked, phrase, getMatchNormalizedIndex(clauseMasked, match.index));
