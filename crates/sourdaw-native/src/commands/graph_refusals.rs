@@ -441,6 +441,9 @@ pub(crate) enum GraphRefusal {
         device_id: String,
         key: String,
     },
+    HostedInstanceAlreadyInChain {
+        instance_id: String,
+    },
     HostedInstanceNotAttached {
         device_id: String,
         instance_id: String,
@@ -936,6 +939,9 @@ impl fmt::Display for GraphRefusal {
                 f,
                 "device '{device_id}' carries parameter '{key}', which knead does not map"
             ),
+            Self::HostedInstanceAlreadyInChain { instance_id } => {
+                write!(f, "Hosted instance '{instance_id}' is already placed on a strip")
+            }
             Self::HostedInstanceNotAttached {
                 device_id,
                 instance_id,

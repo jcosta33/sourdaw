@@ -2775,8 +2775,9 @@ impl TimelineGraph {
         acyclic
     }
 
-    /// Every strip `node` feeds: its output, and each bus one of its sends
-    /// lands on. A bus's sends are edges exactly as a track's are, so a send
+    /// Every strip `node` feeds: its output, each bus one of its sends lands on,
+    /// and the strip receiving its detector signal. A bus's sends are edges
+    /// exactly as a track's are, so a send
     /// from a bus into a bus that already feeds it is refused as a cycle by the
     /// same walk, and the bus it lands on is ordered after it.
     fn for_each_successor(&self, node: usize, track_count: usize, mut visit: impl FnMut(usize)) {
@@ -3031,10 +3032,12 @@ impl TimelineGraph {
             ..
         } = self;
 
-        let detector_scratch = &mut detector_scratch[..frames];
-        if detector_route.is_some() {
-            detector_scratch.fill(0.0);
-        }
+        let detector_scratch = if detector_route.is_some() {
+            &mut detector_scratch[..frames]
+        } else {
+            &mut []
+        };
+        detector_scratch.fill(0.0);
 
         for track in tracks.iter_mut() {
             if let Some(input) = monitor.as_ref().filter(|_| track.monitors_input) {
@@ -3840,6 +3843,16 @@ mod tests {
             _frames: usize,
         ) {
         }
+    }
+
+    #[test]
+    fn a_vacated_graph_can_render_without_detector_scratch() {
+        let mut graph = TimelineGraph::vacated();
+        let mut left = [0.25; 4];
+        let mut right = [-0.5; 4];
+        graph.render(0, 4, false, &mut NoDevices, &mut left, &mut right);
+        assert_eq!(left, [0.25; 4]);
+        assert_eq!(right, [-0.5; 4]);
     }
 
     /// Runs one scaling effect and one generator that emits a constant,

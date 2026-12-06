@@ -688,10 +688,12 @@ unsafe fn render_detector(process: &clap_process) -> clap_process_status {
     }
     // SAFETY: this class declares three inputs and one output.
     let inputs = unsafe { std::slice::from_raw_parts(process.audio_inputs, 3) };
+    // SAFETY: the host supplies the one output bus this class declares.
     let output = unsafe { &*process.audio_outputs };
     let frames = process.frames_count as usize;
-    // SAFETY: the declared main input and output each have two channels.
+    // SAFETY: the declared main input has two channels.
     let programme_channels = unsafe { std::slice::from_raw_parts(inputs[0].data32, 2) };
+    // SAFETY: the declared main output has two channel pointers.
     let output_channels = unsafe { std::slice::from_raw_parts(output.data32, 2) };
     for (channel, (detector, gain)) in [(&inputs[1], 2.0), (&inputs[2], 4.0)]
         .into_iter()
@@ -699,10 +701,11 @@ unsafe fn render_detector(process: &clap_process) -> clap_process_status {
     {
         // SAFETY: each detector bus declares one channel.
         let detector_channel = unsafe { *detector.data32 };
-        // SAFETY: every channel holds the frames supplied by the host. The
-        // host supplies separate scratch allocations for input and output.
+        // SAFETY: the host supplies `frames` in each programme channel.
         let programme = unsafe { std::slice::from_raw_parts(programme_channels[channel], frames) };
+        // SAFETY: the detector bus is mono and its one channel holds `frames`.
         let detector = unsafe { std::slice::from_raw_parts(detector_channel, frames) };
+        // SAFETY: the host supplies a distinct output scratch for these frames.
         let result = unsafe { std::slice::from_raw_parts_mut(output_channels[channel], frames) };
         for ((result, programme), detector) in result.iter_mut().zip(programme).zip(detector) {
             *result = *programme + gain * detector;

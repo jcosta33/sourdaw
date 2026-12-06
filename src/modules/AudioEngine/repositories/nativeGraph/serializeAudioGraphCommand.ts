@@ -132,9 +132,9 @@ type NativeClapDetectorTarget = Readonly<{
 
 /**
  * `GraphCommandPayload` in `graph.rs`. Everything the contract already states
- * in wire-safe terms is carried by its contract type; only the two variants
- * whose payload differs from the contract (`Device`, the clip source) name
- * wire types of their own.
+ * in wire-safe terms is carried by its contract type. Device and clip
+ * sources have their own wire types, and CLAP detector commands belong
+ * to the native wire contract alone.
  */
 export type NativeGraphWireCommand =
     | Readonly<{

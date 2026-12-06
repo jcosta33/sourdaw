@@ -1943,6 +1943,20 @@ fn native_clap_detector_preserves_stereo_pcm_across_live_and_offline_blocks() {
         "cannot align",
     );
 
+    let mut aliased_device = arrangement[0]["devices"][0].clone();
+    aliased_device["id"] = json!("fx-alias");
+    let mut aliased_target = endpoint.clone();
+    aliased_target["deviceId"] = json!("fx-alias");
+    assert_refused(
+        apply(vec![
+            strip("aliased-target", json!([aliased_device])),
+            json!({ "kind": "remove-device", "trackId": "programme", "deviceId": "d-fx" }),
+            json!({ "kind": "connect-clap-detector", "sourceStripId": "key-bus",
+                    "sourceChannel": "right", "target": aliased_target }),
+        ]),
+        "already placed on a strip",
+    );
+
     let cycle = apply(vec![
         json!({ "kind": "set-track-output", "trackId": "programme",
         "target": { "kind": "bus", "busId": "key-bus" } }),

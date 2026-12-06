@@ -2062,8 +2062,8 @@ impl GraphRegistry {
         id
     }
 
-    /// Whether routing `from` at `target` closes a cycle, walking the outputs
-    /// and the sends this registry has recorded. The engine refuses cycles too,
+    /// Whether routing `from` at `target` closes a cycle, walking outputs,
+    /// sends and the detector edge. The engine refuses cycles too,
     /// but its refusal is a counted drop on the audio thread; the contract
     /// demands the *batch* refuse instead, so the walk happens here first.
     fn would_cycle(&self, from: &StripEntry, target: StripOutput) -> bool {
@@ -3863,6 +3863,16 @@ fn map_device(
         else {
             return Ok(None);
         };
+        // The scheduler owns one placement per native effect. Reject aliases
+        // at each splice so removing the first claimant later in this batch
+        // cannot leave a registry row the audio graph refused to install.
+        if registry.devices.values().any(|placed| {
+            placed.origin == DeviceOrigin::Hosted && placed.native_effect_id == effect_id
+        }) {
+            return Err(GraphRefusal::HostedInstanceAlreadyInChain {
+                instance_id: instance_id.to_owned(),
+            });
+        }
         charge_chain_slot(registry, &device.id)?;
         if device.bypassed {
             ops.push(GraphCommand::SetBypass(effect_id, true));
@@ -4477,6 +4487,14 @@ pub(crate) fn live_strip_reports(
     Ok(reports)
 }
 
+fn is_detector_edit(command: &GraphCommandPayload) -> bool {
+    matches!(
+        command,
+        GraphCommandPayload::ConnectClapDetector { .. }
+            | GraphCommandPayload::DisconnectClapDetector { .. }
+    )
+}
+
 /// Map a whole batch. `registry` is the caller's working clone; on `Err`
 /// nothing built here may be applied and the clone is discarded — including
 /// the queue ledger, which is written back onto the clone only on success.
@@ -4493,14 +4511,6 @@ pub(crate) fn live_strip_reports(
 /// different id spaces — a hosted plugin's instance id against a Crumbs
 /// device's own id — and a miss in each carries its own reason. It is empty for
 /// every offline path: an offline render builds no Crumbs instance.
-fn is_detector_edit(command: &GraphCommandPayload) -> bool {
-    matches!(
-        command,
-        GraphCommandPayload::ConnectClapDetector { .. }
-            | GraphCommandPayload::DisconnectClapDetector { .. }
-    )
-}
-
 fn map_batch(
     batch: &GraphBatchPayload,
     registry: &mut GraphRegistry,
