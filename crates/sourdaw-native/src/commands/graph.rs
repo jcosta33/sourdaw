@@ -185,10 +185,11 @@ use daw_engine::scheduler::{
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipFade,
-    ClipPlacement, ClipPlayback, DeviceKind, DeviceParam, DeviceParamTarget, RampShape,
-    RouteTarget, TimelineBus, TimelineClip, TimelineRtDiagnosticsSnapshot, TimelineTrack,
-    AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES,
-    MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
+    ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow, DeviceKind, DeviceParam,
+    DeviceParamTarget, RampShape, RouteTarget, TimelineBus, TimelineClip,
+    TimelineRtDiagnosticsSnapshot, TimelineTrack, AUTOMATION_QUEUE_CAPACITY,
+    DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
+    MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 use daw_engine::GraphBatchError;
 use serde::{Deserialize, Serialize};
@@ -717,6 +718,12 @@ pub enum GraphCommandPayload {
     },
     #[serde(rename_all = "camelCase")]
     ScheduleClip { playback: ClipPlaybackPayload },
+    /// Take every clip this registry scheduled off a track strip, so a
+    /// producer can re-place a strip's programme in the same batch — the
+    /// loop region moving under a running play re-cuts every compensated clip
+    /// at its seam.
+    #[serde(rename_all = "camelCase")]
+    ClearClips { track_id: String },
     #[serde(rename_all = "camelCase")]
     SetTransport {
         playing: bool,
@@ -1043,6 +1050,51 @@ pub struct ClipPlaybackPayload {
     pub playback_rate: f64,
     pub gain: f64,
     pub fade: ClipFadePayload,
+    /// The loop passes this playback sounds on. Absent means every pass,
+    /// which is what an offline render and every playback that does not meet
+    /// a loop seam ask for.
+    #[serde(default)]
+    pub pass_scope: Option<ClipPassScopePayload>,
+    /// The stretch of this playback that sounds, and where: a part a loop
+    /// seam cuts from it. Absent means the whole playback.
+    #[serde(default)]
+    pub window: Option<ClipWindowPayload>,
+    /// The contract's gain envelope. The native wire has no envelope
+    /// vocabulary; it is read only so a windowed playback carrying one is
+    /// refused rather than played flat.
+    #[serde(default)]
+    pub envelope: Option<serde::de::IgnoredAny>,
+}
+
+/// Mirror of the contract's `AudioGraphClipWindow`: frames counted at
+/// `sample_rate`, checked whole before they place anything.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipWindowPayload {
+    pub from_frame: f64,
+    pub to_frame: f64,
+    pub at_frame: f64,
+    pub sample_rate: f64,
+}
+
+/// Mirror of the contract's `AudioGraphClipPassScope`; any other value fails
+/// the batch's decode rather than playing on a pass nobody asked for.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClipPassScopePayload {
+    EveryPass,
+    EntryPass,
+    AfterWrap,
+}
+
+impl From<ClipPassScopePayload> for ClipPassScope {
+    fn from(scope: ClipPassScopePayload) -> Self {
+        match scope {
+            ClipPassScopePayload::EveryPass => Self::EveryPass,
+            ClipPassScopePayload::EntryPass => Self::EntryPass,
+            ClipPassScopePayload::AfterWrap => Self::AfterWrap,
+        }
+    }
 }
 
 /// The contract's `buffer` field is the *web* realisation of the source and
@@ -1399,7 +1451,9 @@ struct StripEntry {
     /// The realized insert chain, in chain order — what the strip report
     /// observes. A degraded device never enters it.
     device_ids: Vec<String>,
-    clip_count: usize,
+    /// The engine clip ids scheduled on this strip, so a later batch can take
+    /// them off again; the strip's clip capacity is counted against them.
+    clip_ids: Vec<usize>,
     send_bus_ids: Vec<String>,
     output: StripOutput,
 }
@@ -4511,7 +4565,7 @@ fn map_command(
                     vca_multiplier: vca,
                     contributes_audio: *contributes_audio,
                     device_ids: built_device_ids,
-                    clip_count: 0,
+                    clip_ids: Vec::new(),
                     send_bus_ids: Vec::new(),
                     output: StripOutput::Master,
                 },
@@ -4624,7 +4678,7 @@ fn map_command(
                     vca_multiplier: vca,
                     contributes_audio: *contributes_audio,
                     device_ids: built_device_ids,
-                    clip_count: 0,
+                    clip_ids: Vec::new(),
                     send_bus_ids: Vec::new(),
                     output: StripOutput::Master,
                 },
@@ -5462,6 +5516,8 @@ fn map_command(
             ops,
         ),
 
+        GraphCommandPayload::ClearClips { track_id } => map_clear_clips(track_id, registry, ops),
+
         GraphCommandPayload::SetTransport {
             playing,
             position_seconds,
@@ -5687,7 +5743,7 @@ fn map_schedule_clip(
             track_id: playback.track_id.clone(),
         });
     }
-    if strip.clip_count == MAX_TRACK_CLIPS {
+    if strip.clip_ids.len() == MAX_TRACK_CLIPS {
         return Err(GraphRefusal::ClipCapacity {
             track_id: playback.track_id.clone(),
         });
@@ -5783,36 +5839,152 @@ fn map_schedule_clip(
         }
     };
 
-    let clip_id = registry.allocate_node_id();
-    ops.push(GraphCommand::AddClip(
-        native_track_id,
-        TimelineClip::new(
-            clip_id,
-            // Shared, never copied: a take comped into forty regions, or looped
-            // across an arrangement, is forty clips over one allocation.
-            Arc::clone(&sample.left),
-            Arc::clone(&sample.right),
-            ClipPlacement {
-                start_frame,
-                source_offset_frames,
-                length_frames,
-            },
-            ClipPlayback {
-                gain: gain as f32,
-                fade: ClipFade {
-                    fade_in_frames,
-                    fade_out_frames,
-                    micro_fade_frames,
-                },
-                playback_rate: effective_rate as f32,
-            },
-        ),
+    let parent = ClipPlacement {
+        start_frame,
+        source_offset_frames,
+        length_frames,
+    };
+    let windowed = match &playback.window {
+        None => None,
+        Some(window) => Some(windowed_placement(
+            window,
+            parent,
+            playback.envelope.is_some(),
+            sample_rate,
+        )?),
+    };
+    let (placement, window) = windowed.unwrap_or((
+        parent,
+        ClipWindow {
+            parent_offset: 0,
+            parent_length: length_frames,
+        },
     ));
+
+    let clip_id = registry.allocate_node_id();
+    let clip = TimelineClip::new(
+        clip_id,
+        // Shared, never copied: a take comped into forty regions, or looped
+        // across an arrangement, is forty clips over one allocation.
+        Arc::clone(&sample.left),
+        Arc::clone(&sample.right),
+        placement,
+        ClipPlayback {
+            gain: gain as f32,
+            fade: ClipFade {
+                fade_in_frames,
+                fade_out_frames,
+                micro_fade_frames,
+            },
+            playback_rate: effective_rate as f32,
+        },
+    )
+    .with_pass_scope(
+        playback
+            .pass_scope
+            .map_or(ClipPassScope::EveryPass, Into::into),
+    )
+    .with_window(window)
+    .ok_or(GraphRefusal::ClipWindowPastParent {
+        to_frame: window.parent_offset.saturating_add(placement.length_frames),
+        parent_length: window.parent_length,
+    })?;
+    ops.push(GraphCommand::AddClip(native_track_id, clip));
     registry
         .strips
         .get_mut(&playback.track_id)
         .ok_or_else(unknown_strip)?
-        .clip_count += 1;
+        .clip_ids
+        .push(clip_id);
+    Ok(())
+}
+
+/// One window frame as the whole engine frame it must already be. A frame
+/// that is not finite, negative, fractional or past the frame range is a
+/// producer defect, never something to round.
+fn whole_window_frame(value: f64, field: &'static str) -> Result<u64, GraphRefusal> {
+    // 2^64, the first value a `u64` frame cannot hold.
+    const FRAME_RANGE_END: f64 = 18_446_744_073_709_551_616.0;
+    if !value.is_finite() || value < 0.0 || value.fract() != 0.0 || value >= FRAME_RANGE_END {
+        return Err(GraphRefusal::ClipWindowFrameInvalid { field, value });
+    }
+    Ok(value as u64)
+}
+
+/// Where a window of `parent` sounds and which stretch of it that is (#7610).
+/// The parent keeps its own source entry, so the source, the fades and the
+/// gain are all read at the window's position inside it.
+fn windowed_placement(
+    window: &ClipWindowPayload,
+    parent: ClipPlacement,
+    carries_envelope: bool,
+    sample_rate: f32,
+) -> Result<(ClipPlacement, ClipWindow), GraphRefusal> {
+    if carries_envelope {
+        return Err(GraphRefusal::ClipWindowWithEnvelope);
+    }
+    if window.sample_rate != f64::from(sample_rate) {
+        return Err(GraphRefusal::ClipWindowSampleRate {
+            window_rate: window.sample_rate,
+            engine_rate: sample_rate,
+        });
+    }
+    let from_frame = whole_window_frame(window.from_frame, "fromFrame")?;
+    let to_frame = whole_window_frame(window.to_frame, "toFrame")?;
+    let at_frame = whole_window_frame(window.at_frame, "atFrame")?;
+    if from_frame >= to_frame {
+        return Err(GraphRefusal::ClipWindowEmpty {
+            from_frame,
+            to_frame,
+        });
+    }
+    if to_frame > parent.length_frames {
+        return Err(GraphRefusal::ClipWindowPastParent {
+            to_frame,
+            parent_length: parent.length_frames,
+        });
+    }
+    let length_frames = to_frame - from_frame;
+    if at_frame.checked_add(length_frames).is_none() {
+        return Err(GraphRefusal::ClipWindowFrameInvalid {
+            field: "atFrame",
+            value: window.at_frame,
+        });
+    }
+    Ok((
+        ClipPlacement {
+            start_frame: at_frame,
+            source_offset_frames: parent.source_offset_frames,
+            length_frames,
+        },
+        ClipWindow {
+            parent_offset: from_frame,
+            parent_length: parent.length_frames,
+        },
+    ))
+}
+
+fn map_clear_clips(
+    track_id: &str,
+    registry: &mut GraphRegistry,
+    ops: &mut Vec<GraphCommand>,
+) -> Result<(), GraphRefusal> {
+    let strip = registry
+        .strips
+        .get_mut(track_id)
+        .ok_or_else(|| GraphRefusal::UnknownStrip {
+            command: "clear-clips",
+            strip_id: track_id.to_owned(),
+        })?;
+    // A bus holds no clips (`schedule-clip` refuses one), so clearing it
+    // removes nothing.
+    let native_track_id = strip.native_id;
+    ops.extend(
+        strip
+            .clip_ids
+            .drain(..)
+            .map(|clip_id| GraphCommand::RemoveClip(native_track_id, clip_id)),
+    );
     Ok(())
 }
 
@@ -8421,6 +8593,436 @@ mod tests {
             op,
             GraphCommand::AddClip(_, clip) if clip.playback().playback_rate == 1.5
         )));
+    }
+
+    fn clip_with_pass_scope(scope: Option<&str>) -> Value {
+        let mut playback = json!({
+            "trackId": "t1", "source": { "sourceId": "source-a" },
+            "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 1,
+            "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 } });
+        if let Some(scope) = scope {
+            playback["passScope"] = json!(scope);
+        }
+        json!({ "schemaVersion": 1, "commands": [
+            { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
+              "devices": [], "honorMuted": true, "contributesAudio": true },
+            { "kind": "schedule-clip", "playback": playback }
+        ] })
+    }
+
+    fn mapped_pass_scope(scope: Option<&str>) -> ClipPassScope {
+        let payload = parse_batch(clip_with_pass_scope(scope))
+            .unwrap_or_else(|refusal| panic!("pass scope {scope:?} must decode: {refusal}"));
+        let mapped = map_unbound_batch(
+            &payload,
+            &mut GraphRegistry::default(),
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a scoped clip must map");
+        mapped
+            .ops
+            .iter()
+            .find_map(|op| match op {
+                GraphCommand::AddClip(_, clip) => Some(clip.pass_scope()),
+                _ => None,
+            })
+            .expect("the batch must add its clip")
+    }
+
+    #[test]
+    fn a_clip_pass_scope_maps_each_value_and_defaults_to_every_pass() {
+        let cases = [
+            (None, ClipPassScope::EveryPass),
+            (Some("every-pass"), ClipPassScope::EveryPass),
+            (Some("entry-pass"), ClipPassScope::EntryPass),
+            (Some("after-wrap"), ClipPassScope::AfterWrap),
+        ];
+        for (wire, expected) in cases {
+            assert_eq!(mapped_pass_scope(wire), expected, "passScope {wire:?}");
+        }
+    }
+
+    /// A faded parent playback a second long from 1 s, entering its source
+    /// half a second in, with `extra` merged into it.
+    fn windowed_clip_batch(extra: Value) -> Value {
+        let mut playback = json!({
+            "trackId": "t1", "source": { "sourceId": "source-a" },
+            "startTime": 1, "sourceOffsetSeconds": 0.25, "durationSeconds": 0.5,
+            "playbackRate": 1, "gain": 0.7,
+            "fade": { "fadeIn": { "reachesFullAt": 1.1 }, "fadeOut": { "beginsAt": 1.4 },
+                      "microFadeSeconds": 0.001 } });
+        for (key, value) in extra.as_object().expect("extra fields are an object") {
+            playback[key] = value.clone();
+        }
+        json!({ "schemaVersion": 1, "commands": [
+            { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
+              "devices": [], "honorMuted": true, "contributesAudio": true },
+            { "kind": "schedule-clip", "playback": playback }
+        ] })
+    }
+
+    fn map_windowed_clip(extra: Value) -> Result<Box<TimelineClip>, String> {
+        let payload = parse_batch(windowed_clip_batch(extra))
+            .unwrap_or_else(|refusal| panic!("the windowed clip must decode: {refusal}"));
+        let mapped = map_unbound_batch(
+            &payload,
+            &mut GraphRegistry::default(),
+            &sample_pool(),
+            48_000.0,
+        )?;
+        Ok(mapped
+            .ops
+            .into_iter()
+            .find_map(|op| match op {
+                GraphCommand::AddClip(_, clip) => Some(clip),
+                _ => None,
+            })
+            .expect("the batch must add its clip"))
+    }
+
+    #[test]
+    fn a_windowed_clip_sounds_its_stretch_of_the_parent_with_the_parents_fades() {
+        let parent = map_windowed_clip(json!({})).expect("the parent maps");
+        let window = json!({ "window": {
+            "fromFrame": 3_000, "toFrame": 21_000, "atFrame": 96_123, "sampleRate": 48_000 } });
+        let part = map_windowed_clip(window).expect("a valid window maps");
+
+        assert_eq!(
+            part.placement(),
+            ClipPlacement {
+                start_frame: 96_123,
+                source_offset_frames: parent.placement().source_offset_frames,
+                length_frames: 18_000,
+            }
+        );
+        assert_eq!(
+            part.window(),
+            ClipWindow {
+                parent_offset: 3_000,
+                parent_length: parent.placement().length_frames,
+            }
+        );
+        // The fades, gain and rate are the parent's, rounded against the
+        // parent's own start and end.
+        assert_eq!(part.playback(), parent.playback());
+        assert_eq!(parent.playback().fade.fade_in_frames, Some(4_800));
+        assert_eq!(parent.playback().fade.fade_out_frames, Some(4_800));
+        // A playback without a window is the whole parent.
+        assert_eq!(
+            parent.window(),
+            ClipWindow {
+                parent_offset: 0,
+                parent_length: 24_000,
+            }
+        );
+    }
+
+    #[test]
+    fn a_window_that_is_not_whole_frames_inside_its_parent_is_refused() {
+        let window = |from: Value, to: Value, at: Value, rate: Value| json!({ "window": { "fromFrame": from, "toFrame": to, "atFrame": at, "sampleRate": rate } });
+        let cases = [
+            (
+                window(json!(-1), json!(10), json!(0), json!(48_000)),
+                "window fromFrame -1 refused",
+            ),
+            (
+                window(json!(0), json!(10.5), json!(0), json!(48_000)),
+                "window toFrame 10.5 refused",
+            ),
+            (
+                window(json!(0), json!(10), json!(1e300), json!(48_000)),
+                "window atFrame 10000000000000000000000",
+            ),
+            (
+                window(json!(10), json!(10), json!(0), json!(48_000)),
+                "window [10, 10) holds no frame",
+            ),
+            (
+                window(json!(20), json!(10), json!(0), json!(48_000)),
+                "window [20, 10) holds no frame",
+            ),
+            (
+                window(json!(0), json!(24_001), json!(0), json!(48_000)),
+                "window ends at frame 24001, past its parent clip's 24000 frames",
+            ),
+            (
+                window(json!(0), json!(10), json!(0), json!(44_100)),
+                "window frames counted at 44100 Hz cannot be placed on an engine running at 48000 Hz",
+            ),
+        ];
+        for (extra, expected) in cases {
+            let refusal = map_windowed_clip(extra.clone())
+                .err()
+                .unwrap_or_else(|| panic!("{extra} must be refused"));
+            assert!(refusal.contains(expected), "{extra}: {refusal}");
+        }
+    }
+
+    #[test]
+    fn a_window_frame_past_the_frame_range_is_refused() {
+        // JSON numbers cannot carry a non-finite value, so the decoder's own
+        // number is checked here directly, beside the frame range's end.
+        let parent = ClipPlacement {
+            start_frame: 0,
+            source_offset_frames: 0,
+            length_frames: 5_000,
+        };
+        for at_frame in [f64::NAN, f64::INFINITY, 18_446_744_073_709_551_616.0] {
+            let window = ClipWindowPayload {
+                from_frame: 0.0,
+                to_frame: 10.0,
+                at_frame,
+                sample_rate: 48_000.0,
+            };
+            assert!(matches!(
+                windowed_placement(&window, parent, false, 48_000.0),
+                Err(GraphRefusal::ClipWindowFrameInvalid {
+                    field: "atFrame",
+                    ..
+                })
+            ));
+        }
+        // 2^64 - 2048 is the last whole frame a double holds below the range's
+        // end: a short window starting there still ends inside the range, a
+        // long one does not.
+        let near_end = 18_446_744_073_709_549_568.0;
+        let window_of = |to_frame: f64| ClipWindowPayload {
+            from_frame: 0.0,
+            to_frame,
+            at_frame: near_end,
+            sample_rate: 48_000.0,
+        };
+        assert!(windowed_placement(&window_of(10.0), parent, false, 48_000.0).is_ok());
+        assert!(matches!(
+            windowed_placement(&window_of(4_096.0), parent, false, 48_000.0),
+            Err(GraphRefusal::ClipWindowFrameInvalid {
+                field: "atFrame",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_windowed_clip_carrying_a_gain_envelope_is_refused() {
+        let envelope = json!([{ "timeSec": 1, "gain": 1 }, { "timeSec": 1.5, "gain": 0 }]);
+        let refusal = map_windowed_clip(json!({
+            "envelope": envelope,
+            "window": { "fromFrame": 0, "toFrame": 10, "atFrame": 0, "sampleRate": 48_000 } }))
+        .err()
+        .expect("a window with an envelope must be refused");
+        assert!(refusal.contains("carries a gain envelope"), "{refusal}");
+        // Without a window the field is ignored, exactly as before windows.
+        assert!(map_windowed_clip(json!({ "envelope": envelope })).is_ok());
+    }
+
+    #[test]
+    fn split_windowed_clips_through_map_schedule_clip_render_the_unsplit_parent_across_a_loop_wrap()
+    {
+        // Loop 0.1..0.3 s (4,800..14,400 frames) with 0.05 s (2,400-frame) delay:
+        // cutFrame = 7,200 (0.15 s), overhangEndFrame = 16,800 (0.35 s).
+        // Parent clip sounds 0.13..0.37 s (6,240..17,760, length 11,520) with a
+        // 100 ms fade-in (0.13..0.23 s) spanning cutFrame and an 80 ms fade-out
+        // (0.29..0.37 s) spanning loopEnd.
+        const SAMPLE_RATE: f32 = 48_000.0;
+        const LOOP_START: u64 = 4_800;
+        const LOOP_END: u64 = 14_400;
+        const LOOP_FRAMES: usize = (LOOP_END - LOOP_START) as usize;
+        const CLIP_HEAD: usize = 6_240;
+        const CLIP_LEN: usize = 11_520;
+
+        let mut samples = TimelineSamplePool::default();
+        let material: Arc<[f32]> = (0..48_000)
+            .map(|i| 0.5 * ((i as f32) * 0.013).sin() + 0.000_02 * i as f32)
+            .collect::<Vec<_>>()
+            .into();
+        samples.insert(
+            "ramp".to_string(),
+            TimelineSample {
+                left: Arc::clone(&material),
+                right: Arc::clone(&material),
+                sample_rate: SAMPLE_RATE,
+            },
+        );
+
+        let parent_playback = json!({
+            "trackId": "t1",
+            "source": { "sourceId": "ramp" },
+            "startTime": 0.13,
+            "sourceOffsetSeconds": 0.05,
+            "durationSeconds": 0.24,
+            "playbackRate": 1,
+            "gain": 0.75,
+            "fade": {
+                "fadeIn": { "reachesFullAt": 0.23 },
+                "fadeOut": { "beginsAt": 0.29 },
+                "microFadeSeconds": 0.002
+            }
+        });
+
+        let render_parent = || -> Vec<f32> {
+            let batch = parse_batch(json!({
+                "schemaVersion": 1,
+                "commands": [
+                    { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
+                      "devices": [], "honorMuted": true, "contributesAudio": true },
+                    { "kind": "schedule-clip", "playback": parent_playback },
+                    { "kind": "set-transport", "playing": true, "positionSeconds": 0.13 }
+                ]
+            }))
+            .expect("parent batch decodes");
+            let mapped =
+                map_unbound_batch(&batch, &mut GraphRegistry::default(), &samples, SAMPLE_RATE)
+                    .expect("parent batch maps");
+            let mut renderer = OfflineRenderer::new(SAMPLE_RATE, 64);
+            send_mapped(&mut renderer, mapped.ops);
+            renderer.render(CLIP_LEN).0
+        };
+        let parent_audio = render_parent();
+        assert!(parent_audio.iter().any(|s| s.abs() > 0.1));
+
+        let with_window = |from: u64, to: u64, at: u64, scope: &str| {
+            let mut playback = parent_playback.clone();
+            playback["window"] = json!({
+                "fromFrame": from,
+                "toFrame": to,
+                "atFrame": at,
+                "sampleRate": SAMPLE_RATE
+            });
+            playback["passScope"] = json!(scope);
+            json!({ "kind": "schedule-clip", "playback": playback })
+        };
+
+        let split_batch = parse_batch(json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
+                  "devices": [], "honorMuted": true, "contributesAudio": true },
+                with_window(0, 960, 6_240, "entry-pass"),
+                with_window(960, 11_520, 7_200, "every-pass"),
+                with_window(8_160, 10_560, 4_800, "after-wrap"),
+                { "kind": "set-transport", "playing": true, "positionSeconds": 0.1 }
+            ]
+        }))
+        .expect("split batch decodes");
+        let mapped = map_unbound_batch(
+            &split_batch,
+            &mut GraphRegistry::default(),
+            &samples,
+            SAMPLE_RATE,
+        )
+        .expect("split batch maps");
+        let mut renderer = OfflineRenderer::new(SAMPLE_RATE, 64);
+        renderer
+            .push(GraphCommand::SetLoopRegion(
+                daw_engine::transport_map::LoopRegion {
+                    enabled: true,
+                    start_frame: LOOP_START,
+                    end_frame: LOOP_END,
+                },
+            ))
+            .expect("loop region fits");
+        send_mapped(&mut renderer, mapped.ops);
+
+        let (entry_pass, _) = renderer.render(LOOP_FRAMES);
+        let (wrapped_pass, _) = renderer.render(LOOP_FRAMES);
+
+        let pre_entry = CLIP_HEAD - LOOP_START as usize;
+        assert!(entry_pass[..pre_entry].iter().all(|&s| s == 0.0));
+        assert_eq!(entry_pass[pre_entry..], parent_audio[..8_160]);
+        assert_eq!(wrapped_pass[..2_400], parent_audio[8_160..10_560]);
+        assert_eq!(wrapped_pass[2_400..], parent_audio[960..8_160]);
+    }
+
+    fn clip_on(track_id: &str) -> Value {
+        json!({ "kind": "schedule-clip", "playback": {
+            "trackId": track_id, "source": { "sourceId": "source-a" },
+            "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 1,
+            "playbackRate": 1, "gain": 1, "fade": { "microFadeSeconds": 0 } } })
+    }
+
+    fn added_clip_ids(ops: &[GraphCommand]) -> Vec<usize> {
+        ops.iter()
+            .filter_map(|op| match op {
+                GraphCommand::AddClip(_, clip) => Some(clip.clip_id()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn removed_clip_ids(ops: &[GraphCommand]) -> Vec<(usize, usize)> {
+        ops.iter()
+            .filter_map(|op| match op {
+                GraphCommand::RemoveClip(track, clip) => Some((*track, *clip)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A strip's programme can be re-placed under a running play: the clear
+    /// removes exactly the clips earlier batches scheduled on that strip, and
+    /// no other strip's, and the clips scheduled after it in the same batch
+    /// are the strip's only clips from then on.
+    #[test]
+    fn clear_clips_removes_the_clips_earlier_batches_scheduled_on_its_strip() {
+        let strip = |id: &str| {
+            json!({ "kind": "create-track-strip", "trackId": id, "name": id, "state": strip_state(1.0),
+                    "devices": [], "honorMuted": true, "contributesAudio": true })
+        };
+        let mut registry = GraphRegistry::default();
+        let first = map_unbound_batch(
+            &batch(json!([
+                strip("t1"),
+                strip("t2"),
+                clip_on("t1"),
+                clip_on("t1"),
+                clip_on("t2")
+            ])),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("the first programme must map");
+        let first_ids = added_clip_ids(&first.ops);
+        let t1 = registry.strips["t1"].native_id;
+
+        let resent = map_unbound_batch(
+            &batch(json!([{ "kind": "clear-clips", "trackId": "t1" }, clip_on("t1")])),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a clear and a re-send must map");
+
+        assert_eq!(
+            removed_clip_ids(&resent.ops),
+            vec![(t1, first_ids[0]), (t1, first_ids[1])]
+        );
+        let replacement = added_clip_ids(&resent.ops);
+        assert_eq!(registry.strips["t1"].clip_ids, replacement);
+        assert_eq!(registry.strips["t2"].clip_ids, vec![first_ids[2]]);
+
+        let refusal = map_unbound_batch(
+            &batch(json!([{ "kind": "clear-clips", "trackId": "missing" }])),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect_err("clearing an unknown strip must refuse");
+        assert!(refusal.contains("unknown strip 'missing'"));
+    }
+
+    #[test]
+    fn an_unknown_clip_pass_scope_refuses_the_batch() {
+        for wire in ["entry", "afterWrap", ""] {
+            let refusal = parse_batch(clip_with_pass_scope(Some(wire)))
+                .err()
+                .unwrap_or_else(|| panic!("passScope {wire:?} must refuse"));
+            assert!(
+                refusal.to_string().contains("unknown variant"),
+                "passScope {wire:?}: {refusal}"
+            );
+        }
     }
 
     #[test]
@@ -12428,7 +13030,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -12525,7 +13127,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -12623,7 +13225,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -12716,7 +13318,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -13408,7 +14010,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -13782,7 +14384,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: Vec::new(),
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -13923,7 +14525,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: Vec::new(),
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -19202,7 +19804,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },
@@ -19346,7 +19948,7 @@ mod tests {
                 vca_multiplier: 1.0,
                 contributes_audio: true,
                 device_ids: vec!["d-glu".to_string()],
-                clip_count: 0,
+                clip_ids: Vec::new(),
                 send_bus_ids: Vec::new(),
                 output: StripOutput::Master,
             },

@@ -289,10 +289,11 @@ describe('readLiveAutomationWrites', () => {
 
         const shifted = hostedTimes(readOneRegion(), '7');
 
-        // The opening write is held at the region's first frame whatever the delay; the rest move.
+        // The opening write is held at the region's first frame whatever the delay, and stated
+        // again where the delay ends (#7610); the rest move.
         const [opening = 0, ...later] = unshifted;
         expect(later.length).toBeGreaterThan(0);
-        expect(shifted).toEqual([opening, ...later.map((time) => time + 0.25)]);
+        expect(shifted).toEqual([opening, opening + 0.25, ...later.map((time) => time + 0.25)]);
     });
 
     // A write's own delay has to match the programme's, and that programme

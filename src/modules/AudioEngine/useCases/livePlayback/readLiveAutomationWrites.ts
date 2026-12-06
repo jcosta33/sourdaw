@@ -62,16 +62,15 @@ import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
 import { offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlinePpqEndpointProjectorState } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
-import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { type StripAutomationDeviceEntry } from '../offlineRender/projectStripAutomationWrites';
 
-import { carriedEngineHostedStripIds } from './carriedEngineHostedStripIds';
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
+import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
 import { nativeBuiltinAutomation } from './nativeBuiltinAutomation';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeDeviceParameterLaw } from './nativeDeviceParameterLaw';
-import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { projectLiveAutomationWrites, type LiveAutomationWrites } from './projectLiveAutomationWrites';
+import { wholeFrameDelaySeconds } from './wholeFrameDelaySeconds';
 
 /** What a session with no clock to place automation on holds. */
 const NO_AUTOMATION: LiveAutomationWrites = { entries: [], exclusions: [] };
@@ -129,7 +128,7 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
     const builtin = builtinAutomation.law;
     const { law, hosted } = nativeDeviceParameterLaw({ source: offlineDeviceParameterLawState, stripTracks, builtin });
     const trackById = new Map(stripTracks.map((track): [string, Track] => [track.id, track]));
-    const hostedStripIds = carriedEngineHostedStripIds(nativeLiveGraphSession.carriedStripIds, stripTracks);
+    const compensationDelay = liveAutomationCompensationDelay(stripTracks);
 
     const projected = projectLiveAutomationWrites({
         stripTracks,
@@ -139,9 +138,9 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
         changes,
         projectBeatToSeconds,
         sampleRate,
-        compensationDelaySeconds: (stripId) =>
-            nativeLiveGraphSession.compensationDelaysByStripId.get(stripId) ??
-            getCompensationDelay(stripId, undefined, hostedStripIds),
+        // Whole frames, the delay the writer folds a loop seam by: a write is
+        // stamped on its own frame plus the delay's, on either route.
+        compensationDelaySeconds: (stripId) => wholeFrameDelaySeconds(compensationDelay(stripId), sampleRate),
         vcaMultiplierByTrackId,
         slewTickSeconds: automationSlewTickSecondsForGrain(
             transportStore.value?.scheduleGrainMs ?? defaultTransportState.scheduleGrainMs
