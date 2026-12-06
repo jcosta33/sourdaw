@@ -13,6 +13,17 @@ type Retirement = { owner: AudioGraphBackend; mode: 'disable' | 'retarget' };
 const pending = new Map<string | undefined, Retirement>();
 const RETRY_MS = 100;
 
+function eligibleTracks(trackId: string | undefined, mode: Retirement['mode']): string[] {
+    const held = nativeLiveGraphSession.inputMonitorTrackIds;
+    if (trackId === undefined) {
+        return held;
+    }
+    if (held.includes(trackId) || (mode === 'retarget' && nativeLiveGraphSession.carriedStripIds.has(trackId))) {
+        return [trackId];
+    }
+    return [];
+}
+
 function retireCommand(trackId: string, mode: Retirement['mode']): AudioGraphCommand {
     if (mode === 'retarget') {
         return { kind: 'release-track-input-carrier', trackId };
@@ -42,7 +53,7 @@ async function retireMonitors(request: Retirement, trackId: string | undefined):
         return true;
     }
     const current = nativeLiveGraphSession.inputMonitorTrackIds;
-    const retired = current.filter((id) => trackId === undefined || id === trackId);
+    const retired = eligibleTracks(trackId, mode);
     if (retired.length === 0) {
         return true;
     }
@@ -95,8 +106,7 @@ function scheduleRetirement(trackId: string | undefined, request: Retirement): v
 
 export function retireNativeInputMonitoring(trackId?: string, mode: Retirement['mode'] = 'disable'): void {
     const owner = nativeLiveGraphSession.backend;
-    const held = nativeLiveGraphSession.inputMonitorTrackIds;
-    if (!owner || held.length === 0 || (trackId !== undefined && !held.includes(trackId))) {
+    if (!owner || eligibleTracks(trackId, mode).length === 0) {
         return;
     }
     const current = pending.get(trackId);

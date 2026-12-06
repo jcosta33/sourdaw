@@ -58,6 +58,7 @@ import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { type LiveGraphTopologyInput } from '../projectLiveGraphTopology';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
+import { retireNativeInputMonitoring } from '../retireNativeInputMonitoring';
 import {
     startNativeLiveGraphSession,
     type NativeLiveGraphSessionResult,
@@ -2218,6 +2219,61 @@ describe('startNativeLiveGraphSession', () => {
         } finally {
             audioDeviceStore.set(previousDevices);
         }
+    });
+
+    it('releases only the retargeted carrier after monitoring was turned off', async () => {
+        const playback = PLAYING_PROGRAMME.playbacksByStripId.get('audio-1')![0]!;
+        mocks.programmeOverride = {
+            ...PLAYING_PROGRAMME,
+            playbacksByStripId: new Map([
+                ['mic', [{ ...playback, trackId: 'mic' }]],
+                ['other', [{ ...playback, trackId: 'other' }]],
+            ]),
+        };
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' }), createTrack({ id: 'other' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        const engine = {
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        };
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValue(engine);
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+
+        stopTrackInputMonitoring('mic');
+        await nativeLiveGraphSession.pending;
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+        expect(appliedBatches().at(-1)?.commands).toEqual([
+            { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: false },
+        ]);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+
+        const callback = Promise.withResolvers<EngineTransportPosition>();
+        const requestedCallback = Promise.withResolvers<void>();
+        vi.mocked(getEngineTransportPosition).mockImplementationOnce(() => {
+            requestedCallback.resolve();
+            return callback.promise;
+        });
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 8 });
+        retireNativeInputMonitoring('mic', 'retarget');
+        await vi.waitFor(() =>
+            expect(appliedBatches().at(-1)?.commands).toEqual([{ kind: 'release-track-input-carrier', trackId: 'mic' }])
+        );
+        await requestedCallback.promise;
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
+        callback.resolve(engine);
+        await nativeLiveGraphSession.pending;
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['other']));
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
     });
 
     it('keeps the Web input when readiness belongs to a different native engine', async () => {
