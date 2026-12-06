@@ -1977,4 +1977,79 @@ describe('flattenComp', () => {
         expect(laneIds()).toEqual([lane.id]);
         expect(undoDepth()).toBe(0);
     });
+
+    it('drops non-dyadic closing pedal lifts when pre-flatten closingLineBeat equality is false', () => {
+        const clip = ClipDummy.create({
+            id: 'clip-nondyadic-lift',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0.2,
+            endBeat: 4.2,
+        });
+        seedTrack([clip], 'midi');
+        midiStore.set(EMPTY_MIDI);
+        const nonDyadicLiftSource = {
+            sourceClipId: 'clip-orig',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ id: 'n-1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }],
+                },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 1, channel: 0 },
+                        { id: 'cc-lift', controller: 64, value: 0, beat: 4.1, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0.1,
+            sourceEndBeat: 4.1,
+            phaseHeadBeat: 0.2,
+            passLengthBeats: 4,
+            readEndBeat: 4.1,
+        };
+        seedLane(
+            [
+                {
+                    id: 'take-nondyadic-lift',
+                    clipId: 'clip-nondyadic-lift',
+                    startBeat: 0.2,
+                    endBeat: 4.2,
+                    midiSource: nonDyadicLiftSource,
+                },
+            ],
+            [{ startBeat: 0.2, endBeat: 4.2, takeId: 'take-nondyadic-lift' }]
+        );
+
+        const preWindow = projectFrozenMidiTakeWindow({
+            source: nonDyadicLiftSource,
+            fragment: { startBeat: 0.2, endBeat: 4.2 },
+            absoluteOccurrenceIndex: 0,
+            fromBeat: 0.2,
+            toBeat: 4.2,
+        });
+        expect(preWindow).not.toBeNull();
+        expect(preWindow!.closingControlChanges).toEqual([]);
+        const expectedCcs = preWindow!.controlChanges.map(({ controller, value, channel }) => ({
+            controller,
+            value,
+            channel,
+        }));
+
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        const flattened = liveClips()[0]!;
+        const postCcs = projectClipControllerEvents({
+            controlChanges: midiStore.value!.ccByClipId[flattened.id] ?? [],
+            clip: {
+                startBeat: flattened.startBeat,
+                endBeat: flattened.endBeat,
+                midiOffsetBeats: flattened.midiOffsetBeats,
+            },
+            fromBeat: Number.NEGATIVE_INFINITY,
+            toBeat: flattened.endBeat,
+        });
+        expect(postCcs.map(({ controller, value, channel }) => ({ controller, value, channel }))).toEqual(expectedCcs);
+    });
 });

@@ -3145,4 +3145,344 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).toBeNull();
     });
+
+    it('preserves clipOrder tie-breaking on same-beat overlapping bends', () => {
+        // Copy 0 (clipOrder 0): looped [0, 4) midiOffsetBeats: 1, loopLength: 2, pb0 at 0.2 (Pass 1 carries onto beat 2
+        // with recordedBeat 1.2) and note [2.5, 3.5) (Pass 1 wrapped tail at beat 2 has ownBendBeat 1.5).
+        // Copy 1 (clipOrder 1): frozen [2, 4) with RPN 0 at 0.5 and pb1 at 1.0 (pre beat 2 recordedBeat 1.0, post beat 2
+        // recordedBeat 2.0). At beat 2, Copy 1 (clipOrder 1) outranks Copy 0 (clipOrder 0), flipping 1.0 < 1.5 -> 2.0 > 1.5.
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [{ ...note('n-tie', 2.5, 60), duration: 1, pitchBend: 500, channel: 0 }],
+                'clip-1': [],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-0': [{ id: 'pb-0-tie', value: -2048, beat: 0.2, channel: 0 }],
+            },
+        });
+        const tieFrozenSource = {
+            sourceClipId: 'orig-tie-1',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'rpn-msb', controller: 101, value: 0, beat: 0.5, channel: 0 },
+                        { id: 'rpn-lsb', controller: 100, value: 0, beat: 0.5, channel: 0 },
+                        { id: 'rpn-data', controller: 6, value: 12, beat: 0.5, channel: 0 },
+                    ],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-1-tie', value: 4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-tie-0',
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4,
+                        midiOffsetBeats: 1,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-tie-1',
+                        frozenSource: tieFrozenSource,
+                        fragmentStartBeat: 2,
+                        fragmentEndBeat: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+    });
+
+    it('refuses partial final repeats, dropped trailing float-overshoot repeats, and closing-only sub-tolerance repeats that emit controls', () => {
+        midiStore.set(EMPTY_STATE);
+
+        // 1. Partial final repeat narrower than SAME_BEAT_TOLERANCE: [0, 6 + 5e-10) loopLength 4, readStartBeat 2,
+        // carried CC 64 at 1. Repeat 0 [0, 4) is normal, while Repeat 1 [4, 6 + 5e-10) emits carried CC 64 pre-flatten -> refuse.
+        const partialSubTolSource = {
+            sourceClipId: 'orig-partial-subtol',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-partial', controller: 64, value: 127, beat: 1, channel: 0 }],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 2,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-partial-subtol',
+                        frozenSource: partialSubTolSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 6 + 5e-10,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 2. Non-dyadic trailing float-overshoot repeat emitting controls: [0.2, 1.1) loopLength 0.3 has Repeat 3
+        // starting at 0.2 + 0.9 = 1.0999999999999999 < 1.1, which emits carried CC 64 pre-flatten -> refuse.
+        const overshootEmittingSource = {
+            sourceClipId: 'orig-overshoot-emit',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-carry', controller: 64, value: 127, beat: 0.5, channel: 0 },
+                        { id: 'cc-lift', controller: 64, value: 0, beat: 1.1, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 1,
+            sourceEndBeat: 1.3,
+            phaseHeadBeat: 0.2,
+            passLengthBeats: 0.3,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-overshoot-emit',
+                        frozenSource: overshootEmittingSource,
+                        fragmentStartBeat: 0.2,
+                        fragmentEndBeat: 1.1,
+                        loopEnabled: true,
+                        loopLength: 0.3,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 3. Looped [0, 8) loopLength 4, readStartBeat 4 - 5e-10, readEndBeat 4, ONLY closing pedal lift at 4:
+        // Repeat 0 emits nothing, while Repeat 1 (last) emits closingControlChanges -> refuses (kills P12 & P13).
+        const closingOnlySubTolSource = {
+            sourceClipId: 'orig-closing-subtol',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-closing-only', controller: 64, value: 0, beat: 4, channel: 0 }],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 4 - 5e-10,
+            readEndBeat: 4,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-closing-subtol',
+                        frozenSource: closingOnlySubTolSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 8,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+    });
+
+    it('matches exact closing-line equality on non-dyadic and sub-tolerance readEndBeat, refuses sub-tolerance wrapped tails (P9), and ignores loopOriginBeat on frozen copies (P18)', () => {
+        midiStore.set(EMPTY_STATE);
+
+        // 1. Non-dyadic closing line: 4.1 + (0.2 - 0.1) === 4.199999999999999 !== 4.2, so pre-flatten does NOT
+        // set closingLineBeat; post-flatten must drop the pedal lift at 4.1 to match pre-flatten.
+        const nonDyadicClosingSource = {
+            sourceClipId: 'orig-nondyadic-close',
+            rows: {
+                notes: { present: true, value: [note('n-1', 1, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 1, channel: 0 },
+                        { id: 'cc-lift', controller: 64, value: 0, beat: 4.1, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0.1,
+            sourceEndBeat: 4.1,
+            phaseHeadBeat: 0.2,
+            passLengthBeats: 4,
+            readEndBeat: 4.1,
+        };
+        const nonDyadicClosingPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-nondyadic-close',
+                    frozenSource: nonDyadicClosingSource,
+                    fragmentStartBeat: 0.2,
+                    fragmentEndBeat: 4.2,
+                },
+            ],
+        });
+        expect(nonDyadicClosingPlan).not.toBeNull();
+        expect(nonDyadicClosingPlan!.next.clips[1]!.data.controlChanges.value).toMatchObject([
+            { controller: 64, value: 127, beat: 1 },
+        ]);
+
+        // 2. Sub-tolerance readEndBeat: 4 - 5e-10 !== 4, so pre-flatten does NOT set closingLineBeat;
+        // post-flatten must drop the pedal lift at 4 - 5e-10 to match pre-flatten.
+        const subTolClosingSource = {
+            sourceClipId: 'orig-subtol-close',
+            rows: {
+                notes: { present: true, value: [note('n-1', 1, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 1, channel: 0 },
+                        { id: 'cc-lift', controller: 64, value: 0, beat: 4 - 5e-10, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readEndBeat: 4 - 5e-10,
+        };
+        const subTolClosingPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-subtol-close',
+                    frozenSource: subTolClosingSource,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 4,
+                },
+            ],
+        });
+        expect(subTolClosingPlan).not.toBeNull();
+        expect(subTolClosingPlan!.next.clips[1]!.data.controlChanges.value).toMatchObject([
+            { controller: 64, value: 127, beat: 1 },
+        ]);
+
+        // 3. P9: readStartBeat inside (loopEndSourceBeat - SAME_BEAT_TOLERANCE, loopEndSourceBeat) pushes a wrapped
+        // tail onto 0.9 - 5e-10 where post-flatten drops it -> must refuse.
+        const p9Source = {
+            sourceClipId: 'orig-p9',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-p9', 0.5, 60), duration: 0.8 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 0.9,
+            phaseHeadBeat: 0,
+            passLengthBeats: 0.9,
+            readStartBeat: 0.9 - 5e-10,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-p9',
+                        frozenSource: p9Source,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 1.8,
+                        loopEnabled: true,
+                        loopLength: 0.9,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 4. P18: frozen copy carrying a stale loopOriginBeat: 0 must ignore loopOriginBeat when projecting
+        // post-flatten bends (matching pre-flatten recordedBeat 1.5 < 4, whereas honoring loopOriginBeat would
+        // project recordedBeat 5.5 > 4 and falsely refuse clip-1).
+        const p18FrozenSource = {
+            sourceClipId: 'orig-p18',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-p18', value: -4096, beat: 1.5, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 6,
+            sourceEndBeat: 10,
+            phaseHeadBeat: 6,
+            passLengthBeats: 4,
+        };
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [{ ...note('n-p18', 4, 60), duration: 7, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-p18-0',
+                        frozenSource: p18FrozenSource,
+                        fragmentStartBeat: 6,
+                        fragmentEndBeat: 9,
+                        loopEnabled: true,
+                        loopLength: 4,
+                        loopOriginBeat: 0,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-p18-1',
+                        fragmentStartBeat: 9,
+                        fragmentEndBeat: 13,
+                        midiOffsetBeats: 9,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+    });
 });

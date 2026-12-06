@@ -15,10 +15,12 @@ type TimelineChannelBend = {
     readonly recordedBeat: number;
     readonly channel: number;
     readonly channelScoped: boolean;
+    readonly clipOrder: number;
 };
 
 type FrozenTakeBendOwnerCheckInput = {
     readonly kind?: 'frozen';
+    readonly clipOrder: number;
     readonly source: MidiTakeSourceSnapshot;
     readonly recordingPassIndex?: number;
     readonly fragment: FrozenMidiTakeFragment;
@@ -32,6 +34,7 @@ type FrozenTakeBendOwnerCheckInput = {
 
 type NonFrozenClipBendOwnerCheckInput = {
     readonly kind: 'clip';
+    readonly clipOrder: number;
     readonly clipId: string;
     readonly startBeat: number;
     readonly endBeat: number;
@@ -95,6 +98,10 @@ function projectedSegmentOwnBendBeat(segment: ProjectedSegment<MidiNote>): numbe
     return bendBeat;
 }
 
+function compareTimelineBends(left: TimelineChannelBend, right: TimelineChannelBend): number {
+    return left.beat - right.beat || left.clipOrder - right.clipOrder;
+}
+
 function compareSegments(left: SoundingSegment, right: SoundingSegment): number {
     if (left.id !== right.id) {
         return left.id < right.id ? -1 : 1;
@@ -117,6 +124,7 @@ function precedingBendsDiffer(pre: readonly TimelineChannelBend[], post: readonl
             !right ||
             left.channel !== right.channel ||
             left.channelScoped !== right.channelScoped ||
+            left.clipOrder !== right.clipOrder ||
             Math.abs(left.beat - right.beat) > SAME_BEAT_TOLERANCE ||
             Math.abs(left.recordedBeat - right.recordedBeat) > SAME_BEAT_TOLERANCE
         ) {
@@ -208,6 +216,7 @@ function collectPreFlattenRepeats(
                 recordedBeat: bend.sourceRecordedBeat + beatOffset,
                 channel: bend.channel,
                 channelScoped: bend.channelScoped === true,
+                clipOrder: input.clipOrder,
             });
         }
         segmentsByRepeat.push(
@@ -223,7 +232,7 @@ function collectPreFlattenRepeats(
                 .toSorted(compareSegments)
         );
     }
-    bends.sort((left, right) => left.beat - right.beat);
+    bends.sort(compareTimelineBends);
     return { bends, segmentsByRepeat };
 }
 
@@ -249,8 +258,9 @@ function collectPostFlattenRepeats(
         recordedBeat: bend.recordedBeat,
         channel: bend.channel,
         channelScoped: bend.channelScoped === true,
+        clipOrder: input.clipOrder,
     }));
-    const bends = [...input.postPrecedingPitchBends, ...clipBends].toSorted((left, right) => left.beat - right.beat);
+    const bends = [...input.postPrecedingPitchBends, ...clipBends].toSorted(compareTimelineBends);
     const segmentsByRepeat = checkedRepeats.map((repeat) =>
         straightProjection
             .projectClipMidiEvents({
@@ -330,6 +340,7 @@ function projectNonFrozenOwnBends(
         recordedBeat: bend.recordedBeat,
         channel: bend.channel,
         channelScoped: bend.channelScoped === true,
+        clipOrder: input.clipOrder,
     }));
 }
 
@@ -397,8 +408,8 @@ function hasNonFrozenClipBendOwnerInversion(input: NonFrozenClipBendOwnerCheckIn
         loopPassGrid.firstPassStartBeat + checkedPassCount * expansion.loopLengthBeats
     );
     const ownBends = projectNonFrozenOwnBends(input, checkedEndBeat, expansion.loopLengthBeats);
-    const preBends = [...input.prePrecedingPitchBends, ...ownBends].toSorted((left, right) => left.beat - right.beat);
-    const postBends = [...input.postPrecedingPitchBends, ...ownBends].toSorted((left, right) => left.beat - right.beat);
+    const preBends = [...input.prePrecedingPitchBends, ...ownBends].toSorted(compareTimelineBends);
+    const postBends = [...input.postPrecedingPitchBends, ...ownBends].toSorted(compareTimelineBends);
     for (let iteration = 0; iteration < checkedPassCount; iteration++) {
         const segments = straightProjection.projectClipMidiEvents({
             events: input.notes,

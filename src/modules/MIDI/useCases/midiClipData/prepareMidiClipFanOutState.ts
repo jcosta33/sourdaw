@@ -162,7 +162,8 @@ function duplicatePitchBend(row: MidiPitchBend): MidiPitchBend {
 
 function projectCopyPitchBends(
     copy: MidiClipFanOutCopy,
-    pitchBends: readonly MidiPitchBend[]
+    pitchBends: readonly MidiPitchBend[],
+    clipOrder: number
 ): PrecedingTimelineBend[] {
     if (
         copy.muted ||
@@ -193,17 +194,19 @@ function projectCopyPitchBends(
         recordedBeat: bend.recordedBeat,
         channel: bend.channel,
         channelScoped: bend.channelScoped === true,
+        clipOrder,
     }));
 }
 
 function hasCopyBendOwnerInversion(entry: MaterializedCopyEntry, otherBends: PrecedingPitchBendHistory): boolean {
-    const { copy, rawNotes, rawPitchBends, frozenMeta } = entry;
+    const { copy, index, rawNotes, rawPitchBends, frozenMeta } = entry;
     if (copy.fragmentStartBeat === undefined || copy.fragmentEndBeat === undefined) {
         return false;
     }
     if (copy.frozenSource && frozenMeta) {
         return hasFrozenMidiBendOwnerInversion({
             kind: 'frozen',
+            clipOrder: index,
             source: copy.frozenSource,
             recordingPassIndex: copy.recordingPassIndex,
             fragment: {
@@ -222,6 +225,7 @@ function hasCopyBendOwnerInversion(entry: MaterializedCopyEntry, otherBends: Pre
     }
     return hasFrozenMidiBendOwnerInversion({
         kind: 'clip',
+        clipOrder: index,
         clipId: copy.targetClipId,
         startBeat: copy.fragmentStartBeat,
         endBeat: copy.fragmentEndBeat,
@@ -260,6 +264,7 @@ function materializeCopyEntry(
             fragmentEndBeat: copy.fragmentEndBeat,
             loopEnabled: copy.loopEnabled,
             loopLength: copy.loopLength,
+            clipOrder: index,
         });
         if (!materialized) {
             return null;
@@ -296,7 +301,7 @@ function materializeCopyEntry(
             value: rawPitchBends.map(duplicatePitchBend),
         },
     };
-    const postBends = projectCopyPitchBends(copy, data.pitchBends.value);
+    const postBends = projectCopyPitchBends(copy, data.pitchBends.value, index);
     return {
         index,
         copy,
@@ -382,8 +387,8 @@ function collectOtherCopyBends(
         pre.push(...entry.preBends);
         post.push(...entry.postBends);
     }
-    pre.sort((left, right) => left.beat - right.beat);
-    post.sort((left, right) => left.beat - right.beat);
+    pre.sort((left, right) => left.beat - right.beat || left.clipOrder - right.clipOrder);
+    post.sort((left, right) => left.beat - right.beat || left.clipOrder - right.clipOrder);
     return { pre, post };
 }
 

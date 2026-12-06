@@ -29,6 +29,7 @@ type MaterializeFrozenMidiTakeRowsInput = {
     readonly fragmentEndBeat?: number;
     readonly loopEnabled?: boolean;
     readonly loopLength?: number;
+    readonly clipOrder?: number;
 };
 
 type MaterializedFrozenMidiTakeRows = {
@@ -43,6 +44,7 @@ type MaterializedFrozenMidiTakeRows = {
 type FrozenWindowGeometry = {
     readonly fragmentStartInSource: number;
     readonly repeats: readonly FrozenMidiTakeRepeat[];
+    readonly droppedTrailingRepeats: readonly FrozenMidiTakeRepeat[];
     readonly repeatMaxEndInSource: number | undefined;
     readonly lastRepeatEndInSource: number | undefined;
     readonly emptyRepeats: boolean;
@@ -116,6 +118,7 @@ function resolveFrozenWindowGeometry(input: MaterializeFrozenMidiTakeRowsInput):
         return {
             fragmentStartInSource: source.sourceEntryBeat,
             repeats: [],
+            droppedTrailingRepeats: [],
             repeatMaxEndInSource: undefined,
             lastRepeatEndInSource: undefined,
             emptyRepeats: false,
@@ -123,19 +126,33 @@ function resolveFrozenWindowGeometry(input: MaterializeFrozenMidiTakeRowsInput):
     }
     const fragmentStartInSource = frozenMidiTakeSourceBeat(source, fragmentStartBeat);
     // Drop zero-/float-overshoot trailing repeats (matches `countPasses` in `listClipControllerPasses`),
-    // while keeping Pass 0 so sub-tolerance micro-fragments are checked for emitted controls.
-    const repeats = frozenMidiTakeRepeats(
+    // while keeping Pass 0 and tracking dropped trailing repeats to refuse if they emit controls pre-flatten.
+    const allRepeats = frozenMidiTakeRepeats(
         source,
         { startBeat: fragmentStartBeat, endBeat: fragmentEndBeat, loopEnabled, loopLength },
         fragmentStartBeat,
         fragmentEndBeat
-    ).filter((repeat, index) => index === 0 || repeat.endBeat - repeat.startBeat > SAME_BEAT_TOLERANCE);
+    );
+    const repeats: FrozenMidiTakeRepeat[] = [];
+    const droppedTrailingRepeats: FrozenMidiTakeRepeat[] = [];
+    for (let index = 0; index < allRepeats.length; index++) {
+        const repeat = allRepeats[index];
+        if (!repeat) {
+            continue;
+        }
+        if (index === 0 || repeat.endBeat - repeat.startBeat > SAME_BEAT_TOLERANCE) {
+            repeats.push(repeat);
+        } else {
+            droppedTrailingRepeats.push(repeat);
+        }
+    }
     const firstRepeat = repeats[0];
     const lastRepeat = repeats.at(-1);
     if (!firstRepeat || !lastRepeat) {
         return {
             fragmentStartInSource,
             repeats,
+            droppedTrailingRepeats,
             repeatMaxEndInSource: fragmentStartInSource,
             lastRepeatEndInSource: fragmentStartInSource,
             emptyRepeats: true,
@@ -147,6 +164,7 @@ function resolveFrozenWindowGeometry(input: MaterializeFrozenMidiTakeRowsInput):
     return {
         fragmentStartInSource,
         repeats,
+        droppedTrailingRepeats,
         repeatMaxEndInSource,
         lastRepeatEndInSource,
         emptyRepeats: false,
@@ -248,9 +266,29 @@ function filterControlChangesToReadEnd(
 
 function windowEmitsControls(window: ReturnType<typeof projectFrozenMidiTakeWindow>): boolean {
     if (!window) {
-        return true;
+        return false;
     }
     return window.controlChanges.length > 0 || window.closingControlChanges.length > 0 || window.pitchBends.length > 0;
+}
+
+function repeatEmitsControls(input: MaterializeFrozenMidiTakeRowsInput, repeat: FrozenMidiTakeRepeat): boolean {
+    if (input.fragmentStartBeat === undefined || input.fragmentEndBeat === undefined) {
+        return false;
+    }
+    const window = projectFrozenMidiTakeWindow({
+        source: input.source,
+        fragment: {
+            startBeat: input.fragmentStartBeat,
+            endBeat: input.fragmentEndBeat,
+            loopEnabled: input.loopEnabled,
+            loopLength: input.loopLength,
+        },
+        recordingPassIndex: input.recordingPassIndex,
+        absoluteOccurrenceIndex: repeat.absoluteOccurrenceIndex,
+        fromBeat: input.fragmentStartBeat,
+        toBeat: input.fragmentEndBeat,
+    });
+    return windowEmitsControls(window);
 }
 
 function hasSubToleranceEmittedControls(
@@ -258,14 +296,13 @@ function hasSubToleranceEmittedControls(
     geometry: FrozenWindowGeometry,
     readEnd: number
 ): boolean {
-    const { source, fragmentStartBeat, fragmentEndBeat, loopEnabled, loopLength, recordingPassIndex } = input;
+    const { source, fragmentStartBeat, fragmentEndBeat } = input;
     if (fragmentStartBeat === undefined || fragmentEndBeat === undefined || geometry.repeats.length === 0) {
         return (
             source.rows.controlChanges.value.some((row) => row.beat < readEnd) ||
             source.rows.pitchBends.value.some((row) => row.beat < readEnd)
         );
     }
-    const fragment = { startBeat: fragmentStartBeat, endBeat: fragmentEndBeat, loopEnabled, loopLength };
     const checkedRepeats = new Set<FrozenMidiTakeRepeat>();
     const first = geometry.repeats[0];
     const last = geometry.repeats.at(-1);
@@ -276,56 +313,57 @@ function hasSubToleranceEmittedControls(
         checkedRepeats.add(last);
     }
     for (const repeat of checkedRepeats) {
-        const window = projectFrozenMidiTakeWindow({
-            source,
-            fragment,
-            recordingPassIndex,
-            absoluteOccurrenceIndex: repeat.absoluteOccurrenceIndex,
-            fromBeat: fragmentStartBeat,
-            toBeat: fragmentEndBeat,
-        });
-        if (windowEmitsControls(window)) {
+        if (repeatEmitsControls(input, repeat)) {
             return true;
         }
     }
     return false;
 }
 
-function isClosingLineAtReadEnd(source: MidiTakeSourceSnapshot, geometry: FrozenWindowGeometry): boolean {
-    return (
-        source.readEndBeat !== undefined &&
-        geometry.lastRepeatEndInSource !== undefined &&
-        Math.abs(source.readEndBeat - geometry.lastRepeatEndInSource) <= SAME_BEAT_TOLERANCE
-    );
+function hasPartialOrDroppedSubToleranceControls(
+    input: MaterializeFrozenMidiTakeRowsInput,
+    geometry: FrozenWindowGeometry,
+    headBeat: number,
+    readEnd: number
+): boolean {
+    if (geometry.droppedTrailingRepeats.some((repeat) => repeatEmitsControls(input, repeat))) {
+        return true;
+    }
+    const lastRepeat = geometry.repeats.at(-1);
+    if (!lastRepeat || geometry.lastRepeatEndInSource === undefined) {
+        return false;
+    }
+    const lastWindowEnd = Math.min(geometry.lastRepeatEndInSource, readEnd);
+    if (headBeat < lastWindowEnd && headBeat >= lastWindowEnd - SAME_BEAT_TOLERANCE) {
+        return repeatEmitsControls(input, lastRepeat);
+    }
+    return false;
 }
 
-function materializeFrozenControlAndBendRows(
-    input: MaterializeFrozenMidiTakeRowsInput,
-    geometry: FrozenWindowGeometry
-): { controlChanges: readonly MidiCC[]; pitchBends: readonly MidiPitchBend[] } | null {
-    const { source } = input;
-    const readStart = source.readStartBeat ?? Number.NEGATIVE_INFINITY;
-    const readEnd = source.readEndBeat ?? Number.POSITIVE_INFINITY;
-    const headBeat = Math.max(geometry.fragmentStartInSource, readStart);
-    const maxWindowEnd =
-        geometry.repeatMaxEndInSource === undefined ? readEnd : Math.min(geometry.repeatMaxEndInSource, readEnd);
-    if (geometry.emptyRepeats || headBeat >= maxWindowEnd) {
-        return { controlChanges: [], pitchBends: [] };
+function isClosingLineAtReadEnd(input: MaterializeFrozenMidiTakeRowsInput, geometry: FrozenWindowGeometry): boolean {
+    const { source, fragmentEndBeat } = input;
+    const lastRepeat = geometry.repeats.at(-1);
+    if (source.readEndBeat === undefined || fragmentEndBeat === undefined || !lastRepeat) {
+        return false;
     }
-    // A strictly non-empty window narrower than SAME_BEAT_TOLERANCE emits carried CCs/RPNs/bends
-    // pre-flatten, whereas post-flatten `projectMidiClipWindow` drops rows at `>= visibleEnd - tol`.
-    if (headBeat >= maxWindowEnd - SAME_BEAT_TOLERANCE) {
-        if (hasSubToleranceEmittedControls(input, geometry, readEnd)) {
-            return null;
-        }
-        return { controlChanges: [], pitchBends: [] };
-    }
+    const beatOffset = lastRepeat.passHeadBeat - source.sourceEntryBeat;
+    const visibleEndBeat = Math.min(lastRepeat.endBeat - beatOffset, source.readEndBeat);
+    return lastRepeat.endBeat === fragmentEndBeat && visibleEndBeat + beatOffset === fragmentEndBeat;
+}
 
-    const closingLineAtReadEnd = isClosingLineAtReadEnd(source, geometry);
-    if (hasMidLoopClosingLiftConflict(source, geometry, closingLineAtReadEnd)) {
-        return null;
-    }
-
+function resolveHeadControlAndBendRows({
+    source,
+    geometry,
+    headBeat,
+    readEnd,
+    closingLineAtReadEnd,
+}: {
+    source: MidiTakeSourceSnapshot;
+    geometry: FrozenWindowGeometry;
+    headBeat: number;
+    readEnd: number;
+    closingLineAtReadEnd: boolean;
+}): { controlChanges: readonly MidiCC[]; pitchBends: readonly MidiPitchBend[] } | null {
     const endFilteredCcs = filterControlChangesToReadEnd(
         source.rows.controlChanges.value,
         readEnd,
@@ -352,6 +390,38 @@ function materializeFrozenControlAndBendRows(
         readEnd,
         closingLineAtReadEnd,
     });
+}
+
+function materializeFrozenControlAndBendRows(
+    input: MaterializeFrozenMidiTakeRowsInput,
+    geometry: FrozenWindowGeometry
+): { controlChanges: readonly MidiCC[]; pitchBends: readonly MidiPitchBend[] } | null {
+    const { source } = input;
+    const readStart = source.readStartBeat ?? Number.NEGATIVE_INFINITY;
+    const readEnd = source.readEndBeat ?? Number.POSITIVE_INFINITY;
+    const headBeat = Math.max(geometry.fragmentStartInSource, readStart);
+    const maxWindowEnd =
+        geometry.repeatMaxEndInSource === undefined ? readEnd : Math.min(geometry.repeatMaxEndInSource, readEnd);
+    if (geometry.emptyRepeats || headBeat >= maxWindowEnd) {
+        return { controlChanges: [], pitchBends: [] };
+    }
+    // A strictly non-empty window narrower than SAME_BEAT_TOLERANCE emits carried CCs/RPNs/bends
+    // pre-flatten, whereas post-flatten `projectMidiClipWindow` drops rows at `>= visibleEnd - tol`.
+    if (headBeat >= maxWindowEnd - SAME_BEAT_TOLERANCE) {
+        if (hasSubToleranceEmittedControls(input, geometry, readEnd)) {
+            return null;
+        }
+        return { controlChanges: [], pitchBends: [] };
+    }
+    if (hasPartialOrDroppedSubToleranceControls(input, geometry, headBeat, readEnd)) {
+        return null;
+    }
+
+    const closingLineAtReadEnd = isClosingLineAtReadEnd(input, geometry);
+    if (hasMidLoopClosingLiftConflict(source, geometry, closingLineAtReadEnd)) {
+        return null;
+    }
+    return resolveHeadControlAndBendRows({ source, geometry, headBeat, readEnd, closingLineAtReadEnd });
 }
 
 function collectPreFlattenAllRepeatBends(
@@ -386,16 +456,18 @@ function collectPreFlattenAllRepeatBends(
             continue;
         }
         const beatOffset = repeat.passHeadBeat - input.source.sourceEntryBeat;
+        const clipOrder = input.clipOrder ?? 0;
         for (const bend of window.pitchBends) {
             bends.push({
                 beat: bend.beat,
                 recordedBeat: bend.sourceRecordedBeat + beatOffset,
                 channel: bend.channel,
                 channelScoped: bend.channelScoped === true,
+                clipOrder,
             });
         }
     }
-    return bends.toSorted((left, right) => left.beat - right.beat);
+    return bends.toSorted((left, right) => left.beat - right.beat || left.clipOrder - right.clipOrder);
 }
 
 /**
