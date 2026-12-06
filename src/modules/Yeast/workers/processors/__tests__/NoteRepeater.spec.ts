@@ -88,7 +88,7 @@ function scheduleLastSlotAndOverflow(r: NoteRepeater, sink: YeastPreviewDecision
     );
     r.setParam('repeat_count', 15);
     r.processMidi([note_on(0, 60)], [], { ...transport, blockStartSamples: 0, blockEndSamples: 128 }, sink);
-    // Pitch 64 distinguishes the last retained echo from the first overflow echo.
+    // Pitch 64 identifies the source straddling capacity; timestamps distinguish its echoes.
     r.setParam('repeat_count', 2);
     r.processMidi([note_on(128, 64)], [], { ...transport, blockStartSamples: 128, blockEndSamples: 256 }, sink);
 }
