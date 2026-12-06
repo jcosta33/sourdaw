@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto';
 import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
@@ -163,6 +164,7 @@ function pcmBuffer(): AudioBuffer {
 describe('registered Detect Tempo is analysis only', () => {
     let disposeProjection: (() => void) | undefined;
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         Container.clear();
         const manager = createControlledLockManager();
         injectDependencies(withProjectAudioStorageLock, { resolveLockManager: () => manager.locks });

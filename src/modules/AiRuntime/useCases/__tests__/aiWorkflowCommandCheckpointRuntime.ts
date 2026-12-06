@@ -1,5 +1,7 @@
 import { vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { commandProjectRevisionPort, configureCommandBatchIdempotency } from '#/modules/Command/useCases';
 import {
     captureProjectMutationAuthorization,
@@ -30,6 +32,8 @@ export function configureAiWorkflowCommandCheckpointRuntime(): void {
     // clean commit. jsdom has no navigator.locks; the durable project
     // checkpoint is written under that lock.
     installNavigatorLocksStub();
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
     configureCommandBatchIdempotency({ canExecute: canExecuteCommandBatch });
     commandProjectRevisionPort.configureMutationAuthority({
         revisionProvider: captureProjectRevision,
@@ -40,6 +44,5 @@ export function configureAiWorkflowCommandCheckpointRuntime(): void {
 }
 
 export function resetAiWorkflowCommandCheckpointRuntime(): void {
-    commandProjectRevisionPort.setProvider(null);
     localStorage.removeItem(COMMAND_BATCH_IDEMPOTENCY_STORAGE_KEY);
 }

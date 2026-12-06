@@ -67,6 +67,7 @@ const {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
         getSidechainTargetCapability: actual.getSidechainTargetCapability,
@@ -108,7 +109,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         stopTrackInputMonitoring: vi.fn(),
 
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         mirrorDeviceChainDelta: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
         projectsToDifferentNativeBank: vi.fn(() => false),

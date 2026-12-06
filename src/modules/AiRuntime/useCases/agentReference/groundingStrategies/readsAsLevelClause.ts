@@ -2,37 +2,19 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { OBJECTIVE_METRIC_LABELS } from '../../objectiveMetricProjection';
-import {
-    DETERMINER,
-    KEEP_VERBS,
-    MASK_GLYPH,
-    POSSESSIVE_DETERMINER,
-    SUBORDINATOR,
-    THE,
-} from '../../perceptualConstraints/constraintClauseWords';
+import { KEEP_VERBS, MASK_GLYPH, SUBORDINATOR, THE } from '../../perceptualConstraints/constraintClauseWords';
 import { words } from '../../perceptualConstraints/words';
 import { METRIC_COMPARATORS, readRequestMetricNumbers } from '../../readRequestMetricNumbers';
-import { getSingularForm } from '../getSingularForm';
-import {
-    CONTROL_WORDS,
-    KIND_NOUNS,
-    LEVEL_CONTROL_WORDS,
-    MIX_LEVEL_NOUNS,
-    TRACK_KIND_NOUNS,
-} from '../protectionObjectForms';
+import { CONTROL_WORDS, KIND_NOUNS, LEVEL_CONTROL_WORDS } from '../protectionObjectForms';
 import { protectionSlots } from '../readProtectionSlots';
+import { refinementActionWords } from '../refinementActionWords';
 import { refinementCourtesy } from '../refinementCourtesy';
 
 import { AMOUNT_QUALIFIER_PHRASES } from './amountQualifierWords';
 import {
-    ABSOLUTE_CONNECTORS,
-    ARTICLES,
     classifyPromptDecibelFigures,
     DECIBEL_UNIT_PATTERN,
-    LEVEL_DIRECTION_WORDS,
-    LOUDER_SCOPE_PHRASES,
     type PromptNumber,
-    QUIETER_SCOPE_PHRASES,
     SOURCE_CONNECTORS,
 } from './classifyPromptDecibelFigures';
 import { CLOSING_PHRASES } from './closingPhrases';
@@ -41,31 +23,33 @@ import {
     CURRENT_LEVEL_PHRASES,
     OBJECT_COMPARISON_PHRASES,
 } from './comparisonPhrases';
+import { ARTICLE, DETERMINER_PATTERN } from './determinerPattern';
+import { findMaskedSpans } from './findMaskedSpans';
 import { findPromptNumbers } from './findPromptNumbers';
-import { BAR_WORD, BEAT_WORD, findRangePhrases } from './findRangePhrases';
-import { REFERENCE_PLACEHOLDER } from './findReferencedIntentPhrase';
+import { findRangePhrases } from './findRangePhrases';
 import { findTrailingRangePhrase } from './findTrailingRangePhrase';
-import { getClauseIntentVocabulary } from './getClauseIntentVocabulary';
+import { getLevelClauseWords } from './getLevelClauseWords';
 import { getPoliteCommandPrefixLength } from './getPoliteCommandPrefixLength';
-import { getStatedDecibelLevelForms } from './getStatedDecibelLevelForms';
+import { getStretchWords } from './getStretchWords';
 import { isGenericDeviceIntent } from './isGenericDeviceIntent';
-import { isLeftAsWritten } from './isLeftAsWritten';
-import { kindNounFitsNamedObject } from './kindNounFitsNamedObject';
-import {
-    DEVICE_CONTROL_WORDS,
-    LEVEL_CARRIER_VERBS,
-    LEVEL_NOUN_PREPOSITIONS,
-    SONG_SECTION_NOUNS,
-} from './levelClauseWords';
+import { isReference } from './isReference';
+import { isTrackKindNoun } from './isTrackKindNoun';
+import { type ClauseToken, type ClauseWord, type LevelClause, type ReadSpan } from './levelClauseTypes';
+import { DEVICE_CONTROL_WORDS, EFFECT_LEVEL_QUALIFIER_WORDS, LEVEL_NOUN_PREPOSITIONS } from './levelClauseWords';
 import { LEVEL_DESTINATION_NOUNS } from './levelDestinationNouns';
-import { MASKED_REFERENCE_PATTERN } from './maskProjectReferences';
+import { MUSICAL_TIME_PATTERN } from './musicalTimePattern';
 import { namesOnlyNonTrackObject } from './namesOnlyNonTrackObject';
+import { namesStretchOfSong } from './namesStretchOfSong';
 import { normalizePromptText } from './normalizePromptText';
+import { readCutOffRemark } from './readCutOffRemark';
+import { readTokens } from './readTokens';
+import { readWords } from './readWords';
 import { CAUSE_OPENER_WORDS, REASON_OPENER_WORDS, SUBJECT_PURPOSE_OPENER_WORDS } from './reasonOpenerWords';
+import { splitPhraseWords } from './splitPhraseWords';
+import { statesLevelRange } from './statesLevelRange';
+import { withSingularForm } from './withSingularForm';
 
 type GroundingCatalogEntry = ReturnType<typeof getExecutableAppActionGroundingCatalog>[number];
-
-const ARTICLE = words(Array.from(ARTICLES));
 
 /**
  * Each word after the figure that may open a stated reason or purpose: "... down 3 dB because Keys is
@@ -73,9 +57,6 @@ const ARTICLE = words(Array.from(ARTICLES));
  * or on what, so it is read only for what it names.
  */
 const REASON_OPENER_PATTERN = new RegExp(String.raw`\s+(?<opener>${words(REASON_OPENER_WORDS)})\b`, 'giu');
-
-/** A word that opens a noun phrase rather than a clause: "to the send", "so the low band". */
-const DETERMINER_PATTERN = new RegExp(String.raw`^(?:${ARTICLE}|${DETERMINER}|${POSSESSIVE_DETERMINER})$`, 'iu');
 
 /**
  * Where a measured constraint opens after the figure: "... by 1 dB while keeping true peak below -1 dBTP".
@@ -91,12 +72,6 @@ const CLOSING_PHRASE_WORDS: readonly string[][] = CLOSING_PHRASES.map((phrase) =
 const COURTESY_PHRASE_WORDS: readonly string[][] = Array.from(refinementCourtesy.strict, (phrase) =>
     normalizePromptText(phrase).split(' ')
 );
-
-/** The words a clip, device or parameter name may share with the level clause it stands in. */
-const LEVEL_CLAUSE_OWN_WORDS: ReadonlySet<string> = new Set([...LEVEL_CONTROL_WORDS, ...CLOSING_PHRASE_WORDS.flat()]);
-
-/** A unit of musical time a reason may name: "because it only needs two bars". */
-const MUSICAL_TIME_PATTERN = new RegExp(String.raw`\b(?:${BAR_WORD}|${BEAT_WORD})\b`, 'iu');
 
 /** The words of the measured metrics' names beside the level's own nouns: "peak", "loudness", "crest". */
 const METRIC_NAME_WORDS: ReadonlySet<string> = new Set(
@@ -121,155 +96,12 @@ const CURRENT_LEVEL_COMPARISON_PATTERN = new RegExp(
     'iu'
 );
 
-/** A word, and whether a project name the masking hid wrote it ("Mix" naming a device parameter). */
-type ClauseWord = { kind: 'word'; word: string; inName: boolean };
-
-type ClauseToken = { kind: 'reference'; start: number; end: number } | ClauseWord;
-
-type LevelClause = {
-    /** The clause with project references masked, character for character with `text`. */
-    masked: string;
-    text: string;
-};
-
-type ReadSpan = { start: number; end: number };
-
 /** A reason opener after the figure: where it starts, where its word ends, and that word normalized. */
 type ReasonOpener = ReadSpan & { word: string };
-
-function readWords(text: string, inName: boolean): ClauseToken[] {
-    return normalizePromptText(text)
-        .split(' ')
-        .filter((word) => word.length > 0)
-        .map((word) => ({ kind: 'word', word, inName }));
-}
-
-/** The spans of `clause.masked[from, to)` the masking hid, in order. */
-function findMaskedSpans(clause: LevelClause, from: number, to: number): ReadSpan[] {
-    return Array.from(clause.masked.slice(0, to).matchAll(MASKED_REFERENCE_PATTERN), (span) => ({
-        start: span.index,
-        end: span.index + span[0].length,
-    })).filter((span) => span.end > from);
-}
-
-/**
- * Whether a masked span is a reference. The mask writes a four-character clip name as `clip` alone, so
- * a span the masking left as the text wrote it is the word "clip". A span whose text is one of a level
- * clause's own words and names only a clip, device or parameter ("the volume of the Drums" beside a
- * Volume parameter, "in the mix" beside a Mix parameter) is that word: the clause names no such object
- * by it, and a request aimed at the object ("the Drums mix") still reads the word outside the level's.
- */
-function isReference(clause: LevelClause, span: ReadSpan, context: ProjectContext): boolean {
-    if (isLeftAsWritten(clause.text, clause.masked, span)) {
-        return false;
-    }
-    const text = clause.text.slice(span.start, span.end);
-    return !(LEVEL_CLAUSE_OWN_WORDS.has(normalizePromptText(text)) && namesOnlyNonTrackObject(text, context));
-}
 
 /** The masked references of `clause.masked[from, to)`, in order. */
 function findReferences(clause: LevelClause, from: number, to: number, context: ProjectContext): ReadSpan[] {
     return findMaskedSpans(clause, from, to).filter((span) => isReference(clause, span, context));
-}
-
-/** A masked span as one whole reference, or as the words it is written in when it is no reference. */
-function readSpan(clause: LevelClause, span: ReadSpan, context: ProjectContext): ClauseToken[] {
-    if (isReference(clause, span, context)) {
-        return [{ kind: 'reference', ...span }];
-    }
-    return readWords(clause.text.slice(span.start, span.end), true);
-}
-
-/**
- * The words and whole references of `clause.masked[from, to)`, in order, a kind or mix noun right after a
- * reference ("the Vocals track", "the Drums mix") and a kind noun right before one that fits an object
- * it names ("the track Drums", "channel Drums", "the bus Reverb" for a bus) read as part of it, since
- * each names that same object. A kind noun that fits nothing the reference names ("the bus Drums" for an
- * audio track) is a word of its own.
- */
-function readTokens(clause: LevelClause, from: number, to: number, context: ProjectContext): ClauseToken[] {
-    const tokens = readSpanTokens(clause, from, to, context);
-    return tokens.filter(
-        (token, index) => token.kind === 'reference' || !isPartOfReference({ clause, context, index, token, tokens })
-    );
-}
-
-function isPartOfReference(input: {
-    clause: LevelClause;
-    context: ProjectContext;
-    index: number;
-    token: ClauseWord;
-    tokens: readonly ClauseToken[];
-}): boolean {
-    const { clause, context, index, token, tokens } = input;
-    if (tokens[index - 1]?.kind === 'reference' && namesReferencedTrack(token)) {
-        return true;
-    }
-    const next = tokens[index + 1];
-    if (next?.kind !== 'reference' || token.inName) {
-        return false;
-    }
-    const referenceText = clause.text.slice(next.start, next.end);
-    return withSingularForm(token.word).some((form) => kindNounFitsNamedObject(form, referenceText, context));
-}
-
-/** The words and whole references of `clause.masked[from, to)`, in order, each as written. */
-function readSpanTokens(clause: LevelClause, from: number, to: number, context: ProjectContext): ClauseToken[] {
-    const { masked } = clause;
-    const tokens: ClauseToken[] = [];
-    let cursor = from;
-    for (const span of findMaskedSpans(clause, from, to)) {
-        tokens.push(...readWords(masked.slice(cursor, span.start), false));
-        tokens.push(...readSpan(clause, span, context));
-        cursor = span.end;
-    }
-    tokens.push(...readWords(masked.slice(cursor, to), false));
-    return tokens;
-}
-
-function splitPhraseWords(phrases: Iterable<string>): string[] {
-    return Array.from(phrases).flatMap((phrase) => normalizePromptText(phrase).split(' '));
-}
-
-/**
- * The words a level clause of this action may state beside its target and figure: its own intent and
- * level phrases, the level nouns, the carriers, the figure's connectors and direction words, articles,
- * the words that qualify an amount or close a request, and courtesy. The intent vocabulary is the one
- * the clause's intent was resolved from, so no action gains a word by being read here.
- */
-function getLevelClauseWords(entry: GroundingCatalogEntry, masked: string): ReadonlySet<string> {
-    const vocabulary = getClauseIntentVocabulary(entry, getStatedDecibelLevelForms(masked), undefined);
-    const phrases = [
-        ...vocabulary.phrases,
-        ...vocabulary.referencedPhrases.map((phrase) => phrase.replaceAll(REFERENCE_PLACEHOLDER, ' ')),
-        ...QUIETER_SCOPE_PHRASES,
-        ...LOUDER_SCOPE_PHRASES,
-        ...AMOUNT_QUALIFIER_PHRASES,
-        ...refinementCourtesy.strict,
-    ];
-    return new Set([
-        ...splitPhraseWords(phrases),
-        ...LEVEL_CONTROL_WORDS,
-        ...LEVEL_CARRIER_VERBS,
-        ...LEVEL_DIRECTION_WORDS,
-        ...ABSOLUTE_CONNECTORS,
-        ...SOURCE_CONNECTORS,
-        ...ARTICLES,
-    ]);
-}
-
-/** A word as written and, where it reads as a plural, its singular: "buses" as "buses" and "bus". */
-function withSingularForm(word: string): string[] {
-    const singular = getSingularForm(word);
-    if (singular === null) {
-        return [word];
-    }
-    return [word, singular];
-}
-
-/** A kind of track, one or several: "the Strings track", "the bass tracks". */
-function isTrackKindNoun(word: string): boolean {
-    return withSingularForm(word).some((form) => TRACK_KIND_NOUNS.has(form));
 }
 
 function isLevelNoun(token: ClauseToken | undefined): boolean {
@@ -293,7 +125,7 @@ function isHeadLevelWord(word: string, previous: ClauseToken | undefined, levelW
  * Whether a word names something other than how the level moves: a project object its name hides ("mix"
  * beside a Mix parameter), a kind of object or a destination ("clip", "send", "band", "master"), a mixer
  * control other than the level ("pan"), a measured metric ("peak") or a device's own control
- * ("threshold"). The level nouns name the fader itself, whatever object shares their name.
+ * ("threshold"), or an effect word that makes the level noun an effect's ("the fx volume"). The level nouns name the fader itself, whatever object shares their name.
  */
 function namesOtherThanLevel(token: ClauseWord): boolean {
     if (LEVEL_CONTROL_WORDS.includes(token.word)) {
@@ -302,25 +134,21 @@ function namesOtherThanLevel(token: ClauseWord): boolean {
     if (token.inName) {
         return true;
     }
-    return withSingularForm(token.word).some(
-        (form) =>
-            KIND_NOUNS.has(form) ||
-            LEVEL_DESTINATION_NOUNS.includes(form) ||
-            CONTROL_WORDS.has(form) ||
-            METRIC_NAME_WORDS.has(form) ||
-            DEVICE_CONTROL_WORDS.includes(form)
+    return (
+        withSingularForm(token.word).some(
+            (form) =>
+                KIND_NOUNS.has(form) ||
+                LEVEL_DESTINATION_NOUNS.includes(form) ||
+                CONTROL_WORDS.has(form) ||
+                METRIC_NAME_WORDS.has(form) ||
+                DEVICE_CONTROL_WORDS.includes(form)
+        ) || isEffectLevelQualifier(token.word)
     );
 }
 
-/**
- * Whether a word after a reference names that track: a kind noun, or a mix noun no device parameter's
- * name wrote ("the Drums mix" beside a Mix parameter names that parameter).
- */
-function namesReferencedTrack(token: ClauseWord): boolean {
-    if (isTrackKindNoun(token.word)) {
-        return true;
-    }
-    return MIX_LEVEL_NOUNS.includes(token.word) && !token.inName;
+/** An effect word that makes a level noun an effect's: "fx", "delays". */
+function isEffectLevelQualifier(word: string): boolean {
+    return withSingularForm(word).some((form) => EFFECT_LEVEL_QUALIFIER_WORDS.includes(form));
 }
 
 /** An adverb of manner, which says how the level moves and names nothing: "turn Drums down gently". */
@@ -393,10 +221,20 @@ function holdsOneTarget(tokens: readonly ClauseToken[]): boolean {
  * slot a reference reading may still resolve ("raise the vocal by 2 dB" for a track called Vocals). With
  * no reference to say which words are the target, a second run ("raise the vocal on the snare") may name
  * a second object, so the clause is not read, and so is a word naming something other than the level
- * ("raise the vocal send by 3 dB").
+ * ("raise the vocal send by 3 dB"). An effect word is not such a word here: with no reference beside
+ * it, it is the slot itself ("lower the delay volume" for a bus called Delays), which the reference
+ * reading must still resolve to the track.
  */
 function readsUnmaskedSlot(tokens: readonly ClauseToken[], levelWords: ReadonlySet<string>): boolean {
-    if (tokens.some((token) => token.kind === 'word' && !isTrackKindNoun(token.word) && namesOtherThanLevel(token))) {
+    if (
+        tokens.some(
+            (token) =>
+                token.kind === 'word' &&
+                !isTrackKindNoun(token.word) &&
+                !isEffectLevelQualifier(token.word) &&
+                namesOtherThanLevel(token)
+        )
+    ) {
         return false;
     }
     let slotRuns = 0;
@@ -488,36 +326,6 @@ function statesValueOrStretch(clause: LevelClause, span: ReadSpan, context: Proj
     );
 }
 
-/**
- * The words that name a stretch of the song: a kind of section ("the chorus") and each word of the
- * project's own section and marker names ("the big moment").
- */
-function getStretchWords(context: ProjectContext): ReadonlySet<string> {
-    const sectionNames = context.sections?.map((section) => section.name) ?? [];
-    const markerNames = context.markers?.map((marker) => marker.name) ?? [];
-    const placeNames = [...sectionNames, ...markerNames];
-    return new Set([...SONG_SECTION_NOUNS, ...splitPhraseWords(placeNames)].filter((word) => word.length > 0));
-}
-
-/**
- * Whether the words name a stretch of the song rather than how the level moves. A stretch word the level
- * also states names a stretch only after a determiner ("in the drop"), so "drop Drums by 3 dB" and "turn
- * Drums up" beside a section called "Build Up" stay the level's own words.
- */
-function namesStretchOfSong(
-    tokens: readonly ClauseToken[],
-    stretchWords: ReadonlySet<string>,
-    levelWords: ReadonlySet<string>
-): boolean {
-    return tokens.some((token, index) => {
-        if (token.kind !== 'word' || !withSingularForm(token.word).some((form) => stretchWords.has(form))) {
-            return false;
-        }
-        const previous = tokens[index - 1];
-        return !levelWords.has(token.word) || (previous?.kind === 'word' && DETERMINER_PATTERN.test(previous.word));
-    });
-}
-
 /** Where the figure's unit ends, or null for a number stated in no decibel unit. */
 function getDecibelFigureEnd(masked: string, figure: PromptNumber): number | null {
     const unit = DECIBEL_UNIT_PATTERN.exec(masked.slice(figure.end));
@@ -561,7 +369,6 @@ function findBoundary(pattern: RegExp, masked: string, from: number): number | n
 function namesOtherControl(masked: string): boolean {
     return readWords(masked, false).some(
         (token) =>
-            token.kind === 'word' &&
             !LEVEL_CONTROL_WORDS.includes(token.word) &&
             withSingularForm(token.word).some((form) => CONTROL_WORDS.has(form))
     );
@@ -778,11 +585,36 @@ function findHeadEnd(input: {
     return Math.min(figureIndex, ...openings.filter((start): start is number => start !== null && start > headStart));
 }
 
+function allowsNonDecibelLevelClause(input: {
+    clause: LevelClause;
+    closesOnRange: boolean;
+    context: ProjectContext;
+    entry: GroundingCatalogEntry;
+    numbers: readonly PromptNumber[];
+}): boolean {
+    if (input.closesOnRange) {
+        return true;
+    }
+    const { clause, context, entry, numbers } = input;
+    const levelFigure = numbers.find((number) => number.raw.endsWith('%')) ?? numbers[0];
+    const closingEnd = findClosingEnd(clause, levelFigure?.end ?? 0, context);
+    const bodyClause: LevelClause = {
+        text: clause.text.slice(0, closingEnd),
+        masked: clause.masked.slice(0, closingEnd),
+    };
+    const postFigureMasked = levelFigure === undefined ? bodyClause.masked : bodyClause.masked.slice(levelFigure.end);
+    return (
+        !statesLevelRange({ clause: bodyClause, context, entry }) &&
+        !refinementActionWords.levelRestrictionWords.test(normalizePromptText(postFigureMasked))
+    );
+}
+
 /**
  * Whether a clause stating a decibel figure reads as one level change of this action and nothing else,
  * by the reading the module's AGENTS.md states for a track level clause: the words before the target
  * open, those from the target to the figure and after it closed, each read from its shared table. A
- * clause stating no decibel figure passes through to the readers of its own shape.
+ * clause stating no decibel figure still drops retractions and inline level qualifiers before passing
+ * through to the readers of its own shape.
  */
 export function readsAsLevelClause(input: {
     clause: LevelClause;
@@ -793,9 +625,19 @@ export function readsAsLevelClause(input: {
     const { clause, context, entry } = input;
     const rangeStart = input.closesOnRange ? findTrailingRangePhrase(clause.text, context) : null;
     const masked = clause.masked.slice(0, rangeStart ?? clause.masked.length);
+    const readClause = { ...clause, masked };
+    if (readCutOffRemark(readClause) === 'retracts') {
+        return false;
+    }
     const numbers = findPromptNumbers(masked);
     if (classifyPromptDecibelFigures(masked, numbers).length === 0) {
-        return true;
+        return allowsNonDecibelLevelClause({
+            clause: readClause,
+            closesOnRange: input.closesOnRange,
+            context,
+            entry,
+            numbers,
+        });
     }
     const sources = numbers.filter((number) => isSourceFigure(masked, number));
     const figure = numbers.find((number) => !sources.includes(number) && getDecibelFigureEnd(masked, number) !== null);
@@ -811,7 +653,6 @@ export function readsAsLevelClause(input: {
         figureIndex: figure.index,
         headStart,
     });
-    const readClause = { ...clause, masked };
     const tail = { start: tailStart, end: findClosingEnd(readClause, tailStart, context) };
     return (
         !opensNoReason(readClause, tail, context) &&
@@ -849,8 +690,8 @@ function readsHeadAndTail(input: {
     return (
         !statesValueOrStretch(head.clause, head, context) &&
         !statesValueOrStretch(tail.clause, tail, context) &&
-        !namesStretchOfSong(headTokens, stretchWords, levelWords) &&
-        !namesStretchOfSong(tailTokens, stretchWords, levelWords) &&
+        !namesStretchOfSong(withoutFirstClosingPhrase(headTokens), stretchWords, levelWords) &&
+        !namesStretchOfSong(withoutClosingWords(tailTokens), stretchWords, levelWords) &&
         readsLevelHead(headTokens, levelWords) &&
         readsLevelTail(tailTokens, levelWords) &&
         headTokens.every(

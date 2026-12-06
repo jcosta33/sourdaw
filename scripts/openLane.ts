@@ -35,7 +35,7 @@ export const OPEN_LANE_USAGE =
 
 const DEFAULT_LANE_SLUG = 'work';
 
-export const AUTHOR_MODEL_PATTERN = /^[a-z0-9][a-z0-9.+-]{0,39}$/;
+export const AUTHOR_MODEL_PATTERN = /^(?=.*\d|.*-(?:flash|mini|pro|air|codex|thinking)$)[a-z0-9][a-z0-9.+-]{0,39}$/;
 
 /**
  * The token names the model, not the family: capability variants within one family

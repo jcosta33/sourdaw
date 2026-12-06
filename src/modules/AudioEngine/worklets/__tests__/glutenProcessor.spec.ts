@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createGlutenRuntimeParameterIds } from '../../models/GlutenRuntimeControl';
+import { LATENCY_REPORT_MESSAGE_TYPE, REPORT_LATENCY_MESSAGE_TYPE } from '../../models/OfflineLatencyReport';
 import {
     RealFloat32Array,
     installWorkletGlobals,
@@ -34,6 +35,8 @@ const paramCalls: Array<{ name: string; value: number }> = [];
 const processCalls: number[] = [];
 let nextLatency = 0; // controllable so the latency-change branch can fire
 let processShouldThrow = false;
+// When true the engine's latency is derived from the parameters it has received.
+let latencyFollowsParams = false;
 // When non-null, initSync throws this value (covers String(error) + the
 // error-after-ready arm of the onmessage catch).
 let initShouldThrow: unknown = null;
@@ -71,7 +74,7 @@ class GlutenInstanceMock {
         return OUT_LEFT_PTR;
     }
     get_latency_samples(): number {
-        return nextLatency;
+        return latencyFollowsParams ? 10 + paramCalls.length : nextLatency;
     }
     get_gr_db(): number {
         return -3;
@@ -154,6 +157,7 @@ function resetRecording(): void {
     paramCalls.length = 0;
     processCalls.length = 0;
     nextLatency = 0;
+    latencyFollowsParams = false;
     processShouldThrow = false;
     initShouldThrow = null;
 }
@@ -173,6 +177,54 @@ describe('GlutenProcessor message handling', () => {
         const ready = proc.port.postMessage.mock.calls.filter((c) => (c[0] as { type: string }).type === 'ready');
         expect(ready).toHaveLength(1);
         expect((ready[0]![0] as { latency: number }).latency).toBe(64);
+    });
+
+    it('answers a report-latency request with null before an engine exists', async () => {
+        const proc = await loadProcessor();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with null once the processor has faulted', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        send(proc, {
+            get type(): string {
+                throw new Error('wasm trap');
+            },
+        });
+        proc.port.postMessage.mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: null,
+        });
+    });
+
+    it('answers a report-latency request with the latency the earlier parameters left behind', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        initializeControl(proc);
+        latencyFollowsParams = true;
+        send(proc, control('ratio', 4, 1));
+        send(proc, control('knee', 6, 2));
+        proc.port.postMessage.mockClear();
+
+        send(proc, { type: REPORT_LATENCY_MESSAGE_TYPE });
+
+        expect(paramCalls).toHaveLength(2);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: LATENCY_REPORT_MESSAGE_TYPE,
+            latency: 12,
+        });
     });
 
     it('rejects the legacy raw parameter message before it reaches WASM', async () => {

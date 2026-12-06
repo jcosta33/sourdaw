@@ -110,6 +110,7 @@ export { captureDeviceParameterRuntimeWriteAuthority } from './deviceControls/ca
 export { captureNativeBuiltinParameterWriter } from './deviceControls/captureNativeBuiltinParameterWriter';
 export { writeNativeBuiltinParameters } from './deviceControls/writeNativeBuiltinParameters';
 export { holdWebFallbackDeviceParam } from './deviceControls/holdWebFallbackDeviceParam';
+export { applyRuntimeGrinderPreset } from './deviceControls/applyRuntimeGrinderPreset';
 export { updateDevicePatch } from './deviceControls/updateDevicePatch';
 export { scheduleDeviceParam } from './deviceControls/scheduleDeviceParam';
 export { scheduleDeviceKeyOn } from './deviceControls/scheduleDeviceKeyOn';
@@ -183,8 +184,8 @@ export { isDeviceCarriedByNativeSession } from './livePlayback/isDeviceCarriedBy
 export { startNativeGrandBoulePreviewNote } from './livePlayback/startNativeGrandBoulePreviewNote';
 // Published because the composition root decides which of the Tuner's two carriers publishes a reading.
 export { isTunerTelemetryNativelyOwned } from './livePlayback/isTunerTelemetryNativelyOwned';
-// Published because the MIDI module's live note sink needs the same answer the session's own sink reads.
-export { soundsNativeNotes } from './livePlayback/soundsNativeNotes';
+// Published because the MIDI module's live note sink admits a carried Crumbs sampler as well as a body that sounds notes.
+export { takesCarriedNativeNotes } from './livePlayback/takesCarriedNativeNotes';
 export { mirrorDeviceChainDelta } from './livePlayback/mirrorDeviceChainDelta';
 // Published because handleSetDeviceState needs the same bank-key-changed law mirrorDeviceChainDelta swaps on (#4203).
 export { projectsToDifferentNativeBank } from './livePlayback/projectsToDifferentNativeBank';

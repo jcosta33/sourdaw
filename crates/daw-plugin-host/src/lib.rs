@@ -12,6 +12,7 @@
 mod allocation_counter;
 pub mod clap_host;
 mod clap_midi_events;
+pub mod clap_module;
 /// The run loop a CLAP editor's `clap.timer-support` and `clap.posix-fd-support`
 /// registrations land in. Compiled and tested on every unix, offered to a plugin
 /// only on Linux (see `clap_host::host_get_extension`).

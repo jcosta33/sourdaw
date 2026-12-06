@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
@@ -39,6 +40,7 @@ vi.mock('../../../engine/telemetryAllocator', async (importOriginal) => ({
 
 describe('saved Grinder parameter admission into the offline control target', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();
         registerHandlerMap({ setDeviceParameter: getArrangementHandlers().setDeviceParameter });
@@ -94,12 +96,27 @@ describe('saved Grinder parameter admission into the offline control target', ()
             const processor = await createReadyGrinderProcessor();
             expect(processor.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'ready' }));
             const postMessage = vi.fn((data: unknown) => processor.port.onmessage?.({ data }));
+            // The strategy's latency request listens on the port; the handshakes are stubbed above.
+            const listeners = new Set<(event: { data: unknown }) => void>();
+            processor.port.postMessage.mockImplementation((data: unknown) => {
+                for (const listener of [...listeners]) {
+                    listener({ data });
+                }
+            });
             class OfflineContext {
                 currentTime = 0;
                 sampleRate = 48_000;
             }
             class WorkletNode {
-                port = { postMessage, onmessage: null, close: vi.fn() };
+                port = {
+                    postMessage,
+                    onmessage: null,
+                    close: vi.fn(),
+                    addEventListener: (_type: string, listener: (event: { data: unknown }) => void) =>
+                        listeners.add(listener),
+                    removeEventListener: (_type: string, listener: (event: { data: unknown }) => void) =>
+                        listeners.delete(listener),
+                };
                 parameters = new Map<string, AudioParam>();
                 disconnect = vi.fn();
             }

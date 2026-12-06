@@ -30,6 +30,7 @@ import {
     frozenMidiTakeRepeats,
     midiStore,
     projectFrozenMidiTakeWindow,
+    resolveFrozenMidiControllerPasses,
     selectMidiNotesForRecordingPass,
 } from '#/modules/MIDI/stores';
 import {
@@ -46,6 +47,7 @@ import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { MAX_MIDI_DATA_7BIT, PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
 import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
+import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
 
 import { BEAT_EPSILON, beatToSamples, samplesToBeat } from '../../models/TempoMap';
 import { type TransportState } from '../../models/TransportState';
@@ -78,7 +80,6 @@ import { releaseUnrestoredStoredControllers } from './releaseUnrestoredStoredCon
 import { relocateHeldNoteExpression } from './relocateHeldNoteExpression';
 import { resolveChannelBendClips } from './resolveChannelBendClips';
 import { resolveDrumKit } from './resolveDrumKit';
-import { resolveFrozenMidiControllerPasses } from './resolveFrozenMidiControllerPasses';
 import { resolveMidiWindowClips } from './resolveMidiWindowClips';
 import { resolvePlaybackNoteReceiver } from './resolvePlaybackNoteReceiver';
 import { resolveStoredControllerClips } from './resolveStoredControllerClips';
@@ -1030,6 +1031,17 @@ export async function scheduleMidiNotes(
                     ? frozenRepeat.startBeat
                     : loopPassGrid.firstPassStartBeat + iter * loopLen;
                 const yeastRouteId = `live-yeast:${track.id}:${clip.id}:${absoluteOccurrenceIndex}`;
+                const applyPassMidiFx = (passNotes: readonly ScheduledMidiNote[]) =>
+                    applyTrackMidiFx({
+                        midiFx: track.midiFx,
+                        notes: passNotes,
+                        pass: {
+                            projectProbabilitySeed: midiState.probabilitySeed,
+                            clipId: frozenSource?.sourceClipId ?? clip.id,
+                            absoluteOccurrenceIndex,
+                        },
+                        selectProbability: shouldPlayMidiEvent,
+                    });
                 let iterNotes: readonly (LiveYeastNote &
                     Pick<ScheduledMidiNote, 'expression'> & { recordedOwnBendBeat?: number })[];
                 if (yeastDevice) {
@@ -1046,7 +1058,7 @@ export async function scheduleMidiNotes(
                     if (!window) {
                         throw new Error('Invalid frozen MIDI take window');
                     }
-                    iterNotes = window.notes.flatMap((note) =>
+                    iterNotes = applyPassMidiFx(window.notes).flatMap((note) =>
                         projectCommittedGroove({
                             events: [note],
                             consumerType: 'clip',
@@ -1059,7 +1071,7 @@ export async function scheduleMidiNotes(
                     );
                 } else if (clip.loopEnabled) {
                     iterNotes = selectMidiNotesForLoopWindow({
-                        notes,
+                        notes: applyPassMidiFx(notes),
                         iterationStartBeat: iterationStart,
                         loopLengthBeats: loopLen,
                         midiOffsetBeats: clipMidiOffset,
@@ -1082,7 +1094,7 @@ export async function scheduleMidiNotes(
                     });
                 } else {
                     iterNotes = selectMidiNotesForSchedulerWindow({
-                        notes,
+                        notes: applyPassMidiFx(notes),
                         iterationStartBeat: iterationStart,
                         midiOffsetBeats: clipMidiOffset,
                         fromBeat,
@@ -1303,7 +1315,10 @@ export async function scheduleMidiNotes(
                             // frame's events must reach the engine release,
                             // controller, note-on, expression whichever clip or
                             // window the note came from.
-                            if (workletSynthDevice?.type === 'levain' && workletSynthNode?.levainControls) {
+                            if (
+                                workletSynthEntry.controlsKey === 'levainControls' &&
+                                workletSynthNode?.levainControls
+                            ) {
                                 const levainControls = workletSynthNode.levainControls;
                                 posts.add('on', sampleFrame, () =>
                                     levainControls.noteOn(
@@ -1402,7 +1417,10 @@ export async function scheduleMidiNotes(
                             // pitch instead of the one held on that channel.
                             // All four control types accept three numbers, so
                             // the compiler had nothing to object to.
-                            if (workletSynthDevice?.type === 'grand-boule' && workletSynthNode?.grandBouleControls) {
+                            if (
+                                workletSynthEntry.controlsKey === 'grandBouleControls' &&
+                                workletSynthNode?.grandBouleControls
+                            ) {
                                 const grandBouleControls = workletSynthNode.grandBouleControls;
                                 posts.add('off', endSampleFrame, () =>
                                     grandBouleControls.noteOff(pitch, endSampleFrame, undefined, noteChannel)

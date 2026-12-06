@@ -71,6 +71,7 @@
                 ],
                 "max-params": ["error", { "max": 4 }],
                 "no-new-wrappers": "error",
+                "eslint/no-sequences": ["error", { "allowInParentheses": true }],
                 "eslint/no-unreachable-loop": [
                     "error",
                     { "ignore": ["ForOfStatement", "ForInStatement", "DoWhileStatement"] }
@@ -92,6 +93,19 @@
             ],
             "rules": {
                 "eslint/no-lonely-if": "error"
+            }
+        },
+        {
+            "files": ["src/modules/{Automation,Grinder,Yeast}/**/*.{ts,tsx}"],
+            "excludeFiles": [
+                "**/*.d.ts",
+                "**/*.{spec,test,mock}.{ts,tsx}",
+                "**/setupTests.ts",
+                "**/__tests__/**",
+                "src/**/testing/**"
+            ],
+            "rules": {
+                "unicorn/no-useless-fallback-in-spread": "error"
             }
         },
         {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -31,6 +32,10 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { cvGateStore, defaultCvGateState, type CvOutputChannel } from '../../../stores/cvGate';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // #4615 — Add CV Pitch/Gate Output recorded an inverse-less undo entry, so undo
 // skipped it and reverted the previous unrelated edit instead. Real production

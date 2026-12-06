@@ -38,7 +38,10 @@
 
 import {
     type AudioGraphClipFade,
+    type AudioGraphClipPassScope,
     type AudioGraphClipPlayback,
+    type AudioGraphClipWindow,
+    type AudioGraphClearClipsCommand,
     type AudioGraphCommand,
     type AudioGraphCorrelation,
     type AudioGraphDevice,
@@ -48,6 +51,7 @@ import {
     type AudioGraphParameterWrite,
     type AudioGraphReleaseGrandBoulePreviewCommand,
     type AudioGraphRouteTarget,
+    type AudioGraphScheduleClipCommand,
     type AudioGraphScheduleMidiCommand,
     type AudioGraphScheduledMidiEvent,
     type AudioGraphSendMidiControlCommand,
@@ -94,6 +98,10 @@ export type NativeGraphWireClipPlayback = Readonly<{
     playbackRate: number;
     gain: number;
     fade: AudioGraphClipFade;
+    /** Absent means every pass, the mirror's default. */
+    passScope?: AudioGraphClipPassScope;
+    /** Absent means the whole playback, the mirror's default. */
+    window?: AudioGraphClipWindow;
 }>;
 
 /** `MidiNotePayload` in `graph.rs`. */
@@ -143,6 +151,7 @@ export type NativeGraphWireCommand =
     | Readonly<{ kind: 'remove-send'; trackId: string; busId: string }>
     | Readonly<{ kind: 'insert-device'; trackId: string; device: NativeGraphWireDevice; index: number }>
     | Readonly<{ kind: 'remove-device'; trackId: string; deviceId: string }>
+    | Readonly<{ kind: 'clear-clips'; trackId: string }>
     | Readonly<{ kind: 'write-parameter'; target: AudioGraphStripParameterTarget; write: AudioGraphParameterWrite }>
     | Readonly<{
           kind: 'write-device-parameter';
@@ -163,6 +172,7 @@ export type NativeGraphWireCommand =
           requestId: string;
           modelJson: string | null;
           values: Readonly<Record<string, number>>;
+          resetParameterIds?: readonly string[];
       }>
     | Readonly<{ kind: 'set-device-bypass'; trackId: string; deviceId: string; bypassed: boolean }>
     | Readonly<{
@@ -277,7 +287,7 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
         // laundering into a silently flat file.
         throw new Error('a schedule-clip carrying a gain envelope cannot cross the native wire');
     }
-    return {
+    const wire: { -readonly [Key in keyof NativeGraphWireClipPlayback]: NativeGraphWireClipPlayback[Key] } = {
         trackId: playback.trackId,
         // The one deliberate omission in this file: the buffer stays behind.
         source: { sourceId: playback.source.sourceId },
@@ -287,6 +297,24 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
         playbackRate: playback.playbackRate,
         gain: playback.gain,
         fade: serializeFade(playback.fade),
+    };
+    // Absent is every pass and the whole playback on the Rust side, so
+    // only a stated scope or window travels.
+    if (playback.passScope !== undefined) {
+        wire.passScope = playback.passScope;
+    }
+    if (playback.window !== undefined) {
+        wire.window = serializeWindow(playback.window);
+    }
+    return wire;
+}
+
+function serializeWindow(window: AudioGraphClipWindow): AudioGraphClipWindow {
+    return {
+        fromFrame: window.fromFrame,
+        toFrame: window.toFrame,
+        atFrame: window.atFrame,
+        sampleRate: window.sampleRate,
     };
 }
 
@@ -350,6 +378,36 @@ function serializeMidiCommand(
                 // the end of the store" should be able to say so.
                 toTime: command.toTime,
             };
+    }
+    // Unreachable while the switch covers the narrowed union.
+    const unhandled: never = command;
+    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
+}
+
+type AudioGraphTimelineMaterialCommand =
+    | AudioGraphScheduleClipCommand
+    | AudioGraphClearClipsCommand
+    | AudioGraphScheduleMidiCommand
+    | AudioGraphClearMidiCommand;
+
+const TIMELINE_MATERIAL_COMMAND_KINDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<
+    AudioGraphTimelineMaterialCommand['kind']
+>(['schedule-clip', 'clear-clips', 'schedule-midi', 'clear-midi']);
+
+function isTimelineMaterialCommand(command: AudioGraphCommand): command is AudioGraphTimelineMaterialCommand {
+    return TIMELINE_MATERIAL_COMMAND_KINDS.has(command.kind);
+}
+
+/** The clip and MIDI material a strip plays from the timeline, and the clears that retract it. */
+function serializeTimelineMaterial(command: AudioGraphTimelineMaterialCommand): NativeGraphWireCommand {
+    switch (command.kind) {
+        case 'schedule-clip':
+            return { kind: 'schedule-clip', playback: serializePlayback(command.playback) };
+        case 'clear-clips':
+            return { kind: 'clear-clips', trackId: command.trackId };
+        case 'schedule-midi':
+        case 'clear-midi':
+            return serializeMidiCommand(command);
     }
     // Unreachable while the switch covers the narrowed union.
     const unhandled: never = command;
@@ -454,14 +512,7 @@ function serializeDeviceWrite(
         case 'write-device-parameter':
             return { kind: 'write-device-parameter', target: { ...command.target }, write: { ...command.write } };
         case 'set-grinder-model':
-            return {
-                kind: 'set-grinder-model',
-                trackId: command.target.trackId,
-                deviceId: command.target.deviceId,
-                requestId: command.requestId,
-                modelJson: command.modelJson,
-                values: { ...command.values },
-            };
+            return serializeGrinderModel(command);
         case 'set-device-parameters':
             return {
                 kind: 'set-device-parameters',
@@ -511,12 +562,30 @@ function isDeviceWriteCommand(command: AudioGraphCommand): command is AudioGraph
     return DEVICE_WRITE_COMMAND_KINDS.has(command.kind as AudioGraphDeviceWriteCommand['kind']);
 }
 
+function serializeGrinderModel(command: AudioGraphSetGrinderModelCommand): NativeGraphWireCommand {
+    const base = {
+        kind: command.kind,
+        trackId: command.target.trackId,
+        deviceId: command.target.deviceId,
+        requestId: command.requestId,
+        modelJson: command.modelJson,
+        values: { ...command.values },
+    };
+    if (!command.resetParameterIds) {
+        return base;
+    }
+    return { ...base, resetParameterIds: [...command.resetParameterIds] };
+}
+
 export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGraphWireCommand {
     if (isDeviceWriteCommand(command)) {
         return serializeDeviceWrite(command);
     }
     if (isLiveInputCommand(command)) {
         return serializeLiveInput(command);
+    }
+    if (isTimelineMaterialCommand(command)) {
+        return serializeTimelineMaterial(command);
     }
     switch (command.kind) {
         case 'create-track-strip':
@@ -560,11 +629,6 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             };
         case 'remove-device':
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
-        case 'schedule-clip':
-            return { kind: 'schedule-clip', playback: serializePlayback(command.playback) };
-        case 'schedule-midi':
-        case 'clear-midi':
-            return serializeMidiCommand(command);
         case 'set-transport':
             return serializeTransport(command);
         case 'set-monitor-shadow':

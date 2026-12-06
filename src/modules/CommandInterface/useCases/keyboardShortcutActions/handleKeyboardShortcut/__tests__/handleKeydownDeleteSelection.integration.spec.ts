@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -42,6 +43,10 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { handleKeydown, type KeyDescriptor } from '../handleKeydown';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 type NotificationEvents = {
     'ui.notify': NotifyPayload;

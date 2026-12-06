@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -43,6 +44,10 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from '../../__tests__/aiWorkflowCommandPreflightFixture';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // Finalization here is the real `finalizeRecoveredCommandBatchEffects`, with the Command revision
 // port wired as `aiWorkflowCommandCheckpointRuntime` wires it (the bootstrap wiring), over a real CRDT

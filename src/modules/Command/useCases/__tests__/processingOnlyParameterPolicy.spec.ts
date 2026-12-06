@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import {
@@ -27,6 +28,13 @@ import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
+import {
+    fillCommandDeviceVersionsPort,
+    fillCommandProjectRevisionPort,
+    fillCommandTrackDefaultsPort,
+    fillProductionBriefAdmissionPort,
+    fillUndoReplayPreparationPort,
+} from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry } from '../../stores';
 import { undoStore } from '../../stores/undoStore';
 import {
@@ -229,6 +237,12 @@ function registerProductionHandlers(): void {
 describe('processing-only parameter policy', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillProductionBriefAdmissionPort();
+        fillUndoReplayPreparationPort();
+        fillTransportRegisteredPorts();
+        fillCommandProjectRevisionPort();
+        fillCommandDeviceVersionsPort();
+        fillCommandTrackDefaultsPort();
         resetUnwiredProjectCommandBatchLedger();
         registerInMemoryCommandBatchIdempotency();
         // The project stores are CRDT-backed and no document is wired here, so
@@ -279,7 +293,6 @@ describe('processing-only parameter policy', () => {
     afterEach(() => {
         stopAutomationRecording();
         clearHandlerRegistry();
-        commandProjectRevisionPort.setProvider(null);
         undoStore.set({ past: [], future: [] });
         automationStore.set({ lanes: [] });
         trackStore.set({ ...defaultTrackState });

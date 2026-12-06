@@ -506,7 +506,6 @@ afterEach(() => {
     agentRunLifecycle.clear();
     agentResourceLimitsStore.set(DEFAULT_AGENT_RESOURCE_LIMITS);
     resetAiWorkflowCommandPreflightFixture();
-    commandTrackDefaultsPort.setTrackColorProvider(null);
     clearHandlerRegistry();
     clearUndoHistory();
     resetActionReplayAuthority();

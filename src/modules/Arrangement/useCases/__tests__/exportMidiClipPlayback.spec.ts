@@ -566,7 +566,7 @@ describe('exportMidiClip writes what the clip plays', () => {
         ]);
     });
 
-    it('writes a controller ahead of a note struck at the same content beat when the slip projects them a float apart', () => {
+    it('writes a controller ahead of a note struck at the same content beat, which a slip projects to one beat', () => {
         const clip = { startBeat: 0.1, endBeat: 4.1, midiOffsetBeats: 1 / 3 };
         const [played] = projectClipMidiEvents({
             events: [note('n', 0.9, 0.25)],
@@ -583,9 +583,9 @@ describe('exportMidiClip writes what the clip plays', () => {
             fromBeat: Number.NEGATIVE_INFINITY,
             toBeat: clip.endBeat,
         });
-        // The premise: the note projects a double earlier than the controller, so only a
-        // tolerance on the beat puts the controller first.
-        expect(played?.startBeat).toBeLessThan(moved!.beat);
+        // The premise: both are placed from the clip start by the same distance from the offset, so
+        // they share one beat and only the writer's order puts the controller first.
+        expect(moved!.beat).toBe(played?.startBeat);
 
         const events = exportClip(clip, [note('n', 0.9, 0.25)], [sustain('pedal', 0.9, 127)]);
 

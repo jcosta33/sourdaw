@@ -9,7 +9,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../repositories/track/updateClip', () => ({ updateClip: mocks.updateClip }));
-vi.mock('#/modules/Automation/useCases', () => ({ shiftClipAutomation: mocks.shiftClipAutomation }));
+vi.mock('#/modules/Automation/useCases', () => ({
+    shiftClipAutomation: mocks.shiftClipAutomation,
+    restoreClipAutomationMoveState: vi.fn(() => true),
+}));
 vi.mock('#/modules/MIDI/useCases', () => ({
     getNotesForClip: vi.fn(() => []),
     prepareClipMidiRowCoordinateShift: mocks.prepareClipMidiRowCoordinateShift,
