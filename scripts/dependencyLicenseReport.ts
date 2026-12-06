@@ -4,9 +4,10 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, posix, relative, resolve, sep } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
 import parseSpdxExpression from 'spdx-expression-parse';
-import { list as listTarArchive } from 'tar';
+import { entriesSync } from 'tar';
 
 import { cargoMetadata } from './cargoMetadata.ts';
 import {
@@ -35,6 +36,7 @@ const CARGO_FIXED_SOURCE_INPUT_PATHS = [
     'scripts/buildNativeAddon.ts',
 ] as const;
 const CARGO_CONFIG_PATHS = ['.cargo/config', '.cargo/config.toml'] as const;
+const MAX_EXPANDED_PROOF_ARCHIVE_BYTES = 64 * 1024 * 1024;
 
 type LegalFile = {
     label: string;
@@ -1078,33 +1080,22 @@ function assertProofFile(
     let legal: LegalFile | undefined;
     let policyError: string | undefined;
     try {
-        listTarArchive({
-            sync: true,
-            strict: true,
-            file: realPath,
-            onentry(entry) {
-                const archivePath = normalizeProofArchiveMemberPath(entry.path);
-                if (archivePath !== wanted) {
-                    entry.resume();
-                    return;
-                }
-                if (!['File', 'OldFile', 'ContiguousFile'].includes(entry.type)) {
-                    policyError = `${packageId}: proof archive member ${file.sourcePath} is not a regular file`;
-                    entry.resume();
-                    return;
-                }
-                if (legal !== undefined) {
-                    policyError = `${packageId}: proof archive repeats ${file.sourcePath}`;
-                    entry.resume();
-                    return;
-                }
-                const chunks: Buffer[] = [];
-                entry.on('data', (chunk) => chunks.push(chunk));
-                entry.on('end', () => {
-                    legal = readLegalBytes(Buffer.concat(chunks), `${file.sourcePath} from ${file.archivePath}`);
-                });
-            },
-        });
+        // Both registry archive formats are gzip. Bound inflation before the synchronous TAR reader.
+        const raw = gunzipSync(archive, { maxOutputLength: MAX_EXPANDED_PROOF_ARCHIVE_BYTES });
+        for (const entry of entriesSync(raw, { strict: true })) {
+            if (normalizeProofArchiveMemberPath(entry.path) !== wanted) {
+                continue;
+            }
+            if (!['File', 'OldFile', 'ContiguousFile'].includes(entry.type)) {
+                policyError = `${packageId}: proof archive member ${file.sourcePath} is not a regular file`;
+                continue;
+            }
+            if (legal !== undefined) {
+                policyError = `${packageId}: proof archive repeats ${file.sourcePath}`;
+                continue;
+            }
+            legal = readLegalBytes(Buffer.from(entry.bytes()), `${file.sourcePath} from ${file.archivePath}`);
+        }
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         throw new Error(`${packageId}: proof archive is malformed (${message})`, { cause: error });

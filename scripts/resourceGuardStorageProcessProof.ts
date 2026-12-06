@@ -170,7 +170,12 @@ function storageSessionState(
     // This read determines whether the supervisor's numeric PID is still owned;
     // it cannot add a blocking session reason or broaden the original-ticks excuse.
     const ownerState = identities.observe(owner.owner);
-    const supervisorPid = startTimeExcuseSupervisor(owner.owner, host.currentPid, host.platform(), () => ownerState);
+    let supervisorPid: number | undefined;
+    if (host.platform() === 'darwin' && owner.owner.pid === host.currentPid && ownerState === 'alive') {
+        supervisorPid = host.currentPid;
+    } else {
+        supervisorPid = startTimeExcuseSupervisor(owner.owner, host.currentPid, host.platform(), () => ownerState);
+    }
     const ownerStartTicks = host.platform() === 'linux' ? owner.owner.startTicks : undefined;
     const ownedIdentities = [owner.owner, ...trackedStorageIdentities(owner)];
     return host.fileState(

@@ -2127,6 +2127,10 @@ impl CaptureLifecycleDriver {
     }
 
     pub fn render(&mut self, frames: usize) -> Result<(), CaptureFixtureError> {
+        self.render_pcm(frames).map(|_| ())
+    }
+
+    pub fn render_pcm(&mut self, frames: usize) -> Result<&[f32], CaptureFixtureError> {
         if frames == 0 || frames > MAX_CALLBACK_FRAMES {
             return Err(CaptureFixtureError::FramesOutsideCapacity);
         }
@@ -2134,8 +2138,9 @@ impl CaptureLifecycleDriver {
             .renderer
             .as_mut()
             .ok_or(CaptureFixtureError::OutputStopped)?;
-        renderer.render(&mut self.output[..frames * 2], 2, 0);
-        Ok(())
+        let output = &mut self.output[..frames * 2];
+        renderer.render(output, 2, 0);
+        Ok(output)
     }
 }
 

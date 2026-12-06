@@ -79,13 +79,21 @@ import { resolveTrackClipsWithComping } from '../offlineRender/resolveTrackClips
 
 import { frozenBake } from './frozenBake';
 import { isLiveClip, LIVE_REGION_START_BEAT } from './isLiveClip';
+import { loopSeamFrames, type LoopSeconds } from './loopSeamFrames';
 import { nativeMidiNoteSink } from './nativeMidiNoteSink';
+import { splitPlaybackAtLoopSeam } from './splitPlaybackAtLoopSeam';
 
 export type LiveGraphProgrammeExclusion = Readonly<{
     stripId: string;
     /** The clip that was dropped, or the track id for a frozen bake. */
     subjectId: string;
     reason: string;
+    /**
+     * Set when the clip was dropped because its parts do not fit the strip's
+     * native clip slots: the one exclusion a loop edit can cause, which a
+     * re-placement refuses rather than drop a clip the play is sounding.
+     */
+    cause?: 'clip-capacity';
 }>;
 
 export type LiveGraphProgrammeInput = Readonly<{
@@ -108,6 +116,13 @@ export type LiveGraphProgrammeInput = Readonly<{
     readBuffer: (bufferId: string) => AudioBuffer | undefined;
     /** The strip's latency compensation, in seconds. */
     compensationDelaySeconds: (stripId: string) => number;
+    /**
+     * The loop the engine plays, on the programme's clock, or `null` when it
+     * does not loop. A compensated clip meeting its seam is split by the
+     * seam law (`splitPlaybackAtLoopSeam`), so only this live programme reads
+     * it: the export has no loop and keeps its placement.
+     */
+    loopRegion: LoopSeconds | null;
 }>;
 
 export type LiveGraphProgramme = Readonly<{
@@ -151,22 +166,67 @@ export type LiveGraphProgramme = Readonly<{
  * a non-finite bound would put `NaN` into the loop expansion's arithmetic.
  */
 function programmeHorizonSeconds(input: {
-    stripTracks: readonly Track[];
+    clipTracks: readonly Track[];
     projectBeatToSeconds: (beat: number) => number;
     readBuffer: (bufferId: string) => AudioBuffer | undefined;
+    compensationDelaysByStripId: ReadonlyMap<string, number>;
 }): number {
-    const { stripTracks, projectBeatToSeconds, readBuffer } = input;
+    const { clipTracks, projectBeatToSeconds, readBuffer, compensationDelaysByStripId } = input;
     let horizon = 0;
-    for (const track of stripTracks) {
+    for (const track of clipTracks) {
+        // Content ends where it is heard: a compensated strip's last clip
+        // starts its delay later, and a horizon short of that drops it whole.
+        const delay = compensationDelaysByStripId.get(track.id) ?? 0;
         for (const clip of track.clips) {
-            horizon = Math.max(horizon, projectBeatToSeconds(clip.endBeat));
+            horizon = Math.max(horizon, projectBeatToSeconds(clip.endBeat) + delay);
         }
         const bake = frozenBake({ track, readBuffer });
         if (bake) {
-            horizon = Math.max(horizon, projectBeatToSeconds(bake.startBeat) + bake.buffer.duration);
+            horizon = Math.max(horizon, projectBeatToSeconds(bake.startBeat) + bake.buffer.duration + delay);
         }
     }
     return horizon;
+}
+
+function bakePlayback(
+    trackId: string,
+    bake: NonNullable<ReturnType<typeof frozenBake>>,
+    startTime: number
+): AudioGraphClipPlayback {
+    return {
+        trackId,
+        source: { sourceId: bake.bufferId, buffer: bake.buffer },
+        startTime,
+        sourceOffsetSeconds: 0,
+        durationSeconds: bake.buffer.duration,
+        playbackRate: 1,
+        // The bake carries the track's clip gains already; its own level is
+        // unity, and only the strip's fader shapes it.
+        gain: 1,
+        // A bake is one continuous take, so it carries no user fade — but its
+        // edges get the same anti-click floor every other source gets, which
+        // is what an empty fade on each side asks for (`AudioGraphClipFade`).
+        fade: { fadeIn: {}, fadeOut: {}, microFadeSeconds: MICRO_FADE_SECONDS },
+    };
+}
+
+function clipPlayback(input: {
+    trackId: string;
+    bufferId: string;
+    buffer: AudioBuffer;
+    playback: ReturnType<typeof projectOfflineAudioClipPlaybacks>[number];
+}): AudioGraphClipPlayback {
+    const { trackId, bufferId, buffer, playback } = input;
+    return {
+        trackId,
+        source: { sourceId: bufferId, buffer },
+        startTime: playback.startSec,
+        sourceOffsetSeconds: playback.bufferOffsetSec,
+        durationSeconds: playback.playDuration,
+        playbackRate: playback.playbackRate,
+        gain: playback.clipGainValue,
+        fade: projectNativeClipFade(playback),
+    };
 }
 
 export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveGraphProgramme {
@@ -180,6 +240,7 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
         resolveTempoAtBeat,
         readBuffer,
         compensationDelaySeconds,
+        loopRegion,
     } = input;
 
     function projectBeatToSeconds(beat: number): number {
@@ -193,52 +254,55 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
     // The map comp resolution writes each fragment's offset against.
     const tempoTimeline = renderTempoTimeline(projectBeatToSeconds, resolveClipTempo);
 
+    // A bus sums; only a track plays clips, and the engine refuses a
+    // `schedule-clip` addressed at a bus strip by name.
+    const clipTracks = stripTracks.filter((track) => track.kind !== 'bus');
+    const compensationDelaysByStripId = new Map(
+        clipTracks.map((track) => [track.id, compensationDelaySeconds(track.id)] as const)
+    );
     const regionStartSec = projectBeatToSeconds(LIVE_REGION_START_BEAT);
-    const durationSeconds = programmeHorizonSeconds({ stripTracks, projectBeatToSeconds, readBuffer });
+    const durationSeconds = programmeHorizonSeconds({
+        clipTracks,
+        projectBeatToSeconds,
+        readBuffer,
+        compensationDelaysByStripId,
+    });
 
     const playbacksByStripId = new Map<string, AudioGraphClipPlayback[]>();
     const bakedStripIds = new Set<string>();
     const webVoicedStripIds = new Set<string>();
-    const compensationDelaysByStripId = new Map<string, number>();
     const exclusions: LiveGraphProgrammeExclusion[] = [];
 
-    function admit(stripId: string, playback: AudioGraphClipPlayback): void {
+    function admit(stripId: string, playbacks: readonly AudioGraphClipPlayback[]): void {
         const existing = playbacksByStripId.get(stripId);
         if (existing) {
-            existing.push(playback);
+            existing.push(...playbacks);
             return;
         }
-        playbacksByStripId.set(stripId, [playback]);
+        playbacksByStripId.set(stripId, [...playbacks]);
     }
-
-    for (const track of stripTracks) {
-        // A bus sums; only a track plays clips, and the engine refuses a
-        // `schedule-clip` addressed at a bus strip by name.
-        if (track.kind === 'bus') {
-            continue;
+    // Compensation is what carries material across a seam, so the split reads
+    // the strip's own delay — the one the placement already holds.
+    const splitAtSeam = (playback: AudioGraphClipPlayback, delaySeconds: number): AudioGraphClipPlayback[] =>
+        splitPlaybackAtLoopSeam({ playback, delaySeconds, loop: loopRegion, sampleRate });
+    // A playback the seam cuts is charged the most parts a seam can cut it
+    // into at this loop's length, so a loop moved under the play re-cuts it
+    // inside the slots the play started with.
+    const seamSlots = (parts: number, delaySeconds: number): number => {
+        if (parts <= 1 || !loopRegion) {
+            return parts;
         }
+        const seam = loopSeamFrames(loopRegion, delaySeconds, sampleRate);
+        return Math.max(parts, 3 + Math.ceil(seam.delayFrames / seam.lengthFrames));
+    };
 
-        const compensationDelay = compensationDelaySeconds(track.id);
-        compensationDelaysByStripId.set(track.id, compensationDelay);
+    for (const track of clipTracks) {
+        const compensationDelay = compensationDelaysByStripId.get(track.id) ?? 0;
         const bake = frozenBake({ track, readBuffer });
         if (bake) {
             bakedStripIds.add(track.id);
-            admit(track.id, {
-                trackId: track.id,
-                source: { sourceId: bake.bufferId, buffer: bake.buffer },
-                startTime: Math.max(0, projectBeatToSeconds(bake.startBeat) + compensationDelay - regionStartSec),
-                sourceOffsetSeconds: 0,
-                durationSeconds: bake.buffer.duration,
-                playbackRate: 1,
-                // The bake carries the track's clip gains already; its own
-                // level is unity, and only the strip's fader shapes it.
-                gain: 1,
-                // A bake is one continuous take, so it carries no user fade —
-                // but its edges get the same anti-click floor every other
-                // source gets, which is what an empty fade on each side asks
-                // for (`AudioGraphClipFade`).
-                fade: { fadeIn: {}, fadeOut: {}, microFadeSeconds: MICRO_FADE_SECONDS },
-            });
+            const startTime = Math.max(0, projectBeatToSeconds(bake.startBeat) + compensationDelay - regionStartSec);
+            admit(track.id, splitAtSeam(bakePlayback(track.id, bake, startTime), compensationDelay));
             continue;
         }
         if (track.freezeState.status === 'frozen' && track.freezeState.frozenBufferId) {
@@ -314,27 +378,30 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
                 resolveTempoAtBeat: resolveClipTempo,
             });
 
-            // Every gate below is decided over the clip's whole expansion and
+            const partsByPlayback = projected.map((playback) =>
+                splitAtSeam(clipPlayback({ trackId: track.id, bufferId, buffer, playback }), compensationDelay)
+            );
+            const slots = partsByPlayback.reduce(
+                (total, parts) => total + seamSlots(parts.length, compensationDelay),
+                0
+            );
+
+            // Every gate below is decided over the clip's whole expansion —
+            // its seam parts included, each of which is a native clip — and
             // costs the whole clip, never the batch and never half a clip.
-            const expansion = admitNativeClipExpansion({ iterations: projected.length, remainingClipSlots });
+            const expansion = admitNativeClipExpansion({ iterations: slots, remainingClipSlots });
             if (!expansion.admitted) {
-                excludeClip(`clip "${clipLabel}" on track "${track.name}": ${expansion.reason}`);
+                webVoicedStripIds.add(track.id);
+                exclusions.push({
+                    stripId: track.id,
+                    subjectId: clip.id,
+                    reason: `clip "${clipLabel}" on track "${track.name}": ${expansion.reason}`,
+                    cause: 'clip-capacity',
+                });
                 continue;
             }
-            remainingClipSlots -= projected.length;
-
-            for (const playback of projected) {
-                admit(track.id, {
-                    trackId: track.id,
-                    source: { sourceId: bufferId, buffer },
-                    startTime: playback.startSec,
-                    sourceOffsetSeconds: playback.bufferOffsetSec,
-                    durationSeconds: playback.playDuration,
-                    playbackRate: playback.playbackRate,
-                    gain: playback.clipGainValue,
-                    fade: projectNativeClipFade(playback),
-                });
-            }
+            remainingClipSlots -= slots;
+            admit(track.id, partsByPlayback.flat());
         }
     }
 

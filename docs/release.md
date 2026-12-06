@@ -161,8 +161,9 @@ each filename.
 
 The verifier checks the package name against the expected release version and the local file's size
 and SHA-256 against the manifest. Each matching receipt must record a successful launch, a bundled
-sample read, native IPC and CLAP fixture discovery on the required platform. Treat a pass as
-evidence of consistency between the filenames, bytes, manifest, and receipts. Release admission
+sample read, native IPC and CLAP fixture discovery on the required platform. The DMG and ZIP
+receipts must also report the pinned macOS minimum as the string `13.0`. Treat a pass as evidence
+of consistency between the filenames, bytes, manifest, and receipts. Release admission
 still requires verifying the version inside each installer, a trusted producer to authenticate
 the manifest and receipts, platform signature and notarization checks, corresponding source and
 notices, and workflow acceptance after downloading the exact distribution bytes. Those steps

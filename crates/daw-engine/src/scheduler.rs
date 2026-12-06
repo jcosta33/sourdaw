@@ -20,13 +20,15 @@ use crate::plugin_slot::{
     CaptureInputBlock, MidiChannelMessage, MidiControlEvent, MidiNoteEvent, NativePlugin,
     TransportState,
 };
+pub use crate::stock_eq::StockEqBody;
+pub use crate::stock_filter::StockFilterBody;
 #[cfg(test)]
 use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
     AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipPlacement, ClipPlayback,
     CompensationDevices, DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue,
-    DeviceParamTarget, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
-    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
+    DeviceParamTarget, LoopPass, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus,
+    TimelineClip, TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
     MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
@@ -39,7 +41,7 @@ use daw_dsp::grinder::engine::GrinderEngine;
 use daw_dsp::grinder::nam::native_admission::{NativeGrinderModelRequest, NativePreparedNam};
 use daw_dsp::knead::engine::KneadEngine;
 use daw_dsp::levain::{LevainInstance, LEVAIN_BLOCK_FRAMES};
-use daw_dsp::primitives::sanitize::sanitize_block;
+use daw_dsp::primitives::{db_to_linear, sanitize::sanitize_block};
 use daw_dsp::proof::chain::ProofChain;
 use daw_dsp::proof::parameter_registry::{self as proof_parameters, NativeAdmission};
 use daw_dsp::toaster::transient::TransientShaperError;
@@ -317,6 +319,9 @@ pub enum BuiltinEffectType {
     Levain,
     Scoring,
     TransientShaper,
+    StockEq,
+    StockFilter,
+    StockGain,
 }
 
 impl BuiltinEffectType {
@@ -338,6 +343,9 @@ impl BuiltinEffectType {
             Self::Levain => "levain",
             Self::Scoring => "native-scoring",
             Self::TransientShaper => "transient-shaper",
+            Self::StockEq => "builtin-eq",
+            Self::StockFilter => "builtin-filter",
+            Self::StockGain => "builtin-gain",
         }
     }
 
@@ -359,6 +367,9 @@ impl BuiltinEffectType {
             "levain" => Some(Self::Levain),
             "native-scoring" => Some(Self::Scoring),
             "transient-shaper" => Some(Self::TransientShaper),
+            "builtin-eq" => Some(Self::StockEq),
+            "builtin-filter" => Some(Self::StockFilter),
+            "builtin-gain" => Some(Self::StockGain),
             _ => None,
         }
     }
@@ -398,6 +409,9 @@ impl BuiltinEffectType {
             // pitch it heard into a reading, so it sounds nothing of its own.
             Self::Scoring => false,
             Self::TransientShaper => false,
+            Self::StockEq => false,
+            Self::StockFilter => false,
+            Self::StockGain => false,
         }
     }
 
@@ -424,7 +438,13 @@ impl BuiltinEffectType {
             Self::DutchOven => DUTCH_OVEN_PATCH_PRECEDENCE,
             Self::Toaster => TOASTER_PATCH_PRECEDENCE,
             Self::Levain => LEVAIN_PATCH_PRECEDENCE,
-            Self::Knead | Self::GrandBoule | Self::Scoring | Self::TransientShaper => &[],
+            Self::Knead
+            | Self::GrandBoule
+            | Self::Scoring
+            | Self::TransientShaper
+            | Self::StockEq
+            | Self::StockFilter
+            | Self::StockGain => &[],
         }
     }
 }
@@ -1196,6 +1216,9 @@ pub enum PluginCore {
     Levain(Box<LevainBody>),
     Scoring(Box<ScoringBody>),
     TransientShaper(Box<TransientShaperBody>),
+    StockEq(Box<StockEqBody>),
+    StockFilter(Box<StockFilterBody>),
+    StockGain(StockGainBody),
     Native(Box<dyn NativePlugin>),
 }
 
@@ -1242,6 +1265,9 @@ impl PluginCore {
             BuiltinEffectType::TransientShaper => {
                 Self::transient_shaper_with_patch(sample_rate, &[])?
             }
+            BuiltinEffectType::StockEq => Self::stock_eq_with_patch(sample_rate, &[]),
+            BuiltinEffectType::StockFilter => Self::stock_filter_with_patch(sample_rate, &[]),
+            BuiltinEffectType::StockGain => Self::stock_gain_with_patch(&[]),
         })
     }
 
@@ -1473,6 +1499,36 @@ impl PluginCore {
         Ok(Self::TransientShaper(Box::new(body)))
     }
 
+    pub fn stock_eq_with_patch(sample_rate: f32, patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockEqBody::new(sample_rate);
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockEq(Box::new(body))
+    }
+
+    pub fn stock_filter_with_patch(sample_rate: f32, patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockFilterBody::new(sample_rate);
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockFilter(Box::new(body))
+    }
+
+    pub fn stock_gain_with_patch(patch: &[(BuiltinParamName, f32)]) -> Self {
+        let mut body = StockGainBody { amplitude: 1.0 };
+        for (name, value) in patch {
+            if let Some(name) = name.as_str() {
+                body.set_param(name, *value);
+            }
+        }
+        Self::StockGain(body)
+    }
+
     /// The detection channel of the Tuner this core is, or `None` for every
     /// other core.
     ///
@@ -1487,6 +1543,9 @@ impl PluginCore {
             Self::Scoring(body) => Some(body.telemetry()),
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
+            | Self::StockFilter(_)
+            | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
@@ -1519,6 +1578,9 @@ impl PluginCore {
             Self::Levain(_) => Some(BuiltinEffectType::Levain),
             Self::Scoring(_) => Some(BuiltinEffectType::Scoring),
             Self::TransientShaper(_) => Some(BuiltinEffectType::TransientShaper),
+            Self::StockEq(_) => Some(BuiltinEffectType::StockEq),
+            Self::StockFilter(_) => Some(BuiltinEffectType::StockFilter),
+            Self::StockGain(_) => Some(BuiltinEffectType::StockGain),
             Self::Native(_) => None,
         }
     }
@@ -1550,6 +1612,9 @@ impl PluginCore {
             // notes alone.
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
+            | Self::StockFilter(_)
+            | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1588,6 +1653,9 @@ impl PluginCore {
             // hold nothing a note-off cannot release.
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
+            | Self::StockFilter(_)
+            | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -1614,6 +1682,9 @@ impl PluginCore {
             Self::Native(plugin) => plugin.runs_while_detached(),
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
+            | Self::StockFilter(_)
+            | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
@@ -1667,6 +1738,9 @@ impl PluginCore {
             Self::DutchOven(body) => Some(body.latency_samples() as usize),
             Self::Knead(_)
             | Self::TransientShaper(_)
+            | Self::StockEq(_)
+            | Self::StockFilter(_)
+            | Self::StockGain(_)
             | Self::Fermenter(_)
             | Self::GrandBoule(_)
             | Self::Toaster(_)
@@ -4721,6 +4795,36 @@ impl TransientShaperBody {
     }
 }
 
+/// The native stock Gain insert caches the amplitude for its `gain-level` dB control.
+pub struct StockGainBody {
+    amplitude: f32,
+}
+
+impl StockGainBody {
+    pub fn addresses_parameter(name: &str) -> bool {
+        name == "gain_db"
+    }
+
+    /// Clamp to the descriptor range before the mapper narrows a wire value.
+    pub fn clamp_parameter(name: &str, value: f64) -> Option<f64> {
+        (Self::addresses_parameter(name) && value.is_finite()).then(|| value.clamp(-60.0, 24.0))
+    }
+
+    fn set_param(&mut self, name: &str, value: f32) -> bool {
+        let Some(db) = Self::clamp_parameter(name, f64::from(value)) else {
+            return false;
+        };
+        self.amplitude = db_to_linear(db as f32);
+        true
+    }
+
+    fn process(&self, left: &mut [f32], right: &mut [f32], frames: usize) {
+        for sample in left[..frames].iter_mut().chain(&mut right[..frames]) {
+            *sample *= self.amplitude;
+        }
+    }
+}
+
 /// Apply an addressed device parameter to the built-in body it names,
 /// answering whether the address and the body agreed.
 ///
@@ -4816,6 +4920,9 @@ fn apply_builtin_named_param(instance: &mut PluginCore, name: &str, value: f32) 
         }
         PluginCore::Proof(body) => body.set_param(name, value),
         PluginCore::TransientShaper(body) => body.set_param(name, value),
+        PluginCore::StockEq(body) => body.set_param(name, value),
+        PluginCore::StockFilter(body) => body.set_param(name, value),
+        PluginCore::StockGain(body) => body.set_param(name, value),
         PluginCore::Scoring(body) => {
             body.set_param(name, value);
             true
@@ -6425,6 +6532,12 @@ pub struct AudioScheduler {
     /// The frame the walk had reached when the seam numbered `loop_wraps`
     /// closed, for [`GraphProgressSnapshot::last_wrap_frame`].
     last_wrap_frame: u64,
+    /// Whether a seam of the installed loop region has closed since play
+    /// start, the last locate or the last change of region, which decides the
+    /// clips a pass-scoped placement lets sound. Kept apart from `loop_wraps`,
+    /// which counts every seam for the life of the engine. The events that
+    /// reset it are tabled above the `loop_pass_scope` tests.
+    loop_pass: LoopPass,
     midi_rt_diagnostics: ActiveMidiRtDiagnostics,
     midi_rt_diagnostics_tx: Input<ActiveMidiRtDiagnosticsSnapshot>,
     timeline_rt_diagnostics_tx: Input<TimelineRtDiagnosticsSnapshot>,
@@ -6532,6 +6645,7 @@ impl AudioScheduler {
             monitor_shadowed: false,
             loop_wraps: 0,
             last_wrap_frame: 0,
+            loop_pass: LoopPass::Entry,
             midi_rt_diagnostics: ActiveMidiRtDiagnostics::new(),
             midi_rt_diagnostics_tx,
             timeline_rt_diagnostics_tx,
@@ -7157,6 +7271,7 @@ impl AudioScheduler {
                     if !state.is_playing {
                         self.stop_playback();
                     }
+                    self.begin_entry_pass_on_start(state.is_playing);
                     self.transport = state;
                     None
                 }
@@ -7175,6 +7290,7 @@ impl AudioScheduler {
                     if !is_playing {
                         self.stop_playback();
                     }
+                    self.begin_entry_pass_on_start(is_playing);
                     self.transport.is_playing = is_playing;
                     self.transport.song_pos_seconds = song_pos_seconds;
                     self.transport.song_pos_beats = song_pos_seconds * self.transport.tempo / 60.0;
@@ -7200,6 +7316,15 @@ impl AudioScheduler {
                     .map(RetiredGraphObjects::transport_maps)
                 }
                 GraphCommand::SetLoopRegion(region) => {
+                    // A wrap of the region that went away says nothing about
+                    // the one arriving: the producer re-cuts its clips for the
+                    // new seam and its automation writer re-arms an entry span
+                    // from the playhead, so the engine begins an entry pass
+                    // with them. A region restated unchanged (a maps install
+                    // re-sends it) keeps the pass it is in.
+                    if region != self.loop_region {
+                        self.loop_pass = LoopPass::Entry;
+                    }
                     self.loop_region = region;
                     None
                 }
@@ -7445,6 +7570,7 @@ impl AudioScheduler {
                     }
                     self.timeline.seek(frame);
                     self.playhead_frames = frame;
+                    self.loop_pass = LoopPass::Entry;
                     None
                 }
                 GraphCommand::AutomateParam { target, write } => {
@@ -8176,6 +8302,15 @@ impl AudioScheduler {
         }
     }
 
+    /// A transport that starts rolling begins an entry pass: no seam has
+    /// closed in a play that has not rendered yet. A play restated while
+    /// already rolling is not a start and keeps its pass.
+    fn begin_entry_pass_on_start(&mut self, is_playing: bool) {
+        if is_playing && !self.transport.is_playing {
+            self.loop_pass = LoopPass::Entry;
+        }
+    }
+
     fn stop_playback(&mut self) {
         if self.transport.is_playing {
             // A stopped playhead never reaches a ramp's target or a
@@ -8184,6 +8319,8 @@ impl AudioScheduler {
             self.timeline.hold_automation(self.playhead_frames);
             self.owe_all_releases();
         }
+        // Whatever plays next starts a pass of its own: no wrap precedes it.
+        self.loop_pass = LoopPass::Entry;
 
         // A graph transport park can retire its frontend handle without
         // retiring the DSP, even if playback was already stopped. Settle
@@ -8533,6 +8670,7 @@ impl AudioScheduler {
             midi_rt_diagnostics,
             transport,
             sample_rate,
+            loop_pass,
             ..
         } = self;
         let mut devices = TrackDeviceChain {
@@ -8543,10 +8681,11 @@ impl AudioScheduler {
             sample_rate: *sample_rate,
         };
 
-        timeline.render(
+        timeline.render_on_pass(
             block_start,
             frames,
             transport.is_playing,
+            *loop_pass,
             &mut devices,
             &mut left[..frames],
             &mut right[..frames],
@@ -8627,6 +8766,7 @@ impl AudioScheduler {
                 self.playhead_frames = self.loop_region.start_frame;
                 self.loop_wraps = self.loop_wraps.wrapping_add(1);
                 self.last_wrap_frame = next;
+                self.loop_pass = LoopPass::AfterWrap;
                 // The wrap takes the playhead back over the loop, so a
                 // stored note whose note-off lies past the seam never gets
                 // one. Releasing on the seam is where a musician hears the
@@ -8996,6 +9136,15 @@ fn process_device(
 
     match &mut effect.instance {
         PluginCore::TransientShaper(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockEq(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockFilter(body) => {
+            body.process(left, right, frames);
+        }
+        PluginCore::StockGain(body) => {
             body.process(left, right, frames);
         }
         PluginCore::Knead(engine) => {
@@ -10125,6 +10274,9 @@ mod tests {
             BuiltinEffectType::Levain,
             BuiltinEffectType::Scoring,
             BuiltinEffectType::TransientShaper,
+            BuiltinEffectType::StockEq,
+            BuiltinEffectType::StockFilter,
+            BuiltinEffectType::StockGain,
         ] {
             // No wildcard: a variant added to the registry and forgotten in
             // the list above fails to compile here rather than going unpinned.
@@ -10141,7 +10293,10 @@ mod tests {
                 | BuiltinEffectType::Toaster
                 | BuiltinEffectType::Levain
                 | BuiltinEffectType::Scoring
-                | BuiltinEffectType::TransientShaper => {}
+                | BuiltinEffectType::TransientShaper
+                | BuiltinEffectType::StockEq
+                | BuiltinEffectType::StockFilter
+                | BuiltinEffectType::StockGain => {}
             }
             assert_eq!(
                 BuiltinEffectType::from_name(builtin.name()),
@@ -17041,6 +17196,354 @@ mod timeline_tests {
         let position = harness.scheduler.transport_position();
         assert_eq!(position.playhead_frame, LOOP_START + 512);
         assert_eq!(position.loop_wraps, 1);
+    }
+
+    mod loop_pass_scope {
+        use super::*;
+        use crate::timeline::{ClipPassScope, LoopPass};
+
+        const LOOP_START: u64 = 512;
+        const LOOP_END: u64 = 1_536;
+        const LOOP_FRAMES: usize = (LOOP_END - LOOP_START) as usize;
+        const CLIP_FRAMES: u64 = 64;
+        /// Each scope plays its own level, so a frame names the clip it came
+        /// from: a wrong pass shows as the wrong level, not just as noise.
+        const EVERY_LEVEL: f32 = 1.0;
+        const ENTRY_LEVEL: f32 = 10.0;
+        const AFTER_WRAP_LEVEL: f32 = 100.0;
+        const EVERY_AT: u64 = 600;
+        const ENTRY_AT: u64 = 700;
+        /// The wrapped onset lands on the loop start itself, the frame a
+        /// pass after a wrap begins on and the entry pass also walks.
+        const AFTER_WRAP_AT: u64 = LOOP_START;
+
+        fn level_clip(
+            clip_id: usize,
+            start: u64,
+            level: f32,
+            scope: ClipPassScope,
+        ) -> Box<TimelineClip> {
+            let material: Arc<[f32]> = vec![level; CLIP_FRAMES as usize].into();
+            TimelineClip::new(
+                clip_id,
+                material,
+                [].into(),
+                placement(start, 0, CLIP_FRAMES),
+                ClipPlayback::at_gain(1.0),
+            )
+            .with_pass_scope(scope)
+        }
+
+        fn scoped_loop() -> Harness {
+            let mut harness = Harness::new(32);
+            harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
+            for clip in [
+                level_clip(1, EVERY_AT, EVERY_LEVEL, ClipPassScope::EveryPass),
+                level_clip(2, ENTRY_AT, ENTRY_LEVEL, ClipPassScope::EntryPass),
+                level_clip(3, AFTER_WRAP_AT, AFTER_WRAP_LEVEL, ClipPassScope::AfterWrap),
+            ] {
+                harness.send(GraphCommand::AddClip(1, clip));
+            }
+            harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+                enabled: true,
+                start_frame: LOOP_START,
+                end_frame: LOOP_END,
+            }));
+            harness
+        }
+
+        /// The level each loop frame carries on one pass, from the pass's
+        /// first frame (the loop start) to its last.
+        fn pass_levels(every: bool, entry: bool, after_wrap: bool) -> Vec<f32> {
+            let mut levels = vec![0.0; LOOP_FRAMES];
+            let mut lay = |at: u64, level: f32| {
+                let from = (at - LOOP_START) as usize;
+                levels[from..from + CLIP_FRAMES as usize].fill(level);
+            };
+            if every {
+                lay(EVERY_AT, EVERY_LEVEL);
+            }
+            if entry {
+                lay(ENTRY_AT, ENTRY_LEVEL);
+            }
+            if after_wrap {
+                lay(AFTER_WRAP_AT, AFTER_WRAP_LEVEL);
+            }
+            levels
+        }
+
+        /// Entered from the loop start, the first pass plays the every-pass
+        /// and entry-only clips and leaves the wrapped onset silent; every pass
+        /// after a wrap plays the wrapped onset at the loop start and never the
+        /// entry-only clip. An engine without scopes plays all three on every
+        /// pass; one that counted the entry as a wrap plays the wrapped onset
+        /// on the first pass.
+        #[test]
+        fn each_scope_sounds_on_the_passes_it_names() {
+            let mut harness = scoped_loop();
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+
+            let (entry_pass, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(entry_pass, pass_levels(true, true, false));
+            assert_eq!(harness.scheduler.transport_position().loop_wraps, 1);
+
+            for wrap in 2..=3 {
+                let (later_pass, _) = harness.render(LOOP_FRAMES);
+                assert_eq!(later_pass, pass_levels(true, false, true), "pass {wrap}");
+            }
+        }
+
+        /// A seam inside one callback splits it, and the part after the seam
+        /// is already a later pass: the wrapped onset sounds right at the seam
+        /// and the entry-only clip does not, with no block boundary between.
+        #[test]
+        fn the_pass_changes_on_the_seam_sample_inside_one_callback() {
+            let mut harness = scoped_loop();
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+
+            let (left, _) = harness.render(LOOP_FRAMES * 2);
+            let mut expected = pass_levels(true, true, false);
+            expected.extend(pass_levels(true, false, true));
+            assert_eq!(left, expected);
+        }
+
+        /// A locate starts a new entry pass even after many wraps, and so does
+        /// play start after a stop: the wrapped onset falls silent again and
+        /// the entry-only clip sounds again.
+        #[test]
+        fn a_locate_or_a_restart_begins_a_new_entry_pass() {
+            let mut harness = scoped_loop();
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            harness.render(LOOP_FRAMES);
+            let (wrapped, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(wrapped, pass_levels(true, false, true));
+
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            let (located, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(located, pass_levels(true, true, false), "after a locate");
+            let (wrapped_again, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(wrapped_again, pass_levels(true, false, true));
+
+            // Stopped right on the seam's far side, then started in place.
+            harness.send(GraphCommand::SetTransport(TransportState::default()));
+            harness.playing();
+            let (restarted, _) = harness.render(LOOP_FRAMES);
+            assert_eq!(restarted, pass_levels(true, true, false), "after a restart");
+        }
+
+        /// A session with no active loop never wraps, so every block is its
+        /// entry pass: an entry-only clip plays and a wrapped onset does not.
+        #[test]
+        fn without_a_loop_every_block_is_the_entry_pass() {
+            let mut harness = scoped_loop();
+            harness.send(GraphCommand::SetLoopRegion(LoopRegion::default()));
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        // Every transport event that can invalidate the pass, and what
+        // `loop_pass` becomes. The engine's pass must agree with the two
+        // producers that cut material by pass: the clip programme
+        // (`splitPlaybackAtLoopSeam`, re-sent for a new region by
+        // `replaceNativeLiveClipProgramme`) and the automation writer, which
+        // re-arms an entry span from the playhead on a locate, a start and a
+        // region change. Pass-scoped clips hold no state of their own; the
+        // pass is the only state, and a re-cut programme is read against it.
+        //
+        // | Event                                   | `loop_pass` becomes  | Why                                                                                   |
+        // |-----------------------------------------|----------------------|---------------------------------------------------------------------------------------|
+        // | Loop seam closes (`advance_playhead`)   | after-wrap           | the playhead returned to the loop start; the delayed tail is owed from here on       |
+        // | Play start (stopped -> rolling)         | entry                | no seam has closed in a play that has not rendered; the writer arms an entry span     |
+        // | Play restated while rolling             | unchanged            | not a start; the playhead did not move                                                |
+        // | Stop                                    | entry                | whatever plays next starts a pass of its own                                          |
+        // | Locate (`SeekFrames`)                   | entry                | the playhead left the pass it was in; the writer re-arms from the new position        |
+        // | Loop region moved                       | entry                | a wrap of the old region says nothing about the new one; clips are re-cut for it      |
+        // | Loop toggled off                        | entry                | nothing wraps; straight play hears the entry material (delayed pre-loop audio)       |
+        // | Loop toggled on                         | entry                | no seam of the region just enabled has closed yet                                     |
+        // | Loop length changed, playhead inside it | entry                | a new region; the writer and the clip re-send both restart from the playhead         |
+        // | Tempo or meter moves the seam's frames  | entry                | it arrives as a changed region (maps and region install together)                     |
+        // | Tempo or meter map alone, region same   | unchanged            | the seam did not move; the pass the playhead is in still holds                        |
+        // | Region restated unchanged               | unchanged            | a maps install re-sends it; resetting would silence the wrapped tail mid-pass        |
+        // | New engine (rate change, rebuild,       | entry                | a scheduler starts with no seam closed; a session restart also starts the transport  |
+        // |   session restart)                      |                      |                                                                                       |
+        // | Clip re-send (`clear-clips` + clips)    | unchanged            | the parts are cut for the installed region and read against the pass already in force|
+
+        #[derive(Debug, PartialEq)]
+        enum Heard {
+            Entry,
+            AfterWrap,
+            Other,
+        }
+
+        /// Render the next loop's worth of frames and name the pass it
+        /// sounded as; an exact frame match, reported in one word on failure.
+        fn assert_next_pass(harness: &mut Harness, expected: Heard) {
+            let (left, _) = harness.render(LOOP_FRAMES);
+            let heard = if left == pass_levels(true, true, false) {
+                Heard::Entry
+            } else if left == pass_levels(true, false, true) {
+                Heard::AfterWrap
+            } else {
+                Heard::Other
+            };
+            assert_eq!(heard, expected);
+        }
+
+        fn wrapped_once() -> Harness {
+            let mut harness = scoped_loop();
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            harness.render(LOOP_FRAMES);
+            assert_eq!(harness.scheduler.loop_pass, LoopPass::AfterWrap);
+            harness
+        }
+
+        fn region(enabled: bool, start_frame: u64, end_frame: u64) -> GraphCommand {
+            GraphCommand::SetLoopRegion(LoopRegion {
+                enabled,
+                start_frame,
+                end_frame,
+            })
+        }
+
+        #[test]
+        fn a_play_start_begins_an_entry_pass() {
+            let mut harness = scoped_loop();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            // A pass left standing by a path that never stopped the transport.
+            harness.scheduler.loop_pass = LoopPass::AfterWrap;
+            harness.playing();
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        #[test]
+        fn a_play_restated_while_rolling_keeps_its_pass() {
+            let mut harness = wrapped_once();
+            harness.playing();
+            assert_next_pass(&mut harness, Heard::AfterWrap);
+        }
+
+        #[test]
+        fn a_stop_ends_the_pass() {
+            let mut harness = wrapped_once();
+            harness.send(GraphCommand::SetTransport(TransportState::default()));
+            assert_eq!(harness.scheduler.loop_pass, LoopPass::Entry);
+        }
+
+        #[test]
+        fn a_locate_begins_an_entry_pass() {
+            let mut harness = wrapped_once();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        /// The reviewed case: after one wrap the loop moves ahead of the
+        /// playhead, so the clips at the old region play straight through on
+        /// their first approach — entry material, never the wrapped tail.
+        #[test]
+        fn moving_the_loop_ahead_of_the_playhead_begins_an_entry_pass() {
+            let mut harness = wrapped_once();
+            harness.send(region(true, LOOP_END, LOOP_END + LOOP_FRAMES as u64));
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        #[test]
+        fn turning_the_loop_off_begins_an_entry_pass() {
+            let mut harness = wrapped_once();
+            harness.send(region(false, LOOP_START, LOOP_END));
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        #[test]
+        fn turning_the_loop_on_begins_an_entry_pass() {
+            let mut harness = scoped_loop();
+            harness.send(region(false, LOOP_START, LOOP_END));
+            harness.playing();
+            harness.send(GraphCommand::SeekFrames(LOOP_START));
+            // A pass left standing from before the loop was turned off.
+            harness.scheduler.loop_pass = LoopPass::AfterWrap;
+            harness.send(region(true, LOOP_START, LOOP_END));
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        #[test]
+        fn changing_the_loop_length_under_the_playhead_begins_an_entry_pass() {
+            let mut harness = wrapped_once();
+            assert_eq!(
+                harness.scheduler.transport_position().playhead_frame,
+                LOOP_START
+            );
+            harness.send(region(true, LOOP_START, LOOP_END + 64));
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        fn maps_at(beats_per_minute: f64) -> GraphCommand {
+            GraphCommand::SetTransportMaps(Box::new(crate::transport_map::TransportMaps {
+                tempo: crate::transport_map::TempoMap::new(
+                    &[crate::transport_map::TempoSegment {
+                        start_frame: 0,
+                        beats_per_minute,
+                    }],
+                    48_000.0,
+                )
+                .expect("a flat map is well formed"),
+                time_signature: crate::transport_map::TimeSignatureMap::flat(4, 4)
+                    .expect("4/4 is well formed"),
+                sample_rate: 48_000.0,
+            }))
+        }
+
+        /// A tempo edit installs the maps and the region together; at the new
+        /// tempo the same loop in beats spans other frames.
+        #[test]
+        fn a_tempo_change_that_moves_the_seam_begins_an_entry_pass() {
+            let mut harness = wrapped_once();
+            harness.send_in_one_drain([maps_at(60.0), region(true, LOOP_START, LOOP_END * 2)]);
+            assert_next_pass(&mut harness, Heard::Entry);
+        }
+
+        #[test]
+        fn a_maps_install_that_restates_the_region_keeps_the_pass() {
+            let mut harness = wrapped_once();
+            harness.send_in_one_drain([maps_at(120.0), region(true, LOOP_START, LOOP_END)]);
+            assert_next_pass(&mut harness, Heard::AfterWrap);
+        }
+
+        #[test]
+        fn a_new_engine_begins_an_entry_pass() {
+            let harness = Harness::new(32);
+            assert_eq!(harness.scheduler.loop_pass, LoopPass::Entry);
+        }
+
+        /// The producer's re-send replaces the clips, never the pass: parts
+        /// cut for the installed region are read against the pass in force.
+        #[test]
+        fn a_clip_re_send_keeps_the_pass() {
+            let mut harness = wrapped_once();
+            harness.send_in_one_drain(
+                [1, 2, 3]
+                    .map(|clip_id| GraphCommand::RemoveClip(1, clip_id))
+                    .into_iter()
+                    .chain(
+                        [
+                            level_clip(4, EVERY_AT, EVERY_LEVEL, ClipPassScope::EveryPass),
+                            level_clip(5, ENTRY_AT, ENTRY_LEVEL, ClipPassScope::EntryPass),
+                            level_clip(
+                                6,
+                                AFTER_WRAP_AT,
+                                AFTER_WRAP_LEVEL,
+                                ClipPassScope::AfterWrap,
+                            ),
+                        ]
+                        .map(|clip| GraphCommand::AddClip(1, clip)),
+                    ),
+            );
+            assert_next_pass(&mut harness, Heard::AfterWrap);
+        }
     }
 
     /// A loop region the engine refuses to honour changes nothing: playback
@@ -29948,6 +30451,125 @@ mod timeline_tests {
         harness.send(insert_track_device(1, effect(7), 0));
         harness.playing();
         harness
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn stock_eq_live_named_writes_and_processing_do_not_allocate() {
+        let mut harness = Harness::new(16);
+        harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
+        harness.send(GraphCommand::AddClip(
+            1,
+            TimelineClip::new(
+                9,
+                [0.5, 0.0, 0.0, 0.0].repeat(3).into(),
+                [].into(),
+                placement(0, 0, 12),
+                ClipPlayback::at_gain(1.0),
+            ),
+        ));
+        let eq = PluginCore::builtin(BuiltinEffectType::StockEq, 48_000.0).unwrap();
+        assert_eq!(eq.declared_latency_frames(), None);
+        harness.send(GraphCommand::AddDetachedEffect(7, eq, None));
+        harness.send(insert_track_device(1, effect(7), 0));
+        harness.playing();
+
+        let mut left = [0.0; 4];
+        let mut right = [0.0; 4];
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.scheduler.process_block(&mut left, &mut right, 4);
+        });
+        assert_eq!(left, [0.5, 0.0, 0.0, 0.0], "default gain is unity");
+        assert_eq!(right, left);
+
+        let high_gain = DeviceParam::BuiltinNamed(BuiltinParamName::parse("high_gain").unwrap());
+        assert!(harness
+            .command_tx
+            .push(GraphCommand::SetParam(7, high_gain, 12.0))
+            .is_ok());
+        left.fill(0.0);
+        right.fill(0.0);
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.scheduler.update_graph();
+            harness.scheduler.process_block(&mut left, &mut right, 4);
+        });
+        assert!((left[0] - 0.765_794).abs() < 1e-6);
+        assert_eq!(right, left);
+
+        assert!(harness
+            .command_tx
+            .push(GraphCommand::AutomateDeviceParam {
+                effect_id: 7,
+                param: DeviceParamTarget::Builtin(high_gain),
+                value: -12.0,
+                at_frame: 8,
+            })
+            .is_ok());
+        left.fill(0.0);
+        right.fill(0.0);
+        assert_no_alloc::assert_no_alloc(|| {
+            harness.scheduler.update_graph();
+            harness.scheduler.process_block(&mut left, &mut right, 4);
+        });
+        // The -12 dB coefficients work with the +12 dB band's actual history.
+        assert!((left[0] - 0.156_415_92).abs() < 1e-6);
+        assert_eq!(right, left);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn stock_gain_live_named_writes_and_processing_do_not_allocate() {
+        let mut harness = Harness::new(16);
+        track_with_constant_clip(&mut harness, 1, 9, 0.5, 8);
+        let kind = BuiltinEffectType::from_name("builtin-gain").expect("stock Gain is registered");
+        let gain = PluginCore::builtin(kind, 48_000.0).unwrap();
+        assert_eq!(gain.declared_latency_frames(), None);
+        harness.send(GraphCommand::AddDetachedEffect(7, gain, None));
+        harness.send(insert_track_device(1, effect(7), 0));
+        harness.playing();
+
+        let param = DeviceParam::BuiltinNamed(BuiltinParamName::parse("gain_db").unwrap());
+        let stages = [
+            (GraphCommand::SetParam(7, param, 20.0), 5.0),
+            (
+                GraphCommand::AutomateDeviceParam {
+                    effect_id: 7,
+                    param: DeviceParamTarget::Builtin(param),
+                    value: 0.0,
+                    at_frame: 4,
+                },
+                0.5,
+            ),
+        ];
+        for (command, expected) in stages {
+            assert!(harness.command_tx.push(command).is_ok());
+            let mut left = [0.0; 4];
+            let mut right = [0.0; 4];
+            assert_no_alloc::assert_no_alloc(|| {
+                harness.scheduler.update_graph();
+                harness.scheduler.process_block(&mut left, &mut right, 4);
+            });
+            assert_eq!(left, [expected; 4]);
+            assert_eq!(right, left);
+        }
+    }
+
+    #[test]
+    fn stock_gain_applies_to_the_master_insert_mix() {
+        let mut harness = Harness::new(16);
+        track_with_constant_clip(&mut harness, 1, 9, 0.03125, 4);
+        track_with_constant_clip(&mut harness, 2, 10, 0.015625, 4);
+        let param = BuiltinParamName::parse("gain_db").unwrap();
+        harness.send(GraphCommand::AddEffect(
+            7,
+            PluginCore::stock_gain_with_patch(&[(param, 20.0)]),
+            None,
+        ));
+        harness.playing();
+
+        let (left, right) = harness.render(4);
+        assert_eq!(left, [0.46875; 4]);
+        assert_eq!(right, left);
     }
 
     #[test]

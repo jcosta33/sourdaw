@@ -30,6 +30,7 @@ import {
     frozenMidiTakeRepeats,
     midiStore,
     projectFrozenMidiTakeWindow,
+    resolveFrozenMidiControllerPasses,
     selectMidiNotesForRecordingPass,
 } from '#/modules/MIDI/stores';
 import {
@@ -79,7 +80,6 @@ import { releaseUnrestoredStoredControllers } from './releaseUnrestoredStoredCon
 import { relocateHeldNoteExpression } from './relocateHeldNoteExpression';
 import { resolveChannelBendClips } from './resolveChannelBendClips';
 import { resolveDrumKit } from './resolveDrumKit';
-import { resolveFrozenMidiControllerPasses } from './resolveFrozenMidiControllerPasses';
 import { resolveMidiWindowClips } from './resolveMidiWindowClips';
 import { resolvePlaybackNoteReceiver } from './resolvePlaybackNoteReceiver';
 import { resolveStoredControllerClips } from './resolveStoredControllerClips';
