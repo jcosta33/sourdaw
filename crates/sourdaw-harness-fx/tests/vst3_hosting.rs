@@ -893,16 +893,16 @@ fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection(
     let mut runtime =
         HostedRuntime::from(plugin.vst3_class(&VST3_DETECTOR_CLASS_ID, ProcessMode::Realtime));
     let key_b = |runtime: &HostedRuntime| {
-        let port = runtime
+        runtime
             .audio_ports()
             .unwrap()
             .iter()
             .find(|port| port.name.as_deref() == Some("Key B"))
-            .expect("the fixture declares Key B");
-        let Ok(AudioPortIdentity::Vst3Live(identity)) = port.availability else {
-            panic!("Key B has a live identity");
-        };
-        identity
+            .and_then(|port| match port.availability {
+                Ok(AudioPortIdentity::Vst3Live(identity)) => Some(identity),
+                _ => None,
+            })
+            .expect("the fixture declares Key B with a live VST3 identity")
     };
     let programme = [[0.125; 8], [-0.25; 8]];
     let mut key = [0.0; 8];
@@ -933,9 +933,11 @@ fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection(
     wet[1][5] = -0.75;
     assert_eq!(render(&mut runtime, active), wet);
 
-    let HostedRuntime::Vst3(wrapper) = &mut runtime else {
-        panic!("the runtime was constructed from a VST3 wrapper");
-    };
+    let wrapper = match &mut runtime {
+        HostedRuntime::Vst3(wrapper) => Some(wrapper),
+        HostedRuntime::Clap(_) => None,
+    }
+    .expect("the runtime was constructed from a VST3 wrapper");
     assert_eq!(wrapper.reactivate_for_latency().unwrap(), 0);
     assert_eq!(render(&mut runtime, active), programme);
     assert!(runtime
