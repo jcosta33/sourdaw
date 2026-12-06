@@ -444,4 +444,10 @@ describe('readsAsLevelClause', () => {
         expect(reads('turn the volume for Drums down 3 dB', 'setTrackGain', project)).toBe(true);
         expect(reads('set Drums volume to 75% at the finale', 'setTrackGain', project)).toBe(false);
     });
+
+    it('keeps pre-verb softeners clear on non-dB level clauses while refusing post-figure restriction tails', () => {
+        expect(reads('just set Drums volume to 75%', 'setTrackGain')).toBe(true);
+        expect(reads('simply set Drums volume to 75%', 'setTrackGain')).toBe(true);
+        expect(reads('set Drums volume to 75% only for now', 'setTrackGain')).toBe(false);
+    });
 });

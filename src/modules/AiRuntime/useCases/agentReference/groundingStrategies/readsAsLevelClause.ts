@@ -602,9 +602,10 @@ function allowsNonDecibelLevelClause(input: {
         text: clause.text.slice(0, closingEnd),
         masked: clause.masked.slice(0, closingEnd),
     };
+    const postFigureMasked = levelFigure === undefined ? bodyClause.masked : bodyClause.masked.slice(levelFigure.end);
     return (
         !statesLevelRange({ clause: bodyClause, context, entry }) &&
-        !refinementActionWords.levelRestrictionWords.test(normalizePromptText(bodyClause.masked))
+        !refinementActionWords.levelRestrictionWords.test(normalizePromptText(postFigureMasked))
     );
 }
 

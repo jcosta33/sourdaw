@@ -3,9 +3,9 @@ import { getRetractionCues } from './getRetractionCues';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 
 const OBJECT_REFERENCE_PRECEDER =
-    /\b(?:named|called|the|a|an|this|that|my|your|our|turn|make|set|put|bring|move|lower|raise|drop|boost|cut|lift|dip|duck|adjust|mute|unmute|solo|unsolo|arm|disarm|pan|rename|remove|omit|exclude|excluding|skip|delete|duplicate|copy|hide|unhide|show|color|colour|bypass|enable|disable|route|assign|unassign|reorder|select|deselect|freeze|unfreeze|flatten|split|trim|nudge|glue|clear|reset|reverse|quantize|transpose|normalize|keep|leave|preserve|retain|recording|up|down|with|without|except|not|besides|than|touch|touching|change|changing|of|on|onto|into|for|to|from|at)\s+$/iu;
+    /\b(?:named|called|the|a|an|this|that|my|your|our|turn|make|set|put|bring|move|lower|raise|drop|boost|cut|lift|dip|duck|adjust|mute|unmute|solo|unsolo|arm|disarm|pan|rename|remove|omit|exclude|excluding|skip|delete|duplicate|copy|hide|unhide|show|color|colour|bypass|enable|disable|route|assign|unassign|reorder|select|deselect|freeze|unfreeze|flatten|split|trim|nudge|glue|clear|reset|reverse|quantize|transpose|normalize|keep|leave|preserve|retain|recording|up|down|with|without|except|not|besides|than|touch|touching|change|changing|in|during|over|across|throughout|through|until|before|after|section|marker|device|lane|layer|of|on|onto|into|for|to|from|at)\s+$/iu;
 const OBJECT_REFERENCE_FOLLOWER =
-    /^\s+(?:track|channel|bus|return|group|vca|clip|device|down|up|gain|volume|fader|level|pan|mute|solo|arm|louder|quieter|softer|higher|hotter|lower|left|right|center|centre|hard|by|to|at)\b/iu;
+    /^\s+(?:track|channel|bus|return|group|vca|clip|device|section|marker|lane|layer|down|up|gain|volume|fader|level|pan|mute|solo|arm|louder|quieter|softer|higher|hotter|lower|left|right|center|centre|hard|by|to|at)\b/iu;
 const STANDALONE_CUE_FOLLOWER =
     /^(?:\s*$|\s*[.!?,;:)\]'"’”\-–—/(]|\s+(?:please|thanks|thank\s+you)(?:\s*$|\s*[.!?,;:)\]'"’”\-–—/(]))/iu;
 

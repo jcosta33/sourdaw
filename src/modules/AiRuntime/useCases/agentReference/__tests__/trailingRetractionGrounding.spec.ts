@@ -1126,4 +1126,152 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
             }
         );
     });
+
+    describe('pre-verb softeners on non-dB levels and cue-named devices, sections, and markers', () => {
+        it.each(['set Vocals volume just to 75%', 'set Vocals volume to simply 75%'])(
+            'grounds non-dB level request %j',
+            (prompt) => {
+                const result = bridgeGroundedLlmToolCalls({
+                    calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.75 } }],
+                    prompt,
+                    context,
+                    markerSignatures: [],
+                    sectionSignatures: [],
+                });
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    { type: 'setTrackGain', payload: { trackId: 'track-vocals', gain: 0.75 } },
+                ]);
+            }
+        );
+
+        it('grounds commands targeting a cue-named section while still cancelling trailing retractions', () => {
+            const forgetSection = { sectionId: 'sec-forget', name: 'Forget That', startBeat: 16, endBeat: 32 };
+            const sectionContext: ProjectContext = {
+                ...context,
+                sections: [{ id: 'sec-forget', name: 'Forget That', startBeat: 16, endBeat: 32 }],
+            };
+
+            const grounded = bridgeGroundedLlmToolCalls({
+                calls: [
+                    {
+                        name: 'automateParameterRange',
+                        arguments: {
+                            trackId: 'track-vocals',
+                            parameterId: 'gain',
+                            range: { section: 'Forget That' },
+                            deltaDb: -6,
+                        },
+                    },
+                ],
+                prompt: 'automate Vocals gain down 6 dB in Forget That',
+                context: sectionContext,
+                markerSignatures: [],
+                sectionSignatures: [forgetSection],
+            });
+            expect(grounded.rejections).toEqual([]);
+            expect(grounded.actions).toHaveLength(1);
+
+            const retracted = bridgeGroundedLlmToolCalls({
+                calls: [
+                    {
+                        name: 'automateParameterRange',
+                        arguments: {
+                            trackId: 'track-vocals',
+                            parameterId: 'gain',
+                            range: { section: 'Forget That' },
+                            deltaDb: -6,
+                        },
+                    },
+                ],
+                prompt: 'automate Vocals gain down 6 dB in Forget That, forget that',
+                context: sectionContext,
+                markerSignatures: [],
+                sectionSignatures: [forgetSection],
+            });
+            expect(retracted.actions).toEqual([]);
+        });
+
+        it('grounds removing a cue-named marker', () => {
+            const neverMindMarker = { markerId: 'marker-never-mind', beat: 4, name: 'Never Mind' };
+            const markerContext: ProjectContext = {
+                ...context,
+                markers: [{ id: 'marker-never-mind', name: 'Never Mind', beat: 4 }],
+            };
+
+            const result = bridgeGroundedLlmToolCalls({
+                calls: [{ name: 'removeMarker', arguments: { beat: 4, name: 'Never Mind' } }],
+                prompt: 'remove the marker Never Mind at beat 4',
+                context: markerContext,
+                markerSignatures: [neverMindMarker],
+                sectionSignatures: [],
+            });
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([{ type: 'removeMarker', payload: { markerId: 'marker-never-mind' } }]);
+        });
+
+        it('grounds bypassing a cue-named device while still cancelling a trailing retraction', () => {
+            const cueDeviceContext: ProjectContext = {
+                ...context,
+                tracks: context.tracks.map((track) => {
+                    if (track.id !== 'track-vocals') {
+                        return track;
+                    }
+                    return {
+                        ...track,
+                        deviceCount: 2,
+                        devices: [
+                            {
+                                id: 'dev-no-wait',
+                                type: 'delay',
+                                name: 'No Wait',
+                                bypassed: false,
+                                parameters: [],
+                            },
+                            {
+                                id: 'dev-oops',
+                                type: 'eq',
+                                name: 'Oops',
+                                bypassed: false,
+                                parameters: [],
+                            },
+                        ],
+                    };
+                }),
+            };
+
+            const noWaitResult = bridgeGroundedLlmToolCalls({
+                calls: [{ name: 'bypassDevice', arguments: { deviceId: 'dev-no-wait', bypassed: true } }],
+                prompt: 'bypass No Wait on Vocals',
+                context: cueDeviceContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+            expect(noWaitResult.rejections).toEqual([]);
+            expect(noWaitResult.actions).toEqual([
+                { type: 'bypassDevice', payload: { deviceId: 'dev-no-wait', bypassed: true } },
+            ]);
+
+            const oopsResult = bridgeGroundedLlmToolCalls({
+                calls: [{ name: 'bypassDevice', arguments: { deviceId: 'dev-oops', bypassed: true } }],
+                prompt: 'bypass Oops on Vocals',
+                context: cueDeviceContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+            expect(oopsResult.rejections).toEqual([]);
+            expect(oopsResult.actions).toEqual([
+                { type: 'bypassDevice', payload: { deviceId: 'dev-oops', bypassed: true } },
+            ]);
+
+            const cancelledResult = bridgeGroundedLlmToolCalls({
+                calls: [{ name: 'bypassDevice', arguments: { deviceId: 'dev-oops', bypassed: true } }],
+                prompt: 'bypass Oops on Vocals - no wait',
+                context: cueDeviceContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+            expect(cancelledResult.actions).toEqual([]);
+        });
+    });
 });
