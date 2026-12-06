@@ -1,6 +1,7 @@
 import { getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -34,6 +35,10 @@ import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { collaborationAssetTransfer } from '../../../useCases/collaborationAssetTransfer';
 import { createImportedStemTracks } from '../../../useCases/stemImport/createImportedStemTracks';
 import { handleDiscardImportedStemSet, handleImportStemSet } from '../handleImportStemSet';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const mocks = vi.hoisted(() => ({
     activateExternalPlugin: vi.fn<() => void>(),
@@ -70,7 +75,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         builtinSynthVoice: { read: vi.fn() },
         clearReportedLatency: vi.fn(),
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         initializeTrackStripFromSnapshot: mocks.initializeTrackStripFromSnapshot,
         removeBusStrip: mocks.removeBusStrip,

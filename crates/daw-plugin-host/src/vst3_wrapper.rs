@@ -26,8 +26,8 @@ use crate::traits::{
     MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use crate::vst3_bus_layout::{
-    activate_main_audio_bus, negotiate_bus_layout, silent_channel_flags, BusGeometry, BusLayout,
-    BusLayoutError, HOST_CHANNELS,
+    activate_audio_buses, negotiate_bus_layout, silent_channel_flags, BusDirection, BusGeometry,
+    BusLayout, BusLayoutError, HOST_CHANNELS,
 };
 use crate::vst3_class_id::{same_class_id, ClassIdError};
 use crate::vst3_editor::{
@@ -1525,6 +1525,11 @@ pub struct Vst3Wrapper {
 
     /// The audio buses this instance runs with, agreed at activation.
     bus_layout: BusLayout,
+    /// Bitmasks of audio buses previously activated by this host (`1u64 << index`),
+    /// preserved across `setActive(0)` restarts and mid-pass errors because VST3
+    /// `setActive(0)` does not reset per-bus activation state.
+    active_input_buses: u64,
+    active_output_buses: u64,
     /// One `AudioBusBuffers` per declared bus, sized at activation because the
     /// bus count is the plugin's and a block may not allocate.
     input_bus_buffers: Vec<AudioBusBuffers>,
@@ -1669,6 +1674,8 @@ impl Vst3Wrapper {
             midi_parameter_scratch: Box::new([(0, 0, 0.0); MAX_MIDI_EVENTS_PER_BLOCK]),
             midi_parameter_count: 0,
             bus_layout: BusLayout::default(),
+            active_input_buses: 0,
+            active_output_buses: 0,
             input_bus_buffers: Vec::new(),
             output_bus_buffers: Vec::new(),
             processing_start_refusals: 0,
@@ -1723,14 +1730,38 @@ impl Vst3Wrapper {
         // shape is fixed by what the plugin agreed to here.
         // SAFETY: this fn's contract makes the component initialised and
         // inactive and `processor` its own audio processor.
-        let bus_layout =
-            unsafe { negotiate_bus_layout(component, processor, self.instance.name()) }?;
+        let bus_layout = unsafe {
+            negotiate_bus_layout(
+                component,
+                processor,
+                &mut self.active_input_buses,
+                &mut self.active_output_buses,
+                self.instance.name(),
+            )
+        }?;
 
         // SAFETY: the component is initialised and still inactive, the only
-        // state in which bus activation is defined.
-        unsafe { activate_main_audio_bus(component, BusDirections_::kInput as int32) };
+        // state in which bus activation is defined, and `bus_layout` was just
+        // negotiated from this component.
+        unsafe {
+            activate_audio_buses(
+                component,
+                BusDirection::Input,
+                &bus_layout.inputs,
+                &mut self.active_input_buses,
+                self.instance.name(),
+            )
+        }?;
         // SAFETY: as above; the component is initialised and inactive.
-        unsafe { activate_main_audio_bus(component, BusDirections_::kOutput as int32) };
+        unsafe {
+            activate_audio_buses(
+                component,
+                BusDirection::Output,
+                &bus_layout.outputs,
+                &mut self.active_output_buses,
+                self.instance.name(),
+            )
+        }?;
         if self.accepts_midi {
             // SAFETY: as above; the component is initialised and inactive.
             unsafe { activate_first_event_bus(component) };
@@ -3351,10 +3382,11 @@ fn empty_bus_buffers(count: usize) -> Vec<AudioBusBuffers> {
 
 /// Refill the per-bus buffer descriptors in place for one block.
 ///
-/// Only the main bus is fed: the host renders one stereo pair, so a sidechain or
-/// an auxiliary output gets a null channel array with every one of its declared
-/// channels flagged silent, which is how VST3 spells "this bus carries nothing
-/// this block" without inventing buffers for it.
+/// Only the first main bus — and only when its width fits within
+/// `HOST_CHANNELS` — is fed: the host renders one stereo pair, so a sidechain,
+/// any secondary bus, or an unfeedable bus gets a null channel array with every
+/// one of its declared channels flagged silent, which is how VST3 spells "this
+/// bus carries nothing this block" without inventing buffers for it.
 ///
 /// # Safety
 /// `scratch` must address at least `HOST_CHANNELS` valid channel pointers that
@@ -3364,12 +3396,16 @@ unsafe fn point_buses_at_scratch(
     geometry: &[BusGeometry],
     scratch: *mut *mut f32,
 ) {
+    let mut assigned_main = false;
     for (buffer, bus) in buffers.iter_mut().zip(geometry.iter()) {
         buffer.numChannels = bus.channels as int32;
-        if bus.is_main && bus.channels > 0 {
-            buffer.silenceFlags = 0;
-            buffer.__field0.channelBuffers32 = scratch;
-            continue;
+        if bus.is_main && !assigned_main {
+            assigned_main = true;
+            if bus.channels > 0 && bus.channels <= HOST_CHANNELS {
+                buffer.silenceFlags = 0;
+                buffer.__field0.channelBuffers32 = scratch;
+                continue;
+            }
         }
         buffer.silenceFlags = silent_channel_flags(bus.channels);
         buffer.__field0.channelBuffers32 = ptr::null_mut();

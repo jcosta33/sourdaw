@@ -34,6 +34,7 @@ export const qualityRuleIds = [
     'typescript/no-unsafe-type-assertion',
     'typescript/switch-exhaustiveness-check',
     'unicorn/no-invalid-remove-event-listener',
+    'unicorn/no-useless-fallback-in-spread',
     'vitest/expect-expect',
     'vitest/no-conditional-expect',
     'vitest/no-disabled-tests',

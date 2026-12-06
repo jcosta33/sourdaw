@@ -84,6 +84,7 @@ import {
 import { type BoundRefinementValue, type RefinementClause } from './bindRefinementFigure';
 import { bridgeBackingVocalPlatePlan } from './bridgeBackingVocalPlatePlan';
 import { bridgeDrumRenderComparisonPlan } from './bridgeDrumRenderComparisonPlan';
+import { bridgeParallelCompressionBusPlan } from './bridgeParallelCompressionBusPlan';
 import { bridgeSharedVocalFxBusesPlan } from './bridgeSharedVocalFxBusesPlan';
 import { clipProtectionReading } from './clipProtectionReading';
 import {
@@ -1734,7 +1735,12 @@ function resolveActionPromptScope({
     if (override.status === 'denied') {
         return null;
     }
-    let projectMaskedPrompt = groundingRules.targetRules.length === 0 ? prompt : maskProjectReferences(prompt, context);
+    let projectMaskedPrompt = prompt;
+    if (groundingRules.targetRules.length > 0) {
+        projectMaskedPrompt = maskProjectReferences(prompt, context, {
+            includeQualifiedBusNames: actionName === 'setTrackGain',
+        });
+    }
     if (actionName === 'renameClip') {
         projectMaskedPrompt = restoreClipRenameIntentCarrier(prompt, projectMaskedPrompt);
     }
@@ -7557,6 +7563,84 @@ function bridgeWithoutReferencedLevelPhrases(input: BridgeGroundedLlmToolCallsIn
     return bridgeUnrefinedLlmToolCalls(input, withoutReferencedLevelPhrases(getExecutableAppActionGroundingCatalog()));
 }
 
+/** Application-expanded batches take precedence over generic command grounding. */
+function bridgeApplicationExpandedBatch({
+    calls,
+    context,
+    prompt,
+    creativeAuthority,
+    compilerEvidence,
+    transformProof,
+    workflowCapabilityId,
+}: BridgeGroundedLlmToolCallsInput): BridgeGroundedLlmToolCallsResult | null {
+    const parallelCompressionBusPlan = bridgeParallelCompressionBusPlan({
+        calls,
+        context,
+        prompt,
+        literal:
+            creativeAuthority === undefined &&
+            compilerEvidence === undefined &&
+            transformProof === undefined &&
+            workflowCapabilityId === undefined,
+    });
+    if (parallelCompressionBusPlan.status === 'rejected') {
+        return { actions: [], rejections: [rejection(0, '<batch>', parallelCompressionBusPlan.reason)] };
+    }
+    if (parallelCompressionBusPlan.status === 'accepted') {
+        return {
+            actions: parallelCompressionBusPlan.actions,
+            batchLocalActionIdentities: parallelCompressionBusPlan.identities,
+            providerKnownTargetIds: [parallelCompressionBusPlan.sourceId],
+            rejections: [],
+        };
+    }
+    const sharedVocalFxBusesPlan = bridgeSharedVocalFxBusesPlan({
+        calls,
+        context,
+        selected: workflowCapabilityId === 'shared-vocal-fx-buses',
+    });
+    if (sharedVocalFxBusesPlan.status === 'rejected') {
+        return { actions: [], rejections: [rejection(0, '<batch>', sharedVocalFxBusesPlan.reason)] };
+    }
+    if (sharedVocalFxBusesPlan.status === 'accepted') {
+        return {
+            actions: sharedVocalFxBusesPlan.actions,
+            batchLocalActionIdentities: sharedVocalFxBusesPlan.identities,
+            providerKnownTargetIds: sharedVocalFxBusesPlan.providerKnownTargetIds,
+            rejections: [],
+        };
+    }
+    const drumRenderComparisonPlan = bridgeDrumRenderComparisonPlan({
+        calls,
+        context,
+        selected: workflowCapabilityId === 'drum-render-comparison',
+    });
+    if (drumRenderComparisonPlan.status === 'rejected') {
+        return { actions: [], rejections: [rejection(0, '<batch>', drumRenderComparisonPlan.reason)] };
+    }
+    if (drumRenderComparisonPlan.status === 'accepted') {
+        return {
+            actions: drumRenderComparisonPlan.actions,
+            appOwnedRenderTailSeconds: drumRenderComparisonPlan.renderTailSeconds,
+            batchLocalActionIdentities: drumRenderComparisonPlan.identities,
+            providerKnownTargetIds: drumRenderComparisonPlan.providerKnownTargetIds,
+            rejections: [],
+        };
+    }
+    const backingVocalPlatePlan = bridgeBackingVocalPlatePlan({
+        calls,
+        context,
+        selected: workflowCapabilityId === 'backing-vocal-plate',
+    });
+    if (backingVocalPlatePlan.status === 'rejected') {
+        return { actions: [], rejections: [rejection(0, '<batch>', backingVocalPlatePlan.reason)] };
+    }
+    if (backingVocalPlatePlan.status === 'accepted') {
+        return groundedBackingVocalPlatePlan(backingVocalPlatePlan);
+    }
+    return null;
+}
+
 function bridgeUnrefinedLlmToolCalls(
     input: BridgeGroundedLlmToolCallsInput,
     catalog: GroundingCatalog
@@ -7690,49 +7774,9 @@ function bridgeUnrefinedLlmToolCalls(
             sectionSignatures,
         });
     }
-    const sharedVocalFxBusesPlan = bridgeSharedVocalFxBusesPlan({
-        calls,
-        context,
-        selected: workflowCapabilityId === 'shared-vocal-fx-buses',
-    });
-    if (sharedVocalFxBusesPlan.status === 'rejected') {
-        return { actions: [], rejections: [rejection(0, '<batch>', sharedVocalFxBusesPlan.reason)] };
-    }
-    if (sharedVocalFxBusesPlan.status === 'accepted') {
-        return {
-            actions: sharedVocalFxBusesPlan.actions,
-            batchLocalActionIdentities: sharedVocalFxBusesPlan.identities,
-            providerKnownTargetIds: sharedVocalFxBusesPlan.providerKnownTargetIds,
-            rejections: [],
-        };
-    }
-    const drumRenderComparisonPlan = bridgeDrumRenderComparisonPlan({
-        calls,
-        context,
-        selected: workflowCapabilityId === 'drum-render-comparison',
-    });
-    if (drumRenderComparisonPlan.status === 'rejected') {
-        return { actions: [], rejections: [rejection(0, '<batch>', drumRenderComparisonPlan.reason)] };
-    }
-    if (drumRenderComparisonPlan.status === 'accepted') {
-        return {
-            actions: drumRenderComparisonPlan.actions,
-            appOwnedRenderTailSeconds: drumRenderComparisonPlan.renderTailSeconds,
-            batchLocalActionIdentities: drumRenderComparisonPlan.identities,
-            providerKnownTargetIds: drumRenderComparisonPlan.providerKnownTargetIds,
-            rejections: [],
-        };
-    }
-    const backingVocalPlatePlan = bridgeBackingVocalPlatePlan({
-        calls,
-        context,
-        selected: workflowCapabilityId === 'backing-vocal-plate',
-    });
-    if (backingVocalPlatePlan.status === 'rejected') {
-        return { actions: [], rejections: [rejection(0, '<batch>', backingVocalPlatePlan.reason)] };
-    }
-    if (backingVocalPlatePlan.status === 'accepted') {
-        return groundedBackingVocalPlatePlan(backingVocalPlatePlan);
+    const expandedBatch = bridgeApplicationExpandedBatch(input);
+    if (expandedBatch !== null) {
+        return expandedBatch;
     }
     let effectiveCalls = calls;
     const bassProcessingCopyScope =

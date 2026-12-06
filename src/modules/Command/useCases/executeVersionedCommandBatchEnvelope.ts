@@ -137,11 +137,7 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
     let observedBaseRevision: string | null = null;
     const receiptWarnings: string[] = [];
     try {
-        if (commandProjectRevisionPort.isConfigured()) {
-            observedBaseRevision = commandProjectRevisionPort.capture();
-        } else {
-            receiptWarnings.push('Observed base revision is unavailable: revision provider is not configured');
-        }
+        observedBaseRevision = commandProjectRevisionPort.capture();
     } catch (error) {
         receiptWarnings.push(
             `Observed base revision could not be captured: ${error instanceof Error ? error.message : String(error)}`
@@ -509,9 +505,6 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                     commandBatchExecutionAuthorityPort.canExecute() && (callerShouldExecute?.() ?? true),
                 onCommitted: (actions) => {
                     try {
-                        if (!commandProjectRevisionPort.isConfigured()) {
-                            throw new Error('The project revision provider is unavailable at the storage commit.');
-                        }
                         exactStorageCommitRevision = commandProjectRevisionPort.capture();
                     } catch (error) {
                         storageCommitRevisionError =
@@ -585,20 +578,12 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
     if (result.status === 'committed' || result.status === 'committed-with-warning') {
         resultingRevision = exactStorageCommitRevision ?? null;
         if (resultingRevision === null) {
-            if (!commandProjectRevisionPort.isConfigured()) {
-                receiptWarnings.push('Resulting project revision is unavailable: revision provider is not configured');
-            } else {
-                const reason = getStorageCommitRevisionFailureMessage(storageCommitRevisionError);
-                receiptWarnings.push(`Resulting project revision could not be captured: ${reason}`);
-            }
+            const reason = getStorageCommitRevisionFailureMessage(storageCommitRevisionError);
+            receiptWarnings.push(`Resulting project revision could not be captured: ${reason}`);
         }
     } else {
         try {
-            if (commandProjectRevisionPort.isConfigured()) {
-                resultingRevision = commandProjectRevisionPort.capture();
-            } else {
-                receiptWarnings.push('Resulting project revision is unavailable: revision provider is not configured');
-            }
+            resultingRevision = commandProjectRevisionPort.capture();
         } catch (error) {
             receiptWarnings.push(
                 `Resulting project revision could not be captured: ${error instanceof Error ? error.message : String(error)}`

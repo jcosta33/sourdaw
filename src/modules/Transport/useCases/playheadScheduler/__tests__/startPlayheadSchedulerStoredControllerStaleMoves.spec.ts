@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
+
 import { defaultTransportState } from '../../../models/TransportState';
 import { forgetStoredControllerEngagements } from '../../../services/storedControllerEngagement';
 import { heldNotesByTrack } from '../../scheduling/heldNoteExpressionState';
@@ -315,7 +317,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         wireSidechainRoute: vi.fn(),
 
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         getAudioContext: () => audioContextStub,
         getCurrentTime: () => ctxTime.now,
@@ -516,6 +518,8 @@ async function playUntilQueued(lowValueCall: string): Promise<void> {
 
 describe('stored controller moves posted for a look-ahead playback then leaves', () => {
     beforeEach(() => {
+        // The CrdtDocument mock above is a bare factory, so only the gesture clock is filled.
+        fillTransportRegisteredPorts();
         vi.clearAllMocks();
         callLog.length = 0;
         levainFramed.length = 0;

@@ -59,6 +59,7 @@ function importApplicationModules() {
         import('./registerDeviceEnginePorts'),
         import('./registerSupportingServicePorts'),
         import('./registerKernelPorts'),
+        import('./registerLiveMidiInputPorts'),
         import('./initAudioBufferCacheAccess'),
     ]);
 }
@@ -119,13 +120,14 @@ async function renderApplication(): Promise<void> {
                 { registerDeviceEnginePorts },
                 { registerSupportingServicePorts },
                 { registerKernelPorts },
+                { registerLiveMidiInputPorts },
                 { initAudioBufferCacheAccess },
             ]) => {
                 // Bootstrap resolves independently and may not have run yet. The
                 // preset browser reads factory presets while App renders, and the
                 // factory library seed App starts on mount caches enough buffers to
                 // reach the audio cache's eviction, which reads the buffer-cache
-                // ports. So these four port groups are filled here, before the
+                // ports. So these five port groups are filled here, before the
                 // first App render, whichever import finishes first. Bootstrap
                 // fills them again in its own order; a registrar fills the same
                 // ports with the same implementations each time, so the second
@@ -133,6 +135,7 @@ async function renderApplication(): Promise<void> {
                 registerDeviceEnginePorts();
                 registerSupportingServicePorts();
                 registerKernelPorts();
+                registerLiveMidiInputPorts();
                 initAudioBufferCacheAccess();
                 return App;
             }

@@ -192,7 +192,6 @@ fn a_bus_change_is_answered_by_a_reactivation_that_adopts_the_new_layout() {
             LOG_DEACTIVATE,
             LOG_BUS_INFO,
             LOG_BUS_ARRANGEMENTS,
-            LOG_BUS_INFO,
             LOG_SETUP_PROCESSING,
             LOG_ACTIVATE
         ]

@@ -12,7 +12,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  */
 
 type GrandBouleProcessorLike = {
-    port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };
+    port: {
+        close: ReturnType<typeof vi.fn>;
+        onmessage: ((event: { data: unknown }) => void) | null;
+        postMessage: ReturnType<typeof vi.fn>;
+    };
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
 
@@ -20,6 +24,7 @@ const registry = new Map<string, new () => GrandBouleProcessorLike>();
 
 class AudioWorkletProcessorShim {
     port = {
+        close: vi.fn(),
         onmessage: null as ((event: { data: unknown }) => void) | null,
         postMessage: vi.fn(),
     };
@@ -197,5 +202,27 @@ describe('GrandBouleProcessor dropout counting (audit RT-10)', () => {
 
         expect(output[0]![0]).toBeCloseTo(0.5, 5);
         expect(Array.from(starved[0]!).every((sample) => sample === 0)).toBe(true);
+    });
+
+    it('stops returning true and records zero dropouts once disposed after active playback', async () => {
+        const proc = await readyProcessor();
+        publish(FRAMES);
+        const rendered = renderBlock(proc);
+        expect(rendered[0]![0]).toBeCloseTo(0.5, 5);
+
+        // Normal teardown: engine worker is terminated so ring stays empty, and
+        // the worklet receives dispose before port closure.
+        proc.port.onmessage?.({ data: { type: 'dispose' } });
+
+        const postDisposeOut = [new Float32Array(FRAMES).fill(1), new Float32Array(FRAMES).fill(-1)];
+        const firstKeepAlive = proc.process([], [postDisposeOut]);
+        const secondKeepAlive = proc.process([], [postDisposeOut]);
+
+        expect(firstKeepAlive).toBe(false);
+        expect(secondKeepAlive).toBe(false);
+        expect(Array.from(postDisposeOut[0]!).every((sample) => sample === 0)).toBe(true);
+        expect(Array.from(postDisposeOut[1]!).every((sample) => sample === 0)).toBe(true);
+        expect(Atomics.load(dropoutInts, BLOCKS_IDX)).toBe(0);
+        expect(Atomics.load(dropoutInts, SILENT_FRAMES_IDX)).toBe(0);
     });
 });
