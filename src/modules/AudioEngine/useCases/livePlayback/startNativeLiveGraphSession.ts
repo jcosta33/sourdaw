@@ -105,6 +105,7 @@ import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
 import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMonitoring';
 import { isHostedPluginDevice } from './isHostedPluginDevice';
 import { latchedPedalCommands } from './latchedPedalCommands';
+import { nativeInputMonitorTrackIds } from './nativeInputMonitorTrackIds';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { prepareNativeSessionStart } from './prepareNativeSessionStart';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
@@ -122,12 +123,6 @@ import { projectStripCarriers, type StripCarrier } from './stripCarriers';
 import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 import { startNativeEngineLivenessWatch } from './watchNativeEngineLiveness';
 import { watchNativePluginAttachments } from './watchNativePluginAttachments';
-
-function nativeInputMonitorTrackIds(commands: readonly AudioGraphCommand[]): readonly string[] {
-    return commands.flatMap((command) =>
-        command.kind === 'set-track-input-monitoring' && command.enabled ? [command.trackId] : []
-    );
-}
 
 /**
  * What a session runs at unless a caller asks for the shadow.
@@ -220,8 +215,16 @@ export type NativeLiveGraphSessionResult =
 
 type PreparedSession = Extract<ReturnType<typeof prepareNativeSessionStart>, { outcome: 'prepared' }>;
 
+function hasPriorMonitoredSession(): boolean {
+    return nativeLiveGraphSession.backend !== null && nativeLiveGraphSession.inputMonitorTrackIds.length > 0;
+}
+
 function claimInitialNativeCarriers(prepared: PreparedSession): void {
-    if (prepared.waitsForModels || nativeInputMonitorTrackIds(prepared.firstCommands).length > 0) {
+    if (
+        hasPriorMonitoredSession() ||
+        prepared.waitsForModels ||
+        nativeInputMonitorTrackIds(prepared.firstCommands).length > 0
+    ) {
         return;
     }
     const audible = prepared.monitor === 'audible';
@@ -673,11 +676,7 @@ function instancesTheProjectionLacked(
 }
 
 function mergeStagedMonitorIds(staged: readonly string[], commands: readonly AudioGraphCommand[]): readonly string[] {
-    const tracks = new Set(staged);
-    for (const trackId of nativeInputMonitorTrackIds(commands)) {
-        tracks.add(trackId);
-    }
-    return Array.from(tracks);
+    return Array.from(new Set([...staged, ...nativeInputMonitorTrackIds(commands)]));
 }
 
 /**
@@ -760,7 +759,7 @@ function reconcileStartedCarriers(
             attachedInstanceIds: installed.attachedInstanceIds,
             programme: installed.programme,
         });
-    } else if (prepared.monitor === 'shadowed' && prepared.waitsForModels) {
+    } else if (prepared.monitor === 'shadowed' && (prepared.waitsForModels || hasPriorMonitoredSession())) {
         // This start deferred its claim, so retire the previous audible sources
         // once the shadowed replacement is installed.
         releaseCarriedStrips();
@@ -892,7 +891,9 @@ async function declineFirstTopology(
     if (outcome.outcome === 'unreconciled') {
         await releaseStagedNativeInputs(backend, stagedMonitors);
     }
-    releaseCarriedStrips();
+    if (!hasPriorMonitoredSession() || outcome.outcome !== 'refused') {
+        releaseCarriedStrips();
+    }
     if (nativeLiveGraphSession.orphanedBackend !== backend) {
         backend.dispose();
         settleRefusedStartRecord(priorChains);

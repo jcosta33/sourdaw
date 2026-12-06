@@ -3889,6 +3889,105 @@ describe('the chain record a rolling mirror addresses', () => {
      * hand back — emptied, the still-sounding session loses every mirror edit
      * to "strip not built" and every held message to "no body".
      */
+    it('keeps the monitored carrier when a successor topology is refused after a refused stop', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValue({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        });
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        const owner = nativeLiveGraphSession.backend;
+        const routes = nativeLiveGraphSession.stripRoutes;
+        const chains = nativeLiveGraphSession.nativeChainByStripId;
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic']));
+        mocks.applyGraphCommands.mockResolvedValue({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'busy',
+        });
+        await stopNativeLiveGraphSession({ positionSeconds: 1 });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue([]);
+        trackStore.set({ tracks: [createTrack({ id: 'other' })], selectedTrackId: null, ghostClips: [] });
+        mocks.topologyOverride = [{ ...CARRIED_STRIP, trackId: 'other' }];
+        const before = mocks.carriedClaims.length;
+        expect(
+            await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE })
+        ).toEqual({ outcome: 'declined', reason: 'busy' });
+        expect(mocks.carriedClaims).toHaveLength(before);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic']));
+        expect(nativeLiveGraphSession.backend).toBe(owner);
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual(['mic']);
+        expect(nativeLiveGraphSession.stripRoutes).toBe(routes);
+        expect(nativeLiveGraphSession.nativeChainByStripId).toEqual(chains);
+    });
+
+    it.each([
+        { monitor: 'audible' as const, expected: new Set(['other']) },
+        { monitor: 'shadowed' as const, expected: new Set<string>() },
+    ])('reconciles the monitored carrier after an applied $monitor successor', async ({ monitor, expected }) => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValue({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        });
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        const prior = nativeLiveGraphSession.backend;
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'busy',
+        });
+        await stopNativeLiveGraphSession({ positionSeconds: 1 });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue([]);
+        trackStore.set({ tracks: [createTrack({ id: 'other' })], selectedTrackId: null, ghostClips: [] });
+        mocks.topologyOverride = [{ ...CARRIED_STRIP, trackId: 'other' }];
+        const submitted = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<unknown>();
+        mocks.applyGraphCommands.mockImplementationOnce(() => {
+            submitted.resolve();
+            return reply.promise;
+        });
+        const starting = startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+            monitor,
+        });
+        await submitted.promise;
+        try {
+            expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic']));
+            expect(nativeLiveGraphSession.backend).toBe(prior);
+        } finally {
+            reply.resolve(APPLIED);
+            await starting;
+        }
+        expect(await starting).toMatchObject({ outcome: 'started' });
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(expected);
+        expect(nativeLiveGraphSession.backend).not.toBe(prior);
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+        expect(mocks.openedBackends.map((backend) => backend.disposed)).toEqual([true, false]);
+    });
+
     it('survives a refused start that follows the park the engine refused', async () => {
         mocks.applyGraphCommands.mockResolvedValue({
             ...APPLIED,
