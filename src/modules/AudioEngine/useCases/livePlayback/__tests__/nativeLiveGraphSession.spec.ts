@@ -2222,7 +2222,10 @@ describe('startNativeLiveGraphSession', () => {
     });
 
     it('releases only the retargeted carrier after monitoring was turned off', async () => {
-        const playback = PLAYING_PROGRAMME.playbacksByStripId.get('audio-1')![0]!;
+        const playback = PLAYING_PROGRAMME.playbacksByStripId.get('audio-1')?.[0];
+        if (!playback) {
+            throw new Error('the programme fixture must expose its audio playback');
+        }
         mocks.programmeOverride = {
             ...PLAYING_PROGRAMME,
             playbacksByStripId: new Map([

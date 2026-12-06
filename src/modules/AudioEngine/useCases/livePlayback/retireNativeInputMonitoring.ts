@@ -13,7 +13,7 @@ type Retirement = { owner: AudioGraphBackend; mode: 'disable' | 'retarget' };
 const pending = new Map<string | undefined, Retirement>();
 const RETRY_MS = 100;
 
-function eligibleTracks(trackId: string | undefined, mode: Retirement['mode']): string[] {
+function eligibleTracks(trackId: string | undefined, mode: Retirement['mode']): readonly string[] {
     const held = nativeLiveGraphSession.inputMonitorTrackIds;
     if (trackId === undefined) {
         return held;
