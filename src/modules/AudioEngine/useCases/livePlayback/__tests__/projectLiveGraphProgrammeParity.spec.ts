@@ -1156,7 +1156,7 @@ describe('trimmed regions of a long decoded take', () => {
                         return native.timelineSampleLifecycle!(request);
                     }
                 ),
-                registerTimelineMaterial: vi.fn(native.registerTimelineMaterial!),
+                registerTimelineMaterial: vi.fn(native.registerTimelineMaterial),
                 applyGraphCommands: vi.fn<NativeGraphTransport['applyGraphCommands']>().mockResolvedValue({
                     acceptance: 'accepted',
                     application: 'applied',
