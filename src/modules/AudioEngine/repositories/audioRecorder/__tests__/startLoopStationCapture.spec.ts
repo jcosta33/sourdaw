@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+    publishInvalidRecordingInput,
     RECORDING_RING_CONTROL_INTS,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
@@ -37,10 +38,14 @@ class RecorderPort {
         this.onmessage?.({ data });
     }
 
-    publish(frame: number, sampleCount: number): void {
+    readControl(): Int32Array {
         const sab = this.postMessage.mock.calls.find(([message]) => message.type === 'init')?.[0].sab;
         if (!sab) throw new Error('No working capture ring was installed');
-        const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
+        return new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
+    }
+
+    publish(frame: number, sampleCount: number): void {
+        const control = this.readControl();
         storeRecordingSampleZeroContextFrame(control, frame);
         storeRecordingSampleCount(control, sampleCount);
     }
@@ -280,8 +285,18 @@ describe('startLoopStationCapture', () => {
             channelInterpretation: 'discrete',
         });
         workers[0]!.emit({ type: 'ready' });
-        nodes[0]!.port.emit({ type: 'invalid-capture-input' });
-        await expect(slot.terminal).resolves.toMatchObject({ kind: 'failed' });
+        publishInvalidRecordingInput(nodes[0]!.port.readControl());
+        slot.stop();
+        nodes[0]!.port.emit({ type: 'stopped', publishedSampleCount: 0 });
+        expect(workers[0]!.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'stop' }));
+        expect(workers[0]!.terminate).not.toHaveBeenCalled();
+
+        const reason = 'Recording ring protocol became invalid; take abandoned';
+        workers[0]!.emit({ type: 'error', message: reason });
+        await expect(slot.terminal).resolves.toEqual({ kind: 'failed', reason });
+        await expect(slot.firstFrame).rejects.toThrow(reason);
+        expect(nodes[0]!.port.close).toHaveBeenCalledTimes(1);
+        expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
         expect(audioEngine.context.decodeAudioData).not.toHaveBeenCalled();
     });
 });

@@ -20,6 +20,7 @@ import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,
     completeRecordingRingWrite,
+    publishInvalidRecordingInput,
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
     storeRecordingSampleCount,
@@ -130,7 +131,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                 (this._nextContextFrame !== null && this._nextContextFrame !== currentFrame))
         ) {
             this._active = false;
-            this.port.postMessage({ type: 'invalid-capture-input' });
+            publishInvalidRecordingInput(this._control);
             return false;
         }
 

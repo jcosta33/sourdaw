@@ -98,11 +98,6 @@ function readSlot(slotId: string): LoopSlot | undefined {
 
 const playback = () => ({ startFrame: 24_000, sampleRate: SAMPLE_RATE, ready: Promise.resolve(), stop: vi.fn() });
 
-async function observeSettlement(): Promise<void> {
-    await Promise.resolve();
-    await Promise.resolve();
-}
-
 describe('Loop Station first-pass Record', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -148,8 +143,8 @@ describe('Loop Station first-pass Record', () => {
         expect(readSlot('slot-a')).toMatchObject({ state: 'waiting', layers: [] });
         expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
         input.firstFrame.resolve(FIRST_FRAME);
-        await observeSettlement();
-        expect(readSlot('slot-a')?.state).toBe('recording');
+        await input.handle.firstFrame;
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('recording'));
 
         toggleRecord('slot-a');
         toggleRecord('slot-a');
@@ -157,7 +152,8 @@ describe('Loop Station first-pass Record', () => {
         expect(readSlot('slot-a')).toMatchObject({ state: 'finishing', layers: [] });
         expect(audio.playLoopStationBuffer).not.toHaveBeenCalled();
         input.complete(source);
-        await observeSettlement();
+        await input.handle.terminal;
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('playing'));
 
         const committed = readSlot('slot-a');
         expect(committed).toMatchObject({ state: 'playing', lengthBeats: 0.08, layers: [{ layerIndex: 0 }] });
@@ -192,7 +188,7 @@ describe('Loop Station first-pass Record', () => {
         toggleRecord('slot-a');
         old.firstFrame.resolve(FIRST_FRAME);
         old.complete();
-        await observeSettlement();
+        await Promise.all([old.handle.firstFrame, old.handle.terminal]);
 
         expect(readSlot('slot-a')).toMatchObject({ state: 'waiting', layers: [] });
         expect(current.handle.stop).not.toHaveBeenCalled();
@@ -210,7 +206,11 @@ describe('Loop Station first-pass Record', () => {
         toggleRecord('slot-b');
         first.firstFrame.resolve(FIRST_FRAME);
         second.firstFrame.resolve(FIRST_FRAME);
-        await observeSettlement();
+        await Promise.all([first.handle.firstFrame, second.handle.firstFrame]);
+        await vi.waitFor(() => {
+            expect(readSlot('slot-a')?.state).toBe('recording');
+            expect(readSlot('slot-b')?.state).toBe('recording');
+        });
         toggleRecord('slot-a');
         expect(first.handle.stop).toHaveBeenCalledTimes(1);
         expect(second.handle.stop).not.toHaveBeenCalled();
@@ -218,7 +218,7 @@ describe('Loop Station first-pass Record', () => {
 
         clearSlot('slot-a');
         first.complete();
-        await observeSettlement();
+        await first.handle.terminal;
         expect(first.handle.dispose).toHaveBeenCalledTimes(1);
         expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
         expect(readSlot('slot-a')).toMatchObject({ state: 'empty', layers: [] });
@@ -236,15 +236,18 @@ describe('Loop Station first-pass Record', () => {
         toggleRecord('slot-a');
         rejected.firstFrame.reject(new Error('Permission denied'));
         rejected.terminal.resolve({ kind: 'failed', reason: 'Permission denied' });
-        await observeSettlement();
-        expect(readSlot('slot-a')?.state).toBe('empty');
+        await expect(rejected.handle.firstFrame).rejects.toThrow('Permission denied');
+        await rejected.handle.terminal;
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('empty'));
 
         toggleRecord('slot-a');
         short.firstFrame.resolve(FIRST_FRAME);
-        await observeSettlement();
+        await short.handle.firstFrame;
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('recording'));
         toggleRecord('slot-a');
         short.complete(createBuffer(2, 4, SAMPLE_RATE));
-        await observeSettlement();
+        await short.handle.terminal;
+        await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('empty'));
 
         expect(readSlot('slot-a')).toMatchObject({ state: 'empty', layers: [] });
         expect(notifyUser).toHaveBeenCalledTimes(2);
@@ -261,7 +264,7 @@ describe('Loop Station first-pass Record', () => {
         resetLoopStationForProject();
         input.firstFrame.resolve(FIRST_FRAME);
         input.complete();
-        await observeSettlement();
+        await Promise.all([input.handle.firstFrame, input.handle.terminal]);
         expect(input.handle.dispose).toHaveBeenCalledTimes(1);
         expect(readSlot('slot-a')).toBeUndefined();
         expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();

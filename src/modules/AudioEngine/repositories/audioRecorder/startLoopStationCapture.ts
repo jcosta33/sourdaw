@@ -169,8 +169,7 @@ export function startLoopStationCapture(
         let stopped: StoppedCapture | null = null;
         let decoding = false;
 
-        function readFrame(): StoppedCapture | null {
-            const publication = readRecordingPublication(control);
+        function readFrame(publication = readRecordingPublication(control)): StoppedCapture | null {
             if (
                 publication.status !== 'stable' ||
                 publication.sampleZeroContextFrame === null ||
@@ -191,12 +190,13 @@ export function startLoopStationCapture(
         }
 
         node.port.onmessage = ({ data }: MessageEvent<{ type: string; publishedSampleCount?: number }>) => {
-            if (data.type === 'invalid-capture-input') {
-                fail('The audio input did not supply complete stereo frames.');
+            if (data.type !== 'stopped' || status !== 'stopping' || stopped !== null) return;
+            const publication = readRecordingPublication(control);
+            if (publication.status === 'protocol-error') {
+                // Keep the worker draining so it can retire the invalid take through its existing error path.
                 return;
             }
-            if (data.type !== 'stopped' || status !== 'stopping' || stopped !== null) return;
-            stopped = readFrame();
+            stopped = readFrame(publication);
             if (stopped === null || stopped.sampleCount !== data.publishedSampleCount) {
                 fail('No complete PCM was captured, or its frame count changed.');
                 return;

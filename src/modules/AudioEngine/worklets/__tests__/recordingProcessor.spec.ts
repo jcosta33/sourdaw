@@ -4,6 +4,7 @@ import {
     readRecordingPublication,
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
+    RECORDING_RING_COUNT_LOW_INDEX,
     RECORDING_RING_SAMPLE_ZERO_FRAME_HIGH_INDEX,
     RECORDING_RING_SAMPLE_ZERO_FRAME_LOW_INDEX,
     RECORDING_RING_SAMPLE_ZERO_FRAME_PRESENT_INDEX,
@@ -186,8 +187,9 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         send(proc, { type: 'init', sab, channelCount: 2 });
         send(proc, { type: 'start' });
         expect(proc.process([[new Float32Array([1, 2])]])).toBe(false);
-        expect(publishedCount(control)).toBe(0);
-        expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'invalid-capture-input' });
+        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+        expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(0);
+        expect(proc.port.postMessage).not.toHaveBeenCalled();
     });
 
     it('rejects a discontinuity rather than dating later stereo frames to the discarded interval', () => {
@@ -198,7 +200,9 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         proc.process([[new Float32Array([1]), new Float32Array([-1])]]);
         vi.stubGlobal('currentFrame', 302);
         expect(proc.process([[new Float32Array([2]), new Float32Array([-2])]])).toBe(false);
-        expect(publishedCount(control)).toBe(2);
+        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+        expect(Atomics.load(control, RECORDING_RING_COUNT_LOW_INDEX)).toBe(2);
+        expect(proc.port.postMessage).not.toHaveBeenCalled();
     });
 
     it('stop sets inactive and acknowledges the final cumulative sample count', () => {

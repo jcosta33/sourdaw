@@ -4,6 +4,7 @@ import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,
     completeRecordingRingWrite,
+    publishInvalidRecordingInput,
     RECORDING_RING_CONTROL_BYTES,
     RECORDING_RING_CONTROL_INTS,
     RECORDING_RING_SEQUENCE_INDEX,
@@ -920,6 +921,22 @@ describe('recordingWorker ring overrun drop policy', () => {
         const wav = await waitFor('wav');
         const pcm = new Float32Array(wav.buffer as ArrayBuffer, mod.WAV_HEADER_BYTES, 4);
         expect(Array.from(pcm)).toEqual([100, 101, 102, 103]);
+    });
+
+    it('abandons a stereo take when the ring publishes invalid input after complete PCM', async () => {
+        const { sab, control, ring } = makeRing(64);
+        ring.set([0.25, -0.5]);
+        publishCount(control, 2);
+        sendToWorker({ type: 'init', sab, channelCount: 2, sampleRate: 48000, tempFile: 'rec-tmp-stereo.pcm' });
+        await waitFor('ready');
+        sendToWorker({ type: 'start' });
+        await vi.waitFor(() => expect(fakeDir.handle.store.bytes.byteLength).toBe(mod.WAV_HEADER_BYTES + 8));
+
+        publishInvalidRecordingInput(control);
+        const error = await waitFor('error');
+        expect(error).toMatchObject({ message: expect.stringMatching(/ring protocol became invalid/i) });
+        expect(messages.some(({ type }) => type === 'wav')).toBe(false);
+        expect(fakeDir.handle.store.bytes.byteLength).toBe(mod.WAV_HEADER_BYTES + 8);
     });
 
     it('abandons a take whose sample-zero receipt changes after the first accepted chunk', async () => {
