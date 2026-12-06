@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { processYeastMidi } from '#/modules/Yeast/useCases';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
@@ -700,6 +701,7 @@ async function reproduceSeamStall(
 }
 
 beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
     vi.clearAllMocks();
     vi.mocked(processYeastMidi).mockImplementation(async (block) => [...block.events]);
     sourceStartClockAdvance.armed = false;

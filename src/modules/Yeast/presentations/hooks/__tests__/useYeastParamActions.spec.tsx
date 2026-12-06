@@ -4,6 +4,7 @@ import { change, from, type Doc } from '@automerge/automerge';
 import { act, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -48,6 +49,7 @@ describe('useYeastParamActions knob settle coalescing (#2111)', () => {
     let actions: YeastParamActions | null = null;
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         undoHistoryStore.set({ past: [], future: [] });
         document = from({});
         configureAutomergeStoragePort({

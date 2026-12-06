@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { logger } from '#/infra/logger/appLogger';
 import { type Store } from '#/infra/store/types';
@@ -615,6 +616,7 @@ async function runSchedulerTick(worker: SchedulerWorkerHarness): Promise<void> {
 
 describe('startPlayheadScheduler', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         // Clear the relative-path mocks (resolved to shared spies) and reset
         // every holder spy individually — vi.clearAllMocks() does not reach the
         // holder-held fns behind the forwarder wrappers.

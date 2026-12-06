@@ -22,6 +22,7 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { macroStore } from '../../stores/macroStore';
 import { undoStore } from '../../stores/undo-store-facade';
@@ -29,6 +30,10 @@ import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
 import { clearUndoHistory } from '../clearUndoHistory';
 import { executeAppAction } from '../executeAppAction';
 import { resetActionReplayAuthority } from '../resetActionReplayAuthority';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const SOURCE_LANE_ID = 'lane-source';
 const FOLLOWER_LANE_ID = 'lane-follower';

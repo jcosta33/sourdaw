@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import {
     registerInMemoryCommandBatchIdempotency,
@@ -69,6 +70,7 @@ function setupCommitBoundary() {
     });
     resetUnwiredProjectCommandBatchLedger();
     registerInMemoryCommandBatchIdempotency();
+    fillCommandRegisteredPorts();
     commandProjectRevisionPort.setProvider(() => 'revision-1');
     commandBatchPreflightPort.setProvider(() => ({
         audioGraphValid: true,
@@ -85,7 +87,6 @@ function setupCommitBoundary() {
 describe('command approval boundary', () => {
     afterEach(() => {
         clearHandlerRegistry();
-        commandProjectRevisionPort.setProvider(null);
     });
 
     it('rejects a bare confirmation boolean before the first handler', async () => {

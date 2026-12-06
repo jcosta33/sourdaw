@@ -19,6 +19,13 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { doesProductionBriefAllowActionBatch, productionBriefActionBatchAdmission } from '#/modules/Project/useCases';
 import { type ActionHandler, type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import {
+    fillCommandDeviceVersionsPort,
+    fillCommandProjectRevisionPort,
+    fillCommandTrackDefaultsPort,
+    fillProductionBriefAdmissionPort,
+    fillUndoReplayPreparationPort,
+} from '../../__tests__/fillRegisteredPorts';
 import { type UndoEntry } from '../../models/UndoEntry';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
@@ -28,6 +35,14 @@ import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelop
 import { executeAppActionBatch } from '../executeAppActionBatch';
 import { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
 import { undo } from '../undo';
+
+beforeEach(() => {
+    fillProductionBriefAdmissionPort();
+    fillUndoReplayPreparationPort();
+    fillCommandProjectRevisionPort();
+    fillCommandDeviceVersionsPort();
+    fillCommandTrackDefaultsPort();
+});
 
 type SetEditingToolAction = Extract<AppAction, { type: 'setEditingTool' }>;
 type SetSnapValueAction = Extract<AppAction, { type: 'setSnapValue' }>;
@@ -174,7 +189,6 @@ describe('executeAppActionBatch', () => {
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
-        commandTrackDefaultsPort.setTrackColorProvider(null);
     });
 
     it('commits every action as one project document mutation', async () => {

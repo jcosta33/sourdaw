@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
@@ -39,6 +40,7 @@ vi.mock('../../../engine/telemetryAllocator', async (importOriginal) => ({
 
 describe('saved Grinder parameter admission into the offline control target', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();
         registerHandlerMap({ setDeviceParameter: getArrangementHandlers().setDeviceParameter });

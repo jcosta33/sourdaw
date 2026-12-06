@@ -2026,7 +2026,7 @@ impl CaptureCompletionService for NativeTakeCompletion {
                 drop(engine_guard);
                 drop(guard);
                 if refused {
-                    self.publish(TAKE_FINISHING);
+                    self.publish(TAKE_FINISHING, false);
                     return CaptureServiceProgress::Pending;
                 }
             }
@@ -2051,13 +2051,12 @@ impl CaptureCompletionService for NativeTakeCompletion {
             } else {
                 TAKE_CANCELLED
             };
-            if self.publish(phase) {
-                self.take.complete.store(true, Ordering::Release);
+            if self.publish(phase, true) {
                 return CaptureServiceProgress::Complete;
             }
             return CaptureServiceProgress::Pending;
         }
-        self.publish(self.take.rt_phase.load(Ordering::Acquire));
+        self.publish(self.take.rt_phase.load(Ordering::Acquire), false);
         CaptureServiceProgress::Pending
     }
     fn engine_stopped(&mut self) {
@@ -2065,8 +2064,8 @@ impl CaptureCompletionService for NativeTakeCompletion {
     }
 }
 impl NativeTakeCompletion {
-    fn publish(&mut self, phase: u8) -> bool {
-        let Some(readout) = self.take.publish(phase) else {
+    fn publish(&mut self, phase: u8, complete: bool) -> bool {
+        let Some(readout) = self.take.publish(phase, complete) else {
             return false;
         };
         if readout.revision != self.last_emitted {
@@ -2143,11 +2142,14 @@ pub(crate) mod tests {
     use std::sync::Condvar;
     use std::time::{Duration, Instant};
 
+    type CompletionObserver = Box<dyn FnOnce() + Send>;
+
     #[derive(Default)]
     struct LifecycleEvents {
         values: Mutex<Vec<serde_json::Value>>,
         changed: Condvar,
         reenter: Mutex<Option<(Weak<CrumbsState>, Weak<AppState>)>>,
+        on_completed: Mutex<Option<(String, CompletionObserver)>>,
     }
     impl EventSink for LifecycleEvents {
         fn emit_json(&self, event: &str, value: serde_json::Value) {
@@ -2165,6 +2167,16 @@ pub(crate) mod tests {
                 assert!(app.graph.try_lock().is_ok(), "events must release graph");
                 let id = value["instance_id"].as_str().unwrap().to_string();
                 assert!(crate::block_on_test(get_crumbs_recording_state(id, &state)).is_ok());
+            }
+            if value["phase"] == "completed" {
+                let observer = self
+                    .on_completed
+                    .lock()
+                    .unwrap()
+                    .take_if(|(token, _)| value["take_id"] == token.as_str());
+                if let Some((_, observer)) = observer {
+                    observer();
+                }
             }
             self.values.lock().unwrap().push(value);
             self.changed.notify_all();
@@ -2749,6 +2761,40 @@ pub(crate) mod tests {
                 usize::from(recording)
             );
         }
+    }
+
+    #[test]
+    fn completed_event_allows_immediate_native_take_rearm() {
+        let mut f = NativeFixture::new(false);
+        let first = f.arm("sampler", 0.1, 1.0);
+        f.feed(0.5);
+        f.events.wait(&first, "recording");
+        let (send, receive) = std::sync::mpsc::channel();
+        let state = Arc::clone(&f.state);
+        let app = Arc::clone(&f.app);
+        *f.events.on_completed.lock().unwrap() = Some((
+            first.clone(),
+            Box::new(move || {
+                let result = crate::block_on_test(arm_recording(
+                    "sampler".into(),
+                    0.1,
+                    0,
+                    1.0,
+                    &state,
+                    &app,
+                    Arc::new(crate::events::NoopEventSink),
+                ));
+                let _ = send.send(result);
+            }),
+        ));
+
+        f.stop("sampler", &first);
+        let second = receive
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the completed event must invoke the rearm attempt")
+            .expect("the completed event must allow immediate rearm");
+        assert_ne!(second.take_id, first);
+        assert_eq!(f.snapshot("sampler").take_id, second.take_id);
     }
 
     #[test]

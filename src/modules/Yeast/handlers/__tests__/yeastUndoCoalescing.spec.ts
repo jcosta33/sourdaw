@@ -1,6 +1,7 @@
 import { change, from, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -35,6 +36,7 @@ describe('Yeast knob gesture undo coalescing (#2111)', () => {
     let document: Doc<RootDocument>;
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         // The undo stack is a session-wide singleton; a previous test's
         // entries would coalesce into (or wedge) this test's gesture.
         undoHistoryStore.set({ past: [], future: [] });

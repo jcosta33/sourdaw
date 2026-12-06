@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -426,6 +427,7 @@ function withCurlyApostropheClip(context: ProjectContext): ProjectContext {
 
 describe('high-level intent compilation', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
         vi.mocked(generateToolPlanningOutcome)
             .mockReset()
             .mockResolvedValue(
@@ -439,7 +441,6 @@ describe('high-level intent compilation', () => {
 
     afterEach(() => {
         clearHandlerRegistry();
-        commandTrackDefaultsPort.setTrackColorProvider(null);
         vi.restoreAllMocks();
     });
 
