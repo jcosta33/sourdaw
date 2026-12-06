@@ -148,6 +148,7 @@ export type NativeGraphWireCommand =
       }>
     | Readonly<{ kind: 'set-track-output'; trackId: string; target: AudioGraphRouteTarget }>
     | Readonly<{ kind: 'set-track-input-monitoring'; trackId: string; enabled: boolean }>
+    | Readonly<{ kind: 'release-track-input-carrier'; trackId: string }>
     | Readonly<{ kind: 'add-send'; trackId: string; busId: string; tap: AudioGraphSendTap; level: number }>
     | Readonly<{ kind: 'remove-send'; trackId: string; busId: string }>
     | Readonly<{ kind: 'insert-device'; trackId: string; device: NativeGraphWireDevice; index: number }>
@@ -613,6 +614,8 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             return { kind: 'set-track-output', trackId: command.trackId, target: { ...command.target } };
         case 'set-track-input-monitoring':
             return { kind: command.kind, trackId: command.trackId, enabled: command.enabled };
+        case 'release-track-input-carrier':
+            return { kind: command.kind, trackId: command.trackId };
         case 'add-send':
             return {
                 kind: 'add-send',

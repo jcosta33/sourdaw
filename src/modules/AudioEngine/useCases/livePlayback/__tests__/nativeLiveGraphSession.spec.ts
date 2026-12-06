@@ -43,6 +43,9 @@ import {
     type OfflinePpqEndpointProjector,
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
+import { audioDeviceStore } from '../../audioDeviceSelection/helpers';
+import { setInputDevice } from '../../audioDeviceSelection/setInputDevice';
+import { stopTrackInputMonitoring } from '../../audioRecorder/stopTrackInputMonitoring';
 import { updateDeviceBypass } from '../../deviceControls/updateDeviceBypass';
 import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
 import { masterGainState } from '../../engineAccess/masterGainState';
@@ -2186,6 +2189,37 @@ describe('startNativeLiveGraphSession', () => {
         expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
     });
 
+    it('releases the Web Audio gate when an input is retargeted during native playback', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValue({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        });
+
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic']));
+        const previousDevices = audioDeviceStore.value;
+        try {
+            mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 8 });
+            setInputDevice('another-microphone');
+            await nativeLiveGraphSession.pending;
+            expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+            expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+        } finally {
+            audioDeviceStore.set(previousDevices);
+        }
+    });
+
     it('keeps the Web input when readiness belongs to a different native engine', async () => {
         trackStore.set({
             tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
@@ -2220,6 +2254,35 @@ describe('startNativeLiveGraphSession', () => {
         });
         expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
         expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+    });
+
+    it('keeps revoking native capture after a busy reply to monitoring Off', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 5 });
+        vi.mocked(getEngineTransportPosition).mockResolvedValue({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation,
+            batchesApplied: 10,
+            inputMonitorReady: true,
+        });
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ acceptance: 'rejected', application: 'not-applied', reason: 'transport busy' })
+            .mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 8 });
+        stopTrackInputMonitoring('mic');
+        await vi.waitFor(() => expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]));
+        const revocations = appliedBatches().filter((batch) =>
+            batch.commands.some((command) => command.kind === 'set-track-input-monitoring' && !command.enabled)
+        );
+        expect(revocations).toHaveLength(2);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic']));
     });
 
     it('leaves an armed track on auto monitoring open, because auto is monitoring while it is armed', async () => {

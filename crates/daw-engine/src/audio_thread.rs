@@ -213,6 +213,7 @@ pub struct CapturePeriodSnapshot {
 #[derive(Debug)]
 struct CapturePeriodState {
     opened: AtomicBool,
+    monitored: AtomicBool,
     first_position: AtomicU64,
     first_frames: AtomicUsize,
     owner_failure: AtomicU8,
@@ -229,6 +230,7 @@ impl CapturePeriodObservation {
     pub(crate) fn new() -> Self {
         Self(Arc::new(CapturePeriodState {
             opened: AtomicBool::new(false),
+            monitored: AtomicBool::new(false),
             first_position: AtomicU64::new(0),
             first_frames: AtomicUsize::new(0),
             owner_failure: AtomicU8::new(0),
@@ -239,6 +241,10 @@ impl CapturePeriodObservation {
 
     pub(crate) fn same_period(&self, expected: &Self) -> bool {
         Arc::ptr_eq(&self.0, &expected.0)
+    }
+
+    pub(crate) fn monitor_ready(&self) -> bool {
+        self.0.monitored.load(Ordering::Acquire)
     }
 
     /// Each field has its own producer and publication. This is a bounded
@@ -1184,6 +1190,7 @@ pub(crate) fn new_output_stream_fault_slot() -> Arc<AtomicU8> {
 /// the stream — because the callback that uses them may allocate nothing.
 pub(crate) struct CaptureFeed {
     reader: CaptureRingReader,
+    monitor_reader: Option<CaptureRingReader>,
     /// One render chunk of the device's own interleaved layout.
     interleaved: Box<[f32]>,
     left: Box<[f32; MAX_CALLBACK_FRAMES]>,
@@ -1223,6 +1230,7 @@ impl CaptureFeed {
         let channels = channels.max(1);
         Self {
             reader,
+            monitor_reader: None,
             interleaved: vec![0.0f32; MAX_CALLBACK_FRAMES * channels].into_boxed_slice(),
             left: Box::new([0.0f32; MAX_CALLBACK_FRAMES]),
             right: Box::new([0.0f32; MAX_CALLBACK_FRAMES]),
@@ -1248,22 +1256,44 @@ impl CaptureFeed {
     /// what a record feed means.
     #[inline]
     fn serve(&mut self, frames: usize) -> bool {
-        let channels = self.channels;
-        let left = &mut self.left[..frames];
-        let right = &mut self.right[..frames];
-        let interleaved = &mut self.interleaved[..frames * channels];
-
-        if !self.reader.read_into(interleaved) {
-            left.fill(0.0);
-            right.fill(0.0);
+        if !self
+            .reader
+            .read_into(&mut self.interleaved[..frames * self.channels])
+        {
+            self.left[..frames].fill(0.0);
+            self.right[..frames].fill(0.0);
             return false;
         }
+        self.deinterleave(frames);
+        true
+    }
 
-        for (index, frame) in interleaved.chunks_exact(channels).enumerate() {
-            left[index] = frame[0];
-            right[index] = if channels == 1 { frame[0] } else { frame[1] };
+    fn serve_monitor(&mut self, frames: usize) -> bool {
+        let Some(reader) = &mut self.monitor_reader else {
+            return false;
+        };
+        if !reader.read_monitor_into(&mut self.interleaved[..frames * self.channels]) {
+            return false;
+        }
+        self.deinterleave(frames);
+        if let Some(period) = &self.period {
+            period.0.monitored.store(true, Ordering::Release);
         }
         true
+    }
+
+    fn deinterleave(&mut self, frames: usize) {
+        for (index, frame) in self.interleaved[..frames * self.channels]
+            .chunks_exact(self.channels)
+            .enumerate()
+        {
+            self.left[index] = frame[0];
+            self.right[index] = if self.channels == 1 {
+                frame[0]
+            } else {
+                frame[1]
+            };
+        }
     }
 }
 
@@ -1407,7 +1437,7 @@ impl DeviceRenderer {
             latency_frames: feed.reader.latency_frames(),
             position_frames,
         });
-        served
+        feed.serve_monitor(frames)
     }
 
     /// Fill one device buffer: interleaved f32, a whole number of frames.
@@ -1634,26 +1664,27 @@ fn attach_capture<B: InputBackend>(
     let request = InputOpenRequest { engine_sample_rate };
     let open = B::open_default_input(request)?;
     let negotiated = accept_input(open.negotiated(), request)?;
-    let (mut writer, reader) = capture_ring(
-        CaptureShape {
-            input_block_ceiling: negotiated.period_frames,
-            output_read_ceiling: MAX_CALLBACK_FRAMES,
-            channels: negotiated.channels,
-        },
-        input_latency_slot,
-    );
+    let shape = CaptureShape {
+        input_block_ceiling: negotiated.period_frames,
+        output_read_ceiling: MAX_CALLBACK_FRAMES,
+        channels: negotiated.channels,
+    };
+    let (mut writer, reader) = capture_ring(shape, input_latency_slot);
+    let (mut monitor, monitor_reader) = capture_ring(shape, Arc::new(AtomicUsize::new(0)));
 
     // The capture thread's whole job: copy the device's block into the device
     // FIFO and, when retrospective retention is armed, into that ring too.
     // No allocation, no lock, no logging.
     let capture: CaptureFn = Box::new(move |data: &[f32], channels: usize| {
         writer.write_block(data, channels);
+        monitor.write_block(data, channels);
         retrospective.write_block(data, channels);
     });
 
     // Built here, on the thread that opens the stream, because the render
     // callback that deinterleaves through it may not allocate.
-    let feed = CaptureFeed::new(reader, negotiated.channels);
+    let mut feed = CaptureFeed::new(reader, negotiated.channels);
+    feed.monitor_reader = Some(monitor_reader);
 
     open.start(capture, on_error).map(|stream| (stream, feed))
 }
@@ -5403,6 +5434,15 @@ mod capture_render_tests {
         (writer, CaptureFeed::new(reader, channels))
     }
 
+    fn fill_monitor_feed() -> (CaptureFeed, usize) {
+        let (mut recorder, mut feed) = capture_feed(OUTPUT_CHANNELS);
+        let (mut monitor, monitor_feed) = capture_feed(OUTPUT_CHANNELS);
+        write_blocks(&mut recorder, OUTPUT_CHANNELS, BLOCKS_AT_START);
+        write_blocks(&mut monitor, OUTPUT_CHANNELS, BLOCKS_AT_START);
+        feed.monitor_reader = Some(monitor_feed.reader);
+        (feed, BLOCKS_AT_START * DEVICE_BLOCK - CALLBACK_FRAMES)
+    }
+
     /// The device's own sample for one channel of one absolute frame. Distinct
     /// per channel and per frame, so a deinterleave that crossed the two or
     /// slipped a frame is visible rather than plausible.
@@ -5457,19 +5497,18 @@ mod capture_render_tests {
             hold: None,
         });
 
-        let (mut writer, feed) = capture_feed(OUTPUT_CHANNELS);
-        write_blocks(&mut writer, OUTPUT_CHANNELS, BLOCKS_AT_START);
+        let (feed, newest_block_start) = fill_monitor_feed();
         harness.feed_tx.write(Some(feed));
         let mut output = [0.0; 2 * CALLBACK_FRAMES];
         assert_no_alloc::assert_no_alloc(|| {
             harness.renderer.render(&mut output, OUTPUT_CHANNELS, 0)
         });
-        for (index, frame) in output.chunks_exact(2).enumerate() {
+        for (index, frame) in output.as_chunks::<2>().0.iter().enumerate() {
             assert_eq!(
-                frame,
+                *frame,
                 [
-                    10.0 * device_sample(index, 0),
-                    10.0 * device_sample(index, 1)
+                    10.0 * device_sample(newest_block_start + index, 0),
+                    10.0 * device_sample(newest_block_start + index, 1)
                 ],
                 "monitor frame {index} must pass through Gain exactly once"
             );
@@ -5501,8 +5540,7 @@ mod capture_render_tests {
         });
         harness.send(GraphCommand::SeekFrames(256));
 
-        let (mut writer, feed) = capture_feed(OUTPUT_CHANNELS);
-        write_blocks(&mut writer, OUTPUT_CHANNELS, BLOCKS_AT_START);
+        let (feed, newest_block_start) = fill_monitor_feed();
         harness.feed_tx.write(Some(feed));
         let mut output = [0.0; 2 * CALLBACK_FRAMES];
         assert_no_alloc::assert_no_alloc(|| {
@@ -5513,10 +5551,13 @@ mod capture_render_tests {
             256,
             "the test must exercise a wrapped timeline span"
         );
-        for (index, frame) in output.chunks_exact(2).enumerate() {
+        for (index, frame) in output.as_chunks::<2>().0.iter().enumerate() {
             assert_eq!(
-                frame,
-                [device_sample(index, 0), device_sample(index, 1)],
+                *frame,
+                [
+                    device_sample(newest_block_start + index, 0),
+                    device_sample(newest_block_start + index, 1),
+                ],
                 "capture frame {index} must remain in device order"
             );
         }

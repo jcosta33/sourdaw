@@ -1357,6 +1357,7 @@ pub(crate) struct MonitorInput<'a> {
 pub struct TimelineTrack {
     id: usize,
     monitors_input: bool,
+    owns_source: bool,
     input_left: Vec<f32>,
     input_right: Vec<f32>,
     clips: Vec<Box<TimelineClip>>,
@@ -1404,6 +1405,7 @@ impl TimelineTrack {
         Box::new(Self {
             id,
             monitors_input: false,
+            owns_source: true,
             input_left: vec![0.0; MAX_CALLBACK_FRAMES],
             input_right: vec![0.0; MAX_CALLBACK_FRAMES],
             clips: Vec::with_capacity(MAX_TRACK_CLIPS),
@@ -2132,6 +2134,15 @@ impl TimelineGraph {
             return;
         };
         track.monitors_input = enabled;
+    }
+
+    pub(crate) fn release_track_input_carrier(&mut self, id: usize) {
+        let Some(track) = self.track_mut(id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        track.monitors_input = false;
+        track.owns_source = false;
     }
 
     pub(crate) fn set_track_mute(&mut self, id: usize, muted: bool) {
@@ -2923,16 +2934,18 @@ impl TimelineGraph {
                         let track = &mut tracks[index];
                         left.copy_from_slice(&track.input_left[..frames]);
                         right.copy_from_slice(&track.input_right[..frames]);
-                        render_track_source(
-                            track,
-                            block_start,
-                            frames,
-                            clip_pass,
-                            left,
-                            right,
-                            &mut source_left[..frames],
-                            &mut source_right[..frames],
-                        );
+                        if track.owns_source {
+                            render_track_source(
+                                track,
+                                block_start,
+                                frames,
+                                clip_pass,
+                                left,
+                                right,
+                                &mut source_left[..frames],
+                                &mut source_right[..frames],
+                            );
+                        }
                     }
 
                     run_device_chain(

@@ -165,6 +165,7 @@ export type NativeOfflineGraphBackend = AudioGraphBackend &
  */
 const UNSUPPORTED_COMMAND_REASONS: Partial<Record<AudioGraphCommand['kind'], string>> = {
     'set-track-input-monitoring': 'an offline render cannot open live input',
+    'release-track-input-carrier': 'an offline render does not carry live input',
     'start-grand-boule-preview': 'a Grand Boule preview requires a live native graph',
     'release-grand-boule-preview': 'a Grand Boule preview requires a live native graph',
     'set-monitor-shadow': 'an offline render has no monitor to shadow: its output is the file, not a speaker',

@@ -790,6 +790,7 @@ pub enum GraphCommand {
     SetTrackOutput(usize, RouteTarget),
     /// Include the native capture feed at this track's input.
     SetTrackInputMonitoring(usize, bool),
+    ReleaseTrackInputCarrier(usize),
     /// Close or open the post-fader mute gate.
     SetTrackMute(usize, bool),
     /// Close or open the pre-fader solo gate — the gate that silences the
@@ -1074,6 +1075,7 @@ impl GraphCommand {
             | Self::RemoveTrack(..)
             | Self::SetTrackOutput(..)
             | Self::SetTrackInputMonitoring(..)
+            | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
             | Self::InsertTrackDevice { .. }
@@ -1176,6 +1178,7 @@ impl GraphCommand {
             | Self::BeginBatch { .. }
             | Self::SwapCommandChannel { .. }
             | Self::SetTrackInputMonitoring(..)
+            | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
             | Self::SetBusMute(..)
@@ -7366,6 +7369,10 @@ impl AudioScheduler {
                 }
                 GraphCommand::SetTrackInputMonitoring(id, enabled) => {
                     self.timeline.set_track_input_monitoring(id, enabled);
+                    None
+                }
+                GraphCommand::ReleaseTrackInputCarrier(id) => {
+                    self.timeline.release_track_input_carrier(id);
                     None
                 }
                 GraphCommand::SetTrackMute(id, muted) => {

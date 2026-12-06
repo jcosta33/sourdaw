@@ -623,7 +623,7 @@ impl EngineHandle {
             return false;
         }
         let period = self.capture_period.snapshot();
-        period.first_served.is_some() && !period.closed && period.failure.is_none()
+        self.capture_period.monitor_ready() && !period.closed && period.failure.is_none()
     }
 
     fn close_unused_capture(&mut self) {

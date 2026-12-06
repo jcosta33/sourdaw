@@ -23,7 +23,7 @@ export function admitInputMonitoring(
     }
     const requestedInputId = captureInputId === undefined ? intent.inputId : captureInputId;
     if (requestedInputId !== null || intent.inputMonitoring !== 'on') {
-        retireNativeInputMonitoring(trackId);
+        retireNativeInputMonitoring(trackId, 'retarget');
     }
     const admission: Admission = {
         selectorInputId: intent.inputId,

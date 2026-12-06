@@ -210,6 +210,7 @@ export type NativeLiveGraphSession = {
     carriedStripIds: ReadonlySet<string>;
     /** Other strips reached by those sources in the topology recorded by `claimCarriedStrips`. */
     downstreamStripIds: ReadonlySet<string>;
+    stripRoutes: ReadonlyMap<string, readonly string[]>;
     /** Tracks whose input command is present in the installed native graph. */
     inputMonitorTrackIds: readonly string[];
     /**
@@ -257,6 +258,7 @@ export const nativeLiveGraphSession: NativeLiveGraphSession = {
     startsPending: 0,
     carriedStripIds: new Set(),
     downstreamStripIds: new Set(),
+    stripRoutes: new Map(),
     inputMonitorTrackIds: [],
     compensationDelaysByStripId: new Map(),
     clipProgrammeSource: null,

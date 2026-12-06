@@ -463,7 +463,13 @@ pub enum GraphCommandPayload {
         target: RouteTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
-    SetTrackInputMonitoring { track_id: String, enabled: bool },
+    SetTrackInputMonitoring {
+        track_id: String,
+        enabled: bool,
+    },
+    ReleaseTrackInputCarrier {
+        track_id: String,
+    },
     #[serde(rename_all = "camelCase")]
     AddSend {
         track_id: String,
@@ -472,7 +478,10 @@ pub enum GraphCommandPayload {
         level: f64,
     },
     #[serde(rename_all = "camelCase")]
-    RemoveSend { track_id: String, bus_id: String },
+    RemoveSend {
+        track_id: String,
+        bus_id: String,
+    },
     #[serde(rename_all = "camelCase")]
     InsertDevice {
         track_id: String,
@@ -480,9 +489,15 @@ pub enum GraphCommandPayload {
         index: u32,
     },
     #[serde(rename_all = "camelCase")]
-    RemoveDevice { track_id: String, device_id: String },
+    RemoveDevice {
+        track_id: String,
+        device_id: String,
+    },
     #[serde(rename_all = "camelCase")]
-    SetStripVcaMultiplier { track_id: String, multiplier: f64 },
+    SetStripVcaMultiplier {
+        track_id: String,
+        multiplier: f64,
+    },
     #[serde(rename_all = "camelCase")]
     WriteParameter {
         target: StripParameterTargetPayload,
@@ -719,13 +734,17 @@ pub enum GraphCommandPayload {
         to_time: Option<f64>,
     },
     #[serde(rename_all = "camelCase")]
-    ScheduleClip { playback: ClipPlaybackPayload },
+    ScheduleClip {
+        playback: ClipPlaybackPayload,
+    },
     /// Take every clip this registry scheduled off a track strip, so a
     /// producer can re-place a strip's programme in the same batch — the
     /// loop region moving under a running play re-cuts every compensated clip
     /// at its seam.
     #[serde(rename_all = "camelCase")]
-    ClearClips { track_id: String },
+    ClearClips {
+        track_id: String,
+    },
     #[serde(rename_all = "camelCase")]
     SetTransport {
         playing: bool,
@@ -752,7 +771,9 @@ pub enum GraphCommandPayload {
     /// batch — and because the cutover has to be expressible on a session
     /// that is already rolling.
     #[serde(rename_all = "camelCase")]
-    SetMonitorShadow { shadowed: bool },
+    SetMonitorShadow {
+        shadowed: bool,
+    },
     /// The master fader, as a linear amplitude on the same scale a strip's
     /// `gain` uses (`1.0` is unity, and the ceiling is the fader's headroom
     /// rather than unity). Session-level like the monitor gate: it addresses
@@ -761,7 +782,9 @@ pub enum GraphCommandPayload {
     /// engine takes it as a target to approach rather than as a change stamped
     /// at a frame.
     #[serde(rename_all = "camelCase")]
-    SetMasterGain { gain: f64 },
+    SetMasterGain {
+        gain: f64,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -4748,6 +4771,19 @@ fn map_command(
             Ok(())
         }
 
+        GraphCommandPayload::ReleaseTrackInputCarrier { track_id } => {
+            if let Some(strip) = registry
+                .strips
+                .get_mut(track_id)
+                .filter(|strip| strip.kind == StripKind::Track)
+            {
+                registry.input_monitor_tracks.remove(&strip.native_id);
+                ops.push(GraphCommand::ReleaseTrackInputCarrier(strip.native_id));
+                strip.contributes_audio = false;
+            }
+            Ok(())
+        }
+
         GraphCommandPayload::AddSend {
             track_id,
             bus_id,
@@ -7475,11 +7511,13 @@ pub(crate) async fn render_graph_offline_with(
         head,
     } = request;
     let batch = parse_batch(batch)?;
-    if batch
-        .commands
-        .iter()
-        .any(|command| matches!(command, GraphCommandPayload::SetTrackInputMonitoring { .. }))
-    {
+    if batch.commands.iter().any(|command| {
+        matches!(
+            command,
+            GraphCommandPayload::SetTrackInputMonitoring { .. }
+                | GraphCommandPayload::ReleaseTrackInputCarrier { .. }
+        )
+    }) {
         return Err(GraphRefusal::InputMonitorLiveOnly);
     }
     if !OFFLINE_RENDER_SAMPLE_RATES.contains(&sample_rate) {
@@ -9837,14 +9875,18 @@ mod tests {
 
         driver.service_owner_commands();
         let mut input = [0.0; 1024];
-        for frame in input.chunks_exact_mut(2) {
-            frame.copy_from_slice(&[0.125, -0.25]);
+        for frame in input.as_chunks_mut::<2>().0 {
+            *frame = [0.125, -0.25];
         }
         for _ in 0..4 {
             driver.deliver_input(&input, 2).unwrap();
         }
         let pcm = driver.render_pcm(128).unwrap();
-        assert!(pcm.chunks_exact(2).all(|frame| frame == [0.125, -0.25]));
+        assert!(pcm
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|frame| *frame == [0.125, -0.25]));
         let position =
             block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
                 .unwrap();

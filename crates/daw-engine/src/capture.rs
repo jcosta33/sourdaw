@@ -308,6 +308,26 @@ pub struct CaptureRingReader {
 }
 
 impl CaptureRingReader {
+    /// Serve the newest complete monitor block. A private monitor reader may
+    /// skip old input without changing the recorder's settled delay or clock.
+    pub(crate) fn read_monitor_into(&mut self, out: &mut [f32]) -> bool {
+        if out.is_empty() || out.len() > self.read_ceiling_samples {
+            return false;
+        }
+        let available = self.consumer.slots();
+        if available < out.len() {
+            return false;
+        }
+        let stale = available - out.len();
+        if stale > 0 {
+            let Ok(chunk) = self.consumer.read_chunk(stale) else {
+                return false;
+            };
+            chunk.commit_all();
+        }
+        self.consumer.pop_entire_slice(out).is_ok()
+    }
+
     /// Fill `out` with captured audio, or report that this callback has none.
     ///
     /// Nothing is handed out until the ring has first reached the depth this

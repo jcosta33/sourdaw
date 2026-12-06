@@ -1,41 +1,112 @@
 import { logger } from '#/infra/logger/appLogger';
 
-import { type AudioGraphBackend } from '../../models/AudioGraphBackend';
+import { type AudioGraphBackend, type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
 import { abandonNativeLiveGraphSession } from './abandonNativeLiveGraphSession';
+import { claimCarriedStrips } from './claimCarriedStrips';
 import { describeEngineNotRenderingRefusal } from './describeEngineNotRenderingRefusal';
 import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { waitForNativeMonitorFence } from './waitForNativeInputMonitor';
 
-async function retireMonitors(owner: AudioGraphBackend, trackId: string | undefined): Promise<void> {
+type Retirement = { owner: AudioGraphBackend; mode: 'disable' | 'retarget' };
+const pending = new Map<string | undefined, Retirement>();
+const RETRY_MS = 100;
+
+function retireCommand(trackId: string, mode: Retirement['mode']): AudioGraphCommand {
+    if (mode === 'retarget') {
+        return { kind: 'release-track-input-carrier', trackId };
+    }
+    return { kind: 'set-track-input-monitoring', trackId, enabled: false };
+}
+
+function restoreWebCarriers(retired: ReadonlySet<string>): void {
+    const remaining = new Set([...nativeLiveGraphSession.carriedStripIds].filter((id) => !retired.has(id)));
+    claimCarriedStrips(remaining);
+    const programme = nativeLiveGraphSession.clipProgrammeSource;
+    if (programme) {
+        nativeLiveGraphSession.clipProgrammeSource = {
+            ...programme,
+            scheduledStripIds: new Set([...programme.scheduledStripIds].filter((id) => !retired.has(id))),
+        };
+    }
+    if (remaining.size === 0) {
+        nativeLiveGraphSession.programmeCarrier = false;
+        nativeLiveGraphSession.audibleCarrier = false;
+    }
+}
+
+async function retireMonitors(request: Retirement, trackId: string | undefined): Promise<boolean> {
+    const { owner, mode } = request;
     if (nativeLiveGraphSession.backend !== owner) {
-        return;
+        return true;
     }
     const current = nativeLiveGraphSession.inputMonitorTrackIds;
     const retired = current.filter((id) => trackId === undefined || id === trackId);
     if (retired.length === 0) {
-        return;
+        return true;
     }
     const result = await owner.apply({
         schemaVersion: 1,
-        commands: retired.map((id) => ({ kind: 'set-track-input-monitoring', trackId: id, enabled: false })),
+        commands: retired.map((id) => retireCommand(id, mode)),
     });
-    if (result.application === 'applied') {
-        nativeLiveGraphSession.inputMonitorTrackIds = current.filter((id) => !retired.includes(id));
-    } else if (isEngineNotRenderingRefusal(result.reason)) {
-        abandonNativeLiveGraphSession(describeEngineNotRenderingRefusal(result.reason));
-    } else {
-        logger.warn(`[AudioEngine] could not release native input monitoring: ${result.reason}`);
+    if (result.application !== 'applied') {
+        if (isEngineNotRenderingRefusal(result.reason)) {
+            abandonNativeLiveGraphSession(describeEngineNotRenderingRefusal(result.reason));
+            return true;
+        }
+        logger.warn(`[AudioEngine] native input revocation is pending: ${result.reason}`);
+        return false;
     }
+    if (request.mode !== mode) {
+        return false;
+    }
+    if (mode === 'retarget') {
+        const witnessed = await waitForNativeMonitorFence(
+            result,
+            () => nativeLiveGraphSession.backend === owner,
+            () => true
+        );
+        if (!witnessed) {
+            return false;
+        }
+        restoreWebCarriers(new Set(retired));
+    }
+    nativeLiveGraphSession.inputMonitorTrackIds = current.filter((id) => !retired.includes(id));
+    return true;
 }
 
-export function retireNativeInputMonitoring(trackId?: string): void {
+function scheduleRetirement(trackId: string | undefined, request: Retirement): void {
+    const settle = (done: boolean): void => {
+        if (pending.get(trackId) !== request) {
+            return;
+        }
+        if (done || request.owner !== nativeLiveGraphSession.backend) {
+            pending.delete(trackId);
+            return;
+        }
+        setTimeout(() => scheduleRetirement(trackId, request), RETRY_MS);
+    };
+    void queueOnNativeLiveGraphSession(() => retireMonitors(request, trackId)).then(settle, (cause: unknown) => {
+        logger.error(new Error('Could not release native input monitoring', { cause }));
+        settle(false);
+    });
+}
+
+export function retireNativeInputMonitoring(trackId?: string, mode: Retirement['mode'] = 'disable'): void {
     const owner = nativeLiveGraphSession.backend;
     const held = nativeLiveGraphSession.inputMonitorTrackIds;
     if (!owner || held.length === 0 || (trackId !== undefined && !held.includes(trackId))) {
         return;
     }
-    void queueOnNativeLiveGraphSession(() => retireMonitors(owner, trackId)).catch((cause: unknown) => {
-        logger.error(new Error('Could not release native input monitoring', { cause }));
-    });
+    const current = pending.get(trackId);
+    if (current?.owner === owner) {
+        if (mode === 'retarget') {
+            current.mode = mode;
+        }
+        return;
+    }
+    const request = { owner, mode };
+    pending.set(trackId, request);
+    scheduleRetirement(trackId, request);
 }
