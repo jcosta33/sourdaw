@@ -1717,16 +1717,15 @@ describe('packaged audition capture admission', () => {
 
             expect(await drivers[route]()).toBe('capture-worklet-failed');
             expect(contextOpened).toHaveBeenCalledExactlyOnceWith(...contextArguments);
-            expect(getUserMedia).toHaveBeenCalledExactlyOnceWith({
-                audio: {
-                    deviceId: { exact: 'virtual-id' },
-                    echoCancellation: { exact: false },
-                    noiseSuppression: { exact: false },
-                    autoGainControl: { exact: false },
-                    ...(route === 'comparison' ? { latency: { ideal: 512 / 48000 } } : {}),
-                },
-                video: false,
-            });
+            const expectedAudio = {
+                deviceId: { exact: 'virtual-id' },
+                echoCancellation: { exact: false },
+                noiseSuppression: { exact: false },
+                autoGainControl: { exact: false },
+            };
+            const audio =
+                route === 'comparison' ? { ...expectedAudio, latency: { ideal: 512 / 48000 } } : expectedAudio;
+            expect(getUserMedia.mock.calls).toStrictEqual([[{ audio, video: false }]]);
             expect(addModule).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('blob:'));
             expect(stop).toHaveBeenCalledExactlyOnceWith();
             expect(contextClosed).toHaveBeenCalledExactlyOnceWith();

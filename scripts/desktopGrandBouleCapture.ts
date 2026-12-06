@@ -201,16 +201,14 @@ export async function openBlackHoleMedia({
         );
     }
     const deviceId = selectDeviceId(await listInputs());
-    const stream = await media.getUserMedia({
-        audio: {
-            deviceId: { exact: deviceId },
-            echoCancellation: { exact: false },
-            noiseSuppression: { exact: false },
-            autoGainControl: { exact: false },
-            ...(captureLatency === undefined ? {} : { latency: { ideal: captureLatency } }),
-        },
-        video: false,
-    });
+    const rawAudio = {
+        deviceId: { exact: deviceId },
+        echoCancellation: { exact: false },
+        noiseSuppression: { exact: false },
+        autoGainControl: { exact: false },
+    };
+    const audio = captureLatency === undefined ? rawAudio : { ...rawAudio, latency: { ideal: captureLatency } };
+    const stream = await media.getUserMedia({ audio, video: false });
     try {
         const [track, ...extra] = stream.getAudioTracks();
         const settings = track?.getSettings();
@@ -261,12 +259,11 @@ export function captureGrandBouleBlackHole(
     allowHiddenDefault = false,
     captureLatency?: number
 ) {
-    return captureBlackHoleInput(page, {
-        device: BLACKHOLE_INPUT,
-        allowHiddenDefault,
-        grandBouleAudition: true,
-        ...(captureLatency === undefined ? {} : { captureLatency }),
-    });
+    const options: BlackHoleInputOptions = { device: BLACKHOLE_INPUT, allowHiddenDefault, grandBouleAudition: true };
+    if (captureLatency !== undefined) {
+        options.captureLatency = captureLatency;
+    }
+    return captureBlackHoleInput(page, options);
 }
 
 /** Isolated receive-only graph. It never connects to any audible destination. */
