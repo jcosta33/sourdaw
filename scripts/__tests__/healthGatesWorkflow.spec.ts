@@ -3107,7 +3107,7 @@ function assertGrandBouleBufferComparison(candidate: UnknownRecord): void {
         'if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then',
         '  exit 2',
         'fi',
-        'node scripts/proveDesktopFermenter.ts --audition-buffer-comparison "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
+        'node scripts/compareDesktopGrandBouleBuffer.ts --baseline "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
         '  --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \\',
         '  --json "$RUNNER_TEMP/sourdaw-grand-boule-buffer-comparison-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"',
     ]);

@@ -15,7 +15,7 @@ import {
     writeFileSync,
     type BigIntStats,
 } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import {
@@ -45,29 +45,23 @@ import {
     auditionFailure,
     CaptureReadError,
     freshAuditionObservations,
-    MAX_RECEIVER_TRACE_EVENTS,
     type AuditionObservations,
 } from './desktopGrandBouleAuditionEvidence.ts';
-import { traceRecord } from './desktopGrandBouleUpstreamTrace.ts';
 import { digestPayloadComponents, payloadRelativePaths } from './desktopLatencyRecord.ts';
 
-const APP_PATH = 'release/desktop/mac-arm64/Sourdaw.app';
+export const APP_PATH = 'release/desktop/mac-arm64/Sourdaw.app';
 const EXECUTABLE = 'Contents/MacOS/Sourdaw';
 const COMMIT = /^[a-f0-9]{40}$/u;
 const DIGEST = /^[a-f0-9]{64}$/u;
 const RUN_NUMBER = /^[1-9][0-9]{0,19}$/u;
 const MAX_RECEIPT_BYTES = 1024;
-const MAX_AUDITION_BYTES = 1024 * 1024;
-const COMPARISON_SAMPLE_RATE = 48000;
-const BASELINE_BUFFER_FRAMES = 128;
-const CANDIDATE_BUFFER_FRAMES = 512;
 const USAGE =
-    'Expected either --capture --receipt PATH or [--family | --workspace | --audition | --audition-buffer-comparison BASELINE | --crumbs] --receipt PATH --json PATH';
+    'Expected either --capture --receipt PATH or [--family | --workspace | --audition | --crumbs] --receipt PATH --json PATH';
 
-type RunIdentity = { sourceSha: string; runId: string; runAttempt: string };
+export type RunIdentity = { sourceSha: string; runId: string; runAttempt: string };
 type Digests = { payloadSha256: string; executableSha256: string };
-type BuildReceipt = RunIdentity & Digests & { schemaVersion: 1 };
-type Options = { checkout: string; app: string; receipt: string };
+export type BuildReceipt = RunIdentity & Digests & { schemaVersion: 1 };
+export type Options = { checkout: string; app: string; receipt: string };
 type ProofPorts = { hostSupported: boolean; drive: FermenterDrive };
 type Verdict = 'proven' | 'failed' | 'not-run';
 type FailureCode =
@@ -95,7 +89,7 @@ type FailureCode =
     | 'bundle-changed'
     | 'driver-failed';
 
-type BoundRecord = {
+export type BoundRecord = {
     schemaVersion: 1;
     expected: RunIdentity | null;
     build: BuildReceipt | null;
@@ -108,7 +102,7 @@ type ProofRecord = BoundRecord & {
     observations: FermenterObservation[];
 };
 
-class FermenterProofError extends Error {
+export class FermenterProofError extends Error {
     readonly code: FailureCode;
 
     constructor(code: FailureCode) {
@@ -175,7 +169,7 @@ function readExpectedBytes(fd: number, size: number): Buffer {
     return buffer.subarray(0, size);
 }
 
-function readStableRegularFile(path: string, options: FileAdmission): Buffer {
+export function readStableRegularFile(path: string, options: FileAdmission): Buffer {
     if (!(constants.O_NOFOLLOW > 0) || !(constants.O_NONBLOCK > 0)) {
         throw new Error('safe file open flags are unavailable');
     }
@@ -311,7 +305,7 @@ function checkAfterDrive(options: Options, build: BuildReceipt): void {
     }
 }
 
-async function runBoundObservation(
+export async function runBoundObservation(
     options: Options,
     env: NodeJS.ProcessEnv,
     hostSupported: boolean,
@@ -432,12 +426,16 @@ export async function runCrumbsSamplerProof(
     }
     return result;
 }
-type AuditionPorts = {
+export type AuditionPorts = {
     hostSupported: boolean;
     drive: (binary: string, observations: AuditionObservations) => Promise<void>;
 };
 
-async function observeAudition(binary: string, observations: AuditionObservations, drive: AuditionPorts['drive']) {
+export async function observeAudition(
+    binary: string,
+    observations: AuditionObservations,
+    drive: AuditionPorts['drive']
+) {
     try {
         await drive(binary, observations);
     } catch (error) {
@@ -468,176 +466,8 @@ export async function runGrandBouleAuditionProof(
     return result;
 }
 
-type BufferFailure = 'reference-continuity-invalid' | 'receiver-integrity-invalid';
-type BufferBaseline = {
-    sha256: string;
-    observations: Record<string, unknown>;
-    failure: BufferFailure | null;
-};
-type BufferComparison = {
-    schemaVersion: 1;
-    scope: 'packaged-grand-boule-buffer-comparison';
-    baselineSha256: string | null;
-    requestedFrames: typeof CANDIDATE_BUFFER_FRAMES;
-    sampleRate: typeof COMPARISON_SAMPLE_RATE;
-    diagnostic: 'inconclusive' | 'improved-in-this-pair' | 'failure-reproduced';
-    audition: BoundRecord & { observations: AuditionObservations };
-};
-
-function matchesRun(row: Record<string, unknown> | null, run: RunIdentity): boolean {
-    return row?.sourceSha === run.sourceSha && row.runId === run.runId && row.runAttempt === run.runAttempt;
-}
-
-function readBufferBaseline(path: string, build: BuildReceipt): BufferBaseline {
-    try {
-        const bytes = readStableRegularFile(path, { maxBytes: MAX_AUDITION_BYTES });
-        const row = traceRecord(JSON.parse(bytes.toString('utf8')));
-        const rowBuild = traceRecord(row?.build);
-        const observations = traceRecord(row?.observations);
-        if (
-            row?.schemaVersion !== 1 ||
-            row.scope !== 'packaged-grand-boule-output-audition' ||
-            !matchesRun(traceRecord(row.expected), build) ||
-            !matchesRun(rowBuild, build) ||
-            rowBuild?.schemaVersion !== 1 ||
-            rowBuild.payloadSha256 !== build.payloadSha256 ||
-            rowBuild.executableSha256 !== build.executableSha256 ||
-            observations?.appQuit !== true
-        ) {
-            throw new Error('invalid audition baseline');
-        }
-        const code = row.failureCode;
-        const failure =
-            row.verdict === 'failed' &&
-            (code === 'reference-continuity-invalid' || code === 'receiver-integrity-invalid')
-                ? code
-                : null;
-        return { sha256: createHash('sha256').update(bytes).digest('hex'), observations, failure };
-    } catch {
-        throw new FermenterProofError('buffer-comparison-baseline-invalid');
-    }
-}
-
-function measuredArmBuffer(row: unknown, kind: string, frames: number): boolean {
-    const arm = traceRecord(row);
-    const upstream = traceRecord(arm?.upstream);
-    const sizes = upstream?.captureBlockSizes;
-    if (
-        arm?.kind !== kind ||
-        arm.status !== 'complete' ||
-        arm.reason !== null ||
-        upstream?.status !== 'complete' ||
-        upstream.captureBlockSizesOmitted !== 0 ||
-        !Array.isArray(sizes) ||
-        sizes.length !== 1
-    ) {
-        return false;
-    }
-    const size = traceRecord(sizes[0]);
-    const count = upstream.captureCallbacks;
-    const events = arm.events;
-    return (
-        size?.frames === frames &&
-        size.callbacks === count &&
-        typeof count === 'number' &&
-        Number.isSafeInteger(count) &&
-        count > 0 &&
-        typeof events === 'number' &&
-        Number.isSafeInteger(events) &&
-        events >= count &&
-        events <= MAX_RECEIVER_TRACE_EVENTS
-    );
-}
-
-function measuredBuffer(observations: Record<string, unknown>, frames: number): boolean {
-    const { input, output, appQuit, quiet, trials, receiverIntegrity, operationFailure, unavailable } = observations;
-    if (
-        input !== 'BlackHole 2ch' ||
-        output !== 'BlackHole 2ch' ||
-        appQuit !== true ||
-        operationFailure !== null ||
-        unavailable !== null ||
-        traceRecord(quiet)?.sampleRate !== COMPARISON_SAMPLE_RATE ||
-        !Array.isArray(trials) ||
-        trials.length !== 3 ||
-        !Array.isArray(receiverIntegrity) ||
-        receiverIntegrity.length !== 3
-    ) {
-        return false;
-    }
-    return ['held', 'release', 'close'].every((kind, index) => {
-        const trial = traceRecord(trials[index]);
-        return (
-            trial?.kind === kind &&
-            [trial.scheduled, trial.positive, trial.late].every(
-                (window) => traceRecord(window)?.sampleRate === COMPARISON_SAMPLE_RATE
-            ) &&
-            measuredArmBuffer(receiverIntegrity[index], kind, frames)
-        );
-    });
-}
-
-function comparisonDiagnostic(
-    baseline: BufferBaseline | undefined,
-    audition: BoundRecord,
-    observations: AuditionObservations
-): BufferComparison['diagnostic'] {
-    if (!baseline?.failure || !measuredBuffer(observations, CANDIDATE_BUFFER_FRAMES)) {
-        return 'inconclusive';
-    }
-    if (audition.verdict === 'proven') {
-        return 'improved-in-this-pair';
-    }
-    if (audition.failureCode === baseline.failure) {
-        return 'failure-reproduced';
-    }
-    return 'inconclusive';
-}
-
-export async function runGrandBouleBufferComparison(
-    options: Options & { baseline: string },
-    env: NodeJS.ProcessEnv,
-    ports: AuditionPorts
-): Promise<BufferComparison> {
-    const observations = freshAuditionObservations();
-    let baseline: BufferBaseline | undefined;
-    const record = await runBoundObservation(options, env, ports.hostSupported, async (binary, build) => {
-        if (
-            env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-            env.GITHUB_EVENT_NAME !== 'schedule' ||
-            env.GITHUB_REF !== 'refs/heads/main' ||
-            build.runAttempt !== '1'
-        ) {
-            throw new FermenterProofError('buffer-comparison-not-scheduled-hosted-main');
-        }
-        baseline = readBufferBaseline(options.baseline, build);
-        if (!measuredBuffer(baseline.observations, BASELINE_BUFFER_FRAMES)) {
-            throw new FermenterProofError('buffer-comparison-baseline-unmeasured');
-        }
-        await observeAudition(binary, observations, ports.drive);
-    });
-    const audition = { ...record, observations };
-    if (
-        record.failureCode === 'capture-unavailable' ||
-        record.failureCode === 'buffer-comparison-not-scheduled-hosted-main' ||
-        record.failureCode === 'buffer-comparison-baseline-invalid' ||
-        record.failureCode === 'buffer-comparison-baseline-unmeasured'
-    ) {
-        audition.verdict = 'not-run';
-    }
-    return {
-        schemaVersion: 1,
-        scope: 'packaged-grand-boule-buffer-comparison',
-        baselineSha256: baseline?.sha256 ?? null,
-        requestedFrames: CANDIDATE_BUFFER_FRAMES,
-        sampleRate: COMPARISON_SAMPLE_RATE,
-        diagnostic: comparisonDiagnostic(baseline, audition, observations),
-        audition,
-    };
-}
-
 /** Publish a fully written private file under its final name, without overwriting prior evidence. */
-function writeFinalJson(path: string, value: object): void {
+export function writeFinalJson(path: string, value: object): void {
     const directory = mkdtempSync(join(dirname(path), '.fermenter-'));
     const temporary = join(directory, 'record.json');
     try {
@@ -660,7 +490,6 @@ async function main(): Promise<number> {
             family: { type: 'boolean' },
             workspace: { type: 'boolean' },
             audition: { type: 'boolean' },
-            'audition-buffer-comparison': { type: 'string' },
             crumbs: { type: 'boolean' },
             receipt: { type: 'string' },
             json: { type: 'string' },
@@ -668,8 +497,7 @@ async function main(): Promise<number> {
     });
     const checkout = process.cwd();
     const { capture, family, workspace, audition, crumbs, receipt, json } = values;
-    const baseline = values['audition-buffer-comparison'];
-    const observerCount = [family, workspace, audition, crumbs, baseline !== undefined].filter(Boolean).length;
+    const observerCount = [family, workspace, audition, crumbs].filter(Boolean).length;
     if (!receipt || observerCount > 1 || (capture && (observerCount > 0 || json !== undefined))) {
         throw new TypeError(USAGE);
     }
@@ -682,25 +510,6 @@ async function main(): Promise<number> {
     }
     if (!json) {
         throw new TypeError(USAGE);
-    }
-    if (baseline !== undefined) {
-        if (!baseline || resolve(json) === resolve(baseline) || lstatSync(json, { throwIfNoEntry: false })) {
-            throw new TypeError(USAGE);
-        }
-        const result = await runGrandBouleBufferComparison({ ...options, baseline }, process.env, {
-            hostSupported,
-            async drive(binary, observations) {
-                const { driveDesktopGrandBouleAudition } = await import('./desktopGrandBouleAuditionDrive.ts');
-                await driveDesktopGrandBouleAudition(
-                    binary,
-                    observations,
-                    CANDIDATE_BUFFER_FRAMES / COMPARISON_SAMPLE_RATE
-                );
-            },
-        });
-        writeFinalJson(json, result);
-        process.stdout.write(`Grand Boule buffer comparison: ${result.diagnostic}.\n`);
-        return 0;
     }
     let record: FamilyRecord | ProofRecord | WorkspaceRecord | AuditionRecord | CrumbsRecord;
     if (crumbs) {

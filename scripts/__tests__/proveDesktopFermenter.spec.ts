@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { runGrandBouleBufferComparison } from '../compareDesktopGrandBouleBuffer.ts';
 import { type EditorFamilyDrive } from '../desktopEditorFamilyEvidence.ts';
 import { driveDesktopEditorWorkspace, runWorkspaceGroups } from '../desktopEditorWorkspaceDrive.ts';
 import {
@@ -49,7 +50,6 @@ import {
     runEditorFamilyProof,
     runProof,
     runGrandBouleAuditionProof,
-    runGrandBouleBufferComparison,
     runCrumbsSamplerProof,
 } from '../proveDesktopFermenter.ts';
 
@@ -1307,6 +1307,38 @@ async function comparisonFixture(attempt = '1') {
 }
 
 describe('scheduled BlackHole buffer comparison', () => {
+    it('writes the standalone diagnostic on refused admission and refuses to write it at the baseline path', () => {
+        const { options, env } = fixture();
+        const script = fileURLToPath(new URL('../compareDesktopGrandBouleBuffer.ts', import.meta.url));
+        const baseline = join(options.checkout, 'canonical-audition.json');
+        const diagnostic = join(options.checkout, 'buffer-comparison.json');
+        const run = (output: string) =>
+            spawnSync(
+                process.execPath,
+                [script, '--baseline', baseline, '--receipt', options.receipt, '--json', output],
+                {
+                    cwd: options.checkout,
+                    env: { ...process.env, ...env, GITHUB_SHA: 'invalid' },
+                    encoding: 'utf8',
+                }
+            );
+
+        expect(run(baseline).status).toBe(2);
+        expect(() => readFileSync(baseline)).toThrow();
+
+        const result = run(diagnostic);
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('Grand Boule buffer comparison: inconclusive.');
+        const record: unknown = JSON.parse(readFileSync(diagnostic, 'utf8'));
+        expect(record).toMatchObject({
+            diagnostic: 'inconclusive',
+            scope: 'packaged-grand-boule-buffer-comparison',
+            audition: { verdict: 'not-run', failureCode: 'invalid-run-identity', build: null },
+        });
+        expect(record).not.toHaveProperty('verdict');
+        expect(() => readFileSync(baseline)).toThrow();
+    });
+
     it.each([
         ['self-hosted', 'schedule', 'refs/heads/main', '1'],
         ['github-hosted', 'workflow_dispatch', 'refs/heads/main', '1'],
