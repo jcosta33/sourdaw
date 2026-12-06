@@ -19,6 +19,8 @@
  * either edge is a second answer to which frame it is.
  */
 
+import { secondsToFrames } from './secondsToFrames';
+
 export type LoopSeconds = Readonly<{ startSeconds: number; endSeconds: number }>;
 
 export type LoopSeamFrames = Readonly<{
@@ -32,11 +34,6 @@ export type LoopSeamFrames = Readonly<{
     overhangEndFrame: number;
 }>;
 
-/** `seconds_to_frames` in `graph.rs`, the rounding the engine places a frame with. */
-export function secondsToFrames(seconds: number, sampleRate: number): number {
-    return Math.round(seconds * sampleRate);
-}
-
 export function loopSeamFrames(loop: LoopSeconds, delaySeconds: number, sampleRate: number): LoopSeamFrames {
     const startFrame = secondsToFrames(loop.startSeconds, sampleRate);
     const endFrame = secondsToFrames(loop.endSeconds, sampleRate);
@@ -48,23 +45,5 @@ export function loopSeamFrames(loop: LoopSeconds, delaySeconds: number, sampleRa
         delayFrames,
         cutFrame: startFrame + delayFrames,
         overhangEndFrame: endFrame + delayFrames,
-    };
-}
-
-/**
- * A compensation delay as the whole frames the seam moves by, in seconds: the
- * delay the live automation producer places every write at, so a write
- * authored on frame `f` is stamped on `f + delayFrames` on either route and
- * the seam can tell the loop's own material from the loop end's by frame.
- */
-export function wholeFrameDelaySeconds(delaySeconds: number, sampleRate: number): number {
-    return secondsToFrames(delaySeconds, sampleRate) / sampleRate;
-}
-
-/** The loop as the engine plays it, on its whole frames, in seconds. */
-export function loopFrameSeconds(loop: LoopSeconds, sampleRate: number): LoopSeconds {
-    return {
-        startSeconds: secondsToFrames(loop.startSeconds, sampleRate) / sampleRate,
-        endSeconds: secondsToFrames(loop.endSeconds, sampleRate) / sampleRate,
     };
 }

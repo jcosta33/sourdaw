@@ -66,11 +66,11 @@ import { type StripAutomationDeviceEntry } from '../offlineRender/projectStripAu
 
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
 import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
-import { wholeFrameDelaySeconds } from './loopSeamFrames';
 import { nativeBuiltinAutomation } from './nativeBuiltinAutomation';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeDeviceParameterLaw } from './nativeDeviceParameterLaw';
 import { projectLiveAutomationWrites, type LiveAutomationWrites } from './projectLiveAutomationWrites';
+import { wholeFrameDelaySeconds } from './wholeFrameDelaySeconds';
 
 /** What a session with no clock to place automation on holds. */
 const NO_AUTOMATION: LiveAutomationWrites = { entries: [], exclusions: [] };

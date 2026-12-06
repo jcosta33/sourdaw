@@ -1,14 +1,8 @@
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
+import { capacityExcludedClipIds } from './capacityExcludedClipIds';
 import { type NativeClipProgrammeSource } from './nativeLiveGraphSessionState';
 import { type LiveGraphProgrammeExclusion } from './projectLiveGraphProgramme';
-
-/** The clips a programme dropped because their parts did not fit their strip. */
-export function capacityExcludedClipIds(exclusions: readonly LiveGraphProgrammeExclusion[]): ReadonlySet<string> {
-    return new Set(
-        exclusions.flatMap((exclusion) => (exclusion.cause === 'clip-capacity' ? [exclusion.subjectId] : []))
-    );
-}
 
 /**
  * What a loop edit re-places the play's clips from

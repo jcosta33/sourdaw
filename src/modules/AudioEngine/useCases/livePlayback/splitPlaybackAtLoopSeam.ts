@@ -41,7 +41,8 @@
 import { type AudioGraphClipPassScope, type AudioGraphClipPlayback } from '../../models/AudioGraphBackend';
 
 import { floorDivideFrames } from './floorDivideFrames';
-import { loopSeamFrames, secondsToFrames, type LoopSeamFrames, type LoopSeconds } from './loopSeamFrames';
+import { loopSeamFrames, type LoopSeamFrames, type LoopSeconds } from './loopSeamFrames';
+import { secondsToFrames } from './secondsToFrames';
 
 export type SplitPlaybackAtLoopSeamInput = Readonly<{
     playback: AudioGraphClipPlayback;

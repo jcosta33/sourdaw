@@ -174,7 +174,7 @@ describe('loop-seam automation alignment at 44.1 kHz (#7610)', () => {
         offlineDeviceParameterLawState.acceptsExternalPluginParameter = (_id, paramId) => paramId === '7';
         offlineDeviceParameterLawState.clampExternalPluginValue = ({ value }) => Math.max(0, Math.min(1, value));
         offlineDeviceParameterLawState.quantiseValue = ({ value }) => value;
-        trackStore.set({ tracks: [TRACK] });
+        trackStore.set({ tracks: [TRACK], selectedTrackId: null });
         transportStore.set({
             isPlaying: true,
             tempo: 120,
@@ -212,7 +212,7 @@ describe('loop-seam automation alignment at 44.1 kHz (#7610)', () => {
         offlineDeviceParameterLawState.clampExternalPluginValue = null;
         offlineDeviceParameterLawState.quantiseValue = null;
         automationStore.set({ lanes: [] });
-        trackStore.set({ tracks: [] });
+        trackStore.set({ tracks: [], selectedTrackId: null });
         nativeLiveGraphSession.backend = null;
         nativeLiveGraphSession.carriedStripIds = new Set();
         nativeLiveGraphSession.nativeChainByStripId = new Map();

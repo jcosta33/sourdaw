@@ -31,7 +31,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
-import { capacityExcludedClipIds } from './clipProgrammeSource';
+import { capacityExcludedClipIds } from './capacityExcludedClipIds';
 import { logProgrammeExclusions } from './logProgrammeExclusions';
 import { type LoopSeconds } from './loopSeamFrames';
 import { nativeLiveGraphSession, type NativeClipProgrammeSource } from './nativeLiveGraphSessionState';

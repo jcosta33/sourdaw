@@ -65,7 +65,8 @@ import { carryQueuedStamps } from './carryQueuedStamps';
 import { currentStripTracks } from './currentStripTracks';
 import { floorDivideFrames } from './floorDivideFrames';
 import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
-import { loopFrameSeconds, loopSeamFrames, secondsToFrames } from './loopSeamFrames';
+import { loopFrameSeconds } from './loopFrameSeconds';
+import { loopSeamFrames } from './loopSeamFrames';
 import {
     nativeLiveAutomationWriter,
     writeStartSeconds,
@@ -75,6 +76,7 @@ import {
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { pumpNativeLiveAutomationWriter } from './pumpNativeLiveAutomationWriter';
 import { readLiveAutomationWrites } from './readLiveAutomationWrites';
+import { secondsToFrames } from './secondsToFrames';
 
 export type ArmNativeLiveAutomationWriterInput = Readonly<{
     /** The strips the session's topology built — the only ones a write may address. */
