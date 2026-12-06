@@ -1904,4 +1904,77 @@ describe('flattenComp', () => {
             }))
         ).toEqual(expectedRpnSequence);
     });
+
+    it('forwards loopOriginBeat on preceding non-frozen looped clips when checking downstream frozen take bend ownership', () => {
+        const anchoredEarlierClip = ClipDummy.create({
+            id: 'clip-anchored-earlier',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 6,
+            endBeat: 9,
+            midiOffsetBeats: 6,
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: 0,
+        });
+        const laterClip = ClipDummy.create({
+            id: 'clip-later-after-anchored',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 9,
+            endBeat: 13,
+        });
+        seedTrack([anchoredEarlierClip, laterClip], 'midi');
+        midiStore.set({
+            notesByClipId: { 'clip-anchored-earlier': [], 'clip-later-after-anchored': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-anchored-earlier': [{ id: 'pb-anchored', value: -4096, beat: 1.5, channel: 0 }],
+            },
+        });
+        const originalMidi = structuredClone(midiStore.value!);
+        const lane = seedLane(
+            [
+                {
+                    id: 'take-later-after-anchored',
+                    clipId: 'clip-later-after-anchored',
+                    startBeat: 9,
+                    endBeat: 13,
+                    midiSource: {
+                        sourceClipId: 'clip-orig',
+                        rows: {
+                            notes: {
+                                present: true,
+                                value: [
+                                    {
+                                        id: 'n-cross-9',
+                                        pitch: 60,
+                                        startBeat: 4,
+                                        duration: 7,
+                                        velocity: 100,
+                                        pitchBend: 2000,
+                                        channel: 0,
+                                    },
+                                ],
+                            },
+                            controlChanges: { present: false, value: [] },
+                            pitchBends: { present: false, value: [] },
+                        },
+                        sourceEntryBeat: 9,
+                        sourceEndBeat: 13,
+                        phaseHeadBeat: 9,
+                        passLengthBeats: 4,
+                        readStartBeat: 9,
+                    },
+                },
+            ],
+            [{ startBeat: 9, endBeat: 13, takeId: 'take-later-after-anchored' }]
+        );
+
+        expect(flattenComp(TRACK_ID)).toBe(false);
+        expect(liveClips()).toEqual([anchoredEarlierClip, laterClip]);
+        expect(midiStore.value).toEqual(originalMidi);
+        expect(laneIds()).toEqual([lane.id]);
+        expect(undoDepth()).toBe(0);
+    });
 });

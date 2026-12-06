@@ -190,7 +190,7 @@ function hasNonFrozenCopyBendInversion(
     pitchBends: readonly MidiPitchBend[],
     precedingBends: PrecedingPitchBendHistory
 ): boolean {
-    if (copy.muted || copy.fragmentStartBeat === undefined || copy.fragmentEndBeat === undefined) {
+    if (copy.fragmentStartBeat === undefined || copy.fragmentEndBeat === undefined) {
         return false;
     }
     return hasFrozenMidiBendOwnerInversion({

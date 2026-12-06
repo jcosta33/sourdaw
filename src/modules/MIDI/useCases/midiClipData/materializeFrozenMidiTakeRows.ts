@@ -79,10 +79,7 @@ function resolveLoopCapBeats(geometry: FrozenWindowGeometry): number | undefined
 }
 
 function hasDroppedWrappedTail(capped: MidiNote, clipped: MidiNote, loopEndSourceBeat: number): boolean {
-    return (
-        capped.startBeat < loopEndSourceBeat - SAME_BEAT_TOLERANCE &&
-        clipped.startBeat >= loopEndSourceBeat - SAME_BEAT_TOLERANCE
-    );
+    return capped.startBeat < loopEndSourceBeat && clipped.startBeat >= loopEndSourceBeat - SAME_BEAT_TOLERANCE;
 }
 
 function materializeFrozenNotes(

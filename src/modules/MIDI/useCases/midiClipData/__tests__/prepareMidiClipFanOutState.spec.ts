@@ -2550,4 +2550,228 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).not.toBeNull();
     });
+
+    it('refuses wrapped tails within float tolerance of loopEndSourceBeat when readStartBeat pushes them past loopEnd', () => {
+        midiStore.set(EMPTY_STATE);
+        // 0.3 + 0.3 + 0.3 === 0.8999999999999999 < 0.9, so pre-flatten wraps [0.9, 1.4) onto [0, 0.5).
+        // Clipped to readStartBeat: 0.9, the stored note starts at 0.9 >= loopLength (0.9) and would drop to silence.
+        const ulpWrappedTailSource = {
+            sourceClipId: 'orig-ulp-tail',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-ulp-tail', 0.3 + 0.3 + 0.3, 60), duration: 0.5 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 0.9,
+            phaseHeadBeat: 0,
+            passLengthBeats: 0.9,
+            readStartBeat: 0.9,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-ulp-tail',
+                        frozenSource: ulpWrappedTailSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 1.8,
+                        loopEnabled: true,
+                        loopLength: 0.9,
+                    },
+                ],
+            })
+        ).toBeNull();
+    });
+
+    it('honors loopOriginBeat on preceding non-frozen clips, ownBends masking, Pass-1 wrapped inversions, and muted downstream non-frozen clips', () => {
+        // 1. Preceding looped non-frozen clip with loopOriginBeat: 0 projects pb at content beat 1.5
+        // with recordedBeat = 5.5 (inside (4, 9)), whereas dropping loopOriginBeat puts recordedBeat = 1.5 (< 4).
+        midiStore.set({
+            notesByClipId: { 'clip-0': [], 'clip-1': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-0': [{ id: 'pb-anchored', value: -4096, beat: 1.5, channel: 0 }],
+            },
+        });
+        const anchoredLaterFrozenSource = {
+            sourceClipId: 'orig-anchored-later',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [{ ...note('n-cross-9', 4, 60), duration: 7, pitchBend: 2000, channel: 0 }],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 9,
+            sourceEndBeat: 13,
+            phaseHeadBeat: 9,
+            passLengthBeats: 4,
+            readStartBeat: 9,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-anchored-0',
+                        fragmentStartBeat: 6,
+                        fragmentEndBeat: 9,
+                        midiOffsetBeats: 6,
+                        loopEnabled: true,
+                        loopLength: 4,
+                        loopOriginBeat: 0,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-anchored-1',
+                        frozenSource: anchoredLaterFrozenSource,
+                        fragmentStartBeat: 9,
+                        fragmentEndBeat: 13,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 2. Downstream non-frozen clip's own channel bend at beat 4 masks the earlier frozen clip's
+        // collapsed bend (1 -> 2), so channel owns the crossing note [1.5, 5.5) both pre and post -> must succeed.
+        const earlierCollapsedSource = {
+            sourceClipId: 'orig-collapsed-0',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-0-early', value: -4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 2,
+        };
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [{ ...note('n-masked', 1.5, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-1': [{ id: 'pb-own-mask', value: 2048, beat: 4, channel: 0 }],
+            },
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-mask-0',
+                        frozenSource: earlierCollapsedSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-mask-1',
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                        midiOffsetBeats: 4,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // 3. Downstream looped non-frozen clip [4, 10) (loopOriginBeat: 2, loopLength: 4) with overlapping earlier
+        // frozen clip [0, 5) collapsing pb from 2 onto 4.5: Pass 0 [4, 6) sees no bend at beat 4, while Pass 1 [6, 10)
+        // wraps onto beat 6 with ownBendBeat = 2.5 (pre 2 < 2.5 vs post 4.5 > 2.5) -> must refuse.
+        const overlappingCollapsedSource = {
+            sourceClipId: 'orig-overlap-0',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-overlap', value: -4096, beat: 2, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 5,
+            phaseHeadBeat: 0,
+            passLengthBeats: 5,
+            readStartBeat: 4.5,
+        };
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [{ ...note('n-pass1-wrap', 2.5, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-pass1-0',
+                        frozenSource: overlappingCollapsedSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 5,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-pass1-1',
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 10,
+                        midiOffsetBeats: 4,
+                        loopEnabled: true,
+                        loopLength: 4,
+                        loopOriginBeat: 2,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 4. Muted downstream non-frozen clip still enforces bend-owner parity (consistent with muted frozen targets).
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [{ ...note('n-muted-downstream', 1.5, 60), duration: 4, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-muted-down-0',
+                        frozenSource: earlierCollapsedSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-muted-down-1',
+                        fragmentStartBeat: 4,
+                        fragmentEndBeat: 8,
+                        midiOffsetBeats: 4,
+                        muted: true,
+                    },
+                ],
+            })
+        ).toBeNull();
+    });
 });
