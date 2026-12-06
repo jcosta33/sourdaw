@@ -6962,10 +6962,14 @@ describe('bridgeGroundedLlmToolCalls', () => {
             'Could you mute Vocals?'
         );
         const wrongFinalGain = bridge(
-            [{ name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.02 } }],
-            'lower Vocals from 80% to 60% over 2 bars'
+            [{ name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.8 } }],
+            'lower Vocals from 80% to 60%'
         );
         const validFinalGain = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.6 } }],
+            'lower Vocals from 80% to 60%'
+        );
+        const rangedFinalGain = bridge(
             [{ name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.6 } }],
             'lower Vocals from 80% to 60% over 2 bars'
         );
@@ -6984,6 +6988,8 @@ describe('bridgeGroundedLlmToolCalls', () => {
         expect(politeCommand.actions).toEqual([{ type: 'muteTrack', payload: { trackId: vocals.id, muted: true } }]);
         expect(wrongFinalGain.actions).toEqual([]);
         expect(validFinalGain.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.6 } }]);
+        expect(rangedFinalGain.actions).toEqual([]);
+        expect(rangedFinalGain.rejections[0]?.reason).toContain('"over 2 bars" limits it to part of the song.');
     });
 
     it('segments sentence-ending periods after numeric values', () => {

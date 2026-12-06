@@ -8,6 +8,7 @@ import { maskProjectReferences, reservedVcaGroupReferenceWords } from './groundi
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { type PromptClause } from './groundingStrategies/promptScope';
+import { TRACK_KIND_NOUNS } from './protectionObjectForms';
 
 /** A named object of the open project, and every object id the name can denote. */
 export type ReferenceCandidate = { name: string; denotes: ReadonlySet<string> };
@@ -84,6 +85,7 @@ const OPERATION_WORDS: Readonly<Record<string, readonly string[]>> = {
     solo: ['soloTrack'],
     arm: ['armTrack'],
     output: ['setTrackOutput'],
+    bypass: ['bypassDevice'],
 };
 /**
  * Every spelling an operation word is read in where a clause states the operation rather than naming its
@@ -98,12 +100,33 @@ const OPERATION_WORD_FORMS: Readonly<Record<string, readonly string[]>> = {
     soloed: ['soloTrack'],
     arming: ['armTrack'],
     armed: ['armTrack'],
+    bypassing: ['bypassDevice'],
+    bypassed: ['bypassDevice'],
 };
 const GENERIC_REFERENCE_NOUNS = /\s+(?:track|channel|bus|change|one)$/u;
 
+const TRACK_KIND_NOUN = new RegExp(`^\\s+(?:${[...TRACK_KIND_NOUNS].join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+
+/**
+ * The masked text with the kind noun that follows a track's name blanked ("the Vocals track down 1 dB"
+ * reads as "the Vocals down 1 dB"): the noun states which object the name is, which the name already
+ * does, so it is no word of the value or the action. A name no track alone carries keeps its noun.
+ */
+function withoutTrackKindNouns(text: string, masked: string, context: ProjectContext): string {
+    const trackIds = new Set(context.tracks.map((track) => track.id));
+    const characters = masked.split('');
+    for (const reference of findReferences(text, collectReferenceCandidates(context))) {
+        const noun = TRACK_KIND_NOUN.exec(text.slice(reference.end));
+        if (noun !== null && Array.from(reference.denotes).every((id) => trackIds.has(id))) {
+            characters.fill(' ', reference.end, reference.end + noun[0].length);
+        }
+    }
+    return characters.join('');
+}
+
 /** The refinement's clauses: the shared clause splitter, then any trailing `except`/`without` phrase on its own. */
 function readClauseSpans(text: string, context: ProjectContext): RefinementClause[] {
-    const masked = maskQuotedLabels(maskProjectReferences(text, context));
+    const masked = withoutTrackKindNouns(text, maskQuotedLabels(maskProjectReferences(text, context)), context);
     return getPromptClauses(text, masked).flatMap((clause) => {
         const cuts = Array.from(clause.masked.matchAll(INNER_REMOVAL_SEPARATOR), (match) => match.index);
         const bounds = [0, ...cuts, clause.masked.length];

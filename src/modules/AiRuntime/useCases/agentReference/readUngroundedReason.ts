@@ -1,0 +1,14 @@
+const UNGROUNDED_REASON = 'Provider action is not grounded in the user request';
+
+/**
+ * Why a provider call has no scope in the request. `ranges` holds the clauses that limited the call's
+ * level to part of the song and so dropped the scope it would otherwise have had; the reason quotes the
+ * first and says what would work. With none, the call was ungrounded for a reason no range explains.
+ */
+export function readUngroundedReason(actionName: string, ranges: readonly string[]): string {
+    const [range] = ranges;
+    if (range === undefined) {
+        return UNGROUNDED_REASON;
+    }
+    return `${actionName} changes the level for the whole song; "${range}" limits it to part of the song. Drop that range, or ask for volume automation over that section.`;
+}
