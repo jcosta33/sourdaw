@@ -1751,20 +1751,20 @@ fn a_track_output_reaches_the_hosted_programme_ports_on_the_native_callback() {
                 .unwrap();
             assert_eq!(port.role, Some(AudioPortRole::Main), "{format:?}");
             assert_eq!(port.channels, Some(2), "{format:?}");
-            let active = port.availability.as_ref().expect("usable programme port");
+            let identity = port.availability.as_ref().expect("usable programme port");
             assert_eq!(
-                active.connection,
+                port.connection,
                 AudioPortConnection::Programme,
                 "{format:?}"
             );
             match format {
                 Format::Clap => {
                     assert_eq!(port.name.as_deref(), Some(clap_name));
-                    assert_eq!(active.identity, AudioPortIdentity::Clap(0));
+                    assert_eq!(*identity, AudioPortIdentity::Clap(0));
                 }
                 Format::Vst3 => {
                     assert_eq!(port.name.as_deref(), Some("Main"));
-                    assert!(matches!(active.identity, AudioPortIdentity::Vst3Live(_)));
+                    assert!(matches!(identity, AudioPortIdentity::Vst3Live(_)));
                 }
             }
         }

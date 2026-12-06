@@ -16,7 +16,7 @@
 
 use crate::traits::{
     AudioPort, AudioPortConnection, AudioPortIdentity, AudioPortLayoutUnavailable, AudioPortRole,
-    AudioPortUnavailable, AvailableAudioPort, Vst3LiveAudioPortId,
+    AudioPortUnavailable, LegacyProgramme, ProgrammeBinding, Vst3LiveAudioPortId,
 };
 use crate::vst3_host::read_string128;
 use vst3::ComPtr;
@@ -204,6 +204,8 @@ impl std::error::Error for BusLayoutError {}
 pub(crate) struct NegotiatedBusLayout {
     pub geometry: BusLayout,
     pub ports: Result<Vec<AudioPort>, AudioPortLayoutUnavailable>,
+    pub input_programme: Option<ProgrammeBinding>,
+    pub output_programme: Option<ProgrammeBinding>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -297,7 +299,7 @@ pub(crate) unsafe fn negotiate_bus_layout(
     let (input_geometry, mut input_ports) =
         unsafe { accepted_geometry(processor, &inputs, BusDirection::Input) };
     // SAFETY: as for the inputs above.
-    let (output_geometry, output_ports) =
+    let (output_geometry, mut output_ports) =
         unsafe { accepted_geometry(processor, &outputs, BusDirection::Output) };
     let geometry = BusLayout {
         inputs: input_geometry,
@@ -307,19 +309,45 @@ pub(crate) unsafe fn negotiate_bus_layout(
     seed_default_active_buses(&geometry.inputs, active_inputs);
     seed_default_active_buses(&geometry.outputs, active_outputs);
     refuse_unfeedable_main_bus(&geometry, name)?;
+    let mut input_programme = legacy_programme_row(&geometry.inputs);
+    let mut output_programme = legacy_programme_row(&geometry.outputs);
+    let legacy_programme = LegacyProgramme {
+        input_channels: input_programme.map_or(0, |binding| binding.channels),
+        output_channels: output_programme.map_or(0, |binding| binding.channels),
+    };
     let ports = if !inputs_readable || !outputs_readable {
-        Err(AudioPortLayoutUnavailable::UnreadableMetadata)
+        Err(AudioPortLayoutUnavailable::UnreadableMetadata { legacy_programme })
     // SAFETY: the component is still initialised and inactive by this fn's contract.
     } else if !unsafe {
         descriptions_match(component, BusDirection::Input, &inputs)
             && descriptions_match(component, BusDirection::Output, &outputs)
     } {
-        Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation)
+        Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation { legacy_programme })
     } else {
+        input_programme =
+            input_programme.map(|row| row.bind(BusDirection::Input, &mut input_ports));
+        output_programme =
+            output_programme.map(|row| row.bind(BusDirection::Output, &mut output_ports));
         input_ports.extend(output_ports);
         Ok(input_ports)
     };
-    Ok(NegotiatedBusLayout { geometry, ports })
+    Ok(NegotiatedBusLayout {
+        geometry,
+        ports,
+        input_programme,
+        output_programme,
+    })
+}
+
+/// The first normalized main row is the only row the host can activate and map.
+pub(crate) fn legacy_programme_row(buses: &[BusGeometry]) -> Option<ProgrammeBinding> {
+    let (row, bus) = buses.iter().enumerate().find(|(_, bus)| bus.is_main)?;
+    (1..=HOST_CHANNELS)
+        .contains(&bus.channels)
+        .then_some(ProgrammeBinding {
+            row,
+            channels: bus.channels,
+        })
 }
 
 /// Apply the frozen bus layout's active state for one audio direction: activate
@@ -344,26 +372,22 @@ pub(crate) unsafe fn negotiate_bus_layout(
 ///
 /// # Safety
 /// `component` must be initialised and inactive, and `buses` must match the
-/// audio buses negotiated for `direction` on `component`.
-pub unsafe fn activate_audio_buses(
+/// audio buses negotiated for `direction` on `component`. When present,
+/// `programme` must be the admitted main row within those buses.
+pub(crate) unsafe fn activate_audio_buses(
     component: &ComPtr<IComponent>,
     direction: BusDirection,
     buses: &[BusGeometry],
+    programme: Option<ProgrammeBinding>,
     previously_active: &mut u64,
     name: &str,
 ) -> Result<(), BusLayoutError> {
     seed_default_active_buses(buses, previously_active);
 
-    let mut seen_main = false;
     for (index, bus) in buses.iter().enumerate() {
         let bit = (index < u64::BITS as usize).then(|| 1u64 << index);
         let was_previously_active = bit.is_some_and(|mask| (*previously_active & mask) != 0);
-        let activate = if bus.is_main && !seen_main {
-            seen_main = true;
-            bus.channels > 0 && bus.channels <= HOST_CHANNELS
-        } else {
-            false
-        };
+        let activate = programme.is_some_and(|binding| binding.row == index);
         if activate {
             if let Some(mask) = bit {
                 *previously_active |= mask;
@@ -658,12 +682,7 @@ fn build_accepted_geometry(
             };
             // The DSP fallback keeps existing plugins running when readback is
             // missing. It cannot attest that the negotiated width was accepted.
-            let port = describe_audio_port(
-                direction,
-                bus.description.as_ref(),
-                accepted_channels,
-                geometry.is_main,
-            );
+            let port = describe_audio_port(direction, bus.description.as_ref(), accepted_channels);
             (geometry, port)
         })
         .unzip()
@@ -673,7 +692,6 @@ fn describe_audio_port(
     direction: BusDirection,
     description: Option<&BusDescription>,
     channels: Option<usize>,
-    is_programme: bool,
 ) -> AudioPort {
     let role = description.and_then(BusDescription::role);
     let availability = match (description, channels) {
@@ -684,14 +702,7 @@ fn describe_audio_port(
                 && role.is_some()
                 && !info.control_voltage =>
         {
-            Ok(AvailableAudioPort {
-                identity: AudioPortIdentity::Vst3Live(Vst3LiveAudioPortId::new()),
-                connection: if is_programme {
-                    AudioPortConnection::Programme
-                } else {
-                    AudioPortConnection::Disconnected
-                },
-            })
+            Ok(AudioPortIdentity::Vst3Live(Vst3LiveAudioPortId::new()))
         }
         _ => Err(AudioPortUnavailable::UnsupportedLayout),
     };
@@ -701,6 +712,7 @@ fn describe_audio_port(
         role,
         channels,
         availability,
+        connection: AudioPortConnection::Disconnected,
     }
 }
 

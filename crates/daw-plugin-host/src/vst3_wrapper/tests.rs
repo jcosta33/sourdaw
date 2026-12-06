@@ -15,6 +15,7 @@ use crate::runtime::HostedRuntime;
 use crate::traits::{
     take_pending_process_refusal_signal, PluginHostRequest, PROCESS_REFUSAL_HINT_TEST_LOCK,
 };
+use crate::vst3_bus_layout::legacy_programme_row;
 use crate::vst3_host::tuid_from_guid;
 use std::ffi::{CStr, CString};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, Ordering};
@@ -1000,12 +1001,23 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
         return kResultOk;
     }
     let gain = state.processor_gain() as f32;
-    // Bus zero is the main bus this fake declares, in both directions.
-    // SAFETY: `data.inputs` is non-null (checked above) with `numInputs >= 1`
-    // buses, so bus zero is readable.
-    let input = unsafe { &*data.inputs };
-    // SAFETY: `data.outputs` is non-null (checked above) with `numOutputs >= 1` buses.
-    let output = unsafe { &*data.outputs };
+    let (input_row, output_row) = {
+        let declared = state.buses.lock().expect("bus mutex");
+        let main_row = |buses: &[FakeBus]| {
+            buses
+                .iter()
+                .position(|bus| bus.bus_type == BusTypes_::kMain as int32)
+                .unwrap_or(0)
+        };
+        (main_row(&declared.inputs), main_row(&declared.outputs))
+    };
+    if input_row >= data.numInputs as usize || output_row >= data.numOutputs as usize {
+        return kResultOk;
+    }
+    // SAFETY: the tables are non-null and both rows are within their host-supplied counts.
+    let input = unsafe { &*data.inputs.add(input_row) };
+    // SAFETY: as above for the output row.
+    let output = unsafe { &*data.outputs.add(output_row) };
     // SAFETY: this fake only accepts `kSample32` (`canProcessSampleSize`), so the
     // host fills the `channelBuffers32` variant; a pointer union read is always initialised.
     let in_buffers = unsafe { input.__field0.channelBuffers32 };
@@ -3331,13 +3343,13 @@ fn a_sidechain_bus_is_declared_to_the_plugin_and_flagged_silent() {
         .iter()
         .take(3)
         .map(|port| {
-            let available = port.availability.as_ref().expect("usable VST3 port");
-            assert!(matches!(available.identity, AudioPortIdentity::Vst3Live(_)));
+            let identity = port.availability.as_ref().expect("usable VST3 port");
+            assert!(matches!(identity, AudioPortIdentity::Vst3Live(_)));
             (
                 port.direction,
                 port.role.unwrap(),
                 port.channels.unwrap(),
-                available.connection,
+                port.connection,
             )
         })
         .collect();
@@ -3354,8 +3366,8 @@ fn a_sidechain_bus_is_declared_to_the_plugin_and_flagged_silent() {
     );
     assert_eq!(ports[1].name.as_deref(), Some("Detector"));
     assert_ne!(
-        ports[0].availability.as_ref().unwrap().identity,
-        ports[1].availability.as_ref().unwrap().identity,
+        ports[0].availability.as_ref().unwrap(),
+        ports[1].availability.as_ref().unwrap(),
     );
     assert_eq!(ports.len(), 4);
     assert_eq!(
@@ -3367,6 +3379,46 @@ fn a_sidechain_bus_is_declared_to_the_plugin_and_flagged_silent() {
 
     assert_eq!(state.observed_inputs(), vec![fed(2), unfed(1)]);
     assert_eq!(state.observed_outputs(), vec![fed(2), unfed(1)]);
+}
+
+#[test]
+fn a_nonfirst_vst3_programme_binding_delivers_distinct_pcm() {
+    use crate::traits::AudioPortConnection::{Disconnected, Programme};
+
+    let state = FakeState::with_buses(
+        vec![
+            FakeBus::aux(SpeakerArr::kMono),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+        vec![
+            FakeBus::aux(SpeakerArr::kMono),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    );
+    let mut wrapper = load(&state, COMBINED_CID);
+    let ports = wrapper.audio_ports().expect("stable active ports");
+    assert_eq!(
+        ports.iter().map(|port| port.connection).collect::<Vec<_>>(),
+        [Disconnected, Programme, Disconnected, Programme],
+    );
+    assert!(ports.iter().all(|port| port.availability.is_ok()));
+
+    wrapper.set_parameter(GAIN_PARAM, 0.5);
+    let left = [0.75, 0.0, -0.5, 0.0];
+    let right = [-0.25, 0.5, 0.0, -0.75];
+    let mut out_left = [STALE_SAMPLE; 4];
+    let mut out_right = [STALE_SAMPLE; 4];
+    wrapper.process(
+        &[&left, &right],
+        &mut [&mut out_left, &mut out_right],
+        left.len(),
+    );
+
+    assert_eq!(out_left, [0.375, 0.0, -0.25, 0.0], "programme return L");
+    assert_eq!(out_right, [-0.125, 0.25, 0.0, -0.375], "programme return R");
+    assert_eq!(state.observed_inputs(), vec![unfed(1), fed(2)]);
+    assert_eq!(state.observed_outputs(), vec![unfed(1), fed(2)]);
+    assert!(!state.active_null_buffer_violation.load(Ordering::Acquire));
 }
 
 /// Stating the host's own width on the main pair is the whole reason
@@ -3622,7 +3674,12 @@ fn audio_bus_activation_follows_the_frozen_layout_when_bus_info_changes_after_ne
 
         assert_eq!(
             wrapper.audio_ports(),
-            Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation),
+            Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation {
+                legacy_programme: crate::traits::LegacyProgramme {
+                    input_channels: 2,
+                    output_channels: 2,
+                },
+            }),
             "{reordered_count} buses after negotiation"
         );
         render(&mut wrapper, 1.0, 8);
@@ -3903,7 +3960,6 @@ fn a_previously_activated_bus_that_becomes_aux_after_io_changed_must_deactivate(
         .availability
         .as_ref()
         .unwrap()
-        .identity
         .clone();
     render(&mut ok_wrapper, 1.0, 8);
 
@@ -3918,11 +3974,10 @@ fn a_previously_activated_bus_that_becomes_aux_after_io_changed_must_deactivate(
         .unwrap()
         .iter()
         .filter(|port| port.direction == AudioPortDirection::Output)
-        .map(|port| port.availability.as_ref().unwrap())
         .collect();
     assert!(output_ports
         .iter()
-        .all(|port| port.identity != original_output));
+        .all(|port| port.availability.as_ref().unwrap() != &original_output));
     assert_eq!(
         output_ports[0].connection,
         AudioPortConnection::Disconnected
@@ -4323,6 +4378,7 @@ fn activate_audio_buses_seeds_default_active_bits_without_prior_negotiation() {
             &component,
             BusDirection::Output,
             &tolerated_empty_secondary,
+            legacy_programme_row(&tolerated_empty_secondary),
             &mut active_mask,
             "Fake Plugin",
         )
@@ -4360,6 +4416,7 @@ fn activate_audio_buses_seeds_default_active_bits_without_prior_negotiation() {
             &component,
             BusDirection::Output,
             &early_refusal_before_bus_2,
+            legacy_programme_row(&early_refusal_before_bus_2),
             &mut active_mask,
             "Fake Plugin",
         )
@@ -4410,7 +4467,14 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
     ];
     let mut buffers = empty_bus_buffers(dup_stereo.len());
     // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
-    unsafe { point_buses_at_scratch(&mut buffers, &dup_stereo, scratch) };
+    unsafe {
+        point_buses_at_scratch(
+            &mut buffers,
+            &dup_stereo,
+            legacy_programme_row(&dup_stereo),
+            scratch,
+        )
+    };
     assert_eq!(buffers[0].numChannels, 2);
     assert_eq!(buffers[0].silenceFlags, 0);
     // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
@@ -4437,7 +4501,14 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
     ];
     let mut buffers = empty_bus_buffers(stereo_then_surround.len());
     // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
-    unsafe { point_buses_at_scratch(&mut buffers, &stereo_then_surround, scratch) };
+    unsafe {
+        point_buses_at_scratch(
+            &mut buffers,
+            &stereo_then_surround,
+            legacy_programme_row(&stereo_then_surround),
+            scratch,
+        )
+    };
     assert_eq!(buffers[0].silenceFlags, 0);
     // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
     assert_eq!(unsafe { buffers[0].__field0.channelBuffers32 }, scratch);
@@ -4464,7 +4535,14 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
     ];
     let mut buffers = empty_bus_buffers(oversized_then_stereo.len());
     // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
-    unsafe { point_buses_at_scratch(&mut buffers, &oversized_then_stereo, scratch) };
+    unsafe {
+        point_buses_at_scratch(
+            &mut buffers,
+            &oversized_then_stereo,
+            legacy_programme_row(&oversized_then_stereo),
+            scratch,
+        )
+    };
     assert_eq!(buffers[0].numChannels, 6);
     assert_eq!(buffers[0].silenceFlags, silent_channel_flags(6));
     // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
@@ -4484,7 +4562,14 @@ fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
     }];
     let mut buffers = empty_bus_buffers(one_over_host.len());
     // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
-    unsafe { point_buses_at_scratch(&mut buffers, &one_over_host, scratch) };
+    unsafe {
+        point_buses_at_scratch(
+            &mut buffers,
+            &one_over_host,
+            legacy_programme_row(&one_over_host),
+            scratch,
+        )
+    };
     assert_eq!(buffers[0].numChannels, (HOST_CHANNELS + 1) as int32);
     assert_eq!(
         buffers[0].silenceFlags,

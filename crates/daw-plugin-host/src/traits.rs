@@ -723,14 +723,10 @@ pub enum AudioPortIdentity {
 pub enum AudioPortConnection {
     /// The port carries the engine slot's main stereo pair (with mono adaptation).
     Programme,
+    /// The existing programme path still carries audio without a verified endpoint.
+    LegacyProgramme,
     /// The host gives this input no signal or takes no signal from this output.
     Disconnected,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AvailableAudioPort {
-    pub identity: AudioPortIdentity,
-    pub connection: AudioPortConnection,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -751,18 +747,77 @@ pub struct AudioPort {
     pub role: Option<AudioPortRole>,
     /// Channel count confirmed for this activation.
     pub channels: Option<usize>,
-    /// An unavailable descriptor carries no endpoint identity or connection.
-    pub availability: Result<AvailableAudioPort, AudioPortUnavailable>,
+    /// An unavailable descriptor cannot identify an endpoint for routing.
+    pub availability: Result<AudioPortIdentity, AudioPortUnavailable>,
+    pub connection: AudioPortConnection,
+}
+
+/// Legacy programme geometry retained when port descriptions cannot be used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LegacyProgramme {
+    /// Zero means no programme audio is fed in this direction.
+    pub input_channels: usize,
+    /// Zero means no programme audio is taken in this direction.
+    pub output_channels: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioPortLayoutUnavailable {
     /// The plugin has no active processing configuration.
     Inactive,
+    /// This runtime did not implement the port query.
+    NotReported,
     /// The plugin did not report a usable count of audio ports.
-    UnreadableMetadata,
+    UnreadableMetadata { legacy_programme: LegacyProgramme },
     /// Port descriptions no longer match the configuration the host negotiated.
-    ChangedDuringNegotiation,
+    ChangedDuringNegotiation { legacy_programme: LegacyProgramme },
+}
+
+/// A physical programme row in one direction, frozen before activation.
+#[derive(Clone, Copy)]
+pub(crate) struct ProgrammeBinding {
+    pub row: usize,
+    pub channels: usize,
+}
+
+impl ProgrammeBinding {
+    /// Resolve the intended endpoint within the same activated direction. The
+    /// format may already have reserved one ABI row, so a mismatch retains
+    /// that layout's existing programme path without making an identity claim.
+    pub fn bind(self, direction: AudioPortDirection, ports: &mut [AudioPort]) -> Self {
+        let resolved = ports
+            .get(self.row)
+            .filter(|port| port.role == Some(AudioPortRole::Main))
+            .and_then(|port| port.availability.as_ref().ok())
+            .and_then(|identity| Self::resolve(direction, ports, identity))
+            .filter(|resolved| resolved.row == self.row && resolved.channels == self.channels);
+        if let Some(resolved) = resolved {
+            ports[resolved.row].connection = AudioPortConnection::Programme;
+            return resolved;
+        }
+        if let Some(port) = ports.get_mut(self.row) {
+            port.connection = AudioPortConnection::LegacyProgramme;
+        }
+        self
+    }
+
+    fn resolve(
+        direction: AudioPortDirection,
+        ports: &[AudioPort],
+        identity: &AudioPortIdentity,
+    ) -> Option<Self> {
+        let mut matches = ports.iter().enumerate().filter(|(_, port)| {
+            port.direction == direction && port.availability.as_ref() == Ok(identity)
+        });
+        let (row, port) = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        Some(Self {
+            row,
+            channels: port.channels?,
+        })
+    }
 }
 
 /// What the shared runtime owner requires of a hosted plugin backend.
@@ -785,7 +840,7 @@ pub trait HostedPluginRuntime: AudioPlugin {
     /// come from the same activation that built the processing buffers.
     fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
         if self.is_activated() {
-            Err(AudioPortLayoutUnavailable::UnreadableMetadata)
+            Err(AudioPortLayoutUnavailable::NotReported)
         } else {
             Err(AudioPortLayoutUnavailable::Inactive)
         }
