@@ -327,6 +327,13 @@ function repeatEmitsControls(input: MaterializeFrozenMidiTakeRowsInput, repeat: 
     return windowEmitsControls(window);
 }
 
+function isSpanlessSubToleranceRow(row: MidiCC, readEnd: number): boolean {
+    return (
+        row.beat < readEnd ||
+        (Math.abs(row.beat - readEnd) <= SAME_BEAT_TOLERANCE && isPedalControllerLift(row.controller, row.value))
+    );
+}
+
 function hasSubToleranceEmittedControls(
     input: MaterializeFrozenMidiTakeRowsInput,
     geometry: FrozenWindowGeometry,
@@ -334,8 +341,11 @@ function hasSubToleranceEmittedControls(
 ): boolean {
     const { source, fragmentStartBeat, fragmentEndBeat } = input;
     if (fragmentStartBeat === undefined || fragmentEndBeat === undefined || geometry.repeats.length === 0) {
+        if (Math.max(geometry.fragmentStartInSource, source.readStartBeat ?? Number.NEGATIVE_INFINITY) >= readEnd) {
+            return false;
+        }
         return (
-            source.rows.controlChanges.value.some((row) => row.beat < readEnd) ||
+            source.rows.controlChanges.value.some((row) => isSpanlessSubToleranceRow(row, readEnd)) ||
             source.rows.pitchBends.value.some((row) => row.beat < readEnd)
         );
     }
@@ -370,7 +380,7 @@ function hasPartialOrDroppedSubToleranceControls(
         return false;
     }
     const lastWindowEnd = Math.min(geometry.lastRepeatEndInSource, readEnd);
-    if (headBeat < lastWindowEnd && headBeat >= lastWindowEnd - SAME_BEAT_TOLERANCE) {
+    if (Math.abs(headBeat - lastWindowEnd) <= SAME_BEAT_TOLERANCE) {
         return repeatEmitsControls(input, lastRepeat);
     }
     return false;
@@ -459,8 +469,7 @@ function resolveHeadControlAndBendRows({
         .filter((row) => row.beat < headBeat && isRegisteredParameterController(row.controller))
         .toSorted((left, right) => left.beat - right.beat);
     const hasReadStartOverhang =
-        source.readStartBeat !== undefined &&
-        geometry.fragmentStartInSource < source.readStartBeat - SAME_BEAT_TOLERANCE;
+        source.readStartBeat !== undefined && geometry.fragmentStartInSource < source.readStartBeat;
 
     if (rpnBeforeHead.length === 0 && !hasReadStartOverhang) {
         if (
@@ -496,7 +505,7 @@ function materializeFrozenControlAndBendRows(
     const headBeat = Math.max(geometry.fragmentStartInSource, readStart);
     const maxWindowEnd =
         geometry.repeatMaxEndInSource === undefined ? readEnd : Math.min(geometry.repeatMaxEndInSource, readEnd);
-    if (geometry.emptyRepeats || headBeat >= maxWindowEnd) {
+    if (geometry.emptyRepeats || headBeat > maxWindowEnd + SAME_BEAT_TOLERANCE) {
         return { controlChanges: [], pitchBends: [] };
     }
     // A strictly non-empty window narrower than SAME_BEAT_TOLERANCE emits carried CCs/RPNs/bends
