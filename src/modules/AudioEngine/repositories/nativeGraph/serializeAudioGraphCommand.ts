@@ -86,7 +86,11 @@ export type NativeGraphWireDevice = Readonly<{
 }>;
 
 /** `ClipSourcePayload` in `graph.rs`: the identity, never the realisation. */
-export type NativeGraphWireClipSource = Readonly<{ sourceId: string }>;
+export type NativeGraphWireClipSource = Readonly<{
+    sourceId: string;
+    /** The exact material version attached by batch serialization for a timeline lease. */
+    materialVersion?: string;
+}>;
 
 /** `ClipPlaybackPayload` in `graph.rs`. */
 export type NativeGraphWireClipPlayback = Readonly<{
