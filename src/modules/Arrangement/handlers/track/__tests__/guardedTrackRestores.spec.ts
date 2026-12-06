@@ -87,18 +87,55 @@ describe('guarded track restores', () => {
             ).toEqual({ status: 'conflict' });
         });
 
-        it('reports no-write, and is a noop, when the value is already the replacement', () => {
+        it('reports no-write, and is a noop, only when the live value already matches both expected and replacement', () => {
             withTrack({ id: 't1', disabled: false });
-            const action = {
+            const noopAction = {
                 type: 'restoreTrackDisabled',
                 payload: { trackId: 't1', expected: false, replacement: false },
             } as const;
+            const divergedAction = {
+                type: 'restoreTrackDisabled',
+                payload: { trackId: 't1', expected: true, replacement: false },
+            } as const;
 
-            expect(handleRestoreTrackDisabled.execute(action)).toEqual({
+            expect(handleRestoreTrackDisabled.execute(noopAction)).toEqual({
                 status: 'no-write',
             });
-            expect(handleRestoreTrackDisabled.isNoop?.(action)).toBe(true);
+            expect(handleRestoreTrackDisabled.isNoop?.(noopAction)).toBe(true);
+            expect(handleRestoreTrackDisabled.isNoop?.(divergedAction)).toBe(false);
             expect(mocks.disableTrack).not.toHaveBeenCalled();
+        });
+
+        it('validates expected state and refuses diverged or missing tracks with their reason', () => {
+            withTrack({ id: 't1', disabled: true });
+            const matching = {
+                type: 'restoreTrackDisabled',
+                payload: { trackId: 't1', expected: true, replacement: false },
+            } as const;
+            const diverged = {
+                type: 'restoreTrackDisabled',
+                payload: { trackId: 't1', expected: false, replacement: true },
+            } as const;
+
+            expect(handleRestoreTrackDisabled.validate?.(matching, { actions: [matching], actionIndex: 0 })).toBe(true);
+            expect(
+                handleRestoreTrackDisabled.validationRefusalReason?.(matching, { actions: [matching], actionIndex: 0 })
+            ).toBeNull();
+
+            expect(handleRestoreTrackDisabled.validate?.(diverged, { actions: [diverged], actionIndex: 0 })).toBe(
+                false
+            );
+            expect(
+                handleRestoreTrackDisabled.validationRefusalReason?.(diverged, { actions: [diverged], actionIndex: 0 })
+            ).toBe('Track "t1" was enabled or disabled after the edit this restores');
+
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+            expect(handleRestoreTrackDisabled.validate?.(matching, { actions: [matching], actionIndex: 0 })).toBe(
+                false
+            );
+            expect(
+                handleRestoreTrackDisabled.validationRefusalReason?.(matching, { actions: [matching], actionIndex: 0 })
+            ).toBe('Track "t1" does not exist');
         });
 
         it('is not itself undoable', () => {

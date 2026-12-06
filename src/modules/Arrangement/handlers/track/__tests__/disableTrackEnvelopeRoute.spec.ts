@@ -11,6 +11,7 @@ await vi.hoisted(async () => {
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
@@ -90,6 +91,11 @@ function runDisableThroughEnvelope(trackId: string, disabled: boolean, key: stri
 describe('disableTrack through the versioned envelope route', () => {
     beforeEach(() => {
         Container.clear();
+        // The engine mutes a disabled track's strip, which needs a context to build the strip on.
+        vi.stubGlobal('AudioContext', createMockAudioContext);
+        vi.stubGlobal('AudioWorkletNode', function MockAudioWorkletNode(this: object) {
+            Object.assign(this, createMockAudioNode('audio-worklet'));
+        });
         vi.stubGlobal('navigator', {
             ...navigator,
             locks: {

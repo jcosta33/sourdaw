@@ -77,6 +77,10 @@ function projectDisabled(action: ActionOf<'disableTrack'>, projected: Track): vo
     projected.disabled = action.payload.disabled;
 }
 
+function projectRestoredDisabled(action: ActionOf<'restoreTrackDisabled'>, projected: Track): void {
+    projected.disabled = action.payload.replacement;
+}
+
 function projectNotes(action: ActionOf<'setTrackNotes'>, projected: Track): void {
     projected.notes = action.payload.notes;
 }
@@ -400,7 +404,7 @@ export const trackProjectionByActionType: {
     setAutomationMode: projectAutomationMode,
     hideTrack: projectHidden,
     disableTrack: projectDisabled,
-    restoreTrackDisabled: keepTrack,
+    restoreTrackDisabled: projectRestoredDisabled,
     setTrackHeight: projectTrackHeight,
     setSnapValue: keepTrack,
     zoomToFit: keepTrack,
