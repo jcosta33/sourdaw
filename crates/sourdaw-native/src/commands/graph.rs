@@ -467,6 +467,7 @@ pub enum GraphCommandPayload {
         track_id: String,
         enabled: bool,
     },
+    #[serde(rename_all = "camelCase")]
     ReleaseTrackInputCarrier {
         track_id: String,
     },
@@ -9850,8 +9851,7 @@ mod tests {
                 "honorMuted": true, "contributesAudio": true })
     }
 
-    #[test]
-    fn a_monitored_graph_opens_default_capture_until_the_track_releases_it() {
+    fn assert_monitored_graph_closes_capture(release: Value) {
         let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
         // Drop the command producer before the driver reclaims its ring.
         let state = AppState::default();
@@ -9893,7 +9893,7 @@ mod tests {
         assert_eq!(position.input_monitor_ready, Some(true));
 
         let stopped = block_on_test(apply_graph_commands(
-            json!({ "schemaVersion": 1, "commands": [render_input(false)] }),
+            json!({ "schemaVersion": 1, "commands": [release] }),
             &state,
             &crumbs,
         ))
@@ -9909,6 +9909,20 @@ mod tests {
             .unwrap()
             .iter()
             .all(|sample| *sample == 0.0));
+    }
+
+    #[test]
+    fn disabling_monitoring_closes_default_capture() {
+        assert_monitored_graph_closes_capture(
+            json!({ "kind": "set-track-input-monitoring", "trackId": "t1", "enabled": false }),
+        );
+    }
+
+    #[test]
+    fn releasing_track_input_carrier_closes_default_capture() {
+        assert_monitored_graph_closes_capture(
+            json!({ "kind": "release-track-input-carrier", "trackId": "t1" }),
+        );
     }
 
     /// The RT-side automation queue holds eight pending writes per parameter
