@@ -124,6 +124,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         nativeLiveGraphSessionSplice: vi.fn(),
         prepareCachedAudioBuffersFromIdb,
         readNativeEnginePlayheadSeconds: vi.fn(),
+        readNativeEngineStatus: vi.fn(() => ({ audibleCarrier: false, diagnostics: null })),
         refreshSidechainAlignment: vi.fn(),
         registerScheduledSource: vi.fn(),
         removeBusStrip: vi.fn(),

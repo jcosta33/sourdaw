@@ -250,6 +250,56 @@ describe('usePreviewAudio', () => {
         }
     );
 
+    it('keeps a synced audition active until the final tempo segment ends', async () => {
+        const { ctx, gain, sources } = mockContext;
+        const startTime = 115_203 / ctx.sampleRate;
+        const stepTime = (115_203 + 28_800) / ctx.sampleRate;
+        const endTime = (115_203 + 28_800 + 24_000) / ctx.sampleRate;
+        const dispose = vi.fn();
+        const { result } = renderHook(() => usePreviewAudio());
+
+        await act(async () =>
+            result.current.play('sync', previewBuffer(), () => ({
+                segments: [
+                    { startTime, endTime: stepTime, sourceOffset: 0, playbackRate: 5 / 6 },
+                    { startTime: stepTime, endTime, sourceOffset: 0.5, playbackRate: 1 },
+                ],
+                dispose,
+            }))
+        );
+        const [first, final] = sources;
+        if (!first || !final) {
+            throw new Error('Expected both tempo segments to be scheduled');
+        }
+        expect(result.current.playingId).toBe('sync');
+
+        act(() => {
+            ctx.currentTime = stepTime;
+            first.onended?.();
+        });
+
+        expect(result.current.playingId).toBe('sync');
+        expect(dispose).not.toHaveBeenCalled();
+        expect(first.disconnect).not.toHaveBeenCalled();
+        expect(final.disconnect).not.toHaveBeenCalled();
+        expect(gain.disconnect).not.toHaveBeenCalled();
+
+        const onFinalEnded = final.onended;
+        if (onFinalEnded === null) {
+            throw new Error('Expected the final segment to own preview completion');
+        }
+        act(() => {
+            ctx.currentTime = endTime;
+            onFinalEnded();
+        });
+
+        expect(result.current.playingId).toBeNull();
+        expect(dispose).toHaveBeenCalledOnce();
+        expect(first.disconnect).toHaveBeenCalledOnce();
+        expect(final.disconnect).toHaveBeenCalledOnce();
+        expect(gain.disconnect).toHaveBeenCalledOnce();
+    });
+
     it.each(['refuse', 'cancel'] as const)(
         'returns no playback when the synchronous schedule chooses to %s',
         (outcome) => {
