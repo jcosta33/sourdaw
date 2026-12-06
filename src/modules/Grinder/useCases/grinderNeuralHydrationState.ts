@@ -33,9 +33,9 @@ function generationMapFor(channel: GrinderHydrationChannel): Map<string, number>
  * Runtime coordination state for live Grinder `.nam` model hydration.
  * Isolates Web-only (`audioDevice.loaded`) and dual CRDT reconciliation
  * fences so concurrent cold restores do not cancel one another, preserves
- * imported-active tracking across unavailable/ambiguous issues and reloads,
- * and fences stale async completions across explicit writes, device removal,
- * and project switches.
+ * imported-active tracking across unavailable/ambiguous issues, legacy
+ * scalar-only captures, model-less syncs, and reloads, and fences stale async
+ * completions across explicit writes, device removal, and project switches.
  */
 export const grinderNeuralHydration = {
     begin(deviceId: string, channel: GrinderHydrationChannel = 'dual'): GrinderHydrationToken {
@@ -81,19 +81,33 @@ export const grinderNeuralHydration = {
     markIssue(deviceId: string, issueKey: string): void {
         lastHydratedDigestByDevice.delete(deviceId);
         lastIssueKeyByDevice.set(deviceId, issueKey);
+        importedActiveDevices.add(deviceId);
+    },
+    clearHydratedDigestOnly(deviceId: string): void {
+        lastHydratedDigestByDevice.delete(deviceId);
+        lastIssueKeyByDevice.delete(deviceId);
+        importedActiveDevices.add(deviceId);
     },
     clearHydrated(deviceId: string): void {
         lastHydratedDigestByDevice.delete(deviceId);
         lastIssueKeyByDevice.delete(deviceId);
         importedActiveDevices.delete(deviceId);
     },
-    recordExplicitSync(deviceId: string, modelDigest: string | null): GrinderExplicitSyncToken {
+    recordExplicitSync(
+        deviceId: string,
+        modelDigest: string | null,
+        options?: { importedActive?: boolean }
+    ): GrinderExplicitSyncToken {
         const webGeneration = bumpChannelGeneration(webGenerationByDevice, deviceId);
         const dualGeneration = bumpChannelGeneration(dualGenerationByDevice, deviceId);
         lastIssueKeyByDevice.delete(deviceId);
         if (modelDigest === null) {
             lastHydratedDigestByDevice.delete(deviceId);
-            importedActiveDevices.delete(deviceId);
+            if (options?.importedActive) {
+                importedActiveDevices.add(deviceId);
+            } else {
+                importedActiveDevices.delete(deviceId);
+            }
         } else {
             lastHydratedDigestByDevice.set(deviceId, modelDigest);
             importedActiveDevices.add(deviceId);

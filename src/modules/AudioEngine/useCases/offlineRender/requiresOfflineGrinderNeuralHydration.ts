@@ -40,7 +40,7 @@ export function requiresOfflineGrinderNeuralHydration(device: OfflineGrinderDevi
         return false;
     }
     const mode = device.parameterValues[GRINDER_NEURAL_MODEL_MODE_KEY];
-    if (typeof mode !== 'number' || mode <= GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD) {
+    if (typeof mode !== 'number' || !(mode > GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD)) {
         return false;
     }
     return carriesAnyDigestWord(device.parameterValues) || carriesLegacyImportedProfileScalars(device.parameterValues);

@@ -563,7 +563,9 @@ export const buildDeviceChain = inject({ logger })(
                         }
                         if (
                             isOfflineDeviceLatencyMismatchError(error) ||
-                            (device.type === 'grinder' && contributesAudio && isOfflineGrinderSetupError(error))
+                            (device.type === DEVICE_TYPE_IDS.grinder &&
+                                contributesAudio &&
+                                isOfflineGrinderSetupError(error))
                         ) {
                             releaseBuiltStrategies(entries, logger);
                             try {

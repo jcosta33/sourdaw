@@ -32,9 +32,13 @@ export function updateDeviceParam(
     deviceId: string,
     paramId: string,
     value: number,
-    runtimeOwner?: symbol
+    runtimeOwner?: symbol,
+    options?: { webOnly?: boolean }
 ): void {
     const clamped = writeWebDeviceParam({ trackId, deviceId, paramId, value }, runtimeOwner);
+    if (options?.webOnly) {
+        return;
+    }
     const body = nativeBuiltinWriteTarget(trackId, deviceId);
     if (body) {
         writeNativeBuiltinParameters(trackId, deviceId, { [body.parameterName(paramId)]: clamped });

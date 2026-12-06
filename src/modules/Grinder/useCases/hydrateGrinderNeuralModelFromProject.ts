@@ -2,7 +2,7 @@ import { type Logger } from '#/infra/logger/types';
 import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { getEligibleDeviceParameterValues } from '#/modules/Arrangement/useCases';
 import { updateDeviceParam, updateDevicePatch } from '#/modules/AudioEngine/useCases';
-import { GRINDER_NEURAL_DIGEST_PARAM_KEYS } from '#/utils/grinderNeuralParameterLaw';
+import { GRINDER_NEURAL_DIGEST_PARAM_KEYS, GRINDER_NEURAL_MODEL_MODE_KEY } from '#/utils/grinderNeuralParameterLaw';
 
 import {
     needsGrinderNeuralLibraryRestore,
@@ -39,6 +39,19 @@ function pushNeuralPatch(live: LiveGrinderTarget, patch: Record<string, unknown>
         args.push({ webOnly: true });
     }
     updateDevicePatch(...args);
+}
+
+function pushBuiltinSlot(live: LiveGrinderTarget, slot: number, webOnly: boolean): void {
+    const args: [string, string, string, number, symbol?, { webOnly?: boolean }?] = [
+        live.trackId,
+        live.deviceId,
+        'neuralModelSlot',
+        slot,
+    ];
+    if (webOnly) {
+        args.push(undefined, { webOnly: true });
+    }
+    updateDeviceParam(...args);
 }
 
 function readLiveGrinderTarget(deviceId: string): LiveGrinderTarget | null {
@@ -89,19 +102,21 @@ function reportHydrationIssue(
 }
 
 function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: boolean; webOnly: boolean }): void {
-    const wasImportedActive = grinderNeuralHydration.needsBuiltinRevert(live.deviceId);
-    grinderNeuralHydration.recordExplicitSync(live.deviceId, null);
-    if (!wasImportedActive || options.force) {
+    if (options.force) {
         return;
     }
-    replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
+    if (!grinderNeuralHydration.needsBuiltinRevert(live.deviceId)) {
+        return;
+    }
+    const builtinParameters = { ...live.parameterValues, [GRINDER_NEURAL_MODEL_MODE_KEY]: 0 };
+    if (!options.webOnly) {
+        grinderNeuralHydration.recordExplicitSync(live.deviceId, null);
+    }
+    replaceGrinderProjectParameters(live.deviceId, builtinParameters);
     pushNeuralPatch(live, { neuralModelMode: 'builtin' }, options.webOnly);
-    if (options.webOnly) {
-        return;
-    }
     const slot = getNeuralModelSlot(getGrinderState(live.deviceId).patch.neuralModelId);
     if (slot !== null) {
-        updateDeviceParam(live.trackId, live.deviceId, 'neuralModelSlot', slot);
+        pushBuiltinSlot(live, slot, options.webOnly);
     }
 }
 
@@ -111,7 +126,11 @@ function applyResolvedHydration(
     options: { force: boolean; webOnly: boolean; logger: Pick<Logger, 'warn'> }
 ): void {
     if (resolved.status === 'none') {
-        grinderNeuralHydration.clearHydrated(live.deviceId);
+        if (needsGrinderNeuralLibraryRestore(live.parameterValues)) {
+            grinderNeuralHydration.clearHydratedDigestOnly(live.deviceId);
+        } else {
+            grinderNeuralHydration.clearHydrated(live.deviceId);
+        }
         return;
     }
     if (resolved.status === 'unavailable' || resolved.status === 'ambiguous') {
@@ -181,6 +200,7 @@ export async function hydrateGrinderNeuralModelFromProject({
         return;
     }
 
+    grinderNeuralHydration.markImportedPending(deviceId);
     let live = initial;
     let resolved = resolveGrinderImportedNeuralPatch(live.parameterValues, readLibraryEntries());
     if (
@@ -193,7 +213,6 @@ export async function hydrateGrinderNeuralModelFromProject({
 
     const token = grinderNeuralHydration.begin(deviceId, webOnly ? 'web' : 'dual');
     if (shouldAwaitLibraryRestore(resolved)) {
-        grinderNeuralHydration.markImportedPending(deviceId);
         const refreshed = await restoreLibraryAndReReadTarget(deviceId, token, { webOnly, logger });
         if (!refreshed) {
             return;

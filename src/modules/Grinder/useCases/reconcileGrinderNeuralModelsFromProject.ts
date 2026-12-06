@@ -21,7 +21,6 @@ export function reconcileGrinderNeuralModelsFromProject(): void {
             }
             const needsRestore = needsGrinderNeuralLibraryRestore(device.parameterValues);
             if (!needsRestore && !grinderNeuralHydration.needsBuiltinRevert(device.id)) {
-                grinderNeuralHydration.clearHydrated(device.id);
                 continue;
             }
             void hydrateGrinderNeuralModelFromProject({

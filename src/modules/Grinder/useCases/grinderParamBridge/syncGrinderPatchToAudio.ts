@@ -40,10 +40,12 @@ export function syncGrinderPatchToAudio(input: SyncGrinderPatchToAudioInput): vo
         if (command.kind === 'parameter') {
             sendNumericParamToDevice(input, command.key, command.value);
         } else {
-            const digest = command.patch.neuralModelMode === 'imported' ? command.patch.profile?.modelDigest : null;
+            const isImportedMode = command.patch.neuralModelMode === 'imported';
+            const digest = isImportedMode ? command.patch.profile?.modelDigest : null;
             grinderNeuralHydration.recordExplicitSync(
                 input.ref.deviceId,
-                digest && command.patch.modelJson ? digest : null
+                digest && command.patch.modelJson ? digest : null,
+                { importedActive: isImportedMode }
             );
             input.update_device_patch(input.ref.trackId, input.ref.deviceId, command.patch);
         }

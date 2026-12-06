@@ -110,13 +110,14 @@ function convWeightParams(convWeights: GrinderNeuralProfile['convWeights']): Gri
  * that holds the model asset.
  */
 export function grinderNeuralProfileParams(profile: GrinderNeuralProfile): GrinderNeuralProfileParam[] {
+    const [tierKey, driveKey, asymKey, trimKey, contourKey, biasKey] = GRINDER_NEURAL_LEGACY_SCALAR_PARAM_KEYS;
     const params: GrinderNeuralProfileParam[] = [
-        ['neuralCustomTier', NEURAL_TIER_INDEX[profile.preferredTier]],
-        ['neuralCustomInputDrive', profile.inputDrive],
-        ['neuralCustomAsymmetry', profile.asymmetry],
-        ['neuralCustomOutputTrim', profile.outputTrim],
-        ['neuralCustomContourMix', profile.contourMix],
-        ['neuralCustomLstmBias', profile.recurrentBias],
+        [tierKey, NEURAL_TIER_INDEX[profile.preferredTier]],
+        [driveKey, profile.inputDrive],
+        [asymKey, profile.asymmetry],
+        [trimKey, profile.outputTrim],
+        [contourKey, profile.contourMix],
+        [biasKey, profile.recurrentBias],
         ...convWeightParams(profile.convWeights),
     ];
     if (profile.modelDigest !== null) {
