@@ -245,7 +245,10 @@ async function observeLoop(page: Page, launchIndex: number) {
             throw new Error('Missing production Web Audio or terminal recorder observation');
         }
         const processor = witness.captures.at(0);
-        const capture = processor?.readFrames();
+        if (!processor) {
+            throw new Error('The production recording processor was not observed');
+        }
+        const capture = processor.readFrames();
         if (!capture || processor.stoppedSamples === null) {
             throw new Error('The recording processor did not acknowledge a final PCM frame count');
         }

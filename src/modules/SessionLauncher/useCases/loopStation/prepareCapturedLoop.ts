@@ -36,9 +36,15 @@ export function prepareCapturedLoop({
         target.set(source.subarray(shiftFrames));
         // Ramp to zero before the padding as well as at an uncompensated seam.
         for (let frame = 0; frame < fadeFrames; frame++) {
+            const tailFrame = retainedFrames - frame - 1;
+            const firstSample = target[frame];
+            const lastSample = target[tailFrame];
+            if (firstSample === undefined || lastSample === undefined) {
+                throw new RangeError('Loop fade falls outside the playback PCM buffer.');
+            }
             const gain = frame / fadeFrames;
-            target[frame] *= gain;
-            target[retainedFrames - frame - 1] *= gain;
+            target[frame] = firstSample * gain;
+            target[tailFrame] = lastSample * gain;
         }
     }
     return loop;
