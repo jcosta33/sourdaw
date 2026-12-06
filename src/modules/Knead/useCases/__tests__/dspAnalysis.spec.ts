@@ -7,6 +7,7 @@ vi.mock('../updateTransientClipKneadState', () => ({
     updateTransientClipKneadState: vi.fn(),
 }));
 
+import { DEFAULT_KNEAD_CLIP_SETTINGS } from '../../models/KneadClipDefaults';
 import { ingestDspAnalysis } from '../dspAnalysis';
 import { updateClipKneadState } from '../updateClipKneadState';
 import { updateTransientClipKneadState } from '../updateTransientClipKneadState';
@@ -192,7 +193,7 @@ describe('ingestDspAnalysis', () => {
         ingestDspAnalysis('c1', frames);
 
         const updater = vi.mocked(updateTransientClipKneadState).mock.calls[0]![1];
-        const next = updater({ blobs: [] } as never);
+        const next = updater({ clipId: 'c1', ...DEFAULT_KNEAD_CLIP_SETTINGS, blobs: [] });
         expect(next.blobs).toHaveLength(1);
         const blob = next.blobs[0]!;
         // Last frame at 0.125 + observed hop (0.025) = 0.150 (fallback 0.01 would give 0.135).
