@@ -15,11 +15,11 @@ use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
     AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapDetectorBinding, EditorWindowAsks,
-    EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport, HostedPluginRuntime,
-    LatencyChangeNotifier, PluginError, PluginHostRequestNotifier, ProcessingGate, ServiceChange,
-    SharedEditorWindow,
+    EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport, HostedDetectorBinding,
+    HostedPluginRuntime, LatencyChangeNotifier, PluginError, PluginHostRequestNotifier,
+    ProcessingGate, ServiceChange, SharedEditorWindow, Vst3LiveAudioPortId,
 };
-use crate::vst3_wrapper::Vst3Wrapper;
+use crate::vst3_wrapper::{PreparedVst3Detector, Vst3Wrapper};
 use std::ffi::c_void;
 use std::sync::Arc;
 
@@ -56,6 +56,29 @@ impl HostedRuntime {
             Self::Clap(plugin) => plugin.resolve_detector_input(port_id),
             Self::Vst3(_) => None,
         }
+    }
+    pub fn prepare_vst3_detector_input(
+        &mut self,
+        identity: Vst3LiveAudioPortId,
+    ) -> Result<Option<PreparedVst3Detector>, PluginError> {
+        match self {
+            Self::Clap(_) => Ok(None),
+            Self::Vst3(plugin) => Ok(plugin.prepare_detector_input(identity)?),
+        }
+    }
+
+    pub fn discard_vst3_detector_input(
+        &mut self,
+        preparation: PreparedVst3Detector,
+    ) -> Result<(), PluginError> {
+        match self {
+            Self::Clap(_) => Ok(()),
+            Self::Vst3(plugin) => Ok(plugin.discard_detector_input(preparation)?),
+        }
+    }
+
+    pub fn has_vst3_detector_input(&self, identity: Vst3LiveAudioPortId) -> bool {
+        matches!(self, Self::Vst3(plugin) if plugin.has_detector_input(identity))
     }
 }
 
@@ -253,7 +276,7 @@ impl HostedPluginRuntime for HostedRuntime {
         num_samples: usize,
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
-        detector: Option<(ClapDetectorBinding, &[f32])>,
+        detector: Option<(HostedDetectorBinding, &[f32])>,
     ) {
         match self {
             Self::Clap(plugin) => plugin.process_with_detector(
@@ -262,14 +285,18 @@ impl HostedPluginRuntime for HostedRuntime {
                 num_samples,
                 midi_events,
                 parameter_updates,
-                detector,
+                detector.and_then(|(binding, samples)| match binding {
+                    HostedDetectorBinding::Clap(binding) => Some((binding, samples)),
+                    HostedDetectorBinding::Vst3(_) => None,
+                }),
             ),
-            Self::Vst3(plugin) => plugin.process_with_midi_and_parameters(
+            Self::Vst3(plugin) => plugin.process_with_detector(
                 inputs,
                 outputs,
                 num_samples,
                 midi_events,
                 parameter_updates,
+                detector,
             ),
         }
     }

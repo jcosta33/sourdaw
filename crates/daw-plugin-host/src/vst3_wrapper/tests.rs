@@ -119,6 +119,8 @@ struct FakeState {
     /// simulate a stateful plugin mutating `getBusCount` / `getBusInfo` after
     /// negotiation (TOCTOU).
     buses_after_arrangements: Mutex<Option<FakeBuses>>,
+    /// During the next component activation, silently widen an activated detector.
+    widen_detector_during_activation: AtomicBool,
     /// Every `activateBus(kAudio, dir, index, state)` call received from the host.
     audio_bus_activations: Mutex<Vec<(int32, int32, bool)>>,
     /// Return code from `activateBus(kAudio, ...)` (`kResultOk` by default).
@@ -1166,6 +1168,17 @@ macro_rules! fake_component_impls {
             unsafe fn setActive(&self, state: u8) -> tresult {
                 self.state.set_active_calls.fetch_add(1, Ordering::AcqRel);
                 self.state.active.store(state != 0, Ordering::Release);
+                if state != 0
+                    && self
+                        .state
+                        .widen_detector_during_activation
+                        .swap(false, Ordering::AcqRel)
+                {
+                    let mut buses = self.state.buses.lock().expect("bus mutex");
+                    let detector = &mut buses.inputs[1];
+                    assert!(detector.active);
+                    detector.arrangement = SpeakerArr::kStereo;
+                }
                 kResultOk
             }
 
@@ -3668,6 +3681,42 @@ fn a_second_stereo_main_output_bus_does_not_alias_output_scratch() {
         !state.active_null_buffer_violation.load(Ordering::Acquire),
         "an active bus with channels > 0 received a null channelBuffers32 pointer"
     );
+}
+
+#[test]
+fn detector_activation_rejects_a_descriptor_changed_by_set_active() {
+    let state = FakeState::with_buses(
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::aux(SpeakerArr::kMono),
+        ],
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+    );
+    let mut wrapper = load(&state, COMBINED_CID);
+    let Ok(AudioPortIdentity::Vst3Live(original)) =
+        wrapper.audio_ports().expect("settled layout")[1].availability
+    else {
+        panic!("the original mono auxiliary input has a live identity");
+    };
+
+    state
+        .widen_detector_during_activation
+        .store(true, Ordering::Release);
+    let result = wrapper.prepare_detector_input(original);
+    assert!(matches!(
+        result,
+        Err(Vst3Error::DetectorSetupRefused { .. })
+    ));
+    let inputs = state.active_buses(BusDirections_::kInput as int32);
+    assert_eq!(inputs, [true, false], "recovery preserves programme only");
+    assert!(wrapper.is_activated());
+    assert_eq!(
+        wrapper.audio_ports().expect("renegotiated layout")[1].channels,
+        Some(2)
+    );
+    assert!(wrapper.prepare_detector_input(original).unwrap().is_none());
+    assert_eq!(render(&mut wrapper, 0.25, 8), vec![0.25; 8]);
+    assert!(!state.active_null_buffer_violation.load(Ordering::Acquire));
 }
 
 /// Bus activation must drive `activateBus` strictly from the frozen `BusLayout`

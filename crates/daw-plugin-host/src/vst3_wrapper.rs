@@ -20,14 +20,15 @@ use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
     signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
-    AudioPortLayoutUnavailable, EditorWindowResizer, HostMidiEvent, HostMidiMessage,
-    HostParameterUpdate, HostTransport, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
+    AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortLayoutUnavailable,
+    AudioPortRole, EditorWindowResizer, HostMidiEvent, HostMidiMessage, HostParameterUpdate,
+    HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
     PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding, ServiceChange,
-    DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
+    Vst3LiveAudioPortId, DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use crate::vst3_bus_layout::{
-    activate_audio_buses, negotiate_bus_layout, silent_channel_flags, BusDirection, BusGeometry,
-    BusLayout, BusLayoutError, HOST_CHANNELS,
+    activate_audio_buses, negotiate_bus_layout, readback_matches, silent_channel_flags,
+    BusDirection, BusGeometry, BusLayout, BusLayoutError, HOST_CHANNELS,
 };
 use crate::vst3_class_id::{same_class_id, ClassIdError};
 use crate::vst3_editor::{
@@ -899,6 +900,8 @@ pub enum Vst3Error {
     NoAudioProcessor { name: String },
     /// No bus layout the host can feed was agreed.
     BusLayout(BusLayoutError),
+    DeactivationRefused { name: String },
+    DetectorSetupRefused { name: String },
     /// `setupProcessing` refused the host's setup.
     ProcessingSetupRefused { name: String },
     /// `setActive(1)` refused.
@@ -964,6 +967,12 @@ impl std::fmt::Display for Vst3Error {
                 write!(f, "[VST3] '{name}' exposes no audio processor")
             }
             Self::BusLayout(error) => write!(f, "{error}"),
+            Self::DeactivationRefused { name } => {
+                write!(f, "[VST3] '{name}' refused component deactivation")
+            }
+            Self::DetectorSetupRefused { name } => {
+                write!(f, "[VST3] '{name}' refused the selected detector activation or changed its layout")
+            }
             Self::ProcessingSetupRefused { name } => {
                 write!(f, "[VST3] '{name}' refused the host's processing setup")
             }
@@ -1458,6 +1467,24 @@ impl Drop for Vst3Instance {
 // The wrapper
 // ---------------------------------------------------------------------------
 
+/// An activated choice, with the previous configuration held until graph
+/// publication accepts it. Bus rows never leave the format wrapper.
+pub struct PreparedVst3Detector {
+    identity: Vst3LiveAudioPortId,
+    rollback: Option<DetectorConfiguration>,
+}
+
+impl PreparedVst3Detector {
+    pub fn identity(&self) -> Vst3LiveAudioPortId {
+        self.identity
+    }
+}
+
+struct DetectorConfiguration {
+    row: Option<usize>,
+    latency: u32,
+}
+
 /// A loaded, activated VST3 plugin, in the vocabulary the seam speaks.
 ///
 /// Field order is drop order: the wrapper's own `Drop` leaves the processing and
@@ -1526,6 +1553,8 @@ pub struct Vst3Wrapper {
     /// The audio buses this instance runs with, agreed at activation.
     bus_layout: BusLayout,
     input_programme: Option<ProgrammeBinding>,
+    detector: Option<(usize, Vst3LiveAudioPortId)>,
+    detector_scratch: Box<[f32; MAX_BUFFER]>,
     output_programme: Option<ProgrammeBinding>,
     audio_ports: Result<Vec<AudioPort>, AudioPortLayoutUnavailable>,
     /// Bitmasks of audio buses previously activated by this host (`1u64 << index`),
@@ -1678,6 +1707,8 @@ impl Vst3Wrapper {
             midi_parameter_count: 0,
             bus_layout: BusLayout::default(),
             input_programme: None,
+            detector: None,
+            detector_scratch: Box::new([0.0; MAX_BUFFER]),
             output_programme: None,
             audio_ports: Err(AudioPortLayoutUnavailable::Inactive),
             active_input_buses: 0,
@@ -1800,6 +1831,7 @@ impl Vst3Wrapper {
         self.input_bus_buffers = empty_bus_buffers(bus_layout.inputs.len());
         self.output_bus_buffers = empty_bus_buffers(bus_layout.outputs.len());
         self.bus_layout = bus_layout;
+        self.detector = None;
         self.input_programme = negotiated.input_programme;
         self.output_programme = negotiated.output_programme;
         self.audio_ports = negotiated.ports;
@@ -2086,6 +2118,236 @@ impl Vst3Wrapper {
         Ok(self.latency_samples())
     }
 
+    /// Activate one already negotiated mono auxiliary input. The caller holds
+    /// exclusive control on the host UI thread and has reserved graph admission.
+    pub(crate) fn prepare_detector_input(
+        &mut self,
+        identity: Vst3LiveAudioPortId,
+    ) -> Result<Option<PreparedVst3Detector>, Vst3Error> {
+        let Some(row) = self.detector_candidate(identity) else {
+            return Ok(None);
+        };
+        if self.has_detector_input(identity) {
+            return Ok(Some(PreparedVst3Detector {
+                identity,
+                rollback: None,
+            }));
+        }
+
+        let Some(processor) = self.processor.clone() else {
+            return Ok(None);
+        };
+        let previous = DetectorConfiguration {
+            row: self.detector.map(|(row, _)| row),
+            latency: self.latency_samples(),
+        };
+        self.deactivate_component()?;
+        if !self.detector_readback_matches(&processor)
+            || previous
+                .row
+                .is_some_and(|row| !self.set_detector_bus_active(row, false))
+            || !self.set_detector_bus_active(row, true)
+            || !self.enable_detector_configuration(&processor, previous.latency)
+        {
+            self.restore_detector_configuration(&processor, row, previous)?;
+            return Err(Vst3Error::DetectorSetupRefused {
+                name: self.instance.name().to_string(),
+            });
+        }
+
+        let identity = Vst3LiveAudioPortId::new();
+        self.publish_detector_geometry(Some((row, identity)));
+        Ok(Some(PreparedVst3Detector {
+            identity,
+            rollback: Some(previous),
+        }))
+    }
+
+    pub(crate) fn discard_detector_input(
+        &mut self,
+        preparation: PreparedVst3Detector,
+    ) -> Result<(), Vst3Error> {
+        let Some(previous) = preparation.rollback else {
+            return Ok(());
+        };
+        let Some((row, active)) = self.detector else {
+            return Ok(());
+        };
+        if active != preparation.identity {
+            return Ok(());
+        }
+        let Some(processor) = self.processor.clone() else {
+            return Ok(());
+        };
+        self.restore_detector_configuration(&processor, row, previous)
+    }
+
+    fn deactivate_component(&mut self) -> Result<(), Vst3Error> {
+        if !self.activated {
+            return Ok(());
+        }
+        self.force_stop_processing_off_audio_thread();
+        // SAFETY: exclusive UI-thread access, after stopping processing.
+        if unsafe { self.instance.component().setActive(0) } != kResultOk {
+            self.processing.request_start();
+            return Err(Vst3Error::DeactivationRefused {
+                name: self.instance.name().to_string(),
+            });
+        }
+        self.activated = false;
+        Ok(())
+    }
+
+    fn enable_detector_configuration(
+        &mut self,
+        processor: &ComPtr<IAudioProcessor>,
+        expected_latency: u32,
+    ) -> bool {
+        if !self.detector_readback_matches(processor) {
+            return false;
+        }
+        // SAFETY: the component is inactive, the processing setup is unchanged,
+        // and the bus geometry agrees with the final inactive readback.
+        if unsafe { self.instance.component().setActive(1) } != kResultOk {
+            return false;
+        }
+        self.activated = true;
+        self.detector_readback_matches(processor) && self.latency_samples() == expected_latency
+    }
+
+    fn restore_detector_configuration(
+        &mut self,
+        processor: &ComPtr<IAudioProcessor>,
+        attempted: usize,
+        previous: DetectorConfiguration,
+    ) -> Result<(), Vst3Error> {
+        if let Err(reason) = self.deactivate_component() {
+            self.report_layout_refusal(&reason);
+            return Err(reason);
+        }
+        if self.detector_readback_matches(processor)
+            && self.set_detector_bus_active(attempted, false)
+            && previous
+                .row
+                .is_none_or(|row| self.set_detector_bus_active(row, true))
+            && self.enable_detector_configuration(processor, previous.latency)
+        {
+            self.publish_detector_geometry(
+                previous.row.map(|row| (row, Vst3LiveAudioPortId::new())),
+            );
+            Ok(())
+        } else {
+            // The component no longer attests to its old layout. Renegotiate
+            // programme and leave all aux inputs disconnected.
+            self.restart_component(0)
+        }
+    }
+
+    fn publish_detector_geometry(&mut self, detector: Option<(usize, Vst3LiveAudioPortId)>) {
+        if let Ok(ports) = &mut self.audio_ports {
+            for (index, port) in ports.iter_mut().enumerate() {
+                if let Some((_, token)) = detector.filter(|(row, _)| *row == index) {
+                    port.availability = Ok(AudioPortIdentity::Vst3Live(token));
+                    port.connection = AudioPortConnection::Detector;
+                    continue;
+                }
+                if matches!(port.availability, Ok(AudioPortIdentity::Vst3Live(_))) {
+                    port.availability = Ok(AudioPortIdentity::Vst3Live(Vst3LiveAudioPortId::new()));
+                }
+                if port.connection == AudioPortConnection::Detector {
+                    port.connection = AudioPortConnection::Disconnected;
+                }
+            }
+        }
+        self.detector = detector;
+        self.processing_start_refusals = 0;
+        self.processing.request_start();
+    }
+
+    pub(crate) fn has_detector_input(&self, identity: Vst3LiveAudioPortId) -> bool {
+        self.activated
+            && self.layout_refusal.is_none()
+            && !self.instance.host.state.component_restart_pending()
+            && self.detector.is_some_and(|(_, active)| active == identity)
+    }
+
+    fn detector_candidate(&self, identity: Vst3LiveAudioPortId) -> Option<usize> {
+        if !self.activated
+            || self.is_instrument
+            || self.layout_refusal.is_some()
+            || self.process_mode != ProcessModes_::kRealtime as int32
+            || self.instance.host.state.component_restart_pending()
+            || !self
+                .input_programme
+                .is_some_and(|binding| binding.channels == 2)
+            || !self
+                .output_programme
+                .is_some_and(|binding| binding.channels == 2)
+        {
+            return None;
+        }
+        let ports = self.audio_ports.as_ref().ok()?;
+        let inputs = &ports[..self.bus_layout.inputs.len()];
+        let binding = ProgrammeBinding::resolve(
+            AudioPortDirection::Input,
+            inputs,
+            &AudioPortIdentity::Vst3Live(identity),
+        )?;
+        let port = &inputs[binding.row];
+        let name = port.name.as_deref().filter(|name| !name.is_empty())?;
+        if binding.channels != 1
+            || port.role != Some(AudioPortRole::Auxiliary)
+            || self.bus_layout.inputs[binding.row].is_main
+            || inputs
+                .iter()
+                .enumerate()
+                .any(|(row, other)| row != binding.row && other.name.as_deref() == Some(name))
+        {
+            return None;
+        }
+        Some(binding.row)
+    }
+
+    fn detector_readback_matches(&self, processor: &ComPtr<IAudioProcessor>) -> bool {
+        let Ok(ports) = &self.audio_ports else {
+            return false;
+        };
+        // SAFETY: only called from exclusive UI-thread activation control.
+        (unsafe {
+            readback_matches(
+                self.instance.component(),
+                processor,
+                &self.bus_layout,
+                ports,
+            )
+        }) && !self.instance.host.state.component_restart_pending()
+    }
+
+    fn set_detector_bus_active(&mut self, row: usize, active: bool) -> bool {
+        let mask = 1u64 << row;
+        if active {
+            // Remember even a refused activation until deactivation confirms it.
+            self.active_input_buses |= mask;
+        }
+        // SAFETY: only called while inactive and with exclusive UI-thread
+        // control, using an input row from the previously verified layout.
+        if unsafe {
+            self.instance.component().activateBus(
+                MediaTypes_::kAudio as int32,
+                BusDirections_::kInput as int32,
+                row as int32,
+                u8::from(active),
+            )
+        } != kResultOk
+        {
+            return false;
+        }
+        if !active {
+            self.active_input_buses &= !mask;
+        }
+        true
+    }
+
     /// Run the reactivation cycles the plugin asked for with `kIoChanged` or
     /// `kReloadComponent`, and report whether any ran.
     ///
@@ -2131,23 +2393,16 @@ impl Vst3Wrapper {
             return Ok(());
         };
 
-        if self.activated {
-            self.force_stop_processing_off_audio_thread();
-            // SAFETY: exclusive control access (`&mut self`, caller's claim);
-            // the component is live and active, and processing was stopped above.
-            unsafe { self.instance.component().setActive(0) };
-            self.activated = false;
+        if let Err(reason) = self.deactivate_component() {
+            self.report_layout_refusal(&reason);
+            return Err(reason);
         }
 
         // SAFETY: the component is initialised and was just made inactive (or
         // already was), `processor` is its own, and `&mut self` is the caller's
         // exclusive claim.
         if let Err(reason) = unsafe { self.configure_and_activate(&processor) } {
-            self.layout_refusal = Some(reason.to_string());
-            self.layout_refusal_reported = false;
-            // The control path's failure reporter is what prints it.
-            signal_pending_process_refusal();
-            signal_pending_service_change();
+            self.report_layout_refusal(&reason);
             return Err(reason);
         }
         if self.layout_refusal.take().is_some() {
@@ -2167,6 +2422,14 @@ impl Vst3Wrapper {
             self.instance.host.state.request_parameters_rescan();
         }
         Ok(())
+    }
+
+    fn report_layout_refusal(&mut self, reason: &Vst3Error) {
+        self.layout_refusal = Some(reason.to_string());
+        self.layout_refusal_reported = false;
+        self.processing.request_stop();
+        signal_pending_process_refusal();
+        signal_pending_service_change();
     }
 
     /// Answer a block the plugin must not be handed, the way ADR 0021 DG-003
@@ -2466,6 +2729,7 @@ impl Vst3Wrapper {
         outputs: &mut [&mut [f32]],
         num_samples: usize,
         parameter_updates: &[HostParameterUpdate],
+        detector: Option<(HostedDetectorBinding, &[f32])>,
     ) {
         if self.layout_refusal.is_some() || !self.activated {
             self.hold_host_parameter_updates(parameter_updates);
@@ -2544,6 +2808,23 @@ impl Vst3Wrapper {
                 in_ptrs.as_mut_ptr(),
             )
         };
+        let mut detector_ptr = self.detector_scratch.as_mut_ptr();
+        if let Some((row, identity)) = self.detector {
+            let buffer = &mut self.input_bus_buffers[row];
+            let destination = &mut self.detector_scratch[..samples];
+            match detector {
+                Some((HostedDetectorBinding::Vst3(token), source))
+                    if token == identity.token()
+                        && !self.instance.host.state.component_restart_pending()
+                        && source.len() >= samples =>
+                {
+                    destination.copy_from_slice(&source[..samples]);
+                    buffer.silenceFlags = 0;
+                }
+                _ => destination.fill(0.0),
+            }
+            buffer.__field0.channelBuffers32 = &mut detector_ptr;
+        }
         // SAFETY: as above, for `out_ptrs` and the boxed output scratch.
         unsafe {
             point_buses_at_scratch(
@@ -2652,7 +2933,7 @@ impl Drop for Vst3Wrapper {
 impl AudioPlugin for Vst3Wrapper {
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], num_samples: usize) {
         self.stage_midi(&[]);
-        self.process_block(inputs, outputs, num_samples, &[]);
+        self.process_block(inputs, outputs, num_samples, &[], None);
     }
 
     /// Write a parameter the way VST3 requires a host to: the controller is told
@@ -2883,7 +3164,7 @@ impl HostedPluginRuntime for Vst3Wrapper {
     }
 
     fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
-        if self.activated {
+        if self.activated && self.layout_refusal.is_none() {
             self.audio_ports.as_deref().map_err(|reason| *reason)
         } else {
             Err(AudioPortLayoutUnavailable::Inactive)
@@ -2976,7 +3257,7 @@ impl HostedPluginRuntime for Vst3Wrapper {
         parameter_updates: &[HostParameterUpdate],
     ) {
         self.stage_midi(&[]);
-        self.process_block(inputs, outputs, num_samples, parameter_updates);
+        self.process_block(inputs, outputs, num_samples, parameter_updates, None);
     }
 
     fn process_with_midi_and_parameters(
@@ -2988,7 +3269,20 @@ impl HostedPluginRuntime for Vst3Wrapper {
         parameter_updates: &[HostParameterUpdate],
     ) {
         self.stage_midi(midi_events);
-        self.process_block(inputs, outputs, num_samples, parameter_updates);
+        self.process_block(inputs, outputs, num_samples, parameter_updates, None);
+    }
+
+    fn process_with_detector(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        detector: Option<(HostedDetectorBinding, &[f32])>,
+    ) {
+        self.stage_midi(midi_events);
+        self.process_block(inputs, outputs, num_samples, parameter_updates, detector);
     }
 
     fn poll_latency_change(&mut self) -> Result<Option<u32>, PluginError> {

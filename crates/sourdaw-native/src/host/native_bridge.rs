@@ -23,8 +23,8 @@ use daw_dsp::crumbs::types::{CrumbsCommand, CrumbsMode, RecordState};
 use daw_engine::midi::channel_message_shedding::push_keeping_held_events;
 use daw_engine::midi_fx::MidiEventBuffer;
 use daw_engine::plugin_slot::{
-    CaptureInputBlock, DetectorInput, MidiChannelMessage, MidiNoteEvent, NativePlugin,
-    TransportState,
+    CaptureInputBlock, DetectorBinding, DetectorInput, MidiChannelMessage, MidiNoteEvent,
+    NativePlugin, TransportState,
 };
 use daw_engine::{CaptureFirstInput, CapturePeriodObservation};
 use daw_plugin_host::traits::ClapDetectorBinding;
@@ -2379,9 +2379,16 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
                 let mut outputs: [&mut [f32]; 2] = [&mut out_l[..n], &mut out_r[..n]];
                 let detector = detector.map(|input| {
                     (
-                        ClapDetectorBinding {
-                            layout: input.layout,
-                            channel: input.channel,
+                        match input.binding {
+                            DetectorBinding::Clap { layout, channel } => {
+                                daw_plugin_host::HostedDetectorBinding::Clap(ClapDetectorBinding {
+                                    layout,
+                                    channel,
+                                })
+                            }
+                            DetectorBinding::Vst3 { token } => {
+                                daw_plugin_host::HostedDetectorBinding::Vst3(token)
+                            }
                         },
                         input.samples,
                     )

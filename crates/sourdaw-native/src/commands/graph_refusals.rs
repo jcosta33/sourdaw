@@ -223,6 +223,10 @@ pub(crate) enum GraphRefusal {
     DetectorArrival,
     DetectorScheduledOnly,
     DetectorOfflinePort,
+    DetectorOfflineVst3,
+    DetectorVst3Standalone,
+    DetectorVst3Busy,
+    DetectorVst3Setup(String),
 
     PreviewTargetOffStrip,
     PreviewTargetNotGrandBoule,
@@ -648,16 +652,20 @@ impl fmt::Display for GraphRefusal {
                 f.write_str("Graph batch requires a timeline material lease")
             }
 
-            Self::DetectorEndpoint => f.write_str("CLAP detector source, strip or live effect is absent"),
-            Self::DetectorStale => f.write_str("CLAP detector endpoint generation or identity is stale"),
-            Self::DetectorPort => f.write_str("CLAP detector needs a unique mono auxiliary input on a stereo effect"),
-            Self::DetectorUnavailable => f.write_str("CLAP detector target could not be inspected on the control path"),
-            Self::DetectorDuplicate => f.write_str("A CLAP detector route is already connected"),
-            Self::DetectorRequiresStopped => f.write_str("CLAP detector edits require a settled stopped transport"),
-            Self::DetectorArrival => f.write_str("CLAP detector route cannot align this arrival path"),
+            Self::DetectorEndpoint => f.write_str("Hosted detector source, strip or live effect is absent"),
+            Self::DetectorStale => f.write_str("Hosted detector endpoint generation or identity is stale"),
+            Self::DetectorPort => f.write_str("Hosted detector needs a unique mono auxiliary input on a stereo effect"),
+            Self::DetectorUnavailable => f.write_str("Hosted detector target could not be inspected on the control path"),
+            Self::DetectorDuplicate => f.write_str("A hosted detector route is already connected"),
+            Self::DetectorRequiresStopped => f.write_str("Hosted detector edits require a settled stopped transport"),
+            Self::DetectorArrival => f.write_str("Hosted detector route cannot align this arrival path"),
             Self::DetectorScheduledOnly => {
-                f.write_str("CLAP detector routing requires scheduled inputs without capture monitoring")
+                f.write_str("Hosted detector routing requires scheduled inputs without capture monitoring")
             }
+            Self::DetectorOfflineVst3 => f.write_str("Offline rendering does not support VST3 detector routes"),
+            Self::DetectorVst3Standalone => f.write_str("VST3 detector setup requires a standalone graph batch"),
+            Self::DetectorVst3Busy => f.write_str("VST3 detector setup and graph publication require exclusive admission"),
+            Self::DetectorVst3Setup(reason) => write!(f, "VST3 detector setup failed: {reason}"),
             Self::DetectorOfflinePort => f.write_str("Offline CLAP instance could not resolve the detector input"),
 
             Self::PreviewTargetOffStrip => {
