@@ -3373,53 +3373,6 @@ mod capture_seam_tests {
     }
 
     #[test]
-    fn rapid_capture_periods_publish_the_latest_feed_before_any_render_callback() {
-        let _opens = counted_opens();
-        let (mut engine, feeds, commands) = lifecycle_engine(false);
-        for id in 0..4 {
-            engine.register_capture_consumer(id).unwrap();
-            owner_settled(&engine);
-            if id < 3 {
-                engine.unregister_capture_consumer(id).unwrap();
-                owner_settled(&engine);
-            }
-        }
-        assert_eq!(OPENS_ATTEMPTED.load(Ordering::SeqCst), 4);
-        assert!(
-            engine.drain_engine_events().is_empty(),
-            "handoff pressure is not a device refusal"
-        );
-        let (retired, _retired_rx) = RingBuffer::new(65);
-        let scheduler = crate::scheduler::AudioScheduler::new(commands, retired, ENGINE_RATE);
-        let mut renderer = super::DeviceRenderer::new(
-            scheduler,
-            feeds,
-            Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            super::new_output_buffer_frames_slot(),
-            super::new_output_path_frames_slot(),
-            crate::capture_clock::CaptureClock::new(),
-            ENGINE_RATE,
-        );
-        let mut data = [0.0; RENDER_READ * DEVICE_CHANNELS];
-        assert_no_alloc::assert_no_alloc(|| renderer.render(&mut data, DEVICE_CHANNELS, 0));
-        let latest = renderer
-            .capture_feed
-            .as_ref()
-            .expect("first callback adopts latest period");
-        assert_eq!(latest.left[0], 4.0, "first render must serve latest period");
-        assert!(engine.input_latency_frames() > 0);
-        assert_eq!(INPUT_DROPS.load(Ordering::SeqCst), 3);
-        assert_eq!(OUTPUT_DROPS.load(Ordering::SeqCst), 0);
-        drop(engine);
-        assert_eq!(INPUT_DROPS.load(Ordering::SeqCst), 4);
-        assert_eq!(OUTPUT_DROPS.load(Ordering::SeqCst), 1);
-        assert!(
-            !WRONG_DROP_THREAD.load(Ordering::SeqCst),
-            "streams stop on owner thread"
-        );
-    }
-
-    #[test]
     fn reopened_capture_keeps_the_matching_retrospective_control() {
         let _opens = counted_opens();
         let (mut engine, mut feeds, _commands) = lifecycle_engine(false);
@@ -3605,6 +3558,61 @@ mod capture_seam_tests {
             fn as_any_mut(&mut self) -> &mut dyn Any {
                 self
             }
+        }
+
+        #[test]
+        fn rapid_capture_periods_publish_the_latest_feed_before_any_render_callback() {
+            let _opens = counted_opens();
+            let (mut engine, feeds, commands) = lifecycle_engine(false);
+            let witness = CaptureWitness::new();
+            engine
+                .add_plugin_with_id(3, Box::new(CaptureWitnessPlugin(Arc::clone(&witness))))
+                .unwrap();
+            for id in 0..4 {
+                engine.register_capture_consumer(id).unwrap();
+                owner_settled(&engine);
+                if id < 3 {
+                    engine.unregister_capture_consumer(id).unwrap();
+                    owner_settled(&engine);
+                }
+            }
+            assert_eq!(OPENS_ATTEMPTED.load(Ordering::SeqCst), 4);
+            assert!(
+                engine.drain_engine_events().is_empty(),
+                "handoff pressure is not a device refusal"
+            );
+            let (retired, _retired_rx) = RingBuffer::new(65);
+            let scheduler = crate::scheduler::AudioScheduler::new(commands, retired, ENGINE_RATE);
+            let mut renderer = super::super::DeviceRenderer::new(
+                scheduler,
+                feeds,
+                Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                super::super::new_output_buffer_frames_slot(),
+                super::super::new_output_path_frames_slot(),
+                crate::capture_clock::CaptureClock::new(),
+                ENGINE_RATE,
+            );
+            let mut data = [0.0; RENDER_READ * DEVICE_CHANNELS];
+            assert_no_alloc::assert_no_alloc(|| renderer.render(&mut data, DEVICE_CHANNELS, 0));
+            let latest = renderer
+                .capture_feed
+                .as_ref()
+                .expect("first callback adopts latest period");
+            witness.assert_served_pcm(4.0);
+            assert_eq!(
+                latest.left[0], 0.75,
+                "monitor sees the latest monitor block"
+            );
+            assert!(engine.input_latency_frames() > 0);
+            assert_eq!(INPUT_DROPS.load(Ordering::SeqCst), 3);
+            assert_eq!(OUTPUT_DROPS.load(Ordering::SeqCst), 0);
+            drop(engine);
+            assert_eq!(INPUT_DROPS.load(Ordering::SeqCst), 4);
+            assert_eq!(OUTPUT_DROPS.load(Ordering::SeqCst), 1);
+            assert!(
+                !WRONG_DROP_THREAD.load(Ordering::SeqCst),
+                "streams stop on owner thread"
+            );
         }
 
         struct CapturePeriodHarness {
