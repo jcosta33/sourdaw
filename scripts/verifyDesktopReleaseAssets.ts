@@ -170,8 +170,11 @@ function readManifest(value: unknown, version: string, revision: string): Deskto
     return assets;
 }
 
-async function checkCandidateFiles(root: string, assets: readonly DesktopAsset[]): Promise<void> {
-    const names = [MANIFEST, ...assets.flatMap(({ name, target }) => [name, `${target.format}.json`])];
+function packageAndReceiptNames(assets: readonly Pick<DesktopAsset, 'name' | 'target'>[]): string[] {
+    return assets.flatMap(({ name, target }) => [name, `${target.format}.json`]);
+}
+
+async function checkCandidateFiles(root: string, names: readonly string[]): Promise<void> {
     if (new Set(names.map((name) => name.toLowerCase())).size !== names.length) {
         fail('candidate filenames must be unique ignoring case');
     }
@@ -237,29 +240,50 @@ function checkReceipt(receipt: unknown, asset: DesktopAsset, revision: string): 
     checkSmokeObservations(receipt, target.platform, label);
 }
 
-async function checkAsset(root: string, asset: DesktopAsset): Promise<void> {
+async function hashAsset(root: string, name: string, expectedSize: number): Promise<string> {
     const hash = createHash('sha256');
     let size = 0;
-    for await (const chunk of readCandidateFile(root, asset.name, asset.size)) {
+    for await (const chunk of readCandidateFile(root, name, expectedSize)) {
         size += chunk.length;
         hash.update(chunk);
     }
-    if (size !== asset.size) {
-        fail(`${asset.name}: size does not match the manifest`);
+    if (size !== expectedSize) {
+        fail(`${name}: size does not match the manifest`);
     }
-    if (hash.digest('hex') !== asset.sha256) {
-        fail(`${asset.name}: SHA-256 does not match the manifest`);
+    return hash.digest('hex');
+}
+
+async function printManifest(root: string, version: string, revision: string): Promise<void> {
+    const packages = TARGETS.map((target) => ({ target, name: target.assetName(version) }));
+    await checkCandidateFiles(root, packageAndReceiptNames(packages));
+    const assets = [];
+    for (const { target, name } of packages) {
+        const metadata = await lstat(join(root, name));
+        const { size } = metadata;
+        checkReleaseAssetLimit(name, size);
+        if (size === 0) {
+            fail(`${name}: package must be nonempty`);
+        }
+        const sha256 = await hashAsset(root, name, size);
+        const receipt = await readJson(root, `${target.format}.json`);
+        checkReceipt(receipt, { target, name, size, sha256 }, revision);
+        assets.push({ format: target.format, platform: target.platform, arch: target.arch, name, size, sha256 });
     }
+    const manifest = { schemaVersion: 1, version, sourceRevision: revision, assets };
+    process.stdout.write(`${JSON.stringify(manifest, null, 2)}\n`);
 }
 
 async function main(args: readonly string[]): Promise<void> {
-    const usage = 'Usage: node scripts/verifyDesktopReleaseAssets.ts <candidate-directory> <X.Y.Z> <40-hex-sha>';
+    const usage =
+        'Usage: node scripts/verifyDesktopReleaseAssets.ts [--print-manifest] <candidate-directory> <X.Y.Z> <40-hex-sha>';
     if (args.length === 1 && args[0] === '--help') {
         process.stdout.write(`${usage}\n`);
         return;
     }
-    const [root, version, revision] = args;
-    if (args.length !== 3 || root === undefined || version === undefined || revision === undefined) {
+    const assemble = args[0] === '--print-manifest';
+    const positional = assemble ? args.slice(1) : args;
+    const [root, version, revision] = positional;
+    if (positional.length !== 3 || root === undefined || version === undefined || revision === undefined) {
         fail(usage);
     }
     if (formatSemanticVersion(parseSemanticVersion(version, 'Expected version')) !== version) {
@@ -271,12 +295,18 @@ async function main(args: readonly string[]): Promise<void> {
     if (!(await lstat(root)).isDirectory()) {
         fail('expected a regular candidate directory');
     }
+    if (assemble) {
+        await printManifest(root, version, revision);
+        return;
+    }
     const assets = readManifest(await readJson(root, MANIFEST), version, revision);
-    await checkCandidateFiles(root, assets);
+    await checkCandidateFiles(root, [MANIFEST, ...packageAndReceiptNames(assets)]);
     for (const asset of assets) {
         const receipt = await readJson(root, `${asset.target.format}.json`);
         checkReceipt(receipt, asset, revision);
-        await checkAsset(root, asset);
+        if ((await hashAsset(root, asset.name, asset.size)) !== asset.sha256) {
+            fail(`${asset.name}: SHA-256 does not match the manifest`);
+        }
     }
     process.stdout.write(`Verified four desktop asset digests and smoke receipts for ${version} at ${revision}\n`);
 }
