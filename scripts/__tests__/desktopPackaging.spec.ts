@@ -16,7 +16,7 @@ import {
     resolvePackagedResourcesPath,
     type AfterPackContext,
 } from '../flipElectronFuses';
-import { readPackagedRuntimeProvenance } from '../smokeDesktopPackage';
+import { packageReceipt, readPackagedRuntimeProvenance } from '../smokeDesktopPackage';
 
 vi.mock('@electron/fuses', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@electron/fuses')>()),
@@ -185,11 +185,26 @@ describe('installed desktop runtime provenance', () => {
             platform: 'darwin',
             arch: 'arm64',
             launch: 'Contents/MacOS/Sourdaw',
+            formats: ['dmg', 'zip'],
             library: 'Contents/Frameworks/Sourdaw Framework.framework/Versions/A/Libraries/libffmpeg.dylib',
             legal: 'Contents/Resources/legal',
         },
-        { platform: 'win32', arch: 'x64', launch: 'Sourdaw.exe', library: 'ffmpeg.dll', legal: 'resources/legal' },
-        { platform: 'linux', arch: 'x64', launch: 'AppRun', library: 'libffmpeg.so', legal: 'resources/legal' },
+        {
+            platform: 'win32',
+            arch: 'x64',
+            launch: 'Sourdaw.exe',
+            formats: ['nsis'],
+            library: 'ffmpeg.dll',
+            legal: 'resources/legal',
+        },
+        {
+            platform: 'linux',
+            arch: 'x64',
+            launch: 'AppRun',
+            formats: ['appimage'],
+            library: 'libffmpeg.so',
+            legal: 'resources/legal',
+        },
     ] as const;
 
     function installedFixture(layout: (typeof layouts)[number]) {
@@ -216,7 +231,10 @@ describe('installed desktop runtime provenance', () => {
             licenseSha256: digest(notices['electron-LICENSE.txt']),
             targets: ELECTRON_RUNTIME_CONTRACT.targets.map((target) => ({
                 ...target,
-                noticesSha256: digest(notices['electron-LICENSES.chromium.html']),
+                noticesSha256:
+                    target.platform === layout.platform && target.arch === layout.arch
+                        ? digest(notices['electron-LICENSES.chromium.html'])
+                        : target.noticesSha256,
             })),
         };
         return { binary: join(root, layout.launch), contract, legal, library, notices };
@@ -237,6 +255,17 @@ describe('installed desktop runtime provenance', () => {
             ]),
         });
         expect(result.files).toHaveLength(7);
+        for (const format of layout.formats) {
+            const head = 'a'.repeat(40);
+            const artifact = { name: format, sha256: digest(format) };
+            expect(packageReceipt(head, format, 'passed', artifact, result)).toMatchObject({
+                head,
+                format,
+                artifact,
+                status: 'passed',
+                runtimeProvenance: result,
+            });
+        }
     });
 
     it('refuses an installed Chromium notice that differs from the pinned target', async () => {

@@ -302,7 +302,7 @@ async function verifyInstalledApp(
     }
 }
 
-function packageReceipt(
+export function packageReceipt(
     head: string,
     format: Format,
     status: ReceiptStatus,
