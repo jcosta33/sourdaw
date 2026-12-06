@@ -2410,6 +2410,59 @@ describe('startNativeLiveGraphSession', () => {
         expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
     });
 
+    it('releases staged native input when the fallback topology is refused', async () => {
+        trackStore.set({
+            tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        vi.mocked(readSettledDefaultMonitorTrackIds).mockReturnValue(['mic']);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({
+                ...APPLIED,
+                engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
+                admittedBatch: 5,
+            })
+            .mockResolvedValueOnce({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'fallback topology refused',
+            });
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({
+            ...rollingReading(0),
+            playing: false,
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:2',
+            batchesApplied: 5,
+            inputMonitorReady: true,
+        });
+
+        const result = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+        expect(result).toEqual({ outcome: 'declined', reason: 'fallback topology refused' });
+        expect(appliedBatches()).toHaveLength(3);
+        expect(appliedBatches()[0]?.commands).toContainEqual({
+            kind: 'set-track-input-monitoring',
+            trackId: 'mic',
+            enabled: true,
+        });
+        expect(appliedBatches()[1]?.replaceTopology).toBe(true);
+        expect(appliedBatches()[1]?.commands).not.toContainEqual({
+            kind: 'set-track-input-monitoring',
+            trackId: 'mic',
+            enabled: true,
+        });
+        expect(appliedBatches()[2]?.commands).toEqual([
+            { kind: 'set-track-input-monitoring', trackId: 'mic', enabled: false },
+        ]);
+        expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(mocks.openedBackends.map((backend) => backend.disposed)).toEqual([true]);
+    });
+
     it('keeps revoking native capture after a busy reply to monitoring Off', async () => {
         trackStore.set({
             tracks: [createTrack({ id: 'mic', inputMonitoring: 'on' })],
