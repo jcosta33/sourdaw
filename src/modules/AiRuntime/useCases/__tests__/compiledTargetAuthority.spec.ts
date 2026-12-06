@@ -2709,6 +2709,23 @@ describe('compiled mute and solo targets read every stated numeric track positio
             expect(result.rejections).toEqual([{ index: 0, name: 'renameTrack', reason: UNAUTHORIZED_TRACK }]);
         });
 
+        it('refuses muteTrack selection fallback while admitting renameTrack in "Mute track 2 to match this track. Rename Vocals to Track 2."', () => {
+            const result = compileAndBridge(
+                'Mute track 2 to match this track. Rename Vocals to Track 2.',
+                [
+                    trackItem('muteTrack', mixVocals, { muted: true }),
+                    trackItem('renameTrack', mixVocals, { name: 'Track 2' }),
+                ],
+                [],
+                { ...mixContext, selectedTrackId: mixVocals.id }
+            );
+
+            expect(result.actions).toEqual([
+                { type: 'renameTrack', payload: { trackId: mixVocals.id, name: 'Track 2' } },
+            ]);
+            expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNAUTHORIZED_TRACK }]);
+        });
+
         const vocalsSynth = { id: 'device-mix-vocals-synth', type: 'builtin-synth', bypassed: false, name: 'Synth #1' };
         const synthVocals = createTrack({ id: 'track-synth-vocals', name: 'Vocals', devices: [vocalsSynth] });
         const synthKeys = createTrack({ id: 'track-synth-keys', name: 'Keys', kind: 'midi', devices: [] });

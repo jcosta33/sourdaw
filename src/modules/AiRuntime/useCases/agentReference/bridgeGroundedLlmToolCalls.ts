@@ -235,7 +235,6 @@ type GroundToolCallInput = {
     /** Whether the batch as a whole may take the plan-created object evidence route. */
     admitsPlanCreatedObjects: boolean;
     batchLocalCreationBindings: ReadonlyMap<string, BatchLocalCreationBinding>;
-    batchWrittenValueTexts: readonly string[];
     call: ToolCallResult;
     catalog: GroundingCatalog;
     /** The batch's compiled target authority, which reads the request once for every call sharing its terms. */
@@ -4676,7 +4675,6 @@ function resolvePlanCreatedObjectAdmission({
     prompt,
 }: {
     batchLocalCreationBindings: ReadonlyMap<string, BatchLocalCreationBinding>;
-    batchWrittenValueTexts: readonly string[];
     call: ToolCallResult;
     declaredBatchLocalCreationBindings: ReadonlyMap<string, BatchLocalCreationBinding>;
     declaredBindingsByCallIndex: ReadonlyMap<number, BatchLocalCreationBinding>;
@@ -4820,7 +4818,6 @@ function groundToolCall({
     actionOrdinal,
     admitsPlanCreatedObjects,
     batchLocalCreationBindings,
-    batchWrittenValueTexts,
     call,
     catalog,
     compiledSelectorTerms,
@@ -5270,7 +5267,7 @@ function groundToolCall({
                               : targetPrompt,
                       instructionRange: instruction,
                       prompt,
-                      valueTexts: batchWrittenValueTexts,
+                      valueTexts: getWrittenValueTexts(call),
                   };
         if (
             numericPromptScope !== null &&
@@ -8348,13 +8345,12 @@ function bridgeUnrefinedLlmToolCalls(
     const acceptedGroundedCalls: ToolCallResult[] = [];
     const visibleBindings = new Map<string, BatchLocalCreationBinding>();
     const visiblePlannedTrackCreations: ToolCallResult[] = [];
-    const batchWrittenValueTexts = getBatchWrittenValueTexts(effectiveCalls);
     const compiledTargetAdmission = createCompiledTargetAdmission({
         catalog,
         compilerExcludedIds,
         prompt,
         requestProtections,
-        valueTexts: batchWrittenValueTexts,
+        valueTexts: getBatchWrittenValueTexts(effectiveCalls),
     });
     let prospectiveContext = context;
     for (const [index, providerCall] of effectiveCalls.entries()) {
@@ -8432,7 +8428,6 @@ function bridgeUnrefinedLlmToolCalls(
                         createdObjectRequestIndexes.has(index) ||
                         createdTargetIntent === 'matched'),
                 batchLocalCreationBindings: visibleBindings,
-                batchWrittenValueTexts,
                 call,
                 catalog,
                 compiledSelectorTerms: compiledSelectorTermsByCallIndex.get(index),
