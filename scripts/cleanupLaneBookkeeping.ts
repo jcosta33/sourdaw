@@ -154,23 +154,28 @@ export function ownedGuardReceipt(primaryRoot: string, identity: LaneIdentity): 
         return null;
     }
     const receipt = parseGuardFailureReceipt(file.bytes.toString('utf8'), path);
-    const matchesIdentity =
-        identity.customLaneId !== undefined
-            ? guardReceiptBelongsToCustomLane(receipt, identity)
-            : receipt.headSha === identity.head &&
-              (identity.branch === undefined || receipt.branch === identity.branch) &&
-              (receipt.cwd === undefined || receipt.cwd === identity.path);
+    let matchesIdentity: boolean;
+    if (identity.customLaneId !== undefined) {
+        matchesIdentity = guardReceiptBelongsToCustomLane(receipt, identity);
+    } else {
+        matchesIdentity =
+            receipt.headSha === identity.head &&
+            (identity.branch === undefined || receipt.branch === identity.branch) &&
+            (receipt.cwd === undefined || receipt.cwd === identity.path);
+    }
     return matchesIdentity ? fingerprint(file) : null;
 }
 
 function removedWorktreeAbsent(record: CleanupRecord, port: CleanupPort): boolean {
     const path = record.identity.path;
-    const roots = ['worktrees', 'review-worktrees'].map((name) => join(record.primaryRoot, '.agents', name));
-    const managed = roots.some((root) => path !== root && inside(root, path));
-    const safe =
-        record.identity.customLaneId === undefined
-            ? managed && realpathSync(dirname(path)) === dirname(path)
-            : isCustomCleanupPath(record.primaryRoot, path, record.identity.customLaneId);
+    let safe: boolean;
+    if (record.identity.customLaneId === undefined) {
+        const roots = ['worktrees', 'review-worktrees'].map((name) => join(record.primaryRoot, '.agents', name));
+        const managed = roots.some((root) => path !== root && inside(root, path));
+        safe = managed && realpathSync(dirname(path)) === dirname(path);
+    } else {
+        safe = isCustomCleanupPath(record.primaryRoot, path, record.identity.customLaneId);
+    }
     if (!safe) {
         throw new LaneSafetyRefusal('queued worktree removal path is not canonical within managed roots');
     }

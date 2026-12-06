@@ -236,10 +236,12 @@ export function openLane(
     explicitPath?: string
 ): string {
     const branch = laneBranchName(type, issue, slug);
-    const lanePath =
-        explicitPath === undefined
-            ? join(port.primaryRoot(), '.agents', 'worktrees', laneDirectoryName(type, issue, slug))
-            : port.explicitLanePath?.(explicitPath);
+    let lanePath: string | undefined;
+    if (explicitPath === undefined) {
+        lanePath = join(port.primaryRoot(), '.agents', 'worktrees', laneDirectoryName(type, issue, slug));
+    } else {
+        lanePath = port.explicitLanePath?.(explicitPath);
+    }
     if (lanePath === undefined || (explicitPath !== undefined && port.registerExplicitLane === undefined)) {
         fail('explicit lane checkout paths are unavailable');
     }

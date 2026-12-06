@@ -262,7 +262,7 @@ describe('explicit lane checkout paths', () => {
             const path = join(workspace, slug, 'sourdaw');
             openLane('fix', undefined, slug, 'glm-5.3', fixture.port, undefined, path);
             // Give a head-targeted cleanup a different commit for each same-basename checkout.
-            fixture.gitAt(path, ['commit', '--allow-empty', '-m', 'fix: ' + slug]);
+            fixture.gitAt(path, ['commit', '--allow-empty', '-m', `fix: ${slug}`]);
             const lane = detectAuthorLane(path);
             if (lane === undefined) {
                 throw new Error(`guard did not recognize ${path}`);
@@ -314,21 +314,23 @@ describe('explicit lane checkout paths', () => {
                 serialize: (operation) => operation(),
                 removal: {
                     ...removal,
-                    pullRequests: (branch) =>
-                        branch === first.branch
-                            ? [
-                                  {
-                                      number: 42,
-                                      state: 'MERGED',
-                                      isDraft: false,
-                                      headRefName: first.branch,
-                                      headRefOid: first.headSha,
-                                      headRepository: 'jcosta33/sourdaw',
-                                      baseRefName: 'main',
-                                      mergedAt: '2026-11-24T00:00:00Z',
-                                  },
-                              ]
-                            : [],
+                    pullRequests: (branch) => {
+                        if (branch !== first.branch) {
+                            return [];
+                        }
+                        return [
+                            {
+                                number: 42,
+                                state: 'MERGED',
+                                isDraft: false,
+                                headRefName: first.branch,
+                                headRefOid: first.headSha,
+                                headRepository: 'jcosta33/sourdaw',
+                                baseRefName: 'main',
+                                mergedAt: '2026-11-24T00:00:00Z',
+                            },
+                        ];
+                    },
                 },
             },
             first.headSha
@@ -423,6 +425,8 @@ describe('explicit lane checkout paths', () => {
         try {
             for (const [path, reason] of [
                 ['relative/sourdaw', /absolute/],
+                [join(external, 'line\nbreak'), /control characters/],
+                [join(external, 'delete\x7Fcharacter'), /control characters/],
                 [occupied, /already exists/],
                 [fixture.root, /already exists/],
                 [join(fixture.root, 'module', 'sourdaw'), /primary checkout/],

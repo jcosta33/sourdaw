@@ -339,12 +339,13 @@ function locateAgentWorktree(target: string, verb: string, port: LaneRemovalPort
     if (port.active(target)) {
         refuse('worktree is active in another process');
     }
-    if (customLaneId !== undefined && hasNestedWorktree(canonicalTarget, worktrees)) {
+    if (customLaneId === undefined) {
+        return lane;
+    }
+    if (hasNestedWorktree(canonicalTarget, worktrees)) {
         refuse('explicit lane contains a registered worktree');
     }
-    return customLaneId === undefined
-        ? lane
-        : { ...lane, customLane: { primaryRoot: canonicalRoot, id: customLaneId } };
+    return { ...lane, customLane: { primaryRoot: canonicalRoot, id: customLaneId } };
 }
 
 /**
@@ -664,7 +665,7 @@ export function laneIdentity(lane: Worktree, customLaneId?: string): LaneIdentit
         head: lane.head,
         branch: lane.branch,
         detached: lane.detached,
-        ...(customLaneId === undefined ? {} : { customLaneId }),
+        customLaneId,
         directory: { dev: directory.dev, ino: directory.ino, birthtimeMs: directory.birthtimeMs },
     };
 }

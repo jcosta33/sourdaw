@@ -20,7 +20,7 @@ import { freemem, platform, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, extname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { detectAuthorLane, type DetectedLane } from './customLanePath.ts';
+import { locateGuardWorktree, readCustomLaneId } from './customLanePath.ts';
 import {
     readServingCheckoutMarker,
     SOURDAW_E2E_PORT_ENV,
@@ -2649,7 +2649,45 @@ export function hasExplicitTarget(args: string[]): boolean {
     });
 }
 
-export { detectAuthorLane, type DetectedLane };
+export type DetectedLane = {
+    primaryRoot: string;
+    laneName: string;
+    branch: string;
+    headSha: string;
+    worktreePath: string;
+};
+
+const defaultCapture = (command: string, args: string[], cwd?: string): string =>
+    spawnCapture(command, args, { cwd, trim: false });
+
+export function detectAuthorLane(
+    cwd: string = process.cwd(),
+    capture: (command: string, args: string[], cwd?: string) => string = defaultCapture,
+    resolveExisting: (path: string) => string = realpathSync
+): DetectedLane | undefined {
+    let checkout: ReturnType<typeof locateGuardWorktree>;
+    try {
+        checkout = locateGuardWorktree(cwd, capture, resolveExisting);
+    } catch {
+        return undefined;
+    }
+    if (checkout === undefined) {
+        return undefined;
+    }
+    const { primaryRoot, toplevel, canonicalToplevel, managed } = checkout;
+    // Invalid registration is a refusal. Running without a receipt would bypass recovery.
+    const laneName = readCustomLaneId(primaryRoot, canonicalToplevel) ?? (managed ? basename(toplevel) : undefined);
+    if (laneName === undefined) {
+        return undefined;
+    }
+    return {
+        primaryRoot,
+        laneName,
+        branch: capture('git', ['rev-parse', '--abbrev-ref', 'HEAD'], cwd).trim(),
+        headSha: capture('git', ['rev-parse', 'HEAD'], cwd).trim(),
+        worktreePath: managed ? toplevel : canonicalToplevel,
+    };
+}
 
 export type WriteGuardFailureReceiptPorts = {
     writeFileSync?: typeof writeFileSync;

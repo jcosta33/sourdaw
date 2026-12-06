@@ -2,11 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { constants, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
-import { resolvePrimaryRoot, spawnCapture } from './githubAppIdentity.ts';
+import { resolvePrimaryRoot } from './githubAppIdentity.ts';
 import { canonicalPath, containsPath, fail } from './prContract.ts';
 
 const RECORD_FILE = 'sourdaw-custom-lane.json';
-const UNSAFE_PATH = /[\x00-\x1f\x7f]/;
+
+function hasControlCharacters(path: string): boolean {
+    for (const character of path) {
+        const code = character.charCodeAt(0);
+        if (code < 32 || code === 127) {
+            return true;
+        }
+    }
+    return false;
+}
 
 export function isCustomLaneId(value: unknown): value is string {
     return typeof value === 'string' && /^custom-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
@@ -47,7 +56,7 @@ function managedWorktreeParent(primaryRoot: string): string {
 function safeExternalPath(primaryRoot: string, path: string): boolean {
     return (
         isAbsolute(path) &&
-        !UNSAFE_PATH.test(path) &&
+        !hasControlCharacters(path) &&
         !containsPath(primaryRoot, path) &&
         !containsPath(path, primaryRoot) &&
         canonicalDestination(path) === path &&
@@ -56,7 +65,7 @@ function safeExternalPath(primaryRoot: string, path: string): boolean {
 }
 
 export function resolveExplicitLanePath(requested: string, primaryRoot: string, registered: readonly string[]): string {
-    if (!isAbsolute(requested) || UNSAFE_PATH.test(requested)) {
+    if (!isAbsolute(requested) || hasControlCharacters(requested)) {
         fail('--path requires an absolute checkout path without control characters');
     }
     const absolute = resolve(requested);
@@ -64,7 +73,7 @@ export function resolveExplicitLanePath(requested: string, primaryRoot: string, 
         fail(`lane already exists: ${absolute}`);
     }
     const target = canonicalDestination(absolute);
-    if (UNSAFE_PATH.test(target)) {
+    if (hasControlCharacters(target)) {
         fail('--path must resolve to a checkout path without control characters');
     }
     if (
@@ -205,54 +214,18 @@ export function customLaneStillBound(
     );
 }
 
-export type DetectedLane = {
-    primaryRoot: string;
-    laneName: string;
-    branch: string;
-    headSha: string;
-    worktreePath: string;
-};
-
-const defaultCapture = (command: string, args: string[], cwd?: string): string =>
-    spawnCapture(command, args, { cwd, trim: false });
-
-export function detectAuthorLane(
-    cwd: string = process.cwd(),
-    capture: (command: string, args: string[], cwd?: string) => string = defaultCapture,
-    resolveExisting: (path: string) => string = realpathSync
-): DetectedLane | undefined {
-    let primaryRoot: string;
-    let toplevel: string;
-    try {
-        primaryRoot = resolvePrimaryRoot(capture, cwd, resolveExisting);
-        toplevel = capture('git', ['rev-parse', '--show-toplevel'], cwd).replace(/\r?\n$/, '');
-    } catch {
-        return undefined;
-    }
-    const canonicalCwd = canonicalPath(cwd, resolveExisting);
+export function locateGuardWorktree(
+    cwd: string,
+    capture: (command: string, args: string[], cwd?: string) => string,
+    resolveExisting: (path: string) => string
+) {
+    const primaryRoot = resolvePrimaryRoot(capture, cwd, resolveExisting);
+    const toplevel = capture('git', ['rev-parse', '--show-toplevel'], cwd).replace(/\r?\n$/, '');
     const canonicalToplevel = canonicalPath(toplevel, resolveExisting);
-    if (!containsPath(canonicalToplevel, canonicalCwd)) {
+    if (!containsPath(canonicalToplevel, canonicalPath(cwd, resolveExisting))) {
         return undefined;
     }
     const worktreesDir = canonicalPath(managedWorktreeParent(primaryRoot), resolveExisting);
     const managed = containsPath(worktreesDir, canonicalToplevel) && canonicalToplevel !== worktreesDir;
-    // An invalid registration is a refusal. Running the command without a receipt would bypass
-    // verification recovery for that lane.
-    const laneName = readCustomLaneId(primaryRoot, canonicalToplevel) ?? (managed ? basename(toplevel) : undefined);
-    if (laneName === undefined) {
-        return undefined;
-    }
-    try {
-        const branch = capture('git', ['rev-parse', '--abbrev-ref', 'HEAD'], cwd).trim();
-        const headSha = capture('git', ['rev-parse', 'HEAD'], cwd).trim();
-        return {
-            primaryRoot,
-            laneName,
-            branch,
-            headSha,
-            worktreePath: managed ? toplevel : canonicalToplevel,
-        };
-    } catch {
-        return undefined;
-    }
+    return { primaryRoot, toplevel, canonicalToplevel, managed };
 }
