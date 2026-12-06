@@ -79,14 +79,21 @@ import { resolveTrackClipsWithComping } from '../offlineRender/resolveTrackClips
 
 import { frozenBake } from './frozenBake';
 import { isLiveClip, LIVE_REGION_START_BEAT } from './isLiveClip';
+import { loopSeamFrames, type LoopSeconds } from './loopSeamFrames';
 import { nativeMidiNoteSink } from './nativeMidiNoteSink';
-import { splitPlaybackAtLoopSeam, type LoopSeconds } from './splitPlaybackAtLoopSeam';
+import { splitPlaybackAtLoopSeam } from './splitPlaybackAtLoopSeam';
 
 export type LiveGraphProgrammeExclusion = Readonly<{
     stripId: string;
     /** The clip that was dropped, or the track id for a frozen bake. */
     subjectId: string;
     reason: string;
+    /**
+     * Set when the clip was dropped because its parts do not fit the strip's
+     * native clip slots: the one exclusion a loop edit can cause, which a
+     * re-placement refuses rather than drop a clip the play is sounding.
+     */
+    cause?: 'clip-capacity';
 }>;
 
 export type LiveGraphProgrammeInput = Readonly<{
@@ -278,6 +285,16 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
     // the strip's own delay — the one the placement already holds.
     const splitAtSeam = (playback: AudioGraphClipPlayback, delaySeconds: number): AudioGraphClipPlayback[] =>
         splitPlaybackAtLoopSeam({ playback, delaySeconds, loop: loopRegion, sampleRate });
+    // A playback the seam cuts is charged the most parts a seam can cut it
+    // into at this loop's length, so a loop moved under the play re-cuts it
+    // inside the slots the play started with.
+    const seamSlots = (parts: number, delaySeconds: number): number => {
+        if (parts <= 1 || !loopRegion) {
+            return parts;
+        }
+        const seam = loopSeamFrames(loopRegion, delaySeconds, sampleRate);
+        return Math.max(parts, 3 + Math.ceil(seam.delayFrames / seam.lengthFrames));
+    };
 
     for (const track of clipTracks) {
         const compensationDelay = compensationDelaysByStripId.get(track.id) ?? 0;
@@ -361,20 +378,30 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
                 resolveTempoAtBeat: resolveClipTempo,
             });
 
-            const parts = projected.flatMap((playback) =>
+            const partsByPlayback = projected.map((playback) =>
                 splitAtSeam(clipPlayback({ trackId: track.id, bufferId, buffer, playback }), compensationDelay)
+            );
+            const slots = partsByPlayback.reduce(
+                (total, parts) => total + seamSlots(parts.length, compensationDelay),
+                0
             );
 
             // Every gate below is decided over the clip's whole expansion —
             // its seam parts included, each of which is a native clip — and
             // costs the whole clip, never the batch and never half a clip.
-            const expansion = admitNativeClipExpansion({ iterations: parts.length, remainingClipSlots });
+            const expansion = admitNativeClipExpansion({ iterations: slots, remainingClipSlots });
             if (!expansion.admitted) {
-                excludeClip(`clip "${clipLabel}" on track "${track.name}": ${expansion.reason}`);
+                webVoicedStripIds.add(track.id);
+                exclusions.push({
+                    stripId: track.id,
+                    subjectId: clip.id,
+                    reason: `clip "${clipLabel}" on track "${track.name}": ${expansion.reason}`,
+                    cause: 'clip-capacity',
+                });
                 continue;
             }
-            remainingClipSlots -= parts.length;
-            admit(track.id, parts);
+            remainingClipSlots -= slots;
+            admit(track.id, partsByPlayback.flat());
         }
     }
 

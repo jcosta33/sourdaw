@@ -393,6 +393,28 @@ export type AudioGraphClipPlayback = Readonly<{
      * that its delay carries across a seam (`splitPlaybackAtLoopSeam`).
      */
     passScope?: AudioGraphClipPassScope;
+    /**
+     * The stretch of this playback that sounds, and where. Absent means the
+     * whole playback, which is what every producer but the loop seam split
+     * sends. A windowed playback states the parent's own fields unchanged, so
+     * the engine reads its fades, source and gain at the window's position
+     * inside the parent. Only the native engine plays one; the Web Audio
+     * carrier refuses it.
+     */
+    window?: AudioGraphClipWindow;
+}>;
+
+/**
+ * A window onto a clip playback, in whole frames at `sampleRate`: the
+ * parent's frames `[fromFrame, toFrame)`, counted from its first frame, sound
+ * from the absolute timeline frame `atFrame`. Mirrors native `ClipWindowPayload`.
+ */
+export type AudioGraphClipWindow = Readonly<{
+    fromFrame: number;
+    toFrame: number;
+    atFrame: number;
+    /** The engine rate the frames are counted at; the engine refuses any other. */
+    sampleRate: number;
 }>;
 
 /**

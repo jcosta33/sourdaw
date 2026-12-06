@@ -227,6 +227,14 @@ export type ScheduleTrackAutomationInput = {
     projectSecondsToBeat?: (seconds: number) => number;
     sampleRate?: number;
     compensationDelaySec?: number;
+    /**
+     * Frame clamp horizon (in seconds) for `segments`-bound streams and their
+     * clip window bounds. Defaults to `durationSeconds` so offline renders clamp
+     * shifted segments to the bounced file; live loop projection extends it by
+     * `compensationDelaySec` so delayed overhang writes keep their shifted frames
+     * for the seam fold instead of collapsing onto `durationSeconds`.
+     */
+    segmentFrameHorizonSeconds?: number;
     clipBoundsById?: Map<string, { startBeat: number; endBeat: number }>;
     /**
      * The track's VCA group master as a plain multiplier (`1` outside a group).
@@ -565,6 +573,7 @@ export function scheduleTrackAutomation({
     projectSecondsToBeat,
     sampleRate = 44_100,
     compensationDelaySec = 0,
+    segmentFrameHorizonSeconds = durationSeconds,
     clipBoundsById,
     vcaMultiplier = 1,
     modulatorPlans,
@@ -669,7 +678,7 @@ export function scheduleTrackAutomation({
                 ? undefined
                 : eventStreamFrame(
                       (clipWindowEndSeconds > 0 ? compensationDelaySec : 0) + clipWindowEndSeconds,
-                      durationSeconds,
+                      segmentFrameHorizonSeconds,
                       sampleRate
                   );
 
@@ -946,7 +955,8 @@ export function scheduleTrackAutomation({
                         slew: { ...deviceSlewGrid, clampStep, quantiseEmit },
                         activeWindowSeconds,
                         valueScale: laneScale,
-                    }
+                    },
+                    segmentFrameHorizonSeconds
                 );
                 // Collected, not applied — see `segmentGroupsByKey` and the
                 // merge pass after this loop. `apply` is the same call on every

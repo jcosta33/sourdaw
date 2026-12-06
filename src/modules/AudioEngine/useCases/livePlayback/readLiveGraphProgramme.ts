@@ -27,12 +27,12 @@ import {
 import { audioBufferCache } from '../../stores/audioBufferCache';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 
+import { type LoopSeconds } from './loopSeamFrames';
 import {
     projectLiveGraphProgramme,
     type LiveGraphProgramme,
     type LiveGraphProgrammeInput,
 } from './projectLiveGraphProgramme';
-import { type LoopSeconds } from './splitPlaybackAtLoopSeam';
 import { stripIdsHoldingLiveClips } from './stripIdsHoldingLiveClips';
 
 /**

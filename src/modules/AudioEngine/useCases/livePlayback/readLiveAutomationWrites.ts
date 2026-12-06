@@ -66,6 +66,7 @@ import { type StripAutomationDeviceEntry } from '../offlineRender/projectStripAu
 
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
 import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
+import { wholeFrameDelaySeconds } from './loopSeamFrames';
 import { nativeBuiltinAutomation } from './nativeBuiltinAutomation';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeDeviceParameterLaw } from './nativeDeviceParameterLaw';
@@ -127,6 +128,7 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
     const builtin = builtinAutomation.law;
     const { law, hosted } = nativeDeviceParameterLaw({ source: offlineDeviceParameterLawState, stripTracks, builtin });
     const trackById = new Map(stripTracks.map((track): [string, Track] => [track.id, track]));
+    const compensationDelay = liveAutomationCompensationDelay(stripTracks);
 
     const projected = projectLiveAutomationWrites({
         stripTracks,
@@ -136,7 +138,9 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
         changes,
         projectBeatToSeconds,
         sampleRate,
-        compensationDelaySeconds: liveAutomationCompensationDelay(stripTracks),
+        // Whole frames, the delay the writer folds a loop seam by: a write is
+        // stamped on its own frame plus the delay's, on either route.
+        compensationDelaySeconds: (stripId) => wholeFrameDelaySeconds(compensationDelay(stripId), sampleRate),
         vcaMultiplierByTrackId,
         slewTickSeconds: automationSlewTickSecondsForGrain(
             transportStore.value?.scheduleGrainMs ?? defaultTransportState.scheduleGrainMs

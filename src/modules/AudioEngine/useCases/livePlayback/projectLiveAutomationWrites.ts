@@ -229,6 +229,7 @@ export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): L
             }
         }
 
+        const compensationDelaySec = compensationDelaySeconds(track.id);
         const projected = projectStripAutomationWrites({
             track,
             admittedSendBusIds: admittedSendBusIds({ track, busStripIds }),
@@ -238,7 +239,8 @@ export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): L
             changes,
             projectBeatToSeconds,
             sampleRate,
-            compensationDelaySec: compensationDelaySeconds(track.id),
+            compensationDelaySec,
+            segmentFrameHorizonSeconds: durationSeconds + compensationDelaySec,
             vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
             slewTickSeconds,
             resolveLaneCeiling,

@@ -30,6 +30,8 @@ export type NativeClipProgrammeSource = Readonly<{
     sampleRate: number;
     /** The strips the installed batch scheduled clips on. */
     scheduledStripIds: ReadonlySet<string>;
+    /** The clips the installed programme dropped for want of native clip slots. */
+    capacityExcludedClipIds: ReadonlySet<string>;
 }>;
 
 export type NativeLiveGraphSession = {

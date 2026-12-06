@@ -16,10 +16,18 @@ const mocks = vi.hoisted(() => ({
     setEngineTransportMaps: vi.fn(),
     readBuffer: vi.fn(),
     warn: vi.fn(),
+    notifyUser: vi.fn(),
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: { error: vi.fn(), warn: mocks.warn, info: vi.fn(), debug: vi.fn() },
+}));
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
+// Eight slots a strip, so a handful of clips reaches the ceiling the engine
+// holds at 1024; the admission itself stays the real one.
+vi.mock('../../offlineRender/admitNativeClipExpansion', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../offlineRender/admitNativeClipExpansion')>()),
+    MAX_NATIVE_TRACK_CLIPS: 8,
 }));
 
 vi.mock('../../../repositories/engineTransport/setEngineTransportMaps', () => ({
@@ -44,6 +52,7 @@ import {
 import { type EngineLoopRegion, type EngineTransportMaps } from '../../../models/EngineTransportPosition';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
+import { readLiveGraphProgramme } from '../readLiveGraphProgramme';
 import { updateNativeLiveGraphSessionTransportMaps } from '../updateNativeLiveGraphSessionTransportMaps';
 
 const SAMPLE_RATE = 48_000;
@@ -95,9 +104,14 @@ function createTrack(id: string, clips: Track['clips']): Track {
     };
 }
 
-function audioClip(trackId: string, startBeat: number, endBeat: number): Track['clips'][number] {
+function audioClip(
+    trackId: string,
+    startBeat: number,
+    endBeat: number,
+    id = `${trackId}-clip`
+): Track['clips'][number] {
     return {
-        id: `${trackId}-clip`,
+        id,
         trackId,
         name: 'clip',
         startBeat,
@@ -151,12 +165,14 @@ function installSession(scheduledStripIds: readonly string[]): void {
         ],
         sampleRate: SAMPLE_RATE,
         scheduledStripIds: new Set(scheduledStripIds),
+        capacityExcludedClipIds: new Set(),
     };
 }
 
 beforeEach(() => {
     applied.length = 0;
     mocks.warn.mockClear();
+    mocks.notifyUser.mockClear();
     gainEnvelopeStore.set({ envelopes: {} });
     mocks.readBuffer.mockReturnValue({ duration: 10, length: 480_000, sampleRate: SAMPLE_RATE, numberOfChannels: 2 });
     offlinePpqEndpointProjectorState.project = ({ startPpq, endPpq, sampleRate }) => ({
@@ -178,13 +194,17 @@ afterEach(() => {
     offlinePpqEndpointProjectorState.resolveTempoAtBeat = null;
 });
 
-/** A clip command by where and on which passes it sounds; any other command whole. */
+/**
+ * A clip command by where and on which passes it sounds; any other command
+ * whole. A part is a window onto its parent, so where it sounds is its
+ * window's frame, and the parent's own start rides along unchanged.
+ */
 function commandShape(command: AudioGraphCommand): unknown {
     if (command.kind !== 'schedule-clip') {
         return command;
     }
-    const { trackId, startTime, passScope } = command.playback;
-    return { kind: command.kind, trackId, startTime, passScope };
+    const { trackId, startTime, passScope, window } = command.playback;
+    return { kind: command.kind, trackId, startTime, atFrame: window?.atFrame, passScope };
 }
 
 function clipBatchShape(batch: AudioGraphCommandBatch | undefined): unknown[] | undefined {
@@ -201,8 +221,20 @@ describe('re-placing the clip programme when the loop region moves', () => {
         expect(applied).toHaveLength(1);
         expect(clipBatchShape(applied[0])).toEqual([
             { kind: 'clear-clips', trackId: 'compensated' },
-            { kind: 'schedule-clip', trackId: 'compensated', startTime: 4.25, passScope: 'every-pass' },
-            { kind: 'schedule-clip', trackId: 'compensated', startTime: 2.25, passScope: 'after-wrap' },
+            {
+                kind: 'schedule-clip',
+                trackId: 'compensated',
+                startTime: 4.25,
+                atFrame: 204_000,
+                passScope: 'every-pass',
+            },
+            {
+                kind: 'schedule-clip',
+                trackId: 'compensated',
+                startTime: 4.25,
+                atFrame: 108_000,
+                passScope: 'after-wrap',
+            },
         ]);
     });
 
@@ -216,7 +248,13 @@ describe('re-placing the clip programme when the loop region moves', () => {
 
         expect(clipBatchShape(applied[0])).toEqual([
             { kind: 'clear-clips', trackId: 'compensated' },
-            { kind: 'schedule-clip', trackId: 'compensated', startTime: 4.25, passScope: undefined },
+            {
+                kind: 'schedule-clip',
+                trackId: 'compensated',
+                startTime: 4.25,
+                atFrame: undefined,
+                passScope: undefined,
+            },
         ]);
     });
 
@@ -258,5 +296,102 @@ describe('re-placing the clip programme when the loop region moves', () => {
                     'clip "clip" has no decoded material to register',
             ],
         ]);
+    });
+});
+
+describe('the native clip slots a compensated clip cut at the seam spends', () => {
+    /**
+     * Beats 3 to 5, heard from 2 s to 3 s once delayed: it reaches into a loop
+     * from 2 s, so the seam cuts it at the delayed loop start, 2.5 s.
+     */
+    const SEAM_CLIP = audioClip('compensated', 3, 5, 'seam-clip');
+    /** Clips far past any loop here, each one uncut playback. */
+    function farClips(count: number): Track['clips'] {
+        return Array.from({ length: count }, (_, index) =>
+            audioClip('compensated', 40 + 4 * index, 41 + 4 * index, `far-${String(index)}`)
+        );
+    }
+    function readProgramme(clips: Track['clips'], loopRegion: EngineLoopRegion) {
+        return readLiveGraphProgramme({
+            stripTracks: [createTrack('compensated', clips)],
+            attachedInstanceIds: new Set(),
+            sampleRate: SAMPLE_RATE,
+            compensationDelaysByStripId: new Map([['compensated', DELAY]]),
+            loopRegion,
+        });
+    }
+
+    it('charges a playback the seam cuts its worst case at play start, 3 + ceil(d / L) slots', () => {
+        // Cut in two under a 2 s loop, it is charged 3 + ceil(0.5 / 2) = 4.
+        // Four far clips fill the strip's eight slots exactly; a fifth is
+        // refused, though the parts placed now would be only seven.
+        const fits = readProgramme([SEAM_CLIP, ...farClips(4)], LOOP);
+        expect(fits.exclusions).toEqual([]);
+        expect(fits.playbacksByStripId.get('compensated')).toHaveLength(6);
+
+        const over = readProgramme([SEAM_CLIP, ...farClips(5)], LOOP);
+        expect(over.exclusions).toEqual([
+            {
+                stripId: 'compensated',
+                subjectId: 'far-4',
+                reason: 'clip "clip" on track "compensated": its expansion needs 1 of the 0 native clip slots the strip has left',
+                cause: 'clip-capacity',
+            },
+        ]);
+    });
+
+    it('keeps the previous cuts and tells the musician when a shorter loop needs more slots than the strip has', async () => {
+        installSession(['compensated']);
+        const source = nativeLiveGraphSession.clipProgrammeSource!;
+        nativeLiveGraphSession.clipProgrammeSource = {
+            ...source,
+            stripTracks: [createTrack('compensated', [SEAM_CLIP, ...farClips(1)])],
+        };
+        const installed = nativeLiveGraphSession.clipProgrammeSource;
+        nativeLiveGraphSession.loopRegion = LOOP;
+        nativeLiveGraphSession.loopEnabled = true;
+        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
+
+        // A 0.1 s loop cuts the clip into three parts and charges it
+        // 3 + ceil(0.5 / 0.1) = 8 slots: the far clip the play is sounding no
+        // longer fits beside it.
+        await updateNativeLiveGraphSessionTransportMaps({
+            transportMaps: mapsWith({ enabled: true, startSeconds: 2, endSeconds: 2.1 }),
+        });
+
+        // Nothing reaches the engine: no clear, and no part of either clip.
+        expect(applied).toEqual([]);
+        expect(nativeLiveGraphSession.clipProgrammeSource).toBe(installed);
+        expect(mocks.notifyUser).toHaveBeenCalledTimes(1);
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('keeps the clips placed for the previous loop'),
+            'warning'
+        );
+        expect(mocks.warn.mock.calls).toEqual([
+            [
+                '[nativeLiveGraph] loop edit kept the previous clip cuts: clip "clip" on track "compensated": ' +
+                    'its expansion needs 1 of the 0 native clip slots the strip has left',
+            ],
+        ]);
+    });
+
+    it('re-places the clips once the new loop fits, and remembers what it left out', async () => {
+        installSession(['compensated']);
+        const source = nativeLiveGraphSession.clipProgrammeSource!;
+        nativeLiveGraphSession.clipProgrammeSource = {
+            ...source,
+            stripTracks: [createTrack('compensated', [SEAM_CLIP, ...farClips(1)])],
+        };
+        nativeLiveGraphSession.loopRegion = LOOP;
+        nativeLiveGraphSession.loopEnabled = true;
+        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
+
+        await updateNativeLiveGraphSessionTransportMaps({
+            transportMaps: mapsWith({ enabled: true, startSeconds: 2, endSeconds: 3.5 }),
+        });
+
+        expect(applied).toHaveLength(1);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(nativeLiveGraphSession.clipProgrammeSource?.capacityExcludedClipIds).toEqual(new Set());
     });
 });

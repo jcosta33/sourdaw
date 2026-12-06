@@ -404,11 +404,31 @@ describe('projectLiveGraphProgramme', () => {
 
         const placed = programme.playbacksByStripId
             .get('audio-1')
-            ?.map(({ startTime, durationSeconds, passScope }) => ({ startTime, durationSeconds, passScope }));
+            ?.map(({ startTime, durationSeconds, window, passScope }) => ({
+                startTime,
+                durationSeconds,
+                window,
+                passScope,
+            }));
         expect(placed).toEqual([
-            { startTime: 4.25, durationSeconds: 0.25, passScope: 'every-pass' },
-            { startTime: 2.25, durationSeconds: 0.25, passScope: 'after-wrap' },
-            { startTime: 2.375, durationSeconds: 0.125, passScope: 'entry-pass' },
+            {
+                startTime: 4.25,
+                durationSeconds: 0.25,
+                window: { fromFrame: 0, toFrame: 12_000, atFrame: 204_000, sampleRate: SAMPLE_RATE },
+                passScope: 'every-pass',
+            },
+            {
+                startTime: 4.25,
+                durationSeconds: 0.25,
+                window: { fromFrame: 0, toFrame: 12_000, atFrame: 108_000, sampleRate: SAMPLE_RATE },
+                passScope: 'after-wrap',
+            },
+            {
+                startTime: 2.375,
+                durationSeconds: 0.125,
+                window: { fromFrame: 0, toFrame: 6_000, atFrame: 114_000, sampleRate: SAMPLE_RATE },
+                passScope: 'entry-pass',
+            },
         ]);
     });
 
@@ -676,6 +696,7 @@ describe('projectLiveGraphProgramme — what one clip may cost', () => {
                 stripId: 'audio-1',
                 subjectId: 'overflow',
                 reason: expect.stringContaining('needs 2 of the 0 native clip slots'),
+                cause: 'clip-capacity',
             },
         ]);
         // The refused clip is still material, and Web Audio is the only carrier

@@ -65,6 +65,7 @@ import { carryQueuedStamps } from './carryQueuedStamps';
 import { currentStripTracks } from './currentStripTracks';
 import { floorDivideFrames } from './floorDivideFrames';
 import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
+import { loopFrameSeconds, loopSeamFrames, secondsToFrames } from './loopSeamFrames';
 import {
     nativeLiveAutomationWriter,
     writeStartSeconds,
@@ -117,7 +118,10 @@ function passSpans(input: ArmNativeLiveAutomationWriterInput): PassSpans {
             loop: null,
         };
     }
-    const { startSeconds, endSeconds } = loopRegion;
+    // The engine loops on the region's whole frames, so the spans are read on
+    // them too: the producer then stamps the loop's own edges, delayed, on
+    // the frames the seam geometry names (`loopSeamFrames`).
+    const { startSeconds, endSeconds } = loopFrameSeconds(loopRegion, input.sampleRate);
     return {
         entry: { startSeconds: input.positionSeconds, endSeconds, clipsAtEnd: true, wrapsOverhang: false },
         loop: { startSeconds, endSeconds, clipsAtEnd: true, wrapsOverhang: true },
@@ -130,11 +134,6 @@ function writeLandSeconds(write: AudioGraphParameterWrite): number {
         return write.landTime;
     }
     return write.time;
-}
-
-/** `seconds_to_frames` in `graph.rs`, which is what every stamp is compared as. */
-function secondsToFrames(seconds: number, sampleRate: number): number {
-    return Math.round(seconds * sampleRate);
 }
 
 function shiftWrite(write: AudioGraphParameterWrite, bySeconds: number): AudioGraphParameterWrite {
@@ -153,15 +152,18 @@ function shiftWrite(write: AudioGraphParameterWrite, bySeconds: number): AudioGr
  * modulo the loop length, so a delay of a loop or more lands each write on the
  * pass position the delay names. The producer stamps the lane's opening value
  * twice: undelayed on the loop start, to hold the gap a delayed lane opens on a
- * pass that starts there, and delayed with the rest. Only the delayed one is
- * kept: on a pass after a wrap the stretch before it belongs to the previous
- * pass's overhang. The stamp of the region end itself is dropped by frame: it
- * is material at the loop end and never plays while looping.
+ * pass that starts there, and delayed with the rest (a `segments` lane marks
+ * that delayed copy `restatesSeed` so it survives the converter's repeat
+ * gate). Only the delayed one is kept: on a pass after a wrap the stretch
+ * before it belongs to the previous pass's overhang. The stamp of the region
+ * end itself is dropped by frame: it is material at the loop end and never
+ * plays while looping.
  *
- * The fold is made in the engine's whole frames, as the clip split is
- * (`splitPlaybackAtLoopSeam`): the overhang ends where the delayed loop start
- * is rounded, so it folds back to meet it, and a write moved by whole laps
- * moves by whole loop frames rather than by a rounded loop length.
+ * Every frame here is the seam geometry's (`loopSeamFrames`), the one the clip
+ * split cuts on: the span is read on the loop's whole frames, so the producer
+ * stamps the delayed loop start on `cutFrame` and the delayed loop end on
+ * `overhangEndFrame`, and the stretch between the loop end and the delayed
+ * loop end folds back to meet the cut, moving by whole loop frames per lap.
  */
 function wrapDelayedOverhang(
     writes: readonly AudioGraphParameterWrite[],
@@ -169,22 +171,18 @@ function wrapDelayedOverhang(
     delaySeconds: number,
     sampleRate: number
 ): readonly AudioGraphParameterWrite[] {
-    const loopStartFrame = secondsToFrames(span.startSeconds, sampleRate);
-    const loopFrames = secondsToFrames(span.endSeconds, sampleRate) - loopStartFrame;
+    const seam = loopSeamFrames(span, delaySeconds, sampleRate);
     // A loop of no length has no seam to carry a write across.
-    if (loopFrames <= 0) {
+    if (seam.lengthFrames <= 0) {
         return writes;
     }
-    const heardFromFrame = secondsToFrames(span.startSeconds + delaySeconds, sampleRate);
-    const delayFrames = heardFromFrame - loopStartFrame;
-    const heardUntilFrame = loopStartFrame + loopFrames + delayFrames;
     return writes.flatMap((write) => {
         const startFrame = secondsToFrames(writeStartSeconds(write), sampleRate);
-        if (startFrame < heardFromFrame || startFrame >= heardUntilFrame) {
+        if (startFrame < seam.cutFrame || startFrame >= seam.overhangEndFrame) {
             return [];
         }
-        const laps = floorDivideFrames(startFrame - loopStartFrame, loopFrames);
-        return [shiftWrite(write, (-laps * loopFrames) / sampleRate)];
+        const laps = floorDivideFrames(startFrame - seam.startFrame, seam.lengthFrames);
+        return [shiftWrite(write, (-laps * seam.lengthFrames) / sampleRate)];
     });
 }
 

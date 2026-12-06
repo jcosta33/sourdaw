@@ -1107,6 +1107,25 @@ pub struct TimelineClip {
     placement: ClipPlacement,
     playback: ClipPlayback,
     pass_scope: ClipPassScope,
+    window: ClipWindow,
+}
+
+/// Which stretch of a longer parent clip this clip sounds.
+///
+/// A producer that cuts one clip into parts at a loop seam (`src/modules/AudioEngine`,
+/// `splitPlaybackAtLoopSeam`) sends each part as a window onto the whole
+/// parent, so the fade, the source read and the gain are evaluated at the
+/// part's position inside the parent rather than as a clip of their own: a
+/// fade that spans a cut keeps its slope across it, and the parts together
+/// sound exactly the frames the parent would. The placement's
+/// `source_offset_frames` is the parent's, and its `length_frames` is the
+/// window's own.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ClipWindow {
+    /// Frames from the parent's first frame to the window's first frame.
+    pub parent_offset: u64,
+    /// The parent clip's whole length, which its fades are resolved against.
+    pub parent_length: u64,
 }
 
 impl TimelineClip {
@@ -1126,6 +1145,10 @@ impl TimelineClip {
             placement,
             playback,
             pass_scope: ClipPassScope::EveryPass,
+            window: ClipWindow {
+                parent_offset: 0,
+                parent_length: placement.length_frames,
+            },
         })
     }
 
@@ -1133,6 +1156,23 @@ impl TimelineClip {
     pub fn with_pass_scope(mut self: Box<Self>, scope: ClipPassScope) -> Box<Self> {
         self.pass_scope = scope;
         self
+    }
+
+    /// The same clip as a window onto a parent `window.parent_length` frames
+    /// long, or `None` when the window would reach past the parent's end.
+    pub fn with_window(mut self: Box<Self>, window: ClipWindow) -> Option<Box<Self>> {
+        let window_end = window
+            .parent_offset
+            .checked_add(self.placement.length_frames)?;
+        if window_end > window.parent_length {
+            return None;
+        }
+        self.window = window;
+        Some(self)
+    }
+
+    pub const fn window(&self) -> ClipWindow {
+        self.window
     }
 
     pub const fn clip_id(&self) -> usize {
@@ -1165,20 +1205,23 @@ impl TimelineClip {
         let first = start.max(block_start);
         let last = end.min(block_end);
         let mono = self.right.is_empty();
-        let head = self.playback.fade.head_frames(length);
-        let tail = self.playback.fade.tail_frames(length);
+        let window = self.window;
+        let head = self.playback.fade.head_frames(window.parent_length);
+        let tail = self.playback.fade.tail_frames(window.parent_length);
         let unity_rate = self.playback.playback_rate == 1.0;
 
         for frame in first..last {
-            let offset = frame - start;
+            // Fades and the source read are the parent's: a window is a stretch
+            // of the parent clip, never a clip of its own.
+            let parent_offset = window.parent_offset + (frame - start);
             // Unity keeps whole-sample indexing rather than interpolating a
             // fraction that is exactly zero: an unresampled clip must reach the
             // mix bit for bit, and interpolation through `f64` would not
             // promise that.
             let Some((sample_left, sample_right)) = (if unity_rate {
-                self.sample_at(self.placement.source_offset_frames + offset, mono)
+                self.sample_at(self.placement.source_offset_frames + parent_offset, mono)
             } else {
-                self.resampled_at(offset, mono)
+                self.resampled_at(parent_offset, mono)
             }) else {
                 // Material shorter than the placement plays out and leaves the
                 // rest of the span silent. The read position only grows, so
@@ -1186,7 +1229,8 @@ impl TimelineClip {
                 return;
             };
 
-            let level = self.playback.gain * clip_fade_envelope(offset, length, head, tail);
+            let level = self.playback.gain
+                * clip_fade_envelope(parent_offset, window.parent_length, head, tail);
             let out = (frame - block_start) as usize;
             left[out] += sample_left * level;
             right[out] += sample_right * level;
@@ -2413,6 +2457,12 @@ impl TimelineGraph {
         };
 
         clip.placement = placement;
+        // A placed clip is whole again: a window onto a parent of another
+        // length would resolve its fades against the wrong span.
+        clip.window = ClipWindow {
+            parent_offset: 0,
+            parent_length: placement.length_frames,
+        };
     }
 
     /// Re-state a clip's level, its fades and its rate. Non-destructive in the
@@ -5247,6 +5297,183 @@ mod tests {
         right.fill(0.0);
         clip.render_into(0, 8, &mut left, &mut right);
         assert_eq!(left, vec![0.0, 0.25, 0.5, 0.75, 1.0, 0.75, 0.5, 0.25]);
+    }
+
+    /// A parent clip as `map_schedule_clip` builds it from one playback, with
+    /// the parts a loop seam cuts it into as windows onto it (#7610).
+    struct WindowedParent {
+        material: Arc<[f32]>,
+        start_frame: u64,
+        source_offset_frames: u64,
+        length_frames: u64,
+        playback: ClipPlayback,
+    }
+
+    impl WindowedParent {
+        fn whole(&self) -> Box<TimelineClip> {
+            TimelineClip::new(
+                1,
+                Arc::clone(&self.material),
+                [].into(),
+                placement(
+                    self.start_frame,
+                    self.source_offset_frames,
+                    self.length_frames,
+                ),
+                self.playback,
+            )
+        }
+
+        /// The parent's frames `[from, to)`, sounding from `at_frame`.
+        fn window(&self, from: u64, to: u64, at_frame: u64) -> Box<TimelineClip> {
+            TimelineClip::new(
+                2,
+                Arc::clone(&self.material),
+                [].into(),
+                placement(at_frame, self.source_offset_frames, to - from),
+                self.playback,
+            )
+            .with_window(ClipWindow {
+                parent_offset: from,
+                parent_length: self.length_frames,
+            })
+            .expect("the window lies inside its parent")
+        }
+    }
+
+    /// Every clip rendered across `frames` timeline frames, in uneven blocks
+    /// so a window edge falls inside a block as well as on one.
+    fn render_clips(clips: &[Box<TimelineClip>], frames: usize) -> Vec<f32> {
+        let mut left = vec![0.0; frames];
+        let mut right = vec![0.0; frames];
+        let mut block_start = 0;
+        while block_start < frames {
+            let block = 37.min(frames - block_start);
+            for clip in clips {
+                clip.render_into(
+                    block_start as u64,
+                    block,
+                    &mut left[block_start..block_start + block],
+                    &mut right[block_start..block_start + block],
+                );
+            }
+            block_start += block;
+        }
+        left
+    }
+
+    /// A ramp a resampler reads between frames, so a carried phase or a
+    /// restarted read shows in every sample after the cut.
+    fn ramp_material(frames: usize) -> Arc<[f32]> {
+        (0..frames)
+            .map(|index| 0.5 * ((index as f32) * 0.013).sin() + 0.000_02 * index as f32)
+            .collect::<Vec<_>>()
+            .into()
+    }
+
+    fn faded_parent(playback_rate: f32) -> WindowedParent {
+        WindowedParent {
+            material: ramp_material(4_000),
+            start_frame: 50,
+            source_offset_frames: 120,
+            length_frames: 1_000,
+            playback: ClipPlayback {
+                gain: 0.63,
+                // Both fades are longer than the entry part a cut at frame 150
+                // leaves the head with.
+                fade: ClipFade {
+                    fade_in_frames: Some(300),
+                    fade_out_frames: Some(320),
+                    micro_fade_frames: 8,
+                },
+                playback_rate,
+            },
+        }
+    }
+
+    #[test]
+    fn windows_cut_in_place_render_exactly_the_parent_clip_at_every_cut() {
+        // Unity, and 1.37 on a 44.1 kHz source in a 48 kHz engine, which the
+        // mapper composes into one source rate.
+        let rates = [1.0, (1.37 * (44_100.0 / 48_000.0)) as f32];
+        // Inside the fade in, mid-body, and inside the fade out.
+        let cuts = [150, 500, 850];
+        for rate in rates {
+            let parent = faded_parent(rate);
+            let frames = 1_100;
+            let expected = render_clips(&[parent.whole()], frames);
+            assert!(expected.iter().any(|sample| sample.abs() > 0.1));
+            for cut in cuts {
+                let parts = [
+                    parent.window(0, cut, parent.start_frame),
+                    parent.window(cut, 1_000, parent.start_frame + cut),
+                ];
+                assert_eq!(
+                    render_clips(&parts, frames),
+                    expected,
+                    "rate {rate}, cut at parent frame {cut}"
+                );
+            }
+            // All three cuts at once: the parts of a clip the seam cuts more
+            // than once still sum to the parent.
+            let parts = [
+                parent.window(0, 150, parent.start_frame),
+                parent.window(150, 500, parent.start_frame + 150),
+                parent.window(500, 850, parent.start_frame + 500),
+                parent.window(850, 1_000, parent.start_frame + 850),
+            ];
+            assert_eq!(render_clips(&parts, frames), expected, "rate {rate}");
+        }
+    }
+
+    #[test]
+    fn a_wrapped_window_renders_the_parents_frames_moved_to_where_it_sounds() {
+        // 100 ms of fade out at 48 kHz, and a 20 ms tail inside it that a
+        // seam wraps to the loop start: the tail keeps the fade's level where
+        // the parent had it rather than restarting near full level.
+        let parent = WindowedParent {
+            material: ramp_material(30_000),
+            start_frame: 4_000,
+            source_offset_frames: 300,
+            length_frames: 24_000,
+            playback: ClipPlayback {
+                gain: 0.8,
+                fade: ClipFade {
+                    fade_in_frames: Some(0),
+                    fade_out_frames: Some(4_800),
+                    micro_fade_frames: 96,
+                },
+                playback_rate: (44_100.0 / 48_000.0) as f32,
+            },
+        };
+        let (from, to, at_frame) = (23_040, 24_000, 1_000);
+        let whole = render_clips(&[parent.whole()], 30_000);
+        let wrapped = render_clips(&[parent.window(from, to, at_frame)], 30_000);
+
+        let heard = (parent.start_frame + from) as usize..(parent.start_frame + to) as usize;
+        let moved = at_frame as usize..(at_frame + to - from) as usize;
+        assert_eq!(wrapped[moved.clone()], whole[heard]);
+        assert!(wrapped[moved.clone()].iter().any(|&sample| sample != 0.0));
+        assert!(wrapped[..moved.start].iter().all(|&sample| sample == 0.0));
+        assert!(wrapped[moved.end..].iter().all(|&sample| sample == 0.0));
+    }
+
+    #[test]
+    fn a_window_reaching_past_its_parent_is_refused() {
+        let parent = faded_parent(1.0);
+        let clip = TimelineClip::new(
+            2,
+            Arc::clone(&parent.material),
+            [].into(),
+            placement(0, 0, 200),
+            parent.playback,
+        );
+        assert!(clip
+            .with_window(ClipWindow {
+                parent_offset: 801,
+                parent_length: 1_000,
+            })
+            .is_none());
     }
 
     #[test]

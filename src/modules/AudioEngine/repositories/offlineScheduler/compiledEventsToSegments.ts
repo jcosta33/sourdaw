@@ -19,7 +19,8 @@ export function compiledEventsToSegments(
     events: readonly CompiledAutomationEvent[],
     durationSeconds: number,
     sampleRate: number,
-    compensationDelaySec: number
+    compensationDelaySec: number,
+    frameHorizonSeconds = durationSeconds
 ): OfflineAutomationSegment[] {
     // Clip scheduling shifts audio by the track's latency compensation
     // (M-038); a device parameter bound to a `segments` stream must land on
@@ -57,10 +58,11 @@ export function compiledEventsToSegments(
     const seed = events[0]!;
     const reachesPastStart = events.at(-1)!.timeSeconds > 0;
     const shift = reachesPastStart ? compensationDelaySec : 0;
-    if (compensationDelaySec > 0 && reachesPastStart && seed.type === 'set' && seed.timeSeconds === 0) {
+    const holdsSeed = compensationDelaySec > 0 && reachesPastStart && seed.type === 'set' && seed.timeSeconds === 0;
+    if (holdsSeed) {
         segments.push({
             startFrame: 0,
-            endFrame: eventStreamFrame(seed.timeSeconds + compensationDelaySec, durationSeconds, sampleRate),
+            endFrame: eventStreamFrame(seed.timeSeconds + compensationDelaySec, frameHorizonSeconds, sampleRate),
             startValue: seed.value,
             endValue: seed.value,
         });
@@ -70,14 +72,17 @@ export function compiledEventsToSegments(
         const previous = events[index - 1]!;
         const event = events[index]!;
         segments.push({
-            startFrame: eventStreamFrame(previous.timeSeconds + shift, durationSeconds, sampleRate),
-            endFrame: eventStreamFrame(event.timeSeconds + shift, durationSeconds, sampleRate),
+            startFrame: eventStreamFrame(previous.timeSeconds + shift, frameHorizonSeconds, sampleRate),
+            endFrame: eventStreamFrame(event.timeSeconds + shift, frameHorizonSeconds, sampleRate),
             startValue: previous.value,
             endValue: event.type === 'linear' ? event.value : previous.value,
+            // The seed's own delayed segment: the hold above already carries
+            // its value, so only a reader that drops the hold needs it said.
+            ...(holdsSeed && index === 1 ? { restatesSeed: true as const } : {}),
         });
     }
     const last = events.at(-1)!;
-    const lastFrame = eventStreamFrame(last.timeSeconds + shift, durationSeconds, sampleRate);
+    const lastFrame = eventStreamFrame(last.timeSeconds + shift, frameHorizonSeconds, sampleRate);
     segments.push({ startFrame: lastFrame, endFrame: lastFrame, startValue: last.value, endValue: last.value });
     return segments;
 }

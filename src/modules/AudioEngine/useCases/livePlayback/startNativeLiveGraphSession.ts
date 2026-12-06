@@ -992,7 +992,10 @@ async function installRolledSession(input: {
     const reboundStripIds = carriedStripIds(rebound.commands);
     // A model roll defers the programme claim to its admitted roll below.
     nativeLiveGraphSession.compensationDelaysByStripId = installed.programme.compensationDelaysByStripId;
-    nativeLiveGraphSession.clipProgrammeSource = clipProgrammeSource(input);
+    nativeLiveGraphSession.clipProgrammeSource = clipProgrammeSource({
+        ...input,
+        exclusions: installed.programme.exclusions,
+    });
     nativeLiveGraphSession.programmeCarrier = !input.validateModelRoll && reboundStripIds.size > 0 && !shadowed;
     nativeLiveGraphSession.auditionOutputSuppressed = nativeLiveGraphSession.auditionOwner !== null;
     nativeLiveGraphSession.audibleCarrier =

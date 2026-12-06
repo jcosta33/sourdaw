@@ -96,6 +96,9 @@ function clipStreamToSpan(stream: AutomationSegmentStream, start: number, end: n
             endFrame: clippedEnd,
             startValue: segmentValueAt(segment, clippedStart),
             endValue: segmentValueAt(segment, clippedEnd),
+            // A restatement belongs to the frame its segment opens on; a slice
+            // cut inside the segment opens somewhere the lane said nothing.
+            ...(segment.restatesSeed && clippedStart === segment.startFrame ? { restatesSeed: true as const } : {}),
         });
     }
     return clipped;

@@ -977,9 +977,10 @@ describe('the live automation writer', () => {
 
         it('folds on whole frames, so the overhang meets the delayed loop start and moves by whole loop frames', async () => {
             const frame = 1 / SAMPLE_RATE;
-            // The loop runs from frame 96,000.4 to 192,000.8 (96,001 whole
-            // frames) and the delay is 24,000.3 frames, so the delayed loop
-            // start is cut on frame 120,001 and the overhang runs to 216,002.
+            // The loop runs from frame 96,000.4 (96,000) to 192,000.8 (192,001;
+            // 96,001 whole frames) and the delay is 24,000.3 frames (24,000),
+            // so the delayed loop start is cut on frame 120,000 and the overhang
+            // runs to 216,001 (`endFrame + delayFrames`).
             const loopStart = 2 + 0.4 * frame;
             nativeLiveGraphSession.loopRegion = { enabled: true, startSeconds: loopStart, endSeconds: 4 + 0.8 * frame };
             nativeLiveGraphSession.loopEnabled = true;
@@ -990,7 +991,12 @@ describe('the live automation writer', () => {
                 {
                     target: FADER,
                     opensAt: 0.55,
-                    writes: [step(loopStart + delaySeconds, 0.55), step(4.25, 0.3), step(216_001 * frame, 0.2)],
+                    writes: [
+                        step(120_000 * frame, 0.55),
+                        step(4.25, 0.3),
+                        step(216_000 * frame, 0.2),
+                        step(216_001 * frame, 0.1),
+                    ],
                 },
             ];
 
@@ -1006,9 +1012,10 @@ describe('the live automation writer', () => {
             ).toEqual([
                 // 204,000 less the loop's 96,001 frames, not less 96,000.4.
                 { frame: 107_999, value: 0.3 },
-                // The overhang's last frame lands just before the cut.
-                { frame: 120_000, value: 0.2 },
-                { frame: 120_001, value: 0.55 },
+                // The overhang's last interior frame (216,000 = endFrame - 1 + delayFrames)
+                // lands just before cutFrame (120,000), while 216,001 (loop end) is dropped.
+                { frame: 119_999, value: 0.2 },
+                { frame: 120_000, value: 0.55 },
             ]);
         });
 

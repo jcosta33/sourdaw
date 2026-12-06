@@ -40,6 +40,7 @@ import {
     type AudioGraphClipFade,
     type AudioGraphClipPassScope,
     type AudioGraphClipPlayback,
+    type AudioGraphClipWindow,
     type AudioGraphClearClipsCommand,
     type AudioGraphCommand,
     type AudioGraphCorrelation,
@@ -99,6 +100,8 @@ export type NativeGraphWireClipPlayback = Readonly<{
     fade: AudioGraphClipFade;
     /** Absent means every pass, the mirror's default. */
     passScope?: AudioGraphClipPassScope;
+    /** Absent means the whole playback, the mirror's default. */
+    window?: AudioGraphClipWindow;
 }>;
 
 /** `MidiNotePayload` in `graph.rs`. */
@@ -293,12 +296,21 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
         playbackRate: playback.playbackRate,
         gain: playback.gain,
         fade: serializeFade(playback.fade),
+        // Absent is every pass and the whole playback on the Rust side, so
+        // only a stated scope or window travels.
+        ...(playback.passScope === undefined ? {} : { passScope: playback.passScope }),
+        ...(playback.window === undefined ? {} : { window: serializeWindow(playback.window) }),
     };
-    // Absent is every pass on the Rust side, so only a stated scope travels.
-    if (playback.passScope === undefined) {
-        return wire;
-    }
-    return { ...wire, passScope: playback.passScope };
+    return wire;
+}
+
+function serializeWindow(window: AudioGraphClipWindow): AudioGraphClipWindow {
+    return {
+        fromFrame: window.fromFrame,
+        toFrame: window.toFrame,
+        atFrame: window.atFrame,
+        sampleRate: window.sampleRate,
+    };
 }
 
 /** A channel message carries a `message` and a note does not: the shape `graph.rs` tells them apart by. */

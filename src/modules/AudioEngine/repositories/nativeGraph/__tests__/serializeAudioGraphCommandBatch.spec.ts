@@ -652,6 +652,59 @@ describe('serializeAudioGraphCommandBatch', () => {
         expect(unscoped?.kind === 'schedule-clip' && 'passScope' in unscoped.playback).toBe(false);
     });
 
+    it('carries a clip window onto the graph.rs spelling beside the parent fields, and leaves no window unstated', () => {
+        const playback = {
+            trackId: 'track-1',
+            source: { sourceId: 'take-1' },
+            startTime: 2.25,
+            sourceOffsetSeconds: 0.5,
+            durationSeconds: 1,
+            playbackRate: 1.25,
+            gain: 0.5,
+            fade: { fadeIn: { reachesFullAt: 2.5 }, fadeOut: { beginsAt: 3 }, microFadeSeconds: 0.002 },
+        };
+        const window = { fromFrame: 12_000, toFrame: 36_000, atFrame: 96_000, sampleRate: 48_000 };
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                { kind: 'schedule-clip', playback: { ...playback, passScope: 'after-wrap', window } },
+                { kind: 'schedule-clip', playback },
+            ],
+        });
+
+        expect(wire.commands[0]).toEqual({
+            kind: 'schedule-clip',
+            playback: { ...playback, passScope: 'after-wrap', window },
+        });
+        const whole = wire.commands[1];
+        expect(whole?.kind === 'schedule-clip' && 'window' in whole.playback).toBe(false);
+    });
+
+    it('refuses a windowed schedule-clip carrying a gain envelope', () => {
+        expect(() =>
+            serializeAudioGraphCommandBatch({
+                schemaVersion: 1,
+                commands: [
+                    {
+                        kind: 'schedule-clip',
+                        playback: {
+                            trackId: 'track-1',
+                            source: { sourceId: 'take-1' },
+                            startTime: 0,
+                            sourceOffsetSeconds: 0,
+                            durationSeconds: 0.5,
+                            playbackRate: 1,
+                            gain: 1,
+                            envelope: [{ timeSec: 0, gain: 0.5 }],
+                            fade: { microFadeSeconds: 0 },
+                            window: { fromFrame: 0, toFrame: 100, atFrame: 0, sampleRate: 48_000 },
+                        },
+                    },
+                ],
+            })
+        ).toThrow('gain envelope cannot cross the native wire');
+    });
+
     /**
      * The bank key is the one device field that is neither project truth nor a
      * parameter: `map_device` looks the staged material up under it, and

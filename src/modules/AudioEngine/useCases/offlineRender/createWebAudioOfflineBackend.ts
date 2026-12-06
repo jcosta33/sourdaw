@@ -119,6 +119,9 @@ function describeUnsupported(command: AudioGraphCommand): string | null {
     if (command.kind === 'write-device-parameter' && command.write.shape === 'hold') {
         return 'device Hold requires a cancelable native queue; the offline device setter has no stamped tail';
     }
+    if (command.kind === 'schedule-clip' && command.playback.window !== undefined) {
+        return 'a clip window is a part a live loop seam cut from a native playback; this carrier plays whole playbacks only';
+    }
     if (command.kind === 'schedule-clip' && !command.playback.source.buffer) {
         return `this backend resolves clip material from a decoded buffer, and source "${command.playback.source.sourceId}" carried none`;
     }
