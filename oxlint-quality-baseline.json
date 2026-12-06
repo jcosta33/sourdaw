@@ -13160,14 +13160,8 @@
         }
     },
     "src/modules/ElasticAudio/presentations/views/ElasticEditorPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/ElasticAudio/presentations/views/__tests__/ElasticEditorPanel.spec.tsx": {

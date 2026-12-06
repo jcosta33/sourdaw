@@ -1,3 +1,12 @@
+import {
+    DEFAULT_TEMPO_BPM,
+    readSecondsAtBeat,
+    readTempoAtBeat,
+    tempoMapStore,
+    transportStore,
+    type TempoSourceClock,
+} from '#/modules/Transport/stores';
+import { secondsBetweenBeats } from '#/modules/Transport/useCases';
 import { projectAudioLoopPassSegments, resolveAudioSourceOffsetSeconds } from '#/utils/audioSourceTime';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
@@ -12,6 +21,21 @@ type AudibleClip = Parameters<typeof resolveAudioSourceOffsetSeconds>[0] &
         stretchMode?: string;
         stretchRatio?: number;
     };
+
+type LoopedSpansInput = {
+    clip: AudibleClip;
+    sourceTempo: number;
+    ratio: number;
+    tempoAtClipStart: number;
+    clock: TempoSourceClock;
+};
+
+function currentTransportClock(): TempoSourceClock {
+    return {
+        tempo: transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM,
+        changes: tempoMapStore.value?.changes ?? [],
+    };
+}
 
 // Same gate and bound playback applies (`scheduleAudioClips`, `audioWaveformSpan`): an off clip
 // ignores its stored ratio.
@@ -35,34 +59,20 @@ function mergeSpans(spans: readonly SourceSpanBeats[]): SourceSpanBeats[] {
     return merged;
 }
 
-/** Project playback into the editor's stable source beat frame without changing saved marker beats. */
-export function resolveAudibleSourceSpans(
-    clip: AudibleClip | null,
-    sourceTempo: number,
-    playbackTempo = sourceTempo
-): SourceSpanBeats[] {
-    if (!clip) {
-        return [];
-    }
-    const ratio = resolvePlaybackStretchRatio(clip);
-    const sourceBeatsPerTimelineBeat = sourceTempo / playbackTempo;
+function resolveLoopedSourceSpans({
+    clip,
+    sourceTempo,
+    ratio,
+    tempoAtClipStart,
+    clock,
+}: LoopedSpansInput): SourceSpanBeats[] {
     const clipBeats = clip.endBeat - clip.startBeat;
-    const offsetBeats =
-        (resolveAudioSourceOffsetSeconds(clip, clip.clipStartTempo ?? playbackTempo) * sourceTempo) / 60;
-    const single = [
-        {
-            startBeats: offsetBeats,
-            endBeats: offsetBeats + clipBeats * ratio * sourceBeatsPerTimelineBeat,
-        },
-    ];
-    if (!clip.loopEnabled) {
-        return single;
-    }
     const loop = projectClipLoopExpansion({
         clipDurationBeats: clipBeats,
         configuredLoopLengthBeats: clip.loopLength,
         loopEnabled: true,
     });
+    const secondsAtBeat = (beat: number): number => readSecondsAtBeat({ beat, clock });
     const spans: SourceSpanBeats[] = [];
     for (let iteration = 0; iteration < loop.iterationCount; iteration++) {
         const iterationStartBeat = clip.startBeat + iteration * loop.loopLengthBeats;
@@ -72,18 +82,51 @@ export function resolveAudibleSourceSpans(
             iterationStartBeat,
             iterationEndBeat: Math.min(clip.endBeat, iterationStartBeat + loop.loopLengthBeats),
             stretchRatio: ratio,
-            tempoAtClipStart: clip.clipStartTempo ?? playbackTempo,
-            secondsAtBeat: (beat) => (beat * 60) / playbackTempo,
+            tempoAtClipStart,
+            secondsAtBeat,
         });
         for (const segment of segments) {
+            const segmentStartBeat = iterationStartBeat + segment.startOffsetBeats;
+            const segmentEndBeat = iterationStartBeat + segment.endOffsetBeats;
+            const segmentDurationSeconds = secondsBetweenBeats(
+                clock.changes,
+                segmentStartBeat,
+                segmentEndBeat,
+                clock.tempo
+            );
             const startBeats = (segment.sourceStartSeconds * sourceTempo) / 60;
             spans.push({
                 startBeats,
-                endBeats:
-                    startBeats +
-                    (segment.endOffsetBeats - segment.startOffsetBeats) * ratio * sourceBeatsPerTimelineBeat,
+                endBeats: startBeats + (segmentDurationSeconds * ratio * sourceTempo) / 60,
             });
         }
     }
+    return spans;
+}
+
+/** Project playback into the editor's stable source beat frame without changing saved marker beats. */
+export function resolveAudibleSourceSpans(
+    clip: AudibleClip | null,
+    sourceTempo: number,
+    clock: TempoSourceClock = currentTransportClock()
+): SourceSpanBeats[] {
+    if (!clip) {
+        return [];
+    }
+    const ratio = resolvePlaybackStretchRatio(clip);
+    const tempoAtClipStart = clip.clipStartTempo ?? readTempoAtBeat({ beat: clip.startBeat, clock });
+    const offsetSeconds = resolveAudioSourceOffsetSeconds(clip, tempoAtClipStart);
+    const offsetBeats = (offsetSeconds * sourceTempo) / 60;
+    const singleDurationSeconds = secondsBetweenBeats(clock.changes, clip.startBeat, clip.endBeat, clock.tempo);
+    const single = [
+        {
+            startBeats: offsetBeats,
+            endBeats: offsetBeats + (singleDurationSeconds * ratio * sourceTempo) / 60,
+        },
+    ];
+    if (!clip.loopEnabled) {
+        return single;
+    }
+    const spans = resolveLoopedSourceSpans({ clip, sourceTempo, ratio, tempoAtClipStart, clock });
     return spans.length > 0 ? mergeSpans(spans) : single;
 }

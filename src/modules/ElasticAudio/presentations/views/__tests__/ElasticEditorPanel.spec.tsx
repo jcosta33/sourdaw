@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => {
     // Source duration the cache reports for every buffer; 4 s is 8 beats at the default 120 BPM.
     const source = { seconds: 4 };
     const transport = { tempo: 120 };
+    const tempoMap: {
+        changes: Array<{ id: string; beat: number; tempo: number; curve: 'instant' | 'linear' }>;
+    } = { changes: [] };
     const trackStoreValue: {
         tracks: {
             id: string;
@@ -77,6 +80,7 @@ const mocks = vi.hoisted(() => {
             return peaks;
         }),
         transport,
+        tempoMap,
         trackStoreValue,
         timelineEditingValue,
         clipSelectionValue,
@@ -142,6 +146,9 @@ vi.mock('#/infra/store/useStore', async (importOriginal) => {
             if (marker === 'transport') {
                 return mocks.transport;
             }
+            if (marker === 'tempo-map') {
+                return mocks.tempoMap;
+            }
             return fallback ?? null;
         },
     };
@@ -149,7 +156,11 @@ vi.mock('#/infra/store/useStore', async (importOriginal) => {
 
 vi.mock('#/modules/Transport/stores', async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
-    return { ...actual, transportStore: { __kind: 'transport' } };
+    return {
+        ...actual,
+        transportStore: { __kind: 'transport' },
+        tempoMapStore: { __kind: 'tempo-map' },
+    };
 });
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
@@ -275,6 +286,7 @@ describe('ElasticEditorPanel', () => {
         mocks.waveformPeaks.clear();
         mocks.source.seconds = 4;
         mocks.transport.tempo = 120;
+        mocks.tempoMap = { changes: [] };
         mocks.background = '#151515';
         preferencesStore.trySet(defaultPreferences);
         mocks.trackStoreValue = {
@@ -879,6 +891,113 @@ describe('ElasticEditorPanel', () => {
                 expect(peakXs[0]).toBe(2000 - 16);
                 expect(peakXs[peakXs.length - 1]).toBe(2200 + 16);
                 expect(peakXs).toHaveLength(200 + 2 * 16 + 1);
+            });
+
+            it('hit-tests and adds markers using scrolled canvas coordinates after automatic scroll', () => {
+                const clip = fixtureClip() as StretchedClip & { audioOffsetSeconds?: number };
+                const state = mocks.warpStates.get('c1');
+                if (!state) {
+                    throw new Error('Missing fixture warp state');
+                }
+                mocks.source.seconds = 60;
+                clip.audioOffsetSeconds = 25;
+                state.markers = [{ id: 'm-late', originalBeat: 52, warpedBeat: 52, origin: 'user' }];
+                observeDrawing();
+
+                const view = render(<ElasticEditorPanel />);
+                const canvas = screen.getByTestId<HTMLCanvasElement>('elastic-waveform-canvas');
+                const container = canvas.parentElement;
+                if (!container) {
+                    throw new Error('Missing waveform container');
+                }
+                Object.defineProperty(container, 'clientWidth', { configurable: true, value: 200 });
+                canvas.getBoundingClientRect = () =>
+                    ({
+                        left: -container.scrollLeft,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                        width: 0,
+                        height: 0,
+                        x: -container.scrollLeft,
+                        y: 0,
+                        toJSON: () => ({}),
+                    }) as DOMRect;
+                canvas.setPointerCapture = vi.fn();
+                flushFrame();
+                expect(container.scrollLeft).toBe(2000);
+
+                fireEvent.pointerDown(canvas, { clientX: 80, pointerId: 1 });
+                expect(mocks.selectElasticMarkers).toHaveBeenCalledWith(['m-late']);
+
+                mocks.elasticStoreValue = { ...mocks.elasticStoreValue, tool: 'add-marker' as unknown as 'select' };
+                view.rerender(<ElasticEditorPanel />);
+                fireEvent.pointerDown(canvas, { clientX: 120, pointerId: 2 });
+                expect(mocks.addManualMarker).toHaveBeenCalledWith({ clipId: 'c1', beat: 53 });
+            });
+
+            it('redraws dimmed windows when the tempo map changes', () => {
+                mocks.source.seconds = 40;
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                        { id: 't1', beat: 4, tempo: 60, curve: 'instant' },
+                    ],
+                };
+                const drawing = observeDrawing();
+                const view = render(<ElasticEditorPanel />);
+                flushFrame();
+
+                const width = 88 * BEAT_WIDTH;
+                expect(drawing.fill).toHaveBeenCalledWith(12 * BEAT_WIDTH, 0, width - 12 * BEAT_WIDTH, 120);
+
+                drawing.fill.mockClear();
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                        { id: 't1', beat: 4, tempo: 240, curve: 'instant' },
+                    ],
+                };
+                view.rerender(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(drawing.fill).toHaveBeenCalledWith(6 * BEAT_WIDTH, 0, width - 6 * BEAT_WIDTH, 120);
+            });
+
+            it('aligns peaks, markers, bin count, and audible window using warpState.originalTempo when it differs from transport tempo', () => {
+                const state = mocks.warpStates.get('c1');
+                if (!state) {
+                    throw new Error('Missing fixture warp state');
+                }
+                mocks.source.seconds = 60;
+                mocks.transport.tempo = 180;
+                state.originalTempo = 90;
+                const bins = 3600;
+                const peaks = new Float32Array(bins);
+                const bin = Math.floor((30 / 60) * bins);
+                peaks[bin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.markers = [
+                    {
+                        id: 'm-90',
+                        originalBeat: 45,
+                        warpedBeat: 45,
+                        origin: 'transient-auto',
+                        confidence: 1,
+                    },
+                ];
+                const observed = observeBeatSpace();
+
+                render(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-1', 3600);
+                expect(mocks.getWaveformPeaks).not.toHaveBeenCalledWith('buf-1', 7200);
+                expect(observed.markerXs).toEqual([45 * BEAT_WIDTH]);
+                expect(observed.peakXs).toEqual([bin]);
+                expect(observed.peakXs[0]).toBe(1800);
+                const width = (90 + 8) * BEAT_WIDTH;
+                expect(observed.drawing.fill).toHaveBeenCalledWith(4 * BEAT_WIDTH, 0, width - 4 * BEAT_WIDTH, 120);
             });
         });
 
