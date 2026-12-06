@@ -349,21 +349,10 @@ function hasSubToleranceEmittedControls(
             source.rows.pitchBends.value.some((row) => row.beat < readEnd)
         );
     }
-    const checkedRepeats = new Set<FrozenMidiTakeRepeat>(geometry.droppedTrailingRepeats);
-    const first = geometry.repeats[0];
-    const last = geometry.repeats.at(-1);
-    if (first) {
-        checkedRepeats.add(first);
-    }
-    if (last) {
-        checkedRepeats.add(last);
-    }
-    for (const repeat of checkedRepeats) {
-        if (repeatEmitsControls(input, repeat)) {
-            return true;
-        }
-    }
-    return false;
+    return (
+        geometry.repeats.some((repeat) => repeatEmitsControls(input, repeat)) ||
+        geometry.droppedTrailingRepeats.some((repeat) => repeatEmitsControls(input, repeat))
+    );
 }
 
 function hasPartialOrDroppedSubToleranceControls(
