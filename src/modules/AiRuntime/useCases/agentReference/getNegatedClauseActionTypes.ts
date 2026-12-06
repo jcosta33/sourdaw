@@ -21,7 +21,8 @@ const NUMERIC_TRACK_HASH_LIST = '#\\d+(?:(?:\\s*,\\s*(?:(?:and|or)\\s+)?|\\s+(?:
 const NUMERIC_TRACK_TARGET = `(?:the\\s+)?(?:tracks?\\s+${NUMERIC_TRACK_NUMBER_LIST}|(?:\\d+(?:st|nd|rd|th)|${ORDINAL_WORDS.join('|')}|last|final)\\s+(?:(?:audio|midi|bus|folder)\\s+)?tracks?|${NUMERIC_TRACK_HASH_LIST})`;
 const SELECTION_TARGET =
     '(?:this|that|the\\s+(?:selected|current))(?:\\s+(?:audio|midi|bus|folder))?\\s+(?:track|clip|channel|bus)|it|them|this\\s+one|that\\s+one';
-const NEGATED_TARGET_GAP = `(?:${MASKED_REFERENCE_TARGET}|${NUMERIC_TRACK_TARGET}|${SELECTION_TARGET})`;
+const SINGLE_NEGATED_TARGET = `(?:${MASKED_REFERENCE_TARGET}|${NUMERIC_TRACK_TARGET}|${SELECTION_TARGET})`;
+const NEGATED_TARGET_GAP = `(?:${SINGLE_NEGATED_TARGET})(?:(?:\\s*,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)${SINGLE_NEGATED_TARGET})*`;
 
 function getMatchNormalizedIndex(clauseMasked: string, start: number): number {
     const normalizedPrefix = normalizePromptText(clauseMasked.slice(0, start));

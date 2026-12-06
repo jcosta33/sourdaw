@@ -11,10 +11,13 @@ import { resolveRoleFamily } from '../canonicalRoleFamilies';
 
 import { getAgentReferenceCapabilityKind } from './agentReferenceCapabilityKinds';
 import { blankRanges } from './blankRanges';
+import { type WrittenValueTarget } from './collectBatchWrittenValueTargets';
+import { extendCompiledInstruction } from './extendCompiledInstruction';
 import { findAgentReferenceNameSpans, type AgentReferenceTextRange } from './findAgentReferenceNameSpans';
 import { DEMONSTRATIVE_TRACK_REFERENCE, findBackReference, SELECTION_PRONOUN } from './findBackReference';
 import { type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
 import { getCompiledTargetProtectedIds } from './getCompiledTargetProtectedIds';
+import { getInstructionRestrictionRanges } from './getInstructionRestrictionRanges';
 import { getMaskedInstructionEnd } from './getMaskedInstructionEnd';
 import { getNegatedActionRanges, type NegatedActionRange } from './getNegatedActionRanges';
 import { getProjectObjectNames } from './getProjectObjectNames';
@@ -27,7 +30,7 @@ import { hasExplicitTrackSelection } from './hasExplicitTrackSelection';
 import { hasNumericTrackPositionSyntax } from './hasNumericTrackPositionSyntax';
 import { holdsFragmentAtWordStart } from './holdsFragmentAtWordStart';
 import { maskNumericTrackNonPositions } from './maskNumericTrackNonPositions';
-import { maskWrittenValues } from './maskWrittenValues';
+import { maskScopedWrittenValues } from './maskScopedWrittenValues';
 import { namesTrackSelectorForm } from './namesTrackSelectorForm';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { readFamilyStatement, type FamilyStatement } from './readFamilyStatement';
@@ -118,6 +121,8 @@ export type CompiledTargetBatchTerms = {
     requestProtections?: BoundRequestProtections;
     /** The text values every call of the batch writes ("Bass Drum" for a rename). */
     valueTexts: readonly string[];
+    /** Written values paired with their writing call's instruction range when known. */
+    writtenValueTargets?: readonly WrittenValueTarget[];
 };
 
 /** What one compiled call of the batch adds to the batch's terms. */
@@ -349,21 +354,6 @@ function maskRequest(prompt: string, context: ProjectContext): MaskedRequest {
     return { prompt, maskedPrompt, clauses: getPromptClauses(prompt, maskedPrompt) };
 }
 
-/**
- * Where the instruction starting at `start` ends: past every following clause that continues it
- * rather than giving another instruction, up to the end of its sentence. "add a compressor to
- * Vocals and Bass" runs whole, "leave Keys alone and set Drums to 50%" stops at the second
- * instruction.
- */
-function getInstructionEnd(
-    request: MaskedRequest,
-    start: number,
-    catalog: GroundingCatalog,
-    negatedStarts?: ReadonlySet<number>
-): number {
-    return getMaskedInstructionEnd(request.maskedPrompt, request.clauses, start, catalog, negatedStarts);
-}
-
 /** Every restriction of the whole request, from its restriction phrase to the end of its instruction. */
 function getRestrictionRanges(
     request: MaskedRequest,
@@ -372,7 +362,7 @@ function getRestrictionRanges(
 ): AgentReferenceTextRange[] {
     return findTrackControlRestrictionStarts(request.maskedPrompt).map((start) => ({
         start,
-        end: getInstructionEnd(request, start, catalog, negatedStarts),
+        end: getMaskedInstructionEnd(request.maskedPrompt, request.clauses, start, catalog, negatedStarts),
     }));
 }
 
@@ -416,11 +406,18 @@ function getRequestText(
     input: RequestReadingInput,
     request: MaskedRequest,
     restrictionRanges: readonly AgentReferenceTextRange[],
-    negatedActionRanges: readonly NegatedActionRange[]
+    negatedActionRanges: readonly NegatedActionRange[],
+    negatedStarts: ReadonlySet<number>
 ): string {
     const excludedRanges = [...restrictionRanges, ...negatedActionRanges];
     const unrestricted = blankRanges(request.prompt, excludedRanges, ' ');
-    return maskWrittenValues(unrestricted, input.valueTexts, input.context);
+    return maskScopedWrittenValues({
+        context: input.context,
+        extendRange: (range) => extendInstruction(request, range, input.catalog, negatedStarts),
+        text: unrestricted,
+        valueTexts: input.valueTexts,
+        writtenValueTargets: input.writtenValueTargets,
+    });
 }
 
 /**
@@ -455,36 +452,20 @@ function getEvidenceText(
     });
 }
 
-/**
- * The call's clause with every following clause that continues it rather than giving another
- * instruction: "add an EQ to Vocals and Keys" and "set Vocals volume to 75%, Drums to 60%" run whole.
- */
 function extendInstruction(
     request: MaskedRequest,
     clause: AgentReferenceTextRange,
     catalog: GroundingCatalog,
     negatedStarts?: ReadonlySet<number>
 ): AgentReferenceTextRange {
-    const end = Math.max(clause.end, getInstructionEnd(request, clause.start, catalog, negatedStarts));
-    return { start: clause.start, end: extendOverListLines(request, end, catalog) };
-}
-
-/**
- * Past the lines a clause ending on a colon introduces ("Turn down these tracks by 3 dB:\n- Bass\n-
- * Drums"), up to the first line that gives an instruction of its own.
- */
-function extendOverListLines(request: MaskedRequest, end: number, catalog: GroundingCatalog): number {
-    if (!request.prompt.slice(0, end).trimEnd().endsWith(':')) {
-        return end;
-    }
-    let listEnd = end;
-    for (const line of request.maskedPrompt.slice(end).matchAll(/[^\n]+/gu)) {
-        if (resolveClauseActionIntent(line[0], catalog) !== null) {
-            break;
-        }
-        listEnd = end + line.index + line[0].length;
-    }
-    return listEnd;
+    return extendCompiledInstruction({
+        catalog,
+        clause,
+        clauses: request.clauses,
+        maskedPrompt: request.maskedPrompt,
+        negatedStarts,
+        prompt: request.prompt,
+    });
 }
 
 /** The whole names, name fragments and owner tracks a selector picks its targets by. */
@@ -732,40 +713,27 @@ function holdsStatedRole(id: string, roles: ReadonlySet<string>, context: Projec
     return role !== undefined && roles.has(role);
 }
 
-function getInstructionRestrictionRanges(
-    input: RequestReadingInput,
-    request: MaskedRequest,
-    restrictionRanges: readonly AgentReferenceTextRange[],
-    negatedStarts?: ReadonlySet<number>
-): readonly AgentReferenceTextRange[] {
-    const instruction = input.instruction;
-    if (instruction === undefined) {
-        return restrictionRanges;
-    }
-    const instructionEnd = extendInstruction(request, instruction, input.catalog, negatedStarts).end;
-    return restrictionRanges.filter((range) => {
-        if (range.end > instruction.start) {
-            return range.start < instructionEnd;
-        }
-        return !request.clauses.some(
-            (clause) => clause.start < range.start && resolveClauseActionIntent(clause.masked, input.catalog) !== null
-        );
-    });
-}
-
 function readRequest(input: RequestReadingInput): RequestReading {
     const request = maskRequest(input.prompt, input.context);
     const negatedActionRanges = getNegatedActionRanges(request.maskedPrompt, request.clauses, input.catalog);
     const negatedStarts = new Set(negatedActionRanges.map((range) => range.start));
     const restrictionRanges = getRestrictionRanges(request, input.catalog, negatedStarts);
-    const instructionRestrictionRanges = getInstructionRestrictionRanges(
-        input,
-        request,
+    const instructionEnd =
+        input.instruction === undefined
+            ? undefined
+            : extendInstruction(request, input.instruction, input.catalog, negatedStarts).end;
+    const instructionRestrictionRanges = getInstructionRestrictionRanges({
+        catalog: input.catalog,
+        clauses: request.clauses,
+        instruction: input.instruction,
+        instructionEnd,
+        maskedPrompt: request.maskedPrompt,
         restrictionRanges,
-        negatedStarts
-    );
+    });
     const picks = getNamePicks(input);
-    const requestText = readOnce(() => getRequestText(input, request, restrictionRanges, negatedActionRanges));
+    const requestText = readOnce(() =>
+        getRequestText(input, request, restrictionRanges, negatedActionRanges, negatedStarts)
+    );
     const text = readOnce(() => getEvidenceText(input, request, requestText(), negatedStarts));
     return {
         ...getCompiledTargetProtectedIds({

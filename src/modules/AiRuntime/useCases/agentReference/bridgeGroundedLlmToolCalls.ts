@@ -88,6 +88,7 @@ import { bridgeParallelCompressionBusPlan } from './bridgeParallelCompressionBus
 import { bridgeSharedVocalFxBusesPlan } from './bridgeSharedVocalFxBusesPlan';
 import { buildCompiledNumericPromptScope } from './buildCompiledNumericPromptScope';
 import { clipProtectionReading } from './clipProtectionReading';
+import { collectBatchWrittenValueTargets } from './collectBatchWrittenValueTargets';
 import {
     getSpentCreationBudgetReason,
     SPENT_CREATION_BUDGET_INFIX,
@@ -4498,15 +4499,6 @@ function getWrittenValueTexts(call: ToolCallResult): string[] {
     );
 }
 
-/**
- * Every text value any call of the batch writes, whatever its action, so neither "Rename Keys to
- * Pads and Vocals to Piano Lead" nor "rename Kick to Snare 2 and set Vocals volume to 75%" reads a
- * written name as a target.
- */
-function getBatchWrittenValueTexts(calls: readonly ToolCallResult[]): string[] {
-    return [...new Set(calls.flatMap(getWrittenValueTexts))];
-}
-
 /** Where the request states the clause a call was grounded in, when that clause has a place in it. */
 function getInstructionRange(
     scope: (ActionPromptScope & Partial<Pick<PromptClauseScope, 'start'>>) | null
@@ -8348,7 +8340,20 @@ function bridgeUnrefinedLlmToolCalls(
         compilerExcludedIds,
         prompt,
         requestProtections,
-        valueTexts: getBatchWrittenValueTexts(effectiveCalls),
+        ...collectBatchWrittenValueTargets({
+            calls: effectiveCalls,
+            catalog,
+            compilerTargetOverridesByCallIndex,
+            context,
+            getInstructionRange,
+            getStatedNames,
+            getValueTexts: getWrittenValueTexts,
+            prompt,
+            resolveActionPromptScope,
+            stripBinding: stripBatchLocalBinding,
+            transformCallCount: transformCalls.length,
+            workflowCapabilityId,
+        }),
     });
     let prospectiveContext = context;
     for (const [index, providerCall] of effectiveCalls.entries()) {
