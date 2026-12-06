@@ -541,14 +541,11 @@ function trustedPublishFixture(root: string, policy: string): void {
     );
     writeFileSync(join(root, 'scripts/githubAppIdentity.ts'), 'export const publishingPermission = "ordinary";\n');
     writeFileSync(join(root, 'scripts/prContract.ts'), PR_CONTRACT_TRUSTED_ENV_STUB);
-    for (const path of [
-        ...stackSummarySources,
-        'scripts/tokenBearingChildPlacement.ts',
-        'scripts/isolatedGitTransport.ts',
-        'scripts/testInstructions.ts',
-        'scripts/testInstructionVocabulary.ts',
-    ]) {
-        writeFileSync(join(root, path), 'export {};\n');
+    for (const path of trustedDependencyPaths('lane:publish')) {
+        const fixturePath = join(root, path);
+        if (!existsSync(fixturePath)) {
+            writeFileSync(fixturePath, 'export {};\n');
+        }
     }
     runGit(root, ['init', '-b', 'main']);
     runGit(root, ['config', 'user.name', 'Fixture']);
@@ -2594,6 +2591,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            'scripts/customLanePath.ts',
             'scripts/githubAppIdentity.ts',
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/isolatedGitTransport.ts',

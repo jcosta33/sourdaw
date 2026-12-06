@@ -95,6 +95,7 @@ import {
 import { detectAuthorLane, writeGuardFailureReceipt } from '../resourceGuard.ts';
 import { changedReviewPaths, type ReviewChangedPath } from '../reviewDiffSummary.ts';
 import { CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL } from '../testInstructions.ts';
+import { trustedDependencyPaths } from '../trustedGithubWriteBootstrap.ts';
 
 import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
 
@@ -798,25 +799,10 @@ describe('lane publish', () => {
         try {
             initializeRepository(primary);
             mkdirSync(join(primary, 'scripts'), { recursive: true });
-            for (const file of [
-                'trustedGithubWriteBootstrap.ts',
-                'publishLane.ts',
-                'githubAppIdentity.ts',
-                'tokenBearingChildPlacement.ts',
-                'isolatedGitTransport.ts',
-                'prContract.ts',
-                'testInstructions.ts',
-                'testInstructionVocabulary.ts',
-                'stackedLanes.ts',
-                'laneStackForkMarkers.ts',
-                'reviewDiffSummary.ts',
-                'wasm-artifacts.ts',
-                'wasmToolchainPins.ts',
-                'workspaceManifestFingerprint.ts',
-            ]) {
-                const fixtureSource = readFileSync(join(import.meta.dirname, '..', file), 'utf8');
+            for (const path of trustedDependencyPaths('lane:publish')) {
+                const fixtureSource = readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
                 const fetchFixture =
-                    file === 'githubAppIdentity.ts'
+                    path === 'scripts/githubAppIdentity.ts'
                         ? '\nglobalThis.fetch = async (url, init = {}) => {\n' +
                           "  if (String(url).endsWith('/access_tokens')) { const { appendFileSync } = await import('node:fs'); const body = JSON.parse(String(init.body)); appendFileSync(process.env.TEST_EVENT_LOG, 'mint\\n'); appendFileSync(process.env.TEST_MINT_LOG, JSON.stringify(body) + '\\n'); return new Response(JSON.stringify({ token: 'ghs_minted', permissions: body.permissions }), { status: 201 }); }\n" +
                           "  if (String(url).endsWith('/app')) return new Response(JSON.stringify({ slug: 'renamed-author' }), { status: 200 });\n" +
@@ -824,7 +810,7 @@ describe('lane publish', () => {
                           "  return new Response('{}', { status: 404 });\n" +
                           '};\n'
                         : '';
-                writeFileSync(join(primary, 'scripts', file), fixtureSource + fetchFixture);
+                writeFileSync(join(primary, path), fixtureSource + fetchFixture);
             }
             writeLocalLauncher(
                 join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'),
