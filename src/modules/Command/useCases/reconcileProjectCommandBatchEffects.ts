@@ -132,54 +132,45 @@ export async function reconcileProjectCommandBatchEffects(
             (effect) => !runtimeRepairCommandIds.has(effect.commandId)
         );
         if (exactRetryEffects.length > 0) {
-            if (!commandProjectRevisionPort.isConfigured()) {
-                for (const effect of exactRetryEffects) {
-                    if (effect.kind !== 'runtime-graph') {
-                        return { status: 'failed', reason: pendingEffectCannotRetryReason(effect.kind) };
-                    }
-                    runtimeRepairCommandIds.add(effect.commandId);
+            currentWorkspace = commandBatchPreviewPort.create(commandProjectRevisionPort.capture());
+            for (const [actionIndex, action] of actions.entries()) {
+                const command = input.envelope.commands[actionIndex]!;
+                const pendingEffect = pendingEffectByCommandId.get(command.commandId);
+                if (!pendingEffect || runtimeRepairCommandIds.has(command.commandId)) {
+                    continue;
                 }
-            } else {
-                currentWorkspace = commandBatchPreviewPort.create(commandProjectRevisionPort.capture());
-                for (const [actionIndex, action] of actions.entries()) {
-                    const command = input.envelope.commands[actionIndex]!;
-                    const pendingEffect = pendingEffectByCommandId.get(command.commandId);
-                    if (!pendingEffect || runtimeRepairCommandIds.has(command.commandId)) {
-                        continue;
+                const handler = getCommandHandler(action);
+                if (
+                    !handler ||
+                    handler.executionKind === 'runtime' ||
+                    handler.previewExecution !== 'isolated-project'
+                ) {
+                    if (pendingEffect.kind !== 'runtime-graph') {
+                        return {
+                            status: 'failed',
+                            reason: pendingEffectCannotRetryReason(pendingEffect.kind),
+                        };
                     }
-                    const handler = getCommandHandler(action);
-                    if (
-                        !handler ||
-                        handler.executionKind === 'runtime' ||
-                        handler.previewExecution !== 'isolated-project'
-                    ) {
-                        if (pendingEffect.kind !== 'runtime-graph') {
-                            return {
-                                status: 'failed',
-                                reason: pendingEffectCannotRetryReason(pendingEffect.kind),
-                            };
-                        }
-                        runtimeRepairCommandIds.add(command.commandId);
-                        continue;
+                    runtimeRepairCommandIds.add(command.commandId);
+                    continue;
+                }
+                const before = JSON.stringify(currentWorkspace.getProjectDocument());
+                const result = currentWorkspace.scope(() =>
+                    handler.execute(action, {
+                        actions,
+                        actionIndex,
+                        executionMode: 'isolated-preview',
+                    })
+                );
+                const after = JSON.stringify(currentWorkspace.getProjectDocument());
+                if (result?.status === 'conflict' || before !== after) {
+                    if (pendingEffect.kind !== 'runtime-graph') {
+                        return {
+                            status: 'failed',
+                            reason: pendingEffectCannotRetryReason(pendingEffect.kind),
+                        };
                     }
-                    const before = JSON.stringify(currentWorkspace.getProjectDocument());
-                    const result = currentWorkspace.scope(() =>
-                        handler.execute(action, {
-                            actions,
-                            actionIndex,
-                            executionMode: 'isolated-preview',
-                        })
-                    );
-                    const after = JSON.stringify(currentWorkspace.getProjectDocument());
-                    if (result?.status === 'conflict' || before !== after) {
-                        if (pendingEffect.kind !== 'runtime-graph') {
-                            return {
-                                status: 'failed',
-                                reason: pendingEffectCannotRetryReason(pendingEffect.kind),
-                            };
-                        }
-                        runtimeRepairCommandIds.add(command.commandId);
-                    }
+                    runtimeRepairCommandIds.add(command.commandId);
                 }
             }
         }

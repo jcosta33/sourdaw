@@ -53,11 +53,6 @@ const callbackWiring = vi.hoisted(() => {
         setStopPlaybackCallback: vi.fn<(callback: () => void) => void>(),
         stopPlayback: vi.fn<() => Promise<void>>(),
         getAudioContext: vi.fn<() => { currentTime: number }>(),
-        readNativeEngineCursorBeats: vi.fn<() => number | null>(),
-        setGestureClockSource:
-            vi.fn<
-                (source: { getAudioTimeSeconds: () => number; readNativeCursorBeats: () => number | null }) => void
-            >(),
         getPluginById: vi.fn(),
         setModulationDependencies: vi.fn<(dependencies: ModulationDependencies) => void>(),
         getTransportState: vi.fn<() => { isPlaying: boolean; playheadPosition: number } | undefined>(),
@@ -191,6 +186,7 @@ const {
     getExecutableAppActionGroundingCatalogMock,
     executableAppActionGroundingCatalog,
     registerProductionCommandHandlersMock,
+    initToasterSubscribersMock,
     configureCommandBatchIdempotencyMock,
     initBrowserAiMock,
     initRaveModelsMock,
@@ -246,6 +242,7 @@ const {
     registerDeviceEnginePortsMock,
     registerSupportingServicePortsMock,
     registerKernelPortsMock,
+    registerLiveMidiInputPortsMock,
     captureProjectRootIdentityMock,
     setElasticSensitivityRootIdentityCaptureMock,
     captureProjectIdentityMock,
@@ -253,8 +250,6 @@ const {
     settledProjectRevisionMatchesLiveIgnoringSaveWritesMock,
     agentProjectInspectionSetProviderMock,
     setArrangementEventBusMock,
-    setRecordingMidiAdmissionPortMock,
-    isRecordingMidiInputExcludedMock,
     configureRuntimeGraphProjectRevisionValidatorMock,
     configureRuntimeGraphTopologyValidatorMock,
     initEngineDeviceCollaboratorsMock,
@@ -292,7 +287,8 @@ const {
         assertCanonicalLlmActionStrategiesMock: vi.fn(),
         getExecutableAppActionGroundingCatalogMock: vi.fn(() => executableAppActionGroundingCatalog),
         executableAppActionGroundingCatalog,
-        registerProductionCommandHandlersMock: vi.fn<(maps: HandlerMapSentinel[]) => void>(),
+        registerProductionCommandHandlersMock: vi.fn<(maps: HandlerMapSentinel[], options?: unknown) => void>(),
+        initToasterSubscribersMock: vi.fn(),
         configureCommandBatchIdempotencyMock: vi.fn(),
         canExecuteCommandBatchMock: vi.fn(() => true),
         configureCollaborationAssetOwnerMock: vi.fn(),
@@ -383,6 +379,7 @@ const {
         registerDeviceEnginePortsMock: vi.fn<() => void>(),
         registerSupportingServicePortsMock: vi.fn<() => void>(),
         registerKernelPortsMock: vi.fn<() => void>(),
+        registerLiveMidiInputPortsMock: vi.fn<() => void>(),
         captureProjectRootIdentityMock: vi.fn<() => string>(() => 'root-identity'),
         setElasticSensitivityRootIdentityCaptureMock: vi.fn(),
         captureProjectIdentityMock: vi.fn<() => string>(() => 'identity-1'),
@@ -392,8 +389,6 @@ const {
         ),
         agentProjectInspectionSetProviderMock: vi.fn(),
         setArrangementEventBusMock: vi.fn<(eventBus: ArrangementEventBus) => void>(),
-        setRecordingMidiAdmissionPortMock: vi.fn(),
-        isRecordingMidiInputExcludedMock: vi.fn(() => false),
         setProjectIdentityTransitionDependenciesMock:
             vi.fn<(dependencies: ProjectIdentityTransitionDependencies) => void>(),
         configureRuntimeGraphProjectRevisionValidatorMock:
@@ -458,16 +453,6 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
-    isRecordingMidiInputExcluded: isRecordingMidiInputExcludedMock,
-    admitRecordingMidiNoteOn: noop,
-    admitRecordingMidiNoteOff: noop,
-    admitRecordingMidiExpression: noop,
-    findOpenRecordingMidiAdmission: noop,
-    findOpenRecordingMidiMemberAdmission: noop,
-    getRecordingMidiAdmission: noop,
-    retireRecordingMidiAdmission: noop,
-    takeOwnsRecordingRoot: noop,
-    recordingMidiSourceBeatAt: noop,
     getDeviceManifestProtocolContract: noop,
     setClipAudioAssetStager: noop,
     stageAudioBufferAsset: noop,
@@ -692,11 +677,6 @@ vi.mock('#/modules/Crust/stores', async (importOriginal) => ({
     deleteCrustMeters: callbackWiring.deleteCrustMeters,
 }));
 
-vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Transport/stores')>()),
-    setGestureClockSource: callbackWiring.setGestureClockSource,
-}));
-
 vi.mock('#/modules/DawInterchange/useCases', () => ({
     getDawProjectHandlers: sentinelHandlers('DawProject'),
 }));
@@ -783,7 +763,6 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     shouldPlayMidiEvent: () => true,
     setWebMidiRealtimeProcessor: callbackWiring.setWebMidiRealtimeProcessor,
     setWebMidiRuntimeEventBus: noop,
-    setRecordingMidiAdmissionPort: setRecordingMidiAdmissionPortMock,
     getWebMidiInputHandlers: sentinelHandlers('WebMidiInput'),
     destroyWebMidi: callbackWiring.destroyWebMidi,
 }));
@@ -863,7 +842,7 @@ vi.mock('#/modules/Toaster/useCases', async (importOriginal) => {
 
     return {
         getToasterHandlers: sentinelHandlers('Toaster'),
-        initToasterSubscribers: noop,
+        initToasterSubscribers: initToasterSubscribersMock,
         initToasterKitPersistence: noop,
         reconcileToasterKitsFromProject: noop,
         setToasterGrooveAssignmentExecutor: toasterGrooveExecutorMock,
@@ -891,7 +870,6 @@ vi.mock('#/modules/Transport/useCases', () => ({
     reconcileVcaRuntimeGain: reconcileVcaRuntimeGainMock,
     stopPlayback: callbackWiring.stopPlayback,
     repairRuntimeGraphFromProject: repairRuntimeGraphFromProjectMock,
-    readNativeEngineCursorBeats: callbackWiring.readNativeEngineCursorBeats,
 }));
 
 vi.mock('#/modules/Tuner/stores', () => ({ updateTunerTelemetry: updateTunerTelemetryMock }));
@@ -959,6 +937,10 @@ vi.mock('../registerSupportingServicePorts', () => ({
 
 vi.mock('../registerKernelPorts', () => ({
     registerKernelPorts: registerKernelPortsMock,
+}));
+
+vi.mock('../registerLiveMidiInputPorts', () => ({
+    registerLiveMidiInputPorts: registerLiveMidiInputPortsMock,
 }));
 
 vi.mock('../composeGrandBoule', () => ({
@@ -1163,6 +1145,19 @@ describe('bootstrap', () => {
         expect(registeredModuleIds).toEqual(expectedRegistrationOrder);
     });
 
+    it('defers the session undo restore while it registers the boot handler maps', () => {
+        expect(registerProductionCommandHandlersMock.mock.calls[0]?.[1]).toEqual({ deferSessionRestore: true });
+    });
+
+    it('registers the command handlers before the device-state subscribers that dispatch through them', () => {
+        const [registeredAt] = registerProductionCommandHandlersMock.mock.invocationCallOrder;
+        const [subscribedAt] = initToasterSubscribersMock.mock.invocationCallOrder;
+
+        expect(registeredAt).toBeDefined();
+        expect(subscribedAt).toBeDefined();
+        expect(registeredAt!).toBeLessThan(subscribedAt!);
+    });
+
     it('registers a complete, duplicate-free set of handler maps', () => {
         const registeredModuleIds = registerProductionCommandHandlersMock.mock.calls[0]?.[0].map(
             (handlerMap) => handlerMap.moduleId
@@ -1300,22 +1295,15 @@ describe('bootstrap', () => {
         expect(registerKernelPortsMock).toHaveBeenCalledExactlyOnceWith();
         expect(registerKernelPortsMock).toHaveBeenCalledAfter(registerSupportingServicePortsMock);
         expect(registerKernelPortsMock).toHaveBeenCalledBefore(setProjectIdentityTransitionDependenciesMock);
+        // Live MIDI input can start before bootstrap settles, so the ports its
+        // handlers read come from one registrar that main.tsx also runs.
+        expect(registerLiveMidiInputPortsMock).toHaveBeenCalledExactlyOnceWith();
+        expect(registerLiveMidiInputPortsMock).toHaveBeenCalledAfter(registerKernelPortsMock);
+        expect(registerLiveMidiInputPortsMock).toHaveBeenCalledBefore(setProjectIdentityTransitionDependenciesMock);
         expect(agentProjectInspectionSetProviderMock).toHaveBeenCalledExactlyOnceWith(
             captureAgentProjectInspectionState
         );
         expect(setArrangementEventBusMock).toHaveBeenCalledExactlyOnceWith(eventBusMock);
-        expect(setRecordingMidiAdmissionPortMock).toHaveBeenCalledExactlyOnceWith({
-            isRecordingMidiInputExcluded: isRecordingMidiInputExcludedMock,
-            admitRecordingMidiNoteOn: noop,
-            admitRecordingMidiNoteOff: noop,
-            admitRecordingMidiExpression: noop,
-            findOpenRecordingMidiAdmission: noop,
-            findOpenRecordingMidiMemberAdmission: noop,
-            getRecordingMidiAdmission: noop,
-            retireRecordingMidiAdmission: noop,
-            takeOwnsRecordingRoot: noop,
-            recordingMidiSourceBeatAt: noop,
-        });
 
         expect(configureRuntimeGraphProjectRevisionValidatorMock).toHaveBeenCalledTimes(1);
         const projectRevisionValidatorCall = configureRuntimeGraphProjectRevisionValidatorMock.mock.calls.at(0);
@@ -1898,14 +1886,6 @@ describe('bootstrap', () => {
     });
 
     describe('device control dependencies', () => {
-        function getGestureClockSource() {
-            const call = callbackWiring.setGestureClockSource.mock.calls[0];
-            if (!call) {
-                throw new Error('bootstrap never registered the gesture clock source');
-            }
-            return call[0];
-        }
-
         function getModulationDependencies(): ModulationDependencies {
             const call = callbackWiring.setModulationDependencies.mock.calls[0];
             if (!call) {
@@ -1931,7 +1911,6 @@ describe('bootstrap', () => {
             callbackWiring.getPluginById.mockReset();
             callbackWiring.getTransportState.mockReset();
             callbackWiring.getAudioContext.mockReset();
-            callbackWiring.readNativeEngineCursorBeats.mockReset();
         });
 
         it('asks the scheduler to stop when Transport requests a stop', () => {
@@ -1962,19 +1941,6 @@ describe('bootstrap', () => {
                     expect.objectContaining({ message: 'Scheduler stop request failed', cause: failure })
                 )
             );
-        });
-
-        it('timestamps gestures from the live audio clock', () => {
-            callbackWiring.getAudioContext.mockReturnValue({ currentTime: 4.5 });
-
-            expect(getGestureClockSource().getAudioTimeSeconds()).toBe(4.5);
-        });
-
-        it('follows the native engine cursor, or null when it is not the audible transport', () => {
-            callbackWiring.readNativeEngineCursorBeats.mockReturnValueOnce(12.25).mockReturnValueOnce(null);
-
-            expect(getGestureClockSource().readNativeCursorBeats()).toBe(12.25);
-            expect(getGestureClockSource().readNativeCursorBeats()).toBeNull();
         });
 
         it('resolves a modulation target range from the plugin descriptor parameter with that id', () => {

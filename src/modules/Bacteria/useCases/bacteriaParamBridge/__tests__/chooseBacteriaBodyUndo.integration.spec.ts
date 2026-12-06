@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
@@ -25,6 +26,10 @@ import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
 import { hydrateBacteriaPatchFromProject } from '../../hydrateBacteriaPatchFromProject';
 import { chooseBacteriaBodyWithAudio } from '../chooseBacteriaBodyWithAudio';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * Choosing a Bacteria body, stated as the musician meets it: pick a body, hear

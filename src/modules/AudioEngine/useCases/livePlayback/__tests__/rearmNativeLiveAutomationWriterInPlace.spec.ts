@@ -22,6 +22,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
@@ -79,6 +80,10 @@ import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { pumpNativeLiveAutomationWriter } from '../pumpNativeLiveAutomationWriter';
 import { rearmNativeLiveAutomationWriterInPlace } from '../rearmNativeLiveAutomationWriterInPlace';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const SAMPLE_RATE = 48_000;
 const SECONDS_PER_BEAT = 0.5;

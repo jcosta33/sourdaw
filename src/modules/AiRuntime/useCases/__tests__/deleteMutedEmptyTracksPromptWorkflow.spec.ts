@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { captureCommandBatchPreflightState } from '#/app/captureCommandBatchPreflightState';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
@@ -25,6 +26,7 @@ import {
     undo,
 } from '#/modules/Command/useCases';
 import {
+    agentProjectInspectionPort,
     captureProjectRevision,
     inspectAgentProjectDivergence,
     createCrdtDoc,
@@ -49,6 +51,15 @@ import { sendChatMessage as sendChatMessageUseCase } from '../sendChatMessage';
 import { AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON } from './aiWorkflowCommandPreflightFixture';
 import { landProjectEdit } from './landProjectEdit';
 import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
+
+// The divergence classifier answers an ambiguous divergence when its project inspection fails.
+function failProjectInspection(): never {
+    throw new Error('Project inspection is unavailable.');
+}
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -495,6 +506,7 @@ describe('delete muted empty tracks prompt workflow', () => {
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         commandBatchPreflightPort.setProvider(captureCommandBatchPreflightState);
+        agentProjectInspectionPort.setProvider(failProjectInspection);
         commandProjectDivergencePort.setProvider(inspectAgentProjectDivergence);
         configureCollaborationAssetOwner({
             captureOwnerId: () => 'project:delete-muted-empty-tracks-workflow',
@@ -551,7 +563,6 @@ describe('delete muted empty tracks prompt workflow', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         vcaGroupStore.set({ groups: [] });
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         await cloudSession.clear();
         removeCrdtDoc('root');
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');

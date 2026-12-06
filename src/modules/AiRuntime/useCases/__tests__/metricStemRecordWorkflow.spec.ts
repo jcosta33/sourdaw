@@ -23,7 +23,6 @@ import {
     commandProjectRevisionPort,
     configureCommandBatchIdempotency,
     resetActionReplayAuthority,
-    undoReplayPreparationPort,
 } from '#/modules/Command/useCases';
 import {
     captureProjectIdentity,
@@ -616,7 +615,6 @@ describe('stem import and starting mix workflow', () => {
             await cancelPendingChatActions({ confirmationId: entry.id });
         }
         await withProjectAudioStorageLock(() => Promise.resolve());
-        undoReplayPreparationPort.setProvider(null);
         resetAiWorkflowCommandPreflightFixture();
         clearPendingActionConfirmations();
         await cloudSession.clear();
@@ -627,7 +625,6 @@ describe('stem import and starting mix workflow', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         transportStore.set(defaultTransportState);
         configureAutomergeStoragePort(null);
-        commandProjectRevisionPort.setProvider(null);
         removeCrdtDoc('root');
         localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
     });

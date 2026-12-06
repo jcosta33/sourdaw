@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getAnalysisHandlers, setMixAnalysisDisplayLifecycle } from '#/modules/AudioAnalysis/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -29,6 +30,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (import_original) => ({
 
 describe('MixAnalysisPanel action dispatch integration', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         clearHandlerRegistry();
         registerHandlerMap(getAnalysisHandlers());
         mocks.fail_lifecycle.mockClear();
