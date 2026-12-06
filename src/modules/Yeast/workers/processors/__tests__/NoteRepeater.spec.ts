@@ -77,6 +77,22 @@ const note_on = (t: number, n: number, v = 100): MidiEvent => ({
     kind: { type: 'noteOn', channel: 0, note: n, velocity: v },
 });
 
+function scheduleLastSlotAndOverflow(r: NoteRepeater, sink: YeastPreviewDecisionSink): void {
+    // 31 × 16 + 15 = 511 pending references, leaving one slot for the next source.
+    r.setParam('repeat_count', 16);
+    r.processMidi(
+        Array.from({ length: 31 }, () => note_on(0, 60)),
+        [],
+        { ...transport, blockStartSamples: 0, blockEndSamples: 128 },
+        sink
+    );
+    r.setParam('repeat_count', 15);
+    r.processMidi([note_on(0, 60)], [], { ...transport, blockStartSamples: 0, blockEndSamples: 128 }, sink);
+    // Pitch 64 distinguishes the last retained echo from the first overflow echo.
+    r.setParam('repeat_count', 2);
+    r.processMidi([note_on(128, 64)], [], { ...transport, blockStartSamples: 128, blockEndSamples: 256 }, sink);
+}
+
 describe('NoteRepeater', () => {
     it('passes through original event', () => {
         const r = new NoteRepeater('t1');
@@ -373,17 +389,7 @@ describe('NoteRepeater', () => {
         it('releases every retained reference on reset after partial admission', () => {
             const sink = createLineageSink();
             const r = new NoteRepeater('lineage-capacity-reset');
-            r.setParam('repeat_count', 16);
-            r.processMidi(
-                Array.from({ length: 31 }, () => note_on(0, 60)),
-                [],
-                { ...transport, blockStartSamples: 0, blockEndSamples: 128 },
-                sink
-            );
-            r.setParam('repeat_count', 15);
-            r.processMidi([note_on(0, 60)], [], { ...transport, blockStartSamples: 0, blockEndSamples: 128 }, sink);
-            r.setParam('repeat_count', 2);
-            r.processMidi([note_on(128, 64)], [], { ...transport, blockStartSamples: 128, blockEndSamples: 256 }, sink);
+            scheduleLastSlotAndOverflow(r, sink);
 
             expect(sink.retained).toEqual([
                 ...Array.from({ length: 31 }, (_, index) => ({ lineage: index + 1, references: 16 })),
@@ -392,7 +398,10 @@ describe('NoteRepeater', () => {
             ]);
             expect(sink.restored).toEqual([]);
             expect(sink.lostRestores).toEqual([]);
+            expect(sink.released).toEqual([]);
             r.reset();
+            expect(sink.restored).toEqual([]);
+            expect(sink.lostRestores).toEqual([]);
             expect(sink.released.toSorted((a, b) => a - b)).toEqual([
                 ...Array.from({ length: 31 }, (_, index) => Array<number>(16).fill(index + 1)).flat(),
                 ...Array<number>(15).fill(32),
@@ -426,17 +435,7 @@ describe('NoteRepeater', () => {
         it('restores the lost marker on the first overflow echo beside the retained echo', () => {
             const sink = createLineageSink();
             const r = new NoteRepeater('lineage-compromised');
-            r.setParam('repeat_count', 16);
-            r.processMidi(
-                Array.from({ length: 31 }, () => note_on(0, 60)),
-                [],
-                { ...transport, blockStartSamples: 0, blockEndSamples: 128 },
-                sink
-            );
-            r.setParam('repeat_count', 15);
-            r.processMidi([note_on(0, 60)], [], { ...transport, blockStartSamples: 0, blockEndSamples: 128 }, sink);
-            r.setParam('repeat_count', 2);
-            r.processMidi([note_on(128, 64)], [], { ...transport, blockStartSamples: 128, blockEndSamples: 256 }, sink);
+            scheduleLastSlotAndOverflow(r, sink);
 
             expect(sink.retained.at(-1)).toEqual({ lineage: 33, references: 1 });
             const out: MidiEvent[] = [];
