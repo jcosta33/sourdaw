@@ -879,7 +879,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
                 // keeps that node on the curve while the engine owns the sound.
                 // It writes nothing for a hosted plugin, whose Web Audio path is
                 // IPC to the very instance being stamped.
-                const carried = isDeviceCarriedByNativeSession(lane.trackId, device.id);
+                const carried = isDeviceCarriedByNativeSession(lane.trackId, device.id, 'signal-path');
                 const runtimeWriter = deviceRuntimeParameterWriters.read('applyAutomation', device.type);
                 if (runtimeWriter !== null) {
                     // A device whose module owns its runtime write (Fermenter)

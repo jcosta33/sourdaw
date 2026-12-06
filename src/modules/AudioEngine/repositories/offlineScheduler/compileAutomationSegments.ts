@@ -14,7 +14,8 @@ export function compileAutomationSegments(
     regionStartSeconds: number,
     projectBeatToSeconds: (beat: number) => number,
     compensationDelaySec = 0,
-    options?: CompileAutomationEventsOptions
+    options?: CompileAutomationEventsOptions,
+    segmentFrameHorizonSeconds = durationSeconds
 ): OfflineAutomationSegment[] {
     if (sampleRate <= 0) {
         return [];
@@ -29,5 +30,5 @@ export function compileAutomationSegments(
     );
     // An empty compile — a lane whose scope window misses the region —
     // converts to no segments (`compiledEventsToSegments` guards it).
-    return compiledEventsToSegments(events, durationSeconds, sampleRate, compensationDelaySec);
+    return compiledEventsToSegments(events, segmentFrameHorizonSeconds, sampleRate, compensationDelaySec);
 }

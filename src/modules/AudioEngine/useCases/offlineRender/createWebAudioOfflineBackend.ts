@@ -96,6 +96,7 @@ const UNSUPPORTED_COMMAND_REASONS: Partial<Record<AudioGraphCommand['kind'], str
     'set-grinder-model': 'native prepared NAM operations cannot be executed by the web offline backend',
     'insert-device': 'an offline render builds each device chain once, at strip creation',
     'remove-device': 'an offline render builds each device chain once, at strip creation',
+    'clear-clips': 'an offline render schedules each clip once and never re-places a programme',
     'set-transport': "an offline render's transport is fixed by the region it was created for",
     'set-monitor-shadow': 'an offline render has no monitor to shadow: its output is the file, not a speaker',
     'set-master-gain': 'an offline render applies the master level itself, from the project',
@@ -117,6 +118,9 @@ function describeUnsupported(command: AudioGraphCommand): string | null {
     }
     if (command.kind === 'write-device-parameter' && command.write.shape === 'hold') {
         return 'device Hold requires a cancelable native queue; the offline device setter has no stamped tail';
+    }
+    if (command.kind === 'schedule-clip' && command.playback.window !== undefined) {
+        return 'a clip window is a part a live loop seam cut from a native playback; this carrier plays whole playbacks only';
     }
     if (command.kind === 'schedule-clip' && !command.playback.source.buffer) {
         return `this backend resolves clip material from a decoded buffer, and source "${command.playback.source.sourceId}" carried none`;
@@ -401,6 +405,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 return null;
             case 'insert-device':
             case 'remove-device':
+            case 'clear-clips':
             case 'start-grand-boule-preview':
             case 'release-grand-boule-preview':
             case 'set-transport':

@@ -1,11 +1,20 @@
-import { frozenMidiTakeRepeats, isFrozenMidiTakeSource, projectFrozenMidiTakeWindow } from '#/modules/MIDI/stores';
+import { frozenMidiTakeRepeats, type FrozenMidiTakeFragment } from './frozenMidiTakeRepeats';
+import { isFrozenMidiTakeSource } from './isFrozenMidiTakeSource';
+import { projectFrozenMidiTakeWindow } from './projectFrozenMidiTakeWindow';
 
-import { type resolvePlayedMidiClips } from './resolvePlayedMidiClips';
+/** A played clip that may sound a frozen take: its fragment, and the take's source when it carries one. */
+export type FrozenMidiTakeClip = FrozenMidiTakeFragment & {
+    readonly midiTakeSource?: unknown;
+};
 
-type PlayedClip = ReturnType<typeof resolvePlayedMidiClips>[number];
-
-/** Project one selected take from its original pass clock, including cuts into a pass. */
-export function resolveFrozenMidiControllerPasses(clip: PlayedClip) {
+/**
+ * The stored controller and bend passes a frozen take plays through its clip,
+ * one per repeat, read from the take's original pass clock (including cuts
+ * into a pass). Every carrier of a frozen take's controllers and bends, live
+ * Web Audio and hosted alike, plays these same passes. A clip without a take
+ * source has none.
+ */
+export function resolveFrozenMidiControllerPasses(clip: FrozenMidiTakeClip) {
     const source = clip.midiTakeSource;
     if (source === undefined) {
         return [];

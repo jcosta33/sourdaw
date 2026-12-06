@@ -5822,7 +5822,7 @@ impl NativeTakeSession {
     }
 
     /// A bounded worker visit; copying this readout never clones PCM or emits.
-    pub fn publish(&self, phase: u8) -> Option<NativeTakeReadout> {
+    pub fn publish(&self, phase: u8, complete: bool) -> Option<NativeTakeReadout> {
         #[cfg(test)]
         self.publication_attempts.fetch_add(1, Ordering::Relaxed);
         let Ok(mut value) = self.published.try_lock() else {
@@ -5830,15 +5830,18 @@ impl NativeTakeSession {
         };
         let first_input = self.first_input();
         let failure = self.failure.load(Ordering::Acquire);
-        if value.phase == phase && value.first_input == first_input && value.failure == failure {
-            return Some(*value);
+        if value.phase != phase || value.first_input != first_input || value.failure != failure {
+            *value = NativeTakeReadout {
+                revision: self.revisions.fetch_add(1, Ordering::Relaxed) + 1,
+                phase,
+                first_input,
+                failure,
+            };
         }
-        *value = NativeTakeReadout {
-            revision: self.revisions.fetch_add(1, Ordering::Relaxed) + 1,
-            phase,
-            first_input,
-            failure,
-        };
+        if complete {
+            // Polls and listeners may rearm as soon as they observe the terminal readout.
+            self.complete.store(true, Ordering::Release);
+        }
         Some(*value)
     }
 }

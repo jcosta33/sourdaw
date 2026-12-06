@@ -411,6 +411,18 @@ pub(crate) enum GraphRefusal {
         device_id: String,
         key: String,
     },
+    NoStockEqParameter {
+        device_id: String,
+        key: String,
+    },
+    NoStockFilterParameter {
+        device_id: String,
+        key: String,
+    },
+    NoStockGainParameter {
+        device_id: String,
+        key: String,
+    },
     KneadUnmapped {
         device_id: String,
         key: String,
@@ -463,6 +475,23 @@ pub(crate) enum GraphRefusal {
     ClipGainNegative,
     FadeInBeforeStart,
     FadeOutAfterEnd,
+    ClipWindowFrameInvalid {
+        field: &'static str,
+        value: f64,
+    },
+    ClipWindowEmpty {
+        from_frame: u64,
+        to_frame: u64,
+    },
+    ClipWindowPastParent {
+        to_frame: u64,
+        parent_length: u64,
+    },
+    ClipWindowSampleRate {
+        window_rate: f64,
+        engine_rate: f32,
+    },
+    ClipWindowWithEnvelope,
 
     PcmNotWholeFrames {
         pcm_len: usize,
@@ -864,6 +893,15 @@ impl fmt::Display for GraphRefusal {
                 f,
                 "device '{device_id}' has no Transient Shaper parameter '{key}'"
             ),
+            Self::NoStockEqParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock EQ parameter '{key}'")
+            }
+            Self::NoStockFilterParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock Filter parameter '{key}'")
+            }
+            Self::NoStockGainParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock Gain parameter '{key}'")
+            }
             Self::KneadUnmapped { device_id, key } => write!(
                 f,
                 "device '{device_id}' carries parameter '{key}', which knead does not map"
@@ -952,6 +990,37 @@ impl fmt::Display for GraphRefusal {
             Self::FadeOutAfterEnd => {
                 f.write_str("schedule-clip: fadeOut begins after the clip ends")
             }
+            Self::ClipWindowFrameInvalid { field, value } => write!(
+                f,
+                "schedule-clip: window {field} {value} refused — a window frame must be a whole, \
+                 non-negative engine frame"
+            ),
+            Self::ClipWindowEmpty {
+                from_frame,
+                to_frame,
+            } => write!(
+                f,
+                "schedule-clip: window [{from_frame}, {to_frame}) holds no frame"
+            ),
+            Self::ClipWindowPastParent {
+                to_frame,
+                parent_length,
+            } => write!(
+                f,
+                "schedule-clip: window ends at frame {to_frame}, past its parent clip's \
+                 {parent_length} frames"
+            ),
+            Self::ClipWindowSampleRate {
+                window_rate,
+                engine_rate,
+            } => write!(
+                f,
+                "schedule-clip: window frames counted at {window_rate} Hz cannot be placed on an \
+                 engine running at {engine_rate} Hz"
+            ),
+            Self::ClipWindowWithEnvelope => f.write_str(
+                "schedule-clip: a windowed clip carries a gain envelope the native wire cannot play",
+            ),
 
             Self::PcmNotWholeFrames { pcm_len, channels } => write!(
                 f,
