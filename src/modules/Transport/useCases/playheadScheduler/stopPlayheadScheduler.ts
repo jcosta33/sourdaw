@@ -32,6 +32,7 @@ export function stopPlayheadScheduler(): void {
     schedulerSession.automaticPunch = null;
     releasePlayheadClockHold(schedulerSession.generation);
     schedulerSession.generation += 1;
+    schedulerSession.observeTempoPreviewClock?.();
     clearAppliedAutomationBases();
     clearAppliedModulationValues();
     schedulerSession.loopAudioSchedule?.reset();
@@ -60,6 +61,7 @@ export function stopPlayheadScheduler(): void {
     schedulerSession.accumulatedPosition = 0;
     playheadClockRef.beat = 0;
     playheadClockRef.audioTimeSeconds = 0;
+    playheadClockRef.browserPreview = null;
     playheadClockRef.pendingLoopSeam = null;
     schedulerSession.lastScheduledBeat = -1;
     schedulerSession.tickInFlight = false;

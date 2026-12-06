@@ -16,6 +16,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: preset.notify })
 const webAudio = vi.hoisted(() => {
     type Source = {
         buffer: AudioBuffer | null;
+        playbackRate: { value: number };
         connect: ReturnType<typeof vi.fn>;
         disconnect: ReturnType<typeof vi.fn>;
         start: ReturnType<typeof vi.fn>;
@@ -50,6 +51,7 @@ const webAudio = vi.hoisted(() => {
         const makeSource = () => {
             const source: Source = {
                 buffer: null,
+                playbackRate: { value: 1 },
                 connect: vi.fn(),
                 disconnect: vi.fn(),
                 start: vi.fn(),
@@ -174,6 +176,96 @@ describe('usePreviewAudio', () => {
         expect(fresh.isCurrent()).toBe(true);
         expect(fresh.ready).toBeUndefined();
         fresh.release();
+    });
+
+    it.each(['stop', 'supersede', 'unmount'] as const)(
+        'schedules each synced segment at its declared frame and cancels it on %s before launch',
+        async (cancel) => {
+            const { ctx, gain, sources } = mockContext;
+            const sampleRate = ctx.sampleRate;
+            const startFrame = 115_203;
+            const stepFrame = startFrame + 115_200;
+            const endFrame = stepFrame + 96_000;
+            const dispose = vi.fn();
+            const schedule = vi.fn<NonNullable<Parameters<typeof engineApi.playAudioBufferPreview>[0]['schedule']>>(
+                () => ({
+                    segments: [
+                        {
+                            startTime: startFrame / sampleRate,
+                            endTime: stepFrame / sampleRate,
+                            sourceOffset: 0,
+                            playbackRate: 5 / 6,
+                        },
+                        {
+                            startTime: stepFrame / sampleRate,
+                            endTime: endFrame / sampleRate,
+                            sourceOffset: 2,
+                            playbackRate: 1,
+                        },
+                    ],
+                    dispose,
+                })
+            );
+            const buffer = previewBuffer();
+            const { result, unmount } = renderHook(() => usePreviewAudio());
+            await act(async () => result.current.play('sync', buffer, schedule));
+            const [first, second] = sources;
+            expect(result.current.playingId).toBe('sync');
+            expect(first?.buffer).toBe(buffer);
+            expect(second?.buffer).toBe(buffer);
+            expect(first?.playbackRate.value).toBe(5 / 6);
+            expect(second?.playbackRate.value).toBe(1);
+            expect(first?.start).toHaveBeenCalledExactlyOnceWith(startFrame / sampleRate, 0);
+            expect(second?.start).toHaveBeenCalledExactlyOnceWith(stepFrame / sampleRate, 2);
+            expect(first?.stop).toHaveBeenCalledExactlyOnceWith(stepFrame / sampleRate);
+            expect(second?.stop).toHaveBeenCalledExactlyOnceWith(endFrame / sampleRate);
+            expect(gain.gain.value).toBe(0.7);
+            expect(gain.connect).toHaveBeenCalledWith(ctx.destination);
+
+            act(() => {
+                if (cancel === 'supersede') {
+                    result.current.play('other sample', previewBuffer());
+                } else if (cancel === 'unmount') {
+                    unmount();
+                } else {
+                    result.current.stop();
+                }
+            });
+
+            expect(first?.stop).toHaveBeenLastCalledWith();
+            expect(second?.stop).toHaveBeenLastCalledWith();
+            expect(first?.disconnect).toHaveBeenCalledOnce();
+            expect(second?.disconnect).toHaveBeenCalledOnce();
+            expect(dispose).toHaveBeenCalledOnce();
+            if (cancel === 'supersede') {
+                expect(sources[2]?.start).toHaveBeenCalledExactlyOnceWith();
+                expect(result.current.playingId).toBe('other sample');
+            }
+        }
+    );
+
+    it('leaves the clock untouched when a newer audition wins during synced file decoding', async () => {
+        const { ctx, sources } = mockContext;
+        const decode = Promise.withResolvers<AudioBuffer>();
+        ctx.decodeAudioData.mockReturnValueOnce(decode.promise);
+        const file = new File(['pending bytes'], 'loop.wav');
+        const schedule = vi.fn(() => null);
+        const { result } = renderHook(() => usePreviewAudio());
+        let pending: Promise<void> | undefined;
+        act(() => {
+            pending = result.current.playFile('sync', file, schedule);
+        });
+        await waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledOnce());
+        const newSample = previewBuffer();
+        act(() => result.current.play('raw', newSample));
+        await act(async () => {
+            decode.resolve(previewBuffer());
+            await pending;
+        });
+        expect(schedule).not.toHaveBeenCalled();
+        expect(sources).toHaveLength(1);
+        expect(sources[0]?.buffer).toBe(newSample);
+        expect(result.current.playingId).toBe('raw');
     });
 
     it('returns a PreviewHandle with playingId null initially', async () => {

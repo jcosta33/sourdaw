@@ -114,6 +114,8 @@ export const schedulerSession = {
     // cancellation. Loop wraps and jumps advance this without cancelling the
     // live scheduler generation; restarts/replacements advance both.
     discontinuityEpoch: 0,
+    /** The armed Library preview rechecks its carrier and playback continuity. */
+    observeTempoPreviewClock: null as (() => void) | null,
     // Last-seen tempo-map identity and loop-region signature. A mid-playback edit
     // to either changes the beat→time alignment of already-scheduled clips, but
     // the dedup Set would keep them suppressed; we detect the change and invalidate.

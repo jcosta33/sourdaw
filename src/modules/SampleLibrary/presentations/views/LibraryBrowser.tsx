@@ -8,7 +8,7 @@
  * - Searchable across entire root
  * - Sample preview, favorites, drag-to-timeline
  */
-import { type ReactElement, useState, useRef, useEffect } from 'react';
+import { type ReactElement, useState, useRef, useEffect, useId } from 'react';
 
 import { Folder, FolderPlus, ChevronRight, Search, Star, X } from 'lucide-react';
 
@@ -17,13 +17,13 @@ import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
-import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { getCachedAudioBuffer, type playAudioBufferPreview } from '#/modules/AudioEngine/useCases';
 import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
 import { SAMPLE_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { basename_from_path } from '#/utils/path-basename';
 
-import { type FolderNode, type SampleRecord, isBrowserDecodeRisky } from '../../models/LibraryTypes';
+import { type FolderNode, type SampleRecord, isBrowserDecodeRisky, toBpm } from '../../models/LibraryTypes';
 import {
     defaultLibraryState,
     libraryStore,
@@ -46,10 +46,13 @@ import { SampleRow } from '../components/SampleRow';
 
 import { SpatialMapRenderer } from './SpatialMapRenderer';
 
+type PreviewSchedule = NonNullable<Parameters<typeof playAudioBufferPreview>[0]['schedule']>;
+
 type LibraryPreview = {
     playingId: string | null;
-    play: (id: string, buffer: AudioBuffer) => void;
-    playFile: (id: string, file: File) => Promise<void>;
+    prepareSync: (sourceBpm: number) => PreviewSchedule | null;
+    play: (id: string, buffer: AudioBuffer, schedule?: PreviewSchedule) => void;
+    playFile: (id: string, file: File, schedule?: PreviewSchedule) => Promise<void>;
     stop: () => void;
 };
 
@@ -110,6 +113,11 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
 
     const [showSearch, setShowSearch] = useState(false);
     const [showMap, setShowMap] = useState(false);
+    const [syncToProjectTempo, setSyncToProjectTempo] = useState(false);
+    const [sourceBpmDrafts, setSourceBpmDrafts] = useState<ReadonlyMap<string, string>>(() => new Map());
+    const [loadingSyncId, setLoadingSyncId] = useState<string | null>(null);
+    const sourceBpmId = useId();
+    const sourceBpmHelpId = useId();
     // Roving-tabindex cursor for the sample listbox.
     const [activeIndex, setActiveIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
@@ -125,6 +133,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
 
     const handleStopPreview = (): void => {
         previewRequestIdRef.current++;
+        setLoadingSyncId(null);
         previewRef.current.stop();
     };
 
@@ -212,6 +221,17 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
     // ── Sample listbox: roving tabindex + arrow-key navigation ──
     const shownFiles = visibleFiles.slice(0, 500);
     const listCursor = Math.min(activeIndex, Math.max(0, shownFiles.length - 1));
+    const auditionCandidate = shownFiles[listCursor];
+    const auditioningId = loadingSyncId ?? preview.playingId;
+
+    const sourceBpmDraft = (sample: SampleRecord): string => {
+        const draft = sourceBpmDrafts.get(sample.id);
+        if (draft !== undefined) {
+            return draft;
+        }
+        const bpm = sample.analysis?.bpm;
+        return bpm !== undefined && Number.isFinite(bpm) && bpm > 0 ? String(bpm) : '';
+    };
     const moveListFocus = (next: number): void => {
         const clamped = Math.max(0, Math.min(shownFiles.length - 1, next));
         setActiveIndex(clamped);
@@ -245,10 +265,49 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
         void connectFolder();
     };
 
-    const playSample = async (sample: (typeof rootSamples)[number]): Promise<void> => {
-        previewRef.current.stop();
-        const requestId = ++previewRequestIdRef.current;
+    const playSample = async (sample: SampleRecord): Promise<void> => {
+        handleStopPreview();
+        const requestId = previewRequestIdRef.current;
+        if (!syncToProjectTempo) {
+            await openSamplePreview(sample, requestId);
+            return;
+        }
 
+        const sampleIndex = shownFiles.findIndex(({ id }) => id === sample.id);
+        if (sampleIndex !== -1) {
+            setActiveIndex(sampleIndex);
+        }
+        const sourceBpm = toBpm(Number(sourceBpmDraft(sample)));
+        if (sourceBpm === undefined) {
+            notifyUser('Enter a source BPM from 20 to 400, or turn off Sync to audition in Raw mode.', 'warning');
+            return;
+        }
+        const schedule = previewRef.current.prepareSync(sourceBpm);
+        if (schedule === null) {
+            return;
+        }
+        setLoadingSyncId(sample.id);
+        try {
+            await openSamplePreview(sample, requestId, schedule);
+        } finally {
+            if (previewRequestIdRef.current === requestId) {
+                setLoadingSyncId(null);
+            }
+        }
+    };
+
+    const openSamplePreview = async (
+        sample: SampleRecord,
+        requestId: number,
+        schedule?: PreviewSchedule
+    ): Promise<void> => {
+        const playBuffer = (buffer: AudioBuffer): void => {
+            if (schedule) {
+                previewRef.current.play(sample.id, buffer, schedule);
+            } else {
+                previewRef.current.play(sample.id, buffer);
+            }
+        };
         const root = roots.find((r) => r.id === sample.libraryRootId);
         if (!root) {
             return;
@@ -259,7 +318,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
             if (previewRequestIdRef.current !== requestId) {
                 return;
             }
-            previewRef.current.play(sample.id, cachedBuffer);
+            playBuffer(cachedBuffer);
             return;
         }
 
@@ -272,7 +331,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                 notifyUser(`"${sample.displayName}" can't be previewed — audio buffer is not available.`, 'warning');
                 return;
             }
-            previewRef.current.play(sample.id, factoryBuffer.buffer);
+            playBuffer(factoryBuffer.buffer);
             return;
         }
 
@@ -338,7 +397,11 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
             if (previewRequestIdRef.current !== requestId) {
                 return;
             }
-            await previewRef.current.playFile(sample.id, file);
+            if (schedule) {
+                await previewRef.current.playFile(sample.id, file, schedule);
+            } else {
+                await previewRef.current.playFile(sample.id, file);
+            }
         } catch {
             if (previewRequestIdRef.current !== requestId) {
                 return;
@@ -601,6 +664,51 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                         </span>
                     </div>
 
+                    {auditionCandidate ? (
+                        <Stack gap={0.5} shrink={false} className="px-2 pb-1 text-xs text-muted-foreground">
+                            <label className="flex items-center gap-1.5">
+                                <input
+                                    type="checkbox"
+                                    checked={syncToProjectTempo}
+                                    className="accent-accent-cyan"
+                                    onChange={(event) => {
+                                        handleStopPreview();
+                                        setSyncToProjectTempo(event.currentTarget.checked);
+                                    }}
+                                />
+                                Sync to project tempo
+                            </label>
+                            {syncToProjectTempo ? (
+                                <div>
+                                    <Row gap={1} align="center">
+                                        <label htmlFor={sourceBpmId}>Source BPM</label>
+                                        <DawCompactInput
+                                            key={auditionCandidate.id}
+                                            id={sourceBpmId}
+                                            type="number"
+                                            step="any"
+                                            inputMode="decimal"
+                                            size="micro"
+                                            className="w-20"
+                                            aria-describedby={sourceBpmHelpId}
+                                            value={sourceBpmDraft(auditionCandidate)}
+                                            onChange={(event) => {
+                                                const draft = event.currentTarget.value;
+                                                setSourceBpmDrafts((drafts) =>
+                                                    new Map(drafts).set(auditionCandidate.id, draft)
+                                                );
+                                            }}
+                                        />
+                                    </Row>
+                                    <p id={sourceBpmHelpId}>
+                                        {auditionCandidate.displayName}. Enter its known BPM (20–400). Sync plays one
+                                        pass from the next available bar and changes pitch with tempo.
+                                    </p>
+                                </div>
+                            ) : null}
+                        </Stack>
+                    ) : null}
+
                     {/* Unified list: subfolders then files */}
                     <div className="flex-1 overflow-y-auto px-1">
                         {visibleSubfolders.map((subPath) => {
@@ -635,7 +743,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                                 <SampleRow
                                     key={sample.id}
                                     sample={sample}
-                                    isPlaying={preview.playingId === sample.id}
+                                    isPlaying={auditioningId === sample.id}
                                     showBrowserDecodeWarnings={showBrowserDecodeWarnings}
                                     tabIndex={index === listCursor ? 0 : -1}
                                     onKeyDown={onOptionKeyDown(index)}
@@ -662,7 +770,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                                     }}
                                     onClick={() => {
                                         setActiveIndex(index);
-                                        if (preview.playingId === sample.id) {
+                                        if (auditioningId === sample.id) {
                                             handleStopPreview();
                                         } else {
                                             void playSample(sample);

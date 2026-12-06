@@ -6,12 +6,27 @@ import { type AudioPreviewIntent } from '../models/AudioPreviewIntent';
 import { audioEngine, getAudioContext } from './engineAccess/getAudioContext';
 import { createBufferSource } from './scheduling/createBufferSource';
 
+type PreviewSegment = {
+    startTime: number;
+    endTime: number;
+    sourceOffset: number;
+    playbackRate: number;
+};
+
+type PreviewSchedule = (input: {
+    bufferDuration: number;
+    sampleRate: number;
+    currentTime: number;
+    stop: () => void;
+}) => { segments: readonly [PreviewSegment, ...PreviewSegment[]]; dispose: () => void } | null;
+
 type BufferPreviewInput = {
     buffer: AudioBuffer;
     onEnded: () => void;
     intent?: AudioPreviewIntent;
     gain?: number;
     destination?: AudioNode;
+    schedule?: PreviewSchedule;
 };
 
 function allocatePreviewNodes(context: AudioContext, input: BufferPreviewInput, intent: AudioPreviewIntent) {
@@ -46,27 +61,35 @@ export function playAudioBufferPreview(input: BufferPreviewInput): { stop: () =>
     }
     const context = getAudioContext();
     const { source, gain } = allocatePreviewNodes(context, input, intent);
+    const sources = [{ node: source, started: false }];
+    const output = gain ?? input.destination ?? context.destination;
+    let disposeSchedule: (() => void) | undefined;
     let ended = false;
-    let started = false;
     const abort = () => finish(true);
-    const detach = () => {
-        source.onended = null;
-        intent.signal.removeEventListener('abort', abort);
+    const connectSource = (node: AudioBufferSourceNode) => {
+        node.buffer = input.buffer;
+        node.connect(output);
     };
     const finish = (stopSource: boolean, notify = true) => {
         if (ended) {
             return;
         }
         ended = true;
-        detach();
+        intent.signal.removeEventListener('abort', abort);
         runAllEffects([
+            () => disposeSchedule?.(),
             () => gain?.gain.setValueAtTime(0, context.currentTime),
-            () => {
-                if (stopSource && started) {
-                    source.stop();
-                }
-            },
-            () => source.disconnect(),
+            ...sources.map(({ node, started }) => () => {
+                node.onended = null;
+                runAllEffects([
+                    () => {
+                        if (stopSource && started) {
+                            node.stop();
+                        }
+                    },
+                    () => node.disconnect(),
+                ]);
+            }),
             () => gain?.disconnect(),
             () => intent.release(),
             () => {
@@ -82,22 +105,54 @@ export function playAudioBufferPreview(input: BufferPreviewInput): { stop: () =>
             throw new Error('The audio preview gesture was superseded before playback.');
         }
         try {
-            started = true;
-            source.start();
+            if (!input.schedule) {
+                source.start();
+                sources[0]!.started = true;
+                return;
+            }
+            const schedule = input.schedule({
+                bufferDuration: input.buffer.duration,
+                sampleRate: context.sampleRate,
+                currentTime: context.currentTime,
+                stop: abort,
+            });
+            if (schedule === null) {
+                finish(false);
+                return;
+            }
+            if (ended || !intent.isCurrent()) {
+                schedule.dispose();
+                return;
+            }
+            disposeSchedule = schedule.dispose;
+            // Playback rate is k-rate. Give each tempo step a source with a
+            // constant rate so the boundary can fall on any frame of a quantum.
+            source.onended = null;
+            for (const segment of schedule.segments.slice(1)) {
+                const node = createBufferSource();
+                sources.push({ node, started: false });
+                connectSource(node);
+                node.playbackRate.value = segment.playbackRate;
+            }
+            source.playbackRate.value = schedule.segments[0].playbackRate;
+            sources.at(-1)!.node.onended = () => finish(false);
+            if (context.currentTime >= schedule.segments[0].startTime) {
+                throw new Error('The scheduled audio preview missed its start time.');
+            }
+            schedule.segments.forEach(({ startTime, sourceOffset, endTime }, index) => {
+                const scheduledSource = sources[index]!;
+                scheduledSource.node.start(startTime, sourceOffset);
+                scheduledSource.started = true;
+                scheduledSource.node.stop(endTime);
+            });
         } catch (error) {
-            finish(false, false);
+            finish(true, false);
             throw error;
         }
     };
     try {
-        source.buffer = input.buffer;
-        const destination = input.destination ?? context.destination;
-        if (gain === null) {
-            source.connect(destination);
-        } else {
-            source.connect(gain);
-            gain.connect(destination);
-        }
+        connectSource(source);
+        gain?.connect(input.destination ?? context.destination);
         source.onended = () => finish(false);
         intent.signal.addEventListener('abort', abort);
         if (!intent.isCurrent()) {
@@ -121,5 +176,5 @@ export function playAudioBufferPreview(input: BufferPreviewInput): { stop: () =>
             logger.warn(new Error('Audio preview could not restore its listening output', { cause: error }));
         }
     });
-    return { stop: () => finish(true), ready };
+    return ended ? null : { stop: () => finish(true), ready };
 }
