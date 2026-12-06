@@ -2945,6 +2945,95 @@ describe('compiled mute and solo targets read every stated numeric track positio
             ]);
         });
 
+        const keysWithSynthDevice = createTrack({
+            id: 'track-rename-keys-synth',
+            name: 'Keys',
+            kind: 'midi',
+            devices: [{ id: 'device-rename-keys-synth', type: 'builtin-synth', bypassed: false, name: 'Synth #1' }],
+        });
+        const renameSynthContext: ProjectContext = {
+            ...synthContext,
+            tracks: [mixVocals, keysWithSynthDevice, master],
+            selectedTrackId: keysWithSynthDevice.id,
+        };
+
+        it('grounds "Rename this track to Synth, with Synth #1." without masking inside "Synth #1"', () => {
+            const result = compileAndBridge(
+                'Rename this track to Synth, with Synth #1.',
+                [trackItem('renameTrack', keysWithSynthDevice, { name: 'Synth' })],
+                [],
+                renameSynthContext
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([
+                { type: 'renameTrack', payload: { trackId: keysWithSynthDevice.id, name: 'Synth' } },
+            ]);
+        });
+
+        it('refuses unselected Vocals in "Rename this track to Synth, with Synth #1."', () => {
+            const result = compileAndBridge(
+                'Rename this track to Synth, with Synth #1.',
+                [trackItem('renameTrack', mixVocals, { name: 'Synth' })],
+                [],
+                renameSynthContext
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([{ index: 0, name: 'renameTrack', reason: UNAUTHORIZED_TRACK }]);
+        });
+
+        const track1WithSynthDev = createTrack({
+            id: 'track-short-dev-vocals',
+            name: 'Vocals',
+            devices: [{ id: 'device-short-synth', type: 'builtin-synth', bypassed: false, name: 'Synth' }],
+        });
+        const keysWithSynth1Clip: ProjectTrack = {
+            ...createTrack({
+                id: 'track-long-clip-keys',
+                name: 'Keys',
+                kind: 'midi',
+                devices: [],
+            }),
+            clipCount: 1,
+            clips: [{ id: 'clip-synth-1', name: 'Synth #1', type: 'audio', startBeat: 0, endBeat: 8, noteCount: 0 }],
+        };
+        const shortDeviceLongClipContext: ProjectContext = {
+            ...synthContext,
+            tracks: [track1WithSynthDev, keysWithSynth1Clip, master],
+            selectedTrackId: keysWithSynth1Clip.id,
+        };
+
+        it('grounds "Mute this track with Synth #1." when device "Synth" is shorter than clip "Synth #1"', () => {
+            const result = compileAndBridge(
+                'Mute this track with Synth #1.',
+                [trackItem('muteTrack', keysWithSynth1Clip, { muted: true })],
+                [],
+                shortDeviceLongClipContext
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([keysWithSynth1Clip.id]);
+        });
+
+        it('refuses unselected Track 1 in "Mute this track with Synth #1." when device "Synth" is shorter than clip "Synth #1"', () => {
+            const result = compileAndBridge(
+                'Mute this track with Synth #1.',
+                [trackItem('muteTrack', track1WithSynthDev, { muted: true })],
+                [],
+                shortDeviceLongClipContext
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                {
+                    index: 0,
+                    name: 'muteTrack',
+                    reason: 'Provider target trackId does not match the uniquely grounded project reference',
+                },
+            ]);
+        });
+
         it('refuses selection fallback for "Mute the 2nd folder track to match this track."', () => {
             const result = compileAndBridge(
                 'Mute the 2nd folder track to match this track.',
