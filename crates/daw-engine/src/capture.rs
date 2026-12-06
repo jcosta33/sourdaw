@@ -275,6 +275,24 @@ impl CaptureRingWriter {
         self.observed_block_frames
             .store(block.len() / self.channels, Ordering::Relaxed);
     }
+
+    /// Write to the independent monitor ring, publishing its conservative period before the samples.
+    pub(crate) fn write_monitor_block(&mut self, block: &[f32], channels: usize) {
+        if channels != self.channels
+            || !block.len().is_multiple_of(self.channels)
+            || block.len() > self.block_ceiling_samples
+        {
+            self.counters.blocks_refused.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        let Ok(chunk) = self.producer.write_chunk_uninit(block.len()) else {
+            self.counters.blocks_refused.fetch_add(1, Ordering::Relaxed);
+            return;
+        };
+        self.observed_block_frames
+            .fetch_max(block.len() / self.channels, Ordering::Relaxed);
+        chunk.fill_from_iter(block.iter().copied());
+    }
 }
 
 /// The audio thread's end of the ring.
@@ -308,6 +326,34 @@ pub struct CaptureRingReader {
 }
 
 impl CaptureRingReader {
+    /// Serve the newest complete monitor block. A private monitor reader may
+    /// skip old input without changing the recorder's settled delay or clock.
+    pub(crate) fn read_monitor_into(&mut self, out: &mut [f32]) -> bool {
+        if out.is_empty()
+            || out.len() > self.read_ceiling_samples
+            || !out.len().is_multiple_of(self.channels)
+        {
+            return false;
+        }
+        let available = self.consumer.slots();
+        if available < out.len() {
+            return false;
+        }
+        let period = self.observed_block_frames.load(Ordering::Relaxed) * self.channels;
+        if period == 0 {
+            return false;
+        }
+        let keep = period.max(out.len());
+        let stale = available.saturating_sub(keep) / period * period;
+        if stale > 0 {
+            let Ok(chunk) = self.consumer.read_chunk(stale) else {
+                return false;
+            };
+            chunk.commit_all();
+        }
+        self.consumer.pop_entire_slice(out).is_ok()
+    }
+
     /// Fill `out` with captured audio, or report that this callback has none.
     ///
     /// Nothing is handed out until the ring has first reached the depth this
@@ -540,6 +586,51 @@ mod tests {
 
     fn out(frames: usize) -> Vec<f32> {
         vec![0.0; frames * CHANNELS]
+    }
+
+    #[test]
+    fn monitor_retains_a_large_period_across_smaller_reads_and_sheds_old_periods() {
+        for old_period in [false, true] {
+            let (mut writer, mut reader, _) = ring(SHAPE);
+            if old_period {
+                writer.write_monitor_block(&vec![-1.0; 512 * CHANNELS], CHANNELS);
+            }
+            let input: Vec<f32> = (0..512 * CHANNELS).map(|sample| sample as f32).collect();
+            writer.write_monitor_block(&input, CHANNELS);
+            let mut output = out(128);
+            for part in 0..4 {
+                assert!(
+                    reader.read_monitor_into(&mut output),
+                    "part {part} must be available"
+                );
+                assert_eq!(
+                    output,
+                    input[part * output.len()..(part + 1) * output.len()]
+                );
+            }
+            assert!(!reader.read_monitor_into(&mut output));
+        }
+    }
+
+    #[test]
+    fn monitor_preserves_a_partial_period_across_an_irregular_refill() {
+        let (mut writer, mut reader, _) = ring(SHAPE);
+        let first: Vec<f32> = (0..300 * CHANNELS).map(|sample| sample as f32).collect();
+        let second: Vec<f32> = (300 * CHANNELS..600 * CHANNELS)
+            .map(|sample| sample as f32)
+            .collect();
+        writer.write_monitor_block(&first, CHANNELS);
+        let mut output = out(128);
+        assert!(reader.read_monitor_into(&mut output));
+        assert_eq!(output, first[..256]);
+        writer.write_monitor_block(&second, CHANNELS);
+        assert!(reader.read_monitor_into(&mut output));
+        assert_eq!(output, first[256..512]);
+        assert!(reader.read_monitor_into(&mut output));
+        assert_eq!(&output[..88], &first[512..]);
+        assert_eq!(&output[88..], &second[..168]);
+        assert!(reader.read_monitor_into(&mut output));
+        assert_eq!(&output, &second[168..424]);
     }
 
     /// The law itself, pinned as frames rather than re-derived from the
@@ -1275,6 +1366,20 @@ mod tests {
     mod capture_alloc_guards {
         use super::*;
         use assert_no_alloc::assert_no_alloc;
+
+        #[test]
+        fn the_monitor_capture_callbacks_allocate_nothing() {
+            let (mut writer, mut reader, _) = ring(SHAPE);
+            let input = block(512);
+            let mut output = out(128);
+            assert_no_alloc(|| {
+                writer.write_monitor_block(&input, CHANNELS);
+                reader.read_monitor_into(&mut output);
+                writer.write_monitor_block(&input, CHANNELS + 1);
+            });
+            assert_eq!(reader.counters().blocks_refused(), 1);
+            assert!(output.iter().all(|sample| *sample == 0.5));
+        }
 
         #[test]
         fn the_capture_callback_allocates_nothing() {

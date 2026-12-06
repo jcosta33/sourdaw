@@ -9,9 +9,11 @@ import {
 
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { type AudioGraphCommand, type AudioGraphCommandBatch } from '../../models/AudioGraphBackend';
+import { readSettledDefaultMonitorTrackIds } from '../../repositories/audioRecorder/readSettledDefaultMonitorTrackIds';
 import { createNativeLiveGraphBackend } from '../../repositories/nativeGraph/createNativeLiveGraphBackend';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { type nativeTimelineMaterialLeases } from '../../repositories/nativeGraph/nativeTimelineMaterialLeases';
+import { getSelectedInputId } from '../audioDeviceSelection/getSelectedInputId';
 import { effectiveMasterGain } from '../engineAccess/masterGainState';
 
 import { logProgrammeExclusions } from './logProgrammeExclusions';
@@ -39,6 +41,24 @@ function receivesLiveInput(track: Track): boolean {
     return track.inputMonitoring === 'on' || (track.inputMonitoring === 'auto' && track.armed);
 }
 
+function readNativeMonitorTracks(tracks: readonly Track[]): ReadonlySet<string> {
+    if (getSelectedInputId() !== null) {
+        return new Set();
+    }
+    const settled = new Set(readSettledDefaultMonitorTrackIds());
+    return new Set(
+        tracks
+            .filter(
+                (track) =>
+                    track.kind === 'audio' &&
+                    track.inputId === null &&
+                    track.inputMonitoring === 'on' &&
+                    settled.has(track.id)
+            )
+            .map((track) => track.id)
+    );
+}
+
 /**
  * The strips the live engine builds, the solo gate over them, the plugin
  * instances the engine already owns, and the strips a live input is feeding.
@@ -48,13 +68,14 @@ function receivesLiveInput(track: Track): boolean {
  * for the solo law — so the two engines cannot disagree about which strips a
  * session has or which of them solo is silencing.
  */
-function readSessionTopology(): Readonly<{
+function readSessionTopology(monitor: LiveGraphMonitorMode): Readonly<{
     stripTracks: readonly Track[];
     projectTracks: readonly Track[];
     soloGatedTrackIds: ReadonlySet<string>;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
     attachedInstanceIds: ReadonlySet<string>;
     inputMonitoredTrackIds: ReadonlySet<string>;
+    nativeMonitoredTrackIds: ReadonlySet<string>;
 }> {
     const projectTracks = trackStore.value?.tracks ?? [];
     const stripTracks = readLiveStripTracks();
@@ -86,6 +107,7 @@ function readSessionTopology(): Readonly<{
         ),
         attachedInstanceIds: readAttachedEngineInstanceIds(),
         inputMonitoredTrackIds: new Set(stripTracks.filter(receivesLiveInput).map((track) => track.id)),
+        nativeMonitoredTrackIds: monitor === 'audible' ? readNativeMonitorTracks(stripTracks) : new Set(),
     };
 }
 
@@ -157,8 +179,10 @@ type Prepared = Readonly<{
     validateModelRoll?: () => void;
     projectTopology: (
         attachedInstanceIds: ReadonlySet<string>,
-        against: LiveGraphProgramme
+        against: LiveGraphProgramme,
+        allowNativeInput?: boolean
     ) => readonly AudioGraphCommand[];
+    stillMonitorsDefaultInput: (trackIds: readonly string[]) => boolean;
 }>;
 
 /** Fresh synchronous preparation after the availability probe, before any carrier claim. */
@@ -170,7 +194,8 @@ export function prepareNativeSessionStart(
         materialOwner: ReturnType<typeof nativeTimelineMaterialLeases.captureOwner>;
     }>
 ): Prepared | Readonly<{ outcome: 'projection-failed'; error: unknown }> {
-    const topology = readSessionTopology();
+    const monitor = input.session.monitor ?? input.defaultMonitor;
+    const topology = readSessionTopology(monitor);
     // Read after the probe, so the batch describes the project as it stands
     // when it is actually sent rather than when the gesture happened.
     //
@@ -183,7 +208,6 @@ export function prepareNativeSessionStart(
     // session. A parked transport advances no playhead at all
     // (`advance_playhead` returns on `!is_playing`), so nothing can be
     // rendered ahead of the region that governs it.
-    const monitor = input.session.monitor ?? input.defaultMonitor;
     const programme = readSessionProgramme({ ...topology, sampleRate: input.session.sampleRate });
     // Here, because this is where the programme is applied.
     logProgrammeExclusions(programme.exclusions);
@@ -197,7 +221,8 @@ export function prepareNativeSessionStart(
     // batch built from one of each is a strip both carriers refuse.
     const projectTopology = (
         attachedInstanceIds: ReadonlySet<string>,
-        against: LiveGraphProgramme
+        against: LiveGraphProgramme,
+        allowNativeInput = monitor === 'audible'
     ): readonly AudioGraphCommand[] =>
         projectSessionTopology({
             ...topology,
@@ -205,6 +230,7 @@ export function prepareNativeSessionStart(
             transport: parked,
             monitor,
             programme: against,
+            nativeMonitoredTrackIds: allowNativeInput ? topology.nativeMonitoredTrackIds : new Set(),
         });
     const backend = createSessionBackend(input.transport, input.materialOwner);
     let firstCommands: readonly AudioGraphCommand[];
@@ -243,5 +269,12 @@ export function prepareNativeSessionStart(
         waitsForModels,
         validateModelRoll,
         projectTopology,
+        stillMonitorsDefaultInput: (trackIds) => {
+            if (nativeLiveGraphSession.rearmEpoch !== epoch) {
+                return false;
+            }
+            const current = readNativeMonitorTracks(readLiveStripTracks());
+            return trackIds.every((trackId) => current.has(trackId));
+        },
     };
 }
