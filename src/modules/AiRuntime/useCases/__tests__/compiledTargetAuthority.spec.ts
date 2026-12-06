@@ -3070,6 +3070,38 @@ describe('compiled mute and solo targets read every stated numeric track positio
             expect(result.rejections).toEqual([{ index: 1, name: 'muteTrack', reason: UNAUTHORIZED_TRACK }]);
         });
 
+        it('applies a middle negation to the following clause in "Mute Vocals, do not mute track 2, and mute Keys."', () => {
+            const result = compileMix('Mute Vocals, do not mute track 2, and mute Keys.', [
+                trackItem('muteTrack', mixVocals, { muted: true }),
+                trackItem('muteTrack', mixKeys, { muted: true }),
+            ]);
+
+            expect(payloadTargets(result)).toEqual([mixVocals.id]);
+            expect(result.rejections).toEqual([{ index: 1, name: 'muteTrack', reason: UNAUTHORIZED_TRACK }]);
+        });
+
+        it('stops a leading negation at the first matching positive clause in "Do not mute track 2, mute Vocals, and mute Keys."', () => {
+            const result = compileMix('Do not mute track 2, mute Vocals, and mute Keys.', [
+                trackItem('muteTrack', mixVocals, { muted: true }),
+                trackItem('muteTrack', mixKeys, { muted: true }),
+            ]);
+
+            expect(result.rejections).toEqual([]);
+            expect(payloadTargets(result)).toEqual([mixVocals.id, mixKeys.id]);
+        });
+
+        it('applies a leading negation to the adjacent clause in "Do not mute track 2, mute all tracks."', () => {
+            const result = compileAndBridge(
+                'Do not mute track 2, mute all tracks.',
+                [everyObjectItem('muteTrack', { muted: true }, 'track', 4)],
+                [],
+                unmasteredContext
+            );
+
+            expect(payloadTargets(result)).toEqual([vocals.id, drums.id, bass.id]);
+            expect(result.rejections).toEqual([{ index: 1, name: 'muteTrack', reason: UNAUTHORIZED_TRACK }]);
+        });
+
         it.each(['track #2', '#2', 'the 2nd track'])('grounds "Bypass the EQ on %s."', (reference) => {
             const result = compileMix(`Bypass the EQ on ${reference}.`, [bypassItem(mixKeysEq, mixKeys.id)]);
 

@@ -47,28 +47,21 @@ export function getInstructionNegatedActionRanges(input: {
         return negatedActionRanges;
     }
     return negatedActionRanges.filter((range) => {
+        let spanStart = range.end;
+        let spanEnd = instruction.start;
         if (range.end > instruction.start) {
-            return (
-                !SENTENCE_BOUNDARY_PATTERN.test(maskedPrompt.slice(instruction.end, range.start)) &&
-                !hasMatchingPositiveClauseInRange({
-                    actionTypes: range.actionTypes,
-                    catalog,
-                    clauses,
-                    end: range.start,
-                    maskedPrompt,
-                    start: instruction.end,
-                })
-            );
+            spanStart = instruction.end;
+            spanEnd = range.start;
         }
         return (
-            !SENTENCE_BOUNDARY_PATTERN.test(maskedPrompt.slice(range.start, instruction.start)) &&
+            !SENTENCE_BOUNDARY_PATTERN.test(maskedPrompt.slice(spanStart, spanEnd)) &&
             !hasMatchingPositiveClauseInRange({
                 actionTypes: range.actionTypes,
                 catalog,
                 clauses,
-                end: range.start,
+                end: spanEnd,
                 maskedPrompt,
-                start: 0,
+                start: spanStart,
             })
         );
     });

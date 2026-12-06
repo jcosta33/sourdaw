@@ -82,5 +82,5 @@ export function readScopedNumericInstructionPrompt(input: {
         });
         scoped = withoutExcluded.slice(instructionRange.start, Math.max(instructionRange.end, end));
     }
-    return maskWrittenValues(maskNumericTrackNonPositions(scoped, context), valueTexts, context);
+    return maskNumericTrackNonPositions(maskWrittenValues(scoped, valueTexts, context), context);
 }
