@@ -19,11 +19,11 @@ use crate::output_notes::{OutputNoteQueue, OUTPUT_NOTE_CAPACITY};
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    signal_pending_process_refusal, signal_pending_service_change, AudioPlugin,
-    EditorWindowResizer, HostMidiEvent, HostMidiMessage, HostParameterUpdate, HostTransport,
-    HostedPluginRuntime, LatencyChangeNotifier, PluginError, PluginHostRequestNotifier,
-    ProcessMode, ProcessingGate, ServiceChange, DEFAULT_EDITOR_CONTENT_SCALE,
-    MAX_MIDI_EVENTS_PER_BLOCK,
+    signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
+    AudioPortLayoutUnavailable, EditorWindowResizer, HostMidiEvent, HostMidiMessage,
+    HostParameterUpdate, HostTransport, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
+    PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding, ServiceChange,
+    DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use crate::vst3_bus_layout::{
     activate_audio_buses, negotiate_bus_layout, silent_channel_flags, BusDirection, BusGeometry,
@@ -1525,6 +1525,9 @@ pub struct Vst3Wrapper {
 
     /// The audio buses this instance runs with, agreed at activation.
     bus_layout: BusLayout,
+    input_programme: Option<ProgrammeBinding>,
+    output_programme: Option<ProgrammeBinding>,
+    audio_ports: Result<Vec<AudioPort>, AudioPortLayoutUnavailable>,
     /// Bitmasks of audio buses previously activated by this host (`1u64 << index`),
     /// preserved across `setActive(0)` restarts and mid-pass errors because VST3
     /// `setActive(0)` does not reset per-bus activation state.
@@ -1674,6 +1677,9 @@ impl Vst3Wrapper {
             midi_parameter_scratch: Box::new([(0, 0, 0.0); MAX_MIDI_EVENTS_PER_BLOCK]),
             midi_parameter_count: 0,
             bus_layout: BusLayout::default(),
+            input_programme: None,
+            output_programme: None,
+            audio_ports: Err(AudioPortLayoutUnavailable::Inactive),
             active_input_buses: 0,
             active_output_buses: 0,
             input_bus_buffers: Vec::new(),
@@ -1730,7 +1736,7 @@ impl Vst3Wrapper {
         // shape is fixed by what the plugin agreed to here.
         // SAFETY: this fn's contract makes the component initialised and
         // inactive and `processor` its own audio processor.
-        let bus_layout = unsafe {
+        let negotiated = unsafe {
             negotiate_bus_layout(
                 component,
                 processor,
@@ -1739,6 +1745,7 @@ impl Vst3Wrapper {
                 self.instance.name(),
             )
         }?;
+        let bus_layout = negotiated.geometry;
 
         // SAFETY: the component is initialised and still inactive, the only
         // state in which bus activation is defined, and `bus_layout` was just
@@ -1748,6 +1755,7 @@ impl Vst3Wrapper {
                 component,
                 BusDirection::Input,
                 &bus_layout.inputs,
+                negotiated.input_programme,
                 &mut self.active_input_buses,
                 self.instance.name(),
             )
@@ -1758,6 +1766,7 @@ impl Vst3Wrapper {
                 component,
                 BusDirection::Output,
                 &bus_layout.outputs,
+                negotiated.output_programme,
                 &mut self.active_output_buses,
                 self.instance.name(),
             )
@@ -1791,6 +1800,9 @@ impl Vst3Wrapper {
         self.input_bus_buffers = empty_bus_buffers(bus_layout.inputs.len());
         self.output_bus_buffers = empty_bus_buffers(bus_layout.outputs.len());
         self.bus_layout = bus_layout;
+        self.input_programme = negotiated.input_programme;
+        self.output_programme = negotiated.output_programme;
+        self.audio_ports = negotiated.ports;
         self.activated = true;
         self.processing_start_refusals = 0;
         // The first audio block enters the processing state, on the thread VST3
@@ -2179,7 +2191,7 @@ impl Vst3Wrapper {
     /// Whether a failed slot is silenced rather than passed dry: see
     /// [`Self::pass_failed_block`].
     fn fails_silent(&self) -> bool {
-        self.is_instrument || self.bus_layout.main_input_channels() == 0
+        self.is_instrument || self.input_programme.is_none()
     }
 
     /// The line saying this slot is out of service for a layout the host
@@ -2500,8 +2512,8 @@ impl Vst3Wrapper {
         };
 
         let samples = num_samples.min(MAX_BUFFER);
-        let fed_channels = self.bus_layout.main_input_channels().min(CHANNELS);
-        let taken_channels = self.bus_layout.main_output_channels().min(CHANNELS);
+        let fed_channels = self.input_programme.map_or(0, |binding| binding.channels);
+        let taken_channels = self.output_programme.map_or(0, |binding| binding.channels);
 
         fill_input_scratch(&mut self.input_scratch, inputs, fed_channels, samples);
         self.output_scratch[0][..samples].fill(0.0);
@@ -2528,6 +2540,7 @@ impl Vst3Wrapper {
             point_buses_at_scratch(
                 &mut self.input_bus_buffers,
                 &self.bus_layout.inputs,
+                self.input_programme,
                 in_ptrs.as_mut_ptr(),
             )
         };
@@ -2536,6 +2549,7 @@ impl Vst3Wrapper {
             point_buses_at_scratch(
                 &mut self.output_bus_buffers,
                 &self.bus_layout.outputs,
+                self.output_programme,
                 out_ptrs.as_mut_ptr(),
             )
         };
@@ -2866,6 +2880,14 @@ impl AudioPlugin for Vst3Wrapper {
 impl HostedPluginRuntime for Vst3Wrapper {
     fn is_activated(&self) -> bool {
         self.activated
+    }
+
+    fn audio_ports(&self) -> Result<&[AudioPort], AudioPortLayoutUnavailable> {
+        if self.activated {
+            self.audio_ports.as_deref().map_err(|reason| *reason)
+        } else {
+            Err(AudioPortLayoutUnavailable::Inactive)
+        }
     }
 
     fn processing_gate(&self) -> Arc<ProcessingGate> {
@@ -3382,33 +3404,29 @@ fn empty_bus_buffers(count: usize) -> Vec<AudioBusBuffers> {
 
 /// Refill the per-bus buffer descriptors in place for one block.
 ///
-/// Only the first main bus — and only when its width fits within
-/// `HOST_CHANNELS` — is fed: the host renders one stereo pair, so a sidechain,
-/// any secondary bus, or an unfeedable bus gets a null channel array with every
-/// one of its declared channels flagged silent, which is how VST3 spells "this
-/// bus carries nothing this block" without inventing buffers for it.
+/// The resolved programme row receives scratch. Every other row receives a
+/// null channel array and flags all its declared channels silent.
 ///
 /// # Safety
 /// `scratch` must address at least `HOST_CHANNELS` valid channel pointers that
-/// outlive the `process` call these descriptors are handed to.
+/// outlive the process call. `programme`, when present, must be the active ABI
+/// row for this geometry with a width at most `HOST_CHANNELS`.
 unsafe fn point_buses_at_scratch(
     buffers: &mut [AudioBusBuffers],
     geometry: &[BusGeometry],
+    programme: Option<ProgrammeBinding>,
     scratch: *mut *mut f32,
 ) {
-    let mut assigned_main = false;
-    for (buffer, bus) in buffers.iter_mut().zip(geometry.iter()) {
+    for (buffer, bus) in buffers.iter_mut().zip(geometry) {
         buffer.numChannels = bus.channels as int32;
-        if bus.is_main && !assigned_main {
-            assigned_main = true;
-            if bus.channels > 0 && bus.channels <= HOST_CHANNELS {
-                buffer.silenceFlags = 0;
-                buffer.__field0.channelBuffers32 = scratch;
-                continue;
-            }
-        }
         buffer.silenceFlags = silent_channel_flags(bus.channels);
         buffer.__field0.channelBuffers32 = ptr::null_mut();
+    }
+    if let Some(binding) = programme {
+        let buffer = &mut buffers[binding.row];
+        buffer.numChannels = binding.channels as int32;
+        buffer.silenceFlags = 0;
+        buffer.__field0.channelBuffers32 = scratch;
     }
 }
 
