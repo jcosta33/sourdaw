@@ -4542,4 +4542,87 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).toBeNull();
     });
+
+    it('strips sub-tolerance overshoot closing lifts on multi-repeat loops (9d) and keeps raw pre-head CCs on sub-tolerance readStartBeat overhang (14a)', () => {
+        midiStore.set(EMPTY_STATE);
+
+        // 1. Probe 9d: multi-repeat looped fragment [0, 8 + 5e-10) with dropped trailing overshoot repeat and
+        // cc-lift at 4 - 5e-10 inside [maxWindowEnd - SAME_BEAT_TOLERANCE, maxWindowEnd) is inaudible on
+        // Repeat 0 and has no pre-flatten closing line -> must flatten cleanly with cc-lift stripped.
+        const probe9dSource = {
+            sourceClipId: 'orig-probe-9d',
+            rows: {
+                notes: { present: true, value: [note('n-1', 1, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-press', controller: 64, value: 127, beat: 1, channel: 0 },
+                        { id: 'cc-lift-subtol', controller: 64, value: 0, beat: 4 - 5e-10, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+        };
+        const probe9dPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-probe-9d',
+                    frozenSource: probe9dSource,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 8 + 5e-10,
+                    loopEnabled: true,
+                    loopLength: 4,
+                },
+            ],
+        });
+        expect(probe9dPlan).not.toBeNull();
+        expect(probe9dPlan!.next.clips[1]!.data.controlChanges.value).toMatchObject([
+            { controller: 64, value: 127, beat: 1 },
+        ]);
+
+        // 2. Probe 14a: readStartBeat within (0, SAME_BEAT_TOLERANCE] past fragmentStartInSource with no pre-head RPNs
+        // takes the fast path and preserves both raw pre-head CC rows unchanged instead of collapsing them onto headBeat.
+        const probe14aSource = {
+            sourceClipId: 'orig-probe-14a',
+            rows: {
+                notes: { present: true, value: [note('n-1', 1, 60)] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'cc-vol-1', controller: 7, value: 60, beat: 0.1, channel: 0 },
+                        { id: 'cc-vol-2', controller: 7, value: 100, beat: 0.2, channel: 0 },
+                    ],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 0.3 + 5e-10,
+        };
+        const probe14aPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-probe-14a',
+                    frozenSource: probe14aSource,
+                    fragmentStartBeat: 0.3,
+                    fragmentEndBeat: 4.3,
+                },
+            ],
+        });
+        expect(probe14aPlan).not.toBeNull();
+        expect(probe14aPlan!.next.clips[1]!.data.controlChanges.value).toMatchObject([
+            { controller: 7, value: 60, beat: 0.1 },
+            { controller: 7, value: 100, beat: 0.2 },
+        ]);
+    });
 });
