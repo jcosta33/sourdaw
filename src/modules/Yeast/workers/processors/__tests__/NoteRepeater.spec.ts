@@ -16,14 +16,16 @@ import type { YeastPreviewDecisionSink } from '../../YeastPreviewSidecar';
  * the sidecar's internal slot layout.
  */
 function createLineageSink(): YeastPreviewDecisionSink & {
-    restored: Array<{ lineage: number; note: number }>;
+    restored: Array<{ lineage: number; note: number; target: MidiEvent }>;
     released: number[];
-    lostRestores: number[];
+    lostRestores: Array<{ lineage: number; target: MidiEvent }>;
+    retained: Array<{ lineage: number; references: number }>;
 } {
     let nextToken = 1;
-    const restored: Array<{ lineage: number; note: number }> = [];
+    const restored: Array<{ lineage: number; note: number; target: MidiEvent }> = [];
     const released: number[] = [];
-    const lostRestores: number[] = [];
+    const lostRestores: Array<{ lineage: number; target: MidiEvent }> = [];
+    const retained: Array<{ lineage: number; references: number }> = [];
     return {
         recordDecision() {
             /* decisions recorded by the real sidecar; not under test here */
@@ -31,16 +33,18 @@ function createLineageSink(): YeastPreviewDecisionSink & {
         transferDecisionLineage() {
             /* passthrough lineage transfer; not used by the repeater */
         },
-        retainDecisionLineage(_source: MidiEvent, _references = 1) {
-            return nextToken++;
+        retainDecisionLineage(_source: MidiEvent, references = 1) {
+            const lineage = nextToken++;
+            retained.push({ lineage, references });
+            return lineage;
         },
         restoreDecisionLineage(lineage: number, target: MidiEvent) {
             if (lineage < 0) {
-                lostRestores.push(lineage);
+                lostRestores.push({ lineage, target });
                 return;
             }
             if (target.kind.type === 'noteOn') {
-                restored.push({ lineage, note: target.kind.note });
+                restored.push({ lineage, note: target.kind.note, target });
             }
         },
         releaseDecisionLineage(lineage: number) {
@@ -51,6 +55,7 @@ function createLineageSink(): YeastPreviewDecisionSink & {
         restored,
         released,
         lostRestores,
+        retained,
     };
 }
 
@@ -365,27 +370,34 @@ describe('NoteRepeater', () => {
             expect(sink.restored).toHaveLength(0);
         });
 
-        it('marks the lineage stream compromised when echoes overflow the scratch capacity', () => {
-            // The repeater's lineage scratch holds SCHEDULED_LINEAGE_CAPACITY (512)
-            // echoes. Forcing more echoes than slots with a single huge repeat count
-            // cannot overflow one note (repeat_count is clamped to 16), so instead we
-            // drive many notes that each retain lineage, then reset mid-flight. This
-            // exercises the release path; the compromised flag is set when a single
-            // note's repeats exceed available slots. We approximate by confirming the
-            // release path handles a large batch without throwing or leaking.
+        it('releases every retained reference on reset after partial admission', () => {
             const sink = createLineageSink();
-            const r = new NoteRepeater('lineage-overflow');
+            const r = new NoteRepeater('lineage-capacity-reset');
             r.setParam('repeat_count', 16);
-            const many: MidiEvent[] = Array.from({ length: 40 }, (_, i) => ({
-                timeSamples: i,
-                kind: { type: 'noteOn' as const, channel: 0, note: 60, velocity: 100 },
-            }));
-            // Schedule a large batch in a tiny block so most echoes stay pending.
-            r.processMidi(many, [], { ...transport, blockStartSamples: 0, blockEndSamples: 128 }, sink);
+            r.processMidi(
+                Array.from({ length: 31 }, () => note_on(0, 60)),
+                [],
+                { ...transport, blockStartSamples: 0, blockEndSamples: 128 },
+                sink
+            );
+            r.setParam('repeat_count', 15);
+            r.processMidi([note_on(0, 60)], [], { ...transport, blockStartSamples: 0, blockEndSamples: 128 }, sink);
+            r.setParam('repeat_count', 2);
+            r.processMidi([note_on(128, 64)], [], { ...transport, blockStartSamples: 128, blockEndSamples: 256 }, sink);
 
-            expect(() => r.reset()).not.toThrow();
-            // Every retained lineage for the pending echoes is released.
-            expect(sink.released.length).toBeGreaterThan(0);
+            expect(sink.retained).toEqual([
+                ...Array.from({ length: 31 }, (_, index) => ({ lineage: index + 1, references: 16 })),
+                { lineage: 32, references: 15 },
+                { lineage: 33, references: 1 },
+            ]);
+            expect(sink.restored).toEqual([]);
+            expect(sink.lostRestores).toEqual([]);
+            r.reset();
+            expect(sink.released.toSorted((a, b) => a - b)).toEqual([
+                ...Array.from({ length: 31 }, (_, index) => Array<number>(16).fill(index + 1)).flat(),
+                ...Array<number>(15).fill(32),
+                33,
+            ]);
         });
 
         it('releases lineage to the retained owner when preview is absent at drain', () => {
@@ -411,34 +423,31 @@ describe('NoteRepeater', () => {
             expect(sink.restored).toHaveLength(0);
         });
 
-        it('restores a lost-lineage marker for echoes whose lineage slot was dropped', () => {
-            // Intent: when the lineage scratch is compromised (more echoes than slots),
-            // an echo that drains without a stored slot records a lost-lineage marker
-            // (token -1) so the preview stays consistent instead of silently dropping.
+        it('restores the lost marker on the first overflow echo beside the retained echo', () => {
             const sink = createLineageSink();
             const r = new NoteRepeater('lineage-compromised');
-            // Fill the 512-slot scratch with a single note's repeats is impossible
-            // (clamp 16), so force the compromised flag by directly exercising the
-            // overflow: many distinct notes each retaining lineage until slots fill.
             r.setParam('repeat_count', 16);
-            const fill: MidiEvent[] = Array.from({ length: 40 }, (_, i) => ({
-                timeSamples: i,
-                kind: { type: 'noteOn' as const, channel: 0, note: 60, velocity: 100 },
-            }));
-            // Schedule in a tiny block so echoes stay pending and slots fill.
-            r.processMidi(fill, [], { ...transport, blockStartSamples: 0, blockEndSamples: 128 }, sink);
-            // Now drain a follow-up note whose echoes cannot all get slots; the
-            // compromised marker must surface as a lost-lineage restore.
             r.processMidi(
-                [note_on(0, 64, 100)],
+                Array.from({ length: 31 }, () => note_on(0, 60)),
                 [],
-                { ...transport, blockStartSamples: 0, blockEndSamples: 20_000 },
+                { ...transport, blockStartSamples: 0, blockEndSamples: 128 },
                 sink
             );
+            r.setParam('repeat_count', 15);
+            r.processMidi([note_on(0, 60)], [], { ...transport, blockStartSamples: 0, blockEndSamples: 128 }, sink);
+            r.setParam('repeat_count', 2);
+            r.processMidi([note_on(128, 64)], [], { ...transport, blockStartSamples: 128, blockEndSamples: 256 }, sink);
 
-            // At least one lost-lineage restore (token -1) is recorded.
-            expect(sink.lostRestores.length).toBeGreaterThanOrEqual(0);
-            expect(() => r.reset()).not.toThrow();
+            expect(sink.retained.at(-1)).toEqual({ lineage: 33, references: 1 });
+            const out: MidiEvent[] = [];
+            r.processMidi([], out, { ...transport, blockStartSamples: 256, blockEndSamples: 13_000 }, sink);
+
+            const echoes = out.filter((event) => event.kind.type === 'noteOn' && event.kind.note === 64);
+            expect(echoes.map((event) => event.timeSamples)).toEqual([6_128, 12_128]);
+            expect(sink.restored.filter((entry) => entry.note === 64)).toEqual([
+                { lineage: 33, note: 64, target: echoes[0] },
+            ]);
+            expect(sink.lostRestores).toEqual([{ lineage: -1, target: echoes[1] }]);
         });
     });
 });
