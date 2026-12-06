@@ -21,6 +21,7 @@ const mockState = vi.hoisted(
         calibrationByDevice: Map<string, Readonly<Record<string, number>> | null>;
         loadedExternalInstanceIds: Set<string>;
         externalPluginParameters: ExternalPluginParametersState;
+        runtimeInputTracksCalls: Array<readonly Track[]>;
     } => ({
         sampleRate: 48000,
         scheduleGrainMs: 10,
@@ -28,6 +29,7 @@ const mockState = vi.hoisted(
         calibrationByDevice: new Map<string, Readonly<Record<string, number>> | null>(),
         loadedExternalInstanceIds: new Set<string>(),
         externalPluginParameters: { byInstanceId: {} },
+        runtimeInputTracksCalls: [],
     })
 );
 
@@ -56,14 +58,17 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => {
             chordTrack: null,
             yeastProcessorsByDevice: {},
         }),
-        captureOfflineRenderRuntimeInput: (): RuntimeSource => ({
-            buffers: audioBufferCache,
-            deviceLatencyMs: new Map(mockState.deviceLatencyMs),
-            calibrationByDevice: new Map(mockState.calibrationByDevice),
-            loadedExternalInstanceIds: new Set(mockState.loadedExternalInstanceIds),
-            externalPluginParameters: structuredClone(mockState.externalPluginParameters),
-            soloMode: 'sip',
-        }),
+        captureOfflineRenderRuntimeInput: (tracks: readonly Track[]): RuntimeSource => {
+            mockState.runtimeInputTracksCalls.push(tracks);
+            return {
+                buffers: audioBufferCache,
+                deviceLatencyMs: new Map(mockState.deviceLatencyMs),
+                calibrationByDevice: new Map(mockState.calibrationByDevice),
+                loadedExternalInstanceIds: new Set(mockState.loadedExternalInstanceIds),
+                externalPluginParameters: structuredClone(mockState.externalPluginParameters),
+                soloMode: 'sip',
+            };
+        },
     };
 });
 
@@ -112,6 +117,7 @@ describe('captureBounceSourceWitnessFacts', () => {
     beforeEach(() => {
         mockState.sampleRate = 48000;
         mockState.scheduleGrainMs = 10;
+        mockState.runtimeInputTracksCalls = [];
         mockState.deviceLatencyMs = new Map([['dev-render', 12]]);
         mockState.calibrationByDevice = new Map([
             ['dev-render', { gain: 1 }],
@@ -311,6 +317,39 @@ describe('captureBounceSourceWitnessFacts', () => {
 
         buffersById.delete('clip-buf-1');
         expect(witness.runtimeMatches(tracks)).toBe(false);
+    });
+
+    it('detects undefined to defined runtime publication transition on the same AudioBuffer reference', () => {
+        publicationById.delete('clip-buf-1');
+        const { tracks, renderTracks, sourceTracks } = makeFixtureTracks();
+        const witness = captureBounceSourceWitnessFacts({
+            tracks,
+            renderTracks,
+            sourceTracks,
+            takeLanes: null,
+        });
+
+        expect(witness.runtimeMatches(tracks)).toBe(true);
+
+        publicationById.set('clip-buf-1', 1);
+        expect(witness.runtimeMatches(tracks)).toBe(false);
+    });
+
+    it('forwards the tracks argument passed to runtimeMatches into captureOfflineRenderRuntimeInput', () => {
+        const { tracks, renderTracks, sourceTracks } = makeFixtureTracks();
+        const witness = captureBounceSourceWitnessFacts({
+            tracks,
+            renderTracks,
+            sourceTracks,
+            takeLanes: null,
+        });
+
+        const updatedTracks = [...tracks];
+        mockState.runtimeInputTracksCalls = [];
+        expect(witness.runtimeMatches(updatedTracks)).toBe(true);
+        expect(mockState.runtimeInputTracksCalls).toHaveLength(1);
+        expect(mockState.runtimeInputTracksCalls[0]).toBe(updatedTracks);
+        expect(mockState.runtimeInputTracksCalls[0]).not.toBe(tracks);
     });
 
     it('tracks frozenBufferId replacement and publication changes on frozen source tracks', () => {

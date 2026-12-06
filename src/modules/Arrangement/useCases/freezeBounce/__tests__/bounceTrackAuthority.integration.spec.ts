@@ -43,6 +43,7 @@ import {
     defaultProjectStoreState,
     projectStore,
 } from '#/modules/Project/stores';
+import { sidechainStore } from '#/modules/Routing/stores';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { type HandlerCommitValidation } from '#/utils/handlerContract';
 import { setNotificationEventBus, type NotifyPayload } from '#/utils/Notification/notificationEventBus';
@@ -282,6 +283,7 @@ beforeEach(() => {
     modulationStore.set({ modulators: [] });
     gainEnvelopeStore.set({ envelopes: {} });
     takeLaneStore.set({ lanes: [] });
+    sidechainStore.set({ routes: [] });
 
     trackStore.set({
         tracks: [
@@ -2378,5 +2380,246 @@ describe('bounceTrack async authority and source guards', () => {
         expect(didWrite).toBe(false);
         expect(cache).not.toHaveBeenCalled();
         expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
+    });
+
+    it('refuses held bounceTrack via expectedLiveSource when no CRDT root exists and live trackStore mutates mid-render', async () => {
+        removeCrdtDoc('root');
+        const gate = gateRender();
+        const pending = bounceTrack('track-1', BOUNCE_REPLACE);
+        await gate.entered;
+
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: updateFixtureTrack(state.tracks, 'track-1', (track) => ({ ...track, gain: 0.25 })),
+        });
+
+        gate.release(pcmBuffer());
+        const didWrite = await pending;
+
+        expect(didWrite).toBe(false);
+        expect(cache).not.toHaveBeenCalled();
+        expect(trackStore.value?.tracks[1]?.clips[0]?.id).toBe('source');
+        expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
+    });
+
+    it('refuses held bounceTrack with includeSends when a send-return bus gain changes mid-render', async () => {
+        const state = trackStore.value!;
+        const returnBus = {
+            ...createTrack({ id: 'bus-return', name: 'Reverb Return', kind: 'bus' }),
+            gain: 0.8,
+        };
+        trackStore.set({
+            ...state,
+            tracks: [
+                ...updateFixtureTrack(state.tracks, 'track-1', (track) => ({
+                    ...track,
+                    sends: [{ busId: 'bus-return', level: 0.5, preFader: false }],
+                })),
+                returnBus,
+            ],
+        });
+        flushAutomergeStorageWrites();
+
+        const gate = gateRender();
+        const pending = bounceTrack('track-1', { ...BOUNCE_REPLACE, includeSends: true });
+        await gate.entered;
+
+        await executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: 'bus-return', expectedGain: 0.8, gain: 0.2 },
+        });
+        flushAutomergeStorageWrites();
+        const expected = rawTracks();
+
+        gate.release(pcmBuffer());
+        const didWrite = await pending;
+        flushAutomergeStorageWrites();
+
+        expect(didWrite).toBe(false);
+        expect(rawTracks()).toEqual(expected);
+        expect(cache).not.toHaveBeenCalled();
+        expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
+    });
+
+    it('refuses held bounceTrack when a sidechain source peer track gain changes mid-render', async () => {
+        sidechainStore.set({
+            routes: [
+                {
+                    id: 'sc-peer-to-track-1',
+                    sourceTrackId: 'peer',
+                    targetTrackId: 'track-1',
+                    targetDeviceId: 'dev-1',
+                    targetParameterId: 'sidechain',
+                    gain: 1,
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+
+        const peerGainBefore = trackStore.value!.tracks[0]!.gain;
+        const gate = gateRender();
+        const pending = bounceTrack('track-1', BOUNCE_REPLACE);
+        await gate.entered;
+
+        await executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: 'peer', expectedGain: peerGainBefore, gain: 0.25 },
+        });
+        flushAutomergeStorageWrites();
+        const expected = rawTracks();
+
+        gate.release(pcmBuffer());
+        const didWrite = await pending;
+        flushAutomergeStorageWrites();
+
+        expect(didWrite).toBe(false);
+        expect(rawTracks()).toEqual(expected);
+        expect(cache).not.toHaveBeenCalled();
+        expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
+    });
+
+    it.each([false, true] as const)(
+        'enforces signal abort and rootIdentity in commitValidation.beforeMutation (withinOpenTransaction=%s)',
+        (withinOpenTransaction) => {
+            const rootBefore = getCrdtDoc<Record<string, unknown>>('root')!;
+            const replacementClip = ClipDummy.create({
+                id: 'bounced-before-mutation-clip',
+                trackId: 'track-1',
+                startBeat: 0,
+                endBeat: 4,
+                audioBufferId: 'expected-buffer',
+            });
+            const replacementTracks = updateFixtureTrack(structuredClone(trackStore.value!.tracks), 'track-1', (t) => ({
+                ...t,
+                clips: [replacementClip],
+                devices: [],
+                gain: 1,
+                pan: 0,
+            }));
+
+            const rootController = new AbortController();
+            const rootSource = captureBounceTrackSource({
+                trackId: 'track-1',
+                includeSends: false,
+                signal: rootController.signal,
+                withinOpenTransaction,
+            });
+            expect(rootSource).not.toBeNull();
+            const rootValidation = rootSource!.commitValidation({
+                replacementTracks,
+                addedClipIds: [replacementClip.id],
+            });
+            expect(rootValidation?.beforeMutation?.(rootBefore)).toBeNull();
+
+            replaceCrdtDoc({ id: 'root', doc: clone(rootBefore) });
+            expect(rootController.signal.aborted).toBe(false);
+            expect(rootValidation?.beforeMutation?.(rootBefore)).toBe(BOUNCE_SOURCE_CHANGED_REASON);
+
+            const abortController = new AbortController();
+            const abortSource = captureBounceTrackSource({
+                trackId: 'track-1',
+                includeSends: false,
+                signal: abortController.signal,
+                withinOpenTransaction,
+            });
+            expect(abortSource).not.toBeNull();
+            const currentRoot = getCrdtDoc<Record<string, unknown>>('root')!;
+            const abortValidation = abortSource!.commitValidation({
+                replacementTracks,
+                addedClipIds: [replacementClip.id],
+            });
+            expect(abortValidation?.beforeMutation?.(currentRoot)).toBeNull();
+
+            abortController.abort();
+            expect(abortValidation?.beforeMutation?.(currentRoot)).toBe(BOUNCE_SOURCE_CHANGED_REASON);
+        }
+    );
+
+    it.each(['project-created-at', 'active-arrangement'] as const)(
+        'suppresses render onWarning and rejection notifications when %s changes mid-render without replaceCrdtDoc',
+        async (kind) => {
+            const controller = new AbortController();
+            let capturedOnWarning: ((message: string) => void) | undefined;
+            let rejectRender: ((error: Error) => void) | undefined;
+            let markEntered: (() => void) | undefined;
+            const entered = new Promise<void>((resolve) => {
+                markEntered = resolve;
+            });
+
+            vi.mocked(renderTrackOffline).mockImplementationOnce((_track, _start, _end, options) => {
+                capturedOnWarning = options?.onWarning;
+                markEntered?.();
+                return new Promise<AudioBuffer>((_resolve, reject) => {
+                    rejectRender = reject;
+                });
+            });
+
+            const pending = bounceTrack('track-1', { ...BOUNCE_REPLACE, signal: controller.signal });
+            await entered;
+
+            if (kind === 'project-created-at') {
+                projectStore.set({ ...projectStore.value!, createdAt: projectStore.value!.createdAt + 1 });
+            } else {
+                arrangementStore.set({
+                    ...arrangementStore.value!,
+                    activeArrangementId: 'arrangement-switched',
+                });
+            }
+
+            expect(controller.signal.aborted).toBe(false);
+            capturedOnWarning?.('Stale project warning');
+            rejectRender?.(new Error('Stale project error'));
+
+            const didWrite = await pending;
+            expect(didWrite).toBe(false);
+            expect(notifications).toEqual([]);
+            expect(cache).not.toHaveBeenCalled();
+        }
+    );
+
+    it('rejects a divergent gainEnvelope on an addedClipIds bounced clip in validateDocument', () => {
+        const source = captureBounceTrackSource({ trackId: 'track-1', includeSends: false });
+        expect(source).not.toBeNull();
+
+        const replacementClip = ClipDummy.create({
+            id: 'bounced-added-clip-envelope',
+            trackId: 'track-1',
+            startBeat: 0,
+            endBeat: 4,
+            audioBufferId: 'expected-buffer',
+        });
+        const replacementTracks = updateFixtureTrack(structuredClone(trackStore.value!.tracks), 'track-1', (track) => ({
+            ...track,
+            clips: [replacementClip],
+            devices: [],
+            gain: 1,
+            pan: 0,
+        }));
+        const validation = source!.commitValidation({
+            replacementTracks,
+            addedClipIds: [replacementClip.id],
+        });
+        expect(validation).toBeDefined();
+
+        const root = structuredClone(getCrdtDoc<Record<string, unknown>>('root')!);
+        const matchingDoc = { ...root, tracks: { tracks: replacementTracks } };
+        const divergentEnvelopeDoc = {
+            ...matchingDoc,
+            gainEnvelopes: {
+                envelopes: {
+                    [replacementClip.id]: {
+                        clipId: replacementClip.id,
+                        enabled: true,
+                        points: [{ id: 'pt-added-clip', beatOffset: 1, gainDb: -6 }],
+                    },
+                },
+            },
+        };
+
+        expect(validation!.validateDocument(matchingDoc)).toBeNull();
+        expect(validation!.validateDocument(divergentEnvelopeDoc)?.startsWith(BOUNCE_OUTPUT_MISMATCH_PREFIX)).toBe(
+            true
+        );
     });
 });
