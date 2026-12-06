@@ -33,7 +33,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     isDeviceCarriedByNativeSession: () => false,
     sendNativeLiveMidiControl: async () => true,
     sendNativeLiveMidiNote: async () => true,
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
 }));
 
 const { sealHeldRecordedMidiNotes } = await import('../sealHeldRecordedMidiNotes');
