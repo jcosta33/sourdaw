@@ -138,10 +138,10 @@ function addNeuralCommands(commands: GrinderPatchCommand[], addParameter: AddPar
         commands.push({ kind: 'neural', patch });
     } else {
         const neural_model_slot = getNeuralModelSlot(patch.neuralModelId);
-        const builtinPatch: GrinderNeuralAudioPatch =
-            neural_model_slot === null
-                ? { neuralModelMode: 'builtin' }
-                : { neuralModelMode: 'builtin', neuralModelSlot: neural_model_slot };
+        const builtinPatch: GrinderNeuralAudioPatch = { neuralModelMode: 'builtin' };
+        if (neural_model_slot !== null) {
+            builtinPatch.neuralModelSlot = neural_model_slot;
+        }
         commands.push({ kind: 'neural', patch: builtinPatch });
         if (neural_model_slot !== null) {
             addParameter('neuralModelSlot', neural_model_slot);
