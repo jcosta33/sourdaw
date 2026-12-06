@@ -32,12 +32,10 @@ import { createFaustDevice } from '../repositories/faustDeviceFactory';
 
 import { readLoadedExternalInstanceIds } from './livePlayback/readLoadedExternalInstanceIds';
 import { assertCompensatedDeviceLatency } from './offlineRender/assertCompensatedDeviceLatency';
+import { invokeOfflineInstrumentSetup } from './offlineRender/invokeOfflineInstrumentSetup';
 import { isOfflineInstrumentDevice } from './offlineRender/isOfflineInstrumentDevice';
-import {
-    invokeOfflineInstrumentSetup,
-    resolveCapturedOfflineSetup,
-    resolveWorkletPort,
-} from './offlineRender/offlineInstrumentSetupHelpers';
+import { resolveCapturedOfflineSetup } from './offlineRender/resolveCapturedOfflineSetup';
+import { resolveWorkletPort } from './offlineRender/resolveWorkletPort';
 
 export type DeviceNodeEntry = {
     deviceId: string;
@@ -390,20 +388,30 @@ function releaseBuiltStrategies(
  * Device types rendered by another offline path never reach either branch; see
  * `isNodelessOfflineDeviceType`.
  */
+function destroyStrategyQuietly(
+    strategy: AudioDeviceStrategy,
+    device: Device,
+    logger: { warn: (message: string) => void }
+): void {
+    try {
+        strategy.destroy?.();
+    } catch (teardownError) {
+        logger.warn(`Device ${device.type} (${device.id}) threw during setup teardown: ${String(teardownError)}`);
+    }
+}
+
 async function createAndHydrateOfflineDevice({
     ctx,
     device,
     context,
     refuseFaustFailure,
     logger,
-    onCreated,
 }: {
     ctx: BaseAudioContext;
     device: Device;
     context: BuildDeviceChainContext;
     refuseFaustFailure: boolean;
     logger: { warn: (message: string) => void };
-    onCreated: (strategy: AudioDeviceStrategy) => void;
 }): Promise<AudioDeviceStrategy> {
     const hydrationState = { completed: false };
     const prepare = resolveCapturedOfflineSetup(context.instruments, device.id);
@@ -428,7 +436,6 @@ async function createAndHydrateOfflineDevice({
     } else {
         strategy = await deviceRegistry.createDevice(ctx, device);
     }
-    onCreated(strategy);
 
     if (!hydrationState.completed) {
         const workletPort = resolveWorkletPort(strategy.node.inputNode);
@@ -436,6 +443,7 @@ async function createAndHydrateOfflineDevice({
             try {
                 await runSetup(workletPort);
             } catch (error) {
+                destroyStrategyQuietly(strategy, device, logger);
                 if (device.type === 'grinder' && !isOfflineGrinderSetupError(error)) {
                     throw createOfflineGrinderSetupError(error);
                 }
@@ -507,7 +515,6 @@ export const buildDeviceChain = inject({ logger })(
                             `data is preserved, but it renders silent and the export does not contain it.`
                     );
                 } else {
-                    let createdStrategy: AudioDeviceStrategy | undefined;
                     try {
                         strategy = await createAndHydrateOfflineDevice({
                             ctx,
@@ -515,9 +522,6 @@ export const buildDeviceChain = inject({ logger })(
                             context,
                             refuseFaustFailure,
                             logger,
-                            onCreated: (created) => {
-                                createdStrategy = created;
-                            },
                         });
                         assertCompensatedDeviceLatency({
                             device,
@@ -545,7 +549,7 @@ export const buildDeviceChain = inject({ logger })(
                             // cancelled export (#4483 review).
                             releaseBuiltStrategies(entries, logger);
                             try {
-                                createdStrategy?.destroy?.();
+                                strategy?.destroy?.();
                             } catch {
                                 // A cancelled render must still unwind; a device that
                                 // throws on teardown cannot be allowed to mask the
@@ -559,7 +563,7 @@ export const buildDeviceChain = inject({ logger })(
                         ) {
                             releaseBuiltStrategies(entries, logger);
                             try {
-                                createdStrategy?.destroy?.();
+                                strategy?.destroy?.();
                             } catch (teardownError) {
                                 logger.warn(
                                     `${device.type} threw during refused setup teardown: ${String(teardownError)}`
@@ -570,7 +574,7 @@ export const buildDeviceChain = inject({ logger })(
                         if (refuseFaustFailure) {
                             releaseBuiltStrategies(entries, logger);
                             try {
-                                createdStrategy?.destroy?.();
+                                strategy?.destroy?.();
                             } catch (teardownError) {
                                 logger.warn(
                                     `Device ${device.type} threw during refused export teardown: ${String(teardownError)}`

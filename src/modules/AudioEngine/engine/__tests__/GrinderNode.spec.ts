@@ -20,6 +20,7 @@ vi.mock('#/infra/audioWorklet/workletInitShared', () => ({
     createReadyHandshake: vi.fn(() => ({
         promise: Promise.resolve({}),
         onMessage: () => 'other' as const,
+        reject: () => 'late' as const,
         isSettled: () => true,
     })),
 }));
@@ -614,6 +615,90 @@ describe('createGrinderNode', () => {
             correlation: { workletGeneration: expect.any(Number), controlSequence: 1 },
             scheduling: { targetFrame: null, deadlineFrame: null },
         });
+    });
+
+    it('rejects applyOfflineNeuralPatch after completeOfflineSetup begins, after destroy/fault, and on invalid patches', async () => {
+        makeCtx();
+        class FakeOfflineAudioContext {
+            currentTime = 0;
+            sampleRate = 48_000;
+            state = 'suspended';
+        }
+        vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
+        const target = {
+            trackId: 'offline-grinder-track',
+            deviceId: 'offline-grinder',
+            deviceType: 'grinder',
+            parameterIds: ['neuralCustomOutputTrim'],
+        };
+
+        const invalidNode = await createGrinderNode(
+            new FakeOfflineAudioContext() as unknown as OfflineAudioContext,
+            undefined,
+            undefined,
+            target
+        );
+        expect(() => invalidNode.applyOfflineNeuralPatch?.({ neuralModelMode: 'invalid-mode' })).toThrow(
+            /unsupported schema/i
+        );
+        invalidNode.destroy();
+        expect(() => invalidNode.applyOfflineNeuralPatch?.({ neuralModelMode: 'builtin' })).toThrow(
+            /GrinderNode destroyed before offline neural patch applied/i
+        );
+
+        const { createReadyHandshake } = await import('#/infra/audioWorklet/workletInitShared');
+        const setupDeferred = Promise.withResolvers<Record<string, unknown>>();
+        vi.mocked(createReadyHandshake)
+            .mockReturnValueOnce({
+                promise: Promise.resolve({}),
+                onMessage: () => 'other' as const,
+                reject: () => 'late' as const,
+                isSettled: () => true,
+            })
+            .mockReturnValueOnce({
+                promise: setupDeferred.promise,
+                onMessage: () => 'other' as const,
+                reject: (err: Error) => {
+                    setupDeferred.reject(err);
+                    return 'error' as const;
+                },
+                isSettled: () => false,
+            });
+        const setupNode = await createGrinderNode(
+            new FakeOfflineAudioContext() as unknown as OfflineAudioContext,
+            undefined,
+            undefined,
+            target
+        );
+        const setupPromise = setupNode.completeOfflineSetup?.();
+        expect(() => setupNode.applyOfflineNeuralPatch?.({ neuralModelMode: 'builtin' })).toThrow(
+            /offline neural patch must apply before setup completion/i
+        );
+        setupNode.destroy();
+        await expect(setupPromise).rejects.toThrow(/destroyed during offline setup/i);
+
+        const faultDeferred = Promise.withResolvers<Record<string, unknown>>();
+        vi.mocked(createReadyHandshake).mockReturnValueOnce({
+            promise: faultDeferred.promise,
+            onMessage: () => 'other' as const,
+            reject: (err: Error) => {
+                faultDeferred.reject(err);
+                return 'error' as const;
+            },
+            isSettled: () => false,
+        });
+        const faultNode = await createGrinderNode(
+            new FakeOfflineAudioContext() as unknown as OfflineAudioContext,
+            undefined,
+            undefined,
+            target
+        );
+        const readyRejection = faultNode.ready.catch((error: unknown) => error);
+        faultNode.workletNode.onprocessorerror?.(new ErrorEvent('processorerror'));
+        expect(() => faultNode.applyOfflineNeuralPatch?.({ neuralModelMode: 'builtin' })).toThrow(
+            /GrinderNode offline processor failed/i
+        );
+        expect(await readyRejection).toBeInstanceOf(Error);
     });
     it('posts reset only while the worklet port is open', async () => {
         const node = await createGrinderNode(makeCtx());

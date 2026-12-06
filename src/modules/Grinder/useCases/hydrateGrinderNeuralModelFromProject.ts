@@ -45,6 +45,32 @@ function shouldAwaitLibraryRestore(resolved: GrinderImportedNeuralPatchResolutio
     return resolved.status === 'unavailable' || resolved.status === 'none';
 }
 
+function readDigestSignature(parameterValues: Readonly<Record<string, number>>): string {
+    const words: string[] = [];
+    for (let index = 0; index < 4; index += 1) {
+        const value = parameterValues[`neuralCustomModelDigest${index}`];
+        words.push(typeof value === 'number' && Number.isFinite(value) ? String(value) : '');
+    }
+    return words.join(',');
+}
+
+function reportHydrationIssue(
+    live: LiveGrinderTarget,
+    reason: string,
+    force: boolean,
+    logger: Pick<Logger, 'warn'>
+): void {
+    const libraryError = grinderNeuralLibraryStore.value?.error;
+    const detail = libraryError ? `${reason}: ${libraryError}` : reason;
+    const issueKey = `${readDigestSignature(live.parameterValues)}::${detail}`;
+    if (!force && grinderNeuralHydration.lastIssueKey(live.deviceId) === issueKey) {
+        return;
+    }
+    grinderNeuralHydration.markIssue(live.deviceId, issueKey);
+    replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
+    logger.warn(`Could not hydrate imported Grinder NAM model for ${live.deviceId}: ${detail}`);
+}
+
 function applyResolvedHydration(
     live: LiveGrinderTarget,
     resolved: GrinderImportedNeuralPatchResolution,
@@ -56,17 +82,14 @@ function applyResolvedHydration(
         return;
     }
     if (resolved.status === 'unavailable' || resolved.status === 'ambiguous') {
-        replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
-        const libraryError = grinderNeuralLibraryStore.value?.error;
-        const detail = libraryError ? `${resolved.reason}: ${libraryError}` : resolved.reason;
-        logger.warn(`Could not hydrate imported Grinder NAM model for ${live.deviceId}: ${detail}`);
+        reportHydrationIssue(live, resolved.reason, force, logger);
         return;
     }
-    replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
     if (!force && grinderNeuralHydration.lastHydratedDigest(live.deviceId) === resolved.modelDigest) {
         return;
     }
     grinderNeuralHydration.markHydrated(live.deviceId, resolved.modelDigest);
+    replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
     updateDevicePatch(live.trackId, live.deviceId, resolved.patch);
 }
 
@@ -113,13 +136,20 @@ export async function hydrateGrinderNeuralModelFromProject({
         return;
     }
 
-    const token = grinderNeuralHydration.begin(deviceId);
     let live = initial;
     let resolved = resolveGrinderImportedNeuralPatch(
         live.parameterValues,
         grinderNeuralLibraryStore.value?.entries ?? []
     );
+    if (
+        !force &&
+        resolved.status === 'resolved' &&
+        grinderNeuralHydration.lastHydratedDigest(deviceId) === resolved.modelDigest
+    ) {
+        return;
+    }
 
+    const token = grinderNeuralHydration.begin(deviceId);
     if (shouldAwaitLibraryRestore(resolved)) {
         const refreshed = await restoreLibraryAndReReadTarget(deviceId, token, logger);
         if (!refreshed) {

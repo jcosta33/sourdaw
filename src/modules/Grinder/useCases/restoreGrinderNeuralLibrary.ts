@@ -5,7 +5,14 @@ let inFlightRestore: Promise<void> | null = null;
 
 async function runRestore(): Promise<void> {
     setGrinderNeuralLibraryState({ loading: true, error: null });
-    const result = await restoreGrinderNeuralLibraryResult();
+    let result: Awaited<ReturnType<typeof restoreGrinderNeuralLibraryResult>>;
+    try {
+        result = await restoreGrinderNeuralLibraryResult();
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setGrinderNeuralLibraryState({ loading: false, error: message });
+        throw error;
+    }
 
     if (!result.ok) {
         // Surface the differentiated quota / schema / permission failure instead

@@ -9602,11 +9602,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/useCases/offlineRender/captureOfflineRenderInput.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/useCases/offlineRender/captureOfflineSchedulingInput.ts": {
         "eslint/complexity": {
             "count": 1

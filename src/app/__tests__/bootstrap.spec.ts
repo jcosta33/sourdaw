@@ -149,9 +149,13 @@ type RuntimeSinkUnderTest = {
     }) => unknown;
     setLevainEngineReady: (input: { deviceId: string; isReady: boolean }) => void;
     captureOfflineInstrument: (
-        device: { id: string; type: string },
+        device: { id: string; type: string; parameterValues?: Record<string, number> },
         source?: undefined
-    ) => (input: { port: MessagePort; signal?: AbortSignal }) => Promise<void>;
+    ) => (input: {
+        port: MessagePort;
+        applyPatch?: (patch: Record<string, unknown>) => void;
+        signal?: AbortSignal;
+    }) => Promise<void>;
     prepareCrumbsDevice: (input: { deviceId: string; port: MessagePort; signal?: AbortSignal }) => Promise<unknown>;
     setFermenterTelemetry: (
         deviceId: string,
@@ -224,6 +228,9 @@ const {
     getDurableProjectOwnerIdMock,
     getVersionedCommandBatchCommitDispositionMock,
     prepareOfflineLevainMock,
+    captureOfflineGrinderMock,
+    prepareOfflineGrinderMock,
+    initGrinderSubscribersMock,
     projectLevainDeviceStateToNativePatchMock,
     nativeBankKeyForLevainDeviceStateMock,
     acquireLevainNativeBankMock,
@@ -330,6 +337,11 @@ const {
         isTunerTelemetryNativelyOwnedMock: vi.fn<(deviceId: string) => boolean>(() => false),
         updateTunerTelemetryMock: vi.fn(),
         prepareOfflineLevainMock: vi.fn(() => Promise.resolve()),
+        captureOfflineGrinderMock: vi.fn<() => unknown>(() => {
+            throw new Error('bootstrap wiring fixture does not capture Grinder state');
+        }),
+        prepareOfflineGrinderMock: vi.fn(() => Promise.resolve()),
+        initGrinderSubscribersMock: vi.fn(() => noop),
         projectLevainDeviceStateToNativePatchMock: vi.fn<
             (input: { deviceState: unknown }) => Readonly<Record<string, number>> | null
         >(() => ({ current_articulation: 4 })),
@@ -725,11 +737,9 @@ vi.mock('#/modules/Gluten/useCases', () => ({
 
 vi.mock('#/modules/Grinder/useCases', () => ({
     getGrinderHandlers: sentinelHandlers('Grinder'),
-    captureOfflineGrinder: vi.fn(() => {
-        throw new Error('bootstrap wiring fixture does not capture Grinder state');
-    }),
-    prepareOfflineGrinder: noop,
-    initGrinderSubscribers: noop,
+    captureOfflineGrinder: captureOfflineGrinderMock,
+    prepareOfflineGrinder: prepareOfflineGrinderMock,
+    initGrinderSubscribers: initGrinderSubscribersMock,
     reconcileGrinderNeuralModelsFromProject: noop,
 }));
 
@@ -2177,6 +2187,44 @@ describe('bootstrap', () => {
                 port: levainPort,
                 signal: controller.signal,
                 captured: 'captured-levain-state',
+            });
+        });
+
+        it('registers Grinder lifecycle subscribers with eventBus and logger once per bootstrap', async () => {
+            initGrinderSubscribersMock.mockClear();
+            vi.resetModules();
+            (await import('../bootstrap')).bootstrapApplication();
+
+            expect(initGrinderSubscribersMock).toHaveBeenCalledExactlyOnceWith({
+                eventBus: eventBusMock,
+                logger: loggerMock,
+            });
+        });
+
+        it('captures Grinder offline setup and forwards applyPatch through to prepareOfflineGrinder', async () => {
+            const grinderPort = { postMessage: () => {} } as unknown as MessagePort;
+            const applyPatch = vi.fn();
+            const controller = new AbortController();
+            const device = { id: 'grinder-4', type: 'grinder', parameterValues: { neuralModelMode: 1 } };
+            captureOfflineGrinderMock.mockClear();
+            captureOfflineGrinderMock.mockReturnValueOnce({ parameterValues: { neuralModelMode: 1 } });
+            prepareOfflineGrinderMock.mockClear();
+
+            const prepare = getSink().captureOfflineInstrument(device);
+
+            expect(captureOfflineGrinderMock).toHaveBeenCalledExactlyOnceWith({
+                deviceId: 'grinder-4',
+                device,
+            });
+            expect(prepareOfflineGrinderMock).not.toHaveBeenCalled();
+
+            await prepare({ port: grinderPort, applyPatch, signal: controller.signal });
+
+            expect(prepareOfflineGrinderMock).toHaveBeenCalledExactlyOnceWith({
+                deviceId: 'grinder-4',
+                applyPatch,
+                signal: controller.signal,
+                captured: { parameterValues: { neuralModelMode: 1 } },
             });
         });
     });

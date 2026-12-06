@@ -36,6 +36,30 @@ function captureNativeDeviceProjection(
     });
 }
 
+function captureTrackDevices(
+    tracks: readonly { devices: readonly Parameters<typeof projectDeviceForNativeBody>[0][] }[],
+    projectOnly: boolean,
+    calibrationByDevice: ReadonlyMap<string, Readonly<Record<string, number>> | null>,
+    sink: ReturnType<typeof getAudioDeviceRuntimeSink>
+) {
+    const instruments = new Map<string, CapturedOfflineInstrument>();
+    const nativeDevices = new Map<string, ReturnType<typeof projectDeviceForNativeBody>>();
+    for (const track of tracks) {
+        for (const device of track.devices) {
+            let setupSource: Parameters<typeof sink.captureOfflineInstrument>[1];
+            if (projectOnly) {
+                setupSource = { projectOnly: true, calibration: calibrationByDevice.get(device.id) ?? null };
+            }
+            instruments.set(device.id, sink.captureOfflineInstrument(device, setupSource));
+            const nativeDevice = captureNativeDeviceProjection(device, sink, calibrationByDevice);
+            if (nativeDevice) {
+                nativeDevices.set(device.id, nativeDevice);
+            }
+        }
+    }
+    return { instruments, nativeDevices };
+}
+
 /** Capture every project-dependent render input synchronously, before backend discovery or device I/O. */
 export function captureOfflineRenderInput(
     options: OfflineRenderOptions,
@@ -65,21 +89,12 @@ export function captureOfflineRenderInput(
     const tracks = renderContext.tracks?.tracks ?? [];
     const runtime = source?.runtime ?? captureOfflineRenderRuntimeInput(tracks, { projectOnly: project !== undefined });
     const sink = getAudioDeviceRuntimeSink();
-    const instruments = new Map<string, CapturedOfflineInstrument>();
-    const nativeDevices = new Map<string, ReturnType<typeof projectDeviceForNativeBody>>();
-    for (const track of tracks) {
-        for (const device of track.devices) {
-            let setupSource: Parameters<typeof sink.captureOfflineInstrument>[1];
-            if (project !== undefined) {
-                setupSource = { projectOnly: true, calibration: runtime.calibrationByDevice.get(device.id) ?? null };
-            }
-            instruments.set(device.id, sink.captureOfflineInstrument(device, setupSource));
-            const nativeDevice = captureNativeDeviceProjection(device, sink, runtime.calibrationByDevice);
-            if (nativeDevice) {
-                nativeDevices.set(device.id, nativeDevice);
-            }
-        }
-    }
+    const { instruments, nativeDevices } = captureTrackDevices(
+        tracks,
+        project !== undefined,
+        runtime.calibrationByDevice,
+        sink
+    );
     return {
         ...resolved,
         renderContext,
