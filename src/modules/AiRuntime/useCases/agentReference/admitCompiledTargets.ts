@@ -702,7 +702,7 @@ function readOwnerTexts(texts: EvidenceTexts): string[] {
 /** Whether the request states the owner track the instruction picks by. */
 function statesOwnerTrack(texts: EvidenceTexts, trackId: string, context: ProjectContext): boolean {
     const positionIds = readNumericTrackPositionIds(texts.scoped, context);
-    if (positionIds.length > 0 && readStatedIds(texts.whole, 'track', context).length === 0) {
+    if (positionIds.length > 0) {
         return positionIds.includes(trackId);
     }
     return readOwnerTexts(texts).some((text) => statesTrack(text, trackId, context));

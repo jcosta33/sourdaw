@@ -1928,6 +1928,26 @@ describe('an owner-track pick answers to a request that names or selects a track
         expect(result.rejections).toEqual([{ index: 0, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
     });
 
+    it('grounds the numeric owner beside a different track named by another instruction', () => {
+        const result = compileMix('Mute Vocals. Bypass the EQ on track 2.', [
+            trackItem('muteTrack', mixVocals, { muted: true }),
+            bypassItem(mixKeysEq, mixKeys.id),
+        ]);
+
+        expect(result.rejections).toEqual([]);
+        expect(payloadTargets(result)).toEqual([mixVocals.id, mixKeysEq.id]);
+    });
+
+    it('refuses the track named by another instruction when the numeric owner differs', () => {
+        const result = compileMix('Mute Vocals. Bypass the EQ on track 2.', [
+            trackItem('muteTrack', mixVocals, { muted: true }),
+            bypassItem(mixVocalsEq, mixVocals.id),
+        ]);
+
+        expect(payloadTargets(result)).toEqual([mixVocals.id]);
+        expect(result.rejections).toEqual([{ index: 1, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+    });
+
     it('refuses devices off the selected track a request bypasses on the selected track', () => {
         const result = compileAndBridge(
             'Bypass all devices on the selected track',
@@ -2021,26 +2041,35 @@ describe('an instruction naming no track takes no selected owner once another in
         });
     });
 
-    it.each(['Mute Keys. Bypass the EQ on the first track.', 'Mute Keys. Bypass the EQ on track 1.'])(
-        'refuses the selected Vocals EQ and mutes Keys for "%s"',
-        (prompt) => {
-            const result = compileAndBridge(
-                prompt,
-                [trackItem('muteTrack', mixKeys, { muted: true }), bypassItem(mixVocalsEq, mixVocals.id)],
-                [],
-                vocalsSelected
-            );
+    it('refuses the selected Vocals EQ and mutes Keys for "Mute Keys. Bypass the EQ on the first track."', () => {
+        const result = compileAndBridge(
+            'Mute Keys. Bypass the EQ on the first track.',
+            [trackItem('muteTrack', mixKeys, { muted: true }), bypassItem(mixVocalsEq, mixVocals.id)],
+            [],
+            vocalsSelected
+        );
 
-            expect(payloadTargets(result)).toEqual([mixKeys.id]);
-            expect(result.rejections).toEqual([
-                {
-                    index: 1,
-                    name: 'bypassDevice',
-                    reason: 'Compiled target deviceId is not authorized by the user request',
-                },
-            ]);
-        }
-    );
+        expect(payloadTargets(result)).toEqual([mixKeys.id]);
+        expect(result.rejections).toEqual([
+            {
+                index: 1,
+                name: 'bypassDevice',
+                reason: 'Compiled target deviceId is not authorized by the user request',
+            },
+        ]);
+    });
+
+    it('mutes Keys and grounds the Vocals EQ that track 1 states', () => {
+        const result = compileAndBridge(
+            'Mute Keys. Bypass the EQ on track 1.',
+            [trackItem('muteTrack', mixKeys, { muted: true }), bypassItem(mixVocalsEq, mixVocals.id)],
+            [],
+            vocalsSelected
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(payloadTargets(result)).toEqual([mixKeys.id, mixVocalsEq.id]);
+    });
 });
 
 describe('compiled mute and solo targets read every stated numeric track position', () => {
