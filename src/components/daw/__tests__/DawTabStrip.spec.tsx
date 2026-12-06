@@ -150,6 +150,10 @@ describe('DawTabStrip focus recovery', () => {
 
         expect(tab('Beta')).toBe(focusedTab);
         expect(tab('Beta')).toHaveFocus();
+
+        rerender({ items: ITEMS.slice(2), activeId: 'c' });
+
+        expect(tab('Gamma')).toHaveFocus();
     });
 
     const FocusOutside = ({ enabled }: { enabled: boolean }) => {
