@@ -1,7 +1,7 @@
 import { getTrackStoreState } from '#/modules/Arrangement/useCases';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
-type GrinderDeviceInput = { parameterValues: Record<string, number> };
+type GrinderDeviceInput = { parameterValues: Readonly<Record<string, unknown>> };
 
 type CaptureOfflineGrinderInput = {
     deviceId: string;

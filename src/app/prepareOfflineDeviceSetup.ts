@@ -79,6 +79,8 @@ export type PrepareOfflineDeviceSetupInput = {
     deviceType: string;
     /** Project snapshot state for the owning module to validate and decode. */
     deviceState?: unknown;
+    /** Snapshotted device parameters for uncaptured offline render paths. */
+    parameterValues?: Readonly<Record<string, unknown>>;
     /** Worklet port of the offline instance the chain just built. */
     port: MessagePort;
     /** Posts a structured neural patch through the offline node's own target and sequence. */
@@ -197,10 +199,12 @@ const OFFLINE_DEVICE_HYDRATION: Record<NativeDspDeviceType, HydrateOfflineDevice
     // alone — only its digest words and fallback scalars live there. Without
     // this arm, offline renders dropped the real `.nam` network and silently
     // fell back to the derived-profile scalar substitute (#3774).
-    grinder: ({ deviceId, applyPatch, signal, captured }) => {
+    grinder: ({ deviceId, parameterValues, applyPatch, signal, captured }) => {
         const input: Parameters<typeof prepareOfflineGrinder>[0] = { deviceId, applyPatch, signal };
         if (captured?.kind === 'grinder') {
             input.captured = captured.value;
+        } else if (parameterValues !== undefined) {
+            input.captured = captureOfflineGrinder({ deviceId, device: { parameterValues } });
         }
         return prepareOfflineGrinder(input);
     },

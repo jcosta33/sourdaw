@@ -24,6 +24,7 @@ export async function invokeOfflineInstrumentSetup(
         deviceId: input.device.id,
         deviceType: input.device.type,
         deviceState: input.device.deviceState,
+        parameterValues: input.device.parameterValues,
         port: input.port,
         signal,
     };

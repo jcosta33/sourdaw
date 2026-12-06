@@ -1199,4 +1199,33 @@ describe('GrinderNode setParam coalescing', () => {
         flushFrame();
         expect(postMessage).not.toHaveBeenCalled();
     });
+
+    it('delivers neuralModelSlot via atomic builtin neural patch even when initial controlTarget omitted neuralModelSlot', async () => {
+        const ctx = Object.assign(new EventTarget(), {
+            currentTime: 0,
+            state: 'running',
+        }) as unknown as BaseAudioContext;
+        // Reloaded imported-NAM projects omit neuralModelSlot from parameterIds; setParam drops it,
+        // while setPatch carries it atomically through apply-grinder-neural-patch.
+        const node = await createGrinderNode(ctx, undefined, undefined, {
+            trackId: 'track-1',
+            deviceId: 'grinder-1',
+            deviceType: 'grinder',
+            parameterIds: ['preOverdriveDrive'],
+        });
+        postMessage.mockClear();
+
+        node.setParam('neuralModelSlot', 2);
+        flushFrame();
+        expect(postMessage).not.toHaveBeenCalled();
+
+        node.setPatch({ neuralModelMode: 'builtin', neuralModelSlot: 2 });
+
+        expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                command: 'apply-grinder-neural-patch',
+                patch: { neuralModelMode: 'builtin', neuralModelSlot: 2 },
+            })
+        );
+    });
 });

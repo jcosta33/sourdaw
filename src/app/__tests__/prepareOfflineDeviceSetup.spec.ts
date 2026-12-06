@@ -294,6 +294,113 @@ describe('prepareOfflineDeviceSetup — hydration table routing', () => {
         ).rejects.toThrow(/Imported Grinder NAM content is unavailable/);
     });
 
+    it('hydrates and fails fast from snapshotted parameterValues on uncaptured offline paths even when live trackStore diverged', async () => {
+        const model = {
+            architecture: 'Linear' as const,
+            version: '0.5.4',
+            sampleRate: 48_000,
+            config: { receptive_field: 2, bias: false },
+            weights: [0.25, -0.5],
+        };
+        const digest = '0102-0304-0506-0708';
+        const importedParams = {
+            neuralModelMode: 1,
+            neuralCustomTier: 0,
+            neuralCustomInputDrive: 1,
+            neuralCustomAsymmetry: 0,
+            neuralCustomOutputTrim: 1,
+            neuralCustomContourMix: 0.2,
+            neuralCustomLstmBias: 0,
+            neuralCustomConvWeight0_0: 0.1,
+            neuralCustomConvWeight0_1: 0.2,
+            neuralCustomConvWeight0_2: 0.3,
+            neuralCustomModelDigest0: 0x0102,
+            neuralCustomModelDigest1: 0x0304,
+            neuralCustomModelDigest2: 0x0506,
+            neuralCustomModelDigest3: 0x0708,
+        };
+        // Live trackStore has reverted/removed the Grinder device; uncaptured offline render still has parameterValues.
+        vi.mocked(getTrackStoreState).mockReturnValue({
+            tracks: [
+                {
+                    ...createTrack({ name: 'Guitar', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: 'grinder-uncaptured',
+                            name: 'Grinder',
+                            type: 'grinder',
+                            bypassed: false,
+                            parameterValues: { neuralModelMode: 0, neuralModelSlot: 1 },
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: null,
+        });
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [
+                {
+                    id: 'imported-uncaptured',
+                    source: 'imported',
+                    name: 'Test Amp',
+                    family: 'NAM import',
+                    placement: 'amp-capture',
+                    description: 'Test',
+                    importedAt: 1,
+                    sourceFileName: 'test.nam',
+                    sourceFileText: null,
+                    profile: {
+                        derivedFrom: 'nam',
+                        sourceArchitecture: 'Linear',
+                        sourceSampleRate: 48_000,
+                        sourceWeightCount: 2,
+                        preferredTier: 'standard',
+                        inputDrive: 1,
+                        asymmetry: 0,
+                        outputTrim: 1,
+                        contourMix: 0.2,
+                        recurrentBias: 0,
+                        convWeights: [[0.1, 0.2, 0.3]],
+                        model,
+                        modelDigest: digest,
+                    },
+                },
+            ],
+        });
+        const applyPatch = vi.fn();
+        const { port } = makePort();
+
+        await prepareOfflineDeviceSetup({
+            deviceId: 'grinder-uncaptured',
+            deviceType: 'grinder',
+            parameterValues: importedParams,
+            port,
+            applyPatch,
+        });
+
+        expect(applyPatch).toHaveBeenCalledTimes(1);
+        expect(applyPatch).toHaveBeenCalledWith(
+            expect.objectContaining({
+                neuralModelMode: 'imported',
+                modelJson: expect.any(String),
+            })
+        );
+
+        // When library is missing the entry, uncaptured render with snapshotted parameterValues still fails fast.
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
+        await expect(
+            prepareOfflineDeviceSetup({
+                deviceId: 'grinder-uncaptured',
+                deviceType: 'grinder',
+                parameterValues: importedParams,
+                port,
+                applyPatch: vi.fn(),
+            })
+        ).rejects.toThrow(/Imported Grinder NAM content is unavailable/);
+    });
+
     it('hydrates an offline Grinder NAM model through applyPatch and ignores builtin mode', async () => {
         const model = {
             architecture: 'Linear' as const,

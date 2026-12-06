@@ -5,7 +5,7 @@ import {
 } from '#/utils/grinderNeuralParameterLaw';
 
 import { grinderNeuralModelJson } from './GrinderNeuralModelJson';
-import { grinderNeuralProfileFromParamValues } from './GrinderNeuralProfileParams';
+import { grinderNeuralProfileFromParamValues, grinderNeuralProfilesEqual } from './GrinderNeuralProfileParams';
 import { DEFAULT_PATCH, type GrinderImportedNeuralModel, type GrinderNeuralProfile } from './GrinderPatch';
 import { applyGrinderProjectParameters } from './GrinderProjectParameterMap';
 
@@ -40,6 +40,18 @@ export function needsGrinderNeuralLibraryRestore(parameterValues: Readonly<Recor
     );
 }
 
+function findMatchingLibraryEntries(
+    libraryEntries: readonly GrinderImportedNeuralModel[],
+    carriesDigest: boolean,
+    recordProfile: GrinderNeuralProfile | null,
+    resolvedDigest: string | null
+): readonly GrinderImportedNeuralModel[] {
+    if (!carriesDigest && recordProfile) {
+        return libraryEntries.filter((entry) => grinderNeuralProfilesEqual(entry.profile, recordProfile));
+    }
+    return libraryEntries.filter((entry) => entry.profile.modelDigest === resolvedDigest);
+}
+
 /** Resolve the imported NAM audio patch from project parameters and neural library entries. */
 export function resolveGrinderImportedNeuralPatch(
     parameterValues: Readonly<Record<string, unknown>>,
@@ -48,9 +60,16 @@ export function resolveGrinderImportedNeuralPatch(
     if (!hasGrinderImportedNeuralMode(parameterValues)) {
         return { status: 'none' };
     }
+    const carriesDigest = carriesGrinderNeuralModelDigest(parameterValues);
+    const recordProfile = grinderNeuralProfileFromParamValues(parameterValues);
+    if (carriesDigest && !recordProfile?.modelDigest) {
+        return {
+            status: 'unavailable',
+            reason: 'Imported Grinder NAM content is unavailable in the neural library',
+        };
+    }
     const patch = applyGrinderProjectParameters(DEFAULT_PATCH, parameterValues, libraryEntries);
     const profile = patch.neuralModelProfile;
-    const carriesDigest = carriesGrinderNeuralModelDigest(parameterValues);
     if (!profile?.modelDigest && !carriesDigest) {
         return { status: 'none' };
     }
@@ -61,7 +80,7 @@ export function resolveGrinderImportedNeuralPatch(
         };
     }
     const modelJson = grinderNeuralModelJson(profile.model);
-    const matches = libraryEntries.filter((entry) => entry.profile.modelDigest === profile.modelDigest);
+    const matches = findMatchingLibraryEntries(libraryEntries, carriesDigest, recordProfile, profile.modelDigest);
     if (matches.some((entry) => !entry.profile.model || grinderNeuralModelJson(entry.profile.model) !== modelJson)) {
         return {
             status: 'ambiguous',

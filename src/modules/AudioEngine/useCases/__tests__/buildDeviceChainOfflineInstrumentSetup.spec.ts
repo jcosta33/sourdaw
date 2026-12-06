@@ -769,4 +769,44 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         });
         expect(destroy).toHaveBeenCalledTimes(1);
     });
+
+    it('forwards device.parameterValues to prepareOfflineInstrument on uncaptured offline renders', async () => {
+        const prepareOfflineInstrument = vi.fn(() => Promise.resolve());
+        const completeOfflineSetup = vi.fn(() => Promise.resolve());
+        const applyOfflineNeuralPatch = vi.fn();
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            applyOfflineNeuralPatch,
+            completeOfflineSetup,
+            destroy: vi.fn(),
+        });
+        setAudioDeviceRuntimeSink({ prepareOfflineInstrument });
+        const { input, output } = makeChainEnds();
+        const parameterValues = { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 };
+
+        await buildDeviceChain(
+            {} as BaseAudioContext,
+            [
+                {
+                    id: 'grinder-uncaptured',
+                    name: 'Grinder',
+                    type: 'grinder',
+                    bypassed: false,
+                    parameterValues,
+                },
+            ],
+            input,
+            output
+        );
+
+        expect(prepareOfflineInstrument).toHaveBeenCalledWith(
+            expect.objectContaining({
+                deviceId: 'grinder-uncaptured',
+                deviceType: 'grinder',
+                parameterValues,
+                applyPatch: expect.any(Function),
+            })
+        );
+    });
 });

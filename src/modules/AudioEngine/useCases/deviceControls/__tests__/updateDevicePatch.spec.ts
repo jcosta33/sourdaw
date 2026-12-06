@@ -223,5 +223,13 @@ describe('native Grinder model patch route', () => {
         expect(audioEngine.updateDevicePatch).toHaveBeenCalledExactlyOnceWith('t1', 'd-nam-web', patch);
         expect(sendNativeGrinderNeuralPatch).not.toHaveBeenCalled();
         expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
+
+        vi.mocked(audioEngine.updateDevicePatch).mockClear();
+        const builtinPatch = { neuralModelMode: 'builtin', neuralModelSlot: 2 };
+        updateDevicePatch('t1', 'd-nam-web', builtinPatch, { webOnly: true });
+
+        expect(audioEngine.updateDevicePatch).toHaveBeenCalledExactlyOnceWith('t1', 'd-nam-web', builtinPatch);
+        expect(sendNativeGrinderNeuralPatch).not.toHaveBeenCalled();
+        expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
     });
 });
