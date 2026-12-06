@@ -413,7 +413,7 @@ export function startPlayheadScheduler(
     // here too: the count must describe the same epoch the store position
     // does, or a backwards capture bounds at the wrong traversal.
     playheadClockRef.generation = schedulerGeneration;
-    playheadClockRef.browserPreview = null;
+    schedulerSession.browserPreviewClock = null;
     playheadWrapCountRef.current = 0;
     playheadClockRef.pendingLoopSeam = null;
     schedulerSession.lastScheduledBeat = state.playheadPosition - INITIAL_HIGH_WATER_OFFSET_BEATS;
@@ -1149,7 +1149,7 @@ export function startPlayheadScheduler(
             }
             playheadClockRef.beat = publishedBeat;
             playheadClockRef.audioTimeSeconds = now;
-            playheadClockRef.browserPreview = {
+            schedulerSession.browserPreviewClock = {
                 epoch: schedulerSession.discontinuityEpoch,
                 tempo: current.tempo,
                 tempoChanges: liveChanges,

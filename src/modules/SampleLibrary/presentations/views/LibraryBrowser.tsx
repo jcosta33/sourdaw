@@ -10,7 +10,7 @@
  */
 import { type ReactElement, useState, useRef, useEffect } from 'react';
 
-import { Folder, FolderPlus, ChevronRight, Search, Star, X } from 'lucide-react';
+import { Folder, FolderPlus, ChevronRight, Search, X } from 'lucide-react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
@@ -42,6 +42,7 @@ import { readNativeLibrarySampleFile } from '../../useCases/readNativeLibrarySam
 import { requestPermission } from '../../useCases/requestPermission';
 import { toggleFavorite } from '../../useCases/toggleFavorite';
 import { LibraryAuditionControls } from '../components/LibraryAuditionControls';
+import { LibraryBrowserToolbar } from '../components/LibraryBrowserToolbar';
 import { LibraryRootCard } from '../components/LibraryRootCard';
 import { SampleRow } from '../components/SampleRow';
 
@@ -431,68 +432,15 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
 
     return (
         <Stack className="h-full">
-            {/* ── Header ── */}
-            <Row gap={1} shrink={false} className="px-2 pb-1">
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-foreground/70 hover:text-foreground hover:bg-white/[0.06] transition-colors"
-                    onClick={handleConnectFolder}
-                >
-                    <FolderPlus className="size-3" />
-                    Connect Folder
-                </Button>
-                <div className="flex-1" />
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    aria-label="Search library"
-                    aria-pressed={showSearch}
-                    className={`size-5 rounded flex items-center justify-center transition-colors ${
-                        showSearch ? 'bg-white/10 text-foreground' : 'text-muted-foreground/50 hover:text-foreground'
-                    }`}
-                    onClick={() => setShowSearch(!showSearch)}
-                    title="Search library"
-                >
-                    <Search className="size-3" />
-                </Button>
-
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    aria-label="Timbral spatial map"
-                    aria-pressed={showMap}
-                    className={`size-5 rounded flex items-center justify-center transition-colors ${
-                        showMap
-                            ? 'bg-accent-cyan/20 text-accent-cyan'
-                            : 'text-muted-foreground/50 hover:text-foreground'
-                    }`}
-                    onClick={() => setShowMap(!showMap)}
-                    title="Timbral Spatial Map (G3)"
-                >
-                    <span className="text-[8px] font-bold">MAP</span>
-                </Button>
-
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    aria-label="Show favorites only"
-                    aria-pressed={favoritesOnly}
-                    className={`size-5 rounded flex items-center justify-center transition-colors ${
-                        favoritesOnly
-                            ? 'bg-amber-500/20 text-amber-400'
-                            : 'text-muted-foreground/50 hover:text-foreground'
-                    }`}
-                    onClick={() => setFavoritesOnly(!favoritesOnly)}
-                    title="Show favorites only"
-                >
-                    <Star className="size-3" />
-                </Button>
-            </Row>
+            <LibraryBrowserToolbar
+                showSearch={showSearch}
+                showMap={showMap}
+                favoritesOnly={favoritesOnly}
+                onConnectFolder={handleConnectFolder}
+                onToggleSearch={() => setShowSearch(!showSearch)}
+                onToggleMap={() => setShowMap(!showMap)}
+                onToggleFavorites={() => setFavoritesOnly(!favoritesOnly)}
+            />
 
             {/* ── Search bar ── */}
             {showSearch ? (

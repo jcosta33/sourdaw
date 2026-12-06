@@ -49,7 +49,7 @@ function readTiming(): Timing | null {
 }
 
 function hasCommittedBrowserClock(tempo: number): boolean {
-    const anchor = playheadClockRef.browserPreview;
+    const anchor = schedulerSession.browserPreviewClock;
     return (
         playheadClockRef.hold === null &&
         playheadClockRef.generation === schedulerSession.generation &&

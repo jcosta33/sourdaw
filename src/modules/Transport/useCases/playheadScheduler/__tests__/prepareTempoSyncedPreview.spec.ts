@@ -28,7 +28,7 @@ const clock = {
 
 function publishAnchor(changes: TempoChange[]): void {
     tempoMapStore.set({ changes });
-    playheadClockRef.browserPreview = {
+    schedulerSession.browserPreviewClock = {
         epoch: schedulerSession.discontinuityEpoch,
         tempo: 100,
         tempoChanges: tempoMapStore.value!.changes,
@@ -62,7 +62,7 @@ describe('prepareTempoSyncedPreview', () => {
     afterEach(() => {
         dispose?.();
         dispose = undefined;
-        playheadClockRef.browserPreview = null;
+        schedulerSession.browserPreviewClock = null;
     });
 
     it('starts at the scheduler downbeat and carries the source offset across a non-quantum step', () => {

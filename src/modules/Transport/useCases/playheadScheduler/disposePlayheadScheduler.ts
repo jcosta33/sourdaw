@@ -52,7 +52,7 @@ export function disposePlayheadScheduler(): void {
     schedulerSession.accumulatedPosition = 0;
     playheadClockRef.beat = 0;
     playheadClockRef.audioTimeSeconds = 0;
-    playheadClockRef.browserPreview = null;
+    schedulerSession.browserPreviewClock = null;
     playheadClockRef.pendingLoopSeam = null;
     schedulerSession.lastScheduledBeat = -1;
     schedulerSession.punchRecordingActive = false;
