@@ -2418,4 +2418,30 @@ describe('flattenComp', () => {
             { controller: 64, value: 0, beat: 4, closesClip: true },
         ]);
     });
+
+    it('flattens an audio comp clip carrying loopEnabled: false and loopLength: 0 without applying MIDI loop validation', () => {
+        const audioClip = ClipDummy.create({
+            id: 'audio-loop-zero',
+            trackId: TRACK_ID,
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 4,
+            loopEnabled: false,
+            loopLength: 0,
+        });
+        seedTrack([audioClip], 'audio');
+        seedLane(
+            [{ id: 'take-audio-loop-zero', clipId: audioClip.id, startBeat: 0, endBeat: 4 }],
+            [{ startBeat: 0, endBeat: 4, takeId: 'take-audio-loop-zero' }]
+        );
+
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        const clips = liveClips();
+        expect(clips).toHaveLength(1);
+        expect(clips[0]).toMatchObject({
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 4,
+        });
+    });
 });

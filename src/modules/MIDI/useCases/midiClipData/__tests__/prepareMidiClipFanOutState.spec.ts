@@ -5628,4 +5628,49 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).not.toBeNull();
     });
+
+    it('drops boundary-touching positive-duration notes without zero-duration phantoms', () => {
+        // `clipNoteToReadBounds` (`if (clippedEnd <= clippedStart)`):
+        // Positive-duration notes touching readStartBeat (end === readStart) or readEndBeat (start === readEnd)
+        // must be dropped rather than emitted as phantom zero-duration notes.
+        const touchingReadBoundsSource = {
+            sourceClipId: 'orig-touching-read-bounds',
+            rows: {
+                notes: {
+                    present: true,
+                    value: [
+                        { id: 'n-touch-start', pitch: 60, startBeat: 2, duration: 2, velocity: 100 },
+                        { id: 'n-touch-end', pitch: 64, startBeat: 7, duration: 1, velocity: 100 },
+                    ],
+                },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 8,
+            phaseHeadBeat: 0,
+            passLengthBeats: 8,
+            readStartBeat: 4,
+            readEndBeat: 7,
+        };
+        midiStore.set({
+            notesByClipId: { 'host-clip': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        const touchingPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-touching-read-bounds',
+                    frozenSource: touchingReadBoundsSource,
+                    fragmentStartBeat: 4,
+                    fragmentEndBeat: 7,
+                },
+            ],
+        });
+        expect(touchingPlan).not.toBeNull();
+        expect(touchingPlan!.next.clips[1]!.data.notes.value).toEqual([]);
+    });
 });

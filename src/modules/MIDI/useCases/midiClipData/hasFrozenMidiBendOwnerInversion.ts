@@ -53,7 +53,6 @@ type HasFrozenMidiBendOwnerInversionInput = FrozenTakeBendOwnerCheckInput | NonF
 type SoundingSegment = {
     readonly id: string;
     readonly startBeat: number;
-    readonly duration: number;
     readonly channel: number | undefined;
     readonly ownBendBeat: number | undefined;
 };
@@ -137,7 +136,7 @@ function compareSegments(left: SoundingSegment, right: SoundingSegment): number 
     if (Math.abs(left.startBeat - right.startBeat) > SAME_BEAT_TOLERANCE) {
         return left.startBeat - right.startBeat;
     }
-    return left.duration - right.duration;
+    return 0;
 }
 
 function precedingBendsDiffer(pre: readonly TimelineChannelBend[], post: readonly TimelineChannelBend[]): boolean {
@@ -252,7 +251,6 @@ function collectPreFlattenRepeats(
                 .map((note) => ({
                     id: note.id,
                     startBeat: note.startBeat,
-                    duration: note.duration,
                     channel: note.channel,
                     ownBendBeat: frozenWindowNoteOwnBendBeat(note),
                 }))
@@ -303,7 +301,6 @@ function collectPostFlattenRepeats(
             .map((segment) => ({
                 id: segment.id,
                 startBeat: segment.startBeat,
-                duration: segment.duration,
                 channel: segment.channel,
                 ownBendBeat: projectedSegmentOwnBendBeat(segment),
             }))
