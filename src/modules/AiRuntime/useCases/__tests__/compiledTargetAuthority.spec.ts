@@ -2218,6 +2218,106 @@ describe('compiled mute and solo targets read every stated numeric track positio
         expect(result.actions).toEqual([]);
         expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNGROUNDED_TRACK }]);
     });
+
+    it('does not leak a trailing non-command sentence with numeric track syntax into a non-name selector', () => {
+        const result = compileMix('Solo Vocals. Track 2 is quiet.', [
+            roleItem(
+                'soloTrack',
+                { soloed: true },
+                { targetArgument: 'trackId', entity: 'track', where: { kind: 'midi' } },
+                1
+            ),
+        ]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    it('keeps a quoted track name containing "and" isolated from an earlier numeric instruction', () => {
+        const vocalsAndDrums = createTrack({ id: 'track-vocals-and-drums', name: 'Vocals and Drums' });
+        const quotedContext: ProjectContext = {
+            ...mixContext,
+            tracks: [vocalsAndDrums, mixKeys, mixDrums, master],
+        };
+        const result = compileAndBridge(
+            'Mute track 2. Solo "Vocals and Drums".',
+            [
+                trackItem('muteTrack', mixKeys, { muted: true }),
+                roleItem(
+                    'soloTrack',
+                    { soloed: true },
+                    { targetArgument: 'trackId', entity: 'track', where: { kind: 'midi' } },
+                    1
+                ),
+            ],
+            [],
+            quotedContext
+        );
+
+        expect(payloadTargets(result)).toEqual([mixKeys.id]);
+        expect(result.rejections).toHaveLength(1);
+        expect(result.rejections[0]?.name).toBe('soloTrack');
+    });
+
+    it('still grounds both non-name role selectors in "Mute track 1 and track 2."', () => {
+        const audioTrack = createTrack({ id: 'track-numeric-audio', name: 'Audio', kind: 'audio' });
+        const midiTrack = createTrack({ id: 'track-numeric-midi', name: 'Midi', kind: 'midi' });
+        const pairContext: ProjectContext = { ...mixContext, tracks: [audioTrack, midiTrack, master] };
+        const result = compileAndBridge(
+            'Mute track 1 and track 2.',
+            [
+                {
+                    ...roleItem(
+                        'muteTrack',
+                        { muted: true },
+                        { targetArgument: 'trackId', entity: 'track', where: { kind: 'audio' } },
+                        1
+                    ),
+                    id: 'mute-track-1-audio',
+                },
+                {
+                    ...roleItem(
+                        'muteTrack',
+                        { muted: true },
+                        { targetArgument: 'trackId', entity: 'track', where: { kind: 'midi' } },
+                        1
+                    ),
+                    id: 'mute-track-2-midi',
+                },
+            ],
+            [],
+            pairContext
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(payloadTargets(result)).toEqual([audioTrack.id, midiTrack.id]);
+    });
+
+    it.each([
+        'Mute track 99 to match this track.',
+        'Mute track 1.5 to match this track.',
+        'Mute track 2 to match this track.',
+    ])('refuses selection fallback for "%s" when Vocals is selected', (prompt) => {
+        const result = compileAndBridge(prompt, [trackItem('muteTrack', mixVocals, { muted: true })], [], {
+            ...mixContext,
+            selectedTrackId: mixVocals.id,
+        });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNAUTHORIZED_TRACK }]);
+    });
+
+    it('still grounds a separate "Mute this track." sentence after an unresolved numeric sentence', () => {
+        const result = compileAndBridge(
+            'Mute track 99. Mute this track.',
+            [trackItem('muteTrack', mixKeys, { muted: true }), trackItem('muteTrack', mixVocals, { muted: true })],
+            [],
+            { ...mixContext, selectedTrackId: mixVocals.id }
+        );
+
+        expect(payloadTargets(result)).toEqual([mixVocals.id]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'muteTrack', reason: UNGROUNDED_TRACK }]);
+    });
 });
 
 describe('a selection reference stands for no track once the request names one', () => {

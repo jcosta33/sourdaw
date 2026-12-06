@@ -174,6 +174,7 @@ import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingSt
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
+import { hasNumericTrackPositionSyntax } from './hasNumericTrackPositionSyntax';
 import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
 import { isBatchLocalDeviceParameterTarget } from './isBatchLocalDeviceParameterTarget';
 import { projectBatchLocalCreation } from './projectBatchLocalCreation';
@@ -5277,8 +5278,11 @@ function groundToolCall({
                 actionName: call.name,
                 assertedValue,
                 capability: targetRule.capability,
+                catalog,
                 context,
-                instructionPrompt: targetPrompt,
+                instructionPrompt:
+                    instruction === undefined ? getTargetPromptScope(actionScope, targetRule.promptRole) : targetPrompt,
+                instructionRange: instruction,
                 prompt,
                 selectorTerms: compiledSelectorTerms,
             })
@@ -5367,7 +5371,11 @@ function groundToolCall({
             compiledTargetAuthority === null
                 ? null
                 : compiledTargetRefusalReason(
-                      compiledTargetAdmission({ ...compiledTargetAuthority, referenceResolved: true }),
+                      compiledTargetAdmission({
+                          ...compiledTargetAuthority,
+                          referenceResolved:
+                              result.evidence !== 'selection' || !hasNumericTrackPositionSyntax(targetPrompt),
+                      }),
                       targetRule.argument
                   );
         if (resolvedRefusal !== null) {
