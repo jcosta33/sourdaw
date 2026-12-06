@@ -80,6 +80,73 @@ function reportUnavailableProjectCommitFinalization(
     }
 }
 
+async function releaseFailedExecutionIdempotencyClaim(input: {
+    projectId: string;
+    idempotencyKey: string;
+    contentHash: string;
+}): Promise<void> {
+    try {
+        await commandBatchIdempotencyPort.release(input);
+    } catch (releaseError: unknown) {
+        // The execution error stays the outcome the caller sees; the failed release is reported, not raised.
+        logger.error(
+            new Error('Command batch idempotency release failed after the batch execution failed', {
+                cause: releaseError,
+            })
+        );
+    }
+}
+
+function reportVerifiedFinalizedProjectCommit(input: {
+    baseRevision: string;
+    batchId: string;
+    commands: Parameters<typeof parseStoredVerifiedBatchReceipt>[0]['commands'];
+    contentHash: string;
+    exactStorageCommitRevision: string | undefined;
+    finalProjectReceipt: ReturnType<typeof createVerifiedBatchReceipt>;
+    idempotencyKey: string;
+    options: ExecuteVersionedCommandBatchEnvelopeInput['options'];
+    projectId: string;
+    runId: string;
+    storageCommitRevisionError: Error | null;
+}): void {
+    const { exactStorageCommitRevision, options } = input;
+    try {
+        const checkpoint = getProjectCommandBatchIdempotencyCheckpoint({
+            projectId: input.projectId,
+            idempotencyKey: input.idempotencyKey,
+            contentHash: input.contentHash,
+        });
+        if (checkpoint.status !== 'complete' && checkpoint.status !== 'pending') {
+            throw new Error('The durable project checkpoint is unavailable for finalization evidence.');
+        }
+        const serializedFinalReceipt = JSON.stringify(input.finalProjectReceipt);
+        if (checkpoint.serializedReceipt !== serializedFinalReceipt) {
+            throw new Error('The durable project checkpoint does not contain the exact finalized receipt.');
+        }
+        const durableFinalReceipt = parseStoredVerifiedBatchReceipt({
+            baseRevision: input.baseRevision,
+            batchId: input.batchId,
+            commands: input.commands,
+            contentHash: input.contentHash,
+            runId: input.runId,
+            serializedReceipt: checkpoint.serializedReceipt,
+        });
+        if (!durableFinalReceipt) {
+            throw new Error('The durable project checkpoint receipt is invalid for finalization evidence.');
+        }
+        if (exactStorageCommitRevision === undefined) {
+            throw input.storageCommitRevisionError ?? new Error('The exact storage-commit revision is unavailable.');
+        }
+        options?.onProjectCommitFinalized?.({
+            receipt: durableFinalReceipt,
+            revision: exactStorageCommitRevision,
+        });
+    } catch (error) {
+        reportUnavailableProjectCommitFinalization(options, error);
+    }
+}
+
 function settlePreparedProjectCommitRecovery(input: {
     preparation: ProjectCommitRecoveryPreparation | null;
     envelope: Parameters<typeof getProjectCommandBatchIdempotencyCheckpoint>[0] & {
@@ -569,24 +636,11 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                     runId: parsed.envelope.runId,
                 },
             });
-            try {
-                await commandBatchIdempotencyPort.release({
-                    projectId: parsed.envelope.projectId,
-                    idempotencyKey: parsed.envelope.idempotencyKey,
-                    contentHash: batchContentHash,
-                });
-            } catch (releaseError: unknown) {
-                // The execution error stays the outcome the caller sees; the failed release is reported, not raised.
-                try {
-                    logger.error(
-                        new Error('Command batch idempotency release failed after the batch execution failed', {
-                            cause: releaseError,
-                        })
-                    );
-                } catch {
-                    // Reporting a failed release must never replace the original execution error.
-                }
-            }
+            await releaseFailedExecutionIdempotencyClaim({
+                projectId: parsed.envelope.projectId,
+                idempotencyKey: parsed.envelope.idempotencyKey,
+                contentHash: batchContentHash,
+            });
             throw error;
         }
         let resultingRevision: string | null = null;
@@ -671,42 +725,19 @@ export async function executeVersionedCommandBatchEnvelope(input: ExecuteVersion
                         new Error('The durable project checkpoint could not be persisted for finalization evidence.')
                 );
             } else {
-                try {
-                    const checkpoint = getProjectCommandBatchIdempotencyCheckpoint({
-                        projectId: parsed.envelope.projectId,
-                        idempotencyKey: parsed.envelope.idempotencyKey,
-                        contentHash: batchContentHash,
-                    });
-                    if (checkpoint.status !== 'complete' && checkpoint.status !== 'pending') {
-                        throw new Error('The durable project checkpoint is unavailable for finalization evidence.');
-                    }
-                    const serializedFinalReceipt = JSON.stringify(finalProjectReceipt);
-                    if (checkpoint.serializedReceipt !== serializedFinalReceipt) {
-                        throw new Error('The durable project checkpoint does not contain the exact finalized receipt.');
-                    }
-                    const durableFinalReceipt = parseStoredVerifiedBatchReceipt({
-                        baseRevision: parsed.envelope.baseRevision,
-                        batchId: parsed.envelope.batchId,
-                        commands: parsed.envelope.commands,
-                        contentHash: batchContentHash,
-                        runId: parsed.envelope.runId,
-                        serializedReceipt: checkpoint.serializedReceipt,
-                    });
-                    if (!durableFinalReceipt) {
-                        throw new Error('The durable project checkpoint receipt is invalid for finalization evidence.');
-                    }
-                    if (exactStorageCommitRevision === undefined) {
-                        throw (
-                            storageCommitRevisionError ?? new Error('The exact storage-commit revision is unavailable.')
-                        );
-                    }
-                    input.options?.onProjectCommitFinalized?.({
-                        receipt: durableFinalReceipt,
-                        revision: exactStorageCommitRevision,
-                    });
-                } catch (error) {
-                    reportUnavailableProjectCommitFinalization(input.options, error);
-                }
+                reportVerifiedFinalizedProjectCommit({
+                    baseRevision: parsed.envelope.baseRevision,
+                    batchId: parsed.envelope.batchId,
+                    commands: parsed.envelope.commands,
+                    contentHash: batchContentHash,
+                    exactStorageCommitRevision,
+                    finalProjectReceipt,
+                    idempotencyKey: parsed.envelope.idempotencyKey,
+                    options: input.options,
+                    projectId: parsed.envelope.projectId,
+                    runId: parsed.envelope.runId,
+                    storageCommitRevisionError,
+                });
             }
         }
         settlePreparedProjectCommitRecovery({

@@ -1315,7 +1315,7 @@ describe('command batch idempotency', () => {
         expect(mutationCount).toBe(mutationsAfterFirst);
     });
 
-    it('keeps the execution error and clears the in-session claim when reporting a failed release throws', async () => {
+    it('surfaces the execution error and clears the in-session claim when the repository release throws synchronously', async () => {
         const batch = compileBatch();
         const projectBeforeCommit = structuredClone(projectDocument);
         const first = await executeVersionedCommandBatchEnvelope({
@@ -1335,9 +1335,7 @@ describe('command batch idempotency', () => {
         const release = vi.fn(() => {
             throw releaseError;
         });
-        const loggedError = vi.spyOn(logger, 'error').mockImplementation(() => {
-            throw new Error('logger writer unavailable');
-        });
+        const loggedError = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
         try {
             commandBatchIdempotencyPort.setRepository({
                 lookup: () => Promise.resolve({ status: 'missing' }),
@@ -1362,6 +1360,77 @@ describe('command batch idempotency', () => {
                     serialized: batch.serialized,
                 })
             ).rejects.toBe(executionError);
+            expect(release).toHaveBeenCalledOnce();
+            expect(loggedError).toHaveBeenCalledOnce();
+            const reportedError = loggedError.mock.calls[0]?.[0];
+            expect(reportedError).toBeInstanceOf(Error);
+            expect(reportedError?.message).toBe(
+                'Command batch idempotency release failed after the batch execution failed'
+            );
+            expect(reportedError?.cause).toBe(releaseError);
+        } finally {
+            loggedError.mockRestore();
+        }
+
+        // A leaked in-session claim would hide the completed project checkpoint and
+        // let the resubmission execute again instead of replaying the receipt.
+        projectDocument = projectWithCompletedCheckpoint;
+        commandBatchIdempotencyStore.hydrate();
+        const resubmission = await executeVersionedCommandBatchEnvelope({
+            authority: batch.authority,
+            confirmed: true,
+            serialized: batch.serialized,
+        });
+        expect(resubmission).toMatchObject({ status: 'idempotent-replay' });
+        expect(mutationCount).toBe(mutationsAfterFirst);
+    });
+
+    it('clears the in-session claim even when reporting a failed release throws', async () => {
+        const batch = compileBatch();
+        const projectBeforeCommit = structuredClone(projectDocument);
+        const first = await executeVersionedCommandBatchEnvelope({
+            authority: batch.authority,
+            confirmed: true,
+            serialized: batch.serialized,
+        });
+        expect(first).toMatchObject({ status: 'committed' });
+        const projectWithCompletedCheckpoint = structuredClone(projectDocument);
+        const mutationsAfterFirst = mutationCount;
+
+        // Forget the completed checkpoint so the failing attempt starts unclaimed.
+        projectDocument = projectBeforeCommit;
+        commandBatchIdempotencyStore.hydrate();
+        const executionError = new Error('divergence classifier unavailable');
+        const releaseError = new Error('repository release unavailable');
+        const loggerError = new Error('logger writer unavailable');
+        const release = vi.fn(() => Promise.reject(releaseError));
+        const loggedError = vi.spyOn(logger, 'error').mockImplementation(() => {
+            throw loggerError;
+        });
+        try {
+            commandBatchIdempotencyPort.setRepository({
+                lookup: () => Promise.resolve({ status: 'missing' }),
+                claim: () => Promise.resolve({ status: 'claimed' }),
+                complete: () => Promise.resolve(),
+                release,
+            });
+            clearHandlerRegistry();
+            registerHandlerMap({
+                setTrackGain: {
+                    ...createHandler({ execute: () => ({ status: 'written' }) }),
+                    canReapplyAfterDivergence: () => {
+                        throw executionError;
+                    },
+                },
+            });
+
+            await expect(
+                executeVersionedCommandBatchEnvelope({
+                    authority: batch.authority,
+                    confirmed: true,
+                    serialized: batch.serialized,
+                })
+            ).rejects.toBe(loggerError);
             expect(release).toHaveBeenCalledOnce();
             expect(loggedError).toHaveBeenCalledOnce();
             const reportedError = loggedError.mock.calls[0]?.[0];
