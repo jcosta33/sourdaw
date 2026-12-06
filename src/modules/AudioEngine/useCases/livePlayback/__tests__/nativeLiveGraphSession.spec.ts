@@ -2340,8 +2340,8 @@ describe('startNativeLiveGraphSession', () => {
             await offRequested.promise;
         } else {
             await nativeLiveGraphSession.pending;
-            expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
         }
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual(offPending ? ['mic'] : []);
         expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['mic', 'other']));
         vi.mocked(startInputMonitoringRepo).mockResolvedValueOnce(false);
         expect(await startInputMonitoring('mic', null)).toBe(false);

@@ -1,6 +1,6 @@
 import { startInputMonitoring as startInputMonitoringRepo } from '../../repositories/audioRecorder/inputMonitoring';
 import { captureInputMonitoringProjectRootIdentity } from '../../stores/inputMonitoringProjectAccess';
-import { hasNativeInputMonitor, retireNativeInputMonitoring } from '../livePlayback/retireNativeInputMonitoring';
+import { retireNativeInputMonitoring } from '../livePlayback/retireNativeInputMonitoring';
 
 import { inputMonitoringAdmissions, type Admission, type ReadIntent } from './inputMonitoringAdmission';
 
@@ -53,10 +53,9 @@ export function admitInputMonitoring(
         if (
             current?.inputMonitoring === 'on' &&
             current.inputId === admission.selectorInputId &&
-            current.canAttach !== false &&
-            !hasNativeInputMonitor(trackId)
+            current.canAttach !== false
         ) {
-            retireNativeInputMonitoring(trackId, 'retarget');
+            retireNativeInputMonitoring(trackId, 'renew-default');
         }
     }
     return startInputMonitoringRepo(trackId, requestedInputId, isCurrent).then((opened) => {

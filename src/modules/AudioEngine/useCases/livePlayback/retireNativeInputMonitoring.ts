@@ -7,13 +7,13 @@ import { claimCarriedStrips } from './claimCarriedStrips';
 import { describeEngineNotRenderingRefusal } from './describeEngineNotRenderingRefusal';
 import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
-import { waitForNativeMonitorFence } from './waitForNativeInputMonitor';
+import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 
 type Retirement = { owner: AudioGraphBackend; mode: 'disable' | 'retarget' };
 const pending = new Map<string | undefined, Retirement>();
 const RETRY_MS = 100;
 
-export function hasNativeInputMonitor(trackId: string): boolean {
+function hasNativeInputMonitor(trackId: string): boolean {
     const owner = nativeLiveGraphSession.backend;
     return (
         owner !== null &&
@@ -122,7 +122,16 @@ function scheduleRetirement(trackId: string | undefined, request: Retirement): v
     });
 }
 
-export function retireNativeInputMonitoring(trackId?: string, mode: Retirement['mode'] = 'disable'): void {
+export function retireNativeInputMonitoring(
+    trackId?: string,
+    mode: Retirement['mode'] | 'renew-default' = 'disable'
+): void {
+    if (mode === 'renew-default') {
+        if (trackId === undefined || hasNativeInputMonitor(trackId)) {
+            return;
+        }
+        mode = 'retarget';
+    }
     const owner = nativeLiveGraphSession.backend;
     if (!owner || eligibleTracks(trackId, mode).length === 0) {
         return;

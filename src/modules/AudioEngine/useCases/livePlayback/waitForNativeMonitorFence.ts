@@ -1,23 +1,10 @@
-import { type AudioGraphApplyResult, type AudioGraphCommand } from '../../models/AudioGraphBackend';
+import { type AudioGraphApplyResult } from '../../models/AudioGraphBackend';
 import { type EngineTransportPosition } from '../../models/EngineTransportPosition';
 import { getEngineTransportPosition } from '../../repositories/engineTransport/getEngineTransportPosition';
 import { readNativeEngineIncarnation } from '../../repositories/nativeEngineIncarnation';
 
 const INPUT_READY_MS = 1_500;
 const INPUT_POLL_MS = 16;
-
-export function nativeInputMonitorTrackIds(commands: readonly AudioGraphCommand[]): readonly string[] {
-    return commands.flatMap((command) =>
-        command.kind === 'set-track-input-monitoring' && command.enabled ? [command.trackId] : []
-    );
-}
-
-export async function waitForNativeInputMonitor(
-    result: AudioGraphApplyResult,
-    ownsInput: () => boolean
-): Promise<boolean> {
-    return waitForNativeMonitorFence(result, ownsInput, (position) => position.inputMonitorReady === true);
-}
 
 export async function waitForNativeMonitorFence(
     result: AudioGraphApplyResult,

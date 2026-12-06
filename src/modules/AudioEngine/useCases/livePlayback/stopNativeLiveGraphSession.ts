@@ -28,7 +28,7 @@ import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMo
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
 import { stopNativeEnginePlayheadFeed } from './stopNativeEnginePlayheadFeed';
-import { waitForNativeMonitorFence } from './waitForNativeInputMonitor';
+import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 
 export type StopNativeLiveGraphSessionInput = Readonly<{
     /** Where the playhead came to rest, on the engine's clock. */
