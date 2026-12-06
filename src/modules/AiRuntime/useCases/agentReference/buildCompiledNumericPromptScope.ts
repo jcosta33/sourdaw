@@ -10,6 +10,7 @@ type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog
 
 export type CompiledNumericPromptScope = {
     catalog: GroundingCatalog;
+    compiledTargetAuthority: CompiledTargetCallTerms;
     context: ProjectContext;
     instructionPrompt: string;
     instructionRange: { start: number; end: number } | undefined;
@@ -45,6 +46,7 @@ export function buildCompiledNumericPromptScope(input: {
     }
     return {
         catalog,
+        compiledTargetAuthority,
         context,
         instructionPrompt: instruction === undefined ? getTargetPromptScope(actionScope, promptRole) : targetPrompt,
         instructionRange: instruction,
