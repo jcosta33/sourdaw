@@ -1106,6 +1106,60 @@ describe('durable asset ownership lifecycle', () => {
         recreated.dispose();
     });
 
+    it('reopens committed audio by hash after its staging receipt expires during recovery', async () => {
+        const originalBytes = new Uint8Array([0, 17, 68, 129, 200, 255]);
+        const staged = await transfer.stageDurableAsset(
+            new Blob([originalBytes], { type: 'audio/wav' }),
+            'receipt-expiry-original.wav',
+            'asset-stage-receipt-expiry-original'
+        );
+        const recoveryId = 'stem-promotion:receipt-expiry-original';
+        await expect(
+            transfer.prepareDurablePromotionRecovery(recoveryId, [
+                { leaseId: staged.leaseId, expectedHash: staged.hash },
+            ])
+        ).resolves.toMatchObject({ status: 'prepared' });
+        await expect(transfer.commitDurablePromotionRecovery(recoveryId)).resolves.toMatchObject({
+            status: 'committed',
+        });
+
+        const repository = createDurableAssetRepository(TEST_OWNER);
+        await expect(repository.promoteStagedAsset(staged.leaseId, staged.hash)).resolves.toMatchObject({
+            status: 'promoted',
+        });
+        expect(durableAssetIndexedDb.countRecords('promotionRecoveries')).toBe(1);
+        durableAssetIndexedDb.overwriteLeaseTerminalAt(staged.leaseId, Date.now() - 31 * 24 * 60 * 60 * 1000);
+
+        const trigger = await repository.stageAsset(
+            'lease:receipt-expiry-trigger',
+            new Blob(['distinct-trigger-payload'], { type: 'audio/wav' }),
+            'receipt-expiry-trigger.wav'
+        );
+        expect(trigger.hash).not.toBe(staged.hash);
+        await repository.promoteStagedAsset(trigger.leaseId, trigger.hash);
+
+        await expect(repository.reopenStagedAsset(staged.leaseId, staged.hash)).resolves.toEqual({
+            status: 'failed',
+            reason: 'unknown-lease',
+        });
+        expect(durableAssetIndexedDb.countRecords('promotionRecoveries')).toBe(1);
+        transfer.dispose();
+
+        const recreated = new AssetTransfer(peer, { onAssetAvailable, onProgress, onTransferFailed }, TEST_OWNER);
+        try {
+            await recreated.resumeDurableOwnerRebindsAfterProjectLoad(makeCurrentRecoveryAuthority(TEST_OWNER));
+            const reopened = await recreated.reopenDurableAsset(staged.hash);
+            expect(reopened).toMatchObject({ status: 'opened', hash: staged.hash });
+            if (reopened.status !== 'opened') {
+                throw new Error('Expected the committed audio asset to reopen');
+            }
+            await expect(reopened.blob.arrayBuffer()).resolves.toEqual(originalBytes.buffer);
+            expect(durableAssetIndexedDb.countRecords('promotionRecoveries')).toBe(0);
+        } finally {
+            recreated.dispose();
+        }
+    });
+
     it('recovers a prepared promotion from exact durable project commit proof after process death', async () => {
         const staged = await transfer.stageDurableAsset(
             new Blob(['project-commit-proof'], { type: 'audio/wav' }),
