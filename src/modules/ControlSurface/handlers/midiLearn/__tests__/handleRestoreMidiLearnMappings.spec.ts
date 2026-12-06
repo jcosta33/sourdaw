@@ -338,25 +338,45 @@ describe('handleCompleteMidiLearn — execute', () => {
             { min: Number.NEGATIVE_INFINITY, max: 1, scaleMode: 'log' as const },
             { min: 0, max: Number.POSITIVE_INFINITY, scaleMode: 'log' as const },
         ];
+        const targets = [
+            {
+                label: 'deviceParam',
+                stub: resolveDeviceParameterRange,
+                learningTarget: { targetType: 'deviceParam' as const, deviceId: 'dev1', paramId: 'param' },
+            },
+            {
+                label: 'fermenterGlobalParam',
+                stub: resolveFermenterParameterRange,
+                learningTarget: { targetType: 'fermenterGlobalParam' as const, paramId: 'filterCutoff' },
+            },
+        ];
 
-        for (const [index, candidate] of invalidRanges.entries()) {
-            resolveDeviceParameterRange.mockReturnValueOnce(candidate);
-            setState({
-                mappingsSchemaVersion: 1,
-                mappings: [],
-                isLearning: true,
-                learningTarget: { targetType: 'deviceParam', deviceId: 'dev1', paramId: 'param' },
-            });
-            void handleCompleteMidiLearn.execute({
-                type: 'completeMidiLearn',
-                payload: { channel: 0, cc: index + 1, mappingId: `invalid-${String(index)}` },
-            });
-            const written = mockedSet.mock.calls[index]?.[0] as MidiLearnState | undefined;
-            expect(written?.mappings[0], `case ${String(index)}`).toMatchObject({
-                minValue: 0,
-                maxValue: 1,
-                scaleMode: 'linear',
-            });
+        let callIndex = 0;
+        for (const target of targets) {
+            for (const [index, candidate] of invalidRanges.entries()) {
+                target.stub.mockReturnValueOnce(candidate);
+                setState({
+                    mappingsSchemaVersion: 1,
+                    mappings: [],
+                    isLearning: true,
+                    learningTarget: target.learningTarget,
+                });
+                void handleCompleteMidiLearn.execute({
+                    type: 'completeMidiLearn',
+                    payload: {
+                        channel: 0,
+                        cc: callIndex + 1,
+                        mappingId: `invalid-${target.label}-${String(index)}`,
+                    },
+                });
+                const written = mockedSet.mock.calls[callIndex]?.[0] as MidiLearnState | undefined;
+                expect(written?.mappings[0], `${target.label} case ${String(index)}`).toMatchObject({
+                    minValue: 0,
+                    maxValue: 1,
+                    scaleMode: 'linear',
+                });
+                callIndex += 1;
+            }
         }
     });
 

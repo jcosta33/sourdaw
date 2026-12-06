@@ -2010,6 +2010,15 @@ describe('bootstrap', () => {
                 trackId: 'track-1',
             });
 
+            callbackWiring.getDeviceParameterRange.mockReturnValueOnce({ min: -60, max: 0, scaling: 'linear' });
+            expect(
+                getMidiLearnDependencies().resolveDeviceParameterRange({
+                    deviceId: 'dev-2',
+                    paramId: 'threshold',
+                    trackId: 'track-1',
+                })
+            ).toEqual({ min: -60, max: 0, scaleMode: 'linear' });
+
             callbackWiring.getDeviceParameterRange.mockReturnValueOnce(null);
             expect(
                 getMidiLearnDependencies().resolveDeviceParameterRange({
