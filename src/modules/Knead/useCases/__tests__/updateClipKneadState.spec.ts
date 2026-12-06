@@ -277,6 +277,8 @@ describe('updateTransientClipKneadState', () => {
         const published = kneadStore.value?.clips['clip-1'];
         expect(published?.blobs).toHaveLength(1);
         expect(published?.retuneSpeedMs).toBe(25);
+        expect(published?.toleranceCents).toBe(25);
+        expect(published?.toleranceTimeMs).toBe(30);
         expect(published?.humanizePercent).toBe(40);
         expect(published?.formantPreserve).toBe(true);
         // The persisted clip is never written by the derived path.

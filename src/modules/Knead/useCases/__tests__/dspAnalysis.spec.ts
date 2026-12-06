@@ -181,4 +181,21 @@ describe('ingestDspAnalysis', () => {
         // Last frame at 0.05 + one hop (0.01) = 0.06, covering its full window.
         expect(blob.endTime).toBeCloseTo(0.06);
     });
+
+    it('extends endTime by the observed non-default frame hop rather than the 0.01s fallback', () => {
+        // 6 frames at 0.025s spacing: times 0.000 .. 0.125, observed hop = 0.025.
+        const frames = Array.from({ length: 6 }, (_, index) => ({
+            time: index * 0.025,
+            f0: 440,
+            periodicity: 0.9,
+        }));
+        ingestDspAnalysis('c1', frames);
+
+        const updater = vi.mocked(updateTransientClipKneadState).mock.calls[0]![1];
+        const next = updater({ blobs: [] } as never);
+        expect(next.blobs).toHaveLength(1);
+        const blob = next.blobs[0]!;
+        // Last frame at 0.125 + observed hop (0.025) = 0.150 (fallback 0.01 would give 0.135).
+        expect(blob.endTime).toBeCloseTo(0.15);
+    });
 });
