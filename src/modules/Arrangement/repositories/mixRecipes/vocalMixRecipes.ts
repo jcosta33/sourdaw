@@ -97,10 +97,7 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
             'Skip on a take that is already level-ridden or heavily compressed at the source.',
             'Skip when the delivery depends on dynamic contrast between verse and chorus.',
         ],
-        metrics: [
-            { metric: 'crestFactor', direction: 'decrease' },
-            { metric: 'dynamicRangeEstimate', direction: 'decrease' },
-        ],
+        metrics: [{ metric: 'frequencyBandEnergy', band: 'bass', direction: 'decrease' }],
         source: 'A 3:1 to 5:1 ratio with a release inside a syllable length keeps the vocal at a steady distance without audible pumping. The low shelf trim removes proximity buildup that compression would otherwise pull up along with everything else.',
     },
     {
@@ -118,7 +115,7 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
                     { paramId: 'comp-ratio', minimum: 2, maximum: 4 },
                     { paramId: 'comp-attack', minimum: 15, maximum: 30 },
                     { paramId: 'comp-release', minimum: 80, maximum: 150 },
-                    { paramId: 'comp-makeup', minimum: 2, maximum: 6 },
+                    { paramId: 'comp-makeup', minimum: 4, maximum: 6 },
                 ],
             },
         ],
@@ -143,8 +140,9 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
                 kind: 'insert',
                 deviceType: 'builtin-stereo-widener',
                 parameters: [
-                    { paramId: 'width-amount', minimum: 1.1, maximum: 1.4 },
-                    { paramId: 'width-mono-bass', minimum: 120, maximum: 180 },
+                    { paramId: 'width-mono-bass-steep', minimum: 1, maximum: 1 },
+                    { paramId: 'width-amount', minimum: 1.3, maximum: 1.4 },
+                    { paramId: 'width-mono-bass', minimum: 120, maximum: 140 },
                     { paramId: 'width-side', minimum: 0, maximum: 2 },
                 ],
             },
@@ -158,7 +156,7 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
             { metric: 'sideEnergyFraction', direction: 'increase' },
             { metric: 'stereoCorrelation', direction: 'decrease' },
         ],
-        source: 'Widening beyond about 1.4 starts to hollow the centre on mono fold-down, so the window stops short of it. Keeping everything under 180 Hz mono preserves the low end that width processing would otherwise decorrelate.',
+        source: 'Widening beyond about 1.4 starts to hollow the centre on mono fold-down, so the window stops short of it. Measured on the acceptance render law, on a struck stereo vocal and on the same take driven hot (the figures were identical on both): stereo correlation is 0.9243 before the recipe. Each figure below is keyed by the setting it was measured at, as stereo correlation then side energy fraction (0.0378 before the recipe): width 1.35, crossover 130 Hz, side level 1 (the window midpoint) 0.8897 and 0.0788; width 1.3, crossover 120 Hz, side level 0, 0.9147 and 0.0598; width 1.4, crossover 120 Hz, side level 0, 0.9012 and 0.0687; width 1.3, crossover 140 Hz, side level 0, 0.9226 and 0.0588; width 1.4, crossover 140 Hz, side level 0, 0.9102 and 0.0675; width 1.3, crossover 120 Hz, side level 2, 0.8653 and 0.0915; width 1.4, crossover 120 Hz, side level 2, 0.8441 and 0.1046; width 1.3, crossover 140 Hz, side level 2, 0.8770 and 0.0900; width 1.4, crossover 140 Hz, side level 2, 0.8573 and 0.1029.',
     },
     {
         id: 'vocal-intimate',
@@ -306,7 +304,7 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
                     { paramId: 'eq-low-freq', minimum: 120, maximum: 180 },
                     { paramId: 'eq-low-gain', minimum: 2, maximum: 4 },
                     { paramId: 'eq-mid-freq', minimum: 400, maximum: 700 },
-                    { paramId: 'eq-mid-gain', minimum: 1, maximum: 2.5 },
+                    { paramId: 'eq-mid-gain', minimum: 1, maximum: 2 },
                     { paramId: 'eq-mid-q', minimum: 0.7, maximum: 1.2 },
                 ],
             },
@@ -348,10 +346,7 @@ export const vocalMixRecipes: readonly MixRecipe[] = [
             'Skip when no earlier stage controls peaks; this stage alone will chase them and pump.',
             'Skip when the vocal is a single sustained pad-like part with no dynamic movement to settle.',
         ],
-        metrics: [
-            { metric: 'dynamicRangeEstimate', direction: 'decrease' },
-            { metric: 'crestFactor', direction: 'decrease' },
-        ],
+        metrics: [{ metric: 'dynamicRangeEstimate', direction: 'decrease' }],
         source: 'Splitting the work across two gentle stages keeps each one under a few decibels of reduction, which is why the second stage uses a soft knee and a long release. The second stage sets the constant seat in the mix; it is not where peaks are caught.',
     },
     {

@@ -64,6 +64,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
+        isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
         addWarpMarker: actual.addWarpMarker,
         markerStore: actual.markerStore,
         readMusicalRange: actual.readMusicalRange,
@@ -188,7 +189,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDeviceCarriedByNativeSession: vi.fn(() => false),
         sendNativeLiveMidiControl: vi.fn(),
         sendNativeLiveMidiNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
     };
 });

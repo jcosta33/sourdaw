@@ -152,7 +152,11 @@ impl RuntimeScope {
         Ok(canonical)
     }
 
-    fn comparable_path(path: &Path) -> PathBuf {
+    /// `path` without a Windows verbatim prefix (`\\?\C:\` becomes `C:\`),
+    /// unchanged elsewhere. Under a verbatim prefix the OS resolves no `..`
+    /// and `PathBuf::push` drops every `..` it is handed, so a path has to be
+    /// spelled this way before a `..` in it means what it means on Unix.
+    pub(crate) fn comparable_path(path: &Path) -> PathBuf {
         #[cfg(windows)]
         {
             use std::path::{Component, Prefix};
@@ -368,9 +372,10 @@ mod tests {
     fn selection_requires_canonical_reserved_uuid_root() {
         let fixture = RuntimeScope::test_root();
         assert!(RuntimeScope::validate(&fixture.root).is_ok());
+        // Joined onto the canonical root's verbatim spelling on Windows, the
+        // `..` would be dropped and the detour would name the root itself.
         assert!(RuntimeScope::validate(
-            &fixture
-                .root
+            &RuntimeScope::comparable_path(&fixture.root)
                 .join("..")
                 .join(fixture.root.file_name().unwrap())
         )

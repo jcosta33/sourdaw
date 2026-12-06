@@ -40,11 +40,19 @@ import {
     type GuardFailureReceipt,
 } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
+import {
+    darwinExternalBorrowers,
+    inspectedProcessLeft,
+    missedProcessHeirs,
+    processFileSnapshot,
+    readDarwinProcessBirths,
+} from './resourceGuardDarwinFileProof.ts';
 import { isVerifiedE2eServerStop } from './resourceGuardE2eStop.ts';
 import {
     boundedProcessTreeObservation,
     createProcessTreeState,
     isSameProcess,
+    processIsGone,
     processSignalErrno,
     sampleProcessTree,
     terminateProcessTree,
@@ -58,6 +66,7 @@ import {
 import {
     areTransientProofReasons,
     describeStorageProofFailure,
+    isDarwinExternalBorrowerProof,
     storageReleaseFailure,
 } from './resourceGuardProofReasons.ts';
 import {
@@ -589,6 +598,7 @@ type ResourceSessionInput = {
     availableMemoryBytes?: number;
     memorySampler?: () => number | undefined;
     activeRssSampler?: (owner: ReservationRecord) => number | undefined;
+    processHost?: ProcessTreeHost;
     memoryReserveBytes?: number;
     waitIntervalMs?: number;
     onWait?: (message: string) => void;
@@ -691,7 +701,7 @@ export function reservationRssBytes(
     return reservationTreeRssBytes(owner, reservationProcessTree(owner), host);
 }
 
-export function reservationIsLive(owner: ReservationRecord, host: ProcessTreeHost = processTreeHost): boolean {
+function reservationProcessesAlive(owner: ReservationRecord, host: ProcessTreeHost): boolean {
     if (isSameProcess(owner.pid, owner.processStartedAt, host)) {
         return true;
     }
@@ -704,33 +714,97 @@ export function reservationIsLive(owner: ReservationRecord, host: ProcessTreeHos
         owner.childPid !== undefined &&
         childStartedAt !== undefined &&
         tree.invalidated.get(owner.childPid)?.has(childStartedAt) === true;
-    if (owner.childPid !== undefined && !childRetired && isSameProcess(owner.childPid, childStartedAt, host)) {
+    return owner.childPid !== undefined && !childRetired && isSameProcess(owner.childPid, childStartedAt, host);
+}
+
+function reservationInOrphanGrace(owner: ReservationRecord): boolean {
+    return owner.processToken !== undefined && (owner.orphanUntil ?? 0) > Date.now();
+}
+
+export function reservationIsLive(owner: ReservationRecord, host: ProcessTreeHost = processTreeHost): boolean {
+    if (reservationProcessesAlive(owner, host)) {
         return true;
     }
+    const tree = reservationProcessTree(owner);
     const rssBytes = reservationTreeRssBytes(owner, tree, host);
     if (rssBytes === undefined || rssBytes > 0) {
         return true;
     }
-    return owner.processToken !== undefined && (owner.orphanUntil ?? 0) > Date.now();
+    return reservationInOrphanGrace(owner);
 }
 
-function liveReservations(root: string): Array<{ owner: ReservationRecord; path: string }> {
+// An admitted command is killed at its timeout and its orphan grace is that same timeout,
+// so no command can hold a reservation longer than two of the longest profile timeouts.
+const longestProfileTimeoutMs = Math.max(...Object.values(profiles).map((profile) => profile.timeoutMs));
+export const staleUnreadableReservationMs = longestProfileTimeoutMs * 2;
+
+// The most memory any admitted command can reserve: a profile ceiling or a measured script budget.
+const largestGrantableRssBytes = Math.max(
+    ...Object.values(profiles).map((profile) => profile.maxRssBytes),
+    ...measuredScriptBudgets.values()
+);
+
+type ReservationProbe =
+    { status: 'live'; owner: ReservationRecord } | { status: 'dead' } | { status: 'unusable'; reason: string };
+
+// A record that cannot be read, or whose fields make the liveness check throw (for example a
+// non-iterable trackedProcesses), is unusable: its command may still run.
+function probeReservation(path: string, host: ProcessTreeHost): ReservationProbe {
+    try {
+        const owner = reservationWithState(path);
+        if (!reservationIsLive(owner, host)) {
+            return { status: 'dead' };
+        }
+        // A live owner short-circuits liveness, so validate the tracked list the sampler will iterate.
+        reservationProcessTree(owner);
+        return { status: 'live', owner };
+    } catch (error) {
+        return { status: 'unusable', reason: errorMessage(error) };
+    }
+}
+
+function unreadableReservationOwner(path: string): ReservationRecord {
+    return {
+        token: basename(path, '.json'),
+        pid: 0,
+        cwd: '',
+        command: 'unreadable reservation',
+        startedAt: '',
+        processStartedAt: '',
+        reservedRssBytes: largestGrantableRssBytes,
+    };
+}
+
+function reservationFileIsStale(path: string): boolean {
+    try {
+        // An mtime further ahead than the horizon is clock damage, not a record written by a live command.
+        return Math.abs(Date.now() - statSync(path).mtimeMs) > staleUnreadableReservationMs;
+    } catch {
+        return false;
+    }
+}
+
+function liveReservations(root: string, host: ProcessTreeHost): Array<{ owner: ReservationRecord; path: string }> {
     mkdirSync(root, { recursive: true });
     const live: Array<{ owner: ReservationRecord; path: string }> = [];
-    for (const name of readdirSync(root)) {
-        if (!name.endsWith('.json') || name.includes('.state.')) {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+        const name = entry.name;
+        // Only regular files are records; anything else here is not ours to read or delete.
+        if (!entry.isFile() || !name.endsWith('.json') || name.includes('.state.')) {
             continue;
         }
         const path = join(root, name);
-        try {
-            const owner = reservationWithState(path);
-            if (reservationIsLive(owner)) {
-                live.push({ owner, path });
-            } else {
-                removeReservation(path);
-            }
-        } catch {
+        const probe = probeReservation(path, host);
+        if (probe.status === 'live') {
+            live.push({ owner: probe.owner, path });
+        } else if (probe.status === 'dead') {
             removeReservation(path);
+        } else if (reservationFileIsStale(path)) {
+            // Records are written atomically, so an unusable one is external damage and its
+            // command may still run: hold the largest budget until the file is provably stale.
+            removeReservation(path);
+        } else if (existsSync(path)) {
+            live.push({ owner: unreadableReservationOwner(path), path });
         }
     }
     return live;
@@ -767,7 +841,8 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
     );
     const reserveBytes = input.memoryReserveBytes ?? defaultMemoryReserveBytes;
     const readAvailableMemory = input.memorySampler ?? (() => input.availableMemoryBytes ?? availableMemoryBytes());
-    const sampleActiveRss = input.activeRssSampler ?? reservationRssBytes;
+    const processHost = input.processHost ?? processTreeHost;
+    const sampleActiveRss = input.activeRssSampler ?? ((owner) => reservationRssBytes(owner, processHost));
     const waitIntervalMs = input.waitIntervalMs ?? 1_000;
     const token = randomUUID();
     const reservationPath = join(reservationsRoot, `${token}.json`);
@@ -798,7 +873,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
             if (availableBytes === undefined) {
                 throw new Error('available memory could not be measured');
             }
-            const reservations = liveReservations(reservationsRoot);
+            const reservations = liveReservations(reservationsRoot, processHost);
             let activeHeadroomBytes = 0;
             for (const reservation of reservations) {
                 const rssBytes = sampleActiveRss(reservation.owner);
@@ -806,7 +881,17 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                     if (!existsSync(reservation.path)) {
                         continue;
                     }
-                    throw new Error('active validation memory could not be measured');
+                    // reservationIsLive keeps an unreadable reservation alive, so an unreadable
+                    // sample is unknown usage: hold its full reservation and keep waiting while
+                    // its owner may still run. A dead owner past its orphan grace never recovers.
+                    if (
+                        !reservationProcessesAlive(reservation.owner, processHost) &&
+                        !reservationInOrphanGrace(reservation.owner)
+                    ) {
+                        throw new Error('active validation memory could not be measured');
+                    }
+                    activeHeadroomBytes += reservation.owner.reservedRssBytes;
+                    continue;
                 }
                 activeHeadroomBytes += Math.max(0, reservation.owner.reservedRssBytes - rssBytes);
             }
@@ -1134,22 +1219,12 @@ function boundedEnvironment(
 
 type ProcessMetadata = Extract<ReturnType<typeof captureProcessGroupSnapshot>, { status: 'available' }>['rows'][number];
 
-const storageRecoveryHost: StorageRecoveryHost = {
+const storageRecoveryHost: Omit<StorageRecoveryHost, 'fileState'> = {
     platform,
     currentPid: process.pid,
     identityState: (identity, report) => storageIdentityState(identity, report, processTreeHost),
     processCensus,
-    fileState: storageFileState,
 };
-
-function processIsGone(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return false;
-    } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'ESRCH';
-    }
-}
 
 function killedByTimeout(error: Error | undefined): boolean {
     return error !== undefined && 'code' in error && error.code === 'ETIMEDOUT';
@@ -1185,14 +1260,23 @@ function scopedDarwinFileState(
     }
     let parseReason = 'unclassified';
     let parseDetail: string | undefined;
+    let parsePid: number | undefined;
     const census =
         result.stdout === ''
-            ? { pids: new Set<number>(), paths: [] }
-            : parseLsofCensus(result.stdout, (reason, detail) => {
+            ? { pids: new Set<number>(), files: [] }
+            : parseLsofCensus(result.stdout, (reason, detail, pid) => {
                   parseReason = reason;
                   parseDetail = detail;
+                  parsePid = pid;
               });
     if (census === undefined) {
+        if (
+            parseReason === 'file-inspection-diagnostic' &&
+            parsePid !== undefined &&
+            inspectedProcessLeft(parsePid, uid, deadline)
+        ) {
+            return { kind: 'uncovered', pids };
+        }
         if (parseReason === 'file-inspection-diagnostic') {
             return {
                 kind: 'uncovered',
@@ -1207,78 +1291,10 @@ function scopedDarwinFileState(
     if ([...census.pids].some((pid) => !pids.includes(pid))) {
         return { kind: 'unavailable', reason: 'lsof-scoped-unrequested-pid' };
     }
-    if (census.paths.some((path) => referencesStoragePath(path, tempDirectories))) {
+    if (census.files.some(({ path }) => referencesStoragePath(path, tempDirectories))) {
         return { kind: 'alive' };
     }
     return { kind: 'uncovered', pids: pids.filter((pid) => !census.pids.has(pid)) };
-}
-
-// Takes one closing same-UID process list after a clean scoped read or a skipped zombie. A
-// process absent from the observation's earlier lists whose parent is a missed process,
-// including a zombie, another such newcomer, or launchd may hold storage handed over after its
-// parent's lists were taken; newcomers with other parents are ignored so the census converges
-// while other work starts processes. Other accounts' processes are not recorded: their launchd
-// daemons would otherwise read as heirs in every listing. A process already listed that opens
-// storage later remains the open-after-inspection gap.
-function missedProcessHeirs(missed: number[], listed: Set<number>, uid: number, deadline: number): number[] | string {
-    const result = spawnSync('ps', ['-axo', 'pid=,ppid=,uid='], {
-        encoding: 'utf8',
-        timeout: Math.max(1, deadline - Date.now()),
-        maxBuffer: 16 * 1024 * 1024,
-    });
-    if (killedByTimeout(result.error)) {
-        return 'file-census-time-bound';
-    }
-    if (result.status !== 0 || result.stderr !== '') {
-        return 'process-parents-unavailable';
-    }
-    const parents = new Map<number, number>();
-    for (const line of result.stdout.trim().split('\n')) {
-        const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s*$/.exec(line);
-        if (match === null) {
-            return 'process-parents-unusable';
-        }
-        const pid = Number(match[1]);
-        const parent = Number(match[2]);
-        if (parents.has(pid)) {
-            return 'process-parents-unusable';
-        }
-        if (Number(match[3]) === uid) {
-            parents.set(pid, parent);
-        }
-    }
-    if (!parents.has(process.pid)) {
-        return 'process-parents-unusable';
-    }
-    const reached = new Set(missed);
-    const heirs: number[] = [];
-    for (let grew = true; grew;) {
-        grew = false;
-        for (const [pid, parent] of parents) {
-            if (!listed.has(pid) && !reached.has(pid) && (parent === 1 || reached.has(parent))) {
-                reached.add(pid);
-                heirs.push(pid);
-                grew = true;
-            }
-        }
-    }
-    return heirs;
-}
-
-function processFileSnapshot(pid: number, timeout: number): { uid: number; state: string } | undefined {
-    const result = spawnSync('ps', ['-p', String(pid), '-o', 'uid=,stat='], {
-        encoding: 'utf8',
-        timeout: Math.min(1_000, timeout),
-        maxBuffer: 4096,
-    });
-    if (result.status !== 0 || result.stderr !== '') {
-        return undefined;
-    }
-    const match = /^\s*(\d+)\s+([A-Za-z?])[A-Za-z0-9+<>-]*\s*$/.exec(result.stdout);
-    if (match === null || match[2] === undefined || !Number.isSafeInteger(Number(match[1]))) {
-        return undefined;
-    }
-    return { uid: Number(match[1]), state: match[2] };
 }
 
 export function readStorageDescriptor(
@@ -1631,7 +1647,8 @@ export function storageFileState(
     ownedPids: number[],
     report: (reason: string) => void = () => {},
     supervisorPid?: number,
-    ownerStartTicks?: number
+    ownerStartTicks?: number,
+    darwinBirthsBeforeSpawn?: ReadonlyMap<number, number>
 ): 'alive' | 'dead' | 'unknown' {
     // Every inconclusive exit must retain an inspection failure until fresh proof resolves it.
     let inspectionDiagnostic: string | undefined;
@@ -1687,13 +1704,19 @@ export function storageFileState(
         if (platform() === 'darwin') {
             // Expiry reports the last omission unless an inspection diagnostic stayed unproved.
             let uncovered = 'file-census-time-bound';
-            const expired = (): 'unknown' => unknown(uncovered);
+            let sawHolder = false;
+            const unproved = (reason: string): 'alive' | 'unknown' => (sawHolder ? 'alive' : unknown(reason));
+            const expired = () => unproved(uncovered);
             for (let observation = 0; Date.now() < deadline; observation += 1) {
                 if (observation > 0) {
                     pids = readProcessUsers();
                     if (typeof pids === 'string') {
-                        return pids === 'file-census-time-bound' ? expired() : unknown(pids);
+                        return pids === 'file-census-time-bound' ? expired() : unproved(pids);
                     }
+                }
+                let birthsBefore: Map<number, number> | undefined;
+                if (supervisorPid !== undefined && darwinBirthsBeforeSpawn !== undefined) {
+                    birthsBefore = readDarwinProcessBirths(deadline);
                 }
                 const result = spawnSync('lsof', ['-nP', '-F0pfnt', '-a', '-u', String(uid)], {
                     encoding: 'utf8',
@@ -1704,17 +1727,28 @@ export function storageFileState(
                     return expired();
                 }
                 if (result.status !== 0 || result.stderr !== '') {
-                    return unknown('lsof-command-unavailable');
+                    return unproved('lsof-command-unavailable');
                 }
                 let parseReason = 'unclassified';
                 let parseDetail: string | undefined;
-                const census = parseLsofCensus(result.stdout, (reason, detail) => {
+                let parsePid: number | undefined;
+                const census = parseLsofCensus(result.stdout, (reason, detail, pid) => {
                     parseReason = reason;
                     parseDetail = detail;
+                    parsePid = pid;
                 });
                 if (census === undefined) {
                     // A descriptor can close or become uninspectable between lsof's field reads. Discard
                     // that catalog; only a wholly valid fresh observation can prove safety.
+                    if (
+                        parseReason === 'file-inspection-diagnostic' &&
+                        parseDetail !== undefined &&
+                        parsePid !== undefined &&
+                        inspectedProcessLeft(parsePid, uid, deadline)
+                    ) {
+                        uncovered = `lsof-inspected-pid-left:${parseDetail}`;
+                        continue;
+                    }
                     if (parseReason === 'file-inspection-diagnostic') {
                         inspectionDiagnostic ??= `lsof-fields-unusable:${parseReason}${parseDetail === undefined ? '' : `:${parseDetail}`}`;
                         continue;
@@ -1723,19 +1757,56 @@ export function storageFileState(
                         uncovered = `lsof-fields-unusable:${parseReason}`;
                         continue;
                     }
-                    return unknown(`lsof-fields-unusable:${parseReason}`);
+                    return unproved(`lsof-fields-unusable:${parseReason}`);
                 }
                 if (Date.now() >= deadline) {
                     return expired();
                 }
-                if (census.paths.some((path) => referencesStoragePath(path, tempDirectories))) {
-                    return 'alive';
+                const holders = [
+                    ...new Set(
+                        census.files
+                            .filter(({ path }) => referencesStoragePath(path, tempDirectories))
+                            .map(({ pid }) => pid)
+                    ),
+                ];
+                let borrowerProof: string | undefined;
+                if (holders.length > 0) {
+                    sawHolder = true;
+                    if (
+                        supervisorPid === undefined ||
+                        darwinBirthsBeforeSpawn === undefined ||
+                        birthsBefore === undefined
+                    ) {
+                        return 'alive';
+                    }
+                    const birthsAfter = readDarwinProcessBirths(deadline);
+                    if (birthsAfter === undefined || Date.now() >= deadline) {
+                        return 'alive';
+                    }
+                    borrowerProof = darwinExternalBorrowers(
+                        holders,
+                        ownedPids,
+                        supervisorPid,
+                        darwinBirthsBeforeSpawn,
+                        birthsBefore,
+                        birthsAfter
+                    );
+                    if (borrowerProof === undefined) {
+                        return 'alive';
+                    }
                 }
+                const completeVerdict = (): 'alive' | 'dead' => {
+                    if (borrowerProof === undefined) {
+                        return 'dead';
+                    }
+                    report(borrowerProof);
+                    return 'alive';
+                };
                 // lsof can finish a catalog captured before a new borrower starts.
                 // Require coverage of processes observed on both sides of inspection.
                 const currentPids = readProcessUsers();
                 if (typeof currentPids === 'string') {
-                    return currentPids === 'file-census-time-bound' ? expired() : unknown(currentPids);
+                    return currentPids === 'file-census-time-bound' ? expired() : unproved(currentPids);
                 }
                 const missing = new Map<number, string>();
                 // A missed process found gone after the closing list was taken may have forked a
@@ -1780,7 +1851,7 @@ export function storageFileState(
                     return expired();
                 }
                 if (missing.size === 0 && exited.length === 0 && zombies.length === 0) {
-                    return 'dead';
+                    return completeVerdict();
                 }
                 const describe = (pids: number[]) =>
                     `lsof-live-pid-missing:count=${pids.length}:pid/uid/state=${pids
@@ -1788,7 +1859,7 @@ export function storageFileState(
                         .map((pid) => missing.get(pid))
                         .join(',')}`;
                 if (!onlySameUidPids) {
-                    return unknown(describe([...missing.keys()]));
+                    return unproved(describe([...missing.keys()]));
                 }
                 if (exited.length > 0) {
                     // This observation cannot prove release, so it spends no scoped read.
@@ -1811,7 +1882,7 @@ export function storageFileState(
                         return expired();
                     }
                     if (scoped.kind === 'unavailable') {
-                        return unknown(scoped.reason);
+                        return unproved(scoped.reason);
                     }
                     if (scoped.pids.length > 0) {
                         // Discard the whole observation: a fresh catalog must cover what stayed missed.
@@ -1831,10 +1902,10 @@ export function storageFileState(
                     return expired();
                 }
                 if (typeof heirs === 'string') {
-                    return unknown(heirs);
+                    return unproved(heirs);
                 }
                 if (heirs.length === 0) {
-                    return 'dead';
+                    return completeVerdict();
                 }
                 uncovered = `lsof-missed-pid-heir:count=${heirs.length}:pid=${heirs.slice(0, 4).join(',')}`;
             }
@@ -1880,9 +1951,12 @@ function describeCensus(verdict: string | undefined, reasons: readonly string[])
     return [verdict ?? 'unobserved', ...reasons].join(' ');
 }
 
-function storageRecordReadable(path: string, token: string): boolean {
+type ObservedStorageOwner = Parameters<ReturnType<typeof storageRecoveryPorts>['sessionState']>[0];
+
+function storageRecordReadable(path: string, token: string, expected?: ObservedStorageOwner): boolean {
     try {
-        return readStorageOwner(path, token) !== undefined;
+        const owner = readStorageOwner(path, token);
+        return owner !== undefined && (expected === undefined || JSON.stringify(owner) === JSON.stringify(expected));
     } catch {
         return false;
     }
@@ -1990,12 +2064,27 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         // weaker census never clears it: the holder may still be running.
         obstruction: string | undefined;
         diagnostic: string | undefined;
-    } = { verdict: undefined, reasons: [], obstruction: undefined, diagnostic: undefined };
+        externalBorrowerOwner: ObservedStorageOwner | undefined;
+    } = {
+        verdict: undefined,
+        reasons: [],
+        obstruction: undefined,
+        diagnostic: undefined,
+        externalBorrowerOwner: undefined,
+    };
+    let darwinBirthsBeforeSpawn: Map<number, number> | undefined;
+    if (platform() === 'darwin') {
+        darwinBirthsBeforeSpawn = readDarwinProcessBirths(Date.now() + 1_000);
+    }
     const storagePorts = storageRecoveryPorts(
         (reason) => {
             storageProof.reasons.push(reason);
         },
-        { ...storageRecoveryHost, ...input.storageHost }
+        {
+            ...storageRecoveryHost,
+            fileState: (...args) => storageFileState(...args, darwinBirthsBeforeSpawn),
+            ...input.storageHost,
+        }
     );
     const censusSessionState = storagePorts.sessionState;
     // localReleaseAllowed reads ports.sessionState at call time, so replacing it observes both paths.
@@ -2005,9 +2094,15 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         const verdict = censusSessionState(...args);
         storageProof.verdict = verdict;
         const [owner] = args;
-        const stable =
-            verdict === 'alive' || (verdict === 'unknown' && !areTransientProofReasons(storageProof.reasons));
-        if (owner.token === processToken && stable && storageProof.obstruction === undefined) {
+        if (owner.token !== processToken) {
+            return verdict;
+        }
+        const externalBorrowers = verdict === 'alive' && isDarwinExternalBorrowerProof(storageProof.reasons);
+        if (externalBorrowers) {
+            storageProof.externalBorrowerOwner = owner;
+        }
+        const unstable = verdict === 'unknown' && areTransientProofReasons(storageProof.reasons);
+        if (verdict !== 'dead' && !externalBorrowers && !unstable && storageProof.obstruction === undefined) {
             storageProof.obstruction = describeCensus(verdict, storageProof.reasons);
             storageProof.diagnostic = verdict === 'unknown' ? storageProof.reasons[0] : undefined;
         }
@@ -2385,18 +2480,23 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     let retainedStorage: GuardedCommandResult['retainedStorage'];
     let census: string | undefined;
     if (!storageRemoved) {
-        // Only a census that lost its proof for a transient reason is the census's fault. A proved
-        // holder, a stable obstruction, an unreadable record or a throwing release would never
-        // reclaim, so they stay a leak.
         const transientlyUnproved =
+            storageProof.externalBorrowerOwner === undefined &&
+            storageProof.verdict === 'unknown' &&
+            areTransientProofReasons(storageProof.reasons);
+        const heldOnlyByExternalBorrowers =
+            completion.result.code === 0 &&
+            reason === undefined &&
+            storageProof.verdict === 'alive' &&
+            isDarwinExternalBorrowerProof(storageProof.reasons);
+        if (
             treeExitProved &&
             reason !== 'leak' &&
             !releaseThrew &&
             storageProof.obstruction === undefined &&
-            storageProof.verdict === 'unknown' &&
-            areTransientProofReasons(storageProof.reasons) &&
-            storageRecordReadable(storage.payloadPath(), processToken);
-        if (transientlyUnproved) {
+            (transientlyUnproved || heldOnlyByExternalBorrowers) &&
+            storageRecordReadable(storage.payloadPath(), processToken, storageProof.externalBorrowerOwner)
+        ) {
             retainedStorage = { path: storage.payloadPath(), reason: storageProof.reasons.join('; ') };
         } else {
             census = storageProof.obstruction ?? describeCensus(storageProof.verdict, storageProof.reasons);

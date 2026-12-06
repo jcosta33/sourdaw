@@ -72,6 +72,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
+        isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
         addWarpMarker: actual.addWarpMarker,
         clampDeviceParamWrite: actual.clampDeviceParamWrite,
         clipHasActiveGainEnvelope: actual.clipHasActiveGainEnvelope,
@@ -88,7 +89,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         soloModeStore: actual.soloModeStore,
         adjustmentLayerStore: { value: null },
         gainEnvelopeStore: { value: null },
-        getTrackEligibility: vi.fn(),
+        getTrackEligibility: vi.fn(() => ({ acceptsRecording: true })),
         markerStore: { value: null },
         vcaGroupStore: { value: null },
         warpStateStore: { value: null },
@@ -148,6 +149,7 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Automation/useCases')>();
     return {
         buildOfflineModulatorPlans: actual.buildOfflineModulatorPlans,
+        clearAppliedModulationValues: actual.clearAppliedModulationValues,
         getAutomationLaneCeiling: actual.getAutomationLaneCeiling,
         startAutomationRecording: vi.fn(),
         applyModulation: vi.fn(),
@@ -215,7 +217,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         wireSidechainRoute: vi.fn(),
 
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         getAudioContext: () => audioContextStub,
         getCurrentTime: () => clock.ms / 1000,

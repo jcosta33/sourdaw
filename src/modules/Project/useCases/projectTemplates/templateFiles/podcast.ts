@@ -86,7 +86,6 @@ export async function createPodcastTemplate(): Promise<void> {
         ratio: 4,
         attack: 25,
         release: 250,
-        knee: 8,
         makeup: 0,
     });
 
@@ -124,7 +123,7 @@ export async function createPodcastTemplate(): Promise<void> {
                     'comp-makeup': 3,
                 },
             },
-            { type: 'builtin-gain', name: 'Trim', params: { 'gain-amount': 0 } },
+            { type: 'builtin-gain', name: 'Trim', params: { 'gain-level': 0 } },
         ],
     });
     const guest1Mic = createAudioTrack({
@@ -160,7 +159,7 @@ export async function createPodcastTemplate(): Promise<void> {
                     'comp-makeup': 3,
                 },
             },
-            { type: 'builtin-gain', name: 'Trim', params: { 'gain-amount': 0 } },
+            { type: 'builtin-gain', name: 'Trim', params: { 'gain-level': 0 } },
         ],
     });
     const guest2Mic = createAudioTrack({
@@ -196,7 +195,7 @@ export async function createPodcastTemplate(): Promise<void> {
                     'comp-makeup': 3,
                 },
             },
-            { type: 'builtin-gain', name: 'Trim', params: { 'gain-amount': 0 } },
+            { type: 'builtin-gain', name: 'Trim', params: { 'gain-level': 0 } },
         ],
     });
     for (const mic of [hostMic, guest1Mic, guest2Mic]) {

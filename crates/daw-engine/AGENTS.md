@@ -30,6 +30,26 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   drains once per callback over the whole buffer and its stamps run from the callback's. Notes
   scheduled for one frame reach the instrument in the order their producers stored them, which is
   the only order a producer can express for a pair that sounds on one sample.
+- **Automation reaches a hosted plugin on the sample it was written for**: a hosted parameter stamp
+  is handed to the plugin at the offset of its frame inside the span that renders it, measured in
+  that same frame of reference, and several stamps for one parameter in one span all arrive, in
+  stamp order — the points of one ramp, not newer values replacing older ones. A stamp the
+  playhead has passed, and a write with no timeline position (an edit from the UI), land at the
+  head of the block. Parameter values and notes share the plugin's one time-ordered event list,
+  and at one sample a parameter value comes first, so a note sounds with the value written for
+  its own sample. Splitting the process call at each point instead would change the block sizes a
+  plugin sees, which is what both formats' per-event offsets exist to avoid.
+- **A timeline clip sounds on the loop passes it names**: a clip carries a pass scope — every pass
+  (the default), the entry pass only, or every pass after a wrap — and the engine renders it only on
+  the passes that scope names. The pass is the scheduler's: a loop wrap begins an after-wrap pass on
+  the seam sample, and a play start, a stop, a locate and a loop region that differs from the one
+  installed (moved, resized, toggled, or moved in frames by a tempo or meter change) begin a new
+  entry pass; a play or region restated unchanged and a clip re-send keep the pass in force. The
+  scheduler tests table every such event, one test each. The check is a
+  field compare in the render, so it allocates and locks nothing. The scope exists so a producer can
+  place material a delay carries across the seam (`src/modules/AudioEngine` states that law); the
+  engine itself never moves a clip. `clear-clips` removes every clip a strip holds in the same batch
+  as the clips that replace it, so no block renders a strip half replaced.
 - **A stop, a locate, a loop wrap, and a clear release every note the store has sounded**: each of
   them leaves the frame a sounding note's note-off was written for behind — the playhead stands
   still, moves away from it, turns back before reaching it, or the clear takes that frame out of the
@@ -52,10 +72,26 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   bit per (channel, note), so the model admits at most one sounding note per key at a time, and the
   first-entry-decides rule above is sound by that construction alone; a producer that overlaps two
   notes on one key is answered with one release for both.
+- **A stop, a locate and a loop wrap lift the pedals the store pressed, never the player's**: a
+  sustain, sostenuto or soft pedal a scheduled channel message pressed is arrangement material, so
+  a stop, a locate or a loop wrap owes it a lift (value 0) after the stored notes' releases, exactly
+  as it owes a stored note its note-off; a lift the event buffer refuses stays owed. Each leaves
+  behind the frame the pedal's written lift was for, so without it a pedal pressed late in a loop,
+  with its lift past the loop end, would stay down through a pass where the arrangement has it up.
+  The wrap pays on the seam, as its note-offs are paid; a pass that presses the pedal again
+  presses it after the lift. A pedal played live is the player's foot and no trigger moves it.
+  Built-in bodies voice keys alone and pass every channel message by.
 - **A release the event buffer refuses leaves its note held**: the key is down whether or not the
   note-off found room, so the note stays in the sounding set and the next stop, locate, wrap or
   clear owes it again. Dropping the record along with the event turns one refused message into a
   key nothing can ever lift, which is worse than releasing late.
+- **A full MIDI buffer sheds channel messages, never a release**: every fixed buffer between the
+  store and a plugin (the block-local event buffer at every push site, the arpeggiator, the host
+  bridge's retention queue) applies `midi::channel_message_shedding`. Keys, pedal lifts (64, 66,
+  67 below 64) and channel mode messages (120 to 127) are never shed. Room comes first from a
+  controller, pressure or wheel value a later message on the same key replaces, then from the
+  oldest standing value, bends last. Every shed or refused event is counted. A buffer of held
+  events alone still refuses, and the refused release stays owed as above.
 
 ## Plugin Delay Compensation
 

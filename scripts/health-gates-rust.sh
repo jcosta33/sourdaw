@@ -17,8 +17,10 @@ fi
 # Rust workspace gate.
 #
 # Scope: `--workspace --exclude sourdaw-native` — the library crates under
-# `crates/`. `sourdaw-native` is covered by separate platform-specific native
-# jobs; its `whisper-rs` Metal feature is scoped to macOS.
+# `crates/`. `sourdaw-native` is linted and tested by the `native-macos`,
+# `native-linux` and `native-windows-crate` jobs in `validation.yml`, which
+# build its Node addon feature and its platform dependencies (whisper.cpp, the
+# ALSA, CoreAudio and WASAPI backends).
 #
 # `--all-features` exists to compile daw-plugin-host's
 # `engine-owned-command-fixture` feature, which is otherwise only reachable
@@ -44,11 +46,12 @@ fi
 # that table stays the single source of the policy. The host clippy pass lints Linux host-target code. Code behind
 # `cfg(target_arch = "wasm32")` is linted by the second clippy pass below
 # (library targets only: the crates' integration tests are native-only and do
-# not compile for wasm32). Code behind `cfg(windows)` is linted only for the
-# crates the `native-windows` job in `validation.yml` names (`daw-engine`,
-# `daw-plugin-host`, `sourdaw-harness-fx`); `sourdaw-native`'s Windows code is
-# linted nowhere, because it has no Windows build. `sourdaw-native` is excluded from
-# this leg and linted on its macOS host target by the `native-macos` job in
+# not compile for wasm32). Code behind `cfg(windows)` is linted for the crates
+# the `native-windows` job in `validation.yml` names (`daw-engine`,
+# `daw-plugin-host`, `sourdaw-harness-fx`), and for `sourdaw-native` by the
+# `native-windows-crate` job there. `sourdaw-native` is excluded from this leg
+# and linted and tested on its macOS, Linux and Windows host targets by the
+# `native-macos`, `native-linux` and `native-windows-crate` jobs in
 # `validation.yml`.
 #
 # `cargo fmt --check` runs first because it is the cheapest of the three and

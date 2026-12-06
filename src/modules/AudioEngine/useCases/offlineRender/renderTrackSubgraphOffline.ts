@@ -1,5 +1,4 @@
-import { deriveVcaMultiplier, getVcaGroupsState, trackStore, type Track } from '#/modules/Arrangement/stores';
-import { sidechainStore } from '#/modules/Routing/stores';
+import { getVcaGroupsState, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
@@ -11,7 +10,8 @@ import { getAudioContext } from '../engineAccess/getAudioContext';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { getSidechainKeyDelay } from '../latencyCompensation/compensation/getSidechainKeyDelay';
 
-import { captureOfflineSubgraphInput } from './captureOfflineSubgraphInput';
+import { type captureOfflineSubgraphInput, type OfflineSubgraphSource } from './captureOfflineSubgraphInput';
+import { captureSubgraphRenderInput } from './captureSubgraphRenderInput';
 import { collectDeviceRuntimeFailures } from './collectDeviceRuntimeFailures';
 import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
 import { composeOfflineStripLevel } from './composeOfflineStripLevel';
@@ -19,15 +19,18 @@ import { connectOfflineToasterPadRoutes } from './connectOfflineToasterPadRoutes
 import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './constants';
 import { createOfflineAdjustmentBusChain, type OfflineAdjustmentBus } from './createOfflineAdjustmentBusChain';
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
+import { createScheduleTally } from './createScheduleTally';
 import { cropHistoryFromRenderedBuffer } from './cropHistoryFromRenderedBuffer';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
-import { type OfflineRenderProjectSource, type OfflineRenderRuntimeSource } from './OfflineRenderSource';
+import { planSubgraphPrintedLatency } from './planSubgraphPrintedLatency';
 import { prepareOfflineContext } from './prepareOfflineContext';
 import { projectStripTrack, type TargetMixerDisposition } from './projectStripTrack';
 import { readOfflineAdjustmentLayerSnapshot } from './readOfflineAdjustmentLayerSnapshot';
 import { renderInSegments } from './renderInSegments';
+import { resolveContributorVcaMultiplier } from './resolveContributorVcaMultiplier';
 import { resolveHistoryAwareRenderContext } from './resolveHistoryAwareRenderContext';
+import { resolveMuteHonoringTrackIds } from './resolveMuteHonoringTrackIds';
 import { resolvePrintReachability } from './resolvePrintReachability';
 import { scheduleOfflineAdjustmentCurves } from './scheduleOfflineAdjustmentCurves';
 import { schedulePendingSuspends } from './schedulePendingSuspends';
@@ -44,49 +47,10 @@ const EMPTY_MIDI_STATE = {
     pitchBendByClipId: {},
 } as const;
 
-export type ResolveContributorVcaMultiplierInput = {
-    track: Track;
-    isTarget: boolean;
-    groups: ReturnType<typeof getVcaGroupsState>;
-    /**
-     * Whether the target itself should also receive its group master. See
-     * `includeTargetVca` on `renderTrackSubgraphOffline` for the rule this
-     * flips.
-     */
-    includeTargetVca?: boolean;
-};
+type CapturedAdjustmentLayers = Pick<NonNullable<ReturnType<typeof captureOfflineSubgraphInput>>, 'adjustmentLayers'>;
 
-/**
- * The VCA group master to bake into one track of this render.
- *
- * **Upstream contributors always get it.** Their audio is summed into the print
- * exactly once and is never recomposed afterwards: the routing edge that got
- * baked stops carrying live signal the moment the target is frozen, so whatever
- * their group master was worth has to be in the samples or it is lost for good.
- *
- * **The target does not, by default.** Freeze and bounce replay their buffer
- * through the very strip that stays live afterwards, and `applyVcaGains` / the
- * gain-automation branch keep driving that same fader — baking the multiplier
- * in here would apply the group twice, once in the buffer and again on the
- * fader the buffer is replayed through.
- *
- * **`includeTargetVca` opts the target in.** A measurement's render is never
- * replayed through a live strip — nothing downstream will ever apply the
- * group again — so leaving it out here would drop it from the measured figure
- * entirely rather than double it. Freeze and bounce never set this; only a
- * caller whose buffer is the end of the line does.
- */
-function resolveContributorVcaMultiplier({
-    track,
-    isTarget,
-    groups,
-    includeTargetVca = false,
-}: ResolveContributorVcaMultiplierInput): number {
-    if (isTarget && !includeTargetVca) {
-        return 1;
-    }
-
-    return deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups });
+function readAdjustmentLayers(captured: CapturedAdjustmentLayers | null) {
+    return captured?.adjustmentLayers ?? readOfflineAdjustmentLayerSnapshot();
 }
 
 type RenderTrackSubgraphOfflineInput = {
@@ -135,6 +99,17 @@ type RenderTrackSubgraphOfflineInput = {
      * reports. See `resolveContributorVcaMultiplier` for the full rule.
      */
     includeTargetVca?: boolean;
+    /**
+     * Renders the delay the print carries (compensation plus the devices it prints) as extra frames and
+     * crops it from the head, so the buffer keeps its length. Off keeps it at the head, as freeze replays it.
+     */
+    cropPrintedLatency?: boolean;
+    /**
+     * Keeps the delay the print carries at the head and renders that many frames past the end, so the
+     * content it pushes late is printed whole. The tally reports the figure (`printedLatencySeconds`).
+     * Ignored when `cropPrintedLatency` is set.
+     */
+    extendByPrintedLatency?: boolean;
     onProgress?: (fraction: number) => void;
     onWarning?: (message: string) => void;
     /**
@@ -149,10 +124,12 @@ type RenderTrackSubgraphOfflineInput = {
      * The document to render in place of the live project — an isolated
      * command preview, for one. Every project read this render makes then
      * comes from it, all taken before the render first yields; `renderTracks`
-     * must be that document's tracks. Absent, the render reads the live
-     * project exactly as it always has.
+     * must be that document's tracks. With a session source too, the document
+     * is the live session's own (a freeze), and the render reads nothing live
+     * once it yields. Absent, the render reads the live project exactly as it
+     * always has.
      */
-    source?: { project: OfflineRenderProjectSource; runtime?: OfflineRenderRuntimeSource };
+    source?: OfflineSubgraphSource;
 };
 
 /**
@@ -178,6 +155,8 @@ export async function renderTrackSubgraphOffline({
     includeSends = true,
     targetMixer = 'bake',
     includeTargetVca = false,
+    cropPrintedLatency,
+    extendByPrintedLatency,
     onProgress,
     onWarning,
     onScheduled,
@@ -194,8 +173,15 @@ export async function renderTrackSubgraphOffline({
         { durationBeats, startBeat, tailSeconds, sampleRate },
         source?.project
     );
-    const captured = source === undefined ? null : captureOfflineSubgraphInput({ source, renderTracks, sampleRate });
-    const { midi, defaultTempo, changes, durationSeconds, startBeat: renderStartBeat, ...projections } = renderContext;
+    const { captured, latency } = await captureSubgraphRenderInput({ source, renderTracks, sampleRate });
+    const {
+        midi,
+        defaultTempo,
+        changes,
+        durationSeconds: baseDurationSeconds,
+        startBeat: renderStartBeat,
+        ...projections
+    } = renderContext;
     const {
         projectMidiEvents,
         projectPpqEndpoints,
@@ -215,20 +201,29 @@ export async function renderTrackSubgraphOffline({
     }
 
     // Shared with the mixdown and the stem path so an over-long freeze is
-    // *reported* rather than silently producing a short buffer that looks like a
-    // success. This used to re-inline the `Math.min`, which is the same clamp
-    // with no warning channel — and `onWarning` was already in scope.
-    const frameCount = clampRenderFrameCount({ durationSeconds, sampleRate, onWarning });
-    if (frameCount <= 0) {
+    // *reported* rather than silently producing a short buffer.
+    const baseFrameCount = clampRenderFrameCount({ durationSeconds: baseDurationSeconds, sampleRate, onWarning });
+    if (baseFrameCount <= 0) {
         return null;
     }
-    const offlineCtx = new OfflineAudioContext(2, frameCount, sampleRate);
+    const shiftFrames = planSubgraphPrintedLatency({
+        printsLatency: cropPrintedLatency === true || extendByPrintedLatency === true,
+        targetTrackId,
+        renderTracks,
+        includeInserts,
+        latency,
+        sampleRate,
+        baseFrameCount,
+        onWarning,
+    });
+    const durationSeconds = baseDurationSeconds + shiftFrames / sampleRate;
+    const offlineCtx = new OfflineAudioContext(2, baseFrameCount + shiftFrames, sampleRate);
     // The frame scheduler for this context. One instance per
     // `OfflineAudioContext` comes back from the factory, so this path's Faust
     // devices share it rather than racing a second suspend for the same frame.
     const scheduleFrame = makeOfflineFrameScheduler(offlineCtx);
 
-    const sidechainRoutes = captured?.scheduling.latency.routes ?? sidechainStore.value?.routes ?? [];
+    const sidechainRoutes = latency.routes;
 
     // Before any strip exists. Both out-of-band devices build their worklet node
     // synchronously inside `createOfflineTrackStrip`, so a module registered
@@ -236,7 +231,7 @@ export async function renderTrackSubgraphOffline({
     const renderTrackIds = new Set(renderTracks.map((track) => track.id));
     const wiredDetectorRoutes = collectWiredSidechainDetectorRoutes({ tracks: renderTracks, routes: sidechainRoutes });
     /** Tracks whose only role here is feeding a keyed device's detector. */
-    const sidechainKeySourceIds = new Set(wiredDetectorRoutes.map((route) => route.sourceTrackId));
+    const sidechainKeySourceIds = resolveMuteHonoringTrackIds(wiredDetectorRoutes);
 
     // Which strips this render's print can actually carry, from the routing
     // graph rather than from each strip's own mute alone (#4376). A content
@@ -276,7 +271,7 @@ export async function renderTrackSubgraphOffline({
     // strip, which keeps applying the layers itself, so baking them would
     // apply them twice — the same rule `projectStripTrack` applies to the
     // fader and panner those layers compose onto.
-    const adjustmentLayers = readOfflineAdjustmentLayerSnapshot();
+    const adjustmentLayers = readAdjustmentLayers(captured);
     // An implicit layer position resolves against the full ordered project
     // track list — live `resolveAffectedTrackIds` and the mixdown composition
     // slice that list, not this render's subgraph subset, whose index space
@@ -390,6 +385,7 @@ export async function renderTrackSubgraphOffline({
                     onWarning,
                     instruments: captured?.instruments,
                     loadedExternalInstanceIds: captured?.loadedExternalInstanceIds,
+                    deviceLatencyMs: latency.deviceLatencyMs,
                 }
             );
             trackStripsById.set(track.id, strip);
@@ -403,7 +399,7 @@ export async function renderTrackSubgraphOffline({
             routes: sidechainRoutes,
             trackStripsById,
             deviceEntriesByTrack,
-            keyDelaySecFor: (route) => getSidechainKeyDelay(route, captured?.scheduling.latency),
+            keyDelaySecFor: (route) => getSidechainKeyDelay(route, latency),
         });
 
         for (const track of renderTracks) {
@@ -485,7 +481,7 @@ export async function renderTrackSubgraphOffline({
                 regionStartBeat: renderStartBeat,
                 tickSeconds: adjustmentTickSeconds,
                 projectSecondsToBeat,
-                compensationDelaySec: getCompensationDelay(track.id),
+                compensationDelaySec: getCompensationDelay(track.id, undefined, undefined, latency),
             });
         }
 
@@ -493,7 +489,7 @@ export async function renderTrackSubgraphOffline({
         // scheduler only reads note tables, so an empty one is the honest input.
         const midiState = midi ?? EMPTY_MIDI_STATE;
         const pendingWorkletEvents: PendingWorkletEvent[] = [];
-        const tally: OfflineScheduleTally = { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [] };
+        const tally = createScheduleTally(latency, shiftFrames / sampleRate);
         for (const track of renderTracks) {
             const strip = trackStripsById.get(track.id);
             if (!strip) {
@@ -502,6 +498,7 @@ export async function renderTrackSubgraphOffline({
 
             await scheduleTrackClips({
                 captured: captured?.scheduling,
+                latency,
                 offlineCtx,
                 track,
                 midi: midiState,
@@ -586,7 +583,11 @@ export async function renderTrackSubgraphOffline({
         });
 
         onProgress?.(1);
-        return cropHistoryFromRenderedBuffer({ buffer, historyFrameCount, outputFrameCount });
+        return cropHistoryFromRenderedBuffer({
+            buffer,
+            historyFrameCount: cropPrintedLatency === true ? historyFrameCount + shiftFrames : historyFrameCount,
+            outputFrameCount: cropPrintedLatency === true ? outputFrameCount : outputFrameCount + shiftFrames,
+        });
     } finally {
         destroyOfflineDeviceStrategies(deviceEntriesByTrack);
     }

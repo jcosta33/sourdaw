@@ -45,7 +45,16 @@ function createEntryBeginningReplayContract(actionType: 'restoreAutomationLanePo
 }
 
 function createCapturedDeviceReplayContract(
-    actionType: 'setBacteriaFactoryPatch' | 'setGlutenFactoryPreset' | 'setLevainIdentity' | 'setToasterFactoryKit'
+    actionType:
+        | 'setBacteriaFactoryPatch'
+        | 'setCrustFactoryPreset'
+        | 'setGlutenFactoryPreset'
+        | 'setGrandBouleDeviceState'
+        | 'setGrinderFactoryPreset'
+        | 'setLevainIdentity'
+        | 'setProofPatchSelection'
+        | 'setToasterFactoryKit'
+        | 'setToasterMasterGain'
 ): SessionActionContract {
     return {
         actionType,
@@ -55,6 +64,7 @@ function createCapturedDeviceReplayContract(
             validateVersionedCommandArguments(actionType, payload) &&
             getHandlerByType(actionType)?.validateSessionActionArguments?.(payload) === true,
         validateEntry: (entry) => getHandlerByType(actionType)?.validateSessionEntry?.(entry) === true,
+        restoreEntry: (entry) => getHandlerByType(actionType)?.restoreSessionEntry?.(entry),
     };
 }
 
@@ -113,9 +123,14 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
             restoreEntry: (entry) => getHandlerByType('insertAutomationLanePoints')?.restoreSessionEntry?.(entry),
         },
         createCapturedDeviceReplayContract('setBacteriaFactoryPatch'),
+        createCapturedDeviceReplayContract('setCrustFactoryPreset'),
         createCapturedDeviceReplayContract('setGlutenFactoryPreset'),
+        createCapturedDeviceReplayContract('setGrandBouleDeviceState'),
+        createCapturedDeviceReplayContract('setGrinderFactoryPreset'),
         createCapturedDeviceReplayContract('setLevainIdentity'),
+        createCapturedDeviceReplayContract('setProofPatchSelection'),
         createCapturedDeviceReplayContract('setToasterFactoryKit'),
+        createCapturedDeviceReplayContract('setToasterMasterGain'),
         createInternalReplayContract('discardRecording'),
         createInternalReplayContract('restoreRecording'),
         createOwnerEntryReplayContract('editTempoMap'),
@@ -138,6 +153,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('discardCreatedTrack'),
         createInternalReplayContract('discardDuplicatedClip'),
         createInternalReplayContract('discardDrawnClip'),
+        createInternalReplayContract('restoreDevice'),
         createInternalReplayContract('restoreClipMoves'),
         createInternalReplayContract('restoreClip'),
         createInternalReplayContract('restoreClipPlacement'),

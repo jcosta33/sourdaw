@@ -26,12 +26,15 @@ import {
     type AudioGraphClearMidiCommand,
     type AudioGraphCommand,
     type AudioGraphCommandBatch,
+    type AudioGraphMidiChannelMessage,
     type AudioGraphMidiNoteEvent,
+    type AudioGraphScheduledMidiEvent,
     type AudioGraphScheduleMidiCommand,
 } from '../../../models/AudioGraphBackend';
 import { type EngineTransportPosition } from '../../../models/EngineTransportPosition';
 import { armNativeLiveMidiWriter } from '../armNativeLiveMidiWriter';
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
+import { isMidiNoteEvent } from '../isMidiNoteEvent';
 import { nativeEnginePlayheadFeed, pollNativeEnginePlayheadOnce } from '../nativeEnginePlayheadFeedState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import {
@@ -51,7 +54,15 @@ const TARGET = { trackId: 'midi-1', deviceId: 'd1' } as const;
 
 const mocks = vi.hoisted(() => ({
     /** What every read of the programme answers, as the arm would receive it. */
-    events: [] as { time: number; note: number; channel?: number; isNoteOn?: boolean; noteOnTime?: number }[],
+    /** A row with a `message` is a channel message; `note` and `isNoteOn` are then unread. */
+    events: [] as {
+        time: number;
+        note: number;
+        channel?: number;
+        isNoteOn?: boolean;
+        noteOnTime?: number;
+        message?: AudioGraphMidiChannelMessage;
+    }[],
     exclusions: [] as { stripId: string; reason: string }[],
     /** The targets the programme reports, reassignable per test to move a sink between arms. */
     targets: [] as { trackId: string; deviceId: string }[],
@@ -71,7 +82,12 @@ vi.mock('../readLiveMidiProgramme', () => ({
     // that answered the same notes whatever span it was handed would make a
     // locate indistinguishable from a no-op, and would hand the engine entries
     // behind its own playhead — which it counts late and never delivers.
-    readLiveMidiProgramme: (input: { span: { startSeconds: number; endSeconds: number } }) => ({
+    // A strip the captured map names is moved by that figure, as the real reader moves it
+    // (`readLiveMidiProgramme.spec.ts` owns that law); the writer's part is handing the map over.
+    readLiveMidiProgramme: (input: {
+        span: { startSeconds: number; endSeconds: number };
+        compensationDelaysByStripId?: ReadonlyMap<string, number>;
+    }) => ({
         targets: mocks.targets.map((target) => ({
             target,
             events: mocks.events
@@ -79,13 +95,14 @@ vi.mock('../readLiveMidiProgramme', () => ({
                     const onset = entry.noteOnTime ?? entry.time;
                     return onset >= input.span.startSeconds && onset < input.span.endSeconds;
                 })
-                .map((entry): AudioGraphMidiNoteEvent => ({
-                    time: entry.time,
-                    note: entry.note,
-                    velocity: 100,
-                    channel: entry.channel ?? 0,
-                    isNoteOn: entry.isNoteOn ?? true,
-                })),
+                .map((entry): AudioGraphScheduledMidiEvent => {
+                    const time = entry.time + (input.compensationDelaysByStripId?.get(target.trackId) ?? 0);
+                    const channel = entry.channel ?? 0;
+                    if (entry.message) {
+                        return { time, channel, message: entry.message };
+                    }
+                    return { time, note: entry.note, velocity: 100, channel, isNoteOn: entry.isNoteOn ?? true };
+                }),
         })),
         exclusions: mocks.exclusions,
         nativeVoicedStripIds: new Set(mocks.targets.map((target) => target.trackId)),
@@ -199,10 +216,12 @@ function persistentMidiSink(initialPosition = 0) {
                     // clears have applied; the host has already returned applied.
                     continue;
                 }
+                // This model's programmes carry notes alone.
+                const notes = command.notes.filter(isMidiNoteEvent);
                 const held = new Set(eventIdentities(next));
-                expect(eventIdentities(command.notes).filter((identity) => held.has(identity))).toEqual([]);
-                scheduledLate.push(...eventIdentities(command.notes.filter((event) => event.time < position)));
-                next.push(...command.notes);
+                expect(eventIdentities(notes).filter((identity) => held.has(identity))).toEqual([]);
+                scheduledLate.push(...eventIdentities(notes.filter((event) => event.time < position)));
+                next.push(...notes);
             }
         }
         const after = new Set(eventIdentities(next));
@@ -266,7 +285,7 @@ function batches(): AudioGraphCommandBatch[] {
 function scheduledIn(index: number): AudioGraphMidiNoteEvent[] {
     return (batches()[index]?.commands ?? [])
         .filter((command): command is AudioGraphScheduleMidiCommand => command.kind === 'schedule-midi')
-        .flatMap((command) => command.notes);
+        .flatMap((command) => command.notes.filter(isMidiNoteEvent));
 }
 
 function clearsIn(index: number): AudioGraphClearMidiCommand[] {
@@ -352,12 +371,25 @@ beforeEach(() => {
     // read by every arm, and a stale entry from one case would answer the
     // next case's abandoned-target check.
     nativeLiveGraphSession.nativeChainByStripId = new Map();
+    nativeLiveGraphSession.compensationDelaysByStripId = new Map();
 });
 
 describe('the live MIDI writer', () => {
     // One batch, because a clear and the notes that replace it are one
     // visibility: split in two, the clear lands alone and releases a key the
     // rewrite only meant to move.
+    // A latent device inserted mid-roll moves the live figure while the clips keep the one they
+    // were placed with, so every arm, the first and a mid-roll re-arm alike, sends the notes
+    // under the session's captured figure.
+    it('sends the notes under the compensation the session captured, on the opening arm', async () => {
+        mocks.events = lane(3, 1);
+        nativeLiveGraphSession.compensationDelaysByStripId = new Map([[TARGET.trackId, 0.25]]);
+
+        await arm(0);
+
+        expect(scheduledIn(0).map((event) => event.time)).toEqual([1.25, 1.35, 1.45]);
+    });
+
     it('opens a pass by clearing each store whole and filling it to the lookahead', async () => {
         mocks.events = lane(80);
 
@@ -698,6 +730,38 @@ describe('the live MIDI writer', () => {
         expect(sink.sounding(60)).toBe(false);
         sink.render(2.9, 3);
         expect(sink.releases).toEqual([60]);
+    });
+
+    // A channel message holds no key, and its key fields are absent: read as a
+    // note it would land on key 0 of its channel, the key of the note it rides
+    // beside here, and take that note's partner or be released as it.
+    it('loops a controller and a bend under an open key 0 without pairing or releasing them as notes', async () => {
+        mocks.events = [
+            { time: 2.2, note: 0, isNoteOn: true },
+            { time: 2.4, note: 0, message: { kind: 'control-change', controller: 64, value: 127 } },
+            { time: 2.5, note: 0, message: { kind: 'pitch-bend', value: 12_000 } },
+            { time: 2.8, note: 0, isNoteOn: false, noteOnTime: 2.2 },
+        ];
+        nativeLiveGraphSession.loopRegion = { startSeconds: 2, endSeconds: 3, enabled: true };
+        nativeLiveGraphSession.loopEnabled = true;
+        const sink = persistentMidiSink(2);
+        await arm(2);
+
+        expect(nativeLiveMidiWriter.pass?.targets[0]?.loopNotePartners).toEqual([3, undefined, undefined, 0]);
+        const schedules = batches()
+            .flatMap((batch) => batch.commands)
+            .filter((command): command is AudioGraphScheduleMidiCommand => command.kind === 'schedule-midi');
+        const messages = schedules.flatMap((command) => command.notes.filter((event) => !isMidiNoteEvent(event)));
+        expect(messages).toEqual([
+            { time: 2.4, channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } },
+            { time: 2.5, channel: 0, message: { kind: 'pitch-bend', value: 12_000 } },
+        ]);
+        for (let wrap = 0; wrap < 2; wrap += 1) {
+            sink.render(2, 3);
+            await pump(2, wrap + 1);
+        }
+        expect(sink.releases).toEqual([0, 0]);
+        expect(sink.refusals()).toBe(0);
     });
 
     it('releases exactly once at each seam while reserving a real off beyond it', async () => {

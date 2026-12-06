@@ -13,6 +13,7 @@ import {
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../models/AgentResourceLimits';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
@@ -1101,7 +1102,7 @@ describe('submitAdmittedPromptRequest', () => {
         if (result.status !== 'awaiting-approval') {
             throw new Error(`Expected an approval preview, received ${result.status}`);
         }
-        const durableBefore = window.localStorage.getItem('sourdaw-agent-runs');
+        const durableBefore = readPersistedAgentRunText();
         const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
             throw new Error('Cancellation storage unavailable');
         });
@@ -1110,11 +1111,11 @@ describe('submitAdmittedPromptRequest', () => {
             'Agent run state could not be persisted locally'
         );
         expect(agentRunLifecycle.get(RUN_ID)?.phase).toBe('cancelled');
-        expect(window.localStorage.getItem('sourdaw-agent-runs')).toBe(durableBefore);
+        expect(readPersistedAgentRunText()).toBe(durableBefore);
         await cancelPendingChatActions({ confirmationId: result.confirmationId });
 
         expect(setItem).toHaveBeenCalledTimes(2);
-        expect(window.localStorage.getItem('sourdaw-agent-runs')).toContain('cancelled');
+        expect(readPersistedAgentRunText()).toContain('cancelled');
         expect(mocks.notifyAiChange).not.toHaveBeenCalled();
         setItem.mockRestore();
     });
@@ -1130,7 +1131,7 @@ describe('submitAdmittedPromptRequest', () => {
             throw new Error(`Expected an approval preview, received ${result.status}`);
         }
         const cleanup = vi.fn(() => {
-            expect(window.localStorage.getItem('sourdaw-agent-runs')).toContain('cancelled');
+            expect(readPersistedAgentRunText()).toContain('cancelled');
         });
         agentRunLifecycle.registerTemporaryAsset({
             runId: RUN_ID,
@@ -1323,6 +1324,35 @@ describe('submitAdmittedPromptRequest', () => {
             phase: 'waiting-for-approval',
             batches: [{ batchId: 'batch-1', status: 'waiting-for-approval' }],
         });
+    });
+
+    it('refuses a batch whose plan would hold more command ids than the run persists, before any card', async () => {
+        mocks.parseVersionedCommandBatchEnvelope.mockReturnValue({
+            status: 'valid',
+            envelope: {
+                runId: RUN_ID,
+                batchId: 'batch-1',
+                idempotencyKey: 'batch-key-1',
+                scope: authority.scope,
+                commands: Array.from({ length: 257 }, (_, index) => ({ commandId: `command-${String(index)}` })),
+            },
+        });
+
+        const result = await submitAdmittedPromptRequest({
+            prompt: 'Play',
+            source: 'prompt-bar',
+            actions: [action],
+            requiresConfirmation: true,
+        });
+
+        expect(result).toEqual({ status: 'rejected', runId: RUN_ID });
+        expect(mocks.notifyAiChange).toHaveBeenCalledWith(
+            "Command not executed: the run's plan cannot hold more than 256 entries in commandIds",
+            []
+        );
+        expect(pendingActionConfirmationStore.value?.confirmations ?? []).toEqual([]);
+        expect(mocks.executePromptActionGroup).not.toHaveBeenCalled();
+        expect(agentRunLifecycle.get(RUN_ID)).toMatchObject({ phase: 'failed', plan: null, batches: [] });
     });
 
     it('rejects a prompt longer than the configured request ceiling and reports the refusal', async () => {

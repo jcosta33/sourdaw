@@ -24,6 +24,7 @@ export { rearmCommittedTrackInputMonitoring } from './audioRecorder/rearmCommitt
 export { configureInputMonitoringProjectAccess } from './configureInputMonitoringProjectAccess';
 export { requestMicPermission } from './audioRecorder/requestMicPermission';
 
+export { acceptsSidechainInput } from './deviceCapabilities/acceptsSidechainInput';
 export { capturesNativeCalibration } from './deviceCapabilities/capturesNativeCalibration';
 export { classifyNoteReceivingDevice } from './deviceCapabilities/classifyNoteReceivingDevice';
 export { DRUM_KIT_DEFAULT_LEVEL_DB } from './deviceCapabilities/drumKitDefaultLevelDb';
@@ -31,11 +32,13 @@ export { isBuiltinSynthDevice } from './deviceCapabilities/isBuiltinSynthDevice'
 export { isBypassedNoteReceiver } from './deviceCapabilities/isBypassedNoteReceiver';
 export { findMidiTransformDevice } from './deviceCapabilities/findMidiTransformDevice';
 export { findPadOutputHost } from './deviceCapabilities/findPadOutputHost';
+export { getSidechainTargetCapability } from './deviceCapabilities/getSidechainTargetCapability';
 export { hasPadOutputHost } from './deviceCapabilities/hasPadOutputHost';
 export { hostsPadOutputs } from './deviceCapabilities/hostsPadOutputs';
 export { hostsStoredControllers } from './deviceCapabilities/hostsStoredControllers';
 export { isDrumDevice } from './deviceCapabilities/isDrumDevice';
 export { isMidiTransformDevice } from './deviceCapabilities/isMidiTransformDevice';
+export { isToasterDevice } from './deviceCapabilities/isToasterDevice';
 export { readDrumKitOutputGain } from './deviceCapabilities/readDrumKitOutputGain';
 export { readStoredControllerDefault } from './deviceCapabilities/readStoredControllerDefault';
 export { resolveDrumKitBy } from './deviceCapabilities/resolveDrumKitBy';
@@ -68,6 +71,8 @@ export { prepareCachedAudioBuffersFromIdb } from './prepareCachedAudioBuffersFro
 export { cachePreviewAudioBuffer } from './cachePreviewAudioBuffer';
 export { playCachedAudioBufferPreview } from './playCachedAudioBufferPreview';
 export { playAudioBufferPreview } from './playAudioBufferPreview';
+export { beginAudioPreviewIntent } from './beginAudioPreviewIntent';
+export { playAudioPreviewTone } from './playAudioPreviewTone';
 export { playExclusiveAudioBufferPreview } from './playExclusiveAudioBufferPreview';
 export { persistPreparedAudioBuffer } from './persistPreparedAudioBuffer';
 export { reclaimPreparedAudioBufferOrphans } from './reclaimPreparedAudioBufferOrphans';
@@ -100,9 +105,12 @@ export { discardDecodedAudioFile } from './discardDecodedAudioFile';
 export { discardDecodedAudioFileIfCurrent } from './discardDecodedAudioFileIfCurrent';
 
 export { updateDeviceParam } from './deviceControls/updateDeviceParam';
+export { updateDeviceParameters } from './deviceControls/updateDeviceParameters';
 export { captureDeviceParameterRuntimeWriteAuthority } from './deviceControls/captureDeviceParameterRuntimeWriteAuthority';
+export { captureNativeBuiltinParameterWriter } from './deviceControls/captureNativeBuiltinParameterWriter';
 export { writeNativeBuiltinParameters } from './deviceControls/writeNativeBuiltinParameters';
 export { holdWebFallbackDeviceParam } from './deviceControls/holdWebFallbackDeviceParam';
+export { applyRuntimeGrinderPreset } from './deviceControls/applyRuntimeGrinderPreset';
 export { updateDevicePatch } from './deviceControls/updateDevicePatch';
 export { scheduleDeviceParam } from './deviceControls/scheduleDeviceParam';
 export { scheduleDeviceKeyOn } from './deviceControls/scheduleDeviceKeyOn';
@@ -176,8 +184,8 @@ export { isDeviceCarriedByNativeSession } from './livePlayback/isDeviceCarriedBy
 export { startNativeGrandBoulePreviewNote } from './livePlayback/startNativeGrandBoulePreviewNote';
 // Published because the composition root decides which of the Tuner's two carriers publishes a reading.
 export { isTunerTelemetryNativelyOwned } from './livePlayback/isTunerTelemetryNativelyOwned';
-// Published because the MIDI module's live note sink needs the same answer the session's own sink reads.
-export { soundsNativeNotes } from './livePlayback/soundsNativeNotes';
+// Published because the MIDI module's live note sink admits a carried Crumbs sampler as well as a body that sounds notes.
+export { takesCarriedNativeNotes } from './livePlayback/takesCarriedNativeNotes';
 export { mirrorDeviceChainDelta } from './livePlayback/mirrorDeviceChainDelta';
 // Published because handleSetDeviceState needs the same bank-key-changed law mirrorDeviceChainDelta swaps on (#4203).
 export { projectsToDifferentNativeBank } from './livePlayback/projectsToDifferentNativeBank';
@@ -208,6 +216,7 @@ export { isRenderBusyError } from './offlineRender/isRenderBusyError';
 export { checkCancel } from './offlineRender/checkCancel';
 export { endExportCancellationScope } from './offlineRender/endExportCancellationScope';
 export { getAutoDetectedTailSeconds } from './offlineRender/getAutoDetectedTailSeconds';
+export { engineSampleRateOf } from './offlineRender/engineSampleRateOf';
 export { getDeviceChainTailSeconds } from './offlineRender/getDeviceChainTailSeconds';
 export { renderOffline } from './renderOffline';
 export { exportStems } from './exportStems';
@@ -263,6 +272,13 @@ export { matchesRuntimeDeviceChainTopology } from './matchesRuntimeDeviceChainTo
 
 export { captureOfflineRenderInput } from './offlineRender/captureOfflineRenderInput';
 export { captureOfflineRenderProjectSource } from './offlineRender/captureOfflineRenderProjectSource';
+export { readLiveOfflineRenderProjectModels } from './offlineRender/readLiveOfflineRenderProjectModels';
+export { captureOfflineRenderSessionSource } from './offlineRender/captureOfflineRenderSessionSource';
+export { readLiveOfflineRenderSessionModels } from './offlineRender/readLiveOfflineRenderSessionModels';
+export { describeSubgraphPrintInput } from './offlineRender/describeSubgraphPrintInput';
+export { selectSubgraphPrintInput } from './offlineRender/selectSubgraphPrintInput';
+export { subgraphPrintInputsMatch } from './offlineRender/subgraphPrintInputsMatch';
+export { subscribeSubgraphPrintInputStores } from './offlineRender/subscribeSubgraphPrintInputStores';
 export { findUnloadedHostedPluginDevices } from './offlineRender/findUnloadedHostedPluginDevices';
 export { renderOfflineInput } from './offlineRender/renderOfflineInput';
 

@@ -823,6 +823,15 @@ describe('lane open', () => {
         expect(parseOpenLaneArgs(args)).toEqual(expected);
     });
 
+    it.each(['kimi-k2.5', 'glm-5.3-flash', 'claude-sonnet-4.5', 'gpt-5.2-codex', 'kimi-thinking'])(
+        'accepts qualified public model %s',
+        (model) => {
+            expect(parseOpenLaneArgs(['1234', 'some-slug', '--type', 'fix', '--model', model])).toMatchObject({
+                model,
+            });
+        }
+    );
+
     it.each([
         [['0'], /purely numeric/],
         [['2206', '12'], /purely numeric/],
@@ -833,6 +842,7 @@ describe('lane open', () => {
         [['cleanup', '--model', 'glm 5.3'], /the lowercase public name of the model itself/],
         [['cleanup', '--model', 'builtin:glm-5.3'], /the lowercase public name of the model itself/],
         [['cleanup', '--model', 'glm_5.3'], /the lowercase public name of the model itself/],
+        [['1234', 'some-slug', '--type', 'fix', '--model', 'kimi'], /the lowercase public name of the model itself/],
         [['cleanup', '--model', '-glm'], /the lowercase public name of the model itself/],
         [['cleanup', '--model'], /--model requires the authoring model, e.g. glm-5.3-flash/],
         [

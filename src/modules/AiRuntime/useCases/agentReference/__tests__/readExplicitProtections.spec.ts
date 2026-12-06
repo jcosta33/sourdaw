@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type ProjectContext, type ProjectContextTrack } from '../../../models/ProjectContext';
-import { readExplicitProtections } from '../readExplicitProtections';
+import { inertProtectionClauses, readExplicitProtections } from '../readExplicitProtections';
 
 function createTrack(id: string, name: string, overrides: Partial<ProjectContextTrack> = {}): ProjectContextTrack {
     return {
@@ -207,6 +207,7 @@ describe('readExplicitProtections', () => {
             ['leave the first track alone', ['first track']],
             ['leave Keys as well as the first track alone', ['first track']],
             ['leave Keys along with the second track alone', ['second track']],
+            ['leave the 2nd track alone', ['2nd track']],
             ['leave Keys as well as the last one alone', ['last one']],
             ['leave the Keys alone except the second one', ['second one']],
             ['leave the next one alone', ['next one']],
@@ -410,6 +411,82 @@ describe('readExplicitProtections', () => {
             expect(readExplicitProtections('turn Drums down 3 dB except Bass', context)).toMatchObject({
                 protectedTrackIds: [bass.id],
             });
+        });
+
+        it.each(['turn Drums down 3 dB, not Keys', 'turn Drums down 3 dB and not Keys'])(
+            'names a track a coordinated bare not carves out of an instruction in "%s"',
+            (prompt) => {
+                expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual([keys.id]);
+            }
+        );
+
+        it.each([
+            'Keep Keys, not Bass, unchanged',
+            'keep Keys, not Bass, as is',
+            'turn Drums down 3 dB and keep Keys, not Bass, unchanged',
+        ])('keeps a keep clause whole across a coordinated not before its closing word in "%s"', (prompt) => {
+            expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual([keys.id]);
+        });
+
+        it.each([
+            'turn Drums down 3 dB, the problem is not Keys',
+            'turn Drums down 3 dB; what clashes is not the Keys',
+        ])('reads no carve-out from a not inside a clause in "%s"', (prompt) => {
+            expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual([]);
+        });
+
+        it.each([
+            'turn Drums down 3 dB and leave Bass alone, do not change Keys',
+            "turn Drums down 3 dB and leave Bass alone, don't touch Keys",
+        ])('reads a do not instruction as its own prohibition, not a carve-out, in "%s"', (prompt) => {
+            expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual([bass.id, keys.id]);
+        });
+
+        it.each([
+            'lower everything by 3 dB, skip Keys',
+            'lower everything by 3 dB, skipping Keys',
+            'lower everything by 3 dB, ignore Keys',
+            'lower everything by 3 dB, ignoring Keys',
+        ])('protects the track a skip verb sets aside in "%s"', (prompt) => {
+            expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual([keys.id]);
+        });
+
+        it.each([
+            ['Lower everything by 3 dB, skip Keys', [keys.id]],
+            ["Lower everything by 3 dB, and don't skip Keys", []],
+            ['Lower everything by 3 dB, and don’t skip Keys', []],
+            ['Lower everything by 3 dB, and dont skip Keys', []],
+            ['Lower everything by 3 dB, and do not skip Keys', []],
+            ['Lower everything by 3 dB, and do not ever skip Keys', []],
+            ['Lower everything by 3 dB, and never skip Keys', []],
+            ['Lower everything by 3 dB, and cannot skip Keys', []],
+            ["Lower everything by 3 dB, and won't skip Keys", []],
+            ['Lower everything by 3 dB, and wont skip Keys', []],
+            ["Lower everything by 3 dB, and shouldn't skip Keys", []],
+            ['Lower everything by 3 dB, and shouldnt skip Keys', []],
+            ['Lower everything by 3 dB, and just skip Keys', [keys.id]],
+            ['Lower everything by 3 dB, skipping Keys', [keys.id]],
+            ['Lower everything by 3 dB. Not skipping Keys.', []],
+            ['Lower everything by 3 dB without skipping Keys', []],
+            ['Lower everything by 3 dB, no skipping Keys', []],
+            ['Lower everything by 3 dB, ignore the Bass', [bass.id]],
+            ["Lower everything by 3 dB, and can't ignore the Bass", []],
+            ['Lower everything by 3 dB, and cant ignore the Bass', []],
+            ["Lower everything by 3 dB, and don't even ignore the Bass", []],
+            ['Lower everything by 3 dB, and do not just ignore the Bass', []],
+            ['Lower everything by 3 dB, ignoring the Bass', [bass.id]],
+            ['Lower everything by 3 dB without ignoring the Bass', []],
+            ["Lower everything by 3 dB, don't touch Drums, skip Keys", [drums.id, keys.id]],
+        ])('reads a skip verb a negation governs as an inclusion in "%s"', (prompt, protectedTrackIds) => {
+            expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual(protectedTrackIds);
+        });
+
+        it.each([
+            ['Do not change Keys, not Bass or Drums.', [keys.id, drums.id]],
+            ['Do not change Keys, not Bass, Drums.', [keys.id, drums.id]],
+            ['Do not change Keys and not Bass.', [keys.id]],
+        ])('keeps a prohibition whole across a coordinated not in "%s"', (prompt, protectedTrackIds) => {
+            expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual(protectedTrackIds);
         });
     });
 
@@ -1089,5 +1166,20 @@ describe('readExplicitProtections', () => {
         it('refuses a control on an unknown name', () => {
             expect(unresolvedIn('turn the Drums down 3 dB and leave the faders on Ghost alone')).toEqual(['Ghost']);
         });
+    });
+});
+
+describe('inertProtectionClauses', () => {
+    it.each([
+        [
+            'turn the Drums down 3 dB; keep the Gain Staging unchanged; leave Bass alone',
+            'keep the Gain Staging unchanged',
+        ],
+        ['turn the Drums down 3 dB and keep it "Warm"; leave Bass alone', 'keep it "Warm"'],
+        ['turn the Drums down 3 dB, keep the Kick level punchy', 'keep the Kick level punchy'],
+    ])('reads the whole inert clause of "%s"', (prompt, clause) => {
+        const start = prompt.indexOf(clause);
+
+        expect(inertProtectionClauses.read(prompt, context)).toEqual([{ start, end: start + clause.length }]);
     });
 });

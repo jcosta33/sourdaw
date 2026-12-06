@@ -16,7 +16,8 @@
 
 use crate::clap_gui::{GuiFixture, COMMAND_PARAM_ID, GUI};
 use crate::echo::{
-    Echo, ProcessCalls, CHANNELS, ECHO_FRAMES, GAIN_DEFAULT, GAIN_MAX, GAIN_MIN, LATENCY_FRAMES,
+    Echo, GainPoints, ProcessCalls, CHANNELS, ECHO_FRAMES, GAIN_DEFAULT, GAIN_MAX, GAIN_MIN,
+    LATENCY_FRAMES,
 };
 use crate::note_voice::NoteVoice;
 use crate::state::CHUNK_BYTES;
@@ -57,8 +58,13 @@ use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::string_sizes::{CLAP_NAME_SIZE, CLAP_PATH_SIZE};
 use clap_sys::version::CLAP_VERSION;
 use std::ffi::{c_char, c_void, CStr};
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::mem::size_of;
+use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Mutex;
 
 /// The class that renders offline when asked.
 pub const CLAP_PLUGIN_ID: &str = "com.sourdaw.harness-fx";
@@ -181,11 +187,76 @@ struct Departures {
 
 // ── Entry and factory ───────────────────────────────────────────────────
 
-unsafe extern "C" fn entry_init(_plugin_path: *const c_char) -> bool {
+/// Whether `clap_entry.init` is currently paired with no subsequent `deinit`.
+/// Checked on the audio thread in `process` using a single atomic load.
+static ENTRY_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Detects overlapping `entry_init` / `entry_deinit` calls across threads.
+static ENTRY_TRANSITION_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+/// Number of currently live `clap_plugin` instances created from this DSO.
+static LIVE_INSTANCES: AtomicU32 = AtomicU32::new(0);
+/// Number of `process` calls observed while `ENTRY_ACTIVE` was false.
+static PROCESS_WHILE_DEINITED: AtomicU32 = AtomicU32::new(0);
+/// Optional per-test lifecycle log file (`<plugin_path>.lifecycle`), enabled
+/// only when a test pre-creates that file inside its own temp directory.
+static LIFECYCLE_LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn record_lifecycle_event(event: &str) {
+    let slot = LIFECYCLE_LOG_PATH
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(path) = slot.as_ref() {
+        if let Ok(mut file) = OpenOptions::new().append(true).open(path) {
+            let line = format!("{event}\n");
+            let _ = file.write_all(line.as_bytes());
+        }
+    }
+}
+
+unsafe extern "C" fn entry_init(plugin_path: *const c_char) -> bool {
+    let overlapped = ENTRY_TRANSITION_IN_FLIGHT.swap(true, Ordering::SeqCst);
+    let mut fail_init = false;
+    if !plugin_path.is_null() {
+        // SAFETY: CLAP passes a NUL-terminated UTF-8 path to `clap_entry.init`.
+        if let Ok(path_str) = unsafe { CStr::from_ptr(plugin_path) }.to_str() {
+            let log_path = PathBuf::from(format!("{path_str}.lifecycle"));
+            let mut slot = LIFECYCLE_LOG_PATH
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if log_path.is_file() {
+                *slot = Some(log_path);
+            } else {
+                *slot = None;
+            }
+            drop(slot);
+            fail_init = Path::new(&format!("{path_str}.fail-init")).is_file();
+        }
+    }
+    if overlapped {
+        record_lifecycle_event("concurrent_entry_transition");
+    }
+    if fail_init {
+        record_lifecycle_event("entry_init_refused");
+        ENTRY_TRANSITION_IN_FLIGHT.store(false, Ordering::SeqCst);
+        return false;
+    }
+    ENTRY_ACTIVE.store(true, Ordering::SeqCst);
+    record_lifecycle_event("entry_init");
+    ENTRY_TRANSITION_IN_FLIGHT.store(false, Ordering::SeqCst);
     true
 }
 
-unsafe extern "C" fn entry_deinit() {}
+unsafe extern "C" fn entry_deinit() {
+    let overlapped = ENTRY_TRANSITION_IN_FLIGHT.swap(true, Ordering::SeqCst);
+    if overlapped {
+        record_lifecycle_event("concurrent_entry_transition");
+    }
+    if LIVE_INSTANCES.load(Ordering::SeqCst) > 0 {
+        record_lifecycle_event("deinit_while_live");
+    }
+    ENTRY_ACTIVE.store(false, Ordering::SeqCst);
+    record_lifecycle_event("entry_deinit");
+    ENTRY_TRANSITION_IN_FLIGHT.store(false, Ordering::SeqCst);
+}
 
 unsafe extern "C" fn entry_get_factory(factory_id: *const c_char) -> *const c_void {
     if factory_id.is_null() {
@@ -288,6 +359,8 @@ unsafe extern "C" fn create_plugin(
         instrument: departures.instrument,
         voice: NoteVoice::new(),
     }));
+    LIVE_INSTANCES.fetch_add(1, Ordering::SeqCst);
+    record_lifecycle_event("plugin_create");
     Box::into_raw(Box::new(clap_plugin {
         desc,
         plugin_data: instance as *mut c_void,
@@ -344,6 +417,11 @@ unsafe extern "C" fn init(plugin: *const clap_plugin) -> bool {
 unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
     if plugin.is_null() {
         return;
+    }
+    record_lifecycle_event("plugin_destroy");
+    LIVE_INSTANCES.fetch_sub(1, Ordering::SeqCst);
+    if PROCESS_WHILE_DEINITED.swap(0, Ordering::SeqCst) > 0 {
+        record_lifecycle_event("process_while_deinited");
     }
     // SAFETY: `plugin` is non-null and live until `destroy` returns.
     let data = unsafe { (*plugin).plugin_data };
@@ -441,7 +519,8 @@ unsafe extern "C" fn get_extension(
     ptr::null()
 }
 
-/// Apply the block's parameter writes, then render it. Allocation- and
+/// Render the block, applying each parameter write on the sample its event's
+/// `time` names. Allocation- and
 /// lock-free — pointer arithmetic over host-owned buffers only — save for a
 /// `Command` the editor class carries out (see [`crate::clap_gui`]).
 unsafe extern "C" fn process(
@@ -457,32 +536,44 @@ unsafe extern "C" fn process(
     };
     // SAFETY: `process` is valid for the duration of this call.
     let process = unsafe { &*process };
+    if !ENTRY_ACTIVE.load(Ordering::Relaxed) {
+        PROCESS_WHILE_DEINITED.fetch_add(1, Ordering::Relaxed);
+    }
     instance.echo.record_block_frames(process.frames_count);
     if instance.process_calls.this_call_fails() {
         return CLAP_PROCESS_ERROR;
     }
     // SAFETY: `in_events` is valid for the duration of this call.
-    unsafe { apply_parameter_events(instance, process.in_events) };
+    let mut gain_points = unsafe { read_parameter_events(instance, process.in_events) };
     if instance.instrument {
         // SAFETY: the event list and bus tables are valid for this call.
-        unsafe { render_notes(instance, process) };
+        unsafe { render_notes(instance, &mut gain_points, process) };
     } else {
         // SAFETY: the bus tables are valid for the duration of this call.
-        unsafe { render_block(&instance.echo, process) };
+        unsafe { render_block(&instance.echo, &mut gain_points, process) };
     }
+    // A block with no bus to render still ends on its last point.
+    gain_points.apply_all(&instance.echo);
     CLAP_PROCESS_CONTINUE
 }
 
+/// Collect the list's `Gain` points, each at its event's `time`, and carry out
+/// any editor `Command` at once.
+///
 /// # Safety
 /// `in_events`, when non-null, must be a live `clap_input_events`.
-unsafe fn apply_parameter_events(instance: &ClapInstance, in_events: *const clap_input_events) {
+unsafe fn read_parameter_events(
+    instance: &ClapInstance,
+    in_events: *const clap_input_events,
+) -> GainPoints {
+    let mut gain_points = GainPoints::new();
     if in_events.is_null() {
-        return;
+        return gain_points;
     }
     // SAFETY: the caller guarantees the list is live.
     let events = unsafe { &*in_events };
     let (Some(size), Some(get)) = (events.size, events.get) else {
-        return;
+        return gain_points;
     };
     // SAFETY: the list's own callbacks, called on the list they belong to.
     let count = unsafe { size(in_events) };
@@ -504,18 +595,19 @@ unsafe fn apply_parameter_events(instance: &ClapInstance, in_events: *const clap
         // `clap_event_param_value`.
         let event = unsafe { &*(header as *const clap_event_param_value) };
         if event.param_id == GAIN_PARAM_ID {
-            instance.echo.set_gain(event.value);
+            gain_points.push(header_ref.time, event.value);
         } else if event.param_id == COMMAND_PARAM_ID {
             if let Some(gui) = instance.gui.as_ref() {
                 gui.run_command(event.value);
             }
         }
     }
+    gain_points
 }
 
 /// # Safety
 /// The bus tables `process` names must be valid for its `frames_count`.
-unsafe fn render_block(echo: &Echo, process: &clap_process) {
+unsafe fn render_block(echo: &Echo, gain_points: &mut GainPoints, process: &clap_process) {
     if process.audio_outputs.is_null() || process.audio_outputs_count == 0 {
         return;
     }
@@ -547,6 +639,7 @@ unsafe fn render_block(echo: &Echo, process: &clap_process) {
                 *sample = unsafe { *source };
             }
         }
+        gain_points.apply_due(echo, frame as u32);
         let sample_out = echo.next_frame(sample_in);
         for (channel, sample) in sample_out.iter().enumerate() {
             // SAFETY: as above, for the output bus.
@@ -567,7 +660,11 @@ unsafe fn render_block(echo: &Echo, process: &clap_process) {
 /// # Safety
 /// The event list and the bus tables `process` names must be valid for its
 /// `frames_count`.
-unsafe fn render_notes(instance: &ClapInstance, process: &clap_process) {
+unsafe fn render_notes(
+    instance: &ClapInstance,
+    gain_points: &mut GainPoints,
+    process: &clap_process,
+) {
     if process.audio_outputs.is_null() || process.audio_outputs_count == 0 {
         return;
     }
@@ -587,9 +684,9 @@ unsafe fn render_notes(instance: &ClapInstance, process: &clap_process) {
         Some((size, get)) => (unsafe { size(process.in_events) }, Some(get)),
         None => (0, None),
     };
-    let gain = instance.echo.gain() as f32;
     let mut next_event = 0;
     for frame in 0..process.frames_count {
+        gain_points.apply_due(&instance.echo, frame);
         while let Some(get) = get.filter(|_| next_event < count) {
             // SAFETY: as above; `next_event` is below the list's own count.
             let header = unsafe { get(process.in_events, next_event) };
@@ -616,7 +713,7 @@ unsafe fn render_notes(instance: &ClapInstance, process: &clap_process) {
                 _ => {}
             }
         }
-        let level = instance.voice.level(gain);
+        let level = instance.voice.level(instance.echo.gain() as f32);
         for channel in 0..CHANNELS {
             // SAFETY: `channel < CHANNELS <= channel_count`, inside the channel table.
             let entry = unsafe { output.data32.add(channel) };
@@ -823,7 +920,7 @@ unsafe extern "C" fn param_flush(
     // SAFETY: the host passes the plugin it created.
     if let Some(instance) = unsafe { instance_of(plugin) } {
         // SAFETY: the host passes a live event list.
-        unsafe { apply_parameter_events(instance, in_events) };
+        unsafe { read_parameter_events(instance, in_events) }.apply_all(&instance.echo);
     }
 }
 

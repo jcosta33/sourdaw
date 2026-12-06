@@ -1,39 +1,49 @@
 import { logger } from '#/infra/logger/appLogger';
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
-import { cacheAudioBuffer, getCompensationDelay, getDeviceChainTailSeconds } from '#/modules/AudioEngine/useCases';
-import { getAutomationLanes } from '#/modules/Automation/useCases';
+import { engineRtDiagnosticsStore } from '#/modules/AudioEngine/stores';
+import {
+    cacheAudioBuffer,
+    engineSampleRateOf,
+    getCompensationDelay,
+    getDeviceChainTailSeconds,
+} from '#/modules/AudioEngine/useCases';
 import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import {
     captureProjectRevision,
+    captureRootDocumentHeads,
     captureProjectRootIdentity,
     projectRevisionMatchesLiveIgnoringSaveWrites,
 } from '#/modules/CrdtDocument/useCases';
+import { defaultExternalPluginTailState, externalPluginTailStore } from '#/modules/PluginHost/stores';
+import { refreshExternalPluginTails } from '#/modules/PluginHost/useCases';
 import { projectStore } from '#/modules/Project/stores';
 import { FREEZE_BAKE_VERSION } from '#/utils/frozenBufferTail';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { valuesEqual } from '#/utils/structuralEquality';
 
+import { type FreezeStateSnapshot } from '../../events/arrangementTrackSnapshots';
 import { updateTrack } from '../../repositories/track/updateTrack';
-import { computeTrackHash } from '../../services/computeTrackHash';
 import { getTrackEligibility } from '../../stores/trackEligibility';
-import { trackStore } from '../../stores/trackStore';
+import { trackStore, type Track } from '../../stores/trackStore';
 import { getPluginById } from '../getPluginById';
 
-import { assertFreezeMidiUnchanged } from './assertFreezeMidiUnchanged';
-import { assertFreezeSourceUnchanged } from './assertFreezeSourceUnchanged';
-import { assertRenderReadsHashedTrack } from './assertRenderReadsHashedTrack';
-import { confirmFreezeSourceBeforeRender } from './confirmFreezeSourceBeforeRender';
+import { assertFreezeSourceUnchangedUnlessRecording } from './assertFreezeSourceUnchangedUnlessRecording';
+import { captureFreezeRender, type FreezeRender } from './captureFreezeRender';
 import { detectSilentBake } from './detectSilentBake';
 import { freezeCompensationOmitTypes } from './freezeCompensationOmitTypes';
 import { freezeCompensationPinSeconds } from './freezeCompensationPinSeconds';
-import { captureFreezeMidi } from './freezeMidiSnapshot';
+import { freezeFieldsWrittenSince } from './freezeFieldsWrittenSince';
+import { freezeHeadsDiscarded } from './freezeHeadsDiscarded';
 import { captureFreezeStateSnapshot } from './freezeStateSnapshot';
 import { freezeStateSnapshotMatches } from './freezeStateSnapshotMatches';
 import { getFreezeRenderSpan } from './getFreezeRenderSpan';
+import { readDocumentFreezeStatus } from './readDocumentFreezeStatus';
+import { refuseFreezeCommit } from './refuseFreezeCommit';
 import { rememberSettledFreezeState } from './rememberSettledFreezeState';
 import { renderTrackOffline, type RenderScheduleTally } from './renderOffline';
 import { restoreCancelledFreeze } from './restoreCancelledFreeze';
 import { settledBeforeFreeze } from './settledBeforeFreeze';
+import { showsFreezeTaskState } from './showsFreezeTaskState';
 
 export const activeFreezeTasks = new Map<string, AbortController>();
 
@@ -42,13 +52,23 @@ type FreezeTaskIdentity = {
     projectId: number;
     rootIdentity: string;
     trackId: string;
+    /** The freezing state this task wrote; null when the track vanished before it could be read. */
+    pendingFreeze: FreezeStateSnapshot | null;
+    /** The settled state the document still holds when a rebase drops the freezing write. */
+    previousFreeze: FreezeStateSnapshot;
+    /**
+     * The root document's heads as of this task's last accepted write; a freeze-field write after them
+     * is someone else's. Moved forward after each progress write, so a move of the track the task
+     * already accepted stops hiding later field writes behind the row it reinserted.
+     */
+    documentHeads: string[];
 };
 
 function isEligibleActiveProjectTrack({
     projectId,
     rootIdentity,
     trackId,
-}: Omit<FreezeTaskIdentity, 'abortController'>): boolean {
+}: Pick<FreezeTaskIdentity, 'projectId' | 'rootIdentity' | 'trackId'>): boolean {
     const activeProject = projectStore.value;
     const activeState = trackStore.value;
     if (
@@ -67,8 +87,59 @@ function isEligibleActiveProjectTrack({
     );
 }
 
-function isCurrentFreezeTask(task: FreezeTaskIdentity): boolean {
+function isRegisteredFreezeTask(task: FreezeTaskIdentity): boolean {
     return activeFreezeTasks.get(task.trackId) === task.abortController && isEligibleActiveProjectTrack(task);
+}
+
+/**
+ * Gates every write that lands after an await. A synced write from a collaborator runs no local
+ * action, so it never cancels this task: the live track must still show the freezing state this task
+ * wrote (or, once an inbound change rebased that write away, the settled state it started from), and
+ * any other freeze state, local or remote, stops the write. So does any write to the track's freeze
+ * fields found in the document since the task's last own write, even one whose value equals the
+ * settled state: the document records who wrote, a value cannot.
+ *
+ * The one foreign write accepted is a collaborator starting its own freeze of this track: a write that
+ * leaves the track in status 'freezing', whatever its freezeId or renderProgress, is not a departure,
+ * so this task stays current and the last writer wins. It is accepted by adopting that state as the one
+ * this task tracks and moving the heads past it, so a later foreign unfreeze, failure, commit or stale
+ * is still refused. Heads the document no longer holds (a rollback) are never accepted.
+ *
+ * The source-edit refusal and the failure path use `isRegisteredFreezeTask` instead, so a local edit
+ * that reset the track still reports why.
+ */
+function isCurrentFreezeTask(task: FreezeTaskIdentity): boolean {
+    if (!isRegisteredFreezeTask(task) || !task.pendingFreeze) {
+        return false;
+    }
+    const liveTrack = trackStore.value?.tracks.find((candidate) => candidate.id === task.trackId);
+    if (liveTrack === undefined) {
+        return false;
+    }
+    if (freezeFieldsWrittenSince(task.documentHeads, task.trackId)) {
+        return adoptPeerFreeze(task, liveTrack);
+    }
+    return showsFreezeTaskState(liveTrack, { pendingFreeze: task.pendingFreeze, previousFreeze: task.previousFreeze });
+}
+
+function adoptPeerFreeze(task: FreezeTaskIdentity, liveTrack: Track): boolean {
+    const leavesTrackFreezing =
+        liveTrack.freezeState.status === 'freezing' && readDocumentFreezeStatus(task.trackId) === 'freezing';
+    if (!leavesTrackFreezing || freezeHeadsDiscarded(task.documentHeads, task.trackId)) {
+        return false;
+    }
+    task.pendingFreeze = captureFreezeStateSnapshot(liveTrack);
+    task.documentHeads = captureRootDocumentHeads();
+    return true;
+}
+
+/**
+ * Whether the finished render must not commit. The recording refusal runs first because it reports
+ * why a recording start reset the track; any other departure from the freezing state, a
+ * collaborator's unfreeze included, ends the task silently.
+ */
+function refuseLateFreezeCommit(task: FreezeTaskIdentity): boolean {
+    return refuseFreezeCommit(task.trackId, () => isRegisteredFreezeTask(task)) || !isCurrentFreezeTask(task);
 }
 
 function clearFreezeTaskIfCurrent(trackId: string, abortController: AbortController): void {
@@ -76,6 +147,36 @@ function clearFreezeTaskIfCurrent(trackId: string, abortController: AbortControl
         activeFreezeTasks.delete(trackId);
         settledBeforeFreeze.delete(trackId);
     }
+}
+
+/**
+ * How far past the content a take has to ring. This used to be a substring
+ * test on the device type that no descriptor fed, so it could not see the Dutch
+ * Oven or Bacteria and shrank with tempo because beats are not seconds.
+ *
+ * A hosted plugin's tail moves with its preset, and a VST3 plugin never says
+ * so, so ask each loaded instance now, as an export does, and size from what it
+ * answers. Null when the freeze was cancelled or superseded during the refresh.
+ */
+async function readFreezeTailSeconds(freezeRender: FreezeRender, task: FreezeTaskIdentity): Promise<number | null> {
+    await refreshExternalPluginTails();
+    if (!isRegisteredFreezeTask(task)) {
+        return null;
+    }
+    const { target, source } = freezeRender;
+    return getDeviceChainTailSeconds({
+        devices: target.devices,
+        automationLanes: source.project.automationLanes.filter((lane) => lane.trackId === target.id),
+        tailForDeviceType: (deviceType) => getPluginById(deviceType)?.tail,
+        hostedTailSamplesByInstanceId: (externalPluginTailStore.value ?? defaultExternalPluginTailState)
+            .tailSamplesByInstanceId,
+        engineSampleRate: engineSampleRateOf(engineRtDiagnosticsStore.value),
+    }).seconds;
+}
+
+function captureLiveFreezeState(trackId: string): ReturnType<typeof captureFreezeStateSnapshot> | null {
+    const liveTrack = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+    return liveTrack ? captureFreezeStateSnapshot(liveTrack) : null;
 }
 
 export async function freezeTrack(trackId: string, freezeIdOverride?: string): Promise<boolean> {
@@ -106,52 +207,46 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
     }
     const abortController = new AbortController();
     activeFreezeTasks.set(trackId, abortController);
-    const taskIdentity = {
-        abortController,
-        projectId: project.createdAt,
-        rootIdentity: captureProjectRootIdentity(),
-        trackId,
-    };
+    const projectId = project.createdAt;
+    const rootIdentity = captureProjectRootIdentity();
     const sourceRevision = captureProjectRevision();
 
     updateTrack(trackId, (time) => ({
         ...time,
         freezeState: { ...time.freezeState, status: 'freezing', renderProgress: 0 },
     }));
-    const pendingTrack = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
-    const pendingFreeze = pendingTrack ? captureFreezeStateSnapshot(pendingTrack) : null;
+    const pendingFreeze = captureLiveFreezeState(trackId);
+    const taskIdentity: FreezeTaskIdentity = {
+        abortController,
+        projectId,
+        rootIdentity,
+        trackId,
+        pendingFreeze,
+        previousFreeze,
+        documentHeads: captureRootDocumentHeads(),
+    };
 
     try {
-        const hash = await computeTrackHash(track.clips, track.devices);
-        // Re-hashes the live source: the render reads it, not `track`. The check that follows is
-        // synchronous and the MIDI capture and render call come straight after it, so no edit can
-        // land between the last live read and the render's own.
-        const hashedTrack = await confirmFreezeSourceBeforeRender(trackId, hash, isCurrentFreezeTask, taskIdentity);
-        if (!hashedTrack) {
+        // One synchronous read of everything the render reads, signed as it is read. The render
+        // consumes this capture, never the live stores, so no edit can reach the take after it.
+        const freezeRender = captureFreezeRender(trackId);
+        // How far past the content this take has to ring; see `readFreezeTailSeconds`. Its refresh
+        // awaits the host, so it runs after the capture: the tail is sized from the captured devices
+        // and lanes, and an edit landing during the refresh is refused by the commit's signature check.
+        const tailSeconds = await readFreezeTailSeconds(freezeRender, taskIdentity);
+        if (tailSeconds === null) {
             return false;
         }
-        assertRenderReadsHashedTrack(hashedTrack);
 
         const { startBeat, endBeat } = getFreezeRenderSpan(track.clips);
-
-        // How far past the content this take has to ring, read from the same
-        // device tail declarations the export path evaluates. This used to be a
-        // substring test on the device type — 8 beats for an id containing
-        // "reverb" or "delay", 4 for anything else — which no descriptor fed, so
-        // it could not see the Dutch Oven or Bacteria at all, and which shrank
-        // with tempo because beats are not seconds.
-        const tailSeconds = getDeviceChainTailSeconds({
-            devices: track.devices,
-            automationLanes: getAutomationLanes().filter((lane) => lane.trackId === track.id),
-            tailForDeviceType: (deviceType) => getPluginById(deviceType)?.tail,
-        }).seconds;
-
         let scheduleTally: RenderScheduleTally = { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [] };
-        // Read synchronously before the render call: the render reads the MIDI store when it starts,
-        // after the digest's await, so an earlier capture could miss rows written while hashing.
-        const renderedMidi = captureFreezeMidi(track.clips);
-        const renderedBuffer = await renderTrackOffline(track, startBeat, endBeat, {
+        const renderedBuffer = await renderTrackOffline(freezeRender.target, startBeat, endBeat, {
             tailSeconds,
+            // The buffer keeps the delay it prints at its head (replay depends on it), so the
+            // content runs that long past the region end; the render reaches that far, from the
+            // same device latencies it aligns its strips by.
+            extendByPrintedLatency: true,
+            captured: freezeRender,
             onScheduled: (tally) => {
                 scheduleTally = tally;
             },
@@ -171,10 +266,11 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
                         freezeState: { ...time.freezeState, renderProgress: param },
                     }));
                 });
+                taskIdentity.documentHeads = captureRootDocumentHeads();
             },
         });
 
-        if (!isCurrentFreezeTask(taskIdentity)) {
+        if (!isRegisteredFreezeTask(taskIdentity)) {
             return false;
         }
 
@@ -207,13 +303,13 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
             throw new Error(silentBake.message);
         }
 
-        await assertFreezeSourceUnchanged(trackId, hash);
-        if (!isCurrentFreezeTask(taskIdentity)) {
+        // Synchronous from here to the commit write: no await can let a note or a recording start land in between.
+        assertFreezeSourceUnchangedUnlessRecording(trackId, freezeRender.signature, () =>
+            isRegisteredFreezeTask(taskIdentity)
+        );
+        if (refuseLateFreezeCommit(taskIdentity)) {
             return false;
         }
-
-        // Synchronous from here to the commit write: no await can let a note land in between.
-        assertFreezeMidiUnchanged(renderedMidi);
 
         const renderedAt = Date.now();
         // Resolved by the command layer when this runs as an action, so the handler's
@@ -227,10 +323,13 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
         // Pin omittedDelay − liveDelay (clamped at 0): plugin/bridge residual
         // when another track owns session max, or the full omitted figure when
         // this track is session max (live = 0).
-        const liveDelay = getCompensationDelay(trackId);
+        // Both figures read the device latencies the render aligned its strips by, not the live ones.
+        const liveDelay = getCompensationDelay(trackId, undefined, undefined, scheduleTally.compensationInput);
         const omittedDelay = getCompensationDelay(
             trackId,
-            freezeCompensationOmitTypes(track.devices, scheduleTally.withheldDeviceTypes)
+            freezeCompensationOmitTypes(track.devices, scheduleTally.withheldDeviceTypes),
+            undefined,
+            scheduleTally.compensationInput
         );
         const compensationSeconds = freezeCompensationPinSeconds(liveDelay, omittedDelay);
 
@@ -243,7 +342,7 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
                     status: 'frozen',
                     freezeId,
                     frozenBufferId: freezeId,
-                    sourceContentHash: hash,
+                    sourceContentHash: freezeRender.signature,
                     compensationSeconds,
                     renderSettings: {
                         sampleRate: renderedBuffer.sampleRate,
@@ -254,7 +353,7 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
                         // duration; converting it through tempo twice was what let
                         // the recorded number describe a different length than the
                         // one on disk.
-                        tailLengthSeconds: tailSeconds,
+                        tailLengthSeconds: tailSeconds + (scheduleTally.printedLatencySeconds ?? 0),
                         bakeVersion: FREEZE_BAKE_VERSION,
                     },
                     renderedAt,
@@ -289,7 +388,7 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
             const current = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
             return (
                 !abortController.signal.aborted &&
-                isCurrentFreezeTask(taskIdentity) &&
+                isRegisteredFreezeTask(taskIdentity) &&
                 projectRevisionMatchesLiveIgnoringSaveWrites(sourceRevision) &&
                 current !== undefined &&
                 valuesEqual(captureFreezeStateSnapshot(current), snapshot)

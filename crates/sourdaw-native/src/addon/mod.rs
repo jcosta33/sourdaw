@@ -202,9 +202,11 @@ impl SourdawNative {
             Arc::clone(&singletons.app_state.engine_plugins),
         );
         crate::commands::midi_watcher::start(Arc::clone(&events));
+        crate::commands::dormant_reattach::start(Arc::downgrade(&singletons));
         crate::host::plugin_parameter_events::start(
             events,
             Arc::clone(&singletons.app_state.engine_plugins),
+            Arc::clone(&singletons.app_state.plugins),
         );
 
         Ok(Self {
@@ -266,7 +268,7 @@ impl SourdawNative {
         Ok(())
     }
 
-    /// Give the Linux VST3 `IRunLoop` one pass on the shell's main thread.
+    /// Give the Linux VST3 and CLAP editor run loops one pass on the shell's main thread.
     ///
     /// The shell calls this from its own loop while any editor is open. A
     /// plugin's X11 event handlers and timers are the host's to dispatch, and
@@ -275,11 +277,19 @@ impl SourdawNative {
     /// costs a poll with a zero timeout. Returns how many callbacks ran, which
     /// is what makes the wiring observable from the shell's specs.
     ///
-    /// Present on every platform so the shell has one surface to call; nothing
-    /// registers a run loop off Linux, so the pass finds nothing there.
+    /// Present on every platform so the shell has one surface to call. The
+    /// Unix pump has no registered loops off Linux, and other platforms
+    /// return zero without polling.
     #[napi]
     pub fn service_plugin_editor_run_loops(&self) -> u32 {
-        daw_plugin_host::vst3_run_loop::service_editor_run_loops() as u32
+        #[cfg(unix)]
+        {
+            daw_plugin_host::editor_run_loop::service_editor_run_loops() as u32
+        }
+        #[cfg(not(unix))]
+        {
+            0
+        }
     }
 
     /// The shell reports that the OS ended a plugin editor window (title-bar
@@ -298,7 +308,8 @@ impl SourdawNative {
             windows.as_ref(),
             &self.singletons.app_state,
             &*self.singletons.events,
-        );
+        )
+        .await;
     }
 
     /// Run the process-exit cascade: cancel every offline render and wait for
@@ -794,6 +805,24 @@ impl SourdawNative {
     }
 
     #[napi]
+    pub async fn format_plugin_parameter_value(
+        &self,
+        instance_id: String,
+        param_id: u32,
+        value: f64,
+    ) -> Result<Value> {
+        json(reason(
+            commands::plugins::format_plugin_parameter_value(
+                PluginInstanceId(instance_id),
+                param_id,
+                value,
+                &self.singletons.app_state,
+            )
+            .await,
+        )?)
+    }
+
+    #[napi]
     pub async fn get_plugin_state_bytes(&self, instance_id: String) -> Result<Buffer> {
         Ok(Buffer::from(reason(
             commands::plugins::get_plugin_state_bytes(
@@ -974,6 +1003,8 @@ impl SourdawNative {
     /// PCM; a refused batch is an error carrying the batch's refusal reasons.
     /// `render_id`, when given, is what `cancel_graph_offline` names to stop
     /// it; a cancelled render's error starts `offline-render-cancelled`.
+    /// `prints_compensation_head` set trims the master's compensation depth
+    /// from the head, so the PCM starts on the master's timeline frame zero.
     #[napi]
     pub async fn render_graph_offline(
         &self,
@@ -981,6 +1012,7 @@ impl SourdawNative {
         frames: u32,
         sample_rate: f64,
         render_id: Option<String>,
+        prints_compensation_head: Option<bool>,
     ) -> Result<Buffer> {
         let windows = self.window_host();
         Ok(Buffer::from(reason(
@@ -989,6 +1021,7 @@ impl SourdawNative {
                 frames,
                 sample_rate,
                 render_id,
+                prints_compensation_head,
                 windows.as_ref(),
                 &self.singletons.app_state,
             )

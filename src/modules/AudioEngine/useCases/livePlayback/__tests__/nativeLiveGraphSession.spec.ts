@@ -29,6 +29,7 @@ import {
     type AudioGraphCommandBatch,
 } from '../../../models/AudioGraphBackend';
 import { type EngineTransportMaps, type EngineTransportPosition } from '../../../models/EngineTransportPosition';
+import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { getEngineTransportPosition } from '../../../repositories/engineTransport/getEngineTransportPosition';
 import { type SetEngineTransportMapsResult } from '../../../repositories/engineTransport/setEngineTransportMaps';
 import { withNativeTimelineMaterialTransport } from '../../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
@@ -41,6 +42,7 @@ import {
     type OfflinePpqEndpointProjector,
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
+import { updateDeviceBypass } from '../../deviceControls/updateDeviceBypass';
 import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
 import { masterGainState } from '../../engineAccess/masterGainState';
 import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
@@ -155,6 +157,13 @@ const mocks = vi.hoisted(() => ({
      */
     carriedClaims: [] as { ids: string[]; appliesBefore: number }[],
     notifyUser: vi.fn<(message: string, level: string) => void>(),
+    /**
+     * How many batches had been applied each time the session asked for the
+     * `plugins-attached` subscription. The subscription's own idempotence and
+     * payload law are proven where it lives; what this file owns is that a
+     * session asks before the batch whose refused attach the event answers.
+     */
+    attachmentWatchAppliesBefore: [] as number[],
 }));
 
 vi.mock('../../../repositories/nativeGraph/probeNativeGraphTransport', () => ({
@@ -276,6 +285,11 @@ vi.mock('../../../repositories/nativeGraph/createNativeLiveGraphBackend', async 
         },
     };
 });
+vi.mock('../watchNativePluginAttachments', () => ({
+    watchNativePluginAttachments: () => {
+        mocks.attachmentWatchAppliesBefore.push(mocks.applyGraphCommands.mock.calls.length);
+    },
+}));
 vi.mock('../../trackAudioControls/setNativeCarriedTracks', () => ({
     setNativeCarriedTracks: (trackIds: ReadonlySet<string>) => mocks.setNativeCarriedTracks(trackIds),
 }));
@@ -286,7 +300,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 // file observes is the native half it queues on the session chain. Doubled so
 // the real door can run without standing up a Web Audio graph.
 vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: { updateDeviceParam: vi.fn(), updateDevicePatch: vi.fn() },
+    audioEngine: { updateDeviceParam: vi.fn(), updateDevicePatch: vi.fn(), updateDeviceBypass: vi.fn() },
 }));
 vi.mock('../projectLiveGraphTopology', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../projectLiveGraphTopology')>();
@@ -686,6 +700,7 @@ beforeEach(async () => {
     mocks.markExternalPluginEngineAttached.mockReset();
     mocks.openedBackends = [];
     mocks.wireCalls = [];
+    mocks.attachmentWatchAppliesBefore = [];
     mocks.carriedClaims = [];
     mocks.notifyUser.mockClear();
     mocks.setNativeCarriedTracks.mockReset();
@@ -708,6 +723,7 @@ beforeEach(async () => {
     nativeLiveGraphSession.orphanedBackend = null;
     nativeLiveGraphSession.audibleCarrier = false;
     nativeLiveGraphSession.programmeCarrier = false;
+    nativeLiveGraphSession.compensationDelaysByStripId = new Map();
     nativeLiveGraphSession.auditionOwner = null;
     nativeLiveGraphSession.auditionRestorationOwner = null;
     nativeLiveGraphSession.auditionOutputSuppressed = false;
@@ -729,6 +745,7 @@ beforeEach(async () => {
     // decide who drives a device parameter — a case inheriting the previous
     // one's would silence an IPC write for a strip this session never claimed.
     nativeLiveGraphSession.carriedStripIds = new Set();
+    nativeLiveGraphSession.downstreamStripIds = new Set();
     nativeLiveGraphSession.pending = Promise.resolve();
     nativeLiveGraphSession.livenessWatch = null;
     // The fader's position is module state too, and every batch below states
@@ -879,6 +896,20 @@ describe('startNativeLiveGraphSession', () => {
         });
 
         expect(mocks.markExternalPluginEngineAttached.mock.calls).toEqual([[{ instanceId: 'inst-rolled' }]]);
+    });
+
+    // A batch's refused attach can be resolved natively before the batch even
+    // answers, and that later attach is reported only on `plugins-attached`:
+    // a session that subscribed after its first batch would miss it.
+    it('asks for the plugins-attached subscription before its first topology batch', async () => {
+        await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(mocks.applyGraphCommands).toHaveBeenCalled();
+        expect(mocks.attachmentWatchAppliesBefore[0]).toBe(0);
     });
 
     it('corrects nothing when the start attached no instances', async () => {
@@ -1281,6 +1312,22 @@ describe('startNativeLiveGraphSession', () => {
             expect.objectContaining({ kind: 'set-track-output', trackId: 'audio-1' }),
             expect.objectContaining({ kind: 'set-track-output', trackId: 'bus-1' }),
         ]);
+    });
+
+    // The notes and automation of this play read the figure its clips were placed with, so the
+    // session has to hold the installed programme's own map, not a live read taken later.
+    it('holds the compensation the installed programme placed its clips with', async () => {
+        const placedWith = new Map([['audio-1', 0.3]]);
+        mocks.programmeOverride = { ...PLAYING_PROGRAMME, compensationDelaysByStripId: placedWith };
+        trackStore.set({
+            tracks: [createTrack({ id: 'audio-1' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+
+        expect(nativeLiveGraphSession.compensationDelaysByStripId).toEqual(new Map([['audio-1', 0.3]]));
     });
 
     it('installing a new session disposes the orphan, which has nothing left to park', async () => {
@@ -1978,6 +2025,105 @@ describe('startNativeLiveGraphSession', () => {
         expect([...nativeLiveGraphSession.carriedStripIds]).toEqual([]);
     });
 
+    it.each([0, 0.5])(
+        'writes realized EQ on the routed bus, send return and Master with send level %s',
+        async (sendLevel) => {
+            const eqDevice = (id: string): Device => ({
+                id,
+                name: 'EQ',
+                type: 'builtin-eq',
+                bypassed: false,
+                parameterValues: {},
+            });
+            const routed = { trackId: 'routed', deviceId: 'routed-eq' };
+            const sendReturn = { trackId: 'return', deviceId: 'return-eq' };
+            const master = { trackId: 'master', deviceId: 'master-eq' };
+            const nativeTargets = [routed, sendReturn, master];
+            const bypassTargets = [sendReturn, master];
+            mocks.programmeOverride = PLAYING_PROGRAMME;
+            vi.mocked(audioEngine.updateDeviceParam).mockClear();
+            vi.mocked(audioEngine.updateDeviceBypass).mockClear();
+            trackStore.set({
+                tracks: [
+                    createTrack({ id: 'audio-1', outputId: routed.trackId }),
+                    createTrack({
+                        id: routed.trackId,
+                        kind: 'bus',
+                        outputId: master.trackId,
+                        sends: [{ busId: sendReturn.trackId, level: sendLevel, preFader: false }],
+                        devices: [eqDevice(routed.deviceId), eqDevice('omitted-eq')],
+                    }),
+                    createTrack({
+                        id: sendReturn.trackId,
+                        kind: 'bus',
+                        outputId: master.trackId,
+                        devices: [eqDevice(sendReturn.deviceId)],
+                    }),
+                    createTrack({ id: master.trackId, kind: 'master', devices: [eqDevice(master.deviceId)] }),
+                    createTrack({ id: 'idle', kind: 'bus', outputId: master.trackId, devices: [eqDevice('idle-eq')] }),
+                ],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+            mocks.applyGraphCommands.mockResolvedValueOnce({
+                ...APPLIED,
+                reports: [
+                    { kind: 'track', id: 'audio-1', deviceIds: [] },
+                    { kind: 'bus', id: routed.trackId, deviceIds: [routed.deviceId] },
+                    { kind: 'bus', id: sendReturn.trackId, deviceIds: [sendReturn.deviceId] },
+                    { kind: 'track', id: master.trackId, deviceIds: [master.deviceId] },
+                    { kind: 'bus', id: 'idle', deviceIds: ['idle-eq'] },
+                ],
+            });
+
+            const result = await startHeldSession({
+                positionSeconds: 0,
+                transportMaps: FLAT_MAPS,
+                sampleRate: SAMPLE_RATE,
+            });
+            expect(result.outcome).toBe('started');
+            expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set(['audio-1']));
+            expect(isDeviceCarriedByNativeSession(master.trackId, master.deviceId)).toBe(false);
+            expect(topologyWireCommands()).toContainEqual({
+                kind: 'add-send',
+                trackId: routed.trackId,
+                busId: sendReturn.trackId,
+                tap: 'post-fader',
+                level: sendLevel,
+            });
+
+            for (const { trackId, deviceId } of [
+                ...nativeTargets,
+                { trackId: routed.trackId, deviceId: 'omitted-eq' },
+                { trackId: 'idle', deviceId: 'idle-eq' },
+            ]) {
+                updateDeviceParam(trackId, deviceId, 'eq-high-gain', -6);
+                expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(trackId, deviceId, 'eq-high-gain', -6);
+            }
+            for (const { trackId, deviceId } of bypassTargets) {
+                updateDeviceBypass(trackId, deviceId, true);
+                expect(audioEngine.updateDeviceBypass).toHaveBeenCalledWith(trackId, deviceId, true);
+            }
+            await nativeLiveGraphSession.pending;
+
+            const writes = mocks.applyGraphCommands.mock.calls
+                .flatMap(([input]) => (input.batch as NativeGraphWireBatch).commands)
+                .filter((command) => command.kind === 'set-device-parameters' || command.kind === 'set-device-bypass');
+            expect(writes).toEqual([
+                ...nativeTargets.map((target) => ({
+                    kind: 'set-device-parameters',
+                    ...target,
+                    values: { high_gain: -6 },
+                })),
+                ...bypassTargets.map((target) => ({ kind: 'set-device-bypass', ...target, bypassed: true })),
+            ]);
+
+            await stopNativeLiveGraphSession({ positionSeconds: 0 });
+            expect(mocks.setNativeCarriedTracks).toHaveBeenLastCalledWith(new Set());
+            expect(isDeviceCarriedByNativeSession(master.trackId, master.deviceId, 'signal-path')).toBe(false);
+        }
+    );
+
     it('leaves an armed track on auto monitoring open, because auto is monitoring while it is armed', async () => {
         // `auto` is the default a track ships with, so a session reading only
         // `inputMonitoring === 'on'` would gate every armed track shut. The live
@@ -2283,7 +2429,13 @@ describe('startNativeLiveGraphSession', () => {
                     kind: 'midi',
                     devices: [
                         { id: 'ferm-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
-                        { id: 'filt-1', name: 'Filter', type: 'builtin-filter', bypassed: false, parameterValues: {} },
+                        {
+                            id: 'pan-1',
+                            name: 'Auto-Pan',
+                            type: 'builtin-autopan',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
                     ],
                     clips: [midiClip('clip-1', 'midi-1')],
                 }),

@@ -5,16 +5,11 @@ import {
     type AgentRunPendingEffectRecovery,
     type AgentRunPreparedStemImportRecoveryCapsule,
 } from '../../models/AgentRun';
+import { MAX_PLAN_APPLICATION_TOOL_RECEIPTS, MAX_PLAN_CAPABILITIES } from '../../models/AgentRunPlanBounds';
 import { APPLICATION_TOOL_RECEIPT_MAX_BYTES, type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
 import { MISSING_EXACT_CHECKPOINT_RECOVERY_REASON } from '../../models/GetPendingEffectRecoveryPolicy';
 import { agentRunLifecycle } from '../../useCases/agentRunLifecycle';
-import {
-    MAX_PLAN_APPLICATION_TOOL_RECEIPTS,
-    MAX_PLAN_CAPABILITIES,
-    persistAgentRunState,
-    readAgentRunState,
-    sanitizeAgentRunState,
-} from '../agentRunStore';
+import { persistAgentRunState, readAgentRunState, sanitizeAgentRunState } from '../agentRunStore';
 import { selectAgentRunPendingEffectRecoveries } from '../selectAgentRunPendingEffectRecoveries';
 
 const grants = {
@@ -343,7 +338,7 @@ describe('agentRunStore', () => {
                 budgets: { limits: {}, consumed: {} },
                 createdAt: 1,
             })
-        ).toThrow('Agent run state contains data outside the persistent schema bounds');
+        ).toThrow('the run cannot be written because reading it back would drop it');
 
         expect(() =>
             agentRunLifecycle.create({
@@ -359,7 +354,9 @@ describe('agentRunStore', () => {
                 budgets: { limits: {}, consumed: {} },
                 createdAt: 1,
             })
-        ).toThrow('Agent run state contains data outside the persistent schema bounds');
+        ).toThrow('the run cannot be written because reading it back would drop it');
+        expect(agentRunLifecycle.get('point-protected-run')).toBeNull();
+        expect(agentRunLifecycle.get('negative-target-run')).toBeNull();
     });
 
     it('rejects malformed and duplicate prepared-stem recovery capsules', () => {

@@ -6,6 +6,7 @@ const transientProofReasons: readonly RegExp[] = [
     /^lsof-live-pid-missing:/,
     /^lsof-missed-pid-exited:/,
     /^lsof-missed-pid-heir:/,
+    /^lsof-inspected-pid-left:/,
     /^lsof-fields-unusable:descriptor-type-missing$/,
     /^file-census-time-bound$/,
     /^process-users-unavailable$/,
@@ -17,6 +18,12 @@ const transientProofReasons: readonly RegExp[] = [
 export function areTransientProofReasons(reasons: readonly string[]): boolean {
     return (
         reasons.length > 0 && reasons.every((reason) => transientProofReasons.some((pattern) => pattern.test(reason)))
+    );
+}
+
+export function isDarwinExternalBorrowerProof(reasons: readonly string[]): boolean {
+    return (
+        reasons.length === 1 && /^darwin-external-file-holders:pid=[1-9]\d*(?:,[1-9]\d*){0,3}$/.test(reasons[0] ?? '')
     );
 }
 

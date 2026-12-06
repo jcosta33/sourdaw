@@ -18,6 +18,7 @@ use crate::vst3_wrapper::Vst3Error;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Why a loaded plugin refused a seam operation: its state, its editor, or a
 /// latency re-query.
@@ -154,6 +155,18 @@ pub trait EditorWindowHost: Send + Sync {
     /// Run `work` on the thread that owns this window, and return once it has
     /// run. `Err` means it did not run and never will.
     fn run_on_window_thread(&self, work: Box<dyn FnOnce() + Send>) -> Result<(), String>;
+
+    /// [`Self::run_on_window_thread`], giving up with `Err` once `deadline` has
+    /// passed with `work` not yet started. Work already started is waited out.
+    /// For a caller on a timer, whose next tick retries work withdrawn unrun.
+    /// The default waits as long as [`Self::run_on_window_thread`] does.
+    fn run_on_window_thread_within(
+        &self,
+        work: Box<dyn FnOnce() + Send>,
+        _deadline: Duration,
+    ) -> Result<(), String> {
+        self.run_on_window_thread(work)
+    }
 }
 
 /// Shared because the backend keeps it for the editor's life and hands a clone
@@ -224,10 +237,19 @@ pub enum ProcessMode {
 }
 
 /// One host-side parameter write waiting to reach a plugin.
+///
+/// `sample_offset` is the sample inside the block the write applies at, as
+/// [`HostMidiEvent::frame_offset`] is for a note: automation played from the
+/// timeline carries the offset of the frame it was written for, and a write
+/// with no timeline position — an edit from the UI or a control call — lands
+/// at the head of the block, offset 0. A slice of updates handed to one
+/// process call is non-decreasing in `sample_offset`, and several updates for
+/// one parameter in that slice are points of one ramp, delivered in order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HostParameterUpdate {
     pub param_id: u32,
     pub value: f64,
+    pub sample_offset: u32,
 }
 
 /// One MIDI note event handed to a plugin with a block.
@@ -244,6 +266,28 @@ pub struct HostMidiEvent {
     pub channel: i16,
     pub is_note_on: bool,
     pub frame_offset: u32,
+    /// A key, or a channel message. For anything but [`HostMidiMessage::Note`]
+    /// the key fields are zero and unread.
+    pub message: HostMidiMessage,
+}
+
+/// The MIDI 1.0 channel voice messages a [`HostMidiEvent`] carries to a
+/// plugin, each translated into the format's own vocabulary by its backend:
+/// VST3 maps every one but a key through the plugin's `IMidiMapping` onto a
+/// parameter change at the event's sample offset; CLAP takes them as
+/// `CLAP_EVENT_MIDI`. Fixed-size and `Copy`, because the audio thread stages
+/// them without allocating.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HostMidiMessage {
+    /// A note-on or note-off, as the event's key fields say.
+    #[default]
+    Note,
+    /// A control change: controller `0..=127`, value `0..=127`.
+    ControlChange { controller: u8, value: u8 },
+    /// The channel's pitch wheel, 14-bit `0..=16383`, centre 8192.
+    PitchBend { value: u16 },
+    /// Channel pressure (aftertouch), `0..=127`.
+    ChannelPressure { value: u8 },
 }
 
 /// Host timeline handed to a plugin each block.
@@ -290,13 +334,24 @@ pub struct ProcessingGate {
     active: AtomicBool,
     /// Stops performed off the audio thread because no further block was coming.
     off_audio_thread_stops: AtomicU32,
+    /// How many times the intent has turned from stop to start. Wraps.
+    starts_requested: AtomicU32,
 }
 
 impl ProcessingGate {
     /// Intent set by the loader once activation succeeds: the plugin should be
     /// processing as soon as the audio thread next runs it.
     pub fn request_start(&self) {
-        self.requested.store(true, Ordering::Release);
+        if !self.requested.swap(true, Ordering::AcqRel) {
+            self.starts_requested.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// Which start request the current intent belongs to. A changed value is a
+    /// new start after a stop, even when no block ran between the two, so the
+    /// audio thread reads it to tell one refusal episode from the next.
+    pub fn start_request(&self) -> u32 {
+        self.starts_requested.load(Ordering::Acquire)
     }
 
     /// Intent set before deactivate/destroy. Callable from any thread; performs
@@ -382,6 +437,15 @@ pub trait AudioPlugin: Send + Sync {
 
     /// Get all parameters exposed by the plugin
     fn get_parameters(&self) -> Vec<PluginParameter>;
+
+    /// The plugin's own text for `value` of one parameter, in the unit
+    /// `get_parameters` reports values in.
+    ///
+    /// `None` when the plugin offers no text for it: no text call, a refusal,
+    /// or an empty answer. Control path only, never the audio callback.
+    fn parameter_value_text(&self, _param_id: u32, _value: f64) -> Option<String> {
+        None
+    }
 
     /// The opaque binary state of the plugin, or why the plugin would not give
     /// it.
@@ -507,6 +571,16 @@ pub trait AudioPlugin: Send + Sync {
     /// synchronously — VST3 does, on the frame the plugin calls into — has
     /// nothing left to apply here.
     fn apply_pending_editor_resize(&mut self) -> Option<(u32, u32)> {
+        None
+    }
+
+    /// The window a pending editor resize is applied in, without taking it.
+    /// **Control path only**; it makes no plugin call.
+    ///
+    /// `None` when nothing is pending or no window is installed. Lets a caller
+    /// carry the apply to that window's thread rather than wait for the window
+    /// server's answer where it stands.
+    fn editor_window_with_pending_resize(&self) -> Option<SharedEditorWindow> {
         None
     }
 
@@ -756,6 +830,46 @@ pub trait HostedPluginRuntime: AudioPlugin {
     fn has_passed_a_block_unprocessed(&self) -> bool {
         false
     }
+
+    /// Take the change in whether the host has taken this instance out of
+    /// service, answering it once per change: the reason it is out now, or that
+    /// it is back. `None` while the answer is the one last given. Control path
+    /// only.
+    ///
+    /// The audio thread latches the states behind this and raises
+    /// [`signal_pending_service_change`]; this is the answer a control-path
+    /// visit reads afterwards. The default is `None`, for a backend that never
+    /// takes an instance out of service.
+    fn take_service_change(&mut self) -> Option<ServiceChange> {
+        None
+    }
+}
+
+/// A change in whether the host serves a hosted instance, published once per
+/// change by [`HostedPluginRuntime::take_service_change`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServiceChange {
+    /// The host stopped serving the instance, for `reason`. Its blocks are
+    /// passed through or silenced while this stands.
+    OutOfService { reason: String },
+    /// The instance is served again after an earlier `OutOfService`.
+    BackInService,
+}
+
+impl ServiceChange {
+    /// The change that takes an instance from the reason last published to the
+    /// one it has now, or `None` when they are the same.
+    pub fn between(published: &Option<String>, current: &Option<String>) -> Option<Self> {
+        if published == current {
+            return None;
+        }
+        Some(match current {
+            Some(reason) => Self::OutOfService {
+                reason: reason.clone(),
+            },
+            None => Self::BackInService,
+        })
+    }
 }
 
 /// Process-wide hint that some plugin latched a process failure.
@@ -777,6 +891,24 @@ pub fn signal_pending_process_refusal() {
 /// Read and clear the failure hint.
 pub fn take_pending_process_refusal_signal() -> bool {
     PROCESS_REFUSAL_PENDING.swap(false, Ordering::AcqRel)
+}
+
+/// Process-wide hint that some plugin was taken out of service or put back.
+///
+/// A hint, never the record: each wrapper's own latched state is. It names no
+/// instance because the audio thread that latches it cannot carry one.
+static SERVICE_CHANGE_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Raise the service-change hint. **Called from the audio thread** for the
+/// processing refusals, so it is one release store and nothing else: it must
+/// stay allocation-, lock- and log-free.
+pub fn signal_pending_service_change() {
+    SERVICE_CHANGE_PENDING.store(true, Ordering::Release);
+}
+
+/// Read and clear the service-change hint.
+pub fn take_pending_service_change_signal() -> bool {
+    SERVICE_CHANGE_PENDING.swap(false, Ordering::AcqRel)
 }
 
 /// Serialises every test that reads or clears the failure hint.

@@ -1,10 +1,12 @@
 import { deviceFactoryPresetSources } from '#/modules/Arrangement/useCases';
 import {
+    applyRuntimeGrinderPreset,
     builtinSynthVoice,
     engineAttachmentTracking,
     nativeBodyVocabularyRegistry,
     neuralModelContent,
 } from '#/modules/AudioEngine/useCases';
+import { readAppliedModulationValue } from '#/modules/Automation/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, panicCrumbs, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import {
@@ -16,6 +18,7 @@ import {
 } from '#/modules/Fermenter/useCases';
 import { applyVelocityCurve, createGrandBouleStore } from '#/modules/GrandBoule/stores';
 import { readGrinderNeuralModelContent } from '#/modules/Grinder/stores';
+import { applyRectifierHeavyRuntime, grinderFactoryPresetRuntimePort } from '#/modules/Grinder/useCases';
 import { createLevainTemplateDeviceState, getLevainArticulationId } from '#/modules/Levain/useCases';
 import { articulationIdResolvers, velocityCalibration } from '#/modules/MIDI/useCases';
 import {
@@ -39,6 +42,7 @@ import {
     kitSwing,
     liveMidiProcessor,
     notePanicParticipants,
+    readAppliedAutomationValue,
 } from '#/modules/Transport/useCases';
 import { readYeastRack, setActiveYeastDevice } from '#/modules/Yeast/stores';
 import { addYeastProcessor, processYeastMidi, setYeastProcessorParam, yeastPanic } from '#/modules/Yeast/useCases';
@@ -140,10 +144,10 @@ function buildProductionPorts(): DeviceEnginePorts {
  * modules' parameter vocabularies, runtime writes, factory presets, MIDI
  * processing, note releases, live state, saved racks, template content,
  * stored kit voices and the built-in synth and drum synth voices reach them
- * through ports this composition root fills. Called by bootstrap and again
- * when `App` loads, because `main.tsx` loads the two independently and the
- * preset browser can render before bootstrap has run; registering the same
- * ports twice is a no-op.
+ * through ports this composition root fills. Called by `bootstrapApplication`
+ * and by `main.tsx` before it first renders `App`, because `main.tsx` loads
+ * the two independently and the preset browser can render before bootstrap
+ * has run; registering the same ports twice is a no-op.
  */
 export function registerDeviceEnginePorts(): void {
     productionPorts ??= buildProductionPorts();
@@ -162,4 +166,14 @@ export function registerDeviceEnginePorts(): void {
     templateDeviceContent.configure(productionPorts.templateDeviceContent);
     storedDrumVoices.configure(productionPorts.storedDrumVoices);
     builtinSynthVoice.configure(productionPorts.builtinSynthVoice);
+    grinderFactoryPresetRuntimePort.setEffect(syncGrinderPreset);
+}
+
+function syncGrinderPreset(payload: Parameters<typeof applyRectifierHeavyRuntime>[0]): void {
+    void applyRectifierHeavyRuntime(payload, {
+        play: applyRuntimeGrinderPreset,
+        readEffectiveValue: (trackId, deviceId, parameterId) =>
+            readAppliedModulationValue(trackId, deviceId, parameterId) ??
+            readAppliedAutomationValue(deviceId, parameterId)?.value,
+    });
 }

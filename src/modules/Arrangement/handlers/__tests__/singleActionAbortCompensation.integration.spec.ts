@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
@@ -118,6 +120,8 @@ function registerObservingHandlers() {
 
 describe('a single action aborted after it learned its inverse', () => {
     beforeEach(() => {
+        fillCrdtDocumentRegisteredPorts();
+        fillCommandRegisteredPorts();
         productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('single action abort compensation');

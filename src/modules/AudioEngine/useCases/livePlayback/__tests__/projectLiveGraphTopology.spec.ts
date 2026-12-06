@@ -57,6 +57,7 @@ function programmeFor(
         bakedStripIds: new Set(bakedStripIds),
         webVoicedStripIds: new Set(webVoicedStripIds),
         exclusions: [],
+        compensationDelaysByStripId: new Map(),
     };
 }
 
@@ -65,6 +66,7 @@ const NO_PROGRAMME: LiveGraphProgramme = {
     bakedStripIds: new Set(),
     webVoicedStripIds: new Set(),
     exclusions: [],
+    compensationDelaysByStripId: new Map(),
 };
 
 function createTrack(overrides?: Partial<Track>): Track {
@@ -108,7 +110,7 @@ function createTrack(overrides?: Partial<Track>): Track {
 function createDevice(overrides: Partial<Device> & { id: string }): Device {
     return {
         name: overrides.id,
-        type: 'builtin-filter',
+        type: 'builtin-autopan',
         bypassed: false,
         parameterValues: {},
         ...overrides,
@@ -498,7 +500,7 @@ describe('projectLiveGraphTopology', () => {
         // costing the session every strip it has. The clips still go.
         const commands = project({
             stripTracks: [
-                createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'builtin-filter' })] }),
+                createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'builtin-autopan' })] }),
             ],
             programme: programmeFor(['audio-1']),
         });
@@ -614,7 +616,7 @@ describe('projectLiveGraphTopology', () => {
                             externalPluginId: 'clap:reverb',
                             externalInstanceId: 'i1',
                         }),
-                        createDevice({ id: 'dev-3', type: 'builtin-filter' }),
+                        createDevice({ id: 'dev-3', type: 'builtin-autopan' }),
                     ],
                 }),
             ],
@@ -674,7 +676,7 @@ describe('projectLiveGraphTopology', () => {
                 createTrack({
                     id: 'bus-1',
                     kind: 'bus',
-                    devices: [createDevice({ id: 'dev-1', type: 'builtin-filter' })],
+                    devices: [createDevice({ id: 'dev-1', type: 'builtin-autopan' })],
                 }),
             ],
             programme: programmeFor(['audio-1']),
@@ -690,7 +692,7 @@ describe('projectLiveGraphTopology', () => {
         const commands = project({
             stripTracks: [
                 createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'knead' })] }),
-                createTrack({ id: 'audio-2', devices: [createDevice({ id: 'dev-2', type: 'builtin-filter' })] }),
+                createTrack({ id: 'audio-2', devices: [createDevice({ id: 'dev-2', type: 'builtin-autopan' })] }),
             ],
             programme: programmeFor(['audio-1', 'audio-2']),
             monitor: 'audible',
@@ -710,7 +712,7 @@ describe('projectLiveGraphTopology', () => {
         const commands = project({
             stripTracks: [
                 createTrack({ id: 'audio-1' }),
-                createTrack({ id: 'audio-2', devices: [createDevice({ id: 'dev-1', type: 'builtin-filter' })] }),
+                createTrack({ id: 'audio-2', devices: [createDevice({ id: 'dev-1', type: 'builtin-autopan' })] }),
             ],
             programme: programmeFor(['audio-1', 'audio-2']),
         });
@@ -758,7 +760,7 @@ describe('projectLiveGraphTopology', () => {
     it('drops a frozen strip’s device chain, because its bake already carries the processing', () => {
         const commands = project({
             stripTracks: [
-                createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'builtin-filter' })] }),
+                createTrack({ id: 'audio-1', devices: [createDevice({ id: 'dev-1', type: 'builtin-autopan' })] }),
             ],
             programme: programmeFor(['audio-1'], ['audio-1']),
         });

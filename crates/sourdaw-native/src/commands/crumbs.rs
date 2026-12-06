@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+use crate::commands::instance_id::check_instance_id;
 use crate::events::{EventSink, EventSinkExt};
 use crate::host::native_bridge::{
     CrumbsCommandSender, CrumbsPluginSlot, CrumbsSlotLifetime, NativeCrumbsCommand,
@@ -969,6 +970,8 @@ pub async fn create_crumbs(
     state: &CrumbsState,
     app_state: &AppState,
 ) -> Result<CrumbsCreateResult, String> {
+    check_instance_id(&instance_id).map_err(|refusal| refusal.to_string())?;
+
     // Three locks, taken registry -> instances -> engine. `apply_graph_commands`
     // already establishes that order — it holds the registry guard, then its
     // attach locks instances then engine — so a create cannot invert against a
@@ -2023,7 +2026,7 @@ impl CaptureCompletionService for NativeTakeCompletion {
                 drop(engine_guard);
                 drop(guard);
                 if refused {
-                    self.publish(TAKE_FINISHING);
+                    self.publish(TAKE_FINISHING, false);
                     return CaptureServiceProgress::Pending;
                 }
             }
@@ -2048,13 +2051,12 @@ impl CaptureCompletionService for NativeTakeCompletion {
             } else {
                 TAKE_CANCELLED
             };
-            if self.publish(phase) {
-                self.take.complete.store(true, Ordering::Release);
+            if self.publish(phase, true) {
                 return CaptureServiceProgress::Complete;
             }
             return CaptureServiceProgress::Pending;
         }
-        self.publish(self.take.rt_phase.load(Ordering::Acquire));
+        self.publish(self.take.rt_phase.load(Ordering::Acquire), false);
         CaptureServiceProgress::Pending
     }
     fn engine_stopped(&mut self) {
@@ -2062,8 +2064,8 @@ impl CaptureCompletionService for NativeTakeCompletion {
     }
 }
 impl NativeTakeCompletion {
-    fn publish(&mut self, phase: u8) -> bool {
-        let Some(readout) = self.take.publish(phase) else {
+    fn publish(&mut self, phase: u8, complete: bool) -> bool {
+        let Some(readout) = self.take.publish(phase, complete) else {
             return false;
         };
         if readout.revision != self.last_emitted {
@@ -2140,11 +2142,14 @@ pub(crate) mod tests {
     use std::sync::Condvar;
     use std::time::{Duration, Instant};
 
+    type CompletionObserver = Box<dyn FnOnce() + Send>;
+
     #[derive(Default)]
     struct LifecycleEvents {
         values: Mutex<Vec<serde_json::Value>>,
         changed: Condvar,
         reenter: Mutex<Option<(Weak<CrumbsState>, Weak<AppState>)>>,
+        on_completed: Mutex<Option<(String, CompletionObserver)>>,
     }
     impl EventSink for LifecycleEvents {
         fn emit_json(&self, event: &str, value: serde_json::Value) {
@@ -2162,6 +2167,16 @@ pub(crate) mod tests {
                 assert!(app.graph.try_lock().is_ok(), "events must release graph");
                 let id = value["instance_id"].as_str().unwrap().to_string();
                 assert!(crate::block_on_test(get_crumbs_recording_state(id, &state)).is_ok());
+            }
+            if value["phase"] == "completed" {
+                let observer = self
+                    .on_completed
+                    .lock()
+                    .unwrap()
+                    .take_if(|(token, _)| value["take_id"] == token.as_str());
+                if let Some((_, observer)) = observer {
+                    observer();
+                }
             }
             self.values.lock().unwrap().push(value);
             self.changed.notify_all();
@@ -2749,6 +2764,40 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn completed_event_allows_immediate_native_take_rearm() {
+        let mut f = NativeFixture::new(false);
+        let first = f.arm("sampler", 0.1, 1.0);
+        f.feed(0.5);
+        f.events.wait(&first, "recording");
+        let (send, receive) = std::sync::mpsc::channel();
+        let state = Arc::clone(&f.state);
+        let app = Arc::clone(&f.app);
+        *f.events.on_completed.lock().unwrap() = Some((
+            first.clone(),
+            Box::new(move || {
+                let result = crate::block_on_test(arm_recording(
+                    "sampler".into(),
+                    0.1,
+                    0,
+                    1.0,
+                    &state,
+                    &app,
+                    Arc::new(crate::events::NoopEventSink),
+                ));
+                let _ = send.send(result);
+            }),
+        ));
+
+        f.stop("sampler", &first);
+        let second = receive
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the completed event must invoke the rearm attempt")
+            .expect("the completed event must allow immediate rearm");
+        assert_ne!(second.take_id, first);
+        assert_eq!(f.snapshot("sampler").take_id, second.take_id);
+    }
+
+    #[test]
     fn terminal_publication_contention_retries_before_completing_take() {
         let mut f = NativeFixture::new(false);
         let token = f.arm("sampler", 0.1, 1.0);
@@ -3025,6 +3074,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn create_crumbs_refuses_a_malformed_instance_id_before_creating_anything() {
+        let state = CrumbsState::default();
+        let app = AppState::default();
+
+        for (instance_id, expected) in [
+            (String::new(), "plugin instance id is empty"),
+            (
+                "x".repeat(257),
+                "plugin instance id is longer than 256 characters",
+            ),
+        ] {
+            let error = crate::block_on_test(create_crumbs(instance_id, &state, &app))
+                .expect_err("a malformed instance id must refuse the create");
+
+            assert_eq!(error, expected);
+            assert!(
+                state.instances.lock().unwrap().is_empty(),
+                "a refused create leaves no instance"
+            );
+        }
+    }
+
+    #[test]
     fn pad_audition_receipts_do_not_cross_runtime_replacement() {
         let state = CrumbsState::default();
         let app = AppState::default();
@@ -3160,6 +3232,7 @@ pub(crate) mod tests {
             event_id_hash: 0,
             absolute_occurrence_index: 0,
             articulation_id: None,
+            message: daw_engine::plugin_slot::MidiChannelMessage::Note,
         };
         renderer
             .push(GraphCommand::SendMidiNote(plugin_id, ordinary_note))

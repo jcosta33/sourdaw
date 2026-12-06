@@ -35,6 +35,19 @@ function materializeNestedNoteIds(action: Extract<AppAction, { type: 'addNotes' 
     return { action: changed ? cloned : action, applicationAssignedIds };
 }
 
+function materializeEditedNoteIds(action: ActionOf<'editMidiNotes'>): MaterializedCommandApplicationIds {
+    const cloned = structuredClone(action);
+    const applicationAssignedIds: CommandApplicationAssignedId[] = [];
+    for (const [index, operation] of cloned.payload.operations.entries()) {
+        if (operation.type !== 'insert') {
+            continue;
+        }
+        operation.note.id ??= `note-command-${crypto.randomUUID()}`;
+        applicationAssignedIds.push({ argument: `operations[${String(index)}].note.id`, value: operation.note.id });
+    }
+    return { action: applicationAssignedIds.length > 0 ? cloned : action, applicationAssignedIds };
+}
+
 function materializeMidiInputOwnerId(
     action: Extract<AppAction, { type: 'armTrack' }>
 ): MaterializedCommandApplicationIds {
@@ -116,11 +129,8 @@ function materializeBusCreationIds(
         });
     }
     if (cloned.payload.color === undefined && defaults.reserveApplicationDefaults) {
-        const color = commandTrackDefaultsPort.reserveTrackColor();
-        if (color !== undefined) {
-            cloned.payload.color = color;
-            changed = true;
-        }
+        cloned.payload.color = commandTrackDefaultsPort.reserveTrackColor();
+        changed = true;
     }
     return { action: changed ? cloned : action, applicationAssignedIds };
 }
@@ -241,8 +251,12 @@ const applicationIdMaterializerByActionType: {
     setLevainIdentity: materializeByIdRule,
     setGrandBouleDeviceState: materializeByIdRule,
     setToasterFactoryKit: materializeByIdRule,
+    setToasterMasterGain: materializeByIdRule,
     setBacteriaFactoryPatch: materializeByIdRule,
+    setCrustFactoryPreset: materializeByIdRule,
     setGlutenFactoryPreset: materializeByIdRule,
+    setGrinderFactoryPreset: materializeByIdRule,
+    setProofPatchSelection: materializeByIdRule,
     createBus: materializeBusCreationIds,
     createFolder: materializeByIdRule,
     setSend: materializeByIdRule,
@@ -297,6 +311,7 @@ const applicationIdMaterializerByActionType: {
     addAutomationPoint: materializeByIdRule,
     insertAutomationLanePoints: materializeByIdRule,
     quantizeNotes: materializeByIdRule,
+    editMidiNotes: materializeEditedNoteIds,
     removeShortMidiOverlaps: materializeByIdRule,
     createDrumPreviewBranches: materializeByIdRule,
     deleteDrumPreviewBranches: materializeByIdRule,
@@ -456,7 +471,6 @@ const applicationIdMaterializerByActionType: {
     variationMidi: materializeByIdRule,
     generateBassline: materializeByIdRule,
     replayGeneratedMidi: materializeByIdRule,
-    stemSeparate: materializeByIdRule,
     autoOrganizeProject: materializeByIdRule,
     addChordEvent: materializeByIdRule,
     moveChordEvent: materializeByIdRule,
@@ -539,6 +553,7 @@ const applicationIdMaterializerByActionType: {
     loadRaveModel: materializeByIdRule,
     setRaveBlend: materializeByIdRule,
     enableWarping: materializeByIdRule,
+    setClipWarpState: materializeByIdRule,
     setWarpAlgorithm: materializeByIdRule,
     setWarpPitchShift: materializeByIdRule,
     setYeastProcessorParam: materializeByIdRule,

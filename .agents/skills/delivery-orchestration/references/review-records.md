@@ -94,7 +94,12 @@ diversity rules.
 
 ### Headless reviewer dispatch
 
-When the harness cannot select subagent models, run each stance on another agent harness headlessly: one stance per dispatch, read-only, without credentials, with the report returned as text. `reviewerModel` records the model actually run; dispatch never enters the trusted snapshot. If no model permitted by root [Review policy](../../../../AGENTS.md#review) is available, report the blocker.
+Use one blind stance per fresh session. Headless reviewers are read-only, credentialless and
+outside the trusted snapshot. Record the actual model in `reviewerModel` and provide evidence under
+the pinned [Review policy](../../../../AGENTS.md#review). Mutation probes are permitted only when
+the runner has that capability and under the separate pinned [reviewer isolation](../../review-stances/README.md#reviewer-isolation)
+rules, including exclusive handoff of the clean, committed author lane. If no permitted model is
+available, report the blocker.
 
 ## Risk classes
 
@@ -114,23 +119,23 @@ When the harness cannot select subagent models, run each stance on another agent
 
 `review.json` in the bundle directory is the round's only caller document. Field names come from
 `scripts/reviewDocumentParser.ts`. `authorization` and a comment `body` key are refused, and
-`draws`, `discarded` and `sources` entries refuse any key outside their exact set. A misspelled
+`draws`, their optional `session`, `discarded` and `sources` entries refuse keys outside their exact sets. A misspelled
 required field (`reviewerModel`, `sources`, `evidence` on `APPROVE`) is refused as missing, but any
 other unknown top-level or comment key is dropped silently, so a misspelled optional field such as
 `modelExhaustion` has no effect; check every key against this table.
 
-| Field             | Rule                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `event`           | `APPROVE` or `REQUEST_CHANGES`.                                                                                                                                           |
-| `body`            | Required and nonblank for both events.                                                                                                                                    |
-| `comments`        | `REQUEST_CHANGES` requires at least one; `APPROVE` must carry none. Each entry: `path`, `line`, `side` (`LEFT`/`RIGHT`), `defect`, `consequence`, `done`, `sources`.      |
-| `sources`         | Per comment: non-empty `{ stance, reviewerModel }` pairs naming the completed draws that independently detected the finding; required on fresh plan-carrying publication. |
-| `reviewerModel`   | Required on fresh reviewer publication: the model that performed the review stance, in `lane:open --model` token form.                                                    |
-| `modelExhaustion` | Only when a reviewer model equals an authoring model: one line naming what made every other model unavailable; the body must then name that reviewer model.               |
-| `draws`           | One `{ stance, reviewerModel, tier, outcome }` per completed blind draw; required on fresh plan-carrying publication.                                                     |
-| `discarded`       | Optional; one `{ finding, reason }` per discarded candidate.                                                                                                              |
-| `format`          | `compact-v1`, required on a new `APPROVE` and refused without approval `evidence`.                                                                                        |
-| `evidence`        | Required on a new `APPROVE`, refused on `REQUEST_CHANGES`: `{ headSha, claims: [{ observable, verification, observed }] }`.                                               |
+| Field             | Rule                                                                                                                                                                                     |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `event`           | `APPROVE` or `REQUEST_CHANGES`.                                                                                                                                                          |
+| `body`            | Required and nonblank for both events.                                                                                                                                                   |
+| `comments`        | `REQUEST_CHANGES` requires at least one; `APPROVE` must carry none. Each entry: `path`, `line`, `side` (`LEFT`/`RIGHT`), `defect`, `consequence`, `done`, `sources`.                     |
+| `sources`         | Per comment: non-empty `{ stance, reviewerModel }` pairs naming the completed draws that independently detected the finding; required on fresh plan-carrying publication.                |
+| `reviewerModel`   | Required on fresh reviewer publication: the model that performed the review stance, in `lane:open --model` token form.                                                                   |
+| `modelExhaustion` | On older governing bases, a same-model review requires one line naming why every alternative was unavailable; the body names the matching model.                                         |
+| `draws`           | One `{ stance, reviewerModel, tier, outcome, session? }` per completed blind draw; required on fresh plan-carrying publication. `session`, when present, has exactly `id` and `headSha`. |
+| `discarded`       | Optional; one `{ finding, reason }` per discarded candidate.                                                                                                                             |
+| `format`          | `compact-v1`, required on a new `APPROVE` and refused without approval `evidence`.                                                                                                       |
+| `evidence`        | Required on a new `APPROVE`, refused on `REQUEST_CHANGES`: `{ headSha, claims: [{ observable, verification, observed }] }`.                                                              |
 
 `authorization` is refused: delivery authorization belongs only to legacy `acceptance.json`.
 
@@ -146,7 +151,7 @@ blocking comment with that review. The summary is a short pointer to those comme
 
 **Round record.** Several draws on one stance with distinct models count once toward the floor.
 Fresh `tier` is `economy` or `standard`, and `outcome` is `clean` or `findings`. The fields are
-exact; an unknown tier or outcome, a repeated stance-and-model pair, or an extra field is refused.
+exact apart from the optional session object; an unknown tier or outcome, a repeated stance-and-model pair, or an extra field is refused.
 Discards are shape-checked and never posted or recorded. The accepted findings are the document's
 own inline comments. Canonical historical parsers retain `strongest`; that metadata cannot
 authorize a fresh publication and is preserved on published replay and recovery.
@@ -335,3 +340,16 @@ do not both bind the live reviewer approval review refuses delivery before any
 merge. A bundle without a risk plan delivers as before only when its pull
 request was opened before the cutover (`RISK_PLAN_POLICY_CUTOVER` in
 `scripts/deliverPullRequest.ts`, the same instant).
+
+## Fresh blind sessions on opted-in governing revisions
+
+When the verified governing merge-base Review contains the versioned same-model blind-sessions
+marker and its unique common ancestor with the trusted launcher pin also contains the marker, a matching
+author model needs no alternative
+model exhaustion. Every completed draw carries private `session: { id, headSha }`: each opaque ID
+is distinct and each head is the live reviewed head. A matching summary reviewer appears among
+completed draws. Name matching models in the public body. The worker must ensure actual fresh blind
+sessions and independent stances; the publisher checks only receipt structure. Prefer diverse eligible
+models and preserve the cost ceiling, stance floor, authorization and evidence rules. Older governing
+revisions retain their previous exhaustion requirement. Session receipts never enter the canonical
+dossier or public body. Replays retain their historical bytes.

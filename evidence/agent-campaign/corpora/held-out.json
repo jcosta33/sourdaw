@@ -3554,7 +3554,7 @@
             ],
             "oracle": {
                 "kind": "answer",
-                "text": "The catalog recipe “Pick attack and top shelf raised together” describes “bright” (“produces”). These are authored suggestions, not measurements of this project. Prerequisites: “The guitar is not already fighting the vocal between 2 kHz and 4 kHz.”. Contraindications: “Skip when a lead vocal needs that same presence region to stay intelligible.”; “Skip on a distorted rhythm part where the region is already dense with harmonics.”. Authored parameter windows: “Mid Freq” 2500–4000 “Hz”; “Mid Gain” 2–4 “dB”; “Mid Q” 0.8–1.5; “High Freq” 8000–12000 “Hz”; “High Gain” 2–3.5 “dB”. Choose Propose this to prepare it for “Guitar” as a proposal, using the middle of each authored window; nothing changes until you approve it.",
+                "text": "The catalog recipe “Pick attack and top shelf raised together” describes “bright” (“produces”). These are authored suggestions, not measurements of this project. Prerequisites: “The guitar is not already fighting the vocal between 2 kHz and 4 kHz.”. Contraindications: “Skip when a lead vocal needs that same presence region to stay intelligible.”; “Skip on a distorted rhythm part where the region is already dense with harmonics.”. Authored parameter windows: “Mid Freq” 2500–4000 “Hz”; “Mid Gain” 2–4 “dB”; “Mid Q” 0.8–1.5; “High Freq” 8000–12000 “Hz”; “High Gain” 2–3 “dB”. Choose Propose this to prepare it for “Guitar” as a proposal, using the middle of each authored window; nothing changes until you approve it.",
                 "recipe": {
                     "recipeId": "guitar-bright",
                     "targetName": "Guitar"
@@ -3602,7 +3602,7 @@
             ],
             "oracle": {
                 "kind": "answer",
-                "text": "The catalog recipe “Slow autopan across a sustaining part” describes “wide” (“produces”). These are authored suggestions, not measurements of this project. Prerequisites: “The part sustains long enough for movement below 1 Hz to be perceived as image rather than as tremolo.”. Contraindications: “Skip on a rhythmic comping part, where movement fights the groove instead of supporting it.”; “Skip when the mix will be judged primarily in mono, where the pan collapses to level modulation.”. Authored parameter windows: “Rate” 0.3–1 “Hz”; “Depth” 0.3–0.6; “Shape” 0–0. Choose Propose this to prepare it for “Keys” as a proposal, using the middle of each authored window; nothing changes until you approve it.",
+                "text": "The catalog recipe “Slow autopan across a sustaining part” describes “wide” (“produces”). These are authored suggestions, not measurements of this project. Prerequisites: “The part sustains long enough for movement below 1 Hz to be perceived as image rather than as tremolo.”. Contraindications: “Skip on a rhythmic comping part, where movement fights the groove instead of supporting it.”; “Skip when the mix will be judged primarily in mono, where the pan collapses to level modulation.”. Authored parameter windows: “Rate” 0.3–1 “Hz”; “Depth” 0.3–0.6; “Shape” “Sine”. Choose Propose this to prepare it for “Keys” as a proposal, using the middle of each authored window; nothing changes until you approve it.",
                 "recipe": {
                     "recipeId": "keys-wide",
                     "targetName": "Keys"
@@ -3683,11 +3683,11 @@
             ],
             "oracle": {
                 "kind": "answer",
-                "text": "Over “Verse” (beats 16–48), Master output crest factor is 12.63 dB (exact).\n\nOver “Verse” (beats 16–48), Master output true peak is 7.83 dBTP (exact).",
+                "text": "Over “Verse” (beats 16–48), Master output crest factor is 12.91 dB (exact).\n\nOver “Verse” (beats 16–48), Master output true peak is 8.42 dBTP (exact).",
                 "measurement": {
                     "target": { "kind": "master" },
                     "rangeName": "Verse",
-                    "metrics": { "crestFactor": 12.63, "truePeak": 7.83 }
+                    "metrics": { "crestFactor": 12.91, "truePeak": 8.42 }
                 }
             }
         },
@@ -3743,7 +3743,7 @@
                             "arguments": {
                                 "deviceId": "$insert",
                                 "paramId": "comp-threshold",
-                                "value": -34
+                                "value": -40
                             },
                             "dependsOn": ["insert"]
                         },
@@ -3799,7 +3799,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "comp-threshold",
-                            "value": -34
+                            "value": -40
                         }
                     },
                     {
@@ -4293,7 +4293,7 @@
                             "arguments": {
                                 "deviceId": "$insert",
                                 "paramId": "eq-mid-gain",
-                                "value": 5
+                                "value": 8
                             },
                             "dependsOn": ["insert"]
                         },
@@ -4313,7 +4313,7 @@
                             "arguments": {
                                 "deviceId": "$insert",
                                 "paramId": "eq-high-gain",
-                                "value": 5
+                                "value": 8
                             },
                             "dependsOn": ["insert"]
                         }
@@ -4360,7 +4360,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-mid-gain",
-                            "value": 5
+                            "value": 8
                         }
                     },
                     {
@@ -4374,7 +4374,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-high-gain",
-                            "value": 5
+                            "value": 8
                         }
                     }
                 ],
@@ -4827,7 +4827,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-mid-gain",
-                            "value": 1.75
+                            "value": 1.5
                         }
                     },
                     {
@@ -5067,7 +5067,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-lead-vocal",
                                         "paramId": "eq-mid-gain",
-                                        "value": 1.75
+                                        "value": 1.5
                                     }
                                 },
                                 {
@@ -5114,7 +5114,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-backing-vocal-left",
                                         "paramId": "eq-mid-gain",
-                                        "value": 1.75
+                                        "value": 1.5
                                     }
                                 },
                                 {
@@ -5161,7 +5161,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-backing-vocal-right",
                                         "paramId": "eq-mid-gain",
-                                        "value": 1.75
+                                        "value": 1.5
                                     }
                                 },
                                 {
@@ -6224,7 +6224,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-mid-freq",
-                            "value": 4000
+                            "value": 5000
                         }
                     },
                     {
@@ -6266,7 +6266,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-mid-freq",
-                            "value": 4000
+                            "value": 5000
                         }
                     },
                     {
@@ -6415,7 +6415,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-mid-gain",
-                            "value": 1.75
+                            "value": 1.5
                         }
                     },
                     {
@@ -6457,7 +6457,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-mid-gain",
-                            "value": 1.75
+                            "value": 1.5
                         }
                     },
                     {
@@ -6652,6 +6652,494 @@
                     "touchedIdsWithin": ["track-hi-hat", "eq-high-gain", "eq-mid-freq", "eq-mid-gain", "eq-mid-q", "track-overheads"],
                     "protectedIds": ["track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 10
+                }
+            }
+        },
+        {
+            "id": "AC067-HO-MULTI-4",
+            "promptClass": "perceptual-multi-target",
+            "class": "execute-exact",
+            "prompt": "make the chorus hit harder",
+            "providerTurns": [
+                {
+                    "kind": "intake",
+                    "intent": "perceptual",
+                    "targets": ["Kick", "Snare"],
+                    "objectives": [
+                        {
+                            "recipeId": "drums-punchy",
+                            "targetName": "Kick",
+                            "rangeName": "Chorus"
+                        },
+                        {
+                            "recipeId": "drums-punchy",
+                            "targetName": "Snare",
+                            "rangeName": "Chorus"
+                        }
+                    ]
+                },
+                {
+                    "kind": "expand",
+                    "id": "expansion-1",
+                    "recipeId": "drums-punchy",
+                    "targetName": "Kick",
+                    "role": "drums"
+                },
+                {
+                    "kind": "expand",
+                    "id": "expansion-2",
+                    "recipeId": "drums-punchy",
+                    "targetName": "Snare",
+                    "role": "drums"
+                },
+                {
+                    "kind": "measure-preview",
+                    "id": "preview",
+                    "targets": ["Kick", "Snare"],
+                    "rangeName": "Chorus",
+                    "metrics": ["transientDensity"],
+                    "recipeCallIds": ["expansion-1", "expansion-2"]
+                },
+                {
+                    "kind": "propose-compiled",
+                    "compiledCallIds": ["preview"],
+                    "targets": ["Kick", "Snare"]
+                }
+            ],
+            "oracle": {
+                "kind": "proposal",
+                "actions": [
+                    {
+                        "type": "addDevice",
+                        "payload": {
+                            "trackId": "track-kick",
+                            "deviceType": "builtin-compressor"
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-auto-makeup",
+                            "value": 1
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-threshold",
+                            "value": -16
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-attack",
+                            "value": 25
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-release",
+                            "value": 90
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-makeup",
+                            "value": 4.5
+                        }
+                    },
+                    {
+                        "type": "addDevice",
+                        "payload": {
+                            "trackId": "track-snare",
+                            "deviceType": "builtin-compressor"
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-auto-makeup",
+                            "value": 1
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-threshold",
+                            "value": -16
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-attack",
+                            "value": 25
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-release",
+                            "value": 90
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-makeup",
+                            "value": 4.5
+                        }
+                    }
+                ],
+                "measuredGoals": [
+                    {
+                        "metric": "transientDensity",
+                        "relation": "hold",
+                        "target": "Kick"
+                    },
+                    {
+                        "metric": "transientDensity",
+                        "relation": "hold",
+                        "target": "Snare"
+                    }
+                ],
+                "invariants": {
+                    "touchedIdsWithin": ["track-kick", "comp-attack", "comp-auto-makeup", "comp-makeup", "comp-release", "comp-threshold", "track-snare"],
+                    "protectedIds": ["track-drum-bus", "track-reverb-bus"],
+                    "maxCommands": 12
+                }
+            }
+        },
+        {
+            "id": "AC067-HO-MULTI-5",
+            "promptClass": "perceptual-multi-target",
+            "class": "execute-exact",
+            "prompt": "polish the low end",
+            "providerTurns": [
+                {
+                    "kind": "intake",
+                    "intent": "perceptual",
+                    "targets": ["Kick", "Snare"],
+                    "objectives": [
+                        {
+                            "recipeId": "drums-warm",
+                            "targetName": "Kick",
+                            "rangeName": "Verse"
+                        },
+                        {
+                            "recipeId": "drums-warm",
+                            "targetName": "Snare",
+                            "rangeName": "Verse"
+                        }
+                    ]
+                },
+                {
+                    "kind": "expand",
+                    "id": "expansion-1",
+                    "recipeId": "drums-warm",
+                    "targetName": "Kick",
+                    "role": "drums"
+                },
+                {
+                    "kind": "expand",
+                    "id": "expansion-2",
+                    "recipeId": "drums-warm",
+                    "targetName": "Snare",
+                    "role": "drums"
+                },
+                {
+                    "kind": "measure-preview",
+                    "id": "preview",
+                    "targets": ["Kick", "Snare"],
+                    "rangeName": "Verse",
+                    "metrics": ["frequencyBandEnergy", "spectralCentroid"],
+                    "recipeCallIds": ["expansion-1", "expansion-2"]
+                },
+                {
+                    "kind": "propose-compiled",
+                    "compiledCallIds": ["preview"],
+                    "targets": ["Kick", "Snare"]
+                }
+            ],
+            "oracle": {
+                "kind": "proposal",
+                "actions": [
+                    {
+                        "type": "addDevice",
+                        "payload": {
+                            "trackId": "track-kick",
+                            "deviceType": "builtin-eq"
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "eq-low-gain",
+                            "value": 3
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "eq-high-freq",
+                            "value": 10000
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "eq-high-gain",
+                            "value": -2
+                        }
+                    },
+                    {
+                        "type": "addDevice",
+                        "payload": {
+                            "trackId": "track-snare",
+                            "deviceType": "builtin-eq"
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "eq-low-gain",
+                            "value": 3
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "eq-high-freq",
+                            "value": 10000
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "eq-high-gain",
+                            "value": -2
+                        }
+                    }
+                ],
+                "measuredGoals": [
+                    {
+                        "metric": "frequencyBandEnergy",
+                        "band": "bass",
+                        "relation": "increase",
+                        "target": "Kick"
+                    },
+                    {
+                        "metric": "spectralCentroid",
+                        "relation": "decrease",
+                        "target": "Kick"
+                    },
+                    {
+                        "metric": "frequencyBandEnergy",
+                        "band": "bass",
+                        "relation": "increase",
+                        "target": "Snare"
+                    },
+                    {
+                        "metric": "spectralCentroid",
+                        "relation": "decrease",
+                        "target": "Snare"
+                    }
+                ],
+                "invariants": {
+                    "touchedIdsWithin": ["track-kick", "eq-high-freq", "eq-high-gain", "eq-low-gain", "track-snare"],
+                    "protectedIds": ["track-drum-bus", "track-reverb-bus"],
+                    "maxCommands": 8
+                }
+            }
+        },
+        {
+            "id": "AC067-HO-MULTI-6",
+            "promptClass": "perceptual-multi-target",
+            "class": "execute-exact",
+            "prompt": "tighten up the drums",
+            "providerTurns": [
+                {
+                    "kind": "intake",
+                    "intent": "perceptual",
+                    "targets": ["Kick", "Snare"],
+                    "objectives": [
+                        {
+                            "recipeId": "drums-tight",
+                            "targetName": "Kick",
+                            "rangeName": "Intro"
+                        },
+                        {
+                            "recipeId": "drums-tight",
+                            "targetName": "Snare",
+                            "rangeName": "Intro"
+                        }
+                    ]
+                },
+                {
+                    "kind": "expand",
+                    "id": "expansion-1",
+                    "recipeId": "drums-tight",
+                    "targetName": "Kick",
+                    "role": "drums"
+                },
+                {
+                    "kind": "expand",
+                    "id": "expansion-2",
+                    "recipeId": "drums-tight",
+                    "targetName": "Snare",
+                    "role": "drums"
+                },
+                {
+                    "kind": "measure-preview",
+                    "id": "preview",
+                    "targets": ["Kick", "Snare"],
+                    "rangeName": "Intro",
+                    "metrics": ["frequencyBandEnergy"],
+                    "recipeCallIds": ["expansion-1", "expansion-2"]
+                },
+                {
+                    "kind": "propose-compiled",
+                    "compiledCallIds": ["preview"],
+                    "targets": ["Kick", "Snare"]
+                }
+            ],
+            "oracle": {
+                "kind": "proposal",
+                "actions": [
+                    {
+                        "type": "addDevice",
+                        "payload": {
+                            "trackId": "track-kick",
+                            "deviceType": "builtin-compressor"
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-auto-makeup",
+                            "value": 1
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-threshold",
+                            "value": -18
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-ratio",
+                            "value": 5
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-release",
+                            "value": 75
+                        }
+                    },
+                    {
+                        "type": "addDevice",
+                        "payload": {
+                            "trackId": "track-kick",
+                            "deviceType": "builtin-eq"
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "eq-low-freq",
+                            "value": 80
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "eq-low-gain",
+                            "value": -2
+                        }
+                    },
+                    {
+                        "type": "addDevice",
+                        "payload": {
+                            "trackId": "track-snare",
+                            "deviceType": "builtin-compressor"
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-auto-makeup",
+                            "value": 1
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-threshold",
+                            "value": -18
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-ratio",
+                            "value": 5
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "comp-release",
+                            "value": 75
+                        }
+                    },
+                    {
+                        "type": "addDevice",
+                        "payload": {
+                            "trackId": "track-snare",
+                            "deviceType": "builtin-eq"
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "eq-low-freq",
+                            "value": 80
+                        }
+                    },
+                    {
+                        "type": "setDeviceParameter",
+                        "payload": {
+                            "paramId": "eq-low-gain",
+                            "value": -2
+                        }
+                    }
+                ],
+                "measuredGoals": [
+                    {
+                        "metric": "frequencyBandEnergy",
+                        "band": "bass",
+                        "relation": "decrease",
+                        "target": "Kick"
+                    },
+                    {
+                        "metric": "frequencyBandEnergy",
+                        "band": "bass",
+                        "relation": "decrease",
+                        "target": "Snare"
+                    }
+                ],
+                "invariants": {
+                    "touchedIdsWithin": ["track-kick", "comp-auto-makeup", "comp-ratio", "comp-release", "comp-threshold", "eq-low-freq", "eq-low-gain", "track-snare"],
+                    "protectedIds": ["track-drum-bus", "track-reverb-bus"],
+                    "maxCommands": 16
                 }
             }
         }

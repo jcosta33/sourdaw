@@ -3,9 +3,17 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-import { change, clone, Counter, toJS } from '@automerge/automerge';
+import {
+    change,
+    clone,
+    Counter,
+    load as loadAutomergeDocument,
+    save as saveAutomergeDocument,
+    toJS,
+} from '@automerge/automerge';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -17,6 +25,7 @@ import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import * as commandUseCases from '#/modules/Command/useCases';
+import { branchStore } from '#/modules/CrdtDocument/stores';
 import * as crdtDocumentUseCases from '#/modules/CrdtDocument/useCases';
 import {
     createCrdtDoc,
@@ -27,6 +36,7 @@ import {
     mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
+    replaceCrdtDoc,
     resetCrdtProjectAuthority,
     settlePendingProjectWritesAndCaptureRevision,
 } from '#/modules/CrdtDocument/useCases';
@@ -57,10 +67,15 @@ import {
     type AgentPromptClass,
     type AgentScoredPromptClass,
 } from '../models/AgentAcceptanceOutcome';
-import { type AgentPlanProposal } from '../models/AgentRun';
+import {
+    type AgentPlanProposal,
+    type AgentRunAudiblePrediction,
+    type AgentRunPlanAudibleImpact,
+} from '../models/AgentRun';
 import { type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
 import { type PlanningOutcome } from '../models/PlanningOutcome';
 import { type ProjectContext } from '../models/ProjectContext';
+import { THREAD_CONTEXT_MAX_TURNS } from '../models/ThreadContext';
 import {
     classifyPlanningOutcome,
     computeAgentAcceptanceMetrics,
@@ -68,8 +83,9 @@ import {
     scoreAgentAcceptanceCase,
 } from '../services/agentAcceptanceScorer';
 import { formatAnswerNumber, quoteSourceData } from '../services/answerSourceFormat';
+import { agentRunStore } from '../stores/agentRunStore';
 import { clearAiHistory } from '../stores/aiActionHistoryStore';
-import { chatStore } from '../stores/chatStore';
+import { appendChatMessage, chatStore } from '../stores/chatStore';
 import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
@@ -110,7 +126,9 @@ import { GENERATED_BATCH_LOCAL_ID_PREFIXES } from '../useCases/agentReference/ba
 import { materializePromptCommandPlan } from '../useCases/agentRequestOrchestration/materializePromptCommandPlan';
 import { agentRunLifecycle } from '../useCases/agentRunLifecycle';
 import { agentWorkBudget } from '../useCases/agentWorkBudget';
+import { appendUserChatMessage } from '../useCases/appendUserChatMessage';
 import { cancelPendingChatActions } from '../useCases/cancelPendingChatActions';
+import { clearChatThread } from '../useCases/clearChatThread';
 import { confirmPendingChatActions } from '../useCases/confirmPendingChatActions';
 import { evaluateMetricGoalAdmission } from '../useCases/evaluateMetricGoalAdmission';
 import { getBriefMixIntentCatalog } from '../useCases/getBriefMixIntentCatalog';
@@ -128,6 +146,11 @@ import { skipPendingVibeBatch } from '../useCases/skipPendingVibeBatch';
 import { completeAcceptanceResults, createAcceptanceFixtureLifetime } from './acceptanceFixtureLifetime';
 import { installProviderHostGuard } from './acceptanceProviderHostGuard';
 import { createAcceptanceRenderLaw } from './acceptanceRenderLaw';
+import { readPersistedAgentRunText } from './readPersistedAgentRunText';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 registerDeviceEnginePorts();
 
@@ -261,6 +284,8 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
 }));
 
 const REPOSITORY_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../..');
+
+const CREATIVE_THREAD_SESSION_KEY = 'sourdaw-creative-thread-session';
 
 const CORPORA_DIRECTORY = 'evidence/agent-campaign/corpora';
 
@@ -1802,10 +1827,64 @@ function expectedGoal(goal: CorpusMeasuredGoal) {
     };
 }
 
+/** What a persisted prediction states of its goal, the fields a request's own words and its oracle fix. */
+function predictionStatement(prediction: AgentRunAudiblePrediction) {
+    return {
+        metric: prediction.metricId,
+        band: prediction.band,
+        relation: prediction.relation,
+        targetIds: prediction.targetIds,
+        referenceTargetIds: prediction.referenceTargetIds,
+        range: prediction.range,
+    };
+}
+
+/**
+ * The range the case's scripted measurement covers, as the fixture's section of that name. Read from the
+ * corpus turn and the fixture, never from the claim under test.
+ */
+function measuredPreviewRange(testCase: CorpusCase) {
+    const turn = testCase.providerTurns.find((candidate) => candidate.kind === 'measure-preview');
+    const section = (context.sections ?? []).find(
+        (candidate) => candidate.name.toLowerCase() === turn?.rangeName.toLowerCase()
+    );
+    if (section === undefined) {
+        throw new Error(`Case ${testCase.id} measures a range the fixture holds no section for.`);
+    }
+    return { startBeat: section.startBeat, endBeat: section.endBeat, sectionId: section.id };
+}
+
+/**
+ * The audible claim the run persisted for a perceptual or comparative case's plan agrees with its
+ * sealed oracle: a `predicted` claim of the class's kind holding exactly one prediction per oracle goal,
+ * in the claim's own form, over the range the case measures. The claim is read from the run in the run
+ * store, where production wrote it, so the oracle never passes through the deriver. A failing claim
+ * fails the case by name.
+ */
+function assertPlannedClaimAgreesWithOracle(
+    testCase: CorpusCase,
+    goals: readonly CorpusMeasuredGoal[],
+    claim: AgentRunPlanAudibleImpact | undefined
+): void {
+    expect(claim?.status, `Case ${testCase.id} persisted no predicted audible claim for its goals`).toBe('predicted');
+    if (claim?.status !== 'predicted') {
+        return;
+    }
+    const kind = testCase.promptClass === 'comparative-by-measurement' ? 'comparative' : 'perceptual';
+    expect(claim.kind, `Case ${testCase.id} claims a ${claim.kind} result for a ${kind} request`).toBe(kind);
+    const range = measuredPreviewRange(testCase);
+    expect(
+        claim.predictions.map((prediction) => predictionStatement(prediction)),
+        `Case ${testCase.id} persisted an audible claim that disagrees with its oracle goals`
+    ).toEqual(goals.map((goal) => ({ ...expectedGoal(goal), metric: goal.metric, range })));
+}
+
 /**
  * The measurement a perceptual or comparative card rests on (AC-021): the planned batch carries a
  * measured preview, its goals are exactly the oracle's, and the batch the card would hold admits
  * every one of them against that preview — so Confirm would be admitted, not refused as unverified.
+ * The plan this materializes also persists the audible claim those goals predict, which must agree
+ * with the oracle on its own.
  */
 async function measuredGoalsHold(input: {
     testCase: CorpusCase;
@@ -1836,6 +1915,11 @@ async function measuredGoalsHold(input: {
         await materialized.completion;
         return false;
     }
+    assertPlannedClaimAgreesWithOracle(
+        input.testCase,
+        input.goals,
+        agentRunLifecycle.get(runId)?.plan?.expectedImpact.audible
+    );
     const compiled = materialized.compiledActionExecution;
     const state = metricGoalStateCodec(compiled.metricGoalState);
     const observedGoals = (state?.authorities ?? []).flatMap((authority) =>
@@ -2399,6 +2483,9 @@ const BRIEF_PATH = 'root.projectMeta.productionBrief';
 /** The project field a confirmed vibe batch writes: the tracks, within which only its own may change. */
 const VIBE_BATCH_PATH = 'root.tracks.tracks';
 
+/** The id prefix of a goal that states the request's own constraint, which every batch of the run restates. */
+const REQUEST_CONSTRAINT_GOAL_PREFIX = 'constraint:';
+
 type VibeCard = NonNullable<ReturnType<typeof getPendingActionConfirmation>>;
 
 /**
@@ -2459,6 +2546,70 @@ function soleVibeCard(id: string, step: string): VibeCard {
         throw new Error(`Case ${id} lost its pending card at ${step}.`);
     }
     return card;
+}
+
+/**
+ * A vibe batch's audible claim, read from the run's plan as persisted with its card, is a `predicted`
+ * claim bound to that batch. A vibe oracle states no measured goals, so the expectation comes from what
+ * the spec pins for the batch: its card's commands name the tracks the batch acts on, and the batch's
+ * goal state holds the goals frozen for it. The claim holds exactly one prediction per perceptual goal
+ * in that state, in order, each stating the goal's metric, band, targets, reference targets, range and
+ * relation; it predicts for every track the card's commands act on (and may add a guard's goal on a
+ * track the batch leaves unedited, never one on a protected track); and every goal belongs to this
+ * batch's own schedule slot, so a claim of another batch never stands in.
+ */
+function assertVibeBatchClaim(input: {
+    id: string;
+    step: string;
+    card: VibeCard;
+    batchNumber: number;
+    protectedIds: readonly string[];
+}): void {
+    const { id, step, card, batchNumber } = input;
+    const claim = agentRunLifecycle.get(card.runId)?.plan?.expectedImpact.audible;
+    expect(claim?.status, `Case ${id} ${step} persisted no predicted audible claim`).toBe('predicted');
+    if (claim?.status !== 'predicted') {
+        return;
+    }
+    expect(claim.kind, `Case ${id} ${step} claims a ${claim.kind} result for a vibe request`).toBe('perceptual');
+    const goals = (metricGoalStateCodec(card.approvalSnapshot.metricGoalState)?.authorities ?? [])
+        .filter((authority) => authority.kind === 'perceptual')
+        .flatMap((authority) => authority.goals);
+    expect(
+        claim.predictions.map((prediction) => predictionStatement(prediction)),
+        `Case ${id} ${step} persisted an audible claim that disagrees with its batch's goals`
+    ).toEqual(
+        goals.map((goal) =>
+            predictionStatement({
+                ...goal,
+                outcome: null,
+            })
+        )
+    );
+    expect(claim.predictions.length, `Case ${id} ${step} predicts nothing`).toBeGreaterThan(0);
+    const predictedTargets = new Set(claim.predictions.flatMap((prediction) => prediction.targetIds));
+    for (const trackId of cardTrackIds(card)) {
+        expect(
+            predictedTargets.has(trackId),
+            `Case ${id} ${step} predicts nothing for ${trackId}, which its card edits`
+        ).toBe(true);
+    }
+    for (const trackId of input.protectedIds) {
+        expect(predictedTargets.has(trackId), `Case ${id} ${step} predicts a result for protected ${trackId}`).toBe(
+            false
+        );
+    }
+    const batchPrefix = `vibe:vibe-batch-${String(batchNumber)}:`;
+    for (const prediction of claim.predictions) {
+        expect(
+            prediction.goalId.startsWith(batchPrefix) || prediction.goalId.startsWith(REQUEST_CONSTRAINT_GOAL_PREFIX),
+            `Case ${id} ${step} predicts a goal of another batch: ${prediction.goalId}`
+        ).toBe(true);
+    }
+    expect(
+        claim.predictions.some((prediction) => prediction.goalId.startsWith(batchPrefix)),
+        `Case ${id} ${step} predicts no goal of its own batch`
+    ).toBe(true);
 }
 
 /**
@@ -2654,6 +2805,13 @@ async function runVibeRunCase(
         for (const [index, batch] of vibeRun.batches.entries()) {
             const step = `batch ${String(index + 2)} of ${String(total)}`;
             const card = soleVibeCard(testCase.id, step);
+            assertVibeBatchClaim({
+                id: testCase.id,
+                step,
+                card,
+                batchNumber: index + 1,
+                protectedIds: invariants.protectedIds,
+            });
             assertProposalInvariants(testCase.id, card.actions, invariants);
             matches.push(
                 isDeepStrictEqual(card.approvalSnapshot.batchPosition, { index: index + 2, total }),
@@ -2955,7 +3113,8 @@ describe('scripted proposal plans', () => {
 async function withAdmittedCreativeReading(
     reading: string,
     disposition: 'commit' | 'cancel',
-    observe: (batchId: string) => Promise<void>
+    observe: (batchId: string) => Promise<void>,
+    prepare?: () => void
 ): Promise<void> {
     const testCase = corpusCase('development', 'AC067-DEV-PERCEPTUAL-1');
     const projectBefore = projectStore.value;
@@ -2969,6 +3128,7 @@ async function withAdmittedCreativeReading(
         loading: false,
     });
     try {
+        prepare?.();
         const turns = testCase.providerTurns.map((turn) => toScriptedTurn(turn));
         const intake = turns[0];
         if (!intake) {
@@ -3023,12 +3183,30 @@ async function withAdmittedCreativeReading(
         }
         markerStore.set(markersBefore);
         projectStore.set(projectBefore);
+        clearChatThread();
         closeChatProject();
         agentRunLifecycle.clear();
     }
 }
 
-describe('agent acceptance corpora', () => {
+async function reloadCreativeChatRun(runId: string): Promise<void> {
+    const chat = chatStore.value;
+    const root = getCrdtDoc('root');
+    if (!chat || !root) {
+        throw new Error('Expected the chat and open project before the reload');
+    }
+    chatStore.set({ ...chat, messages: [] });
+    clearPendingActionConfirmations();
+    replaceCrdtDoc({ id: 'root', doc: loadAutomergeDocument(saveAutomergeDocument(root)) });
+    // A reload evaluates the store module again over the same persisted bytes.
+    vi.resetModules();
+    const reloadedStores = await import('../stores/agentRunStore');
+    const reloaded = reloadedStores.readAgentRunState();
+    expect(reloaded.runs.some((run) => run.runId === runId)).toBe(true);
+    expect(agentRunStore.trySet(reloaded)).toBe(true);
+}
+
+describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
     beforeEach(() => fixtureLifetime.drain());
     it.each([
         ['A small vintage receiver', 'commit'],
@@ -3066,6 +3244,243 @@ describe('agent acceptance corpora', () => {
             })
         )
     );
+    it.each(['commit', 'cancel'] as const)(
+        'restores the public creative reading after a same-project %s reload',
+        (disposition) =>
+            fixtureLifetime.track(() =>
+                withAdmittedCreativeReading('A small vintage receiver', disposition, async (batchId) => {
+                    const before = readChatThreadContext();
+                    const settled = disposition === 'commit' ? before?.lastCommit : before?.lastCancelled;
+                    if (!settled) {
+                        throw new Error('Expected a settled creative reading before the reload');
+                    }
+                    const persisted = readPersistedAgentRunText();
+                    expect(persisted).toContain(batchId);
+
+                    await reloadCreativeChatRun(settled.runId);
+                    expect(settled.confirmationId).toBeDefined();
+
+                    expect(proposedConfirmationIds()).toEqual([]);
+                    const restored = readChatThreadContext();
+                    expect(restored?.pendingProposal).toBeNull();
+                    const result = disposition === 'commit' ? restored?.lastCommit : restored?.lastCancelled;
+                    expect(result).toMatchObject({
+                        runId: settled.runId,
+                        confirmationId: settled.confirmationId,
+                        batchId,
+                        creativeInterpretation: 'A small vintage receiver',
+                        commands: expect.arrayContaining([
+                            expect.objectContaining({
+                                name: 'setDeviceParameter',
+                                targetTrackId: 'track-guitar',
+                                arguments: expect.objectContaining({ paramId: 'eq-low-gain', value: 2.75 }),
+                            }),
+                        ]),
+                    });
+                    expect(restored?.lastCommit === null).toBe(disposition === 'cancel');
+                    const orphanPrompt = 'Another project asked for a solo paper kazoo';
+                    appendUserChatMessage({
+                        id: 'orphan-request',
+                        role: 'user',
+                        content: orphanPrompt,
+                        timestamp: Date.now(),
+                    });
+                    runtimeMocks.generateWebLlmCompletion.mockReset();
+                    const systemPrompts: string[] = [];
+                    const prompt = 'Keep that tone, but make the lick less busy';
+                    const messages = scriptProviderTurns(
+                        runtimeMocks.generateWebLlmCompletion,
+                        [() => [declineCall({ kind: 'clarify', reason: 'Which edit?', questions: ['Which edit?'] })]],
+                        systemPrompts
+                    );
+                    const networkTrap = vi.fn(() => {
+                        throw new Error('The planner must not reach the network');
+                    });
+                    vi.stubGlobal('fetch', networkTrap);
+                    try {
+                        await sendChatMessage(prompt, { mode: 'apply' });
+                    } finally {
+                        vi.unstubAllGlobals();
+                    }
+                    expect(networkTrap).not.toHaveBeenCalled();
+                    expect(messages).toHaveLength(1);
+                    expect(systemPrompts).toHaveLength(1);
+                    expect(messages[0]).toContain(prompt);
+                    expect(messages[0]).not.toContain(orphanPrompt);
+                    for (const carried of [
+                        'A small vintage receiver',
+                        batchId,
+                        settled.confirmationId,
+                        'track-guitar',
+                    ]) {
+                        expect(messages[0]).toContain(carried);
+                    }
+                    expect(systemPrompts[0]).not.toContain('A small vintage receiver');
+                    expect(messages[0]).toContain(corpusCase('development', 'AC067-DEV-PERCEPTUAL-1').prompt);
+                    expect(proposedConfirmationIds()).toEqual([]);
+                })
+            )
+    );
+    it('reads live Undo standing and refuses deterministic undo after a same-project commit reload', () =>
+        fixtureLifetime.track(() =>
+            withAdmittedCreativeReading('A small vintage receiver', 'commit', async () => {
+                const committed = readChatThreadContext()?.lastCommit;
+                if (!committed) {
+                    throw new Error('Expected an accepted commit before the reload');
+                }
+                await reloadCreativeChatRun(committed.runId);
+                const history = undoHistoryStore.value;
+                if (!history) {
+                    throw new Error('Expected the real history from the commit');
+                }
+                expect(readChatThreadContext()?.lastCommit).toMatchObject({
+                    standing: 'standing',
+                    receiptIds: committed.receiptIds,
+                });
+                undoHistoryStore.set({ past: [], future: [] });
+                expect(readChatThreadContext()?.lastCommit?.standing).toBe('unknown');
+                undoHistoryStore.set(history);
+                await sendChatMessage('undo that', { mode: 'apply' });
+                expect(lastAssistantReply()).toContain('This chat has no committed change to undo.');
+                expect(undoHistoryStore.value?.past).toEqual(history.past);
+            })
+        ));
+    it('restores an accepted creative reading after ordinary Save writes and reload', () =>
+        fixtureLifetime.track(() => {
+            type SaveFixtureRoot = {
+                projectMeta: { updatedAt: number };
+                tracks: Record<string, unknown>;
+                arrangements: {
+                    activeArrangementId: string;
+                    arrangements: { id: string; name: string; tracks: unknown }[];
+                };
+            };
+            return withAdmittedCreativeReading(
+                'A small vintage receiver',
+                'commit',
+                async (batchId) => {
+                    const chat = chatStore.value;
+                    const beforeSave = captureProjectRevision();
+                    const root = getCrdtDoc<SaveFixtureRoot>('root');
+                    if (!chat || !root) {
+                        throw new Error('Expected the chat and installed project before the reload');
+                    }
+                    const snapshot = toJS(root).tracks;
+                    // Save updates this timestamp and refreshes the active arrangement's copy of live tracks.
+                    mutateCrdtDoc<SaveFixtureRoot>({
+                        id: 'root',
+                        changeFn: (doc) => {
+                            doc.projectMeta.updatedAt += 1;
+                            const active = doc.arrangements.arrangements.find(
+                                ({ id }) => id === doc.arrangements.activeArrangementId
+                            );
+                            if (!active) {
+                                throw new Error('Expected an active arrangement');
+                            }
+                            active.tracks = snapshot;
+                        },
+                    });
+                    expect(captureProjectRevision()).not.toBe(beforeSave);
+                    const saved = getCrdtDoc('root');
+                    if (!saved) {
+                        throw new Error('Expected the saved root');
+                    }
+                    chatStore.set({ ...chat, messages: [] });
+                    clearPendingActionConfirmations();
+                    replaceCrdtDoc({ id: 'root', doc: loadAutomergeDocument(saveAutomergeDocument(saved)) });
+                    expect(readChatThreadContext()?.lastCommit).toMatchObject({
+                        batchId,
+                        creativeInterpretation: 'A small vintage receiver',
+                    });
+                },
+                () =>
+                    mutateCrdtDoc<SaveFixtureRoot>({
+                        id: 'root',
+                        changeFn: (doc) => {
+                            doc.arrangements = {
+                                activeArrangementId: 'save-fixture',
+                                arrangements: [{ id: 'save-fixture', name: 'Original', tracks: [] }],
+                            };
+                        },
+                    })
+            );
+        }));
+    it('refuses retained creative context outside its reload scope or after Clear Chat', () =>
+        fixtureLifetime.track(() =>
+            withAdmittedCreativeReading('A small vintage receiver', 'commit', async (batchId) => {
+                const chat = chatStore.value;
+                const raw = sessionStorage.getItem(CREATIVE_THREAD_SESSION_KEY);
+                const project = projectStore.value;
+                const branch = branchStore.value;
+                if (!chat || raw === null || !project?.projectId || !branch) {
+                    throw new Error('Expected a saved creative context for the open project');
+                }
+                chatStore.set({ ...chat, messages: [] });
+                clearPendingActionConfirmations();
+                expect(readChatThreadContext()?.lastCommit?.batchId).toBe(batchId);
+
+                sessionStorage.removeItem(CREATIVE_THREAD_SESSION_KEY);
+                expect(readChatThreadContext()).toBeNull();
+                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, 'not valid JSON');
+                expect(readChatThreadContext()).toBeNull();
+                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw.replace(batchId, 'different-batch'));
+                expect(readChatThreadContext()).toBeNull();
+                sessionStorage.setItem(
+                    CREATIVE_THREAD_SESSION_KEY,
+                    raw.replace(project.projectId, crypto.randomUUID())
+                );
+                expect(readChatThreadContext()).toBeNull();
+                sessionStorage.setItem(
+                    CREATIVE_THREAD_SESSION_KEY,
+                    raw.replace(`"branchId":"${branch.activeBranchId}"`, '"branchId":"different-branch"')
+                );
+                expect(readChatThreadContext()).toBeNull();
+                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw);
+                expect(readChatThreadContext()?.lastCommit?.batchId).toBe(batchId);
+
+                appendChatMessage({
+                    id: 'display-only-user-message',
+                    role: 'user',
+                    content: 'An in-memory fixture is not a new user turn',
+                    timestamp: 0,
+                });
+                expect(sessionStorage.getItem(CREATIVE_THREAD_SESSION_KEY)).toBe(raw);
+                for (let index = 0; index < THREAD_CONTEXT_MAX_TURNS; index += 1) {
+                    appendUserChatMessage({
+                        id: `new-turn-${index}`,
+                        role: 'user',
+                        content: 'New topic',
+                        timestamp: index,
+                    });
+                }
+                chatStore.set({ ...chat, messages: [] });
+                expect(readChatThreadContext()).toBeNull();
+
+                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw);
+                clearChatThread();
+                expect(sessionStorage.getItem(CREATIVE_THREAD_SESSION_KEY)).toBeNull();
+                expect(readChatThreadContext()).toBeNull();
+
+                runtimeMocks.generateWebLlmCompletion.mockReset();
+                const messages = scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
+                    () => [declineCall({ kind: 'clarify', reason: 'Which edit?', questions: ['Which edit?'] })],
+                ]);
+                await sendChatMessage('Keep that tone, but make the lick less busy', { mode: 'apply' });
+                expect(messages).toHaveLength(1);
+                expect(messages[0]).not.toContain('thread_context:');
+                expect(messages[0]).not.toContain('A small vintage receiver');
+                expect(proposedConfirmationIds()).toEqual([]);
+
+                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw);
+                mutateCrdtDoc({
+                    id: 'root',
+                    changeFn: (doc) => {
+                        doc['changed-since-acceptance'] = true;
+                    },
+                });
+                expect(readChatThreadContext()).toBeNull();
+            })
+        ));
     it('carries the actual admitted public reading through deletion without granting new target authority', () =>
         fixtureLifetime.track(() => {
             const reading = 'A small vintage receiver';
@@ -4822,7 +5237,12 @@ describe('agent acceptance corpora', () => {
                 }
             })();
             void parentBoundary.controller.catch(() => undefined);
-            await parentBoundary.owner;
+            // An owner failing before the deadline returns the body normally, so `it.fails` reports the
+            // case as unexpectedly passing; only the held-until-deadline timeout can satisfy it.
+            await parentBoundary.owner.then(
+                () => undefined,
+                (error: unknown) => error
+            );
         },
         10_000
     );
@@ -6857,6 +7277,7 @@ describe('fixture lifetime deadline integration', () => {
     const oldClosed = deferred();
     const admissionEntered = deferred();
     const timedOut = deferred();
+    const failedBeforeDeadline = deferred();
     const events: string[] = [];
     const sentinel = new Error('controlled fixture release');
     let reason = '';
@@ -6915,6 +7336,8 @@ describe('fixture lifetime deadline integration', () => {
                     throw new Error('expected controlled release');
                 } catch (error) {
                     if (error !== sentinel) {
+                        failedBeforeDeadline.release();
+                        holdCleanup.release();
                         throw error;
                     }
                 } finally {
@@ -6941,7 +7364,15 @@ describe('fixture lifetime deadline integration', () => {
                     holdCleanup.release();
                 }
             })();
-            await owner;
+            // An owner failing before the deadline returns the body normally, so `it.fails` reports the
+            // case as unexpectedly passing; only the held-until-deadline timeout can satisfy it.
+            await Promise.race([
+                owner.then(
+                    () => undefined,
+                    (error: unknown) => error
+                ),
+                failedBeforeDeadline.promise,
+            ]);
         },
         10_000
     );
@@ -6997,6 +7428,6 @@ describe('fixture lifetime deadline integration', () => {
                     closeChatProject();
                 }
             }),
-        30_000
+        CORPUS_RUN_TIMEOUT_MS
     );
 });

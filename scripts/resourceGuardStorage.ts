@@ -18,6 +18,7 @@ import {
 import { dirname, join, resolve } from 'node:path';
 
 import { resolvePrimaryRoot } from './githubAppIdentity.ts';
+import { guardStorageRootFor } from './resourceGuardDisk.ts';
 import { describeLsofInspection, lsofInspectionMatch } from './resourceGuardLsofDiagnostics.ts';
 
 export const DEFAULT_DISK_RESERVE_BYTES = 5 * 1024 ** 3;
@@ -93,14 +94,15 @@ function parseLsofFile(
     fields: string[],
     knownTypes: Set<string>,
     pid: number,
-    report: (reason: string, detail?: string) => void
+    report: (reason: string, detail?: string, pid?: number) => void
 ): { path?: string; missingType: boolean } | undefined {
     const unavailable = (reason: string) => {
         report(reason);
         return undefined;
     };
-    // macOS lsof prints descriptors numbered 10000 and above as `*` plus the last three digits.
-    if (!/^f(?:\d+|\*\d{3}|cwd|twd|txt|mem|rtd|pd|fp\.)$/.test(fields[0] ?? '')) {
+    // macOS lsof prints descriptors numbered 10000 and above as `*` plus the last three digits,
+    // and a refused descriptor table as the `err` pseudo-descriptor.
+    if (!/^f(?:\d+|\*\d{3}|cwd|twd|txt|mem|rtd|pd|fp\.|err)$/.test(fields[0] ?? '')) {
         return unavailable('invalid-descriptor');
     }
     const type = fields.find((field) => field.startsWith('t'))?.slice(1);
@@ -114,10 +116,13 @@ function parseLsofFile(
     ) {
         return unavailable('invalid-file-fields');
     }
-    const inspectionMatch = name === undefined ? undefined : lsofInspectionMatch(name, type);
+    const inspectionMatch = lsofInspectionMatch(name, type);
     if (inspectionMatch !== undefined) {
-        report('file-inspection-diagnostic', describeLsofInspection(pid, fields[0], type, name, inspectionMatch));
+        report('file-inspection-diagnostic', describeLsofInspection(pid, fields[0], type, name, inspectionMatch), pid);
         return undefined;
+    }
+    if (fields[0] === 'ferr') {
+        return unavailable('invalid-descriptor');
     }
     if (type === undefined && (fields.length !== 2 || name === undefined || name === '')) {
         return unavailable('invalid-file-fields');
@@ -133,8 +138,8 @@ function parseLsofFile(
 
 export function parseLsofCensus(
     output: string,
-    report: (reason: string, detail?: string) => void = () => {}
-): { pids: Set<number>; paths: string[] } | undefined {
+    report: (reason: string, detail?: string, pid?: number) => void = () => {}
+): { pids: Set<number>; files: { pid: number; path: string }[] } | undefined {
     const unavailable = (reason: string) => {
         report(reason);
         return undefined;
@@ -143,7 +148,7 @@ export function parseLsofCensus(
         return unavailable('truncated-record');
     }
     const pids = new Set<number>();
-    const paths: string[] = [];
+    const files: { pid: number; path: string }[] = [];
     let fileCount = 0;
     let missingType = false;
     let currentPid = 0;
@@ -191,14 +196,14 @@ export function parseLsofCensus(
         }
         missingType ||= file.missingType;
         if (file.path !== undefined) {
-            paths.push(file.path);
+            files.push({ pid: currentPid, path: file.path });
         }
         fileCount += 1;
     }
     if (fileCount === 0) {
         return unavailable('process-without-files');
     }
-    return missingType ? unavailable('descriptor-type-missing') : { pids, paths };
+    return missingType ? unavailable('descriptor-type-missing') : { pids, files };
 }
 
 export function referencesStoragePath(path: string, tempDirectories: string[]): boolean {
@@ -325,7 +330,7 @@ export function resolveGuardStorageRoot(cwd: string): string {
         }
         primary = realpathSync(cwd);
     }
-    return join(primary, '.agents', 'guard-storage');
+    return guardStorageRootFor(primary);
 }
 
 export function readStorageOwner(path: string, token: string): StorageOwner | undefined {

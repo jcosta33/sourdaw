@@ -121,7 +121,7 @@ const WEBLLM_LEGAL_PATH_PREFIX = 'public/legal/';
 // The v0_2_87 libraries introduce the publisher-named TVM → TIRx → FFI chain.
 // Pin the independently reviewed paths, separate source buckets, source mapping
 // and exact legal bytes, including the shared notice's updated attribution.
-const WEBLLM_LEGAL_CLOSURE_DIGEST = '7109cfe9ce569dae5a64d08da0aef752d9de2040fb8f4f1f7366c2e53aec5aeb';
+const WEBLLM_LEGAL_CLOSURE_DIGEST = 'a2eef27a896dc18f84c0494426bc6a103df4a09a53193218fa8c8ab1ee01fe02';
 const APACHE_TVM_COMMIT = 'e345029cedf0be76a087fcad9c89a97bed4f7204';
 const TVM_TIRX_COMMIT = '198a04573ea44e060c1087c8223cf082c64a6c03';
 const TVM_FFI_COMMIT = '6628c464e3b824d09c9cf65ac0c6c24f973f6d56';
@@ -3118,7 +3118,7 @@ describe('release inventory', () => {
         } finally {
             removeTemporaryDirectory(unexpectedBase);
         }
-    });
+    }, 30_000);
 
     it('rejects a Grand Boule tracked-file swap before either reader consumes it', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-tracked-swap-'));

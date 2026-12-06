@@ -46,9 +46,10 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         builtinSynthVoice: { read: vi.fn() },
         writeNativeBuiltinParameters: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         audioEngine: {
             context: audio_clock,
             getTrackStrip: get_track_strip,
@@ -1117,7 +1118,7 @@ describe('handleWebMidiCC', () => {
                 processRealtimeMidiInput: async () => [],
                 stepRecordNoteOff: () => {},
                 sendNativeLiveMidiNote: async () => true,
-                soundsNativeNotes: () => false,
+                takesCarriedNativeNotes: () => false,
             });
             activeNotes.set(createWebMidiNoteKey(0, 60), {
                 channel: 0,

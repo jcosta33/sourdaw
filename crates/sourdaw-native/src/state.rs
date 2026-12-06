@@ -2,7 +2,7 @@ use crate::commands::plugins::VettedRegistryEntry;
 use crate::host::native_bridge::{PluginControlError, SharedHostedPlugin};
 use crate::host::plugin_registry_store::FileFingerprint;
 use crate::host::runtime_scope::RuntimeScopeRefusal;
-use crate::host::ui_thread::{release_on_ui_thread, UiThread};
+use crate::host::ui_thread::{release_on_ui_thread, UiThread, UiThreadError};
 use daw_engine::timeline::DeviceKind;
 use daw_engine::EngineHandle;
 use daw_plugin_host::scanner::ScannedPlugin;
@@ -20,7 +20,7 @@ use daw_plugin_host::PluginParameterEventQueue;
 use std::collections::HashMap;
 #[cfg(test)]
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
@@ -434,6 +434,10 @@ pub struct AppState {
     /// that commits — a same-window reload replaces its renderer). See
     /// [`AppState::begin_renderer_session`].
     pub session_generation: Arc<AtomicU64>,
+    /// Set once by the quit cascade, after which the dormant re-attach worker
+    /// takes nothing from this state. A plain flag, so its position reorders
+    /// no teardown. See `commands::dormant_reattach::close_dormant_reattach`.
+    pub dormant_reattach_closed: AtomicBool,
     /// The durable half of `plugin_registry`: the file a scan writes and the
     /// first plugin-touching command reads back, so a relaunched app resolves
     /// a saved project's plugins without a manual scan. Control-side only —
@@ -826,6 +830,7 @@ impl Default for AppState {
             )),
             retrospective_arm: Arc::new(Mutex::new(None)),
             session_generation: Arc::new(AtomicU64::new(0)),
+            dormant_reattach_closed: AtomicBool::new(false),
             plugin_registry_store: Arc::new(
                 crate::host::plugin_registry_store::PluginRegistryStore::in_memory_only(),
             ),
@@ -1108,6 +1113,40 @@ impl AppState {
     ) -> Result<ResultValue, EnginePluginControlError<OperationError>> {
         let runtime = self.engine_plugin_runtime(instance_id)?;
         Ok(runtime.try_with_control(Duration::from_secs(2), operation)?)
+    }
+
+    /// One editor call into an engine-owned instance on `ui`'s thread, holding
+    /// the audio access seam only once the call has landed there; see
+    /// [`ControlVisit::on_ui_thread`](crate::host::native_bridge::ControlVisit::on_ui_thread).
+    pub fn with_engine_plugin_on_ui_thread<Ui, Produced>(
+        &self,
+        instance_id: &str,
+        ui: &Ui,
+        call: impl FnOnce(&mut HostedRuntime) -> Produced + Send + 'static,
+    ) -> Result<Produced, EnginePluginControlError<UiThreadError>>
+    where
+        Ui: UiThread + ?Sized,
+        Produced: Send + 'static,
+    {
+        let runtime = self.engine_plugin_runtime(instance_id)?;
+        Ok(runtime.with_control_on_ui_thread(Duration::from_secs(2), ui, call)?)
+    }
+
+    /// [`Self::with_engine_plugin_on_ui_thread`], refusing a busy control gate
+    /// rather than waiting for it, for the reason
+    /// [`Self::try_with_engine_plugin_control`] gives.
+    pub fn try_with_engine_plugin_on_ui_thread<Ui, Produced>(
+        &self,
+        instance_id: &str,
+        ui: &Ui,
+        call: impl FnOnce(&mut HostedRuntime) -> Produced + Send + 'static,
+    ) -> Result<Produced, EnginePluginControlError<UiThreadError>>
+    where
+        Ui: UiThread + ?Sized,
+        Produced: Send + 'static,
+    {
+        let runtime = self.engine_plugin_runtime(instance_id)?;
+        Ok(runtime.try_with_control_on_ui_thread(Duration::from_secs(2), ui, call)?)
     }
 
     pub fn retain_retired_engine_plugin(&self, runtime: Arc<SharedHostedPlugin>) {

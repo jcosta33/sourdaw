@@ -32,7 +32,70 @@ pub struct MidiNoteEvent {
     /// and a release addresses the key rather than choosing between sounds. An
     /// instrument with no per-note articulation surface ignores it.
     pub articulation_id: Option<u16>,
+    /// What this event says to the instrument: a key, or a channel message.
+    ///
+    /// A channel message rides the note path so it shares the store, the
+    /// frame stamp and the block order its notes have: a pedal written on the
+    /// frame of a note-on reaches the instrument in the order its producer
+    /// stored the two. For anything but [`MidiChannelMessage::Note`] the key
+    /// fields — `note`, `velocity`, `is_note_on` — are zero and unread, and
+    /// the event is no key: it never enters a sounding set and no stop owes
+    /// it a release.
+    pub message: MidiChannelMessage,
 }
+
+impl MidiNoteEvent {
+    /// Whether this event is a key rather than a channel message.
+    #[inline]
+    pub fn is_note(&self) -> bool {
+        self.message == MidiChannelMessage::Note
+    }
+
+    /// A channel message on `channel`, stamped at the head of its block until
+    /// delivery stamps it. It passes the probability gate: a chance decides
+    /// whether a note sounds, never whether a controller moves.
+    pub fn channel_message(channel: i16, message: MidiChannelMessage) -> Self {
+        Self {
+            note: 0,
+            velocity: 0,
+            channel,
+            is_note_on: false,
+            frame_offset: 0,
+            probability_cutoff: crate::midi_fx::PROBABILITY_CUTOFF_RANGE,
+            project_probability_seed: 0,
+            clip_id_hash: 0,
+            event_id_hash: 0,
+            absolute_occurrence_index: 0,
+            articulation_id: None,
+            message,
+        }
+    }
+}
+
+/// The MIDI 1.0 channel voice messages a [`MidiNoteEvent`] can carry.
+///
+/// Fixed-size and `Copy`, because it lives in the note store and the
+/// block-local buffer the audio thread fills without allocating.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MidiChannelMessage {
+    /// A note-on or note-off, as the event's key fields say.
+    #[default]
+    Note,
+    /// A control change: controller `0..=127`, value `0..=127`. Sustain is
+    /// controller 64.
+    ControlChange { controller: u8, value: u8 },
+    /// The channel's pitch wheel, 14-bit `0..=16383`, centre
+    /// [`PITCH_BEND_CENTRE`].
+    PitchBend { value: u16 },
+    /// Channel pressure (aftertouch), `0..=127`.
+    ChannelPressure { value: u8 },
+}
+
+/// The 14-bit pitch-bend value that bends nothing.
+pub const PITCH_BEND_CENTRE: u16 = 8192;
+
+/// The highest 14-bit pitch-bend value.
+pub const PITCH_BEND_MAX: u16 = 16383;
 
 /// A live MIDI controller message to send to a plugin.
 ///
@@ -165,11 +228,23 @@ pub trait NativePlugin: Any + Send {
     /// path holds it, so a control operation landing on this block pushes the
     /// drain to a later one.
     ///
+    /// `sample_offset` is the sample inside the next process call the write
+    /// applies at, measured in the frame of reference that call is handed —
+    /// the span's first frame for a chain device, the callback's for a master
+    /// insert — exactly as a scheduled note's `frame_offset` is. Writes for one
+    /// plugin arrive in non-decreasing offset within that call, and several for
+    /// one parameter are points of one ramp that must all reach the plugin.
+    ///
     /// `true` means the write is queued. `false` refuses it, and the caller
     /// counts the refusal as an unmapped parameter call — the default, because
     /// a plugin body with no addressable parameters (a built-in wrapper, a
     /// fixture) has nothing to queue the write against.
-    fn apply_parameter_on_audio_thread(&mut self, _id: u32, _value: f64) -> bool {
+    fn apply_parameter_on_audio_thread(
+        &mut self,
+        _id: u32,
+        _value: f64,
+        _sample_offset: u32,
+    ) -> bool {
         false
     }
 

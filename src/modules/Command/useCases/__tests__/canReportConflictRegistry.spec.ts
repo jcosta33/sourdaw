@@ -1,6 +1,8 @@
-import { change, from, type Doc } from '@automerge/automerge';
+import { change, from, getObjectId, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -39,6 +41,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { fermenterStore } from '#/modules/Fermenter/stores';
 import { hydrateFermenterFromProject, setFermenterDependencies } from '#/modules/Fermenter/useCases';
+import { captureRectifierHeavyPreset } from '#/modules/Grinder/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
@@ -675,12 +678,19 @@ async function createDivergedRelinkSourceAction(edit: 'source' | 'owner'): Promi
     return inverse;
 }
 
-function createToasterConflictFixture(): DivergedFixture {
+function getToasterConflictState(actionType: 'setToasterFactoryKit' | 'setToasterMasterGain', side: 'before' | 'peer') {
+    if (actionType === 'setToasterFactoryKit') {
+        return getToasterPresetDeviceState(side === 'before' ? '909-punchy' : 'trap-heavy');
+    }
+    return { version: 1, data: { kit: { masterGain: side === 'before' ? 0.4 : 0.8 } } };
+}
+
+function createToasterConflictFixture(actionType: 'setToasterFactoryKit' | 'setToasterMasterGain'): DivergedFixture {
     type ToasterRoot = { tracks: { tracks: Track[] } };
     let verifyNonEffects: (() => void) | undefined;
     return {
-        title: 'setToasterFactoryKit refuses after a validated kit source diverges',
-        actionType: 'setToasterFactoryKit',
+        title: `${actionType} refuses after its validated kit source diverges`,
+        actionType,
         createDivergedAction: async () => {
             flushAutomergeStorageWrites();
             configureAutomergeStoragePort(null);
@@ -695,8 +705,8 @@ function createToasterConflictFixture(): DivergedFixture {
             const deviceId = 'toaster-conflict';
             const trackId = 'toaster-owner';
             const rawDevice = () => getCrdtDoc<ToasterRoot>('root')?.tracks.tracks[0]?.devices[0];
-            const before = getToasterPresetDeviceState('909-punchy');
-            const peer = getToasterPresetDeviceState('trap-heavy');
+            const before = getToasterConflictState(actionType, 'before');
+            const peer = getToasterConflictState(actionType, 'peer');
             if (!before || !peer) {
                 throw new Error('Expected both factory kits');
             }
@@ -721,10 +731,16 @@ function createToasterConflictFixture(): DivergedFixture {
             flushAutomergeStorageWrites();
             expect(rawDevice()?.deviceState).toEqual(before);
 
-            const inverse = {
-                type: 'setToasterFactoryKit',
-                payload: { trackId, deviceId, deviceIds: [deviceId], label: 'Load Rye 909', before, after: null },
-            } satisfies AppAction;
+            const owner = { trackId, deviceId, deviceIds: [deviceId] };
+            let inverse: AppAction;
+            if (actionType === 'setToasterFactoryKit') {
+                inverse = { type: actionType, payload: { ...owner, label: 'Load Rye 909', before, after: null } };
+            } else {
+                inverse = {
+                    type: actionType,
+                    payload: { ...owner, before: { kind: 'value', value: 0.4 }, after: { kind: 'missing-gain' } },
+                };
+            }
             expect(getCommandHandler(inverse)?.validate?.(inverse, { actions: [inverse], actionIndex: 0 })).toBe(true);
             mutateCrdtDoc<ToasterRoot>({
                 id: 'root',
@@ -913,6 +929,204 @@ function createGlutenConflictFixture(): DivergedFixture {
     };
 }
 
+function createCrustConflictFixture(): DivergedFixture {
+    type CrustRoot = { tracks: { tracks: Track[] } };
+    let verifyNonEffects: (() => void) | undefined;
+    return {
+        title: 'setCrustFactoryPreset refuses when a peer changes a captured parameter after validation',
+        actionType: 'setCrustFactoryPreset',
+        createDivergedAction: async () => {
+            flushAutomergeStorageWrites();
+            configureAutomergeStoragePort(null);
+            setProjectIdentityTransitionDependencies({ leaveCollaborationSession: leaveSession });
+            const transition = runProjectLoadTransaction();
+            expect(await transition.prepare()).toBe(true);
+            expect(transition.activate()).toBe(true);
+            resetCrdtProjectAuthority('Crust registry conflict fixture');
+            removeCrdtDoc('root');
+            createCrdtDoc('root');
+            registerCrdtStorageRuntime();
+
+            const after = {
+                gain: 0,
+                ceiling: -0.3,
+                style: 0,
+                algorithm: 0,
+                lookahead: 2,
+                attack: 0,
+                release: 0,
+                attackAuto: 1,
+                releaseAuto: 1,
+                channelLinkTransient: 100,
+                channelLinkRelease: 100,
+                truePeak: 1,
+                oversampling: 8,
+                satEnabled: 0,
+                satAlgorithm: 0,
+                satDrive: 0,
+                satMix: 0,
+                deltaListen: 0,
+                unityGain: 0,
+                multiBand: 0,
+                crossover1: 80,
+                crossover2: 2000,
+                scHpfEnabled: 0,
+                scHpfFreq: 60,
+                stereoMode: 0,
+                dither: 0,
+                outputBitDepth: 24,
+            };
+            const before = Object.fromEntries(Object.keys(after).map((key) => [key, null]));
+            const deviceId = 'crust-conflict';
+            const trackId = 'crust-owner';
+            const rawDevice = () => getCrdtDoc<CrustRoot>('root')?.tracks.tracks[0]?.devices[0];
+            setTrackStoreState({
+                ...defaultTrackState,
+                tracks: [
+                    {
+                        ...createTrack({ id: trackId, name: 'Crust', kind: 'audio', withoutDefaultDevice: true }),
+                        devices: [
+                            { id: deviceId, name: 'Crust', type: 'crust', bypassed: false, parameterValues: after },
+                        ],
+                    },
+                ],
+            });
+            flushAutomergeStorageWrites();
+            const rawTrack = getCrdtDoc<CrustRoot>('root')?.tracks.tracks[0];
+            const original = rawDevice();
+            if (!rawTrack || !original) {
+                throw new Error('Expected the original Crust owner');
+            }
+            expect(original.parameterValues).toEqual(after);
+            const trackObjectId = getObjectId(rawTrack);
+            const deviceObjectId = getObjectId(original);
+            if (!trackObjectId || !deviceObjectId) {
+                throw new Error('Expected raw Crust object identities');
+            }
+
+            const inverse = {
+                type: 'setCrustFactoryPreset',
+                payload: {
+                    trackId,
+                    deviceId,
+                    trackObjectId,
+                    deviceObjectId,
+                    deviceIds: [deviceId],
+                    presetId: 'transparent-master',
+                    before: after,
+                    after: before,
+                },
+            } satisfies AppAction;
+            const handler = getCommandHandler(inverse);
+            const context = { actions: [inverse], actionIndex: 0 };
+            expect(handler?.validate?.(inverse, context)).toBe(true);
+            expect(handler?.describe?.(inverse, context)?.label).toBe('Load Transparent Master');
+
+            mutateCrdtDoc<CrustRoot>({
+                id: 'root',
+                changeFn: (document) => {
+                    const device = document.tracks.tracks[0]?.devices[0];
+                    if (!device) {
+                        throw new Error('Expected Crust before the peer write');
+                    }
+                    device.parameterValues = { ...device.parameterValues, gain: 1 };
+                },
+            });
+            trackStore.hydrate();
+            const peer = { ...after, gain: 1 };
+            expect(rawDevice()?.parameterValues).toEqual(peer);
+            verifyNonEffects = () => {
+                expect(rawDevice()?.parameterValues).toEqual(peer);
+                expect(trackStore.value?.tracks[0]?.devices[0]).toEqual(rawDevice());
+            };
+            return inverse;
+        },
+        verifyRefusalNonEffects: () => {
+            if (!verifyNonEffects) {
+                throw new Error('Expected the diverged Crust fixture');
+            }
+            verifyNonEffects();
+        },
+    };
+}
+
+function createGrinderConflictFixture(): DivergedFixture {
+    type Root = { tracks: { tracks: Track[] } };
+    let peer: Record<string, number> | undefined;
+    return {
+        title: 'setGrinderFactoryPreset refuses when a peer changes a captured parameter after validation',
+        actionType: 'setGrinderFactoryPreset',
+        reason: 'Grinder preset source changed.',
+        createDivergedAction: async () => {
+            flushAutomergeStorageWrites();
+            configureAutomergeStoragePort(null);
+            setProjectIdentityTransitionDependencies({ leaveCollaborationSession: leaveSession });
+            const transition = runProjectLoadTransaction();
+            expect(await transition.prepare()).toBe(true);
+            expect(transition.activate()).toBe(true);
+            resetCrdtProjectAuthority('Grinder registry conflict fixture');
+            removeCrdtDoc('root');
+            createCrdtDoc('root');
+            registerCrdtStorageRuntime();
+            setTrackStoreState({
+                ...defaultTrackState,
+                tracks: [
+                    {
+                        ...createTrack({
+                            id: 'grinder-owner',
+                            name: 'Grinder',
+                            kind: 'audio',
+                            withoutDefaultDevice: true,
+                        }),
+                        devices: [
+                            {
+                                id: 'grinder-conflict',
+                                name: 'Grinder',
+                                type: 'grinder',
+                                bypassed: false,
+                                parameterValues: { master: 999 },
+                            },
+                        ],
+                    },
+                ],
+            });
+            flushAutomergeStorageWrites();
+            const capture = captureRectifierHeavyPreset('grinder-conflict');
+            if (!capture) {
+                throw new Error('Expected Grinder capture');
+            }
+            const action = {
+                type: 'setGrinderFactoryPreset',
+                payload: {
+                    trackId: capture.trackId,
+                    deviceId: capture.deviceId,
+                    deviceIds: capture.deviceIds,
+                    ownerIncarnation: capture.ownerIncarnation,
+                    presetId: 'gr-rectifier-heavy',
+                    before: capture.before.parameterValues,
+                    after: capture.after.parameterValues,
+                },
+            } satisfies AppAction;
+            const handler = getCommandHandler(action);
+            const context = { actions: [action], actionIndex: 0 };
+            expect(handler?.validate?.(action, context)).toBe(true);
+            expect(handler?.describe?.(action, context)?.label).toBe('Load Rectifier Heavy');
+            mutateCrdtDoc<Root>({
+                id: 'root',
+                changeFn: (document) => {
+                    document.tracks.tracks[0]!.devices[0]!.parameterValues.master = 3;
+                },
+            });
+            trackStore.hydrate();
+            peer = { master: 3 };
+            return action;
+        },
+        verifyRefusalNonEffects: () => {
+            expect(getCrdtDoc<Root>('root')?.tracks.tracks[0]?.devices[0]?.parameterValues).toEqual(peer);
+        },
+    };
+}
+
 function createLevainConflictFixture(): DivergedFixture {
     type LevainRoot = { tracks: { tracks: Track[] } };
     let verifyNonEffects: (() => void) | undefined;
@@ -998,12 +1212,89 @@ function createLevainConflictFixture(): DivergedFixture {
     };
 }
 
+function createProofConflictFixture(): DivergedFixture {
+    type Root = { tracks: { tracks: Track[] } };
+    const deviceId = 'proof-conflict';
+    const trackId = 'proof-owner';
+    const peer = { target_mode: 4, target_lufs: -16, lim_ceiling: -3 };
+    const rawDevice = () => getCrdtDoc<Root>('root')?.tracks.tracks[0]?.devices[0];
+
+    return {
+        title: 'setProofPatchSelection refuses replay after a peer changes the captured target pair',
+        actionType: 'setProofPatchSelection',
+        createDivergedAction: async () => {
+            flushAutomergeStorageWrites();
+            configureAutomergeStoragePort(null);
+            setProjectIdentityTransitionDependencies({ leaveCollaborationSession: leaveSession });
+            const transition = runProjectLoadTransaction();
+            expect(await transition.prepare()).toBe(true);
+            expect(transition.activate()).toBe(true);
+            resetCrdtProjectAuthority('Proof registry conflict fixture');
+            removeCrdtDoc('root');
+            createCrdtDoc('root');
+            registerCrdtStorageRuntime();
+
+            const before = { target_mode: 3, target_lufs: -23 };
+            setTrackStoreState({
+                ...defaultTrackState,
+                tracks: [
+                    {
+                        ...createTrack({ id: trackId, name: 'Proof', kind: 'audio', withoutDefaultDevice: true }),
+                        devices: [
+                            { id: deviceId, name: 'Proof', type: 'proof', bypassed: false, parameterValues: before },
+                        ],
+                    },
+                ],
+            });
+            flushAutomergeStorageWrites();
+            expect(rawDevice()?.parameterValues).toEqual(before);
+
+            const inverse = {
+                type: 'setProofPatchSelection',
+                payload: {
+                    trackId,
+                    deviceId,
+                    deviceIds: [deviceId],
+                    selection: { kind: 'target', target: 'broadcast' },
+                    before: { parameters: before, name: 'Init', presetId: null },
+                    after: { parameters: { target_mode: null, target_lufs: -18 }, name: 'Init', presetId: null },
+                },
+            } satisfies AppAction;
+            const handler = getCommandHandler(inverse);
+            const context = { actions: [inverse], actionIndex: 0 };
+            expect(handler?.validate?.(inverse, context)).toBe(true);
+            expect(handler?.describe?.(inverse, context)?.label).toBe('Set Proof target to Broadcast');
+            mutateCrdtDoc<Root>({
+                id: 'root',
+                changeFn: (document) => {
+                    const device = document.tracks.tracks[0]?.devices[0];
+                    if (!device) {
+                        throw new Error('Expected Proof before the peer write');
+                    }
+                    device.parameterValues = peer;
+                },
+            });
+            trackStore.hydrate();
+            expect(rawDevice()?.parameterValues).toEqual(peer);
+            return inverse;
+        },
+        verifyRefusalNonEffects: () => {
+            expect(rawDevice()?.parameterValues).toEqual(peer);
+            expect(trackStore.value?.tracks[0]?.devices[0]).toEqual(rawDevice());
+        },
+    };
+}
+
 const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     createFermenterConflictFixture(),
-    createToasterConflictFixture(),
+    createToasterConflictFixture('setToasterFactoryKit'),
+    createToasterConflictFixture('setToasterMasterGain'),
     createBacteriaConflictFixture(),
     createGlutenConflictFixture(),
+    createCrustConflictFixture(),
+    createGrinderConflictFixture(),
     createLevainConflictFixture(),
+    createProofConflictFixture(),
     ...(['source', 'owner'] as const).map((edit) => ({
         title: `relinkClipAudioSources refuses an otherwise valid replay after its ${edit} changes`,
         actionType: 'relinkClipAudioSources',
@@ -1020,6 +1311,44 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         actionType: 'enableWarping',
         divergedAction: { type: 'enableWarping', payload: { clipId: 'clip-midi' } },
         reason: 'Audio warping requires an existing audio clip.',
+    },
+    {
+        title: 'setClipWarpState refuses a missing audio target',
+        actionType: 'setClipWarpState',
+        divergedAction: {
+            type: 'setClipWarpState',
+            payload: {
+                clipId: 'clip-missing',
+                warpState: { enabled: true, markers: [], stretchMode: 'repitch', originalTempo: null },
+            },
+        },
+        reason: 'Warp state requires an existing audio clip.',
+    },
+    {
+        title: 'setClipWarpState refuses an existing MIDI target',
+        actionType: 'setClipWarpState',
+        divergedAction: {
+            type: 'setClipWarpState',
+            payload: {
+                clipId: 'clip-midi',
+                warpState: { enabled: true, markers: [], stretchMode: 'repitch', originalTempo: null },
+            },
+        },
+        reason: 'Warp state requires an existing audio clip.',
+    },
+    {
+        // The live clip carries no warp state; the guard expects an enabled one.
+        title: 'setClipWarpState refuses to write when the expected warp state diverges',
+        actionType: 'setClipWarpState',
+        divergedAction: {
+            type: 'setClipWarpState',
+            payload: {
+                clipId: 'clip-live',
+                warpState: { enabled: false, markers: [], stretchMode: 'repitch', originalTempo: null },
+                expectedWarpState: { enabled: true, markers: [], stretchMode: 'repitch', originalTempo: null },
+            },
+        },
+        reason: 'The clip warp state changed since this edit was captured.',
     },
     ...(['trimClipStart', 'restoreAudioClipStartTrim', 'restoreAudioClipSlip'] as const).map((actionType) => ({
         title: `${actionType} refuses a captured edit after its media owner diverges`,
@@ -1501,6 +1830,8 @@ function resetLiveYeastRack(): void {
 
 describe('canReportConflict handler registry honesty (#2881)', () => {
     beforeEach(() => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
         clearHandlerRegistry();
         for (const handlerMap of getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true })) {
             registerHandlerMap(handlerMap);

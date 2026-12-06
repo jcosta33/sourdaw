@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
 import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
@@ -53,11 +55,22 @@ import {
 import { crustStore, getCrustState } from '../../stores/crustStore';
 import { createCrustParameterGesture } from '../createCrustParameterGesture';
 import { setCrustParamWithAudio } from '../crustParamBridge/setCrustParamWithAudio';
+import { getCrustHandlers } from '../getCrustHandlers';
+import { selectCrustFactoryPreset } from '../selectCrustFactoryPreset';
 
-const audio = vi.hoisted(() => ({ updateDeviceParam: vi.fn() }));
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillTransportRegisteredPorts();
+});
+
+const audio = vi.hoisted(() => ({
+    updateDeviceParam: vi.fn(),
+    updateDeviceParameters: vi.fn<typeof import('#/modules/AudioEngine/useCases').updateDeviceParameters>(),
+}));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     updateDeviceParam: audio.updateDeviceParam,
+    updateDeviceParameters: audio.updateDeviceParameters,
 }));
 
 let recordingContext: AudioContext;
@@ -83,11 +96,11 @@ function projectedDevice() {
     return device;
 }
 
-function rawDevice() {
+function rawDevice(deviceId = DEVICE) {
     const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
     const device = root?.tracks.tracks
         .find((track) => track.id === TRACK)
-        ?.devices.find((device) => device.id === DEVICE);
+        ?.devices.find((device) => device.id === deviceId);
     if (!device) {
         throw new Error('Crust device is missing from raw authority');
     }
@@ -181,6 +194,7 @@ describe('Crust numeric controller with real Command and CRDT', () => {
         crustStore.set({});
         flushAutomergeStorageWrites();
         audio.updateDeviceParam.mockReset();
+        audio.updateDeviceParameters.mockReset();
         setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => 0 });
         transportStore.set({ ...defaultTransportState, isPlaying: false });
         vi.stubGlobal(
@@ -236,6 +250,96 @@ describe('Crust numeric controller with real Command and CRDT', () => {
         expect(rawDevice().parameterValues.gain).toBe(18);
         await undo();
         expect(rawDevice().parameterValues.gain).toBe(0);
+    });
+
+    it('retires held previews on the preset device while preserving another Crust edit', async () => {
+        registerHandlerMap(getCrustHandlers());
+        const state = trackStore.value;
+        const track = state?.tracks[0];
+        if (!state || !track) {
+            throw new Error('Missing Crust track');
+        }
+        const otherDeviceId = 'other-crust';
+        trackStore.set({
+            ...state,
+            tracks: [
+                {
+                    ...track,
+                    devices: [
+                        ...track.devices,
+                        { ...projectedDevice(), id: otherDeviceId, parameterValues: { gain: 4 } },
+                    ],
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+
+        const edit = controller();
+        const otherEdit = controller(otherDeviceId);
+        const gainToken = edit.start('gain');
+        const otherGainToken = otherEdit.start('gain');
+        await edit.change('gain', 9, true);
+        await edit.change('ceiling', -6, true);
+        await otherEdit.change('gain', 11, true);
+        expect(edit.isCurrent('gain', gainToken)).toBe(true);
+        expect(getCrustState(DEVICE).patch).toMatchObject({ name: 'Init', gain: 9, ceiling: -6 });
+        expect(getCrustState(otherDeviceId).patch.gain).toBe(11);
+        expect(rawDevice().parameterValues).toEqual({ gain: 0, ceiling: -0.3 });
+        audio.updateDeviceParam.mockClear();
+
+        const readPatch = () => {
+            const { name, gain, ceiling } = getCrustState(DEVICE).patch;
+            return { name, gain, ceiling };
+        };
+        const patchSnapshots = [readPatch()];
+        const unsubscribe = crustStore.subscribe(() => {
+            const next = readPatch();
+            const previous = patchSnapshots.at(-1);
+            if (next.name !== previous?.name || next.gain !== previous.gain || next.ceiling !== previous.ceiling) {
+                patchSnapshots.push(next);
+            }
+        });
+        try {
+            await selectCrustFactoryPreset(DEVICE, 'punchy-bus');
+        } finally {
+            unsubscribe();
+        }
+
+        expect(patchSnapshots).toEqual([
+            { name: 'Init', gain: 9, ceiling: -6 },
+            { name: 'Punchy Bus', gain: 2, ceiling: -0.3 },
+        ]);
+        expect(audio.updateDeviceParam).not.toHaveBeenCalled();
+        expect(audio.updateDeviceParameters).toHaveBeenCalledTimes(1);
+        const [trackId, deviceId, values] = audio.updateDeviceParameters.mock.calls[0]!;
+        expect([trackId, deviceId]).toEqual([TRACK, DEVICE]);
+        expect(values).toHaveLength(27);
+        expect(values.slice(0, 2)).toEqual([
+            ['gain', 2],
+            ['ceiling', -0.3],
+        ]);
+        expect(rawDevice().parameterValues).toMatchObject({ gain: 2, ceiling: -0.3 });
+        expect(projectedDevice()).toEqual(rawDevice());
+        expect(captureUndoHistory().past).toMatchObject([{ action: { type: 'setCrustFactoryPreset' } }]);
+        audio.updateDeviceParameters.mockClear();
+
+        const presetRevision = crdtApi.captureProjectRevision();
+        expect(edit.isCurrent('gain', gainToken)).toBe(false);
+        await edit.change('gain', 9);
+        await edit.settle('ceiling');
+        expect(crdtApi.captureProjectRevision()).toBe(presetRevision);
+        expect(captureUndoHistory().past).toHaveLength(1);
+        expect(getCrustState(DEVICE).patch).toMatchObject({ name: 'Punchy Bus', gain: 2, ceiling: -0.3 });
+        expect(audio.updateDeviceParam).not.toHaveBeenCalled();
+        expect(audio.updateDeviceParameters).not.toHaveBeenCalled();
+        expect(notices).toEqual([]);
+
+        expect(rawDevice(otherDeviceId).parameterValues.gain).toBe(4);
+        expect(getCrustState(otherDeviceId).patch.gain).toBe(11);
+        expect(otherEdit.isCurrent('gain', otherGainToken)).toBe(true);
+        await otherEdit.settle('gain');
+        expect(rawDevice(otherDeviceId).parameterValues.gain).toBe(11);
+        expect(captureUndoHistory().past).toHaveLength(2);
     });
 
     it('keeps independent settled parameters and gestures as distinct history entries', async () => {
@@ -806,6 +910,82 @@ describe('Crust numeric controller with real Command and CRDT', () => {
             expect(notices.map((notice) => notice.message).join(';')).toMatch(/refused|repair/i);
         }
     );
+
+    it("discards only a refused terminal's samples while a foreign tail keeps recording authority", async () => {
+        let beat = 2;
+        setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => beat });
+        const track = trackStore.value?.tracks[0];
+        if (!track) {
+            throw new Error('Missing track');
+        }
+        trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }], selectedTrackId: TRACK, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120 });
+        const parameterId = `${DEVICE}:gain`;
+        addAutomationLane(TRACK, parameterId, 'Input gain');
+        const lanePoints = () =>
+            automationStore.value?.lanes.find((lane) => lane.trackId === TRACK && lane.parameterId === parameterId)
+                ?.points ?? [];
+
+        const captureRecording = automationApi.captureTouchAutomationRecordingAuthority;
+        let departed: ReturnType<typeof captureRecording> | undefined;
+        vi.spyOn(automationApi, 'captureTouchAutomationRecordingAuthority').mockImplementationOnce(
+            (...args: Parameters<typeof captureRecording>) => {
+                const authority = captureRecording(...args);
+                departed = authority;
+                return authority;
+            }
+        );
+        const edit = controller();
+        await edit.change('gain', 6, true);
+        beat = 4;
+        const hold = holdSnapshotAdmission();
+        await hold.entered;
+        const pending = edit.change('gain', 9);
+        const foreign = automationApi.captureTouchAutomationRecordingAuthority(TRACK, parameterId);
+        try {
+            await hold.admitted;
+            beat = 6;
+            automationApi.recordAutomationValue(TRACK, parameterId, 3, beat, foreign.owner);
+            beat = 8;
+            automationApi.recordAutomationValue(TRACK, parameterId, 5, beat, foreign.owner);
+            agentProjectRepairStateStore.set({
+                audioGraphValid: false,
+                detectedRevision: 'repair-revision',
+                inspectionAvailable: true,
+                projectInvariantsValid: false,
+                rawProjectRetained: true,
+                repairCandidates: [],
+                status: 'repair-required',
+            });
+            edit.cancel('gain');
+        } finally {
+            await hold.release(pending);
+        }
+        if (!departed) {
+            throw new Error('Crust gesture did not capture recording authority');
+        }
+
+        expect(rawDevice().parameterValues.gain).toBe(0);
+        expect(captureUndoHistory().past).toHaveLength(0);
+        expect(lanePoints()).toEqual([]);
+        expect(automationApi.isRecordingAutomation(TRACK, parameterId)).toBe(true);
+
+        departed.release();
+
+        expect(lanePoints()).toEqual([]);
+        expect(automationApi.isRecordingAutomation(TRACK, parameterId)).toBe(true);
+
+        foreign.release();
+
+        expect(automationApi.isRecordingAutomation(TRACK, parameterId)).toBe(false);
+        expect(lanePoints()).toHaveLength(2);
+        expect(lanePoints()).toMatchObject([
+            { value: 3, curve: 'linear', tension: 0 },
+            { value: 5, curve: 'linear', tension: 0 },
+        ]);
+        stopAutomationRecording();
+    });
 
     it('reports every distinct explicit-cancel cleanup fault once', async () => {
         const recordingRelease = vi.fn(() => {

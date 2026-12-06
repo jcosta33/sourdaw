@@ -2,6 +2,8 @@ import { clone } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
@@ -61,7 +63,16 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { useDeviceParameterGesture } from '../../../../hooks/useDeviceParameterGesture';
 import { resolveDeviceLayout } from '../../deviceLayoutRegistry';
+
 import '../CompressorLayout';
+
+beforeEach(() => {
+    fillCrdtDocumentRegisteredPorts();
+});
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 let recordingContext: AudioContext;
 
@@ -401,7 +412,6 @@ describe('actual registered Compressor curve through real project and history', 
             markReverted: () => ({ status: 'unavailable' as const }),
             clear: () => undefined,
         });
-        sessionUndoWitnessStampPort.setProvider(null);
         audioEngine.setUseCaseDeviceCollaborators(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });
@@ -437,13 +447,8 @@ describe('actual registered Compressor curve through real project and history', 
                 expect(settlePendingProjectWritesAndCaptureRevision()).toBe(revision);
                 expectThresholdValue(type, sample);
             }
-            expect(marker).toHaveBeenLastCalledWith(
-                37,
-                expect.closeTo(type === 'builtin-sidechain-compressor' ? 103 : 104.2375, 10),
-                5,
-                0,
-                Math.PI * 2
-            );
+            // The knee starts at the threshold, so the threshold marker sits on the unity line with or without one.
+            expect(marker).toHaveBeenLastCalledWith(37, expect.closeTo(103, 10), 5, 0, Math.PI * 2);
             end(canvas);
             fireEvent.lostPointerCapture(canvas, { pointerId: 5 });
             end(canvas);

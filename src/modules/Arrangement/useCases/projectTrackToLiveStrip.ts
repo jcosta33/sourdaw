@@ -1,4 +1,6 @@
 import {
+    getSidechainTargetCapability,
+    hostsPadOutputs,
     initializeTrackStripFromSnapshot,
     isMidiTransformDevice,
     reportLatency,
@@ -10,7 +12,6 @@ import {
 import { activateExternalPlugin } from '#/modules/PluginHost/useCases';
 import { getAllSidechainRoutes, setSend, wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
-import { getSidechainTargetCapability } from '#/utils/getSidechainTargetCapability';
 import { hasRoutingCycle } from '#/utils/routingCycle';
 
 import { resolveEligibleDeviceWriteTarget } from '../stores/resolveEligibleDeviceWriteTarget';
@@ -113,7 +114,9 @@ function replayTrackSends(track: Track, owners: TrackOwners): void {
 }
 
 function hasPersistedLiveRoutingCycle(tracks: readonly Track[], owners: TrackOwners): boolean {
-    const liveTracks = tracks.filter((track) => shouldCreateLiveTrackStrip(track) && owners.get(track.id) === track);
+    const liveTracks = tracks.filter(
+        (track) => shouldCreateLiveTrackStrip(track, hostsPadOutputs) && owners.get(track.id) === track
+    );
     const liveIds = new Set(liveTracks.map((track) => track.id));
     const sidechainTargets = new Map<string, Set<string>>();
     for (const track of liveTracks) {
@@ -166,7 +169,7 @@ export function projectTrackToLiveStrip(
     }
     const owners = indexTrackOwners(tracks);
     const track = owners.get(trackId);
-    if (!track || !shouldCreateLiveTrackStrip(track)) {
+    if (!track || !shouldCreateLiveTrackStrip(track, hostsPadOutputs)) {
         if (input.mode === 'sends') {
             return { status: 'rejected', reason: `Track ${trackId} has no unique eligible routing owner` };
         }

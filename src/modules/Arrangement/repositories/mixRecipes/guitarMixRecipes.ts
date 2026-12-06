@@ -44,7 +44,7 @@ export const guitarMixRecipes: readonly MixRecipe[] = [
                     { paramId: 'eq-mid-gain', minimum: 2, maximum: 4 },
                     { paramId: 'eq-mid-q', minimum: 0.8, maximum: 1.5 },
                     { paramId: 'eq-high-freq', minimum: 8000, maximum: 12000 },
-                    { paramId: 'eq-high-gain', minimum: 2, maximum: 3.5 },
+                    { paramId: 'eq-high-gain', minimum: 2, maximum: 3 },
                 ],
             },
         ],
@@ -92,10 +92,7 @@ export const guitarMixRecipes: readonly MixRecipe[] = [
             'Skip on a solo acoustic arrangement where the guitar is the only source below 200 Hz.',
             'Skip when the performance depends on dynamic contrast between strummed and picked passages.',
         ],
-        metrics: [
-            { metric: 'frequencyBandEnergy', band: 'bass', direction: 'decrease' },
-            { metric: 'crestFactor', direction: 'decrease' },
-        ],
+        metrics: [{ metric: 'frequencyBandEnergy', band: 'bass', direction: 'decrease' }],
         source: 'Trimming below 150 Hz before compression stops the low shoulder driving gain reduction, so the remaining reduction tracks the strum rather than the body. The two moves together shorten the perceived decay of each chord, which is what tightness means on a guitar.',
     },
     {
@@ -122,11 +119,8 @@ export const guitarMixRecipes: readonly MixRecipe[] = [
             'Skip on a heavily distorted part, whose transients the distortion has already removed.',
             'Skip when a fast limiter sits earlier in the chain.',
         ],
-        metrics: [
-            { metric: 'crestFactor', direction: 'increase' },
-            { metric: 'transientDensity', direction: 'hold' },
-        ],
-        source: 'An attack longer than the pick transient lets that transient through and clamps the ringing behind it, and makeup gain then raises the strike relative to the sustain. Peak-to-average widens as a result even though the part gets louder overall.',
+        metrics: [{ metric: 'transientDensity', direction: 'hold' }],
+        source: 'An attack longer than the pick transient lets that transient through before the compressor reacts and clamps the ringing behind it, and makeup gain then lifts the part.',
     },
     {
         id: 'guitar-wide',
@@ -326,10 +320,7 @@ export const guitarMixRecipes: readonly MixRecipe[] = [
             'Skip when no earlier stage controls peaks; this one alone will chase them and pump.',
             'Skip on a sustained pad-like part with no dynamic movement to settle.',
         ],
-        metrics: [
-            { metric: 'dynamicRangeEstimate', direction: 'decrease' },
-            { metric: 'crestFactor', direction: 'decrease' },
-        ],
+        metrics: [{ metric: 'dynamicRangeEstimate', direction: 'decrease' }],
         source: 'Cohesion comes from a slow shared gain envelope rather than from peak control, which is why the knee is soft and the release spans several strums. Splitting the work across two gentle stages keeps each one below the point where the envelope becomes audible.',
     },
     {

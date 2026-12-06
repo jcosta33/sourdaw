@@ -40,6 +40,20 @@ The native audio, DSP and plugin-hosting bodies, plus the Node addon that expose
   `retired_engine_plugins` (`state.rs`).
 - If non-RT control owns a plugin wrapper's mutex, the RT path bypasses it rather than waiting
   (`host/native_bridge.rs`).
+- A call carried to the shell's UI thread never holds the audio access seam across the hop. The
+  worker holds the instance's control gate while it waits, and the call claims the seam only once
+  it has landed (`ControlVisit::on_ui_thread`), for the plugin call itself: every block the seam is
+  held is a block the audio thread skips, and the wait for the shell's thread is bounded by the
+  shell, not by the plugin. The shell's thread does not wait for the seam on a worker's behalf: a landed call makes one
+  non-blocking try and, when the audio thread holds the seam (a plugin block that hangs holds it
+  indefinitely), hands the call back unrun. The worker, still holding the gate, backs off and
+  hops again until its own control timeout, then refuses with `TimedOut`. A visit that is itself
+  on the UI thread (an OS window close, the quit cascade) retries the try with short sleeps for at
+  most `UI_THREAD_SEAM_WAIT` (50 ms, above one block's plugin processing time), then refuses. A caller
+  serving every instance on a timer (the editor drains) also bounds the hop to its tick's budget, so a stalled shell thread costs that budget rather than the hop deadline, and
+  retries an unreached instance at doubling intervals with one log line per run of failures
+  (`EditorDrainRetry`), because every attempt spends the tick that carries every plugin's parameter
+  events.
 - A hosted plugin processes only the audio the engine renders, on the engine's own callback, and no
   command relays audio across the process boundary for it. There is one clock: never reintroduce a
   path that feeds a plugin from the app at a cadence the callback does not set.
@@ -53,6 +67,20 @@ The native audio, DSP and plugin-hosting bodies, plus the Node addon that expose
   instance created before the engine runs is therefore dormant rather than refused: it holds the
   panel's writes command-side and registers on the engine's first graph batch, at that engine's
   rate.
+- A dormant instance a transient hold kept from a batch's attach (its lifecycle lease, a dormant
+  call's clone of its runtime, the unload-all writer on the plugin-runtime gate) is attached once
+  that hold is released, never left for an unrelated later batch: the refusal owes a re-attach
+  against the hold (`host/dormant_attach_wake.rs`), and the release wakes a worker that runs the
+  batch's own attach pass under the graph registry guard and emits `plugins-attached` for what it
+  took (`commands/dormant_reattach.rs`). Every engine-lock holder may push onto the command ring,
+  so the attach reserves room for a bounded chunk under one engine-lock hold (the only hold that may
+  wait, boundedly, on the callback draining) and makes every push of that chunk under a second hold
+  that re-checks the room and waits on nothing; room spent in between, a full ring and a stalled
+  reservation leave the chunk dormant and owe a re-attach (`commands/plugins.rs`). Every dormant clone carries the release it owes
+  (`RuntimeClone`, `DormantRuntimeRelease`); a call's refusal is owed to the refused runtime alone,
+  and the attach's own lease and the holds a pass causes wake nothing, so a refused instance is
+  retried only when its own hold changes. The quit cascade closes the re-attach before it closes
+  the editors, and the worker never performs the final drop of the singletons it upgraded.
 - The native chain renders hosted plugins and the timeline graph built through the graph-command
   surface (`commands/graph.rs` — tracks, clips, buses, sends, device chains), started lazily by the
   first `apply_graph_commands`. Web Audio remains the live product path until the D3.c cutover;

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { logger } from '#/infra/logger/appLogger';
 import {
@@ -117,7 +118,7 @@ const segments = [{ start_time_ms: 0, end_time_ms: 100, shift_semitones: 1 }];
 // Distinct from the seeded `kneadState` values on purpose: the payload is what
 // the render receives, so a fix that drops the forwarding cannot pass by
 // coincidence with a store read (#2058).
-const retuneSpeedMs = 25;
+const retuneSpeedMs = 40;
 const formantPreserve = true;
 
 const storedContour: PitchContour = {
@@ -166,6 +167,7 @@ function commitAction(clipId: string): Extract<AppAction, { type: 'commitPitchEd
 
 describe('commitPitchEdit through action dispatch', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);
@@ -311,6 +313,30 @@ describe('commitPitchEdit through action dispatch', () => {
         expect(kneadStore.value?.contours.c1).toBeUndefined();
     });
 
+    // The native render needs no cached source buffer, so a clip with no
+    // `audioBufferId` can commit on desktop. Undo has to give that absence back:
+    // leaving the rendered buffer id on the clip kept it sounding the edit.
+    it('undo removes the rendered buffer id from a clip that had none, and redo puts it back', async () => {
+        trackStore.set({
+            tracks: [createTrack({ clips: [createClip({ id: 'c1', type: 'audio', fileId: 'test.wav' })] })],
+            selectedTrackId: 't1',
+            ghostClips: [],
+        } satisfies TrackStoreState);
+
+        await executeAppAction(commitAction('c1'));
+
+        expect(getFirstClipAudioBufferId()).toBe(RENDERED_BUFFER_ID);
+
+        await undo();
+
+        expect(getFirstClipFileId()).toBe('test.wav');
+        expect(getFirstClipAudioBufferId()).toBeUndefined();
+
+        await redo();
+
+        expect(getFirstClipAudioBufferId()).toBe(RENDERED_BUFFER_ID);
+    });
+
     it('keeps the clip pitch contour when the render fails', async () => {
         commitPitchEditMock.mockRejectedValueOnce(new Error('test error'));
 
@@ -362,6 +388,7 @@ describe('commitPitchEdit storage transaction scope (audit CC-10)', () => {
     let mutations: number;
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
         vi.clearAllMocks();
         clearHandlerRegistry();
@@ -471,6 +498,7 @@ describe('commitPitchEdit native output path (#3406)', () => {
     }
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);

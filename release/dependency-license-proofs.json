@@ -1,12 +1,12 @@
 {
     "schemaVersion": 5,
     "cargoRuntimeInventory": {
-        "cargoLockSha256": "776a7a8d8a0d62cc5c7f1f0042079ab9ab91e5e6e5f65d60712220390e821656",
+        "cargoLockSha256": "5729d6db4b5c20c657398ebbac0cea7556d20f5b3dfc81d17c15f4379d3d577b",
         "sourceInputs": [
             {
                 "path": ".cargo/config.toml",
                 "projection": "whole-file",
-                "sha256": "87a73e86e8a585112d5f4723573bafebd99681cda7d358c25d733c07239b1c3b"
+                "sha256": "d46931d20dc631c877bd403842f55c8bc07a5d3a19a83ed1330e56c52a96f893"
             },
             {
                 "path": "Cargo.toml",
@@ -76,12 +76,12 @@
             {
                 "path": "electron-builder.yml",
                 "projection": "whole-file",
-                "sha256": "6c0fc543587be211dc9e41bd04ccf05f36b9f74180d117eea83b6141df11e14b"
+                "sha256": "d077b348061ac1973d78be4d2e195bed727e12e668c1ce48a1b67093487d5cba"
             },
             {
                 "path": "package.json",
                 "projection": "package-json-packaging",
-                "sha256": "8705f5690374b9cb9286454b534041be248e9934d7a46d00ec6f3bb4059388ca"
+                "sha256": "08b15a0bb62045fd98f0456188de389ab8f022c3b713226fefcf1739c768350b"
             },
             {
                 "path": "rust-toolchain.toml",
@@ -1459,7 +1459,7 @@
             },
             {
                 "name": "form_urlencoded",
-                "version": "1.2.2",
+                "version": "1.2.3",
                 "source": "registry+https://github.com/rust-lang/crates.io-index",
                 "license": "MIT OR Apache-2.0",
                 "legalFiles": [
@@ -6192,7 +6192,7 @@
             },
             {
                 "name": "url",
-                "version": "2.5.8",
+                "version": "2.5.9",
                 "source": "registry+https://github.com/rust-lang/crates.io-index",
                 "license": "MIT OR Apache-2.0",
                 "legalFiles": [

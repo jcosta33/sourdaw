@@ -56,12 +56,14 @@ export const JOB_ENVIRONMENT_PINS: JobPins<string> = {
 // config, where every later step — including the head's own scripts — can read
 // it. Dropping the key restores the action's default, which persists it.
 export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
+    'desktop-package-smoke.yml': { packages: ['Checkout the package source revision'] },
     'nightly-evidence-report.yml': {
         validate: ['Checkout trusted default-branch reporter'],
         publish: ['Checkout trusted default-branch repository context'],
     },
     'health-gates.yml': { scope: ['Checkout'], 'e2e-build': ['Checkout'] },
     'heavy-gates.yml': { e2e: ['Checkout'] },
+    'ledger-measurement.yml': { measure: ['Checkout the measured main'] },
     'nightly.yml': {
         unit: ['Checkout'],
         secrets: ['Checkout trusted scanner', 'Checkout scan target'],
@@ -72,6 +74,8 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
     'validation.yml': {
         unit: ['Checkout'],
         'native-macos': ['Checkout'],
+        'native-linux': ['Checkout'],
+        'native-windows-crate': ['Checkout'],
         'pr-secrets': ['Checkout trusted scanner', 'Checkout scan target'],
     },
     'wasm-artifacts.yml': { 'build-artifacts': ['Checkout workflow control', 'Checkout source head'] },
@@ -88,6 +92,7 @@ export const REQUIRED_CHECK_OWNER = { workflow: 'health-gates.yml', job: 'gate' 
 // names that may carry an expression, each pinned exactly; every one opens with
 // a literal prefix, so no matrix value or output can evaluate it to Gate.
 export const JOB_NAME_EXPRESSION_PINS: JobPins<string> = {
+    'desktop-package-smoke.yml': { packages: 'Desktop packages (${{ matrix.label }})' },
     'heavy-gates.yml': { e2e: 'Affected end-to-end ${{ matrix.id }}' },
     'nightly.yml': {
         unit: 'Unit suite ${{ matrix.shard }}/4',

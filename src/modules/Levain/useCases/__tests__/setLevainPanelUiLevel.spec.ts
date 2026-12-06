@@ -1,6 +1,7 @@
 import { load, save } from '@automerge/automerge';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { batchStoreUpdates } from '#/infra/store/createStore';
 import {
@@ -236,6 +237,7 @@ function editDevice(
 const committedMembershipEvents: boolean[] = [];
 
 beforeEach(() => {
+    fillActionDispatchRegisteredPorts();
     committedMembershipEvents.length = 0;
     configureLevainDeviceStateProjectAccess({
         hasDevice: (ownerId, deviceId) => {

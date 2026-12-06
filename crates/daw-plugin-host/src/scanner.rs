@@ -1,10 +1,11 @@
 use crate::clap_host::create_host_descriptor;
+use crate::clap_module::{ClapModule, ClapModuleError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
 use std::mem;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 
 use clap_sys::entry::clap_plugin_entry;
@@ -18,7 +19,6 @@ use clap_sys::ext::params::{
 };
 use clap_sys::factory::plugin_factory::{clap_plugin_factory, CLAP_PLUGIN_FACTORY_ID};
 use clap_sys::id::CLAP_INVALID_ID;
-use libloading::Library;
 use std::ffi::{CStr, CString};
 
 const MAX_SCANNED_PARAMETER_DESCRIPTORS: u32 = 256;
@@ -178,6 +178,8 @@ pub enum ScanError {
     InstanceInitFailed,
     /// The metadata instance has no `destroy`.
     InstanceNoDestroy,
+    /// A live instance still holds an older build of the CLAP bundle.
+    SharedBuildOutdated { key: PathBuf },
 }
 
 impl std::fmt::Display for ScanError {
@@ -271,11 +273,35 @@ impl std::fmt::Display for ScanError {
             Self::InstanceNoInit => f.write_str("CLAP metadata instance has no init callback"),
             Self::InstanceInitFailed => f.write_str("CLAP metadata instance initialization failed"),
             Self::InstanceNoDestroy => f.write_str("CLAP metadata instance has no destroy callback"),
+            Self::SharedBuildOutdated { key } => write!(
+                f,
+                "An older build of {} is still loaded by another instance; remove those \
+                 instances or restart Sourdaw to load the updated plugin",
+                key.display()
+            ),
         }
     }
 }
 
 impl std::error::Error for ScanError {}
+
+impl From<ClapModuleError> for ScanError {
+    fn from(error: ClapModuleError) -> Self {
+        match error {
+            ClapModuleError::LibraryPath(error) => error,
+            ClapModuleError::Unreadable { module, cause } => Self::CannotInspect {
+                path: module,
+                cause,
+            },
+            ClapModuleError::CannotLoad { cause, .. } => Self::CandidateNotLoaded(cause),
+            ClapModuleError::NoEntrySymbol { cause, .. } => Self::CandidateNoEntry(cause),
+            ClapModuleError::NullEntry { .. } => Self::CandidateNullEntry,
+            ClapModuleError::InvalidPath { .. } => Self::CandidatePathHasNul,
+            ClapModuleError::InitRefused { .. } => Self::CandidateInitFailed,
+            ClapModuleError::SharedBuildOutdated { key } => Self::SharedBuildOutdated { key },
+        }
+    }
+}
 
 /// Refuse a descriptor bundle that exceeds the caps the scan helper enforces.
 ///
@@ -1117,6 +1143,11 @@ fn path_has_symlink_component(path: &Path) -> Result<bool, ScanError> {
 
     for component in path.components() {
         current_path.push(component.as_os_str());
+        // A verbatim Windows prefix such as `\\?\C:` is not an inspectable
+        // path. Keep the prefix and root for each named component's check.
+        if matches!(component, Component::Prefix(_) | Component::RootDir) {
+            continue;
+        }
         match fs::symlink_metadata(&current_path) {
             Ok(metadata) => {
                 if metadata.file_type().is_symlink() {
@@ -1150,6 +1181,36 @@ mod tests {
             "sourdaw-{test_name}-{}-{unique_suffix}",
             std::process::id()
         ))
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn scan_directory_accepts_a_canonicalized_windows_root() {
+        let temp_root = unique_temp_scan_root("scanner-canonical-windows-root");
+        fs::create_dir_all(temp_root.join("Vendor")).expect("scan directory should exist");
+        let root =
+            fs::canonicalize(&temp_root).expect("scan root should resolve to a verbatim path");
+        let plugin = root.join("Vendor").join("Fixture.clap");
+        fs::write(&plugin, b"enumeration fixture").expect("fixture should be written");
+
+        let mut candidates = Vec::new();
+        let mut errors = Vec::new();
+        let mut notices = Vec::new();
+        scan_directory(&root, &mut candidates, &mut errors, &mut notices);
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert!(
+            errors.is_empty(),
+            "canonicalized root should scan: {errors:?}"
+        );
+        assert!(notices.is_empty(), "CLAP should be supported: {notices:?}");
+        assert_eq!(
+            candidates,
+            vec![ScanCandidate {
+                path: plugin,
+                format: PluginFormat::Clap,
+            }]
+        );
     }
 
     #[cfg(unix)]
@@ -1942,48 +2003,14 @@ pub fn clap_library_path(path: &Path) -> Result<PathBuf, ScanError> {
 /// Loads the library at `path` and runs the plugin's entry points, so it must
 /// only run in the bounded scan worker, never in the app process.
 pub fn extract_clap_metadata(path: &Path) -> Result<Vec<ClapDescriptorMetadata>, ScanError> {
-    let library_path = clap_library_path(path)?;
-    // SAFETY: loading runs the library's initialisers; this runs only in the scan worker child process.
-    let lib = unsafe { Library::new(&library_path) }.map_err(ScanError::CandidateNotLoaded)?;
-
-    // SAFETY: `clap_entry` is declared by the CLAP ABI as a `clap_plugin_entry` object, so the
-    // symbol's address is read as `*const clap_plugin_entry`; `lib` outlives the symbol.
-    let entry: libloading::Symbol<*const clap_plugin_entry> =
-        unsafe { lib.get(b"clap_entry\0") }.map_err(ScanError::CandidateNoEntry)?;
-
-    let entry_ptr = *entry;
-    if entry_ptr.is_null() {
-        return Err(ScanError::CandidateNullEntry);
-    }
-
-    // SAFETY: `entry_ptr` is non-null (checked above) and points into the loaded library `lib`,
-    // which stays alive until this function returns, past every use of `entry_ref`.
-    let entry_ref = unsafe { &*entry_ptr };
-
-    let path_c = match CString::new(path.to_string_lossy().as_bytes()) {
-        Ok(c) => c,
-        Err(_) => return Err(ScanError::CandidatePathHasNul),
-    };
-
-    if let Some(init_fn) = entry_ref.init {
-        // SAFETY: `init` is the entry's own callback and `path_c` is a NUL-terminated string
-        // that lives past the call.
-        let initialized = unsafe { init_fn(path_c.as_ptr()) };
-        if !initialized {
-            return Err(ScanError::CandidateInitFailed);
-        }
-    }
-
-    // SAFETY: the entry was successfully init'd above and is deinit'd only after this call.
-    let result = unsafe { extract_from_factory(entry_ref) };
-
-    if let Some(deinit) = entry_ref.deinit {
-        // SAFETY: pairs with the entry's `init` call above; `result` owns its data and borrows
-        // nothing from the plugin.
-        unsafe { deinit() };
-    }
-
-    result
+    let module = ClapModule::open(path)?;
+    // SAFETY: `module` is an opened, initialized `ClapModule` that stays alive
+    // past the end of this function, so `module.entry()` points to a live entry
+    // inside its mapped DSO.
+    let entry_ref = unsafe { &*module.entry() };
+    // SAFETY: `entry_ref` belongs to `module`, whose `init` succeeded and whose
+    // `deinit` runs only after the last `Arc<ClapModule>` drops (after this call).
+    unsafe { extract_from_factory(entry_ref) }
 }
 
 /// Create one CLAP instance — the plugin `plugin_id` names inside the bundle —
@@ -1997,40 +2024,14 @@ pub fn extract_clap_instance_metadata(
     path: &Path,
     plugin_id: &str,
 ) -> Result<ScannedInstance, ScanError> {
-    let library_path = clap_library_path(path)?;
-    // SAFETY: loading runs the library's initialisers; this runs only in the scan worker child process.
-    let library = unsafe { Library::new(&library_path) }.map_err(ScanError::CandidateNotLoaded)?;
-    // SAFETY: `clap_entry` is declared by the CLAP ABI as a `clap_plugin_entry` object, so the
-    // symbol's address is read as `*const clap_plugin_entry`; `library` outlives the symbol.
-    let entry: libloading::Symbol<*const clap_plugin_entry> =
-        unsafe { library.get(b"clap_entry\0") }.map_err(ScanError::CandidateNoEntry)?;
-    let entry_ptr = *entry;
-    if entry_ptr.is_null() {
-        return Err(ScanError::CandidateNullEntry);
-    }
-    // SAFETY: `entry_ptr` is non-null (checked above) and points into the loaded `library`,
-    // which stays alive until this function returns, past every use of `entry_ref`.
-    let entry_ref = unsafe { &*entry_ptr };
-    let path_c = CString::new(path.to_string_lossy().as_bytes())
-        .map_err(|_| ScanError::CandidatePathHasNul)?;
-    if let Some(init) = entry_ref.init {
-        // SAFETY: `init` is the entry's own callback and `path_c` is a NUL-terminated string
-        // that lives past the call.
-        let initialized = unsafe { init(path_c.as_ptr()) };
-        if !initialized {
-            return Err(ScanError::CandidateInitFailed);
-        }
-    }
-
-    // SAFETY: the entry was successfully init'd above and is deinit'd only after this call.
-    let result = unsafe { extract_instance_metadata_from_factory(entry_ref, plugin_id) };
-
-    if let Some(deinit) = entry_ref.deinit {
-        // SAFETY: pairs with the entry's `init` call above; `result` owns its data and borrows
-        // nothing from the plugin.
-        unsafe { deinit() };
-    }
-    result
+    let module = ClapModule::open(path)?;
+    // SAFETY: `module` is an opened, initialized `ClapModule` that stays alive
+    // past the end of this function, so `module.entry()` points to a live entry
+    // inside its mapped DSO.
+    let entry_ref = unsafe { &*module.entry() };
+    // SAFETY: `entry_ref` belongs to `module`, whose `init` succeeded and whose
+    // `deinit` runs only after the last `Arc<ClapModule>` drops (after this call).
+    unsafe { extract_instance_metadata_from_factory(entry_ref, plugin_id) }
 }
 
 /// Read a C string that may be null, as an owned `String`.

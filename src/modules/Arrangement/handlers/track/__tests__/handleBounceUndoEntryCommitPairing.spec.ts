@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -103,6 +104,7 @@ describe('standalone bounce undo-entry/commit pairing (issue #2544 repair)', () 
     let trackMutations: string[];
 
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         clearHandlerRegistry();
         registerHandlerMap({

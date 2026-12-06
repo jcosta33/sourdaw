@@ -6,6 +6,9 @@ import {
 } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { initAudioBufferCacheAccess } from '#/app/initAudioBufferCacheAccess';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -95,6 +98,11 @@ import { toggleRecording } from '../../transportControls/toggleRecording';
 import { disposePlayheadScheduler } from '../disposePlayheadScheduler';
 import { schedulerSession } from '../schedulerSession';
 import { startPlayheadScheduler } from '../startPlayheadScheduler';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 // The voices this spec's notes sound through, as the composition root registers them.
 builtinSynthVoice.configure(synthVoices);
@@ -578,6 +586,7 @@ describe('punch audio capture loop placement', () => {
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
+        initAudioBufferCacheAccess();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
         registerHandlerMap(getTransportHandlers());
@@ -4031,7 +4040,7 @@ describe('punch audio capture loop placement', () => {
             await executeAppAction({ type: 'setPunchIn', payload: { beat: 10 } }, { skipUndo: true });
             await executeAppAction({ type: 'setPunchOut', payload: { beat: admittedOut } }, { skipUndo: true });
             await executeAppAction({ type: 'togglePunch' }, { skipUndo: true });
-            const disposeAdmission = setRecordingMidiAdmissionPort({
+            setRecordingMidiAdmissionPort({
                 admitRecordingMidiNoteOn,
                 admitRecordingMidiNoteOff,
                 admitRecordingMidiExpression,
@@ -4581,7 +4590,6 @@ describe('punch audio capture loop placement', () => {
                 terminalGate?.resolve();
                 await triggerLiveNoteOff(0, 64);
                 setMidiInputTrack(null);
-                disposeAdmission();
                 for (const key of Object.keys(audioEngine.context)) {
                     if (!Object.hasOwn(contextDescriptors, key)) {
                         Reflect.deleteProperty(audioEngine.context, key);

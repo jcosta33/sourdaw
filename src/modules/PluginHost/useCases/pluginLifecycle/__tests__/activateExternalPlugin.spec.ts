@@ -8,6 +8,7 @@ import { activateExternalPlugin } from '../activateExternalPlugin';
 import { clearExternalPluginRestoreFailure } from '../clearExternalPluginRestoreFailure';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
 import { externalPluginRestoreFailures } from '../externalPluginRestoreFailures';
+import { externalPluginServiceMessages } from '../externalPluginServiceMessages';
 import { hasUnresolvedExternalPluginRestoreFailure } from '../hasUnresolvedExternalPluginRestoreFailure';
 import { loadedExternalInstances } from '../loadedExternalInstances';
 import { readPluginState } from '../readPluginState';
@@ -105,6 +106,20 @@ describe('activateExternalPlugin', () => {
         expect(mocks.setPluginStateRepo).toHaveBeenCalledTimes(1);
         expect(mocks.setPluginStateRepo).toHaveBeenCalledWith('inst-1', SAVED_BYTES);
         expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toEqual({ status: 'active' });
+    });
+
+    it('keeps an out-of-service message the host published while the load was in flight', async () => {
+        const message = 'Out of service: it refused to start processing.';
+        mocks.loadPluginRepo.mockImplementation(() => {
+            // The watcher published this once, between the host's answer and the
+            // activation writing its slot.
+            externalPluginServiceMessages.set('inst-1', message);
+            return Promise.resolve({ instance_id: 'inst-1', parameters: [] });
+        });
+
+        await activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-1' });
+
+        expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toEqual({ status: 'active', message });
     });
 
     it('marks the instance live synchronously so a same-tick second call is skipped', async () => {
@@ -248,6 +263,35 @@ describe('activateExternalPlugin', () => {
                 message: 'Error: unsupported plugin format',
             })
         );
+    });
+
+    // The native load refuses an instance id the renderer would drop by name,
+    // before it creates anything. That refusal belongs to its own slot: a
+    // sibling device rebuilt in the same generation still loads.
+    it('shows a malformed instance id refusal on its own slot while a sibling device still loads', async () => {
+        const malformedInstanceId = 'i'.repeat(257);
+        const refusal = 'plugin instance id is longer than 256 characters';
+        mocks.loadPluginRepo.mockImplementation((_pluginId, instanceId) => {
+            if (instanceId === malformedInstanceId) {
+                return Promise.reject(new Error(refusal));
+            }
+            return Promise.resolve({ instance_id: instanceId, parameters: [], engine_plugin_id: 1000 });
+        });
+
+        const [refused, sibling] = await Promise.all([
+            activateExternalPlugin({ pluginId: 'p', instanceId: malformedInstanceId }),
+            activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-sibling' }),
+        ]);
+
+        expect(refused).toEqual({ status: 'failed', stage: 'load', reason: `Error: ${refusal}` });
+        expect(sibling).toEqual({ status: 'active' });
+        expect(externalPluginActivationStore.value?.byInstanceId[malformedInstanceId]).toEqual({
+            status: 'error',
+            message: `Error: ${refusal}`,
+        });
+        expect(externalPluginActivationStore.value?.byInstanceId['inst-sibling']).toEqual({ status: 'active' });
+        expect(loadedExternalInstances.has(malformedInstanceId)).toBe(false);
+        expect(loadedExternalInstances.has('inst-sibling')).toBe(true);
     });
 
     it('returns a failure-bearing restore outcome and retries only the unsettled restore', async () => {

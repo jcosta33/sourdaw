@@ -207,6 +207,9 @@ const { assertPullRequestGateWorkflows } = await import(
 const { assertHostedQuantumMeasurementWorkflow } = await import(
     `${process.env.REPO_ROOT}/scripts/hostedQuantumMeasurementWorkflowContract.ts`
 );
+const { assertLedgerMeasurementOutsideGate, assertLedgerMeasurementWorkflow, assertSetupPnpmActionCacheFree } = await import(
+    `${process.env.REPO_ROOT}/scripts/ledgerMeasurementWorkflowContract.ts`
+);
 const workflow = parse(readFileSync(process.env.WORKFLOW_PATH, 'utf8'));
 const validationWorkflow = parse(readFileSync(process.env.VALIDATION_WORKFLOW_PATH, 'utf8'));
 const heavyWorkflow = parse(readFileSync(process.env.HEAVY_WORKFLOW_PATH, 'utf8'));
@@ -215,8 +218,23 @@ const hostedQuantumMeasurement = parse(
     readFileSync(`${process.env.REPO_ROOT}/.github/workflows/quantum-measurements.yml`, 'utf8')
 );
 const hostedWasm = parse(readFileSync(`${process.env.REPO_ROOT}/.github/workflows/wasm-artifacts.yml`, 'utf8'));
+const desktopPackageSmoke = parse(
+    readFileSync(`${process.env.REPO_ROOT}/.github/workflows/desktop-package-smoke.yml`, 'utf8')
+);
+const ledgerMeasurement = parse(
+    readFileSync(`${process.env.REPO_ROOT}/.github/workflows/ledger-measurement.yml`, 'utf8')
+);
 assertHostedQuantumMeasurementWorkflow(hostedQuantumMeasurement);
 assertHostedWasmWorkflow(hostedWasm);
+assertLedgerMeasurementWorkflow(ledgerMeasurement);
+assertSetupPnpmActionCacheFree(
+    parse(readFileSync(`${process.env.REPO_ROOT}/.github/actions/setup-pnpm/action.yml`, 'utf8'))
+);
+assertLedgerMeasurementOutsideGate({
+    'health-gates.yml': workflow,
+    'validation.yml': validationWorkflow,
+    'heavy-gates.yml': heavyWorkflow,
+});
 const gitleaksHelper = readFileSync(`${process.env.REPO_ROOT}/scripts/run-gitleaks-history-scan.sh`, 'utf8');
 const gitleaksConfig = readFileSync(`${process.env.REPO_ROOT}/.gitleaks.toml`, 'utf8');
 const gitleaksIgnore = readFileSync(`${process.env.REPO_ROOT}/.gitleaksignore`, 'utf8');
@@ -441,6 +459,8 @@ const expectedValidationJobs = [
     'rust',
     'native-macos',
     'native-windows',
+    'native-linux',
+    'native-windows-crate',
     'native-parity',
     'dependency-review',
     'pr-secrets',
@@ -487,6 +507,8 @@ try {
         'nightly.yml': nightly,
         'quantum-measurements.yml': hostedQuantumMeasurement,
         'wasm-artifacts.yml': hostedWasm,
+        'desktop-package-smoke.yml': desktopPackageSmoke,
+        'ledger-measurement.yml': ledgerMeasurement,
     });
 } catch (error) {
     gateBoundaryError = error;
@@ -532,6 +554,8 @@ for (const [file, parsed] of [
     ['nightly.yml', nightly],
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
+    ['desktop-package-smoke.yml', desktopPackageSmoke],
+    ['ledger-measurement.yml', ledgerMeasurement],
 ]) {
     for (const violation of gateNameViolations(file, parsed.jobs ?? {})) {
         expect(false, violation);
@@ -708,6 +732,14 @@ expect(
 expect(
     validationWorkflow.jobs?.['native-windows']?.if === "(needs.decide.outputs.rust == 'true')",
     'the native Windows leg must answer to the Rust scope alone'
+);
+expect(
+    validationWorkflow.jobs?.['native-linux']?.if === "(needs.decide.outputs.rust == 'true')",
+    'the native Linux leg must answer to the Rust scope alone'
+);
+expect(
+    validationWorkflow.jobs?.['native-windows-crate']?.if === "(needs.decide.outputs.rust == 'true')",
+    'the native Windows crate leg must answer to the Rust scope alone'
 );
 const deviceWriteBoundaryCensusRun =
     'pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts';
@@ -1164,6 +1196,7 @@ expect(
 );
 const continueOnErrorStepPins = new Set([
     'validation.ymldecideFilter changed paths',
+    'validation.ymlstaticList surviving processes',
     'nightly.ymldesktop-measureCapture the Fermenter build receipt',
     'nightly.ymldesktop-measureProve Fermenter in the packaged app',
     'nightly.ymldesktop-measureUpload the Fermenter proof record',
@@ -1171,6 +1204,10 @@ const continueOnErrorStepPins = new Set([
     'nightly.ymldesktop-measureUpload the premium editor proof record',
     'nightly.ymldesktop-measureProve premium editor workspace in the packaged app',
     'nightly.ymldesktop-measureUpload the premium editor workspace proof record',
+    'nightly.ymldesktop-measureObserve Grand Boule output audition in the packaged app',
+    'nightly.ymldesktop-measureUpload the Grand Boule output audition record',
+    'nightly.ymldesktop-measureObserve Crumbs Sampler in the packaged app',
+    'nightly.ymldesktop-measureUpload the Crumbs Sampler record',
 ]);
 const isSetupNodeCacheStep = (step) =>
     typeof step?.uses === 'string' &&
@@ -1184,6 +1221,8 @@ for (const [file, parsed] of [
     ['nightly.yml', nightly],
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
+    ['desktop-package-smoke.yml', desktopPackageSmoke],
+    ['ledger-measurement.yml', ledgerMeasurement],
 ]) {
     for (const [id, job] of Object.entries(parsed.jobs ?? {})) {
         expect(
@@ -1241,6 +1280,8 @@ const workflowsByFile = {
     'nightly.yml': nightly,
     'quantum-measurements.yml': hostedQuantumMeasurement,
     'wasm-artifacts.yml': hostedWasm,
+    'desktop-package-smoke.yml': desktopPackageSmoke,
+    'ledger-measurement.yml': ledgerMeasurement,
 };
 // A shrunk shard list still reports green: every shard that ran passed, and
 // the dropped shards never ran at all.
@@ -1738,6 +1779,8 @@ for (const [file, parsed] of [
     ['nightly.yml', nightly],
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
+    ['desktop-package-smoke.yml', desktopPackageSmoke],
+    ['ledger-measurement.yml', ledgerMeasurement],
 ]) {
     for (const [id, job] of Object.entries(parsed.jobs ?? {})) {
         for (const step of job?.steps ?? []) {

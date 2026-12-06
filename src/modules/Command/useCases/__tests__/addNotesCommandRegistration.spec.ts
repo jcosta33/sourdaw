@@ -27,6 +27,7 @@ import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#/utils/midiNoteBatchLimits';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { hydrateUndoStoreFromSession, undoStore } from '../../stores/undoStore';
 import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
@@ -41,6 +42,10 @@ import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSession
 import { redo } from '../redo';
 import { registerProductionCommandHandlers } from '../registerProductionCommandHandlers';
 import { undo } from '../undo';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 function createPersistedAddNotesEntry() {
     const noteTransformReplayGuard = {
@@ -168,6 +173,17 @@ describe('addNotes command registration', () => {
         clearHandlerRegistry();
         sessionStorage.removeItem('sourdaw-undo-session');
         resetActionHistoryMetadataPort();
+    });
+
+    it('registers selective MIDI editing as a canonical command', () => {
+        expect(isExecutableAppActionType('editMidiNotes')).toBe(true);
+        const registration = getExecutableCommandRegistration('editMidiNotes');
+        expect(registration.discoverability).toBe('visible');
+        expect(registration.confirmation.required).toBe(true);
+        expect(registration.providerSchema.required).toEqual(['clipId', 'operations']);
+        expect(Object.keys(registration.providerSchema.properties)).toEqual(['clipId', 'operations']);
+        expect(registration.materializedArgumentsValidator?.({ clipId: 'clip-midi', operations: [] })).toBe(false);
+        expect(registration.sessionEntryValidator).toBeTypeOf('function');
     });
 
     it('registers addNotes as an executable, discoverable, application-materialized MIDI mutation', () => {

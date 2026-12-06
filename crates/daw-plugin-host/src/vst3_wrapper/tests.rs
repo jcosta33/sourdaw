@@ -7,6 +7,8 @@
 //! same `setupProcessing`, and the same `process`. What is faked is the plugin,
 //! not the path to it.
 
+mod midi_controllers;
+
 use super::*;
 use crate::allocation_counter::allocation_count;
 use crate::runtime::HostedRuntime;
@@ -17,10 +19,11 @@ use crate::vst3_host::tuid_from_guid;
 use std::ffi::{CStr, CString};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::thread::ThreadId;
+use vst3::Steinberg::Vst::IMidiMapping;
 use vst3::Steinberg::Vst::{
-    BusInfo, BusTypes_, IComponentHandler, IComponentHandler2, IComponentHandler2Trait,
-    IComponentHandlerTrait, IHostApplication, IHostApplicationTrait, IMessage, IMessageTrait,
-    RestartFlags_, RoutingInfo, SpeakerArr, SpeakerArrangement, TChar,
+    BusInfo, BusInfo_::BusFlags_, BusTypes_, IComponentHandler, IComponentHandler2,
+    IComponentHandler2Trait, IComponentHandlerTrait, IHostApplication, IHostApplicationTrait,
+    IMessage, IMessageTrait, RestartFlags_, RoutingInfo, SpeakerArr, SpeakerArrangement, TChar,
 };
 use vst3::Steinberg::{
     char16, char8, int16, kNoInterface, kNotImplemented, kResultFalse, kResultTrue, tresult,
@@ -41,6 +44,7 @@ const UNKNOWN_CID: TUID = uid(0x00000000, 0x00000000, 0x00000000, 0x0000BEEF);
 
 const GAIN_PARAM: ParamID = 0;
 const HIDDEN_PARAM: ParamID = 1;
+const METER_PARAM: ParamID = 2;
 
 /// A six-channel speaker bitmask, for a plugin that ships wider than the host
 /// carries. Any six bits will do: the host reads the speaker count out of an
@@ -99,11 +103,30 @@ struct FakeState {
     /// sample_offset)`. The offset is recorded because it is the one field a
     /// host can get wrong without the note going missing.
     notes: Mutex<Vec<(i16, i16, bool, int32)>>,
+    /// Every point of every parameter queue the plugin was handed, as
+    /// `(parameter, sample_offset, value)`, across blocks.
+    parameter_points: Mutex<Vec<(ParamID, int32, f64)>>,
+    /// The controller assignments this plugin's `IMidiMapping` answers, as
+    /// `(channel, controller number, parameter)`.
+    midi_assignments: Mutex<Vec<(i16, i16, ParamID)>>,
     handler: Mutex<Option<ComPtr<IComponentHandler>>>,
 
     /// The audio buses the plugin declares, and the arrangement it currently
     /// runs each of them at.
     buses: Mutex<FakeBuses>,
+    /// Optional replacement bus list installed inside `setBusArrangements` to
+    /// simulate a stateful plugin mutating `getBusCount` / `getBusInfo` after
+    /// negotiation (TOCTOU).
+    buses_after_arrangements: Mutex<Option<FakeBuses>>,
+    /// Every `activateBus(kAudio, dir, index, state)` call received from the host.
+    audio_bus_activations: Mutex<Vec<(int32, int32, bool)>>,
+    /// Return code from `activateBus(kAudio, ...)` (`kResultOk` by default).
+    /// Non-`kResultOk` leaves `FakeBus::active` unchanged to simulate a plugin
+    /// refusing activation or deactivation.
+    activate_bus_result: AtomicI32,
+    /// Set by `fake_process` if any active audio bus with `numChannels > 0`
+    /// is handed a null `channelBuffers32` pointer.
+    active_null_buffer_violation: AtomicBool,
     /// A plugin that will not change a bus arrangement for anybody.
     refuses_arrangements: AtomicBool,
     /// How many times the host stated an arrangement, so a test can prove it
@@ -157,6 +180,9 @@ impl FakeState {
         state
             .controller_gain
             .store(1.0f64.to_bits(), Ordering::Release);
+        state
+            .activate_bus_result
+            .store(kResultOk, Ordering::Release);
         *state.buses.lock().expect("bus mutex") = FakeBuses { inputs, outputs };
         // Reserved up front so neither the note log nor the bus observation can
         // allocate inside `process`: the allocation test measures the whole
@@ -166,6 +192,11 @@ impl FakeState {
             .notes
             .lock()
             .expect("notes mutex")
+            .reserve(MAX_MIDI_EVENTS_PER_BLOCK * 4);
+        state
+            .parameter_points
+            .lock()
+            .expect("parameter point mutex")
             .reserve(MAX_MIDI_EVENTS_PER_BLOCK * 4);
         state
             .observed_inputs
@@ -198,6 +229,23 @@ impl FakeState {
             .lock()
             .expect("observation mutex")
             .clone()
+    }
+
+    fn audio_bus_activations(&self) -> Vec<(int32, int32, bool)> {
+        self.audio_bus_activations
+            .lock()
+            .expect("bus activation mutex")
+            .clone()
+    }
+
+    fn active_buses(&self, direction: int32) -> Vec<bool> {
+        self.buses
+            .lock()
+            .expect("bus mutex")
+            .of(direction)
+            .iter()
+            .map(|bus| bus.active)
+            .collect()
     }
 
     fn controller_notifications(&self) -> Vec<(String, ThreadId)> {
@@ -301,6 +349,18 @@ impl FakeState {
         }
     }
 
+    /// The plugin announcing a bus layout change (`kIoChanged`).
+    fn request_io_changed(&self) {
+        let handler = self.handler.lock().expect("handler mutex");
+        let Some(handler) = handler.as_ref() else {
+            panic!("the host never gave the plugin a component handler");
+        };
+        // SAFETY: the handler is live for as long as the wrapper is.
+        unsafe {
+            handler.restartComponent(RestartFlags_::kIoChanged);
+        }
+    }
+
     /// The plugin's own editor reporting unsaved state, the way a real one
     /// does: `setDirty(true)` on the handler the host handed its controller,
     /// queried for `IComponentHandler2` — the only route VST3 gives it.
@@ -323,21 +383,84 @@ impl FakeState {
 #[derive(Clone, Copy)]
 struct FakeBus {
     arrangement: SpeakerArrangement,
-    is_main: bool,
+    /// `BusInfo::busType` reported by `getBusInfo`.
+    bus_type: int32,
+    /// `BusInfo::flags` reported by `getBusInfo`.
+    flags: uint32,
+    /// Return code from `getBusInfo` for this bus (`kResultOk` normally).
+    describe_result: tresult,
+    /// Return code from `getBusArrangement` for this bus (`kResultOk` normally).
+    arrangement_result: tresult,
+    /// Current VST3 active state: `kMain` and `kDefaultActive` buses default
+    /// active, plain `kAux` buses default inactive, and `activateBus` updates
+    /// this bit when it returns `kResultOk`.
+    active: bool,
 }
 
 impl FakeBus {
     fn main(arrangement: SpeakerArrangement) -> Self {
         Self {
             arrangement,
-            is_main: true,
+            bus_type: BusTypes_::kMain as int32,
+            flags: 0,
+            describe_result: kResultOk,
+            arrangement_result: kResultOk,
+            active: true,
         }
     }
 
     fn aux(arrangement: SpeakerArrangement) -> Self {
         Self {
             arrangement,
-            is_main: false,
+            bus_type: BusTypes_::kAux as int32,
+            flags: 0,
+            describe_result: kResultOk,
+            arrangement_result: kResultOk,
+            active: false,
+        }
+    }
+
+    fn default_active_aux(arrangement: SpeakerArrangement) -> Self {
+        Self {
+            arrangement,
+            bus_type: BusTypes_::kAux as int32,
+            flags: uint32::from_ne_bytes(BusFlags_::kDefaultActive.to_ne_bytes()),
+            describe_result: kResultOk,
+            arrangement_result: kResultOk,
+            active: true,
+        }
+    }
+
+    fn undescribed(arrangement: SpeakerArrangement) -> Self {
+        Self {
+            arrangement,
+            bus_type: BusTypes_::kMain as int32,
+            flags: 0,
+            describe_result: kResultFalse,
+            arrangement_result: kResultOk,
+            active: true,
+        }
+    }
+
+    fn undescribed_and_unarranged() -> Self {
+        Self {
+            arrangement: SpeakerArr::kStereo,
+            bus_type: BusTypes_::kMain as int32,
+            flags: 0,
+            describe_result: kResultFalse,
+            arrangement_result: kResultFalse,
+            active: true,
+        }
+    }
+
+    fn unknown_type(arrangement: SpeakerArrangement, bus_type: int32) -> Self {
+        Self {
+            arrangement,
+            bus_type,
+            flags: 0,
+            describe_result: kResultOk,
+            arrangement_result: kResultOk,
+            active: true,
         }
     }
 
@@ -358,6 +481,14 @@ impl FakeBuses {
             &self.inputs
         } else {
             &self.outputs
+        }
+    }
+
+    fn of_mut(&mut self, direction: int32) -> &mut [FakeBus] {
+        if direction == BusDirections_::kInput as int32 {
+            &mut self.inputs
+        } else {
+            &mut self.outputs
         }
     }
 }
@@ -400,7 +531,7 @@ struct FakeCombined {
 }
 
 impl Class for FakeCombined {
-    type Interfaces = (IComponent, IAudioProcessor, IEditController);
+    type Interfaces = (IComponent, IAudioProcessor, IEditController, IMidiMapping);
 }
 
 /// The processor half of a plugin that ships its controller as a separate class.
@@ -458,15 +589,27 @@ unsafe fn component_bus_info(
         let Some(declared) = audio_bus_at(state, direction, index) else {
             return kInvalidArgument;
         };
+        if declared.describe_result != kResultOk {
+            return declared.describe_result;
+        }
         // SAFETY: `bus` meets this fn's contract, which `write_bus_info` shares.
-        unsafe { write_bus_info(bus, media, direction, declared.channels(), declared.is_main) };
+        unsafe {
+            write_bus_info(
+                bus,
+                media,
+                direction,
+                declared.channels(),
+                declared.bus_type,
+                declared.flags,
+            )
+        };
         return kResultOk;
     }
     if index != 0 || component_bus_count(state, media, direction) == 0 {
         return kInvalidArgument;
     }
     // SAFETY: `bus` meets this fn's contract, which `write_bus_info` shares.
-    unsafe { write_bus_info(bus, media, direction, 0, true) };
+    unsafe { write_bus_info(bus, media, direction, 0, BusTypes_::kMain as int32, 0) };
     kResultOk
 }
 
@@ -477,7 +620,8 @@ unsafe fn write_bus_info(
     media: int32,
     direction: int32,
     channels: int32,
-    is_main: bool,
+    bus_type: int32,
+    flags: uint32,
 ) {
     if bus.is_null() {
         return;
@@ -489,15 +633,9 @@ unsafe fn write_bus_info(
     // SAFETY: as above.
     unsafe { (*bus).channelCount = channels };
     // SAFETY: as above.
-    unsafe {
-        (*bus).busType = if is_main {
-            BusTypes_::kMain as int32
-        } else {
-            BusTypes_::kAux as int32
-        }
-    };
+    unsafe { (*bus).busType = bus_type };
     // SAFETY: as above.
-    unsafe { (*bus).flags = 0 };
+    unsafe { (*bus).flags = flags };
 }
 
 /// The plugin's answer to the arrangement the host states.
@@ -531,6 +669,45 @@ unsafe fn fake_set_bus_arrangements(
     unsafe { accept_arrangements(&mut buses.inputs, inputs) };
     // SAFETY: likewise `num_outs` equals `buses.outputs.len()` for `outputs`.
     unsafe { accept_arrangements(&mut buses.outputs, outputs) };
+    if let Some(mutated) = state
+        .buses_after_arrangements
+        .lock()
+        .expect("bus mutation mutex")
+        .take()
+    {
+        *buses = mutated;
+    }
+    kResultOk
+}
+
+fn component_activate_bus(
+    state: &FakeState,
+    media: int32,
+    direction: int32,
+    index: int32,
+    active: u8,
+) -> tresult {
+    if media != MediaTypes_::kAudio as int32 {
+        return kResultOk;
+    }
+    let active = active != 0;
+    state
+        .audio_bus_activations
+        .lock()
+        .expect("bus activation mutex")
+        .push((direction, index, active));
+    let mut buses = state.buses.lock().expect("bus mutex");
+    let Ok(slot) = usize::try_from(index) else {
+        return kInvalidArgument;
+    };
+    let Some(bus) = buses.of_mut(direction).get_mut(slot) else {
+        return kInvalidArgument;
+    };
+    let result = state.activate_bus_result.load(Ordering::Acquire);
+    if result != kResultOk {
+        return result;
+    }
+    bus.active = active;
     kResultOk
 }
 
@@ -563,6 +740,9 @@ unsafe fn fake_get_bus_arrangement(
     let Some(bus) = audio_bus_at(state, direction, index) else {
         return kInvalidArgument;
     };
+    if bus.arrangement_result != kResultOk {
+        return bus.arrangement_result;
+    }
     // SAFETY: `arrangement` is non-null (checked above) and writable per this fn's contract.
     unsafe { *arrangement = bus.arrangement };
     kResultOk
@@ -698,9 +878,25 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
     let data = unsafe { &mut *data };
 
     // SAFETY: `data.inputs` and `data.numInputs` are the host's matching pair per the contract.
-    unsafe { record_bus_shape(&state.observed_inputs, data.inputs, data.numInputs) };
+    unsafe {
+        record_bus_shape(
+            state,
+            BusDirections_::kInput as int32,
+            &state.observed_inputs,
+            data.inputs,
+            data.numInputs,
+        )
+    };
     // SAFETY: `data.outputs` and `data.numOutputs` are the host's matching pair per the contract.
-    unsafe { record_bus_shape(&state.observed_outputs, data.outputs, data.numOutputs) };
+    unsafe {
+        record_bus_shape(
+            state,
+            BusDirections_::kOutput as int32,
+            &state.observed_outputs,
+            data.outputs,
+            data.numOutputs,
+        )
+    };
 
     state
         .saw_process_context
@@ -729,6 +925,8 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
             let Some(queue) = (unsafe { ComRef::from_raw(queue_ptr) }) else {
                 continue;
             };
+            // SAFETY: `queue` is live for the call.
+            unsafe { midi_controllers::record_parameter_points(state, queue) };
             // SAFETY: `queue` is live for the call.
             if unsafe { queue.getParameterId() } != GAIN_PARAM {
                 continue;
@@ -839,6 +1037,8 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
 /// # Safety
 /// `buses` is null or addresses `count` readable `AudioBusBuffers`.
 unsafe fn record_bus_shape(
+    state: &FakeState,
+    direction: int32,
     into: &Mutex<Vec<ObservedBus>>,
     buses: *mut AudioBusBuffers,
     count: int32,
@@ -848,6 +1048,8 @@ unsafe fn record_bus_shape(
     if buses.is_null() {
         return;
     }
+    let fake_buses = state.buses.lock().expect("bus mutex");
+    let declared = fake_buses.of(direction);
     for index in 0..count.max(0) as usize {
         // SAFETY: `buses` is non-null and `index < count`, in range per this fn's contract.
         let bus_ptr = unsafe { buses.add(index) };
@@ -856,6 +1058,16 @@ unsafe fn record_bus_shape(
         // SAFETY: reading the pointer union is always initialised; the null test
         // is all this does with it.
         let has_buffers = !unsafe { bus.__field0.channelBuffers32 }.is_null();
+        if declared
+            .get(index)
+            .is_some_and(|declared_bus| declared_bus.active)
+            && bus.numChannels > 0
+            && !has_buffers
+        {
+            state
+                .active_null_buffer_violation
+                .store(true, Ordering::Release);
+        }
         observed.push(ObservedBus {
             channels: bus.numChannels,
             silence_flags: bus.silenceFlags,
@@ -915,12 +1127,12 @@ macro_rules! fake_component_impls {
 
             unsafe fn activateBus(
                 &self,
-                _type: int32,
-                _dir: int32,
-                _index: int32,
-                _state: u8,
+                r#type: int32,
+                dir: int32,
+                index: int32,
+                state: u8,
             ) -> tresult {
-                kResultOk
+                component_activate_bus(&self.state, r#type, dir, index, state)
             }
 
             unsafe fn setActive(&self, state: u8) -> tresult {
@@ -1058,19 +1270,31 @@ unsafe fn controller_parameter_info(index: int32, info: *mut ParameterInfo) -> t
     if info.is_null() {
         return kInvalidArgument;
     }
-    let (id, title, flags) = match index {
-        0 => (GAIN_PARAM, "Gain", ParameterFlags_::kCanAutomate),
+    let (id, title, flags, step_count) = match index {
+        0 => (
+            GAIN_PARAM,
+            "Gain",
+            ParameterFlags_::kCanAutomate | ParameterFlags_::kIsList,
+            3,
+        ),
         1 => (
             HIDDEN_PARAM,
             "Internal",
             ParameterFlags_::kCanAutomate | ParameterFlags_::kIsHidden,
+            0,
+        ),
+        2 => (
+            METER_PARAM,
+            "Meter",
+            ParameterFlags_::kCanAutomate | ParameterFlags_::kIsReadOnly,
+            0,
         ),
         _ => return kInvalidArgument,
     };
     // SAFETY: `info` is non-null (checked above) and writable per this fn's contract.
     unsafe { (*info).id = id };
     // SAFETY: as above.
-    unsafe { (*info).stepCount = 0 };
+    unsafe { (*info).stepCount = step_count };
     // SAFETY: as above.
     unsafe { (*info).defaultNormalizedValue = 1.0 };
     // SAFETY: as above.
@@ -1130,7 +1354,7 @@ macro_rules! fake_controller_impls {
             }
 
             unsafe fn getParameterCount(&self) -> int32 {
-                2
+                3
             }
 
             unsafe fn getParameterInfo(
@@ -1144,11 +1368,23 @@ macro_rules! fake_controller_impls {
 
             unsafe fn getParamStringByValue(
                 &self,
-                _id: ParamID,
-                _value_normalized: ParamValue,
-                _string: *mut [TChar; 128],
+                id: ParamID,
+                value_normalized: ParamValue,
+                string: *mut [TChar; 128],
             ) -> tresult {
-                kNotImplemented
+                if string.is_null() {
+                    return kResultFalse;
+                }
+                if id != GAIN_PARAM {
+                    // Refuses after writing text, so only the result keeps it from the host.
+                    // SAFETY: `string` is non-null (checked above) and the host's writable String128.
+                    write_tchar(unsafe { &mut *string }, "Refused");
+                    return kResultFalse;
+                }
+                let text = format!("{value_normalized:.2} dB");
+                // SAFETY: `string` is non-null (checked above) and the host's writable String128.
+                write_tchar(unsafe { &mut *string }, &text);
+                kResultOk
             }
 
             unsafe fn getParamValueByString(
@@ -2010,6 +2246,7 @@ fn host_note(
         channel,
         is_note_on,
         frame_offset,
+        message: HostMidiMessage::Note,
     }
 }
 
@@ -2252,6 +2489,7 @@ fn a_host_write_outranks_an_editor_gesture_in_the_same_block() {
         &[HostParameterUpdate {
             param_id: GAIN_PARAM,
             value: 0.125,
+            sample_offset: 0,
         }],
     );
 
@@ -2267,13 +2505,57 @@ fn the_parameter_list_omits_hidden_parameters() {
 
     let parameters = wrapper.get_parameters();
 
-    assert_eq!(parameters.len(), 1);
-    assert_eq!(parameters[0].id, GAIN_PARAM);
+    assert_eq!(
+        parameters.iter().map(|p| p.id).collect::<Vec<_>>(),
+        vec![GAIN_PARAM, METER_PARAM]
+    );
     assert_eq!(parameters[0].name, "Gain");
     assert_eq!(parameters[0].unit.as_deref(), Some("dB"));
     assert_eq!(parameters[0].min_value, 0.0);
     assert_eq!(parameters[0].max_value, 1.0);
     assert!(parameters[0].is_automatable);
+}
+
+/// The live parameter carries the plugin's own text, step count and flags, and
+/// read-only still folds out of automation.
+#[test]
+fn the_parameter_list_carries_display_text_step_count_and_flags() {
+    let state = FakeState::new();
+    let wrapper = load(&state, COMBINED_CID);
+
+    let parameters = wrapper.get_parameters();
+
+    let gain = &parameters[0];
+    assert_eq!(gain.display_text.as_deref(), Some("1.00 dB"));
+    assert_eq!(gain.step_count, 3);
+    assert!(gain.is_list);
+    assert!(!gain.is_read_only);
+
+    let meter = &parameters[1];
+    assert_eq!(meter.id, METER_PARAM);
+    assert_eq!(
+        meter.display_text, None,
+        "a plugin that refuses the text call has no text"
+    );
+    assert_eq!(meter.step_count, 0);
+    assert!(!meter.is_list);
+    assert!(meter.is_read_only);
+    assert!(
+        !meter.is_automatable,
+        "a read-only parameter is never automatable"
+    );
+}
+
+#[test]
+fn the_text_of_a_value_comes_from_the_controller() {
+    let state = FakeState::new();
+    let wrapper = load(&state, COMBINED_CID);
+
+    assert_eq!(
+        wrapper.parameter_value_text(GAIN_PARAM, 0.25).as_deref(),
+        Some("0.25 dB")
+    );
+    assert_eq!(wrapper.parameter_value_text(METER_PARAM, 0.25), None);
 }
 
 /// The runtime owner queues a host write for the audio thread, and the audio
@@ -2679,6 +2961,46 @@ fn both_state_chunks_round_trip_through_the_seams_single_blob() {
     );
 }
 
+/// A write queued before a load is older than the state that replaced it.
+/// Delivering it in the next block would revert its parameter to the value the
+/// load just overwrote.
+#[test]
+fn a_host_write_queued_before_a_state_load_does_not_reach_the_next_block() {
+    let state = FakeState::new();
+    let mut wrapper = load(&state, SPLIT_COMPONENT_CID);
+    render(&mut wrapper, 1.0, 8);
+    wrapper.set_parameter(GAIN_PARAM, 0.25);
+
+    wrapper
+        .set_state(&encode_state(b"processor-state", b""))
+        .expect("the processor takes the chunk");
+    render(&mut wrapper, 1.0, 8);
+
+    assert_eq!(
+        state.processor_gain(),
+        1.0,
+        "a write made before the load reached the processor after it"
+    );
+}
+
+/// A refused load left the processor on its previous state, so the write made
+/// for that state is still owed to it.
+#[test]
+fn a_host_write_queued_before_a_refused_state_load_still_reaches_the_next_block() {
+    let state = FakeState::new();
+    let mut wrapper = load(&state, SPLIT_COMPONENT_CID);
+    render(&mut wrapper, 1.0, 8);
+    wrapper.set_parameter(GAIN_PARAM, 0.25);
+    state.refuses_set_state.store(true, Ordering::Release);
+
+    wrapper
+        .set_state(&encode_state(b"processor-state", b""))
+        .expect_err("the processor refused the chunk");
+    render(&mut wrapper, 1.0, 8);
+
+    assert_eq!(state.processor_gain(), 0.25);
+}
+
 /// A combined class is one object, so its two `getState` entry points return the
 /// same chunk. Storing it twice would double the blob and re-apply it twice on
 /// load.
@@ -3043,6 +3365,1019 @@ fn a_plugin_that_refuses_every_arrangement_the_host_can_feed_is_refused_at_load(
         state.arrangement_requests.load(Ordering::Acquire) > 0,
         "the host refused the plugin without ever offering it a width"
     );
+}
+
+/// A plugin that declares a second `kMain` bus wider than the host's stereo
+/// scratch must keep only its first `kMain` bus as main: the second bus stays
+/// unmapped and flagged silent, even when the plugin refuses arrangement changes,
+/// so the audio thread never points a 6-channel bus at the 2-pointer stack array.
+#[test]
+fn a_second_surround_main_bus_is_unfed_and_flagged_silent() {
+    for refuses_arrangements in [true, false] {
+        let state = FakeState::with_buses(
+            vec![
+                FakeBus::main(SpeakerArr::kStereo),
+                FakeBus::main(SIX_CHANNELS),
+            ],
+            vec![
+                FakeBus::main(SpeakerArr::kStereo),
+                FakeBus::main(SIX_CHANNELS),
+            ],
+        );
+        state
+            .refuses_arrangements
+            .store(refuses_arrangements, Ordering::Release);
+        let mut wrapper = load(&state, COMBINED_CID);
+
+        render(&mut wrapper, 1.0, 8);
+
+        assert_eq!(
+            wrapper.bus_layout.inputs,
+            vec![
+                BusGeometry {
+                    channels: 2,
+                    is_main: true,
+                    default_active: true,
+                    channels_known: true,
+                },
+                BusGeometry {
+                    channels: 6,
+                    is_main: false,
+                    default_active: true,
+                    channels_known: true,
+                },
+            ],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert_eq!(
+            wrapper.bus_layout.outputs,
+            vec![
+                BusGeometry {
+                    channels: 2,
+                    is_main: true,
+                    default_active: true,
+                    channels_known: true,
+                },
+                BusGeometry {
+                    channels: 6,
+                    is_main: false,
+                    default_active: true,
+                    channels_known: true,
+                },
+            ],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert_eq!(
+            state.observed_inputs(),
+            vec![fed(2), unfed(6)],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert_eq!(
+            state.observed_outputs(),
+            vec![fed(2), unfed(6)],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert_eq!(
+            state.active_buses(BusDirections_::kInput as int32),
+            vec![true, false],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert_eq!(
+            state.active_buses(BusDirections_::kOutput as int32),
+            vec![true, false],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert_eq!(
+            state.audio_bus_activations(),
+            vec![
+                (BusDirections_::kInput as int32, 0, true),
+                (BusDirections_::kInput as int32, 1, false),
+                (BusDirections_::kOutput as int32, 0, true),
+                (BusDirections_::kOutput as int32, 1, false),
+            ],
+            "refuses_arrangements={refuses_arrangements}"
+        );
+        assert!(
+            !state.active_null_buffer_violation.load(Ordering::Acquire),
+            "an active bus with channels > 0 received a null channelBuffers32 pointer \
+             (refuses_arrangements={refuses_arrangements})"
+        );
+    }
+}
+
+/// A plugin that declares two stereo `kMain` output buses gets the host's output
+/// scratch only on bus zero; bus one is explicitly deactivated so a compliant
+/// plugin with `kDefaultActive` outputs never writes through a null pointer or
+/// aliases the main output scratch.
+#[test]
+fn a_second_stereo_main_output_bus_does_not_alias_output_scratch() {
+    let state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    );
+    let mut wrapper = load(&state, COMBINED_CID);
+
+    render(&mut wrapper, 1.0, 8);
+
+    assert_eq!(
+        wrapper.bus_layout.outputs,
+        vec![
+            BusGeometry {
+                channels: 2,
+                is_main: true,
+                default_active: true,
+                channels_known: true,
+            },
+            BusGeometry {
+                channels: 2,
+                is_main: false,
+                default_active: true,
+                channels_known: true,
+            },
+        ]
+    );
+    assert_eq!(state.observed_inputs(), vec![fed(2)]);
+    assert_eq!(state.observed_outputs(), vec![fed(2), unfed(2)]);
+    assert_eq!(
+        state.active_buses(BusDirections_::kOutput as int32),
+        vec![true, false]
+    );
+    assert_eq!(
+        state.audio_bus_activations(),
+        vec![
+            (BusDirections_::kInput as int32, 0, true),
+            (BusDirections_::kOutput as int32, 0, true),
+            (BusDirections_::kOutput as int32, 1, false),
+        ]
+    );
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+}
+
+/// Bus activation must drive `activateBus` strictly from the frozen `BusLayout`
+/// negotiated by `negotiate_bus_layout`, without re-querying `getBusCount` or
+/// `getBusInfo`: a plugin that mutates its bus declarations after
+/// `setBusArrangements` must still have the negotiated main bus activated and
+/// the negotiated non-main bus deactivated.
+#[test]
+fn audio_bus_activation_follows_the_frozen_layout_when_bus_info_changes_after_negotiation() {
+    let state = FakeState::with_buses(
+        vec![
+            FakeBus::aux(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+        vec![
+            FakeBus::aux(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    );
+    *state
+        .buses_after_arrangements
+        .lock()
+        .expect("bus mutation mutex") = Some(FakeBuses {
+        inputs: vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::aux(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+        outputs: vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::aux(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    });
+    let mut wrapper = load(&state, COMBINED_CID);
+
+    render(&mut wrapper, 1.0, 8);
+
+    let expected_frozen = vec![
+        BusGeometry {
+            channels: 2,
+            is_main: false,
+            default_active: false,
+            channels_known: true,
+        },
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+            default_active: true,
+            channels_known: true,
+        },
+    ];
+    assert_eq!(wrapper.bus_layout.inputs, expected_frozen);
+    assert_eq!(wrapper.bus_layout.outputs, expected_frozen);
+    assert_eq!(
+        state.audio_bus_activations(),
+        vec![
+            (BusDirections_::kInput as int32, 0, false),
+            (BusDirections_::kInput as int32, 1, true),
+            (BusDirections_::kOutput as int32, 0, false),
+            (BusDirections_::kOutput as int32, 1, true),
+        ]
+    );
+    assert_eq!(state.observed_inputs(), vec![unfed(2), fed(2)]);
+    assert_eq!(state.observed_outputs(), vec![unfed(2), fed(2)]);
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+}
+
+/// When a secondary bus starts active by default — either because the plugin
+/// marked it `kMain` or set `kDefaultActive` on a `kAux` bus — and refuses
+/// `activateBus(..., 0)`, loading must fail before activation rather than
+/// handing an active output bus a null `channelBuffers32` pointer on the audio
+/// thread.
+#[test]
+fn a_default_active_secondary_bus_that_refuses_deactivation_is_refused_at_load() {
+    let cases = [
+        (
+            "multi-kMain kResultFalse",
+            FakeBus::main(SpeakerArr::kStereo),
+            kResultFalse,
+        ),
+        (
+            "multi-kMain kNotImplemented",
+            FakeBus::main(SpeakerArr::kStereo),
+            kNotImplemented,
+        ),
+        (
+            "default-active kAux kResultFalse",
+            FakeBus::default_active_aux(SpeakerArr::kStereo),
+            kResultFalse,
+        ),
+    ];
+
+    for (label, secondary_output, refusal) in cases {
+        let state = FakeState::with_buses(
+            vec![FakeBus::main(SpeakerArr::kStereo)],
+            vec![FakeBus::main(SpeakerArr::kStereo), secondary_output],
+        );
+        state.activate_bus_result.store(refusal, Ordering::Release);
+
+        let error = try_load(&state, COMBINED_CID)
+            .err()
+            .unwrap_or_else(|| panic!("{label}: plugin should be refused at load"));
+        assert!(
+            matches!(
+                &error,
+                Vst3Error::BusLayout(BusLayoutError::UnstoppableSecondaryBus {
+                    name,
+                    direction: BusDirection::Output,
+                    bus_index: 1,
+                    channels: 2,
+                }) if name == "Fake Plugin"
+            ),
+            "{label}: unexpected error: {error}"
+        );
+        assert_eq!(
+            state.set_active_calls.load(Ordering::Acquire),
+            0,
+            "{label}: component.setActive(1) must not run after bus deactivation refusal (err={error})"
+        );
+    }
+}
+
+/// Plugins with an already-inactive `kAux` sidechain whose `activateBus`
+/// returns `kNotImplemented` must still load and render cleanly without
+/// regressing.
+#[test]
+fn an_inactive_aux_bus_still_loads_when_activate_bus_returns_not_implemented() {
+    let state = FakeState::with_buses(
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::aux(SpeakerArr::kMono),
+        ],
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+    );
+    state
+        .activate_bus_result
+        .store(kNotImplemented, Ordering::Release);
+
+    let mut wrapper = load(&state, COMBINED_CID);
+    render(&mut wrapper, 1.0, 8);
+
+    assert_eq!(state.observed_inputs(), vec![fed(2), unfed(1)]);
+    assert_eq!(state.observed_outputs(), vec![fed(2)]);
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+}
+
+/// A secondary output bus whose `getBusInfo` fails or reports an unknown
+/// `busType`, while `getBusArrangement` still reports `channels > 0`, must fail
+/// closed as default-active: if `activateBus(..., 0)` refuses deactivation,
+/// loading fails with `UnstoppableSecondaryBus` before `setActive(1)`; if
+/// deactivation succeeds, bus 1 is deactivated and loading succeeds cleanly.
+#[test]
+fn an_undescribed_or_unknown_type_secondary_bus_fails_closed_on_deactivation() {
+    let cases = [
+        (
+            "getBusInfo fails",
+            FakeBus::undescribed(SpeakerArr::kStereo),
+        ),
+        (
+            "unknown busType",
+            FakeBus::unknown_type(SpeakerArr::kStereo, 99),
+        ),
+    ];
+
+    for (label, secondary_output) in cases {
+        let refusing = FakeState::with_buses(
+            vec![FakeBus::main(SpeakerArr::kStereo)],
+            vec![FakeBus::main(SpeakerArr::kStereo), secondary_output],
+        );
+        refusing
+            .activate_bus_result
+            .store(kResultFalse, Ordering::Release);
+
+        let error = try_load(&refusing, COMBINED_CID)
+            .err()
+            .unwrap_or_else(|| panic!("{label}: refusing deactivation should refuse load"));
+        assert!(
+            matches!(
+                &error,
+                Vst3Error::BusLayout(BusLayoutError::UnstoppableSecondaryBus {
+                    name,
+                    direction: BusDirection::Output,
+                    bus_index: 1,
+                    channels: 2,
+                }) if name == "Fake Plugin"
+            ),
+            "{label}: unexpected error: {error}"
+        );
+        assert_eq!(
+            refusing.set_active_calls.load(Ordering::Acquire),
+            0,
+            "{label}: component.setActive(1) must not run after bus deactivation refusal"
+        );
+
+        let accepting = FakeState::with_buses(
+            vec![FakeBus::main(SpeakerArr::kStereo)],
+            vec![FakeBus::main(SpeakerArr::kStereo), secondary_output],
+        );
+        let mut wrapper = load(&accepting, COMBINED_CID);
+        render(&mut wrapper, 1.0, 8);
+
+        assert_eq!(
+            accepting.audio_bus_activations(),
+            vec![
+                (BusDirections_::kInput as int32, 0, true),
+                (BusDirections_::kOutput as int32, 0, true),
+                (BusDirections_::kOutput as int32, 1, false),
+            ],
+            "{label}: bus 1 must be explicitly deactivated"
+        );
+        assert_eq!(
+            accepting.active_buses(BusDirections_::kOutput as int32),
+            vec![true, false],
+            "{label}"
+        );
+        assert_eq!(accepting.observed_outputs(), vec![fed(2), unfed(2)]);
+        assert!(
+            !accepting
+                .active_null_buffer_violation
+                .load(Ordering::Acquire),
+            "{label}: an active bus with channels > 0 received a null channelBuffers32 pointer"
+        );
+    }
+}
+
+/// VST3 `setActive(0)` does not reset per-bus activation state. If output bus 0
+/// was activated as `kMain` on initial load and a subsequent `kIoChanged` swaps
+/// outputs to `[kAux(stereo, flags=0), kMain(stereo)]`, refusing to deactivate
+/// bus 0 must fail `apply_component_restart()` with `UnstoppableSecondaryBus`
+/// and leave the wrapper inactive rather than running `process` with an active
+/// null bus.
+#[test]
+fn a_previously_activated_bus_that_becomes_aux_after_io_changed_must_deactivate() {
+    let state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+    );
+    let mut wrapper = load(&state, COMBINED_CID);
+    render(&mut wrapper, 1.0, 8);
+
+    // After `kIoChanged`, bus 0 becomes `kAux` with `flags = 0`, yet stays
+    // active from the initial `activateBus(Output, 0, 1)`.
+    let mut still_active_aux = FakeBus::aux(SpeakerArr::kStereo);
+    still_active_aux.active = true;
+    state.buses.lock().expect("bus mutex").outputs =
+        vec![still_active_aux, FakeBus::main(SpeakerArr::kStereo)];
+    state
+        .activate_bus_result
+        .store(kResultFalse, Ordering::Release);
+    state.request_io_changed();
+
+    let error = wrapper
+        .apply_component_restart()
+        .expect_err("refusing to deactivate previously activated bus 0 must fail restart");
+    assert!(
+        matches!(
+            &error,
+            Vst3Error::BusLayout(BusLayoutError::UnstoppableSecondaryBus {
+                name,
+                direction: BusDirection::Output,
+                bus_index: 0,
+                channels: 2,
+            }) if name == "Fake Plugin"
+        ),
+        "unexpected error: {error}"
+    );
+    assert!(
+        !wrapper.activated,
+        "wrapper must stay inactive after restart refusal"
+    );
+    render(&mut wrapper, 1.0, 8);
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+
+    // Positive control: when deactivation succeeds, restart adopts bus 1 cleanly.
+    let ok_state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+    );
+    let mut ok_wrapper = load(&ok_state, COMBINED_CID);
+    render(&mut ok_wrapper, 1.0, 8);
+
+    ok_state.buses.lock().expect("bus mutex").outputs =
+        vec![still_active_aux, FakeBus::main(SpeakerArr::kStereo)];
+    ok_state.request_io_changed();
+
+    assert_eq!(ok_wrapper.apply_component_restart().ok(), Some(true));
+    assert!(ok_wrapper.activated);
+    render(&mut ok_wrapper, 1.0, 8);
+    assert_eq!(
+        ok_state.active_buses(BusDirections_::kOutput as int32),
+        vec![false, true]
+    );
+    assert_eq!(ok_state.observed_outputs(), vec![unfed(2), fed(2)]);
+    assert!(
+        !ok_state
+            .active_null_buffer_violation
+            .load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+}
+
+/// When a secondary bus fails BOTH `getBusInfo` and `getBusArrangement`, its
+/// channel width is unknown (not confirmed empty), so refusing
+/// `activateBus(..., 0)` must still fail closed with `UnstoppableSecondaryBus`
+/// before `setActive(1)`, while confirmed zero-channel buses remain accepted.
+#[test]
+fn a_secondary_bus_failing_both_bus_info_and_arrangement_fails_closed_on_deactivation() {
+    let refusing = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::undescribed_and_unarranged(),
+        ],
+    );
+    refusing
+        .activate_bus_result
+        .store(kResultFalse, Ordering::Release);
+
+    let error = try_load(&refusing, COMBINED_CID)
+        .err()
+        .expect("unknown-width secondary bus refusing deactivation must refuse load");
+    assert!(
+        matches!(
+            &error,
+            Vst3Error::BusLayout(BusLayoutError::UnstoppableSecondaryBus {
+                name,
+                direction: BusDirection::Output,
+                bus_index: 1,
+                channels: 0,
+            }) if name == "Fake Plugin"
+        ),
+        "unexpected error: {error}"
+    );
+    assert_eq!(
+        refusing.set_active_calls.load(Ordering::Acquire),
+        0,
+        "component.setActive(1) must not run after bus deactivation refusal"
+    );
+
+    // Succeeds when deactivation returns kResultOk.
+    let accepting = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::undescribed_and_unarranged(),
+        ],
+    );
+    let mut wrapper = load(&accepting, COMBINED_CID);
+    render(&mut wrapper, 1.0, 8);
+    assert_eq!(
+        accepting.audio_bus_activations(),
+        vec![
+            (BusDirections_::kInput as int32, 0, true),
+            (BusDirections_::kOutput as int32, 0, true),
+            (BusDirections_::kOutput as int32, 1, false),
+        ]
+    );
+    assert_eq!(
+        accepting.active_buses(BusDirections_::kOutput as int32),
+        vec![true, false]
+    );
+
+    // Confirmed 0-channel secondary bus still loads when activateBus returns kNotImplemented.
+    let confirmed_empty = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kEmpty),
+        ],
+    );
+    confirmed_empty
+        .activate_bus_result
+        .store(kNotImplemented, Ordering::Release);
+    let mut empty_wrapper = load(&confirmed_empty, COMBINED_CID);
+    render(&mut empty_wrapper, 1.0, 8);
+    assert_eq!(confirmed_empty.observed_outputs(), vec![fed(2), unfed(0)]);
+}
+
+/// A confirmed 0-channel `kMain` secondary output bus whose deactivation
+/// returns `kNotImplemented` is tolerated while empty, yet remains active in
+/// the plugin. If a subsequent `kIoChanged` widens it to a 2-channel `kAux`
+/// (`flags = 0`) while still active, `apply_component_restart()` must require
+/// deactivation and refuse if `activateBus(..., 0)` fails.
+#[test]
+fn a_zero_channel_default_active_bus_that_widens_to_aux_on_io_changed_must_deactivate() {
+    let state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kEmpty),
+        ],
+    );
+    state
+        .activate_bus_result
+        .store(kNotImplemented, Ordering::Release);
+    let mut wrapper = load(&state, COMBINED_CID);
+    render(&mut wrapper, 1.0, 8);
+
+    // Bus 1 was never deactivated (`active: true`) and widens to stereo `kAux` (`flags = 0`).
+    let mut widened_still_active_aux = FakeBus::aux(SpeakerArr::kStereo);
+    widened_still_active_aux.active = true;
+    state.buses.lock().expect("bus mutex").outputs =
+        vec![FakeBus::main(SpeakerArr::kStereo), widened_still_active_aux];
+    state.request_io_changed();
+
+    let error = wrapper
+        .apply_component_restart()
+        .expect_err("widened previously default-active bus 1 refusing deactivation must fail");
+    assert!(
+        matches!(
+            &error,
+            Vst3Error::BusLayout(BusLayoutError::UnstoppableSecondaryBus {
+                name,
+                direction: BusDirection::Output,
+                bus_index: 1,
+                channels: 2,
+            }) if name == "Fake Plugin"
+        ),
+        "unexpected error: {error}"
+    );
+    assert!(
+        !wrapper.activated,
+        "wrapper must stay inactive after restart refusal"
+    );
+    render(&mut wrapper, 1.0, 8);
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+
+    // Positive control: once deactivation returns kResultOk, restart succeeds cleanly.
+    state
+        .activate_bus_result
+        .store(kResultOk, Ordering::Release);
+    state.request_io_changed();
+    assert_eq!(wrapper.apply_component_restart().ok(), Some(true));
+    assert!(wrapper.activated);
+    render(&mut wrapper, 1.0, 8);
+    assert_eq!(
+        state.active_buses(BusDirections_::kOutput as int32),
+        vec![true, false]
+    );
+    assert_eq!(state.observed_outputs(), vec![fed(2), unfed(2)]);
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+}
+
+/// When an earlier error aborts a `kIoChanged` pass before output bus 1 is
+/// deactivated — either `UnfeedableMainBus` during negotiation or
+/// `UnstoppableSecondaryBus` on an input bus — output bus 1's `default_active`
+/// bit must already be recorded so a follow-up `kIoChanged` relabeling that
+/// still-active bus to `kAux` (`flags = 0`) still requires deactivation.
+#[test]
+fn a_default_active_bus_skipped_by_an_earlier_restart_error_still_requires_deactivation() {
+    // Subcase 1: `UnfeedableMainBus` on input aborts before `activate_audio_buses` runs.
+    let unfeedable_case = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+    );
+    let mut wrapper = load(&unfeedable_case, COMBINED_CID);
+    render(&mut wrapper, 1.0, 8);
+
+    {
+        let mut buses = unfeedable_case.buses.lock().expect("bus mutex");
+        buses.inputs = vec![FakeBus::main(SIX_CHANNELS)];
+        buses.outputs = vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ];
+    }
+    unfeedable_case
+        .refuses_arrangements
+        .store(true, Ordering::Release);
+    unfeedable_case.request_io_changed();
+    assert!(matches!(
+        wrapper.apply_component_restart(),
+        Err(Vst3Error::BusLayout(BusLayoutError::UnfeedableMainBus {
+            direction: BusDirection::Input,
+            channels: 6,
+            ..
+        }))
+    ));
+    assert!(!wrapper.activated);
+
+    // Follow-up `kIoChanged`: input returns to stereo; still-active output bus 1
+    // is relabeled `kAux` (`flags = 0`) and refuses deactivation.
+    let mut still_active_aux = FakeBus::aux(SpeakerArr::kStereo);
+    still_active_aux.active = true;
+    {
+        let mut buses = unfeedable_case.buses.lock().expect("bus mutex");
+        buses.inputs = vec![FakeBus::main(SpeakerArr::kStereo)];
+        buses.outputs = vec![FakeBus::main(SpeakerArr::kStereo), still_active_aux];
+    }
+    unfeedable_case
+        .refuses_arrangements
+        .store(false, Ordering::Release);
+    unfeedable_case
+        .activate_bus_result
+        .store(kResultFalse, Ordering::Release);
+    unfeedable_case.request_io_changed();
+
+    let error = wrapper
+        .apply_component_restart()
+        .expect_err("output bus 1 from aborted negotiation pass must still require deactivation");
+    assert!(
+        matches!(
+            &error,
+            Vst3Error::BusLayout(BusLayoutError::UnstoppableSecondaryBus {
+                name,
+                direction: BusDirection::Output,
+                bus_index: 1,
+                channels: 2,
+            }) if name == "Fake Plugin"
+        ),
+        "unexpected error: {error}"
+    );
+    assert!(!wrapper.activated);
+    render(&mut wrapper, 1.0, 8);
+    assert!(
+        !unfeedable_case
+            .active_null_buffer_violation
+            .load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+
+    // Subcase 2: `UnstoppableSecondaryBus` on input bus 1 aborts before output
+    // `activate_audio_buses` runs, while output bus 1 was `default_active`.
+    let input_abort_case = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+    );
+    let mut wrapper = load(&input_abort_case, COMBINED_CID);
+    render(&mut wrapper, 1.0, 8);
+
+    {
+        let mut buses = input_abort_case.buses.lock().expect("bus mutex");
+        buses.inputs = vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ];
+        buses.outputs = vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ];
+    }
+    input_abort_case
+        .activate_bus_result
+        .store(kResultFalse, Ordering::Release);
+    input_abort_case.request_io_changed();
+    assert!(matches!(
+        wrapper.apply_component_restart(),
+        Err(Vst3Error::BusLayout(
+            BusLayoutError::UnstoppableSecondaryBus {
+                direction: BusDirection::Input,
+                bus_index: 1,
+                channels: 2,
+                ..
+            }
+        ))
+    ));
+    assert!(!wrapper.activated);
+
+    // Follow-up `kIoChanged`: input drops bus 1, output relabels still-active
+    // bus 1 to `kAux` (`flags = 0`) and still refuses deactivation.
+    {
+        let mut buses = input_abort_case.buses.lock().expect("bus mutex");
+        buses.inputs = vec![FakeBus::main(SpeakerArr::kStereo)];
+        buses.outputs = vec![FakeBus::main(SpeakerArr::kStereo), still_active_aux];
+    }
+    input_abort_case.request_io_changed();
+
+    let error = wrapper
+        .apply_component_restart()
+        .expect_err("output bus 1 skipped by input-bus refusal must still require deactivation");
+    assert!(
+        matches!(
+            &error,
+            Vst3Error::BusLayout(BusLayoutError::UnstoppableSecondaryBus {
+                name,
+                direction: BusDirection::Output,
+                bus_index: 1,
+                channels: 2,
+            }) if name == "Fake Plugin"
+        ),
+        "unexpected error: {error}"
+    );
+    assert!(!wrapper.activated);
+    render(&mut wrapper, 1.0, 8);
+    assert!(
+        !input_abort_case
+            .active_null_buffer_violation
+            .load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+}
+
+/// Once a secondary bus is explicitly deactivated with `kResultOk`, its bit in
+/// `active_output_buses` must be cleared so a later `kIoChanged` that turns it
+/// into an inactive `kAux` (`flags = 0`) whose `activateBus` returns
+/// `kNotImplemented` still restarts cleanly instead of refusing as if the bus
+/// were still active.
+#[test]
+fn a_deactivated_secondary_bus_that_becomes_inactive_aux_on_io_changed_stays_accepted() {
+    let state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    );
+    let mut wrapper = load(&state, COMBINED_CID);
+    render(&mut wrapper, 1.0, 8);
+    assert_eq!(
+        state.active_buses(BusDirections_::kOutput as int32),
+        vec![true, false]
+    );
+
+    state.buses.lock().expect("bus mutex").outputs = vec![
+        FakeBus::main(SpeakerArr::kStereo),
+        FakeBus::aux(SpeakerArr::kStereo),
+    ];
+    state
+        .activate_bus_result
+        .store(kNotImplemented, Ordering::Release);
+    state.request_io_changed();
+
+    assert_eq!(wrapper.apply_component_restart().ok(), Some(true));
+    assert!(wrapper.activated);
+    render(&mut wrapper, 1.0, 8);
+    assert_eq!(state.observed_outputs(), vec![fed(2), unfed(2)]);
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+}
+
+/// Calling `activate_audio_buses` directly without a prior `negotiate_bus_layout`
+/// pass must still seed every `default_active` bus bit into `previously_active`
+/// up front, including a tolerated 0-channel bus and any `default_active` bus
+/// appearing after an early deactivation refusal.
+#[test]
+fn activate_audio_buses_seeds_default_active_bits_without_prior_negotiation() {
+    let state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kEmpty),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    );
+    state
+        .activate_bus_result
+        .store(kNotImplemented, Ordering::Release);
+    let component = ComWrapper::new(FakeCombined {
+        state: Arc::clone(&state),
+    })
+    .to_com_ptr::<IComponent>()
+    .expect("IComponent");
+
+    let tolerated_empty_secondary = [
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+            default_active: true,
+            channels_known: true,
+        },
+        BusGeometry {
+            channels: 0,
+            is_main: false,
+            default_active: true,
+            channels_known: true,
+        },
+    ];
+    let mut active_mask = 0u64;
+    // SAFETY: `component` is a live inactive fake component and `buses` matches its layout.
+    let result = unsafe {
+        activate_audio_buses(
+            &component,
+            BusDirection::Output,
+            &tolerated_empty_secondary,
+            &mut active_mask,
+            "Fake Plugin",
+        )
+    };
+    assert!(result.is_ok(), "unexpected error: {result:?}");
+    assert_eq!(
+        active_mask, 0b11,
+        "default-active bus 1 must stay seeded when deactivation returns kNotImplemented"
+    );
+
+    let early_refusal_before_bus_2 = [
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+            default_active: true,
+            channels_known: true,
+        },
+        BusGeometry {
+            channels: 2,
+            is_main: false,
+            default_active: true,
+            channels_known: true,
+        },
+        BusGeometry {
+            channels: 2,
+            is_main: false,
+            default_active: true,
+            channels_known: true,
+        },
+    ];
+    let mut active_mask = 0u64;
+    // SAFETY: `component` is a live inactive fake component and `buses` matches its layout.
+    let error = unsafe {
+        activate_audio_buses(
+            &component,
+            BusDirection::Output,
+            &early_refusal_before_bus_2,
+            &mut active_mask,
+            "Fake Plugin",
+        )
+    }
+    .expect_err("bus 1 refusal must return UnstoppableSecondaryBus");
+    assert!(
+        matches!(
+            &error,
+            BusLayoutError::UnstoppableSecondaryBus {
+                direction: BusDirection::Output,
+                bus_index: 1,
+                channels: 2,
+                ..
+            }
+        ),
+        "unexpected error: {error}"
+    );
+    assert_eq!(
+        active_mask, 0b111,
+        "default-active bus 2 must be seeded before bus 1 returns early"
+    );
+}
+
+/// Even if a forged `BusGeometry` slice violates the single-main or
+/// `HOST_CHANNELS` invariant, `point_buses_at_scratch` never hands `scratch`
+/// to a second main bus or to any bus wider than `HOST_CHANNELS`.
+#[test]
+fn point_buses_at_scratch_guards_against_duplicate_and_oversized_main_buses() {
+    let mut ch0 = [0.0f32; 4];
+    let mut ch1 = [0.0f32; 4];
+    let mut scratch_ptrs = [ch0.as_mut_ptr(), ch1.as_mut_ptr()];
+    let scratch = scratch_ptrs.as_mut_ptr();
+
+    // Duplicate 2-channel main buses: only bus 0 gets scratch.
+    let dup_stereo = [
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+            default_active: true,
+            channels_known: true,
+        },
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+            default_active: true,
+            channels_known: true,
+        },
+    ];
+    let mut buffers = empty_bus_buffers(dup_stereo.len());
+    // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
+    unsafe { point_buses_at_scratch(&mut buffers, &dup_stereo, scratch) };
+    assert_eq!(buffers[0].numChannels, 2);
+    assert_eq!(buffers[0].silenceFlags, 0);
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert_eq!(unsafe { buffers[0].__field0.channelBuffers32 }, scratch);
+    assert_eq!(buffers[1].numChannels, 2);
+    assert_eq!(buffers[1].silenceFlags, silent_channel_flags(2));
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert!(unsafe { buffers[1].__field0.channelBuffers32 }.is_null());
+
+    // 2-channel main followed by 6-channel main: bus 1 stays null and silent.
+    let stereo_then_surround = [
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+            default_active: true,
+            channels_known: true,
+        },
+        BusGeometry {
+            channels: 6,
+            is_main: true,
+            default_active: true,
+            channels_known: true,
+        },
+    ];
+    let mut buffers = empty_bus_buffers(stereo_then_surround.len());
+    // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
+    unsafe { point_buses_at_scratch(&mut buffers, &stereo_then_surround, scratch) };
+    assert_eq!(buffers[0].silenceFlags, 0);
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert_eq!(unsafe { buffers[0].__field0.channelBuffers32 }, scratch);
+    assert_eq!(buffers[1].numChannels, 6);
+    assert_eq!(buffers[1].silenceFlags, silent_channel_flags(6));
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert!(unsafe { buffers[1].__field0.channelBuffers32 }.is_null());
+
+    // Oversized main bus (6 channels) followed by a duplicate 2-channel main bus:
+    // neither receives scratch.
+    let oversized_then_stereo = [
+        BusGeometry {
+            channels: 6,
+            is_main: true,
+            default_active: true,
+            channels_known: true,
+        },
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+            default_active: true,
+            channels_known: true,
+        },
+    ];
+    let mut buffers = empty_bus_buffers(oversized_then_stereo.len());
+    // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
+    unsafe { point_buses_at_scratch(&mut buffers, &oversized_then_stereo, scratch) };
+    assert_eq!(buffers[0].numChannels, 6);
+    assert_eq!(buffers[0].silenceFlags, silent_channel_flags(6));
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert!(unsafe { buffers[0].__field0.channelBuffers32 }.is_null());
+    assert_eq!(buffers[1].numChannels, 2);
+    assert_eq!(buffers[1].silenceFlags, silent_channel_flags(2));
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert!(unsafe { buffers[1].__field0.channelBuffers32 }.is_null());
+
+    // Exact boundary above HOST_CHANNELS (HOST_CHANNELS + 1 = 3): refused and
+    // left null and silent rather than reading past the 2-pointer scratch array.
+    let one_over_host = [BusGeometry {
+        channels: HOST_CHANNELS + 1,
+        is_main: true,
+        default_active: true,
+        channels_known: true,
+    }];
+    let mut buffers = empty_bus_buffers(one_over_host.len());
+    // SAFETY: `scratch` addresses `HOST_CHANNELS` live channel pointers.
+    unsafe { point_buses_at_scratch(&mut buffers, &one_over_host, scratch) };
+    assert_eq!(buffers[0].numChannels, (HOST_CHANNELS + 1) as int32);
+    assert_eq!(
+        buffers[0].silenceFlags,
+        silent_channel_flags(HOST_CHANNELS + 1)
+    );
+    // SAFETY: reading the pointer union field written by `point_buses_at_scratch`.
+    assert!(unsafe { buffers[0].__field0.channelBuffers32 }.is_null());
 }
 
 // ── Host stream ─────────────────────────────────────────────────────────
@@ -4373,6 +5708,7 @@ fn a_render_block_performs_no_heap_allocation() {
     let updates = [HostParameterUpdate {
         param_id: GAIN_PARAM,
         value: 0.5,
+        sample_offset: 0,
     }];
     let notes = [host_note(60, 100, 0, true, 0)];
 
@@ -4402,4 +5738,210 @@ fn a_render_block_performs_no_heap_allocation() {
         "the render path allocated {} times",
         after - before
     );
+}
+
+/// Every point the host stages for one parameter is a point the plugin reads,
+/// at its own offset and in order, and a value staged at an offset the queue
+/// already holds replaces that point's value. Only the value the points end on can be
+/// an echo of the host's own write, so `carries` matches that one and nothing else.
+#[test]
+fn a_parameter_queue_hands_the_plugin_every_staged_point_at_its_offset() {
+    let changes = HostParameterChanges::new();
+    changes.stage(5, 0, 0.1);
+    changes.stage(5, 0, 0.3);
+    changes.stage(5, 10, 0.2);
+    changes.stage(5, 200, 0.8);
+    changes.stage(9, 100, 0.5);
+
+    let read = |index: usize| {
+        let queue = &changes.queues[index];
+        // SAFETY: the list and its queues are this test's own live host objects.
+        let point_count = unsafe { queue.getPointCount() };
+        let points: Vec<(int32, ParamValue)> = (0..point_count)
+            .map(|point| {
+                let (mut offset, mut value) = (-1, -1.0);
+                // SAFETY: as above.
+                let result = unsafe { queue.getPoint(point, &mut offset, &mut value) };
+                assert_eq!(result, kResultOk);
+                (offset, value)
+            })
+            .collect();
+        // SAFETY: as above.
+        (unsafe { queue.getParameterId() }, points)
+    };
+
+    // SAFETY: as above.
+    assert_eq!(unsafe { changes.getParameterCount() }, 2);
+    assert_eq!(read(0), (5, vec![(0, 0.3), (10, 0.2), (200, 0.8)]));
+    assert_eq!(read(1), (9, vec![(100, 0.5)]));
+    assert!(
+        changes.carries(5, 0.8),
+        "the final value is the host's echo"
+    );
+    assert!(
+        !changes.carries(5, 0.2) && !changes.carries(5, 0.3),
+        "an intermediate point is not the value the block ends on"
+    );
+    assert!(!changes.carries(5, 0.1), "a replaced value is not staged");
+    assert!(
+        !changes.carries(9, 0.2),
+        "a point of another parameter is not an echo"
+    );
+}
+
+fn read_queue_points(queue: &ComWrapper<HostParamValueQueue>) -> Vec<(int32, ParamValue)> {
+    // SAFETY: the queue is this test's own live host object.
+    let point_count = unsafe { queue.getPointCount() };
+    (0..point_count)
+        .map(|point| {
+            let (mut offset, mut value) = (-1, -1.0);
+            // SAFETY: as above.
+            let result = unsafe { queue.getPoint(point, &mut offset, &mut value) };
+            assert_eq!(result, kResultOk);
+            (offset, value)
+        })
+        .collect()
+}
+
+/// A point staged at an offset the queue already holds replaces that point's
+/// value wherever it sits: the third stage lands on offset 50, which is not the
+/// last point, so the 100-sample point keeps its place and value.
+#[test]
+fn a_point_at_a_held_offset_replaces_that_point_wherever_it_sits() {
+    let changes = HostParameterChanges::new();
+    changes.stage(5, 50, 0.1);
+    changes.stage(5, 100, 0.2);
+    changes.stage(5, 50, 0.3);
+
+    assert_eq!(
+        read_queue_points(&changes.queues[0]),
+        vec![(50, 0.3), (100, 0.2)]
+    );
+}
+
+/// A queue filled to its bound hands the plugin every point, in order, at its
+/// own offset: the bound is the engine's admitted depth, not a cut below it.
+#[test]
+fn a_queue_filled_to_its_bound_hands_the_plugin_every_point_in_order() {
+    // The engine's 64-deep pending queue (all one parameter's ramp) plus the
+    // staged editor gesture; a literal so lowering the bound cannot shrink the test.
+    const ENGINE_DEPTH_AND_GESTURE: usize = 65;
+    let changes = HostParameterChanges::new();
+    for point in 0..ENGINE_DEPTH_AND_GESTURE {
+        changes.stage(3, point as u32 * 2, point as f64 / 100.0);
+    }
+
+    let expected: Vec<(int32, ParamValue)> = (0..ENGINE_DEPTH_AND_GESTURE)
+        .map(|point| (point as int32 * 2, point as f64 / 100.0))
+        .collect();
+    assert_eq!(read_queue_points(&changes.queues[0]), expected);
+}
+
+/// Past the bound the count stays and the queue ends on the newest value, for
+/// the host's own staging as for a plugin's output points.
+#[test]
+fn a_full_queue_keeps_its_count_and_ends_on_the_newest_value() {
+    let changes = HostParameterChanges::new();
+    for point in 0..MAX_QUEUE_POINTS + 5 {
+        changes.stage(3, point as u32, point as f64 / 1000.0);
+    }
+
+    let points = read_queue_points(&changes.queues[0]);
+    assert_eq!(points.len(), MAX_QUEUE_POINTS);
+    let newest = (MAX_QUEUE_POINTS + 4) as f64 / 1000.0;
+    assert_eq!(changes.queues[0].last_value(), Some(newest));
+    assert!(changes.carries(3, newest));
+    assert!(points.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+}
+
+/// A full queue ends on the newest value whatever offset the new point names,
+/// including one an earlier middle point already holds.
+/// Mutation: test the equal-offset replacement before the full-queue law — the
+/// middle point takes 99.0 and the queue ends on its old last value.
+#[test]
+fn a_full_queue_given_a_point_at_a_middle_offset_still_ends_on_it() {
+    let changes = HostParameterChanges::new();
+    for point in 0..MAX_QUEUE_POINTS {
+        changes.stage(3, point as u32 * 2, point as f64);
+    }
+    assert_eq!(
+        changes.queues[0].last_value(),
+        Some((MAX_QUEUE_POINTS - 1) as f64)
+    );
+
+    changes.stage(3, 4, 99.0);
+
+    let points = read_queue_points(&changes.queues[0]);
+    assert_eq!(points.len(), MAX_QUEUE_POINTS);
+    assert_eq!(changes.queues[0].last_value(), Some(99.0));
+    assert!(points.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+}
+
+/// A plugin may add its points out of offset order; the queue keeps them
+/// sorted, as Steinberg's own does, so the value the block settles on is the
+/// one at the highest offset, not the last one added.
+/// Mutation: append instead of inserting at the sorted position — it settles
+/// on 0.2.
+#[test]
+fn an_output_point_added_below_the_last_offset_is_sorted_into_place() {
+    let output = HostParameterChanges::new();
+    let id: ParamID = 7;
+    let mut index = -1;
+    // SAFETY: the list is this test's own live host object; `id` and `index`
+    // outlive the call.
+    let queue = unsafe { output.addParameterData(&id, &mut index) };
+    assert!(!queue.is_null());
+
+    let mut position = -1;
+    // SAFETY: the queue is the live one `addParameterData` returned.
+    unsafe { output.queues[0].addPoint(300, 0.9, &mut position) };
+    assert_eq!(position, 0);
+    // SAFETY: as above.
+    unsafe { output.queues[0].addPoint(100, 0.2, &mut position) };
+    assert_eq!(
+        position, 0,
+        "the earlier point lands ahead of the later one"
+    );
+
+    assert_eq!(
+        read_queue_points(&output.queues[0]),
+        vec![(100, 0.2), (300, 0.9)]
+    );
+    assert_eq!(output.settled().collect::<Vec<_>>(), vec![(7, 0.9)]);
+}
+
+/// A plugin reporting one parameter at more offsets than the queue holds is
+/// settled on the last value it reported, as before the queue was bounded.
+#[test]
+fn an_output_queue_filled_past_its_bound_settles_on_the_newest_value() {
+    let output = HostParameterChanges::new();
+    let id: ParamID = 7;
+    let mut index = -1;
+    // SAFETY: the list is this test's own live host object; `id` and `index`
+    // outlive the call.
+    let queue = unsafe { output.addParameterData(&id, &mut index) };
+    assert!(!queue.is_null());
+
+    for offset in 0..(MAX_QUEUE_POINTS as int32 + 6) {
+        let mut position = -1;
+        // SAFETY: the queue is the live one `addParameterData` returned.
+        let result =
+            unsafe { output.queues[0].addPoint(offset, offset as f64 / 1000.0, &mut position) };
+        assert_eq!(result, kResultOk, "point {offset} was refused");
+    }
+
+    let newest = (MAX_QUEUE_POINTS + 5) as f64 / 1000.0;
+    assert_eq!(output.settled().collect::<Vec<_>>(), vec![(7, newest)]);
+}
+
+/// The plugin clamps the ramp's last point to a value an earlier point already
+/// carried. What it reports is its own correction, not the host's echo.
+#[test]
+fn a_report_equal_to_an_earlier_point_but_not_the_last_is_not_an_echo() {
+    let changes = HostParameterChanges::new();
+    changes.stage(5, 0, 1.0);
+    changes.stage(5, 200, 1.2);
+
+    assert!(!changes.carries(5, 1.0));
+    assert!(changes.carries(5, 1.2));
 }

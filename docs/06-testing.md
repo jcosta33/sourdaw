@@ -751,28 +751,36 @@ free RAM covers active unused headroom, the new command, and the 2 GiB system re
 enforces timeouts, process cleanup, host pressure, and the command RSS ceiling. Never bypass it.
 
 Each guarded command inherits `TMPDIR`, `TMP`, and `TEMP` before startup, pointing to its own
-private directory under the primary repository's `.agents/guard-storage/` on the repository's
-volume. Nested guards use separate directories and retain the shared memory admission registry.
+private directory under `<root>/.agents/artifacts/sourdaw/guard-storage/`, the artifacts root on the
+primary checkout's drive (`resolveGuardStorageRoot`). `<root>` is the home directory when home is on
+that drive, otherwise the drive's mount point, found by walking up from the primary checkout while
+the device number stays the same. Storage stays outside every checkout because editors and indexers
+that follow a checkout can open files commands write there, such as a packaged `app.asar`. Before
+creating storage, the guard checks its existing ancestors for checkout markers and requires the
+nearest existing directory to be on the primary checkout's volume. Automatic reclamation scans the
+configured storage root, so directories left in the legacy `.agents/guard-storage/` stay until
+removed by hand after their holders exit. Nested guards use separate directories and retain the
+shared memory admission registry.
 Normal exits, spawn errors, signals, and forced termination release storage only after the entire
-tracked process tree is proven stopped. A process that survives forced cleanup is a leak: it fails the run and records a guard-failure
-receipt that stops the lane. So is every storage verdict that names a cause rather than a lost
-proof: a census that proves a holder alive (such as a detached descendant with a working directory
-inside it), storage that is not private, denied or unusable inspection, a record the guard cannot
-read (the command deleted its own temp directory), and a release that throws. The first such census of a run is
-sticky: a later attempt that only hit the time bound never clears it, because the holder may still
-run. A leak records its final census in the receipt's `census` field, and `pnpm guard --recover`
-prints it. These never clear
-on their own and a later start cannot reclaim them, so reporting success would leave the directory
-forever. Only a census that could not finish a pass right now, with every diagnostic on the transient list
-in `areTransientProofReasons` (`scripts/resourceGuardProofReasons.ts`: a missed live process, an `lsof`
-catalog that lost a descriptor type, the census time bound, an unavailable `ps` list), after the
-tracked tree is proved exited, is retained without failing: the guard keeps the directory, prints
-one warning naming its path and the census reason, returns the command's own status, and records no
-receipt, because the lost proof says nothing about the work and keeping the files is the safe
-outcome. When the reclaim had already moved the payload under `.claims/`, the warning names that
-path and the retry resumes from the claim. Every later guarded start reclaims retained storage whose supervisor is dead once the
-census proves it free (`recoverGuardStorage`, run by `createGuardStorage`), and keeps what it still
-cannot prove. The guard never deletes old unowned system-temp caches.
+tracked process tree is proven stopped. A process that survives forced cleanup is a leak and records
+a guard-failure receipt that stops the lane. Stable storage obstructions also fail the run. These
+include an unclassified live holder, nonprivate storage, denied or unusable inspection, an unreadable
+ownership record, and a release that throws. A later incomplete census cannot clear the first stable
+obstruction. The receipt records the census and `pnpm guard --recover` prints it.
+
+When the tree is proven stopped and the census only loses transient evidence, the guard retains the
+storage, warns with the path and census reason, and returns the command's status. The transient list
+in `areTransientProofReasons` includes missed processes, temporarily incomplete `lsof` catalogs, the
+census time bound, and unavailable process lists. On macOS a successful command can also retain
+storage without failing when a complete census finds only external file holders. Every holder must
+be present before the command starts and keep the same start second on both sides of the file catalog.
+That second must be strictly older than the live supervisor.
+Tracked process identities, child process groups, session tokens, or command and environment references
+still block this outcome. Storage with a live holder stays in place and the guard signals no borrower.
+
+The warning names the actual payload path, including under `.claims/` after a reclaim moved it. Later
+guarded starts can reclaim retained storage after its supervisor dies and the census proves it free.
+The guard never deletes old unowned system-temp caches.
 Before claiming or deleting storage, Unix command/environment census also vetoes removal when a
 process references its original temp path. This protects detached descendants that replace their
 environment and drop the session token. Argument references conservatively retain files too;
@@ -804,7 +812,11 @@ File inspection checks same-UID process coverage again after reading files, so a
 during inspection cannot disappear from the proof. On Linux, a newly listed live same-UID process
 permits one complete replacement inspection of the full fresh process list, within at most two
 observations. On macOS, `lsof` races the processes it reads: a descriptor that closes between field
-reads leaves an otherwise valid catalog missing only its type, and a live same-UID process,
+reads leaves an otherwise valid catalog missing only its type; a same-UID process `lsof` listed
+can refuse inspection once it execs a set-user-ID binary such as the `ps` every concurrent guard
+runs, and a refused process found exited or under another UID right after the catalog is outside
+this census, so the catalog is discarded for a fresh observation without a stable reason, while a
+refused process still same-UID and alive keeps the stable denied-inspection reason; and a live same-UID process,
 whether newborn or already listed, can be absent from a whole-account catalog. Other work on a busy
 host keeps starting such processes, so a fresh whole catalog may never be complete. A missed
 process found gone after the observation's closing process list was taken, whether listed there
@@ -818,9 +830,11 @@ since XNU closes its file table first, but it may have forked before it became a
 observation with one still takes the closing parent list below. An omitted process with another or
 unsampled UID retains storage at once. Every other omitted process, in any sampled state including
 `ps`'s undetermined `?`, is read directly in the same observation with a PID-scoped, same-UID
-`lsof`: a storage path there is a live use; an exit status other than 0 or 1, any diagnostic,
-unusable output or a process that was not requested retains storage at once; a catalog missing
-only a descriptor type, or one that does not list a missed process, leaves it uncovered. A missed
+`lsof`: a storage path there is a live use; an exit status other than 0 or 1, unusable output or
+a process that was not requested retains storage at once; a refused inspection leaves the process
+uncovered, keeping the stable denied-inspection reason unless the refused process exited or left
+the account; a catalog missing only a descriptor type, or one that does not list a missed process,
+leaves it uncovered. A missed
 process read clean, or a skipped zombie, may already have handed storage to a new process, so
 before such an observation can prove release the census takes one closing same-UID process list
 with parents. A process absent from the observation's earlier lists whose parent is a missed

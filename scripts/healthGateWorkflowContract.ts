@@ -31,6 +31,8 @@ import { join } from 'node:path';
 
 import { parseDocument } from 'yaml';
 
+import { LEDGER_MEASUREMENT_STEPS } from './ledgerMeasurementWorkflowContract.ts';
+
 export const HEALTH_GATE_WORKFLOW_FILES = [
     'health-gates.yml',
     'heavy-gates.yml',
@@ -40,6 +42,8 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'quantum-measurements.yml',
     'wasm-artifacts.yml',
     'cargo-dependency-seed.yml',
+    'desktop-package-smoke.yml',
+    'ledger-measurement.yml',
 ] as const;
 
 export const WORKFLOW_SNAPSHOT_PATH = 'scripts/__tests__/fixtures/health-gate-workflows.snapshot.json';
@@ -94,6 +98,28 @@ const NATIVE_MACOS_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+// The seed and the required Linux native leg run the same ordered steps, so
+// the seed archives exactly the dependency graph the leg consumes offline.
+const NATIVE_LINUX_STEPS = [
+    'Checkout',
+    'Install ALSA development headers',
+    'Restore pinned Rust toolchain',
+    'Install the pinned Rust toolchain',
+    'Cache cargo build',
+    'Cache Cargo dependencies',
+    'Lint the native crate',
+    'Test the native crate',
+] as const;
+// The seed and the required Windows native-crate leg run the same ordered
+// steps, for the reason the Linux pair above records.
+const NATIVE_WINDOWS_CRATE_STEPS = [
+    'Checkout',
+    'Install the pinned Rust toolchain',
+    'Cache cargo build',
+    'Cache Cargo dependencies',
+    'Lint the native crate',
+    'Test the native crate',
+] as const;
 const STATIC_SUITE_STEPS = [
     'Artifact freshness',
     'App types',
@@ -117,6 +143,7 @@ const VALIDATION_STATIC_SUITE_STEPS = [
     'Campaign fixture freshness',
     'Size baseline only shrinks',
     ...STATIC_SUITE_STEPS.slice(1),
+    'List surviving processes',
 ] as const;
 const NIGHTLY_STATIC_SUITE_STEPS = STATIC_SUITE_STEPS;
 
@@ -125,6 +152,23 @@ const NIGHTLY_STATIC_SUITE_STEPS = STATIC_SUITE_STEPS;
 // deleted proof step leaves its job green while the proof never runs, and an
 // added one runs unpinned; both directions refuse the drift.
 export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, readonly string[] | null>>>> = {
+    'desktop-package-smoke.yml': {
+        packages: [
+            'Checkout the package source revision',
+            'Set up pnpm',
+            'Set up Node',
+            'Install the pinned Rust toolchain',
+            'Install Linux audio and display prerequisites',
+            'Install dependencies',
+            'Install the real CLAP fixture',
+            'Build the desktop packages',
+            'Launch the macOS DMG or installed Windows package and scan the fixture',
+            'Launch the extracted macOS ZIP and scan the fixture',
+            'Launch the AppImage payload under Xvfb and scan the fixture',
+            'Upload package smoke receipts',
+        ],
+    },
+    'ledger-measurement.yml': { measure: LEDGER_MEASUREMENT_STEPS },
     'nightly-evidence-report.yml': {
         validate: [
             'Checkout trusted default-branch reporter',
@@ -144,6 +188,8 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Rust workspace health gates',
         ],
         'native-macos': NATIVE_MACOS_STEPS,
+        'native-linux': NATIVE_LINUX_STEPS,
+        'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
     },
     'quantum-measurements.yml': {
         measure: [
@@ -221,7 +267,15 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Cache the cargo registry index',
             'Lint the Windows audio crates',
             'Test the audio crates',
+            'Test scanning canonical Windows paths',
         ],
+        'native-linux': [
+            ...NATIVE_LINUX_STEPS,
+            'Fetch a generic kernel with the ALSA sequencer',
+            'Enable KVM for the sequencer guest',
+            'Test the ALSA sequencer paths under the generic kernel',
+        ],
+        'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
         'native-parity': [
             'Checkout',
             'Install the pinned Rust toolchain',
@@ -310,6 +364,10 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Upload the premium editor proof record',
             'Prove premium editor workspace in the packaged app',
             'Upload the premium editor workspace proof record',
+            'Observe Grand Boule output audition in the packaged app',
+            'Upload the Grand Boule output audition record',
+            'Observe Crumbs Sampler in the packaged app',
+            'Upload the Crumbs Sampler record',
         ],
         'e2e-report': [...SETUP_PNPM_NODE, 'Download blob reports', 'Merge into one report', 'Upload report'],
         'e2e-coverage': [
@@ -385,7 +443,30 @@ function pin(workflow: string, job: string, step: string, condition: string): Co
 }
 
 export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
+    ...[
+        'Install Linux audio and display prerequisites',
+        'Launch the AppImage payload under Xvfb and scan the fixture',
+    ].map((step) => pin('desktop-package-smoke.yml', 'packages', step, "runner.os == 'Linux'")),
+    pin(
+        'desktop-package-smoke.yml',
+        'packages',
+        'Launch the macOS DMG or installed Windows package and scan the fixture',
+        "runner.os != 'Linux'"
+    ),
+    pin(
+        'desktop-package-smoke.yml',
+        'packages',
+        'Launch the extracted macOS ZIP and scan the fixture',
+        "${{ !cancelled() && runner.os == 'macOS' && steps.build-packages.outcome == 'success' }}"
+    ),
+    pin(
+        'desktop-package-smoke.yml',
+        'packages',
+        'Upload package smoke receipts',
+        "${{ !cancelled() && steps.build-packages.outcome == 'success' }}"
+    ),
     pin('validation.yml', 'native-macos', 'Upload native transport mutation evidence', ALWAYS_EXPRESSION),
+    pin('validation.yml', 'static', 'List surviving processes', ALWAYS_EXPRESSION),
     pin('health-gates.yml', 'gate', 'Require selected checks to succeed', ALWAYS_EXPRESSION),
     pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', ALWAYS_EXPRESSION),
     pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', ALWAYS_EXPRESSION),
@@ -425,6 +506,25 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
         'desktop-measure',
         'Upload the premium editor workspace proof record',
         "${{ !cancelled() && (steps.prove-editor-workspace.outcome == 'success' || steps.prove-editor-workspace.outcome == 'failure') }}"
+    ),
+    pin(
+        'nightly.yml',
+        'desktop-measure',
+        'Observe Grand Boule output audition in the packaged app',
+        FERMENTER_ADMISSION
+    ),
+    pin(
+        'nightly.yml',
+        'desktop-measure',
+        'Upload the Grand Boule output audition record',
+        "${{ !cancelled() && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}"
+    ),
+    pin('nightly.yml', 'desktop-measure', 'Observe Crumbs Sampler in the packaged app', FERMENTER_ADMISSION),
+    pin(
+        'nightly.yml',
+        'desktop-measure',
+        'Upload the Crumbs Sampler record',
+        "${{ !cancelled() && (steps.prove-crumbs-sampler.outcome == 'success' || steps.prove-crumbs-sampler.outcome == 'failure') }}"
     ),
     pin('nightly.yml', 'desktop-measure', 'Capture the Fermenter build receipt', FERMENTER_ADMISSION),
     pin('nightly.yml', 'desktop-measure', 'Prove Fermenter in the packaged app', FERMENTER_ADMISSION),

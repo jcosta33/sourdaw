@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -89,6 +90,7 @@ function describe_punch_action(action: PunchAction) {
 
 describe('Transport punch action undo/redo', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         Container.clear();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();

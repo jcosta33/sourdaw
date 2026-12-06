@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { type initializeTrackStripFromSnapshot } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
@@ -33,6 +34,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         isMidiTransformDevice: actual.isMidiTransformDevice,
+        hostsPadOutputs: actual.hostsPadOutputs,
         createRuntimeGraphTopologyFingerprint: (node: unknown) => JSON.stringify(node),
         deactivateTrackStrip: mocks.deactivateTrackStrip,
         getRuntimeGraphRevision: vi.fn(() => 4),
@@ -51,6 +53,10 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
         captureProjectRevision: mocks.captureProjectRevision,
         captureProjectRootIdentity: actual.captureProjectRootIdentity,
         getCrdtDoc: actual.getCrdtDoc,
+        // Read by the shared registered-port fill.
+        captureProjectMutationAuthorization: actual.captureProjectMutationAuthorization,
+        agentProjectInspectionPort: actual.agentProjectInspectionPort,
+        sessionUndoWitnessStampPort: actual.sessionUndoWitnessStampPort,
     };
 });
 
@@ -146,6 +152,7 @@ function validate(actionToValidate: LoadPresetAction, context?: HandlerValidatio
 
 describe('handleLoadPreset', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();

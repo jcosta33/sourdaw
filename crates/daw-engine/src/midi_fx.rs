@@ -1,7 +1,12 @@
+use crate::midi::channel_message_shedding::{is_sheddable, shed_channel_messages_for_room};
 use crate::midi::diagnostics::ActiveMidiRtDiagnostics;
-use crate::plugin_slot::{MidiNoteEvent, TransportState};
+use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent, TransportState};
 
 pub const MIDI_EVENT_BUFFER_CAPACITY: usize = 128;
+
+/// The most events one arpeggiator step emits: the last step's note-off and
+/// this step's note-on.
+const ARP_STEP_EVENTS: usize = 2;
 
 const EMPTY_MIDI_EVENT: MidiNoteEvent = MidiNoteEvent {
     note: 0,
@@ -15,6 +20,7 @@ const EMPTY_MIDI_EVENT: MidiNoteEvent = MidiNoteEvent {
     absolute_occurrence_index: 0,
     frame_offset: 0,
     articulation_id: None,
+    message: MidiChannelMessage::Note,
 };
 
 const FNV_OFFSET_BASIS: u32 = 2_166_136_261;
@@ -87,6 +93,9 @@ pub fn deterministic_probability_roll(
 pub struct MidiEventBuffer {
     events: [MidiNoteEvent; MIDI_EVENT_BUFFER_CAPACITY],
     len: usize,
+    /// How many queued events the shedding rule may drop, kept by every
+    /// mutator so a full buffer of held events refuses without a scan.
+    sheddable: usize,
 }
 
 impl MidiEventBuffer {
@@ -94,7 +103,13 @@ impl MidiEventBuffer {
         Self {
             events: [EMPTY_MIDI_EVENT; MIDI_EVENT_BUFFER_CAPACITY],
             len: 0,
+            sheddable: 0,
         }
+    }
+
+    /// How many queued events are channel messages the shedding rule may drop.
+    pub(crate) fn sheddable_count(&self) -> usize {
+        self.sheddable
     }
 
     pub fn capacity(&self) -> usize {
@@ -117,39 +132,58 @@ impl MidiEventBuffer {
         self.as_slice().iter()
     }
 
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut MidiNoteEvent> {
-        self.events[..self.len].iter_mut()
+    /// Edit every queued event in place.
+    pub fn edit_each(&mut self, mut edit: impl FnMut(&mut MidiNoteEvent)) {
+        self.retain_mut(|event| {
+            edit(event);
+            true
+        });
     }
 
     pub fn try_push(&mut self, event: MidiNoteEvent) -> bool {
-        if self.len >= MIDI_EVENT_BUFFER_CAPACITY {
+        self.try_insert(self.len, event)
+    }
+
+    /// Insert `event` at `index`, shifting the events from there one slot
+    /// later. A full buffer refuses, as does an index past the end.
+    pub fn try_insert(&mut self, index: usize, event: MidiNoteEvent) -> bool {
+        if self.len >= MIDI_EVENT_BUFFER_CAPACITY || index > self.len {
             return false;
         }
 
-        self.events[self.len] = event;
+        self.events.copy_within(index..self.len, index + 1);
+        self.events[index] = event;
         self.len += 1;
+        self.sheddable += usize::from(is_sheddable(&event));
         true
     }
 
     pub fn clear(&mut self) {
         self.len = 0;
+        self.sheddable = 0;
     }
 
+    /// Keep the events `keep_event` answers true for, in order. The closure
+    /// may edit an event in place, so each kept event is counted as it
+    /// leaves the closure.
     pub fn retain_mut<F>(&mut self, mut keep_event: F)
     where
         F: FnMut(&mut MidiNoteEvent) -> bool,
     {
         let mut write_index = 0;
+        let mut sheddable = 0;
 
         for read_index in 0..self.len {
             let mut event = self.events[read_index];
             if keep_event(&mut event) {
                 self.events[write_index] = event;
                 write_index += 1;
+                sheddable += usize::from(is_sheddable(&event));
             }
         }
 
         self.len = write_index;
+        self.sheddable = sheddable;
     }
 }
 
@@ -343,13 +377,13 @@ impl MidiFx for VelocityScaler {
         _sample_rate: f32,
         _num_samples: usize,
     ) {
-        for event in events.iter_mut() {
+        events.edit_each(|event| {
             if event.is_note_on {
                 let mut vel = (event.velocity as f32 * self.scale) as i16 + self.offset;
                 vel = vel.clamp(self.min as i16, self.max as i16);
                 event.velocity = vel as u8;
             }
-        }
+        });
     }
 
     fn set_param(&mut self, param: MidiFxParam, value: f32) {
@@ -488,6 +522,14 @@ impl ActiveNoteBuffer {
     }
 }
 
+/// Where a frame-0 strike goes: after every event on frame 0.
+fn first_index_past_frame_zero(events: &MidiEventBuffer) -> usize {
+    events
+        .iter()
+        .position(|event| event.frame_offset > 0)
+        .unwrap_or(events.len())
+}
+
 /// The pitch the arpeggiator most recently sounded and has not yet released.
 #[derive(Clone, Copy)]
 struct SoundingNote {
@@ -551,9 +593,20 @@ impl Arpeggiator {
         }
     }
 
-    fn release_sounding(&mut self, events: &mut MidiEventBuffer) {
-        if let Some(sounding) = self.sounding.take() {
-            let _ = events.try_push(MidiNoteEvent {
+    /// Release the step still sounding. The record is cleared only once its
+    /// note-off has room: a refused release keeps the key owed, so the next
+    /// block releases it rather than leaving it hung.
+    fn release_sounding(
+        &mut self,
+        events: &mut MidiEventBuffer,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) {
+        let Some(sounding) = self.sounding else {
+            return;
+        };
+        let released = events.try_insert(
+            0,
+            MidiNoteEvent {
                 note: sounding.note,
                 velocity: 0,
                 channel: sounding.channel,
@@ -567,7 +620,13 @@ impl Arpeggiator {
                 // A release addresses the key the step sounded on; nothing
                 // about it selects a sound.
                 articulation_id: None,
-            });
+                message: MidiChannelMessage::Note,
+            },
+        );
+        if released {
+            self.sounding = None;
+        } else {
+            diagnostics.record_scheduler_event_buffer_overflow(1);
         }
     }
 }
@@ -611,6 +670,9 @@ impl MidiFx for Arpeggiator {
     ) {
         // 1. Maintain active note list from incoming events
         for event in events.iter() {
+            if !event.is_note() {
+                continue;
+            }
             if event.is_note_on {
                 // Drop the newest active note when the fixed tracking buffer is full.
                 if !self.active_notes.try_insert_sorted(ActiveNote {
@@ -626,14 +688,23 @@ impl MidiFx for Arpeggiator {
             }
         }
 
-        // Clear input events to suppress them from the instrument,
-        // we'll replace them with our own arpeggiated events.
-        events.clear();
+        // Suppress the input keys from the instrument; the arp's own steps
+        // replace them. Channel messages pass through on the frame they were
+        // written for — a pedal or a wheel under an arpeggio still reaches the
+        // instrument on its own sample. A step sounds on frame 0: its release
+        // goes at the very head and its strike after every frame-0 message, so
+        // the block stays in non-decreasing time and one sample reads release,
+        // controller, strike.
+        events.retain_mut(|event| !event.is_note());
+        // A step owes at most a note-off and a note-on; a block full of
+        // controller moves gives up superseded values for them, never a key.
+        let shed = shed_channel_messages_for_room(events, ARP_STEP_EVENTS);
+        diagnostics.record_scheduler_event_buffer_overflow(shed as u64);
 
         if self.active_notes.is_empty() {
             // The chord was released: silence whatever the arp left sounding
             // before dropping back to idle.
-            self.release_sounding(events);
+            self.release_sounding(events, diagnostics);
             self.reset_stepping();
             return;
         }
@@ -641,7 +712,7 @@ impl MidiFx for Arpeggiator {
         if !transport.is_playing {
             // The transport clock is the arp's only clock; while it is stopped
             // no new step can be timed, so hold nothing over.
-            self.release_sounding(events);
+            self.release_sounding(events, diagnostics);
             self.reset_stepping();
             return;
         }
@@ -667,23 +738,31 @@ impl MidiFx for Arpeggiator {
             let pitch = held.note.saturating_add(octave * 12).min(127);
 
             // 4. Replace the previous step's note with this one
-            self.release_sounding(events);
-            let _ = events.try_push(MidiNoteEvent {
-                note: pitch,
-                velocity: held.velocity,
-                channel: held.channel,
-                is_note_on: true,
-                probability_cutoff: PROBABILITY_CUTOFF_RANGE,
-                project_probability_seed: 0,
-                clip_id_hash: 0,
-                event_id_hash: 0,
-                absolute_occurrence_index: 0,
-                frame_offset: 0,
-                // The held key's own, so a step sounds the articulation the
-                // musician played the chord with rather than falling back on
-                // whatever the instrument last stood on.
-                articulation_id: held.articulation_id,
-            });
+            self.release_sounding(events, diagnostics);
+            let struck = events.try_insert(
+                first_index_past_frame_zero(events),
+                MidiNoteEvent {
+                    note: pitch,
+                    velocity: held.velocity,
+                    channel: held.channel,
+                    is_note_on: true,
+                    probability_cutoff: PROBABILITY_CUTOFF_RANGE,
+                    project_probability_seed: 0,
+                    clip_id_hash: 0,
+                    event_id_hash: 0,
+                    absolute_occurrence_index: 0,
+                    frame_offset: 0,
+                    // The held key's own, so a step sounds the articulation the
+                    // musician played the chord with rather than falling back on
+                    // whatever the instrument last stood on.
+                    articulation_id: held.articulation_id,
+                    message: MidiChannelMessage::Note,
+                },
+            );
+            if !struck {
+                diagnostics.record_scheduler_event_buffer_overflow(1);
+                return;
+            }
             self.sounding = Some(SoundingNote {
                 note: pitch,
                 channel: held.channel,
@@ -784,6 +863,7 @@ fn note_on(note: u8) -> MidiNoteEvent {
         absolute_occurrence_index: 0,
         frame_offset: 0,
         articulation_id: None,
+        message: MidiChannelMessage::Note,
     }
 }
 
@@ -819,6 +899,261 @@ mod event_buffer_capacity {
             MIDI_EVENT_BUFFER_CAPACITY,
             "a refused event does not disturb the events already held"
         );
+    }
+
+    fn notes(events: &MidiEventBuffer) -> Vec<u8> {
+        events.iter().map(|event| event.note).collect()
+    }
+
+    #[test]
+    fn an_insert_shifts_the_tail_and_a_full_buffer_or_a_gap_refuses_it() {
+        struct Row {
+            name: &'static str,
+            queued: Vec<u8>,
+            index: usize,
+            expected: Option<Vec<u8>>,
+        }
+        let full: Vec<u8> = (0..MIDI_EVENT_BUFFER_CAPACITY as u8).collect();
+        let rows = [
+            Row {
+                name: "at the head",
+                queued: vec![1, 2, 3],
+                index: 0,
+                expected: Some(vec![9, 1, 2, 3]),
+            },
+            Row {
+                name: "in the middle",
+                queued: vec![1, 2, 3],
+                index: 2,
+                expected: Some(vec![1, 2, 9, 3]),
+            },
+            Row {
+                name: "at the end",
+                queued: vec![1, 2, 3],
+                index: 3,
+                expected: Some(vec![1, 2, 3, 9]),
+            },
+            Row {
+                name: "into an empty buffer",
+                queued: vec![],
+                index: 0,
+                expected: Some(vec![9]),
+            },
+            Row {
+                name: "past the end",
+                queued: vec![1, 2, 3],
+                index: 4,
+                expected: None,
+            },
+            Row {
+                name: "into a full buffer",
+                queued: full.clone(),
+                index: 0,
+                expected: None,
+            },
+        ];
+
+        for row in rows {
+            let mut events = MidiEventBuffer::new();
+            for note in &row.queued {
+                assert!(events.try_push(note_on(*note)));
+            }
+
+            let inserted = events.try_insert(row.index, note_on(9));
+
+            assert_eq!(inserted, row.expected.is_some(), "{}", row.name);
+            let expected = row.expected.unwrap_or(row.queued);
+            assert_eq!(notes(&events), expected, "{}", row.name);
+        }
+    }
+}
+
+#[cfg(test)]
+mod sheddable_count {
+    use super::*;
+    use crate::midi::channel_message_shedding::is_sheddable;
+
+    fn control(controller: u8, value: u8) -> MidiNoteEvent {
+        MidiNoteEvent::channel_message(0, MidiChannelMessage::ControlChange { controller, value })
+    }
+
+    fn message(message: MidiChannelMessage) -> MidiNoteEvent {
+        MidiNoteEvent::channel_message(0, message)
+    }
+
+    enum Step {
+        Push(MidiNoteEvent),
+        Insert(usize, MidiNoteEvent),
+        Clear,
+        /// `retain_mut` keeping every event, with an in-place edit.
+        Retain(fn(&mut MidiNoteEvent)),
+        /// `retain_mut` keeping only channel messages.
+        DropKeys,
+        Edit(fn(&mut MidiNoteEvent)),
+    }
+
+    fn controller_into_key(event: &mut MidiNoteEvent) {
+        if !event.is_note() {
+            *event = note_on(60);
+        }
+    }
+
+    fn key_into_controller(event: &mut MidiNoteEvent) {
+        if event.is_note() {
+            event.message = MidiChannelMessage::ControlChange {
+                controller: 1,
+                value: 5,
+            };
+        }
+    }
+
+    fn press_into_lift(event: &mut MidiNoteEvent) {
+        if let MidiChannelMessage::ControlChange { controller: 64, .. } = event.message {
+            event.message = MidiChannelMessage::ControlChange {
+                controller: 64,
+                value: 0,
+            };
+        }
+    }
+
+    fn lift_into_press(event: &mut MidiNoteEvent) {
+        if let MidiChannelMessage::ControlChange { controller: 64, .. } = event.message {
+            event.message = MidiChannelMessage::ControlChange {
+                controller: 64,
+                value: 127,
+            };
+        }
+    }
+
+    fn apply(events: &mut MidiEventBuffer, step: &Step) {
+        match step {
+            Step::Push(event) => {
+                events.try_push(*event);
+            }
+            Step::Insert(index, event) => {
+                events.try_insert(*index, *event);
+            }
+            Step::Clear => events.clear(),
+            Step::Retain(edit) => events.retain_mut(|event| {
+                edit(event);
+                true
+            }),
+            Step::DropKeys => events.retain_mut(|event| !event.is_note()),
+            Step::Edit(edit) => events.edit_each(edit),
+        }
+    }
+
+    fn recount(events: &MidiEventBuffer) -> usize {
+        events.iter().filter(|event| is_sheddable(event)).count()
+    }
+
+    /// The kept count is what a fresh recount of the queued events finds
+    /// after every step, whichever mutator changed them.
+    #[test]
+    fn the_sheddable_count_matches_a_recount_after_every_mutation() {
+        let key = note_on(60);
+        let lift = control(64, 0);
+        let press = control(64, 127);
+        let modulation = control(1, 40);
+        let bend = message(MidiChannelMessage::PitchBend { value: 9000 });
+        let pressure = message(MidiChannelMessage::ChannelPressure { value: 30 });
+        let mode = control(123, 0);
+        let rows: [(&str, Vec<Step>); 7] = [
+            (
+                "pushes of every kind",
+                vec![
+                    Step::Push(key),
+                    Step::Push(lift),
+                    Step::Push(press),
+                    Step::Push(modulation),
+                    Step::Push(bend),
+                    Step::Push(pressure),
+                    Step::Push(mode),
+                ],
+            ),
+            (
+                "inserts at the head and the middle",
+                vec![
+                    Step::Push(key),
+                    Step::Insert(0, modulation),
+                    Step::Insert(1, lift),
+                    Step::Insert(1, bend),
+                ],
+            ),
+            (
+                "a retain that turns controllers into keys",
+                vec![
+                    Step::Push(modulation),
+                    Step::Push(key),
+                    Step::Push(bend),
+                    Step::Retain(controller_into_key),
+                ],
+            ),
+            (
+                "a retain that turns keys into controllers",
+                vec![
+                    Step::Push(key),
+                    Step::Push(lift),
+                    Step::Push(key),
+                    Step::Retain(key_into_controller),
+                ],
+            ),
+            (
+                "a retain that drops keys",
+                vec![
+                    Step::Push(key),
+                    Step::Push(modulation),
+                    Step::Push(key),
+                    Step::Push(mode),
+                    Step::DropKeys,
+                ],
+            ),
+            (
+                "edits that lift and press a pedal",
+                vec![
+                    Step::Push(press),
+                    Step::Push(key),
+                    Step::Edit(press_into_lift),
+                    Step::Edit(lift_into_press),
+                    Step::Edit(key_into_controller),
+                ],
+            ),
+            (
+                "a clear, then a refill",
+                vec![
+                    Step::Push(modulation),
+                    Step::Push(bend),
+                    Step::Clear,
+                    Step::Push(pressure),
+                ],
+            ),
+        ];
+
+        for (name, steps) in rows {
+            let mut events = MidiEventBuffer::new();
+            for (index, step) in steps.iter().enumerate() {
+                apply(&mut events, step);
+                assert_eq!(
+                    events.sheddable_count(),
+                    recount(&events),
+                    "{name}: step {index}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_push_or_insert_leaves_the_count_alone() {
+        let mut events = MidiEventBuffer::new();
+        for _ in 0..MIDI_EVENT_BUFFER_CAPACITY {
+            assert!(events.try_push(note_on(60)));
+        }
+
+        assert!(!events.try_push(control(1, 1)));
+        assert!(!events.try_insert(0, control(1, 1)));
+
+        assert_eq!(events.sheddable_count(), 0);
+        assert_eq!(recount(&events), 0);
     }
 }
 
@@ -1325,3 +1660,6 @@ mod probability_distribution {
         );
     }
 }
+
+#[cfg(test)]
+mod arp_overflow_tests;

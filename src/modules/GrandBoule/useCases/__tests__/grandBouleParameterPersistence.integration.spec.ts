@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, getPluginById } from '#/modules/Arrangement/useCases';
@@ -30,6 +31,10 @@ import { setGrandBouleMasterGain } from '../setGrandBouleMasterGain';
 import { setGrandBouleRadiationParam } from '../setGrandBouleRadiationParam';
 import { setGrandBouleSoundboardSend } from '../setGrandBouleSoundboardSend';
 import { setGrandBouleSympatheticSend } from '../setGrandBouleSympatheticSend';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 /**
  * The load-bearing guards for Grand Boule knob persistence: move a Mix knob, reload
@@ -146,7 +151,6 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => {
         ensureBusStrip: vi.fn(),
         getAllSidechainRoutes: vi.fn(),
         getSidechainRoutesForTrack: vi.fn(),
-        getSidechainTargetCapability: vi.fn(),
         hydrateSidechainRoutes: actual.hydrateSidechainRoutes,
         removeSend: vi.fn(),
         removeSidechainRoute: vi.fn(),
@@ -161,12 +165,25 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        engineSampleRateOf: vi.fn((): number | null => null),
+        acceptsSidechainInput: actual.acceptsSidechainInput,
+        getSidechainTargetCapability: actual.getSidechainTargetCapability,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
         hostsPadOutputs: actual.hostsPadOutputs,
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
         commitPitchEdit: vi.fn(),
+        captureOfflineRenderSessionSource: vi.fn(() => {
+            throw new Error('Unexpected selection render capture in this fixture');
+        }),
+        describeSubgraphPrintInput: vi.fn(),
+        readLiveOfflineRenderProjectModels: vi.fn(),
+        readLiveOfflineRenderSessionModels: vi.fn(),
+        selectSubgraphPrintInput: vi.fn(),
+        subgraphPrintInputsMatch: vi.fn(() => true),
+        subscribeSubgraphPrintInputStores: vi.fn(() => () => undefined),
         openCachedAudioBufferHold: vi.fn(() => {
             throw new Error('Unexpected audio buffer residency hold in this fixture');
         }),
@@ -182,7 +199,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         stopTrackInputMonitoring: vi.fn(),
 
         startFaustNote: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
         updateDeviceParam: (_trackId: string, _deviceId: string, paramId: string, value: number) => {
             engineWrites.push({ paramId, value });

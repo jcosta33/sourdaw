@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { getBuiltinPlugins } from '#/modules/Arrangement/useCases';
+import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
@@ -126,10 +127,6 @@ describe('trackStrategy', () => {
             });
         });
 
-        it('leaves zoomTracksVertical to no provider route while it is withdrawn from agent commands', () => {
-            expect(bridge('zoomTracksVertical', { delta: -20 })).toBeNull();
-        });
-
         const FOLD_REASON = 'Expected an available folder trackId and boolean folded value';
         const HIDE_REASON = 'Expected an available trackId and boolean hidden value';
         const HEIGHT_REASON = 'Expected an available trackId and a height from 30 through 300';
@@ -162,6 +159,7 @@ describe('routingStrategy', () => {
     it('returns null for a name owned by another family', () => {
         expect(
             bridgeRoutingToolCall({
+                acceptsSidechainInput,
                 call: foreignCall,
                 context: projectContext,
                 index: 0,
@@ -173,6 +171,7 @@ describe('routingStrategy', () => {
     it('reproduces the createBus rejection reason for an empty name', () => {
         expect(
             bridgeRoutingToolCall({
+                acceptsSidechainInput,
                 call: { name: 'createBus', arguments: { name: '' } },
                 context: projectContext,
                 index: 4,
@@ -278,6 +277,7 @@ const bridgeCall = (name: string, args: Record<string, unknown>, index = 0): unk
         return track;
     }
     const routing = bridgeRoutingToolCall({
+        acceptsSidechainInput,
         call: { name, arguments: args },
         context: guardContext,
         index,

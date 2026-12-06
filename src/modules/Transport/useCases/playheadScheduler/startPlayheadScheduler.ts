@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { readLastObservationSequence } from '#/infra/ordering/observationSequence';
 import { trackStore, takeLaneStore, activeRecordingRef } from '#/modules/Arrangement/stores';
 import {
     startRecording,
@@ -34,7 +35,10 @@ import { playheadWrapCountRef } from '../../stores/playheadWrapCountRef';
 import { tempoMapStore, type TempoChange } from '../../stores/tempoMapStore';
 import { transportStore } from '../../stores/transportStore';
 import { evaluateFollowActions } from '../evaluateFollowActions';
-import { appliedAutomationBases } from '../scheduling/applyAutomation/appliedAutomationBases';
+import {
+    appliedAutomationBases,
+    appliedAutomationWriteSequences,
+} from '../scheduling/applyAutomation/appliedAutomationBases';
 import { applyAutomation } from '../scheduling/applyAutomation/applyAutomation';
 import { applyVcaGains } from '../scheduling/applyAutomation/applyVcaGains';
 import { deviceReadBeatByTrack } from '../scheduling/applyAutomation/deviceReadBeatByTrack';
@@ -48,6 +52,7 @@ import { commitRecoveredAudioRecording } from '../transportControls/commitRecove
 import { createAutomaticPunchEnding } from '../transportControls/createAutomaticPunchEnding';
 import { createRecordingCaptureClocks } from '../transportControls/createRecordingCaptureClocks';
 import { finalizeAutomaticRecording } from '../transportControls/finalizeAutomaticRecording';
+import { isTakeTargetTrack } from '../transportControls/isTakeTargetTrack';
 import { panicYeastRuntime } from '../transportControls/panicYeastRuntime';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
@@ -1315,7 +1320,9 @@ export function startPlayheadScheduler(
             updateTransportState({ isRecording: true });
 
             captureClocks.register();
-            const armedTracks = trackStore.value?.tracks.filter((time) => time.armed) ?? [];
+            // Only tracks `startRecording` opened a take on capture: a frozen
+            // armed track is no take target, so it never asks for the input.
+            const armedTracks = trackStore.value?.tracks.filter(isTakeTargetTrack) ?? [];
             for (const track of armedTracks) {
                 if (track.kind === 'midi') {
                     const recClip = clips.find((context) => context.trackId === track.id);
@@ -2037,6 +2044,7 @@ export function startPlayheadScheduler(
         // These appliers drive what is audible, so they follow the published
         // clock — the dying pass on a seam tick and while the seam is still
         // pending — not the scheduler's negative-phase integration.
+        const beforeAutomation = readLastObservationSequence();
         const gainAutomatedTrackIds = applyAutomation(publishedBeat);
         applyVcaGains(gainAutomatedTrackIds);
         // FX-5 — same per-tick recompute discipline applyAutomation uses for its
@@ -2051,12 +2059,11 @@ export function startPlayheadScheduler(
         // deviceReadBeatByTrack keeps indexAutomatedBases's clip gate and curve
         // read on the same compensated clock applyAutomation used for its own
         // device-family lanes this tick (#4684).
-        applyModulationToEngine(
-            publishedBeat,
-            schedulerSession.discontinuityEpoch,
-            appliedAutomationBases,
-            deviceReadBeatByTrack
-        );
+        applyModulationToEngine(publishedBeat, schedulerSession.discontinuityEpoch, appliedAutomationBases, {
+            deviceReadBeats: deviceReadBeatByTrack,
+            didWriteAutomation: (deviceId, parameterId) =>
+                (appliedAutomationWriteSequences.get(deviceId)?.get(parameterId) ?? 0) > beforeAutomation,
+        });
         scheduleAdjustmentLayers(publishedBeat);
     }
 

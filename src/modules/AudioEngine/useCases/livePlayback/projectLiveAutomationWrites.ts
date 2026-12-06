@@ -168,6 +168,47 @@ function offsetWrite(write: AudioGraphParameterWrite, offsetSeconds: number): Au
     }
 }
 
+type CollectExcludedDeviceLanesOptions = Readonly<{
+    track: Track;
+    lanes: readonly AutomationLane[];
+    laneById: ReadonlyMap<string, AutomationLane>;
+    carried: readonly StripAutomationDeviceEntry[];
+    deviceParameterLaw: OfflineDeviceAutomationLaw;
+}>;
+
+function collectExcludedDeviceLanes(options: CollectExcludedDeviceLanesOptions): LiveAutomationWritesExclusion[] {
+    const { track, lanes, laneById, carried, deviceParameterLaw } = options;
+    if (track.automationMode === 'off') {
+        return [];
+    }
+    const withNativeBody = nativeBodyDeviceEntries(track);
+    const candidateLanes = deviceParameterLanes({
+        lanes,
+        laneById,
+        trackId: track.id,
+        clipBounds: clipBoundsById(track),
+    });
+    const exclusions: LiveAutomationWritesExclusion[] = [];
+    for (const lane of candidateLanes) {
+        // `carried` is a subset of `withNativeBody`, and testing it
+        // separately is still not redundant: a legacy lane naming no
+        // device id resolves against a single accepting candidate and
+        // reports ambiguous against two
+        // (`resolveDeviceAutomationTargetIndex`), so a lane that
+        // resolves inside the carried subset can go unresolved across
+        // the whole chain. Excluding it then would report a fault in a
+        // lane the engine is stamping.
+        if (
+            laneAddressesDevice(lane, carried, deviceParameterLaw) ||
+            laneAddressesDevice(lane, withNativeBody, deviceParameterLaw)
+        ) {
+            continue;
+        }
+        exclusions.push({ stripId: track.id, subjectId: lane.id, reason: DEVICE_AUTOMATION_EXCLUSION_REASON });
+    }
+    return exclusions;
+}
+
 export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): LiveAutomationWrites {
     const {
         stripTracks,
@@ -202,33 +243,17 @@ export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): L
         // the orphan device lane included. So a strip with automation turned
         // off never earns an exclusion for a lane it was never going to read,
         // and has no consumer for the clip-bounds map either.
-        if (track.automationMode !== 'off') {
-            const withNativeBody = nativeBodyDeviceEntries(track);
-            const candidateLanes = deviceParameterLanes({
+        exclusions.push(
+            ...collectExcludedDeviceLanes({
+                track,
                 lanes,
                 laneById,
-                trackId: track.id,
-                clipBounds: clipBoundsById(track),
-            });
-            for (const lane of candidateLanes) {
-                // `carried` is a subset of `withNativeBody`, and testing it
-                // separately is still not redundant: a legacy lane naming no
-                // device id resolves against a single accepting candidate and
-                // reports ambiguous against two
-                // (`resolveDeviceAutomationTargetIndex`), so a lane that
-                // resolves inside the carried subset can go unresolved across
-                // the whole chain. Excluding it then would report a fault in a
-                // lane the engine is stamping.
-                if (
-                    laneAddressesDevice(lane, carried, deviceParameterLaw) ||
-                    laneAddressesDevice(lane, withNativeBody, deviceParameterLaw)
-                ) {
-                    continue;
-                }
-                exclusions.push({ stripId: track.id, subjectId: lane.id, reason: DEVICE_AUTOMATION_EXCLUSION_REASON });
-            }
-        }
+                carried,
+                deviceParameterLaw,
+            })
+        );
 
+        const compensationDelaySec = compensationDelaySeconds(track.id);
         const projected = projectStripAutomationWrites({
             track,
             admittedSendBusIds: admittedSendBusIds({ track, busStripIds }),
@@ -238,7 +263,8 @@ export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): L
             changes,
             projectBeatToSeconds,
             sampleRate,
-            compensationDelaySec: compensationDelaySeconds(track.id),
+            compensationDelaySec,
+            segmentFrameHorizonSeconds: durationSeconds + compensationDelaySec,
             vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
             slewTickSeconds,
             resolveLaneCeiling,

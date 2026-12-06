@@ -19,6 +19,8 @@ export type MidiLearnDependencies = {
     setTrackPanArrangement: (trackId: string, pan: number) => void;
     setDeviceParameter: (deviceId: string, paramId: string, value: number) => void;
     setFermenterMappedParam: (input: { deviceId: string; paramId: string; value: number }) => void;
+    /** The first Fermenter in a track's device list, the device `setFermenterMappedParam` targets. */
+    findFermenterDevice: (devices: Track['devices']) => Track['devices'][number] | undefined;
     recordAutomationValue: (trackId: string, lane: string, value: number, beat: number) => void;
     getTransportIsPlaying: () => boolean;
     getTransportPlayheadPosition: () => number;

@@ -45,8 +45,6 @@ export const RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS = {
         'expectedTrackFrozen',
     ],
     createBus: ['name'],
-    createTrackAlternative: ['trackId', 'name', 'duplicateActive'],
-    deleteTrackAlternative: ['trackId', 'alternativeId'],
     duplicateClip: ['clipId'],
     duplicateClipToNextBar: ['clipId'],
     glueClips: ['clipIds'],
@@ -82,11 +80,11 @@ export const RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS = {
         'cp1',
         'cp2',
     ],
-    removeAutomationPoint: ['laneId', 'pointIndex'],
     addSidechainRoute: ['sourceTrackId', 'targetTrackId', 'targetDeviceId'],
     removeSidechainRoute: ['sourceTrackId', 'targetTrackId'],
     arpeggiate: ['clipId', 'pattern', 'rate', 'octaves', 'gate'],
     quantizeNotes: ['clipId', 'gridSize', 'noteIds'],
+    editMidiNotes: ['clipId', 'operations'],
     removeShortMidiOverlaps: ['clipId', 'maximumOverlapMs'],
     createDrumPreviewBranches: ['sectionId', 'candidateCount', 'varyingRoles'],
     copyMidiArticulations: ['sourceClipId', 'targetClipId'],
@@ -96,9 +94,6 @@ export const RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS = {
     stretchAutomation: ['laneId', 'factor'],
     thinAutomation: ['laneId', 'tolerance'],
     quantizeAutomation: ['laneId', 'gridSize'],
-    generateDrumPattern: ['style', 'trackId', 'bars', 'density'],
-    generateMelody: ['style', 'key', 'scale', 'trackId', 'bars'],
-    generateChordProgression: ['style', 'key', 'scale', 'trackId', 'bars', 'voicing'],
     extractGroove: ['clipId', 'subdivision'],
     createCollabSession: ['name'],
     joinCollabSession: ['inviteString', 'peerName'],
@@ -134,8 +129,6 @@ export const RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS = {
     removeDevice: ['deviceId'],
     setDeviceParameter: ['deviceId', 'paramId', 'value'],
     createBus: ['name'],
-    createTrackAlternative: ['trackId', 'name', 'duplicateActive'],
-    deleteTrackAlternative: ['trackId', 'alternativeId'],
     duplicateClip: ['clipId'],
     duplicateClipToNextBar: ['clipId'],
     glueClips: ['clipIds'],
@@ -151,11 +144,11 @@ export const RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS = {
     automateParameterRange: ['trackId', 'parameterId', 'range'],
     renderProjectSections: ['sectionIds'],
     addAutomationPoint: ['laneId', 'beat'],
-    removeAutomationPoint: ['laneId', 'pointIndex'],
     addSidechainRoute: ['sourceTrackId', 'targetTrackId'],
     removeSidechainRoute: ['sourceTrackId', 'targetTrackId'],
     arpeggiate: ['clipId'],
     quantizeNotes: ['clipId', 'gridSize'],
+    editMidiNotes: ['clipId', 'operations'],
     removeShortMidiOverlaps: ['clipId', 'maximumOverlapMs'],
     createDrumPreviewBranches: ['sectionId', 'candidateCount', 'varyingRoles'],
     copyMidiArticulations: ['sourceClipId', 'targetClipId'],
@@ -165,9 +158,6 @@ export const RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS = {
     stretchAutomation: ['laneId', 'factor'],
     thinAutomation: ['laneId'],
     quantizeAutomation: ['laneId', 'gridSize'],
-    generateDrumPattern: ['style'],
-    generateMelody: ['style'],
-    generateChordProgression: ['style'],
     extractGroove: ['clipId'],
     createCollabSession: ['name'],
     joinCollabSession: ['inviteString', 'peerName'],
@@ -197,22 +187,33 @@ type RuntimeAddNotesPayload = {
     clipId: AppActionPayload<'addNotes'>['clipId'];
     notes: Array<Omit<AppActionPayload<'addNotes'>['notes'][number], 'id'>>;
 };
+type RuntimeEditMidiNotesOperation = AppActionPayload<'editMidiNotes'>['operations'][number];
+type RuntimeInsertedMidiNote = Extract<RuntimeEditMidiNotesOperation, { type: 'insert' }>['note'];
+type RuntimeEditMidiNotesPayload = {
+    clipId: AppActionPayload<'editMidiNotes'>['clipId'];
+    operations: Array<
+        | Exclude<RuntimeEditMidiNotesOperation, { type: 'insert' }>
+        | { type: 'insert'; note: Omit<RuntimeInsertedMidiNote, 'id'> }
+    >;
+};
 type RuntimeImportStemSetPayload = Pick<AppActionPayload<'importStemSet'>, 'selectionId' | 'groupName'> & {
     stems: Array<Pick<AppActionPayload<'importStemSet'>['stems'][number], 'stemId' | 'role'>>;
 };
 type RuntimeActionWithPayload<ActionType extends RuntimePayloadOverrideType> = ActionType extends 'addNotes'
     ? Omit<AppActionOf<ActionType>, 'payload'> & { payload: RuntimeAddNotesPayload }
-    : ActionType extends 'importStemSet'
-      ? Omit<AppActionOf<ActionType>, 'payload'> & { payload: RuntimeImportStemSetPayload }
-      : Omit<AppActionOf<ActionType>, 'payload'> & {
-            payload: RuntimePayloadOverride<ActionType> &
-                Required<
-                    Pick<
-                        AppActionPayload<ActionType>,
-                        Extract<RuntimeRequiredPayloadKey<ActionType>, keyof AppActionPayload<ActionType>>
-                    >
-                >;
-        };
+    : ActionType extends 'editMidiNotes'
+      ? Omit<AppActionOf<ActionType>, 'payload'> & { payload: RuntimeEditMidiNotesPayload }
+      : ActionType extends 'importStemSet'
+        ? Omit<AppActionOf<ActionType>, 'payload'> & { payload: RuntimeImportStemSetPayload }
+        : Omit<AppActionOf<ActionType>, 'payload'> & {
+              payload: RuntimePayloadOverride<ActionType> &
+                  Required<
+                      Pick<
+                          AppActionPayload<ActionType>,
+                          Extract<RuntimeRequiredPayloadKey<ActionType>, keyof AppActionPayload<ActionType>>
+                      >
+                  >;
+          };
 
 type CanonicalRuntimeAction = Exclude<
     Extract<AppAction, { type: RuntimeActionType }>,

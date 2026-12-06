@@ -9,6 +9,7 @@ import {
     renameSync,
     rmSync,
     symlinkSync,
+    utimesSync,
     writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
@@ -16,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { afterAll, describe, expect, it, type TestContext } from 'vitest';
+import { afterAll, describe, expect, it, type TestContext, vi } from 'vitest';
 
 import {
     SOURDAW_E2E_PORT_ENV,
@@ -46,6 +47,7 @@ import {
     RESOURCE_ROOT_ENV,
     RESOURCE_SESSION_ENV,
     runGuardedCommand,
+    staleUnreadableReservationMs,
     type DetectedLane,
     type GuardedCommandResult,
     type ResourceProfile,
@@ -115,7 +117,8 @@ function startMarkerServer(
     });
 }
 
-async function waitUntil(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
+// The bound is only a fail-safe against a hung condition; each caller waits on an event.
+async function waitUntil(predicate: () => boolean, timeoutMs = 60_000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (!predicate()) {
         if (Date.now() >= deadline) {
@@ -167,6 +170,23 @@ function captureGuardedFailure(onTestFailed: TestContext['onTestFailed'], name: 
         finish: () => fixtureFinished.resolve(),
     };
 }
+
+// A record that parses but makes the liveness check throw behaves like an unreadable one.
+const malformedTrackedProcessesRecord = JSON.stringify({
+    token: 'malformed',
+    pid: 2 ** 22 + 12_345,
+    cwd: 'fixture',
+    command: 'fixture',
+    startedAt: 'Mon Nov  9 10:00:00 2026',
+    processStartedAt: 'Mon Nov  9 10:00:00 2026',
+    reservedRssBytes: 1024,
+    trackedProcesses: 5,
+});
+
+const damagedReservationShapes: Array<[string, string]> = [
+    ['invalid JSON', '{ not json'],
+    ['malformed trackedProcesses', malformedTrackedProcessesRecord],
+];
 
 describe('resource admission', () => {
     it('serializes admission updates', () => {
@@ -266,7 +286,7 @@ describe('resource admission', () => {
         }
     });
 
-    it('stops admission when a still-registered reservation cannot be sampled', async () => {
+    it('waits on the full reservation while a registered reservation cannot be sampled', async () => {
         const root = fixtureRoot('unsampled-registered');
         try {
             const first = await enterResourceSession({
@@ -274,15 +294,340 @@ describe('resource admission', () => {
                 requiredRssBytes: 1024 ** 3,
                 availableMemoryBytes: 8 * 1024 ** 3,
             });
+            let availableBytes = 2 * 1024 ** 3 + 1024 ** 3 + 512 * 1024 ** 2;
+            let samples = 0;
+            const waits: string[] = [];
+            let admitted = false;
+            const secondPromise = enterResourceSession({
+                root,
+                requiredRssBytes: 1024 ** 3,
+                memorySampler: () => {
+                    samples += 1;
+                    return availableBytes;
+                },
+                activeRssSampler: () => undefined,
+                waitIntervalMs: 10,
+                onWait: (message) => waits.push(message),
+            }).then((session) => {
+                admitted = true;
+                return session;
+            });
+
+            await vi.waitFor(() => expect(samples).toBeGreaterThanOrEqual(3));
+            expect(admitted).toBe(false);
+            expect(waits).toEqual(['waiting for validation capacity: need 4096 MiB, 3584 MiB available']);
+
+            availableBytes = 4 * 1024 ** 3;
+            const second = await secondPromise;
+            expect(admitted).toBe(true);
+            second.release();
+            first.release();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('reaps a dead owner reservation before sampling it', async () => {
+        const root = fixtureRoot('dead-owner-unsampled');
+        try {
+            const reservationsRoot = join(root, 'sourdaw-validation.reservations');
+            mkdirSync(reservationsRoot, { recursive: true });
+            const deadPath = join(reservationsRoot, 'dead.json');
+            writeFileSync(
+                deadPath,
+                JSON.stringify({
+                    token: 'dead',
+                    pid: 2 ** 22 + 12_345,
+                    cwd: 'fixture',
+                    command: 'fixture',
+                    startedAt: 'Mon Nov  9 10:00:00 2026',
+                    processStartedAt: 'Mon Nov  9 10:00:00 2026',
+                    reservedRssBytes: 1024,
+                })
+            );
+            const sampledTokens: string[] = [];
+            const session = await enterResourceSession({
+                root,
+                requiredRssBytes: 1024 ** 3,
+                availableMemoryBytes: 4 * 1024 ** 3,
+                activeRssSampler: (owner) => {
+                    sampledTokens.push(owner.token);
+                    return undefined;
+                },
+            });
+
+            expect(sampledTokens).toEqual([]);
+            expect(existsSync(deadPath)).toBe(false);
+            session.release();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it.each(damagedReservationShapes)(
+        'keeps a damaged reservation inside the stale horizon and counts it at the largest budget: %s',
+        async (_shape, content) => {
+            const root = fixtureRoot('unreadable-record-held');
+            try {
+                const reservationsRoot = join(root, 'sourdaw-validation.reservations');
+                mkdirSync(reservationsRoot, { recursive: true });
+                const damagedPath = join(reservationsRoot, 'damaged.json');
+                writeFileSync(damagedPath, content);
+                const justInside = new Date(Date.now() - staleUnreadableReservationMs + 60_000);
+                utimesSync(damagedPath, justInside, justInside);
+                let availableBytes = 3 * 1024 ** 3;
+                let samples = 0;
+                let settled = false;
+                const waits: string[] = [];
+                const admission = enterResourceSession({
+                    root,
+                    requiredRssBytes: 1024 ** 3,
+                    memoryReserveBytes: 0,
+                    memorySampler: () => {
+                        samples += 1;
+                        return availableBytes;
+                    },
+                    waitIntervalMs: 10,
+                    onWait: (message) => waits.push(message),
+                }).then((session) => {
+                    settled = true;
+                    return session;
+                });
+
+                await vi.waitFor(() => expect(samples).toBeGreaterThanOrEqual(3));
+                expect(settled).toBe(false);
+                expect(existsSync(damagedPath)).toBe(true);
+                expect(waits).toHaveLength(1);
+                expect(waits[0]).toMatch(/^waiting for validation capacity: need \d+ MiB, 3072 MiB available$/);
+
+                availableBytes = 16 * 1024 ** 3;
+                const session = await admission;
+                expect(existsSync(damagedPath)).toBe(true);
+                session.release();
+            } finally {
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    );
+
+    it.each(damagedReservationShapes)(
+        'reaps a damaged reservation older than the stale horizon and admits: %s',
+        async (_shape, content) => {
+            const root = fixtureRoot('unreadable-record-stale');
+            try {
+                const reservationsRoot = join(root, 'sourdaw-validation.reservations');
+                mkdirSync(reservationsRoot, { recursive: true });
+                const damagedPath = join(reservationsRoot, 'damaged.json');
+                writeFileSync(damagedPath, content);
+                const beyond = new Date(Date.now() - staleUnreadableReservationMs - 60_000);
+                utimesSync(damagedPath, beyond, beyond);
+
+                const session = await enterResourceSession({
+                    root,
+                    requiredRssBytes: 1024 ** 3,
+                    memoryReserveBytes: 0,
+                    availableMemoryBytes: 3 * 1024 ** 3,
+                });
+
+                expect(existsSync(damagedPath)).toBe(false);
+                session.release();
+            } finally {
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    );
+
+    it('admits past a directory named like a reservation, even one older than the stale horizon', async () => {
+        const root = fixtureRoot('directory-named-json');
+        try {
+            const reservationsRoot = join(root, 'sourdaw-validation.reservations');
+            const directoryPath = join(reservationsRoot, 'dir.json');
+            mkdirSync(directoryPath, { recursive: true });
+            const keptPath = join(directoryPath, 'kept.txt');
+            writeFileSync(keptPath, 'not ours');
+            const beyond = new Date(Date.now() - staleUnreadableReservationMs - 60_000);
+            utimesSync(directoryPath, beyond, beyond);
+
+            const session = await enterResourceSession({
+                root,
+                requiredRssBytes: 1024 ** 3,
+                memoryReserveBytes: 0,
+                availableMemoryBytes: 3 * 1024 ** 3,
+            });
+
+            expect(existsSync(keptPath)).toBe(true);
+            session.release();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('reaps a damaged reservation whose mtime is further in the future than the stale horizon', async () => {
+        const root = fixtureRoot('future-mtime-record');
+        try {
+            const reservationsRoot = join(root, 'sourdaw-validation.reservations');
+            mkdirSync(reservationsRoot, { recursive: true });
+            const damagedPath = join(reservationsRoot, 'damaged.json');
+            writeFileSync(damagedPath, '{ not json');
+            const dayAhead = new Date(Date.now() + 24 * 60 * 60_000);
+            utimesSync(damagedPath, dayAhead, dayAhead);
+
+            const session = await enterResourceSession({
+                root,
+                requiredRssBytes: 1024 ** 3,
+                memoryReserveBytes: 0,
+                availableMemoryBytes: 3 * 1024 ** 3,
+            });
+
+            expect(existsSync(damagedPath)).toBe(false);
+            session.release();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('counts a live-owner record with malformed trackedProcesses at the largest budget without throwing', async () => {
+        const root = fixtureRoot('live-owner-malformed-tracked');
+        try {
+            const reservationsRoot = join(root, 'sourdaw-validation.reservations');
+            mkdirSync(reservationsRoot, { recursive: true });
+            const damagedPath = join(reservationsRoot, 'live-damaged.json');
+            const first = await enterResourceSession({
+                root,
+                requiredRssBytes: 1024 ** 3,
+                availableMemoryBytes: 8 * 1024 ** 3,
+            });
+            const ownRecord: object = JSON.parse(readFileSync(first.reservationPath, 'utf8'));
+            first.release();
+            writeFileSync(damagedPath, JSON.stringify({ ...ownRecord, token: 'live-damaged', trackedProcesses: 5 }));
+            const waits: string[] = [];
+            let settled = false;
+            const admission = enterResourceSession({
+                root,
+                requiredRssBytes: 1024 ** 3,
+                memoryReserveBytes: 0,
+                memorySampler: () => 3 * 1024 ** 3,
+                waitIntervalMs: 10,
+                onWait: (message) => waits.push(message),
+            }).then((session) => {
+                settled = true;
+                return session;
+            });
+
+            await vi.waitFor(() => expect(waits).toHaveLength(1));
+            expect(settled).toBe(false);
+            expect(waits[0]).toMatch(/^waiting for validation capacity: need \d+ MiB, 3072 MiB available$/);
+            expect(existsSync(damagedPath)).toBe(true);
+            rmSync(damagedPath);
+            (await admission).release();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('stops admission on an unreadable reservation whose owner is dead and past its orphan grace', async () => {
+        const root = fixtureRoot('dead-owner-unreadable-table');
+        try {
+            const reservationsRoot = join(root, 'sourdaw-validation.reservations');
+            mkdirSync(reservationsRoot, { recursive: true });
+            writeFileSync(
+                join(reservationsRoot, 'dead.json'),
+                JSON.stringify({
+                    token: 'dead',
+                    pid: 2 ** 22 + 12_345,
+                    cwd: 'fixture',
+                    command: 'fixture',
+                    startedAt: 'Mon Nov  9 10:00:00 2026',
+                    processStartedAt: 'Mon Nov  9 10:00:00 2026',
+                    reservedRssBytes: 1024 ** 3,
+                    processToken: 'session',
+                    orphanUntil: 0,
+                })
+            );
+            const unreadableTableHost: ProcessTreeHost = {
+                platform: () => 'linux',
+                processTable: () => undefined,
+                processStartedAt: () => undefined,
+                terminateWindowsTree: () => undefined,
+                kill: () => {
+                    throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+                },
+            };
+
             await expect(
                 enterResourceSession({
                     root,
                     requiredRssBytes: 1024 ** 3,
-                    availableMemoryBytes: 8 * 1024 ** 3,
-                    activeRssSampler: () => undefined,
+                    availableMemoryBytes: 1024 ** 3,
+                    memoryReserveBytes: 0,
+                    processHost: unreadableTableHost,
+                    waitIntervalMs: 10,
                 })
             ).rejects.toThrow('active validation memory could not be measured');
-            first.release();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('keeps waiting on an unreadable reservation whose dead owner is still inside its orphan grace', async () => {
+        const root = fixtureRoot('dead-owner-orphan-grace-unreadable-table');
+        try {
+            const reservationsRoot = join(root, 'sourdaw-validation.reservations');
+            mkdirSync(reservationsRoot, { recursive: true });
+            writeFileSync(
+                join(reservationsRoot, 'grace.json'),
+                JSON.stringify({
+                    token: 'grace',
+                    pid: 2 ** 22 + 12_345,
+                    cwd: 'fixture',
+                    command: 'fixture',
+                    startedAt: 'Mon Nov  9 10:00:00 2026',
+                    processStartedAt: 'Mon Nov  9 10:00:00 2026',
+                    reservedRssBytes: 1024 ** 3,
+                    processToken: 'session',
+                    orphanUntil: Date.now() + 60_000,
+                })
+            );
+            const unreadableTableHost: ProcessTreeHost = {
+                platform: () => 'linux',
+                processTable: () => undefined,
+                processStartedAt: () => undefined,
+                terminateWindowsTree: () => undefined,
+                kill: () => {
+                    throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+                },
+            };
+            let availableBytes = 1024 ** 3 + 512 * 1024 ** 2;
+            let samples = 0;
+            let settled: 'pending' | 'admitted' | 'rejected' = 'pending';
+            const admission = enterResourceSession({
+                root,
+                requiredRssBytes: 1024 ** 3,
+                memoryReserveBytes: 0,
+                memorySampler: () => {
+                    samples += 1;
+                    return availableBytes;
+                },
+                processHost: unreadableTableHost,
+                waitIntervalMs: 10,
+            }).then(
+                (session) => {
+                    settled = 'admitted';
+                    return session;
+                },
+                (error: unknown) => {
+                    settled = 'rejected';
+                    throw error;
+                }
+            );
+
+            await vi.waitFor(() => expect(samples).toBeGreaterThanOrEqual(3));
+            expect(settled).toBe('pending');
+
+            availableBytes = 2 * 1024 ** 3;
+            const session = await admission;
+            expect(settled).toBe('admitted');
+            session.release();
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
@@ -3546,6 +3891,12 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
             }
         });
 
+        // The guard's observer polls serially, so the second request the proof answers
+        // proves the first already verified the server under this run's token. The proof
+        // ends on that request count, never on a wall-clock delay a loaded host can
+        // outrun before the first poll lands.
+        const requestsBeforeEnd = 2;
+
         // The generated proof child imports the real marker middleware; under
         // Vitest import.meta.url is an HTTP module URL, so anchor at the
         // checkout root the test run executes from instead.
@@ -3575,10 +3926,14 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
                     '// a Playwright-run e2e server mounts, fed the run token the guard',
                     '// handed this proof through the environment.',
                     `const marker = createSourdawRootHeaderMiddleware(process.cwd(), ${tokenExpression});`,
+                    'let served = 0;',
                     'const server = createServer((request, response) => {',
                     "    appendFileSync('requests.log', 'x');",
                     '    marker(request, response, () => {',
-                    "        response.end('ok');",
+                    "        response.end('ok', () => {",
+                    '            served += 1;',
+                    `            if (served === ${requestsBeforeEnd}) ${endStatement};`,
+                    '        });',
                     '    });',
                     '});',
                     "server.listen(Number(process.env.SOURDAW_E2E_PORT), '127.0.0.1', () => {",
@@ -3587,7 +3942,6 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
                     '        args: process.argv.slice(2),',
                     '        port: process.env.SOURDAW_E2E_PORT,',
                     '    }));',
-                    `    setTimeout(() => ${endStatement}, 800);`,
                     '});',
                 ].join('\n')
             );
@@ -3815,8 +4169,9 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
                             // Polls are serialized, so a second request means the first
                             // response already verified the server under this run's token.
                             await waitUntil(
-                                () => existsSync(requestLog) && readFileSync(requestLog, 'utf8').length >= 2,
-                                10_000
+                                () =>
+                                    existsSync(requestLog) &&
+                                    readFileSync(requestLog, 'utf8').length >= requestsBeforeEnd
                             );
                             process.emit(interrupt);
                             return running;

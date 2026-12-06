@@ -1,6 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { buildSemanticProjectDiff, describeCommandBatchRecovery } from '#/modules/Command/useCases';
 
+import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
 import { readPublicCreativeInterpretation } from '../../models/CreativeInterpretation';
 import { type MeasuredPreview } from '../../models/MeasuredPreview';
 import { updateChatMessage } from '../../stores/chatStore';
@@ -42,6 +43,8 @@ type PersistPromptActionConfirmationInput = {
     adoptedRecipes?: ConfirmationProposal['adoptedRecipes'];
     /** The preview measurement the proposal adopted; kept only when the persisted batch is the one it rendered. */
     measuredPreview?: MeasuredPreview;
+    /** Receipts the preview of this batch read; the run's plan keeps them only once the card is stored. */
+    previewReceipts?: ApplicationToolReceipt[];
     metricGoalState?: string;
     /** Which of the run's successive batches this proposal is; absent for a request that fits one batch. */
     batchPosition?: ConfirmationProposal['batchPosition'];
@@ -76,8 +79,21 @@ function describeBatchPosition(batchPosition: PersistPromptActionConfirmationInp
         : `Batch ${String(batchPosition.index)} of ${String(batchPosition.total)}: `;
 }
 
-/** A proposal the store refused to retain settles its run and chat message as failed; nothing stays pending. */
+/** A re-preview's replacement shares its run with the card it would retire, which that card still owns. */
+function sharesRunWithLiveSupersededCard(input: PersistPromptActionConfirmationInput): boolean {
+    const superseded = input.supersedes ? getPendingActionConfirmation(input.supersedes) : undefined;
+    return superseded?.status === 'proposed' && superseded.runId === input.runId;
+}
+
+/**
+ * A proposal the store refused to retain settles its run and chat message as failed; nothing stays
+ * pending. A replacement refused beside a live original on the same run touches neither: the original
+ * stays confirmable, and the caller reports the refusal and withdraws the replacement's message.
+ */
 function failUnretainedProposal(input: PersistPromptActionConfirmationInput): void {
+    if (sharesRunWithLiveSupersededCard(input)) {
+        return;
+    }
     const reason = 'Prepared action resources exceed the live confirmation limit.';
     agentRunLifecycle.updateBatchStatus({
         runId: input.runId,
@@ -148,6 +164,8 @@ function recordConfirmationMetricGoalPlan(
         return;
     }
     const { metricGoalState, measuredPreview } = confirmation.approvalSnapshot;
+    const priorReceipts = run.plan.applicationToolReceipts ?? [];
+    const previewReceipts = input.previewReceipts ?? [];
     const state = metricGoalStateCodec(metricGoalState);
     const evidence = {
         state,
@@ -166,7 +184,12 @@ function recordConfirmationMetricGoalPlan(
         scope: run.scope,
         grants: run.grants,
         budgets: run.budgets,
-        plan: { ...run.plan, metricGoalState, revision: input.projectRevision },
+        plan: {
+            ...run.plan,
+            metricGoalState,
+            revision: input.projectRevision,
+            applicationToolReceipts: [...priorReceipts, ...previewReceipts],
+        },
         audibleClaim: claim ?? undefined,
     });
 }

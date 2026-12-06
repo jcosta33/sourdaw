@@ -15,12 +15,14 @@
 //! purpose-built bus and restart classes of [`crate::vst3_probe`].
 
 use crate::clap_front::GAIN_PARAM_ID;
-use crate::echo::{Echo, ProcessCalls, CHANNELS, ECHO_FRAMES, GAIN_DEFAULT, LATENCY_FRAMES};
+use crate::echo::{
+    Echo, GainPoints, ProcessCalls, CHANNELS, ECHO_FRAMES, GAIN_DEFAULT, LATENCY_FRAMES,
+};
 use crate::note_voice::NoteVoice;
 use crate::state::CHUNK_BYTES;
 use std::ffi::{c_char, c_void};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use vst3::Steinberg::Vst::{
     BusDirection, BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, Event,
     Event_::EventTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler,
@@ -66,12 +68,31 @@ const PROCESSOR_TRUTH_LATE_START_CLASS_NAME: &str = "Sourdaw Harness Fx Processo
 pub const VST3_INSTRUMENT_CLASS_ID: TUID = uid(0x5D0A_F0E5, 0x4A7C_4F1B, 0x9C3E_2B61, 0x7E0D_F4A8);
 const INSTRUMENT_CLASS_NAME: &str = "Sourdaw Harness Fx Instrument";
 
+/// The class id of the class that refuses every odd-numbered `setProcessing(1)`
+/// (the first, the third, ...) and accepts the even ones, so a host sees
+/// refusal episodes separated by recoveries.
+pub const VST3_ALTERNATING_START_CLASS_ID: TUID =
+    uid(0x5D0A_F0E5, 0x4A7C_4F1B, 0x9C3E_2B61, 0x7E0D_F4A9);
+const ALTERNATING_START_CLASS_NAME: &str = "Sourdaw Harness Fx Alternating Start";
+
+/// How many `setProcessing(1)` calls the slow-start class refuses before it
+/// accepts. Equal to the host's per-episode retry cap, so one refusal episode
+/// spends the whole budget without the plugin ever accepting inside it.
+pub const VST3_SLOW_START_REFUSALS: u32 = 8;
+/// The class id of the class that refuses its first
+/// [`VST3_SLOW_START_REFUSALS`] `setProcessing(1)` calls and accepts every
+/// later one.
+pub const VST3_SLOW_START_CLASS_ID: TUID = uid(0x5D0A_F0E5, 0x4A7C_4F1B, 0x9C3E_2B61, 0x7E0D_F4AA);
+const SLOW_START_CLASS_NAME: &str = "Sourdaw Harness Fx Slow Start";
+
 /// How one class departs from the plain effect.
 #[derive(Clone, Copy, Default)]
 struct Departures {
     fails_a_process_call: bool,
     refuses_to_start_processing: bool,
     refuses_first_processing_start: bool,
+    refuses_alternate_processing_starts: bool,
+    refused_processing_starts: u32,
     controller_defers_to_processor: bool,
     instrument: bool,
 }
@@ -86,6 +107,12 @@ struct Vst3Echo {
     refuses_to_start_processing: bool,
     /// Set while the first `setProcessing(1)` is still to be refused.
     refusing_first_start: AtomicBool,
+    /// Whether every odd-numbered `setProcessing(1)` is refused, and how many
+    /// have been asked so far.
+    refuses_alternate_starts: bool,
+    start_requests: AtomicU32,
+    /// How many more `setProcessing(1)` calls are to be refused.
+    start_refusals_left: AtomicU32,
     /// Whether the controller refuses host writes and answers every read from
     /// the processor's own value, with `setProcessing` left at the SDK default.
     controller_defers_to_processor: bool,
@@ -107,6 +134,9 @@ impl Vst3Echo {
             process_calls: ProcessCalls::new(departures.fails_a_process_call),
             refuses_to_start_processing: departures.refuses_to_start_processing,
             refusing_first_start: AtomicBool::new(departures.refuses_first_processing_start),
+            refuses_alternate_starts: departures.refuses_alternate_processing_starts,
+            start_requests: AtomicU32::new(0),
+            start_refusals_left: AtomicU32::new(departures.refused_processing_starts),
             controller_defers_to_processor: departures.controller_defers_to_processor,
             instrument: departures.instrument,
             voice: NoteVoice::new(),
@@ -331,6 +361,19 @@ impl IAudioProcessorTrait for Vst3Echo {
         if state != 0 && self.refusing_first_start.swap(false, Ordering::Relaxed) {
             return kResultFalse;
         }
+        if state != 0 && self.start_refusals_left.load(Ordering::Relaxed) > 0 {
+            self.start_refusals_left.fetch_sub(1, Ordering::Relaxed);
+            return kResultFalse;
+        }
+        if state != 0
+            && self.refuses_alternate_starts
+            && self
+                .start_requests
+                .fetch_add(1, Ordering::Relaxed)
+                .is_multiple_of(2)
+        {
+            return kResultFalse;
+        }
         if self.controller_defers_to_processor {
             // `AudioEffect::setProcessing`'s own answer in the SDK.
             return kNotImplemented;
@@ -338,8 +381,9 @@ impl IAudioProcessorTrait for Vst3Echo {
         kResultOk
     }
 
-    /// Apply the block's `Gain` changes, then render it. Allocation- and
-    /// lock-free: pointer arithmetic over host-owned buffers only.
+    /// Render the block, applying each `Gain` point on the sample its
+    /// `sampleOffset` names. Allocation- and lock-free: pointer arithmetic over
+    /// host-owned buffers only.
     unsafe fn process(&self, data: *mut ProcessData) -> tresult {
         if data.is_null() {
             return kInvalidArgument;
@@ -351,14 +395,17 @@ impl IAudioProcessorTrait for Vst3Echo {
         }
         self.echo.record_block_mode(data.processMode);
         // SAFETY: every pointer inside `data` is valid for this call.
-        unsafe { apply_parameter_changes(&self.echo, data) };
+        let mut gain_points = unsafe { read_parameter_changes(data) };
         if self.instrument {
             // SAFETY: as above.
-            unsafe { render_notes(&self.echo, &self.voice, data) };
+            unsafe { render_notes(&self.echo, &self.voice, &mut gain_points, data) };
         } else {
             // SAFETY: as above.
-            unsafe { render_block(&self.echo, data) };
+            unsafe { render_block(&self.echo, &mut gain_points, data) };
         }
+        // A block with no bus to render — a parameter flush — still ends on
+        // its last point.
+        gain_points.apply_all(&self.echo);
         kResultOk
     }
 
@@ -370,12 +417,15 @@ impl IAudioProcessorTrait for Vst3Echo {
     }
 }
 
+/// Collect every `Gain` point of the block, each at its own `sampleOffset`.
+///
 /// # Safety
 /// `data.inputParameterChanges`, when non-null, must be live for this call.
-unsafe fn apply_parameter_changes(echo: &Echo, data: &ProcessData) {
+unsafe fn read_parameter_changes(data: &ProcessData) -> GainPoints {
+    let mut gain_points = GainPoints::new();
     // SAFETY: the caller guarantees the list is live.
     let Some(changes) = (unsafe { ComRef::from_raw(data.inputParameterChanges) }) else {
-        return;
+        return gain_points;
     };
     // SAFETY: the list is live for this call.
     let parameter_count = unsafe { changes.getParameterCount() };
@@ -392,22 +442,22 @@ unsafe fn apply_parameter_changes(echo: &Echo, data: &ProcessData) {
         }
         // SAFETY: the queue is live for this call.
         let points = unsafe { queue.getPointCount() };
-        if points <= 0 {
-            continue;
-        }
-        let mut offset = 0;
-        let mut value = 0.0;
-        // SAFETY: the queue is live and the out-pointers are local.
-        let read = unsafe { queue.getPoint(points - 1, &mut offset, &mut value) };
-        if read == kResultOk {
-            echo.set_gain(value);
+        for point in 0..points {
+            let mut offset = 0;
+            let mut value = 0.0;
+            // SAFETY: the queue is live and the out-pointers are local.
+            let read = unsafe { queue.getPoint(point, &mut offset, &mut value) };
+            if read == kResultOk {
+                gain_points.push(offset.max(0) as u32, value);
+            }
         }
     }
+    gain_points
 }
 
 /// # Safety
 /// The bus arrays `data` names must be valid for its `numSamples`.
-unsafe fn render_block(echo: &Echo, data: &ProcessData) {
+unsafe fn render_block(echo: &Echo, gain_points: &mut GainPoints, data: &ProcessData) {
     if data.numOutputs < 1 || data.outputs.is_null() {
         return;
     }
@@ -447,6 +497,7 @@ unsafe fn render_block(echo: &Echo, data: &ProcessData) {
                 *sample = unsafe { *source };
             }
         }
+        gain_points.apply_due(echo, frame as u32);
         let sample_out = echo.next_frame(sample_in);
         for (channel, sample) in sample_out.iter().enumerate() {
             // SAFETY: as above, for the output bus.
@@ -467,7 +518,12 @@ unsafe fn render_block(echo: &Echo, data: &ProcessData) {
 /// # Safety
 /// `data.inputEvents`, when non-null, must be live for this call and the output
 /// bus array `data` names must be valid for its `numSamples`.
-unsafe fn render_notes(echo: &Echo, voice: &NoteVoice, data: &ProcessData) {
+unsafe fn render_notes(
+    echo: &Echo,
+    voice: &NoteVoice,
+    gain_points: &mut GainPoints,
+    data: &ProcessData,
+) {
     if data.numOutputs < 1 || data.outputs.is_null() {
         return;
     }
@@ -483,12 +539,12 @@ unsafe fn render_notes(echo: &Echo, voice: &NoteVoice, data: &ProcessData) {
     let events = unsafe { ComRef::from_raw(data.inputEvents) };
     // SAFETY: the list is live for this call.
     let count = events.map_or(0, |events| unsafe { events.getEventCount() });
-    let gain = echo.gain() as f32;
     let mut next_event = 0;
     // SAFETY: `Event` is a plain `repr(C)` POD for which zero is valid.
     let mut event: Event = unsafe { std::mem::zeroed() };
     let mut pending = false;
     for frame in 0..data.numSamples.max(0) {
+        gain_points.apply_due(echo, frame as u32);
         while next_event < count || pending {
             if !pending {
                 let Some(events) = events else { break };
@@ -515,7 +571,7 @@ unsafe fn render_notes(echo: &Echo, voice: &NoteVoice, data: &ProcessData) {
                 voice.note_off(note.pitch);
             }
         }
-        let level = voice.level(gain);
+        let level = voice.level(echo.gain() as f32);
         for channel in 0..CHANNELS {
             // SAFETY: `channel < CHANNELS <= numChannels`, inside the channel table.
             let entry = unsafe { out_channels.add(channel) };
@@ -734,6 +790,11 @@ fn class_entry(index: int32) -> Option<(TUID, &'static str)> {
             PROCESSOR_TRUTH_LATE_START_CLASS_NAME,
         )),
         6 => Some((VST3_INSTRUMENT_CLASS_ID, INSTRUMENT_CLASS_NAME)),
+        7 => Some((
+            VST3_ALTERNATING_START_CLASS_ID,
+            ALTERNATING_START_CLASS_NAME,
+        )),
+        8 => Some((VST3_SLOW_START_CLASS_ID, SLOW_START_CLASS_NAME)),
         probe => crate::vst3_probe::class_at(probe - ECHO_CLASSES),
     }
 }
@@ -812,6 +873,16 @@ impl IPluginFactoryTrait for Factory {
                 refuses_first_processing_start: true,
                 ..Departures::default()
             }
+        } else if requested == VST3_ALTERNATING_START_CLASS_ID {
+            Departures {
+                refuses_alternate_processing_starts: true,
+                ..Departures::default()
+            }
+        } else if requested == VST3_SLOW_START_CLASS_ID {
+            Departures {
+                refused_processing_starts: VST3_SLOW_START_REFUSALS,
+                ..Departures::default()
+            }
         } else if requested == VST3_INSTRUMENT_CLASS_ID {
             Departures {
                 instrument: true,
@@ -864,7 +935,7 @@ impl IPluginFactory2Trait for Factory {
 }
 
 /// The number of [`Vst3Echo`] classes the factory lists before the probes.
-const ECHO_CLASSES: int32 = 7;
+const ECHO_CLASSES: int32 = 9;
 
 /// Answer a `createInstance` with the interface `iid` names on `instance`.
 ///

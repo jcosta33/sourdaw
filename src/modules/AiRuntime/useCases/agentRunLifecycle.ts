@@ -39,8 +39,11 @@ import { getPendingEffectRecoveryPolicy } from '../models/GetPendingEffectRecove
 import { type AiBackendPreference } from '../models/LlmOrchestrationTypes';
 import { readAgentResourceLimits } from '../stores/agentResourceLimitsStore';
 import { persistAgentRunState, readAgentRunState, resetAgentRunState } from '../stores/agentRunStore';
+import { createLegacyAgentRunPlan } from '../transformers/createLegacyAgentRunPlan';
 import { hasSamePreparedStemImportRecovery } from '../validators/hasSamePreparedStemImportRecovery';
+import { type AgentRunPlanBoundRefusal } from '../validators/readAgentRunPlanBoundRefusal';
 
+import { admitRecoveredAgentRuns } from './admitRecoveredAgentRuns';
 import { normalizeAgentFailure } from './agentErrorAndSaga';
 import {
     type ClaimAgentRunWorkLeaseResult as ClaimWorkLeaseResult,
@@ -57,10 +60,15 @@ import {
     type SettleAgentRunWorkLeaseResult as SettleWorkLeaseResult,
     settleAgentRunWorkLease as settleWorkLease,
 } from './agentRequestOrchestration/settleAgentRunWorkLease';
+import { cloneExactPendingEffectContinuation } from './cloneExactPendingEffectContinuation';
 import { NO_AUDIBLE_CLAIM_REASON } from './deriveMeasuredAudibleImpact';
 import { derivePredictedAudibleImpact } from './derivePredictedAudibleImpact';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { projectAgentRunReceiptSaga, type AgentRunReceiptSagaInput } from './projectAgentRunReceiptSaga';
+import { readAgentRunAdmissionRefusal } from './readAgentRunAdmissionRefusal';
+import { readBudgetReservationRefusal } from './readBudgetReservationRefusal';
+import { readManualRepairBase } from './readManualRepairBase';
+import { requireAdmittedAgentRun } from './requireAdmittedAgentRun';
 
 /** Batches a cancellation leaves as they settled: what committed, changed nothing, or was skipped stays so. */
 const SETTLED_BATCH_STATUSES: ReadonlySet<AgentRunBatch['status']> = new Set<AgentRunBatch['status']>([
@@ -195,7 +203,9 @@ function updateAgentRun(runId: string, updatedAt: number, update: (run: AgentRun
         throw new Error(`Unknown agent run: ${runId}`);
     }
     const current = state.runs[index]!;
-    const next = trackActiveSince(current, { ...update(structuredClone(current)), updatedAt }, updatedAt);
+    const next = requireAdmittedAgentRun(
+        trackActiveSince(current, { ...update(structuredClone(current)), updatedAt }, updatedAt)
+    );
     const runs = [...state.runs];
     runs[index] = next;
     persistAgentRunState({ ...state, runs }, updatedAt);
@@ -214,7 +224,9 @@ function updateAgentRunIfPresent(
         return null;
     }
     const current = state.runs[index]!;
-    const next = trackActiveSince(current, { ...update(structuredClone(current)), updatedAt }, updatedAt);
+    const next = requireAdmittedAgentRun(
+        trackActiveSince(current, { ...update(structuredClone(current)), updatedAt }, updatedAt)
+    );
     const runs = [...state.runs];
     runs[index] = next;
     persistAgentRunState({ ...state, runs }, updatedAt);
@@ -313,43 +325,6 @@ function getExactPendingEffectManualReviewSagaStepIds(
     return expectedStepIds;
 }
 
-function createLegacyAgentRunPlan(input: {
-    summary: string;
-    commandIds: string[];
-    serializedBatchIdentity: string | null;
-    applicationToolReceipts: ApplicationToolReceipt[];
-    revision: string;
-    scope: AgentRunScope;
-}): AgentRunPlan {
-    return {
-        summary: input.summary,
-        commandIds: [...input.commandIds],
-        serializedBatchIdentity: input.serializedBatchIdentity,
-        applicationToolReceipts: structuredClone(input.applicationToolReceipts),
-        revision: input.revision,
-        classification: 'simple',
-        showPlanPanel: false,
-        objective: input.summary,
-        interpretedConstraints: [`Plan is bound to project revision ${input.revision}.`],
-        scope: structuredClone(input.scope),
-        steps: [],
-        expectedImpact: {
-            project: [],
-            audible: {
-                status: 'not-claimed',
-                reason: 'No audible result is claimed by a persisted legacy plan.',
-            },
-        },
-        capabilities: [],
-        risks: [],
-        approvalPoints: [],
-        validationStrategy: ['Revalidate the persisted project revision before resuming.'],
-        stoppingConditions: ['Stop if the persisted project revision is no longer current.'],
-        alternatives: [],
-        needsUserDecision: false,
-    } satisfies AgentRunPlan;
-}
-
 function clearAgentRuns(): void {
     resetAgentRunState();
 }
@@ -438,7 +413,7 @@ function createAgentRun(input: CreateAgentRunInput): CreateAgentRunResult {
         activeSince: AGENT_RUN_ACTIVE_PHASES.has(phase) ? createdAt : null,
         updatedAt: createdAt,
     };
-    persistAgentRunState({ ...state, runs: [...state.runs, run] }, createdAt);
+    persistAgentRunState({ ...state, runs: [...state.runs, requireAdmittedAgentRun(run)] }, createdAt);
     return { status: 'created' };
 }
 
@@ -480,7 +455,21 @@ function transitionAgentRunPhase(input: {
     });
 }
 
-function recordAgentRunPlan(input: {
+/**
+ * Whether the run a plan write would leave can be persisted and read back; `null` admits it. An
+ * unknown run is admitted here so the write refuses it with its own reason.
+ */
+function readAgentRunPlanWriteRefusal(
+    run: AgentRun | null,
+    write: (run: AgentRun) => AgentRun
+): AgentRunPlanBoundRefusal | null {
+    if (run === null) {
+        return null;
+    }
+    return readAgentRunAdmissionRefusal(write(run));
+}
+
+type RecordAgentRunPlanInput = {
     metricGoalState?: string;
     runId: string;
     summary: string;
@@ -495,41 +484,49 @@ function recordAgentRunPlan(input: {
     /** The measured claim this write itself supplies; every other plan write claims nothing audible. */
     audibleClaim?: AgentRunPlan['expectedImpact']['audible'];
     recordedAt?: number;
-}): AgentRun {
-    return updateAgentRun(input.runId, input.recordedAt ?? Date.now(), (run) => {
-        if (AGENT_RUN_TERMINAL_PHASES.has(run.phase)) {
-            throw new Error(`Terminal agent run cannot record a plan: ${run.runId}`);
-        }
-        return {
-            ...run,
-            phase: reduceAgentRunTransition(run.phase, { type: 'plan-recorded' }),
-            revisions: { ...run.revisions, planned: input.revision },
-            scope: structuredClone(input.scope),
-            grants: structuredClone(refuseDeferredMediaGrants(input.grants)),
-            budgets: mergeAgentRunBudgets(run.budgets, input.budgets),
-            plan: withAudibleClaim(
-                carryBatchSchedule(
-                    {
-                        ...structuredClone(
-                            input.plan ??
-                                createLegacyAgentRunPlan({
-                                    summary: input.summary,
-                                    commandIds: input.commandIds,
-                                    serializedBatchIdentity: input.serializedBatchIdentity,
-                                    applicationToolReceipts: input.applicationToolReceipts ?? [],
-                                    revision: input.revision,
-                                    scope: input.scope,
-                                })
-                        ),
-                        metricGoalState: input.metricGoalState ?? input.plan?.metricGoalState,
-                    },
-                    run.plan
-                ),
-                input.audibleClaim,
-                input.metricGoalState ?? input.plan?.metricGoalState
+};
+
+function recordAgentRunPlan(input: RecordAgentRunPlanInput): AgentRun {
+    return updateAgentRun(input.runId, input.recordedAt ?? Date.now(), (run) => withRecordedPlan(run, input));
+}
+
+function admitAgentRunPlan(input: RecordAgentRunPlanInput): AgentRunPlanBoundRefusal | null {
+    return readAgentRunPlanWriteRefusal(getAgentRun(input.runId), (run) => withRecordedPlan(run, input));
+}
+
+function withRecordedPlan(run: AgentRun, input: RecordAgentRunPlanInput): AgentRun {
+    if (AGENT_RUN_TERMINAL_PHASES.has(run.phase)) {
+        throw new Error(`Terminal agent run cannot record a plan: ${run.runId}`);
+    }
+    return {
+        ...run,
+        phase: reduceAgentRunTransition(run.phase, { type: 'plan-recorded' }),
+        revisions: { ...run.revisions, planned: input.revision },
+        scope: structuredClone(input.scope),
+        grants: structuredClone(refuseDeferredMediaGrants(input.grants)),
+        budgets: mergeAgentRunBudgets(run.budgets, input.budgets),
+        plan: withAudibleClaim(
+            carryBatchSchedule(
+                {
+                    ...structuredClone(
+                        input.plan ??
+                            createLegacyAgentRunPlan({
+                                summary: input.summary,
+                                commandIds: input.commandIds,
+                                serializedBatchIdentity: input.serializedBatchIdentity,
+                                applicationToolReceipts: input.applicationToolReceipts ?? [],
+                                revision: input.revision,
+                                scope: input.scope,
+                            })
+                    ),
+                    metricGoalState: input.metricGoalState ?? input.plan?.metricGoalState,
+                },
+                run.plan
             ),
-        };
-    });
+            input.audibleClaim,
+            input.metricGoalState ?? input.plan?.metricGoalState
+        ),
+    };
 }
 
 /**
@@ -598,7 +595,7 @@ function recordAgentRunDecision(input: { runId: string; decision: AgentRunDecisi
     }));
 }
 
-function recordAgentRunApplicationToolEvidence(input: {
+type RecordAgentRunApplicationToolEvidenceInput = {
     runId: string;
     summary: string;
     applicationToolReceipts: ApplicationToolReceipt[];
@@ -607,35 +604,47 @@ function recordAgentRunApplicationToolEvidence(input: {
     grants: AgentRunGrants;
     budgets: AgentRunBudgets;
     recordedAt?: number;
-}): AgentRun {
-    return updateAgentRun(input.runId, input.recordedAt ?? Date.now(), (run) => {
-        const plan =
-            run.plan === null
-                ? createLegacyAgentRunPlan({
-                      summary: input.summary,
-                      commandIds: [],
-                      serializedBatchIdentity: null,
-                      applicationToolReceipts: input.applicationToolReceipts,
-                      revision: input.revision,
-                      scope: input.scope,
-                  })
-                : withAudibleClaim(
-                      { ...run.plan, applicationToolReceipts: structuredClone(input.applicationToolReceipts) },
-                      undefined,
-                      run.plan.metricGoalState
-                  );
-        if (run.plan !== null) {
-            return { ...run, plan };
-        }
-        return {
-            ...run,
-            revisions: { ...run.revisions, planned: run.revisions.planned ?? input.revision },
-            scope: structuredClone(input.scope),
-            grants: structuredClone(refuseDeferredMediaGrants(input.grants)),
-            budgets: mergeAgentRunBudgets(run.budgets, input.budgets),
-            plan,
-        };
-    });
+};
+
+function recordAgentRunApplicationToolEvidence(input: RecordAgentRunApplicationToolEvidenceInput): AgentRun {
+    return updateAgentRun(input.runId, input.recordedAt ?? Date.now(), (run) =>
+        withApplicationToolEvidence(run, input)
+    );
+}
+
+function admitAgentRunApplicationToolEvidence(
+    input: RecordAgentRunApplicationToolEvidenceInput
+): AgentRunPlanBoundRefusal | null {
+    return readAgentRunPlanWriteRefusal(getAgentRun(input.runId), (run) => withApplicationToolEvidence(run, input));
+}
+
+function withApplicationToolEvidence(run: AgentRun, input: RecordAgentRunApplicationToolEvidenceInput): AgentRun {
+    const plan =
+        run.plan === null
+            ? createLegacyAgentRunPlan({
+                  summary: input.summary,
+                  commandIds: [],
+                  serializedBatchIdentity: null,
+                  applicationToolReceipts: input.applicationToolReceipts,
+                  revision: input.revision,
+                  scope: input.scope,
+              })
+            : withAudibleClaim(
+                  { ...run.plan, applicationToolReceipts: structuredClone(input.applicationToolReceipts) },
+                  undefined,
+                  run.plan.metricGoalState
+              );
+    if (run.plan !== null) {
+        return { ...run, plan };
+    }
+    return {
+        ...run,
+        revisions: { ...run.revisions, planned: run.revisions.planned ?? input.revision },
+        scope: structuredClone(input.scope),
+        grants: structuredClone(refuseDeferredMediaGrants(input.grants)),
+        budgets: mergeAgentRunBudgets(run.budgets, input.budgets),
+        plan,
+    };
 }
 
 function recordAgentRunBatch(input: { runId: string; batch: AgentRunBatch; recordedAt?: number }): AgentRun {
@@ -751,12 +760,9 @@ function reserveAgentRunBudgetBatch(input: {
             (additionalByCategory.get(attempt.category) ?? 0) + attempt.estimate
         );
     }
-    for (const [category, additional] of additionalByCategory) {
-        const limit = run.budgets.limits[category];
-        const consumed = run.budgets.consumed[category] ?? 0;
-        if (limit !== undefined && consumed + additional > limit) {
-            return { status: 'hard-limit-reached', reason: category };
-        }
+    const refusedReason = readBudgetReservationRefusal(run, newAttempts.length, additionalByCategory);
+    if (refusedReason !== null) {
+        return { status: 'hard-limit-reached', reason: refusedReason };
     }
     if (newAttempts.length === 0) {
         return { status: 'reserved' };
@@ -1125,7 +1131,7 @@ function recordAgentRunReceiptSaga(input: AgentRunReceiptSagaInput): { effectsPe
     });
     const applied = applyAgentRunReceiptSagaProjection(run, getPendingEffectRecoveryLedger(state), projection);
     const runs = [...state.runs];
-    runs[runIndex] = trackActiveSince(run, applied.run, projection.recordedAt);
+    runs[runIndex] = requireAdmittedAgentRun(trackActiveSince(run, applied.run, projection.recordedAt));
     persistAgentRunState(
         withPendingEffectRecoveryLedger({ ...state, runs }, applied.pendingEffectRecoveryLedger),
         projection.recordedAt
@@ -1155,18 +1161,20 @@ function recordAgentRunCommittedRecoveryFailure(input: AgentRunReceiptSagaInput 
     });
     const applied = applyAgentRunReceiptSagaProjection(run, getPendingEffectRecoveryLedger(state), projection);
     const runs = [...state.runs];
-    runs[runIndex] = trackActiveSince(
-        run,
-        {
-            ...applied.run,
-            phase: reduceAgentRunTransition(applied.run.phase, {
-                type: 'error-recorded',
-                terminal: true,
-                hasCommittedWork: true,
-            }),
-            errors: [...applied.run.errors, structuredClone(input.error)],
-        },
-        input.error.occurredAt
+    runs[runIndex] = requireAdmittedAgentRun(
+        trackActiveSince(
+            run,
+            {
+                ...applied.run,
+                phase: reduceAgentRunTransition(applied.run.phase, {
+                    type: 'error-recorded',
+                    terminal: true,
+                    hasCommittedWork: true,
+                }),
+                errors: [...applied.run.errors, structuredClone(input.error)],
+            },
+            input.error.occurredAt
+        )
     );
     persistAgentRunState(
         withPendingEffectRecoveryLedger({ ...state, runs }, applied.pendingEffectRecoveryLedger),
@@ -1272,7 +1280,7 @@ function recordAgentRunPendingEffectContinuation(input: {
 }): AgentRun | null {
     const recordedAt = input.recordedAt ?? Date.now();
     const state = readAgentRunState();
-    const clonedContinuation = structuredClone(input.continuation);
+    const clonedContinuation = cloneExactPendingEffectContinuation(input.continuation);
     const continuation = {
         ...clonedContinuation,
         recovery: clonedContinuation.effects.some(({ remediation }) => remediation === 'manual-repair')
@@ -1318,7 +1326,7 @@ function recordAgentRunPendingEffectContinuation(input: {
         recordedAt
     );
     const runs = [...state.runs];
-    runs[index] = next;
+    runs[index] = requireAdmittedAgentRun(next);
     persistAgentRunState(withPendingEffectRecoveryLedger({ ...state, runs }, pendingEffectRecoveryLedger), recordedAt);
     return structuredClone(next);
 }
@@ -1392,22 +1400,9 @@ function failAgentRunPendingEffectContinuation(input: {
             continuation.batchId === input.batchId ? { ...continuation, lastError: input.reason } : continuation
         ),
     };
-    runs[index] = next;
+    runs[index] = requireAdmittedAgentRun(next);
     persistAgentRunState(withPendingEffectRecoveryLedger({ ...state, runs }, pendingEffectRecoveryLedger), failedAt);
     return structuredClone(next);
-}
-
-/**
- * Strips a bound `sourceRevision` from a continuation. Escalating a preserved-effects
- * continuation to manual repair withdraws its exact-revision evidence — the store would
- * otherwise recompute `recovery` from policy(effects, sourceRevision) as `reconcile-batch`
- * on the next read, silently erasing the escalation.
- */
-function withoutSourceRevision<TContinuation extends AgentRunPendingEffectContinuation>(
-    continuation: TContinuation
-): Omit<TContinuation, 'sourceRevision'> {
-    const { sourceRevision: _sourceRevision, ...next } = continuation;
-    return next;
 }
 
 function requireAgentRunPendingEffectManualRepair(input: {
@@ -1462,7 +1457,7 @@ function requireAgentRunPendingEffectManualRepair(input: {
         pendingEffectContinuations: run.pendingEffectContinuations.map((candidate) =>
             candidate.batchId === input.batchId
                 ? {
-                      ...(input.preserveEffects ? withoutSourceRevision(candidate) : candidate),
+                      ...readManualRepairBase(candidate, input.preserveEffects),
                       effects: requireManualRepairEffects(candidate.effects),
                       recovery: 'manual-repair',
                       lastError: input.reason,
@@ -1471,12 +1466,12 @@ function requireAgentRunPendingEffectManualRepair(input: {
         ),
     } satisfies AgentRun;
     const runs = [...state.runs];
-    runs[runIndex] = next;
+    runs[runIndex] = requireAdmittedAgentRun(next);
     const pendingEffectRecoveryLedger = getPendingEffectRecoveryLedger(state).map(
         (candidate): AgentRunPendingEffectRecovery =>
             isPendingEffectRecovery(candidate, input)
                 ? {
-                      ...(input.preserveEffects ? withoutSourceRevision(candidate) : candidate),
+                      ...readManualRepairBase(candidate, input.preserveEffects),
                       effects: requireManualRepairEffects(candidate.effects),
                       recovery: 'manual-repair',
                       lastError: input.reason,
@@ -1595,7 +1590,7 @@ function completeAgentRunPendingEffectContinuation(input: {
         completedAt
     );
     const runs = [...state.runs];
-    runs[index] = next;
+    runs[index] = requireAdmittedAgentRun(next);
     persistAgentRunState(withPendingEffectRecoveryLedger({ ...state, runs }, pendingEffectRecoveryLedger), completedAt);
     return structuredClone(next);
 }
@@ -1696,20 +1691,22 @@ function settleAgentRunPendingEffectManualReview(input: {
         run.temporaryAssets.some((asset) => asset.status !== 'released') ||
         remainingManualResumeWorkIds.length > 0;
     const runs = [...state.runs];
-    runs[runIndex] = trackActiveSince(
-        run,
-        {
-            ...run,
-            updatedAt: settledAt,
-            phase: reduceAgentRunTransition(run.phase, { type: 'pending-effect-completed', hasRecoveryObligation }),
-            pendingEffectContinuations,
-            manualResume:
-                remainingManualResumeWorkIds.length > 0
-                    ? { ...run.manualResume, required: true, workIds: remainingManualResumeWorkIds }
-                    : { required: false, reason: null, workIds: [], requiredAt: null },
-            saga: { schemaVersion: 1, steps },
-        } satisfies AgentRun,
-        settledAt
+    runs[runIndex] = requireAdmittedAgentRun(
+        trackActiveSince(
+            run,
+            {
+                ...run,
+                updatedAt: settledAt,
+                phase: reduceAgentRunTransition(run.phase, { type: 'pending-effect-completed', hasRecoveryObligation }),
+                pendingEffectContinuations,
+                manualResume:
+                    remainingManualResumeWorkIds.length > 0
+                        ? { ...run.manualResume, required: true, workIds: remainingManualResumeWorkIds }
+                        : { required: false, reason: null, workIds: [], requiredAt: null },
+                saga: { schemaVersion: 1, steps },
+            } satisfies AgentRun,
+            settledAt
+        )
     );
     const pendingEffectRecoveryLedger = getPendingEffectRecoveryLedger(state).filter(
         (candidate) => !isPendingEffectRecovery(candidate, input)
@@ -1949,7 +1946,7 @@ function recordAgentRunPreparedStemImportRecovery(input: {
     ];
     const runs = [...state.runs];
     if (nextRun) {
-        runs[index] = nextRun;
+        runs[index] = requireAdmittedAgentRun(nextRun);
     }
     persistAgentRunState(
         withPreparedStemImportRecoveryLedger({ ...state, runs }, preparedStemImportRecoveryLedger),
@@ -1983,7 +1980,7 @@ function forgetAgentRunPreparedStemImportRecovery(input: { runId: string; batchI
         ),
     } satisfies AgentRun;
     const runs = [...state.runs];
-    runs[index] = next;
+    runs[index] = requireAdmittedAgentRun(next);
     persistAgentRunState(
         withPreparedStemImportRecoveryLedger({ ...state, runs }, preparedStemImportRecoveryLedger),
         forgottenAt
@@ -2066,7 +2063,7 @@ function requireAgentRunPreparedStemManualRepair(input: {
               },
           };
     const runs = [...state.runs];
-    runs[index] = next;
+    runs[index] = requireAdmittedAgentRun(next);
     persistAgentRunState(
         withPreparedStemImportRecoveryLedger({ ...state, runs }, preparedStemImportRecoveryLedger),
         requiredAt
@@ -2194,7 +2191,7 @@ function transferAgentRunPreparedStemImportResources(input: {
         preparedStemImports: run.preparedStemImports.filter((recovery) => !recoveryBatchIds.has(recovery.batchId)),
     } satisfies AgentRun;
     const runs = [...state.runs];
-    runs[index] = next;
+    runs[index] = requireAdmittedAgentRun(next);
     const preparedStemImportRecoveryLedger = getPreparedStemImportRecoveryLedger(state).filter(
         (recovery) => recovery.runId !== input.runId || !recoveryBatchIds.has(recovery.batchId)
     );
@@ -2343,7 +2340,7 @@ function acknowledgeAgentRunCancellation(input: {
 function recoverInterruptedAgentRunState(input?: { recoveredAt?: number }): { recoveredRunIds: string[] } {
     const recoveredAt = input?.recoveredAt ?? Date.now();
     const current = readAgentRunState();
-    const recovery = recoverInterruptedRunState(current, recoveredAt);
+    const recovery = admitRecoveredAgentRuns(current, recoverInterruptedRunState(current, recoveredAt));
     if (recovery.recoveredRunIds.length > 0) {
         persistAgentRunState(recovery.state, recoveredAt);
     }
@@ -2516,6 +2513,8 @@ export const agentRunLifecycle = {
     settlePendingEffectManualReview: settleAgentRunPendingEffectManualReview,
     recordSagaStep: recordAgentRunSagaStep,
     recordSagaCompensation: recordAgentRunSagaCompensation,
+    admitApplicationToolEvidence: admitAgentRunApplicationToolEvidence,
+    admitPlan: admitAgentRunPlan,
     recordApplicationToolEvidence: recordAgentRunApplicationToolEvidence,
     recordPlan: recordAgentRunPlan,
     rebindMetricGoalState: rebindAgentRunMetricGoalState,

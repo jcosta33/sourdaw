@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { configureAutomergeStoragePort, createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { type VersionedCommandBatchEnvelope } from '../../models/VersionedCommandBatchEnvelope';
+import { registerInMemoryCommandBatchIdempotency } from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandDeviceVersionsPort } from '../commandDeviceVersionsPort';
 import { commandProjectDivergencePort } from '../commandProjectDivergencePort';
@@ -45,12 +47,14 @@ function expectNonAppliedReceipt(
 }
 
 describe('command batch preflight', () => {
+    beforeEach(() => {
+        registerInMemoryCommandBatchIdempotency();
+        fillCommandRegisteredPorts();
+    });
+
     afterEach(() => {
         clearHandlerRegistry();
         configureAutomergeStoragePort(null);
-        commandDeviceVersionsPort.setDeviceTypeResolver(null);
-        commandDeviceVersionsPort.setResolver(null);
-        commandProjectRevisionPort.setProvider(null);
         vi.unstubAllGlobals();
     });
 

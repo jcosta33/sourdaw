@@ -83,12 +83,30 @@ directive that explains it.
 The stock type-aware generic rule reports parameters that establish no type relationship.
 The quality pass counts `no-else-return` findings when a preceding branch already returns on every
 path. It allows `else if` chains and keeps `else` branches that prevent fall-through.
+The product pilot also reports direct calls to the global `Boolean`, `String`, and
+`Number` constructors with `new`. Oxlint 1.93 can turn these objects into primitives
+in direct fix mode, which changes truthiness or runtime type. Both `pnpm lint` and
+`pnpm lint:fix` run the quality pass in check mode.
+The stock `eslint/prefer-object-has-own` rule also stays in the read-only quality pass.
+With a nullish receiver, the legacy call can coerce the key before throwing.
+`Object.hasOwn` throws before coercing the key.
 
-To convert control-flow ternaries in one file, run Oxlint directly from the repository
-root with no implicit `oxlint-suppressions.json`.
+The product pilot uses stock `eslint/no-unreachable-loop` to report classic `for` and `while`
+loops whose bodies always exit before the next iteration. `for...of` and `for...in` can
+intentionally read the first entry, and `do...while` can express a guarded single pass.
+Those forms use the rule's built-in ignore option. Oxlint leaves the reported loops unchanged
+in direct fix mode so the author can check which path should reach the next iteration.
+
+The product quality pass uses stock `eslint/no-sequences` to catch implicit comma expressions.
+It allows deliberate forms such as `return (prepare(), result)` and comma expressions in
+classic `for` initializers and updates. Oxlint leaves the reported expressions unchanged in
+direct fix mode.
+
+To convert control-flow ternaries in one handwritten TypeScript file, run Oxlint from
+the repository root with the fixer configuration and no implicit `oxlint-suppressions.json`.
 
 ```sh
-pnpm exec oxlint --config .oxlint-quality.json --disable-nested-config --allow=no-else-return --fix path/to/file.ts
+pnpm exec oxlint --config scripts/lint/oxlint-ternary-fix.json --disable-nested-config --fix path/to/file.ts
 ```
 
 The fixer handles semicolon-terminated ternaries directly in function bodies and

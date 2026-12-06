@@ -134,7 +134,7 @@ export const PUBLISH_LANE_TEST_GUIDANCE = `--test teaches how a reviewer verifie
  * trusted publish snapshot's dependency graph is closed, so `publishLane.ts` cannot take a new
  * local dependency to reach `openLane.ts`'s copy. The specs hold the two spellings to one rule.
  */
-export const AUTHOR_MODEL_PATTERN = /^[a-z0-9][a-z0-9.+-]{0,39}$/;
+export const AUTHOR_MODEL_PATTERN = /^(?=.*\d|.*-(?:flash|mini|pro|air|codex|thinking)$)[a-z0-9][a-z0-9.+-]{0,39}$/;
 
 const AUTHOR_MODEL_RULE =
     'the lowercase public name of the model itself, keeping every qualifier that distinguishes capability or edition within the family (flash, mini, pro, air, codex, thinking) and dropping only deployment-routing prefixes and date-snapshot suffixes, e.g. glm-5.3-flash, glm-5.3, claude-sonnet-4.5, gpt-5.2-codex, kimi-k2.5';

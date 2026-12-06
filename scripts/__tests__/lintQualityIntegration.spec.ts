@@ -4,10 +4,11 @@ import { basename, join, relative, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { parseQualityReport, QUALITY_BUDGET, QUALITY_CONFIG, reconcileQualityBudget } from '../lintQualityBudget';
-import { buildQualityLintArgv } from '../runLint';
+import { parseQualityReport, QUALITY_BUDGET, reconcileQualityBudget } from '../lintQualityBudget';
+import { buildOxlintArgv, buildQualityLintArgv } from '../runLint';
 
 const root = resolve(import.meta.dirname, '../..');
+const ternaryFixConfig = 'scripts/lint/oxlint-ternary-fix.json';
 
 function isolateTypeScriptProject(directory: string, parent: string, files: string[]) {
     writeFileSync(
@@ -17,6 +18,161 @@ function isolateTypeScriptProject(directory: string, parent: string, files: stri
 }
 
 describe('production quality lint', () => {
+    it('reports empty object-spread fallbacks in the three product modules without fixing them', () => {
+        const source = `export function project(values: Record<string, number> | undefined, indexes: number[] | undefined) {
+    return {
+        redundant: { enabled: 0, ...(values ?? {}) },
+        requiredDefaults: { enabled: 0, ...(values ?? { gain: 1 }) },
+        requiredArrayFallback: [...(indexes ?? [])],
+        direct: { enabled: 0, ...values },
+    };
+}
+`;
+        const directories: string[] = [];
+        try {
+            const targets: string[] = [];
+            const expected: string[] = [];
+            const scopedModules = ['Automation', 'Grinder', 'Yeast'];
+            for (const module of [...scopedModules, 'Tuner']) {
+                const directory = mkdtempSync(join(root, 'src/modules', module, 'lint-spread-fallback-'));
+                directories.push(directory);
+                isolateTypeScriptProject(directory, 'tsconfig.app.json', ['product.ts', 'product.spec.ts']);
+                for (const file of ['product.ts', 'product.spec.ts']) {
+                    const target = join(directory, file);
+                    writeFileSync(target, source);
+                    const path = relative(root, target).replaceAll('\\', '/');
+                    targets.push(path);
+                    if (scopedModules.includes(module) && file === 'product.ts') {
+                        expected.push(path);
+                    }
+                }
+            }
+
+            const oxlint = resolve(root, 'node_modules/.bin/oxlint');
+            const fix = spawnSync(oxlint, buildOxlintArgv({ fix: true }, targets).slice(2), {
+                cwd: root,
+                encoding: 'utf8',
+                timeout: 30_000,
+            });
+            expect(fix.error).toBeUndefined();
+            expect(fix.status, fix.stdout + fix.stderr).toBe(0);
+            expect(targets.map((target) => readFileSync(resolve(root, target), 'utf8'))).toEqual(
+                targets.map(() => source)
+            );
+
+            const result = spawnSync(oxlint, buildQualityLintArgv(targets).slice(2), {
+                cwd: root,
+                encoding: 'utf8',
+                timeout: 30_000,
+            });
+            expect(result.error).toBeUndefined();
+            expect(result.status, result.stdout + result.stderr).toBe(1);
+            const report = parseQualityReport(result.stdout, root);
+            const rule = 'unicorn/no-useless-fallback-in-spread';
+            expect(report.fileCount).toBe(targets.length);
+            // The broader craft rule also reports necessary fallback expressions in this fixture.
+            const diagnostics = report.diagnostics.filter((diagnostic) => diagnostic.rule === rule);
+            expect(diagnostics.map(({ file, rule, line }) => [file, rule, line]).toSorted()).toEqual(
+                expected.map((file) => [file, rule, 3]).toSorted()
+            );
+            const verdict = reconcileQualityBudget({ ...report, diagnostics }, new Map(), targets, root);
+            expect(verdict.failed).toBe(true);
+            expect(verdict.diagnostics.toSorted()).toEqual(
+                expected.map((file) => `${file}:3:34: error (${rule}): Empty fallbacks in spreads are unnecessary`)
+            );
+            expect(targets.map((target) => readFileSync(resolve(root, target), 'utf8'))).toEqual(
+                targets.map(() => source)
+            );
+        } finally {
+            for (const directory of directories) {
+                rmSync(directory, { recursive: true, force: true });
+            }
+        }
+    }, 75_000);
+
+    it('preserves object spread behavior and inferred declarations with the stock fix', () => {
+        const directory = mkdtempSync(join(root, 'src/modules/Grinder/lint-spread-fix-'));
+        try {
+            const target = join(directory, 'fixture.ts');
+            const fallback = '{ ...(values ?? {}) }';
+            const source = `const symbol = Symbol('gain');
+const reads: string[] = [];
+const values = {
+    3: 30,
+    get level() {
+        reads.push('level');
+        return 4;
+    },
+    enabled: 0,
+    [symbol]: 7,
+};
+
+export function copy(values: Record<PropertyKey, number> | null | undefined) {
+    return ${fallback};
+}
+
+const first = copy(values);
+const second = copy(values);
+const keys = Reflect.ownKeys(first).map(String);
+const entries = Reflect.ownKeys(first).map((key) => first[key]);
+const missing = copy(undefined);
+const absent = copy(null);
+console.log(JSON.stringify([missing, absent, keys, entries, reads, first !== values, first !== second, missing !== absent]));
+`;
+            isolateTypeScriptProject(directory, 'tsconfig.app.json', ['fixture.ts']);
+            writeFileSync(target, source);
+            const run = (command: string, args: string[]) => {
+                const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', timeout: 30_000 });
+                expect(result.error).toBeUndefined();
+                expect(result.status, result.stdout + result.stderr).toBe(0);
+                return result.stdout;
+            };
+            const declaration = () => {
+                run(resolve(root, 'node_modules/.bin/tsc'), [
+                    '--project',
+                    join(directory, 'tsconfig.json'),
+                    '--noEmit',
+                    'false',
+                    '--declaration',
+                    '--emitDeclarationOnly',
+                    '--rootDir',
+                    directory,
+                    '--outDir',
+                    directory,
+                ]);
+                return readFileSync(join(directory, 'fixture.d.ts'), 'utf8');
+            };
+
+            const runtime = run(process.execPath, [target]);
+            expect(JSON.parse(runtime)).toEqual([
+                {},
+                {},
+                ['3', 'level', 'enabled', 'Symbol(gain)'],
+                [30, 4, 0, 7],
+                ['level', 'level'],
+                true,
+                true,
+                true,
+            ]);
+            const types = declaration();
+            expect(types).toContain('export declare function copy(');
+
+            run(resolve(root, 'node_modules/.bin/oxlint'), [
+                '--disable-nested-config',
+                '--threads=2',
+                '--allow=all',
+                '--deny=unicorn/no-useless-fallback-in-spread',
+                '--fix',
+                target,
+            ]);
+            expect(readFileSync(target, 'utf8')).toBe(source.replace(fallback, '{ ...values }'));
+            expect(run(process.execPath, [target])).toBe(runtime);
+            expect(declaration()).toBe(types);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }, 135_000);
+
     it('reports focused and disabled Vitest cases only in Vitest test files', () => {
         const directories: string[] = [];
         try {
@@ -885,7 +1041,7 @@ console.log(JSON.stringify(effects));
                         'exec',
                         'oxlint',
                         '--config',
-                        QUALITY_CONFIG,
+                        ternaryFixConfig,
                         '--disable-nested-config',
                         '--threads=2',
                         '--fix',
@@ -982,7 +1138,9 @@ export function asserted(choice: boolean, value: unknown) {
     return value;
 }
 
-console.log(JSON.stringify([select(true), select(false), redundant(3), required(4), asserted(false, 'a'), effects]));
+export const boxed = [new Boolean(false), new String('track'), new Number(0)];
+const output = [select(true), select(false), redundant(3), required(4), asserted(false, 'a'), effects];
+console.log(JSON.stringify([Boolean(boxed[0]), ...output]));
 `;
             isolateTypeScriptProject(directory, 'tsconfig.app.json', ['target.ts', 'neighbor.ts']);
             writeFileSync(target, source);
@@ -1014,6 +1172,7 @@ console.log(JSON.stringify([select(true), select(false), redundant(3), required(
 
             const runtime = execute(process.execPath, [target]);
             expect(JSON.parse(runtime)).toEqual([
+                true,
                 3,
                 10,
                 3,
@@ -1040,7 +1199,14 @@ console.log(JSON.stringify([select(true), select(false), redundant(3), required(
                 const report = parseQualityReport(
                     execute(
                         oxlint,
-                        [...buildQualityLintArgv([]).slice(2), '--allow=no-else-return', '--fix', target],
+                        [
+                            `--config=${ternaryFixConfig}`,
+                            '--disable-nested-config',
+                            '--threads=2',
+                            '--format=json',
+                            '--fix',
+                            target,
+                        ],
                         1
                     ),
                     root
@@ -1050,7 +1216,6 @@ console.log(JSON.stringify([select(true), select(false), redundant(3), required(
                     'sourdaw-craft/no-complex-ternary-branch',
                     'sourdaw-craft/no-complex-ternary-branch',
                     'sourdaw-craft/no-control-flow-ternary',
-                    'typescript/no-non-null-assertion',
                 ]);
             };
             const format = () => execute(resolve(root, 'node_modules/.bin/prettier'), ['--write', target]);

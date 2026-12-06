@@ -6,8 +6,12 @@
  * slot. Effect processor — reads `inputs[0]`, writes `outputs[0]`.
  */
 
-import { CRUST_DSP_PARAM_NAMES } from '../models/CrustDspParamNames';
-import { CRUST_RUNTIME_PARAMETER_COUNT, isCrustRuntimeParameterId } from '../models/CrustRuntimeControl';
+import {
+    applyCrustParam,
+    CRUST_RUNTIME_PARAMETER_COUNT,
+    isCrustRuntimeParameterId,
+} from '../models/CrustRuntimeControl';
+import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, CrustInstance } from '../wasm/daw_dsp.js';
@@ -99,6 +103,8 @@ class CrustProcessor extends AudioWorkletProcessor {
                 ) {
                     this._sabView = new Float32Array(msg.sab, msg.byteOffset, 32);
                     this._sabSeqView = new Int32Array(msg.sab, msg.byteOffset, 32);
+                } else if (isLatencyReportRequest(msg)) {
+                    this._reportLatency();
                 } else if (this._initializeFallbackControl(msg)) {
                     return;
                 } else {
@@ -199,14 +205,23 @@ class CrustProcessor extends AudioWorkletProcessor {
         // The look-ahead, true-peak switch and ceiling can move the delay line,
         // so latency is re-read after every accepted control.
         const oldLatency = this._instance.get_latency_samples();
-        // `CRUST_DSP_PARAM_NAMES` is the table the native body reads too
-        // (`CrustBody::set_param`, `crates/daw-engine/src/scheduler.rs`), so a
-        // strip that moves between the two runtimes addresses one limiter.
-        this._instance.set_param(CRUST_DSP_PARAM_NAMES[parameterId] ?? parameterId, value);
+        // `applyCrustParam` names the parameter from `CRUST_DSP_PARAM_NAMES`,
+        // the table the native body reads too (`CrustBody::set_param`,
+        // `crates/daw-engine/src/scheduler.rs`), so a strip that moves between
+        // the two runtimes addresses one limiter.
+        applyCrustParam(this._instance, parameterId, value);
         const newLatency = this._instance.get_latency_samples();
         if (newLatency !== oldLatency) {
             this.port.postMessage({ type: LATENCY_CHANGED_MESSAGE_TYPE, latency: newLatency });
         }
+    }
+
+    _reportLatency(): void {
+        if (!this._instance || this._faulted) {
+            this.port.postMessage(createLatencyReport(null));
+            return;
+        }
+        this.port.postMessage(createLatencyReport(this._instance.get_latency_samples()));
     }
 
     _initWasm(wasmModule: WebAssembly.Module): void {

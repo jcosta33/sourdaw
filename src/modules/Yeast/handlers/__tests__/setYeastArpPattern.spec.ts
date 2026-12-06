@@ -168,6 +168,38 @@ describe('handleSetYeastArpPattern', () => {
         ).toBe(true);
     });
 
+    it('refuses at validate when the live decoded pattern differs from expectedSteps', () => {
+        seedRack({ processors: [arpProcessor({})], uiLevel: 3 });
+        const context = { actions: [], actionIndex: 0 };
+
+        const verdicts = {
+            diverged: handleSetYeastArpPattern.validate!(
+                {
+                    type: 'setYeastArpPattern',
+                    payload: {
+                        processorId: 'arp-1',
+                        steps: patternWithFirstVelocity(10),
+                        expectedSteps: patternWithFirstVelocity(99),
+                    },
+                },
+                context
+            ),
+            matching: handleSetYeastArpPattern.validate!(
+                {
+                    type: 'setYeastArpPattern',
+                    payload: {
+                        processorId: 'arp-1',
+                        steps: patternWithFirstVelocity(10),
+                        expectedSteps: createDefaultPattern(8),
+                    },
+                },
+                context
+            ),
+        };
+
+        expect(verdicts).toEqual({ diverged: false, matching: true });
+    });
+
     it('is undoable and declares conflict capability', () => {
         expect(handleSetYeastArpPattern.undoable).toBe(true);
         expect(handleSetYeastArpPattern.canReportConflict).toBe(true);

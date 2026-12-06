@@ -37,7 +37,7 @@ import { preparedStemImportResources } from '../agentReference/registerPreparedS
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentRunWorkLease } from '../agentRunWorkLease';
 import { agentWorkBudget } from '../agentWorkBudget';
-import { ApplicationOwnedToolLoopRequestError } from '../applicationOwnedToolLoop';
+import { appendUserChatMessage } from '../appendUserChatMessage';
 import { agentRunCancellation } from '../cancelAgentRun';
 import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
 import { getAgentExecutionModeFailure } from '../getAgentExecutionModeFailure';
@@ -57,6 +57,9 @@ import { measureAdoptedRecipeProposal } from './measureAdoptedRecipeProposal';
 import { persistPromptActionConfirmation } from './persistPromptActionConfirmation';
 import { proposeNextScheduledBatch } from './proposeNextScheduledBatch';
 import { readAdoptedRecipeMetricState } from './readAdoptedRecipeMetricState';
+import { readConfirmationMeasurement } from './readConfirmationMeasurement';
+import { recordApplicationToolOnlyPlan } from './recordApplicationToolOnlyPlan';
+import { recordFailedToolLoopEvidence } from './recordFailedToolLoopEvidence';
 import { revertThreadCommit } from './revertThreadCommit';
 import { AGENT_RUN_STALE_COMPLETION_WARNING, settleAgentRunWorkLeaseSafely } from './settleAgentRunWorkLeaseSafely';
 import { refinedProposalSupersession } from './supersedeRefinedProposal';
@@ -123,41 +126,42 @@ function tryRecordTerminalFailure(input: Parameters<typeof agentRunLifecycle.rec
     }
 }
 
-function recordApplicationToolOnlyPlan(input: {
+/** Ends the request when its adopted proposal was stopped or refused while measured; true when nothing is to be persisted. */
+function settleUnpersistedAdoptedMeasurement(input: {
     runId: string;
-    revision: string;
-    receipts: readonly ApplicationToolReceipt[];
-}): void {
-    if (input.receipts.length === 0) {
-        return;
+    batchId: string;
+    targetIds: string[];
+    assistantMessageId: string;
+    measurement: Awaited<ReturnType<typeof measureAdoptedRecipeProposal>>;
+}): boolean {
+    const { runId, batchId, targetIds, assistantMessageId, measurement } = input;
+    if (measurement.status === 'stopped') {
+        updateChatMessage(assistantMessageId, {
+            pendingActionConfirmationStatus: 'cancelled',
+            content: 'Cancelled preparation of the proposal.',
+        });
+        return true;
     }
-    agentRunLifecycle.recordApplicationToolEvidence({
-        runId: input.runId,
-        summary: input.receipts
-            .map((receipt) => `${receipt.toolName} (${receipt.callId}) ${receipt.status}: ${receipt.summary}`)
-            .join('\n'),
-        applicationToolReceipts: [...input.receipts],
-        revision: input.revision,
-        scope: {
-            targetIds: [],
-            targetRanges: [],
-            protectedTargetIds: [],
-            protectedRanges: [],
-        },
-        grants: {
-            allowedOperationPrefixes: [],
-            create: false,
-            delete: false,
-            routing: false,
-            tempo: false,
-            master: false,
-            file: false,
-            audioUpload: false,
-            remoteGeneration: false,
-            autoCommit: false,
-        },
-        budgets: { limits: {}, consumed: {} },
-    });
+    if (measurement.status === 'refused') {
+        // A plan-bound refusal is no budget being hit: the batch fails and the run records a conflict, as a refused scheduled batch does.
+        agentRunLifecycle.updateBatchStatus({ runId, batchId, status: 'failed' });
+        tryRecordTerminalFailure({
+            runId,
+            error: normalizeAgentFailure({
+                category: 'conflict',
+                source: 'command-execution',
+                related: { targetIds },
+                knownDomain: true,
+            }),
+            terminal: true,
+        });
+        updateChatMessage(assistantMessageId, {
+            content: `Command not executed: ${measurement.reason}`,
+            error: measurement.reason,
+        });
+        return true;
+    }
+    return false;
 }
 
 function admitPromptRequest(input: PromptChatRequestInput): PromptRequestAdmissionResult {
@@ -234,7 +238,7 @@ function admitPromptRequest(input: PromptChatRequestInput): PromptRequestAdmissi
 }
 
 function appendPlanRetentionWarning(userText: string, warning: string): void {
-    appendChatMessage({
+    appendUserChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'user',
         content: userText,
@@ -369,7 +373,7 @@ async function refusePlannedRequest(
         error: normalizeAgentFailure({ category, source: 'provider-planning', knownDomain: true }),
         terminal: true,
     });
-    appendChatMessage({
+    appendUserChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'user',
         content: request.userText,
@@ -519,7 +523,7 @@ async function completeRevertedRun(input: {
         const run = agentRunLifecycle.get(admission.runId);
         return run !== null && !AGENT_RUN_TERMINAL_PHASES.has(run.phase);
     };
-    appendChatMessage({
+    appendUserChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'user',
         content: request.userText,
@@ -621,7 +625,7 @@ async function dispatchPromptPlan(input: {
             return undefined;
         }
         agentRunLifecycle.transitionPhase({ runId: admission.runId, phase: 'completed' });
-        appendChatMessage({
+        appendUserChatMessage({
             id: `msg-${crypto.randomUUID()}`,
             role: 'user',
             content: request.userText,
@@ -691,7 +695,7 @@ async function dispatchPromptPlan(input: {
         return undefined;
     }
     if (result.actions.length > 0) {
-        appendChatMessage({
+        appendUserChatMessage({
             id: `msg-${crypto.randomUUID()}`,
             role: 'user',
             content: request.userText,
@@ -794,14 +798,18 @@ async function dispatchPromptPlan(input: {
                           compiled: compiledActionExecution,
                           state: adoptedState,
                       });
-            if (measurement?.status === 'stopped') {
-                updateChatMessage(assistantMessageId, {
-                    pendingActionConfirmationStatus: 'cancelled',
-                    content: 'Cancelled preparation of the proposal.',
-                });
+            if (
+                measurement !== null &&
+                settleUnpersistedAdoptedMeasurement({
+                    runId: admission.runId,
+                    batchId: parsedCommandBatch.envelope.batchId,
+                    targetIds: confirmationDescription.affectedIds,
+                    assistantMessageId,
+                    measurement,
+                })
+            ) {
                 return undefined;
             }
-            const measured = measurement?.status === 'measured' ? measurement : null;
             const confirmationId = persistPromptActionConfirmation({
                 runId: admission.runId,
                 prompt: request.userText,
@@ -810,13 +818,12 @@ async function dispatchPromptPlan(input: {
                 actionLabels: confirmationDescription.actionLabels,
                 commandEnvelopes,
                 commandBatch,
-                agentApproval: measured?.agentApproval ?? compiledActionExecution.agentApproval,
+                ...readConfirmationMeasurement(measurement, compiledActionExecution),
                 affectedIds: confirmationDescription.affectedIds,
                 protectedUnchanged: confirmationDescription.protectedUnchanged,
                 matchSelectorPredicates: result.matchSelectorPredicates,
                 adoptedRecipes: result.adoptedRecipes,
                 measuredPreview: result.measuredPreview,
-                metricGoalState: measured?.metricGoalState ?? compiledActionExecution.metricGoalState,
                 batchPosition: getBatchPosition(result.batchSchedule),
                 groundingBasis,
                 protectionFacts,
@@ -876,7 +883,7 @@ async function dispatchPromptPlan(input: {
             }),
             terminal: true,
         });
-        appendChatMessage({
+        appendUserChatMessage({
             id: `msg-${crypto.randomUUID()}`,
             role: 'user',
             content: request.userText,
@@ -892,7 +899,7 @@ async function dispatchPromptPlan(input: {
         return undefined;
     }
     agentRunLifecycle.transitionPhase({ runId: admission.runId, phase: 'completed' });
-    appendChatMessage({
+    appendUserChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'user',
         content: request.userText,
@@ -918,13 +925,7 @@ async function mapPromptFailure(input: {
     error: unknown;
 }): Promise<void> {
     const { request, admission, aborter, state, error } = input;
-    if (error instanceof ApplicationOwnedToolLoopRequestError && error.receipts.length > 0) {
-        recordApplicationToolOnlyPlan({
-            runId: admission.runId,
-            revision: error.receipts.find((receipt) => receipt.revision !== null)?.revision ?? captureProjectRevision(),
-            receipts: error.receipts,
-        });
-    }
+    recordFailedToolLoopEvidence(admission.runId, error);
     const reason = error instanceof Error ? error.message : String(error);
     const configurationChanged = isAiRuntimeConfigurationChangedError(error);
     const proposalInvalidated = error instanceof AiProposalInvalidatedError;
@@ -997,7 +998,7 @@ async function mapPromptFailure(input: {
         });
         return;
     }
-    appendChatMessage({
+    appendUserChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'user',
         content: request.userText,
@@ -1021,7 +1022,7 @@ export async function orchestratePromptChatRequest(
         if (input.interactionMode === 'explain') {
             throw createAiRuntimeError(refusal);
         }
-        appendChatMessage({
+        appendUserChatMessage({
             id: `msg-${crypto.randomUUID()}`,
             role: 'user',
             content: input.userText,

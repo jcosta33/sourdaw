@@ -2,6 +2,7 @@ import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 import { DEFAULT_TEMPO_BPM, readSecondsAtBeat, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
 import { type AgentRunBudgets } from '../../models/AgentRun';
+import { MAX_PLAN_APPLICATION_TOOL_RECEIPTS } from '../../models/AgentRunPlanBounds';
 import { type PerceptualConstraintReading } from '../../models/PerceptualConstraint';
 import { type ProjectContext } from '../../models/ProjectContext';
 import {
@@ -11,7 +12,6 @@ import {
 import { BRIEF_COMMAND_COUNT, BRIEF_POSITION } from '../../models/VibeRunBriefPosition';
 import { type ScheduledVibeRunBatch } from '../../models/VibeRunPlan';
 import { readAgentResourceLimits } from '../../stores/agentResourceLimitsStore';
-import { MAX_PLAN_APPLICATION_TOOL_RECEIPTS } from '../../stores/agentRunStore';
 import { countMeasurementWork } from '../countMeasurementWork';
 import { hasContradictoryMetricGoals } from '../hasContradictoryMetricGoals';
 import { type MetricGoal } from '../metricGoalContractTypes';
@@ -21,6 +21,8 @@ import { planMetricMeasurementUnits } from '../planMetricMeasurementUnits';
 import { readArrangementRange } from '../readArrangementRange';
 import { readMeasurementRenderedSeconds } from '../readMeasurementRenderedSeconds';
 
+import { describeOpposingVibeQuality } from './describeOpposingVibeQuality';
+import { readOpposingVibeQualities } from './readOpposingVibeQualities';
 import { type VibeBatchPair } from './readVibeBatchPairs';
 import { readVibeBatchRecipeGoals } from './readVibeBatchRecipeGoals';
 
@@ -232,8 +234,12 @@ export function readVibeRunFitRefusals(input: {
         }
         const goals = [...recipeGoals.goals, ...holds];
         if (hasContradictoryMetricGoals(goals)) {
+            const opposing = readOpposingVibeQualities([batch]).map(describeOpposingVibeQuality);
+            const position = String(batch.ordinal + BRIEF_POSITION);
             refusals.push(
-                `batch ${String(batch.ordinal + BRIEF_POSITION)} would be asked to move a metric one way and another, or to move one the request holds`
+                opposing.length > 0
+                    ? `batch ${position} would be asked to move a metric one way and another: ${opposing.join('; ')}`
+                    : `batch ${position} would be asked to move a metric one way and another, or to move one the request holds`
             );
         }
         batchGoals.set(batch.id, { pairs: recipeGoals.pairs, goals });

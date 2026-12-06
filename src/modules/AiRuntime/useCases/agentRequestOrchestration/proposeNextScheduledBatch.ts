@@ -1,45 +1,43 @@
 import { logger } from '#/infra/logger/appLogger';
-import { captureProjectIdentity, settlePendingProjectWritesAndCaptureRevision } from '#/modules/CrdtDocument/useCases';
+import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 
 import {
     AGENT_RUN_TERMINAL_PHASES,
     type AgentRun,
     type AgentRunBatch,
     type AgentRunBatchSchedule,
-    type AgentRunBulkSetBatchSchedule,
-    type AgentRunProviderProposal,
     type AgentRunVibeRunBatchSchedule,
 } from '../../models/AgentRun';
 import { type IntentResult } from '../../models/IntentResult';
 import { type VibeBatchValueChoice } from '../../models/VibeBatchValueChoice';
 import { type ScheduledVibeRunBatch } from '../../models/VibeRunPlan';
 import { appendChatMessage, removeChatMessage, updateChatMessage } from '../../stores/chatStore';
-import { normalizeAgentPlanProposal } from '../../transformers/normalizeAgentPlanProposal';
+import { type AgentRunPlanBoundRefusal } from '../../validators/readAgentRunPlanBoundRefusal';
 import { normalizeAgentFailure } from '../agentErrorAndSaga';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
+import { describeAgentRunPlanBoundRefusal } from '../describeAgentRunPlanBoundRefusal';
 import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
-import { getProjectContext } from '../getProjectContext';
-import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { prepareMetricGoalPreview } from '../prepareMetricGoalPreview';
 import { buildVibeBatchValueRequest } from '../vibeRun/buildVibeBatchValueRequest';
 import { chooseVibeBatchValues } from '../vibeRun/chooseVibeBatchValues';
 import { composeVibeBatchCardContent } from '../vibeRun/composeVibeBatchCardContent';
 
+import { admitBatchPreviewEvidence } from './admitBatchPreviewEvidence';
 import { describeAppliedBatches } from './describeAppliedBatches';
 import { describeBatchPreviewProgress } from './describeBatchPreviewProgress';
 import { executeImmediatePromptCommand } from './executeImmediatePromptCommand';
+import { groundBulkSetSlice } from './groundBulkSetSlice';
 import { groundVibeRunBatch } from './groundVibeRunBatch';
 import { materializePromptCommandPlan } from './materializePromptCommandPlan';
 import { persistPromptActionConfirmation } from './persistPromptActionConfirmation';
 import { postVibeRunSummary } from './postVibeRunSummary';
 import { preflightVibeRunBatch } from './preflightVibeRunBatch';
-import { readBulkSetSliceEvidence } from './readBulkSetSliceEvidence';
 import { readSkippedVibeBatchPositions } from './readSkippedVibeBatchPositions';
-import { rebaseBulkSetSliceEvidence } from './rebaseBulkSetSliceEvidence';
-import { recordBatchPreviewEvidence } from './recordBatchPreviewEvidence';
 import { settleStoppedBatchPreparation } from './settleStoppedBatchPreparation';
+
+import type { getProjectContext } from '../getProjectContext';
 
 type ScheduledBatchOutcome =
     | { status: 'awaiting-approval' }
@@ -87,114 +85,25 @@ function getOwedSchedule(run: AgentRun | null): AgentRunBatchSchedule | null {
     return settled && schedule.position < schedule.total ? schedule : null;
 }
 
-function readProviderProposal(schedule: AgentRunBulkSetBatchSchedule): AgentRunProviderProposal | null | undefined {
-    if (schedule.serializedProviderProposal === null) {
-        return null;
-    }
-    try {
-        return normalizeAgentPlanProposal(JSON.parse(schedule.serializedProviderProposal)) ?? undefined;
-    } catch {
-        return undefined;
-    }
-}
-
-/** Grounds the bulk-set slice at `position` against the live project exactly as the planner grounded the first. */
-function groundBulkSetSlice(
-    run: AgentRun,
-    schedule: AgentRunBulkSetBatchSchedule,
-    position: number
-): GroundedScheduledBatch {
-    const requestProtections = schedule.requestProtections;
-    if (requestProtections === undefined || requestProtections.request !== run.request) {
-        return {
-            status: 'rejected',
-            reason: 'its original request protection binding is missing or no longer matches',
-        };
-    }
-    const slices = schedule.slices.map((stored) => readBulkSetSliceEvidence(stored.serializedSlice));
-    const evidence = slices[position - 1] ?? null;
-    const providerProposal = readProviderProposal(schedule);
-    if (evidence === null || slices.includes(null) || providerProposal === undefined) {
-        return { status: 'rejected', reason: 'its stored plan could not be read back' };
-    }
-    const revision = settlePendingProjectWritesAndCaptureRevision();
-    const context = getProjectContext();
-    const rebased = rebaseBulkSetSliceEvidence({
-        evidence,
-        context,
-        revision,
-        earlierCommands: slices.slice(0, position - 1).flatMap((earlier) => earlier?.commands ?? []),
-        recordedFingerprints: new Map(
-            slices.flatMap((stored) =>
-                (stored?.selectors ?? []).flatMap((selector) =>
-                    selector.preconditions.map(
-                        (precondition) => [precondition.stableId, precondition.fingerprint] as const
-                    )
-                )
-            )
-        ),
-    });
-    if (rebased.status === 'rejected') {
-        return rebased;
-    }
-    const grounded = groundCompiledCommandBatch({
-        toolCalls: rebased.evidence.commands,
-        context,
-        prompt: run.request,
-        projectRevision: revision,
-        workflowCapabilityId: undefined,
-        compilerEvidence: rebased.evidence,
-        selectedCompilations: [],
-        transformCommands: [],
-        transformTargetIds: [],
-        creativeAuthority: undefined,
-        providerProposal,
-        requestProtections,
-    });
-    if (grounded.status === 'rejected') {
-        return { status: 'rejected', reason: grounded.rejectionReason };
-    }
-    if (grounded.status === 'clarify') {
-        return { status: 'rejected', reason: grounded.planningOutcome.reason };
-    }
-    if (grounded.status === 'empty') {
-        return { status: 'rejected', reason: 'it no longer grounds to any executable action' };
-    }
-    const plannedSchedule: NonNullable<IntentResult['batchSchedule']> = {
-        schemaVersion: schedule.schemaVersion,
-        kind: schedule.kind,
-        scheduleId: schedule.scheduleId,
-        position,
-        total: schedule.total,
-        totalCommands: schedule.totalCommands,
-        serializedProviderProposal: schedule.serializedProviderProposal,
-        requestProtections: structuredClone(requestProtections),
-        slices: structuredClone(schedule.slices),
-    };
-    return {
-        status: 'grounded',
-        context,
-        revision,
-        result: {
-            actions: grounded.actions,
-            metricGoalState: schedule.metricGoalState,
-            actionCommandGraph: grounded.actionCommandGraph,
-            rawText: run.request,
-            requiresConfirmation: grounded.requiresConfirmation,
-            applicationToolReceipts: structuredClone(run.plan?.applicationToolReceipts ?? []),
-            terminalMeasurementSettlement: run.plan?.terminalMeasurementSettlement,
-            executionMode: 'atomic',
-            providerKnownTargetIds: grounded.providerKnownTargetIds,
-            matchSelectorPredicates:
-                grounded.matchSelectorPredicates.length === 0 ? undefined : grounded.matchSelectorPredicates,
-            providerProposal: grounded.providerProposal ?? undefined,
-            protectionFacts: grounded.protectionFacts,
-            batchSchedule: plannedSchedule,
-        },
-    };
-}
-
 type MaterializedBatch = Extract<ReturnType<typeof materializePromptCommandPlan>, { status: 'prepared' }>;
+
+/**
+ * A preview whose receipts the run's plan cannot keep fails its batch as a failed preview does: the
+ * message keeps no progress line, and the run refuses the batch in a message of its own.
+ */
+function refuseUnkeptPreviewEvidence(input: {
+    run: AgentRun;
+    schedule: AgentRunBatchSchedule;
+    position: number;
+    assistantMessageId: string;
+    liveRun: AgentRun;
+    batchId: string;
+    refusal: AgentRunPlanBoundRefusal;
+}): ScheduledBatchOutcome {
+    settleStoppedBatchPreparation(input.assistantMessageId, input.position, input.schedule.total, input.liveRun);
+    agentRunLifecycle.updateBatchStatus({ runId: input.run.runId, batchId: input.batchId, status: 'failed' });
+    return { status: 'rejected', reason: describeAgentRunPlanBoundRefusal(input.refusal) };
+}
 
 /**
  * A vibe-run batch always waits for approval with a measured preview: the preview renders the live
@@ -245,12 +154,11 @@ async function proposeMeasuredVibeBatch(input: {
     } catch (error) {
         updateChatMessage(input.assistantMessageId, { stoppableRunId: undefined });
         const current = agentRunLifecycle.get(run.runId);
+        // A run still live goes on to refuse this batch in a message of its own; this one keeps no progress line.
+        settleStoppedBatchPreparation(input.assistantMessageId, position, schedule.total, current);
         if (current === null || AGENT_RUN_TERMINAL_PHASES.has(current.phase)) {
-            settleStoppedBatchPreparation(input.assistantMessageId, position, schedule.total, current);
             return { status: 'stopped' };
         }
-        // The run goes on to refuse this batch in a message of its own; this one keeps no progress line.
-        settleStoppedBatchPreparation(input.assistantMessageId, position, schedule.total, current);
         agentRunLifecycle.updateBatchStatus({ runId: run.runId, batchId, status: 'failed' });
         return { status: 'rejected', reason: error instanceof Error ? error.message : String(error) };
     }
@@ -266,11 +174,11 @@ async function proposeMeasuredVibeBatch(input: {
         requireExplicitApproval: true,
         metricGoalState: JSON.stringify(proof.state),
     });
-    recordBatchPreviewEvidence(liveRun, grounded.revision, approval.metricGoalState ?? undefined, proof.receipts, {
-        commandBatch,
-        envelope: parsedCommandBatch.envelope,
-    });
-    persistPromptActionConfirmation({
+    const refusal = admitBatchPreviewEvidence(liveRun, grounded.revision, approval.metricGoalState, proof.receipts);
+    if (refusal !== null) {
+        return refuseUnkeptPreviewEvidence({ ...input, liveRun, batchId, refusal });
+    }
+    const confirmationId = persistPromptActionConfirmation({
         runId: run.runId,
         prompt: run.request,
         assistantMessageId: input.assistantMessageId,
@@ -284,6 +192,7 @@ async function proposeMeasuredVibeBatch(input: {
         protectedUnchanged: input.description.protectedUnchanged,
         protectionFacts: grounded.result.protectionFacts,
         adoptedRecipes: grounded.result.adoptedRecipes,
+        previewReceipts: proof.receipts,
         batchPosition: { index: position, total: schedule.total },
         executionMode: grounded.result.executionMode,
         group: commandGroup,
@@ -300,7 +209,52 @@ async function proposeMeasuredVibeBatch(input: {
             valueChoice: input.valueChoice,
         }),
     });
+    return outcomeOfStoredCard(confirmationId);
+}
+
+/**
+ * A batch waits for approval only on a card the store holds. The store's refusal has already settled
+ * the batch and its message as failed, so the run ends here with the earlier batches kept.
+ */
+function outcomeOfStoredCard(confirmationId: string | null): ScheduledBatchOutcome {
+    if (confirmationId === null) {
+        return { status: 'rejected', reason: 'its card could not be retained for approval' };
+    }
     return { status: 'awaiting-approval' };
+}
+
+/**
+ * Plans the grounded batch onto its run. A plan the planner or the run refuses takes the batch's
+ * progress line off before the refusal propagates, since the run tells that refusal in a message
+ * of its own, exactly as it does a batch refused at grounding.
+ */
+function materializeScheduledBatchPlan(input: {
+    run: AgentRun;
+    schedule: AgentRunBatchSchedule;
+    grounded: GroundedBatch;
+    description: ReturnType<typeof describePendingActionConfirmation>;
+    assistantMessageId: string;
+}): ReturnType<typeof materializePromptCommandPlan> {
+    const { run, schedule, grounded, description, assistantMessageId } = input;
+    try {
+        return materializePromptCommandPlan({
+            userText: run.request,
+            runId: run.runId,
+            assistantMessageId,
+            interactionMode: schedule.interactionMode,
+            trustCeiling: schedule.trustCeiling ?? undefined,
+            resume: undefined,
+            onResumedPlanAccepted: undefined,
+            projectRevision: grounded.revision,
+            context: grounded.context,
+            result: { ...grounded.result, planningOutcome: { kind: 'proposal' } },
+            actionLabels: description.actionLabels,
+            protectedTargetIds: description.protectedUnchanged.map((item) => item.id),
+        });
+    } catch (error) {
+        removeChatMessage(assistantMessageId);
+        throw error;
+    }
 }
 
 /**
@@ -329,20 +283,7 @@ async function dispatchScheduledBatch(
         inheritedProtectedUnchanged: grounded.result.protectionFacts?.protectedUnchanged,
         requestProtectionFacts: grounded.result.protectionFacts,
     });
-    const materialized = materializePromptCommandPlan({
-        userText: run.request,
-        runId: run.runId,
-        assistantMessageId,
-        interactionMode: schedule.interactionMode,
-        trustCeiling: schedule.trustCeiling ?? undefined,
-        resume: undefined,
-        onResumedPlanAccepted: undefined,
-        projectRevision: grounded.revision,
-        context: grounded.context,
-        result: { ...grounded.result, planningOutcome: { kind: 'proposal' } },
-        actionLabels: description.actionLabels,
-        protectedTargetIds: description.protectedUnchanged.map((item) => item.id),
-    });
+    const materialized = materializeScheduledBatchPlan({ run, schedule, grounded, description, assistantMessageId });
     if (materialized.status === 'terminal') {
         await materialized.completion;
         return { status: 'awaiting-approval' };
@@ -363,7 +304,7 @@ async function dispatchScheduledBatch(
         });
     }
     if (compiledActionExecution.requiresConfirmation) {
-        persistPromptActionConfirmation({
+        const confirmationId = persistPromptActionConfirmation({
             runId: run.runId,
             prompt: run.request,
             assistantMessageId,
@@ -384,7 +325,7 @@ async function dispatchScheduledBatch(
             parsedCommandBatch,
             content: description.content,
         });
-        return { status: 'awaiting-approval' };
+        return outcomeOfStoredCard(confirmationId);
     }
     await executeImmediatePromptCommand({
         runId: run.runId,

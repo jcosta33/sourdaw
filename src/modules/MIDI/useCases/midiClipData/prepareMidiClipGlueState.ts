@@ -126,15 +126,15 @@ export function prepareMidiClipGlueState({
             return null;
         }
         const closingLineBeat = closingLineBeatOf(sources, sourceIndex);
+        const glueBeat = source.visibleStartBeat + source.beatOffset;
         const projected = projectMidiClipWindow({
             notes: sourceNotes,
             controlChanges,
             // The carry moves a row to the window start, so each row takes the beat it was recorded at along.
             pitchBends: pitchBends.map((bend) => ({ ...bend, recordedBeat: bend.beat })),
-            window: { ...source, closingLineBeat },
+            window: { ...source, timelineStartBeat: glueBeat, closingLineBeat },
             carriesRegisteredParameterLanes: false,
         });
-        const glueBeat = source.visibleStartBeat + source.beatOffset;
         const registeredParameters = declareGluedRegisteredParameters({
             gluedSoFar: mergedControlChanges,
             sourceControlChanges: controlChanges,

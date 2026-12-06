@@ -16,7 +16,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -34,6 +34,8 @@ import {
     parseLinuxFileSnapshot,
     parseLinuxStartTicks,
 } from '../resourceGuard';
+import { readDarwinProcessBirths } from '../resourceGuardDarwinFileProof';
+import { guardStorageRootFor, type StorageRootFilesystem } from '../resourceGuardDisk';
 import { type ProcessRow } from '../resourceGuardProcessTree';
 import { areTransientProofReasons } from '../resourceGuardProofReasons';
 import {
@@ -85,6 +87,43 @@ function fixture(): string {
     const root = mkdtempSync(join(fixtures, 'storage-'));
     roots.push(root);
     return root;
+}
+
+function isWithin(path: string, directory: string): boolean {
+    const offset = relative(directory, path);
+    return offset === '' || (offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset));
+}
+
+type StorageRootLayout = { layout: string; primary: string; home: string; mounts: Record<string, bigint> };
+
+// Each path belongs to the device of its longest mount-point prefix, as stat reports for a real tree.
+function mountTable(
+    home: string,
+    mounts: Record<string, bigint>,
+    homeTarget = home,
+    files: readonly string[] = []
+): StorageRootFilesystem {
+    const device = (path: string): bigint => {
+        const holder = Object.entries(mounts)
+            .filter(([mount]) => isWithin(path, mount))
+            .sort(([left], [right]) => right.length - left.length)[0];
+        if (holder === undefined) {
+            throw new Error(`no mount holds ${path}`);
+        }
+        return holder[1];
+    };
+    const occupiedPaths = [homeTarget, ...Object.keys(mounts), ...files];
+    return {
+        device,
+        home: () => home,
+        realpath: (path) => (path === home ? homeTarget : path),
+        entry: (path) => {
+            if (!occupiedPaths.some((occupied) => isWithin(occupied, path))) {
+                return undefined;
+            }
+            return { device: device(path), directory: !files.includes(path) };
+        },
+    };
 }
 
 function isAlive(pid: number): boolean {
@@ -587,10 +626,14 @@ function expectMarkedRecovery(
 // Cases here that run the real file census need a host without heavy process churn: that census is
 // fail-closed by contract, so while short-lived processes keep starting it returns unknown, not dead.
 describe('guard-owned temporary storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
-    it('defaults to the canonical Git primary or the non-Git command volume', () => {
+    it('defaults outside the canonical Git primary or the non-Git command directory', () => {
         const commonDirectory = execFileSync('git', ['rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim();
         const primary = dirname(realpathSync(resolve(commonDirectory)));
-        expect(resolveGuardStorageRoot(process.cwd())).toBe(join(primary, '.agents', 'guard-storage'));
+        const storage = resolveGuardStorageRoot(process.cwd());
+        expect(storage).toBe(guardStorageRootFor(primary));
+        expect(storage.endsWith(join('.agents', 'artifacts', 'sourdaw', 'guard-storage'))).toBe(true);
+        expect(isWithin(storage, primary)).toBe(false);
+        expect(isWithin(storage, realpathSync(process.cwd()))).toBe(false);
 
         const root = fixture();
         const observed = execFileSync(
@@ -607,7 +650,96 @@ describe('guard-owned temporary storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, 
                 stdio: ['ignore', 'pipe', 'pipe'],
             }
         );
-        expect(JSON.parse(observed)).toBe(join(realpathSync(root), '.agents', 'guard-storage'));
+        expect(JSON.parse(observed)).toBe(guardStorageRootFor(realpathSync(root)));
+        expect(isWithin(JSON.parse(observed), realpathSync(root))).toBe(false);
+    });
+
+    it.each<StorageRootLayout & { homeTarget?: string; expected: string }>([
+        {
+            layout: 'a checkout drive mounted apart from home',
+            primary: '/Volumes/Development/sourdaw',
+            home: '/Users/me',
+            mounts: { '/': 1n, '/Volumes/Development': 2n },
+            expected: '/Volumes/Development/.agents/artifacts/sourdaw/guard-storage',
+        },
+        {
+            layout: 'a checkout nested below its drive mount point',
+            primary: '/mnt/work/projects/sourdaw',
+            home: '/home/me',
+            mounts: { '/': 1n, '/mnt/work': 2n },
+            expected: '/mnt/work/.agents/artifacts/sourdaw/guard-storage',
+        },
+        {
+            layout: 'a checkout on the drive that holds home',
+            primary: '/home/me/dev/sourdaw',
+            home: '/home/me',
+            mounts: { '/': 1n, '/home': 2n },
+            expected: '/home/me/.agents/artifacts/sourdaw/guard-storage',
+        },
+        {
+            layout: 'a checkout beside home on one drive',
+            primary: '/srv/sourdaw',
+            home: '/home/me',
+            mounts: { '/': 1n },
+            expected: '/home/me/.agents/artifacts/sourdaw/guard-storage',
+        },
+        {
+            layout: 'a home reached through a link onto the checkout drive',
+            primary: '/Volumes/Development/sourdaw',
+            home: '/Users/me',
+            homeTarget: '/Volumes/Development/me',
+            mounts: { '/': 1n, '/Volumes/Development': 2n },
+            expected: '/Volumes/Development/me/.agents/artifacts/sourdaw/guard-storage',
+        },
+    ])('places storage in the artifacts root for $layout', ({ primary, home, homeTarget, mounts, expected }) => {
+        const storage = guardStorageRootFor(primary, mountTable(home, mounts, homeTarget));
+        expect(storage).toBe(expected);
+        expect(isWithin(storage, primary)).toBe(false);
+    });
+
+    it.each<StorageRootLayout>([
+        {
+            layout: 'a checkout that is its own drive mount point',
+            primary: '/Volumes/Sourdaw',
+            home: '/Users/me',
+            mounts: { '/': 1n, '/Volumes/Sourdaw': 2n },
+        },
+        {
+            layout: 'a checkout that is the home directory',
+            primary: '/home/me',
+            home: '/home/me',
+            mounts: { '/': 1n },
+        },
+        {
+            layout: 'a home directory inside the checkout',
+            primary: '/work/sourdaw',
+            home: '/work/sourdaw/home',
+            mounts: { '/': 1n },
+        },
+    ])('refuses $layout instead of storing inside the checkout', ({ primary, home, mounts }) => {
+        expect(() => guardStorageRootFor(primary, mountTable(home, mounts))).toThrow(
+            `guard storage would land inside the checkout ${primary}`
+        );
+    });
+
+    it.each([
+        { home: '/home/linked', checkout: '/home/linked' },
+        { home: '/home/linked/private/profile', checkout: '/home/linked' },
+    ])('rejects linked-worktree storage when home is $home', ({ home, checkout }) => {
+        const filesystem = mountTable(home, { '/': 1n }, home, [join(checkout, '.git')]);
+        expect(() => guardStorageRootFor('/work/sourdaw', filesystem)).toThrow(
+            `guard storage would land inside the checkout ${checkout}`
+        );
+    });
+
+    it('rejects an artifact mount on another volume before guard storage exists', () => {
+        const home = '/home/me';
+        const artifacts = join(home, '.agents', 'artifacts');
+        const filesystem = mountTable(home, { '/': 1n, [artifacts]: 2n });
+        expect(filesystem.entry(join(artifacts, 'sourdaw', 'guard-storage'))).toBeUndefined();
+        expect(() => guardStorageRootFor('/work/sourdaw', filesystem)).toThrow(
+            `guard storage ancestor ${artifacts} is on a different volume than the checkout /work/sourdaw`
+        );
     });
 
     it('owns all child temp paths before startup and removes them after normal exit', async () => {
@@ -3124,7 +3256,6 @@ describe('storage ownership recovery', { timeout: GUARDED_CASE_TIMEOUT_MS }, () 
                     'closing ps command',
                     'closing ps fields',
                     'missing identity',
-                    'changed UID',
                     'whole command',
                     'whole fields',
                     'scoped command',
@@ -3155,8 +3286,7 @@ describe('storage ownership recovery', { timeout: GUARDED_CASE_TIMEOUT_MS }, () 
                 if(command==='ps'){
                     if(args[0]==='-p'){
                         if(diagnosed&&failure==='missing identity')return failed(true);
-                        if(diagnosed&&failure==='changed UID'){failureReached=true;stdout=(uid+1)+' S\\n'}
-                        else stdout=uid+' S\\n';
+                        stdout=uid+' S\\n';
                     }else if(args[1]==='pid=,ppid=,uid='){
                         if(failure==='parent command')return failed(true);
                         if(failure==='parent fields')return failed(false);
@@ -3182,7 +3312,7 @@ describe('storage ownership recovery', { timeout: GUARDED_CASE_TIMEOUT_MS }, () 
                         if(failure==='whole command')return failed(true);
                         if(failure==='whole fields')return failed(false);
                         if(failure==='thrown command'){failureReached=true;throw Error('inspection unavailable')}
-                        const missing=['missing identity','changed UID','scoped command','scoped fields','parent command','parent fields'].includes(failure);
+                        const missing=['missing identity','scoped command','scoped fields','parent command','parent fields'].includes(failure);
                         stdout=entry(pid)+(missing?'':entry(missed));
                     }
                 }else throw Error('unexpected command '+command);
@@ -3220,6 +3350,114 @@ describe('storage ownership recovery', { timeout: GUARDED_CASE_TIMEOUT_MS }, () 
         expect(observed.released).toBe(false);
         expect(observed.retained).toBe(true);
     });
+
+    // lsof lists a forked same-UID process, then is refused its files once it execs a set-user-ID
+    // binary such as another guard's `ps`. Every simulated lsof call costs 100 ms. At the deadline
+    // the process lists still name the departed process, so only the reason separates the rows.
+    it.skipIf(process.getuid === undefined).each([
+        { route: 'whole', departure: 'exited', ending: 'complete', state: 'dead', reason: 'none' },
+        { route: 'whole', departure: 'changed UID', ending: 'complete', state: 'dead', reason: 'none' },
+        { route: 'whole', departure: 'exited', ending: 'holder', state: 'alive', reason: 'none' },
+        { route: 'whole', departure: 'exited', ending: 'deadline', state: 'unknown', reason: 'left' },
+        { route: 'whole', departure: 'changed UID', ending: 'deadline', state: 'unknown', reason: 'left' },
+        { route: 'whole', departure: 'stays', ending: 'deadline', state: 'unknown', reason: 'whole stable' },
+        { route: 'scoped', departure: 'exited', ending: 'complete', state: 'dead', reason: 'none' },
+        { route: 'scoped', departure: 'changed UID', ending: 'complete', state: 'dead', reason: 'none' },
+        { route: 'scoped', departure: 'changed UID', ending: 'holder', state: 'alive', reason: 'none' },
+        { route: 'scoped', departure: 'exited', ending: 'deadline', state: 'unknown', reason: 'exited' },
+        { route: 'scoped', departure: 'changed UID', ending: 'deadline', state: 'unknown', reason: 'other UID' },
+        { route: 'scoped', departure: 'stays', ending: 'deadline', state: 'unknown', reason: 'scoped stable' },
+    ])(
+        'classifies a Darwin $route refusal whose process $departure by the $ending observation',
+        async ({ route, departure, ending, state, reason }) => {
+            const root = fixture();
+            chmodSync(root, 0o700);
+            const program = `
+                import childProcess from 'node:child_process';
+                import os from 'node:os';
+                import {syncBuiltinESMExports} from 'node:module';
+                import {existsSync} from 'node:fs';
+                const route=${JSON.stringify(route)},departure=${JSON.stringify(departure)},ending=${JSON.stringify(ending)};
+                const uid=process.getuid(),pid=process.pid,missed=pid+100000;
+                let now=0,refused=false,temp;
+                const departed=()=>refused&&departure!=='stays';
+                os.platform=()=> 'darwin';
+                Date.now=()=>now;
+                process.kill=(target)=>{
+                    if(target===missed&&departed()&&departure==='exited'){
+                        const error=Error('gone');
+                        error.code='ESRCH';
+                        throw error;
+                    }
+                    return true;
+                };
+                const entry=(owner,path)=>'p'+owner+'\\0\\nfcwd\\0tDIR\\0n'+path+'\\0\\n';
+                // The record shape macOS lsof printed for a forked shell mid-exec of /bin/ps.
+                const refusal=()=>{refused=true;return 'p'+missed+'\\0\\nftxt\\0nregion info error: Operation not permitted\\0\\nferr\\0nFD info error: Operation not permitted\\0\\n'};
+                childProcess.spawnSync=(command,args)=>{
+                    let stdout;
+                    if(command==='ps'){
+                        if(args[0]==='-p'){
+                            if(Number(args[1])===missed&&departed()){
+                                if(departure==='exited')return {status:1,stdout:'',stderr:''};
+                                stdout='0 S\\n';
+                            }else stdout=uid+' S\\n';
+                        }else if(args[1]==='pid=,uid='){
+                            stdout=pid+' '+uid+'\\n';
+                            if(!departed()||ending==='deadline')stdout+=missed+' '+uid+'\\n';
+                            else if(departure==='changed UID')stdout+=missed+' 0\\n';
+                        }else throw Error('unexpected ps '+args.join(' '));
+                    }else if(command==='lsof'){
+                        now+=100;
+                        const scoped=args.includes('-p');
+                        if(scoped)stdout=refusal();
+                        else if(route==='whole'&&(!refused||ending==='deadline'))stdout=entry(pid,'/outside')+refusal();
+                        else stdout=entry(pid,departed()&&ending==='holder'?temp:'/outside');
+                    }else throw Error('unexpected command '+command);
+                    return {status:0,stdout,stderr:''};
+                };
+                syncBuiltinESMExports();
+                const {storageFileState}=await import(${JSON.stringify(guardPath)});
+                const {createGuardStorage}=await import(${JSON.stringify(storagePath)});
+                const {areTransientProofReasons}=await import(${JSON.stringify(resolve('scripts/resourceGuardProofReasons.ts'))});
+                const reasons=[];
+                const ports={identityState:()=> 'dead',sessionState:(_owner,original,current=original)=>storageFileState([original,current],[],value=>reasons.push(value))};
+                const storage=createGuardStorage({root:${JSON.stringify(join(root, 'storage'))},token:${JSON.stringify(randomUUID())},owner:${JSON.stringify(fakeOwner)},ports});
+                temp=storage.tempDirectory;
+                const state=storageFileState([temp],[],value=>reasons.push(value));
+                const initial={state,reasons:[...reasons],missed,transient:areTransientProofReasons(reasons)};
+                now=0;
+                const released=await storage.release(true);
+                console.log(JSON.stringify({initial,released,retained:existsSync(temp)}));
+            `;
+            const observed: {
+                initial: { state: string; reasons: string[]; missed: number; transient: boolean };
+                released: boolean;
+                retained: boolean;
+            } = JSON.parse(
+                execFileSync(process.execPath, ['--input-type=module', '-e', program], {
+                    cwd: root,
+                    encoding: 'utf8',
+                    timeout: 10_000,
+                })
+            );
+            const missed = observed.initial.missed;
+            const detail = `pid=${missed}:fd=txt:type=missing:name=text:match=operation-not-permitted`;
+            const expectedReasons = new Map<string, string[]>([
+                ['none', []],
+                ['left', [`lsof-inspected-pid-left:${detail}`]],
+                ['exited', [`lsof-missed-pid-exited:count=1:pid=${missed}`]],
+                ['other UID', [`lsof-live-pid-missing:count=1:pid/uid/state=${missed}/0/S`]],
+                ['whole stable', [`lsof-fields-unusable:file-inspection-diagnostic:${detail}`]],
+                ['scoped stable', [`lsof-scoped-fields-unusable:file-inspection-diagnostic:${detail}`]],
+            ]);
+            expect(observed.initial.state).toBe(state);
+            expect(observed.initial.reasons).toEqual(expectedReasons.get(reason));
+            expect(observed.initial.transient).toBe(!['none', 'whole stable', 'scoped stable'].includes(reason));
+            expect(observed.released).toBe(state === 'dead');
+            expect(observed.retained).toBe(state !== 'dead');
+        }
+    );
 
     // Each newborn is first missed by a whole catalog and by its PID-scoped read, so only a later
     // whole catalog covers it. Every simulated lsof call costs 100 ms of the five-second deadline.
@@ -4103,6 +4341,65 @@ process.stdout.write(catalog);
         20_000
     );
 
+    it.skipIf(process.platform !== 'darwin').each([
+        { scenario: 'the same pre-existing holder surrounds the catalog', before: 8, after: 8, qualified: true },
+        { scenario: 'the PID acquired a new start before the closing check', before: 8, after: 9, qualified: false },
+        { scenario: 'a holder started in the same second as the guard', before: 10, after: 10, qualified: false },
+        { scenario: 'a second holder started after the guard', before: 8, after: 8, qualified: false, mixed: true },
+        { scenario: 'a tracked PID predated the guard', before: 8, after: 8, qualified: false, tracked: true },
+        {
+            scenario: 'an ostensibly older PID was absent before spawn',
+            before: 8,
+            after: 8,
+            qualified: false,
+            newPid: true,
+        },
+    ])('retains a Darwin descriptor when $scenario', async ({ before, after, qualified, mixed, tracked, newPid }) => {
+        const root = fixture();
+        const reasons: string[] = [];
+        const storage = censusStorage(root, reasons);
+        const holder = spawnResident(outsideDirectory(root));
+        const other = mixed ? spawnResident(root) : undefined;
+        const held = join(storage.tempDirectory, 'Sourdaw.app', 'Contents', 'Resources', 'app.asar');
+        const { bin } = darwinCensusFixture(
+            root,
+            { holder, other, held, before, after },
+            {
+                listed: 'fixture.other===undefined?[fixture.holder]:[fixture.holder,fixture.other]',
+                afterListing: `if(args[1]==='pid=,lstart='){
+                const start=(pid,second)=>pid+' Tue Dec 1 12:00:'+String(second).padStart(2,'0')+' 2026\\n';
+                process.stdout.write(start(fixture.runner,10));
+                process.stdout.write(start(fixture.holder,fs.existsSync(fixture.log)?fixture.after:fixture.before));
+                if(fixture.other!==undefined)process.stdout.write(start(fixture.other,11));
+                process.exit(0);
+            }`,
+                lsof: `if(!scoped){
+                const descriptor=(pid)=>'p'+pid+'\\0\\nf3\\0tREG\\0n'+fixture.held+'\\0\\n';
+                catalog+=descriptor(fixture.holder);
+                if(fixture.other!==undefined)catalog+=descriptor(fixture.other);
+            }`,
+            }
+        );
+        const state = await withCensusPath(bin, () => {
+            const beforeSpawn = readDarwinProcessBirths(Date.now() + 1_000);
+            expect(beforeSpawn?.has(holder)).toBe(true);
+            if (newPid) {
+                beforeSpawn?.delete(holder);
+            }
+            return storageFileState(
+                [storage.tempDirectory],
+                tracked ? [holder] : [],
+                (reason) => reasons.push(reason),
+                process.pid,
+                undefined,
+                beforeSpawn
+            );
+        });
+        expect(state, reasons.join('; ')).toBe('alive');
+        expect(reasons).toEqual(qualified ? [`darwin-external-file-holders:pid=${holder}`] : []);
+        expect(existsSync(storage.tempDirectory)).toBe(true);
+    });
+
     it.skipIf(process.platform !== 'darwin')(
         'never pools coverage across catalogs that alternately omit two live same-UID processes',
         async () => {
@@ -4745,7 +5042,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
 
     it('accepts complete Darwin fileport records without bypassing uncertain fields', async () => {
         const catalog = 'p10\0\nffp.\0tREG\0n/outside/held\0\n';
-        expect(parseLsofCensus(catalog)).toEqual({ pids: new Set([10]), paths: ['/outside/held'] });
+        expect(parseLsofCensus(catalog)).toEqual({ pids: new Set([10]), files: [{ pid: 10, path: '/outside/held' }] });
         for (const fields of [
             'ffp',
             'ffp..',
@@ -4859,7 +5156,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                     if (census === undefined) {
                         return 'unknown';
                     }
-                    return census.paths.some((path) => referencesStoragePath(path, [temp])) ? 'alive' : 'dead';
+                    return census.files.some(({ path }) => referencesStoragePath(path, [temp])) ? 'alive' : 'dead';
                 },
             });
             for (const name of ['no info.txt', 'Permission denied', 'Operation not permitted']) {
@@ -4868,7 +5165,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                 expect(parseLsofCensus(`p123\0\nf3\0t${type}\0n${path}\0\n`, (reason) => reasons.push(reason))).toEqual(
                     {
                         pids: new Set([123]),
-                        paths: [path],
+                        files: [{ pid: 123, path }],
                     }
                 );
                 expect(reasons).toEqual([]);
@@ -4924,7 +5221,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         const catalog = `p10\0\nf5\0tLINK\0n${link}\0\nf6\0tREG\0n/outside/file\0\nf7\0tDIR\0n/outside/directory\0\n`;
         expect(parseLsofCensus(catalog)).toEqual({
             pids: new Set([10]),
-            paths: [link, '/outside/file', '/outside/directory'],
+            files: [link, '/outside/file', '/outside/directory'].map((path) => ({ pid: 10, path })),
         });
     });
 
@@ -4945,10 +5242,13 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
 
     it('parses complete NUL file records and rejects malformed, truncated or opaque file evidence', () => {
         const valid = 'p10\0\nfcwd\0tDIR\0n/owned/tmp\0\nf3\0tREG\0n/owned/tmp/held\0\n';
-        expect(parseLsofCensus(valid)).toEqual({ pids: new Set([10]), paths: ['/owned/tmp', '/owned/tmp/held'] });
+        expect(parseLsofCensus(valid)).toEqual({
+            pids: new Set([10]),
+            files: ['/owned/tmp', '/owned/tmp/held'].map((path) => ({ pid: 10, path })),
+        });
         expect(parseLsofCensus('p10\0\nftwd\0tDIR\0n/owned/tmp\0\n')).toEqual({
             pids: new Set([10]),
-            paths: ['/owned/tmp'],
+            files: [{ pid: 10, path: '/owned/tmp' }],
         });
         const missingType = 'p10\0\nf3\0n/owned/tmp/held\0\n';
         const reasons: string[] = [];
@@ -4991,7 +5291,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
     it('accepts only the three-digit truncated form of descriptors numbered 10000 and above', () => {
         expect(parseLsofCensus('p10\0\nf*042\0tREG\0n/owned/tmp/held\0\n')).toEqual({
             pids: new Set([10]),
-            paths: ['/owned/tmp/held'],
+            files: [{ pid: 10, path: '/owned/tmp/held' }],
         });
         for (const descriptor of ['f*', 'f*12', 'f*1234', 'f*abc', 'f**12']) {
             const reasons: string[] = [];
@@ -5000,6 +5300,43 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
             ).toBeUndefined();
             expect(reasons).toEqual(['invalid-descriptor']);
         }
+    });
+
+    it.each([
+        {
+            records:
+                'ftxt\0nregion info error: Operation not permitted\0\nferr\0nFD info error: Operation not permitted',
+            reason: 'file-inspection-diagnostic',
+            detail: 'pid=123:fd=txt:type=missing:name=text:match=operation-not-permitted',
+        },
+        {
+            records: 'fcwd\0tDIR\0n/outside\0\nferr\0nFD info error: Operation not permitted',
+            reason: 'file-inspection-diagnostic',
+            detail: 'pid=123:fd=err:type=missing:name=text:match=operation-not-permitted',
+        },
+        { records: 'fcwd\0tDIR\0n/outside\0\nferr\0nFD info error: unexpected', reason: 'invalid-descriptor' },
+        { records: 'ferr\0tREG\0n/outside/held', reason: 'invalid-descriptor' },
+    ])('reports a refused Darwin process as $reason', ({ records, reason, detail }) => {
+        const reports: { reason: string; detail: string | undefined; pid: number | undefined }[] = [];
+        expect(
+            parseLsofCensus(`p123\0\n${records}\0\n`, (value, valueDetail, pid) =>
+                reports.push({ reason: value, detail: valueDetail, pid })
+            )
+        ).toBeUndefined();
+        expect(reports).toEqual([
+            detail === undefined ? { reason, detail: undefined, pid: undefined } : { reason, detail, pid: 123 },
+        ]);
+    });
+
+    it('lets only an inspected process that left the account warn instead of failing', () => {
+        const detail = 'pid=123:fd=txt:type=missing:name=text:match=operation-not-permitted';
+        expect(areTransientProofReasons([`lsof-inspected-pid-left:${detail}`])).toBe(true);
+        expect(
+            areTransientProofReasons([
+                `lsof-inspected-pid-left:${detail}`,
+                `lsof-fields-unusable:file-inspection-diagnostic:${detail}`,
+            ])
+        ).toBe(false);
     });
 
     it('keeps whole and scoped inspection diagnostics outside warning-success proof reasons', () => {
@@ -5825,6 +6162,56 @@ describe('unproved guard storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         }
     );
 
+    it.each([
+        {
+            prior: 'external holders',
+            status: 0,
+            first: ['alive', 'darwin-external-file-holders:pid=42'],
+            retained: true,
+        },
+        {
+            prior: 'external holders and nonzero exit',
+            status: 7,
+            first: ['alive', 'darwin-external-file-holders:pid=42'],
+            retained: false,
+        },
+        { prior: 'an unclassified live holder', status: 0, first: ['alive'], retained: false },
+        { prior: 'a refused census', status: 0, first: ['unknown', 'session-reference-unavailable'], retained: false },
+    ] as const)(
+        'keeps foreign-held storage without hiding a failed run after $prior',
+        async ({ first, status, retained }) => {
+            const root = fixture();
+            const borrowers = 'darwin-external-file-holders:pid=42';
+            const { code, lines, result } = await runCli(root, {
+                args: ['-e', `process.exitCode=${status}`],
+                storageHost: censusSequence([...first], ['alive', borrowers]),
+            });
+            expect(result?.code).toBe(status);
+            expect(code).toBe(retained ? 0 : 1);
+            expect(result?.reason).toBe(retained ? undefined : 'leak');
+            expect(existsSync(guardFailureReceiptPath(root, 'agent-1-lane'))).toBe(!retained);
+            const paths = readdirSync(join(root, 'storage')).filter((name) => name !== '.claims');
+            expect(paths).toHaveLength(1);
+            const payload = join(root, 'storage', paths[0] ?? 'missing');
+            expect(existsSync(join(payload, 'tmp', 'package.json'))).toBe(true);
+            expect(result?.retainedStorage).toEqual(retained ? { path: payload, reason: borrowers } : undefined);
+            expect(lines.some((line) => line.includes(`warning: guard storage retained`))).toBe(retained);
+        }
+    );
+
+    it('fails closed when the retained foreign-held storage no longer matches its owner record', async () => {
+        const root = fixture();
+        const { code, result } = await runCli(root, {
+            args: ['-e', 'process.exitCode=0'],
+            storageHost: censusReporting('alive', 'darwin-external-file-holders:pid=42'),
+            storageFactory: tamperedRecord,
+        });
+        expect(code).toBe(1);
+        expect(result?.reason).toBe('leak');
+        expect(result?.retainedStorage).toBeUndefined();
+        expect(existsSync(guardFailureReceiptPath(root, 'agent-1-lane'))).toBe(true);
+    });
+
     it('leaves cleanupUnproved unset when the tree exit and storage release are proved', async () => {
         const root = fixture();
         const { code, result } = await runCli(root, { args: ['-e', 'process.exitCode=0'] });
@@ -5937,6 +6324,23 @@ describe('unproved guard storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         expect(code).toBe(0);
         expect(result?.retainedStorage?.reason).toBe('file-census-time-bound');
         expect(lines.some((line) => line.includes('warning: guard storage retained'))).toBe(true);
+        expect(existsSync(guardFailureReceiptPath(root, 'agent-1-lane'))).toBe(false);
+    });
+
+    it('warns instead of failing when every catalog was refused by a process that left the account', async () => {
+        const root = fixture();
+        const left = 'lsof-inspected-pid-left:pid=11:fd=cwd:type=missing:name=text:match=operation-not-permitted';
+        const { code, lines, result } = await runCli(root, {
+            args: ['-e', 'process.exitCode=0'],
+            storageHost: censusSequence(['unknown', left], ['unknown', left]),
+        });
+        expect(result?.reason).toBeUndefined();
+        expect(code).toBe(0);
+        expect(result?.retainedStorage?.reason).toBe(left);
+        expect(existsSync(result?.retainedStorage?.path ?? '')).toBe(true);
+        expect(lines.some((line) => line.includes(`warning: guard storage retained, not proved free (${left})`))).toBe(
+            true
+        );
         expect(existsSync(guardFailureReceiptPath(root, 'agent-1-lane'))).toBe(false);
     });
 

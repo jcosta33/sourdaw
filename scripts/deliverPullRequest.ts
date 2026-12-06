@@ -6,6 +6,24 @@ import { join, resolve } from 'node:path';
 
 import { runCleanup } from './cleanupLanes.ts';
 import {
+    GITHUB_ACTIONS_APP_NODE_ID,
+    isNullableString,
+    isPositiveInteger,
+    isRecord,
+    readCountedRestItems,
+    readPaginatedRestPages,
+} from './deliverGithubRest.ts';
+import {
+    dispatchRequiredLedgerMeasurement,
+    LedgerMeasurementDispatchRequired,
+    sweepLedgerMeasurementRefsAfterDelivery,
+    validateLintLedgerCrossing,
+    type LedgerMeasurementReadPort,
+    type LedgerMeasurementRefPort,
+} from './deliverLedgerMeasurement.ts';
+import { ledgerMeasurementReadShellPort, ledgerMeasurementRefShellPort } from './deliverLedgerMeasurementShell.ts';
+import { refreshCommitGraph, trustedDeliveryGitEnv } from './deliveryGit.ts';
+import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
     DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
@@ -17,6 +35,7 @@ import {
     authenticateTrackerAuthor,
     GITHUB_HTTPS_REMOTE,
     isAuthorBotNodeId,
+    parseJson,
     REQUIRED_BASE_BRANCH,
     REQUIRED_REPOSITORY,
     resolvePrimaryRoot,
@@ -25,7 +44,7 @@ import {
     type MintPermissions,
 } from './githubAppIdentity.ts';
 import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
-import { lintLedgerCrossingRefusal, readLintLedgerCrossing, type LintLedgerCrossing } from './lintLedgerCrossing.ts';
+import { readLintLedgerCrossing, type LintLedgerCrossing } from './lintLedgerCrossing.ts';
 import {
     assertConventionalSubject,
     assertPullRequestBody,
@@ -140,45 +159,46 @@ export type GateProvenanceFacts = {
     }>;
 };
 
-export type DeliveryPort = CheckEvidencePort & {
-    fetch: () => void;
-    /**
-     * Read from fetched object data only: the paths a lint ledger binds that the head and the
-     * fetched `origin/main` both changed since their merge base.
-     */
-    lintLedgerCrossing: (headRefOid: string) => LintLedgerCrossing;
-    pullRequest: (number: number) => PullRequestSnapshot;
-    reviewState: (number: number, expectedHead: string) => ReviewState;
-    reviewBundleDeliveryAuthorization: (number: number, head: string) => DeliveryAuthorizationBinding;
-    dependents: (baseBranch: string) => StackedPullRequest[];
-    repositoryDeletesMergedBranches: () => boolean;
-    /** The full message of a commit on the repository, exactly as GitHub stores it. */
-    mergeCommitMessage: (oid: string) => string;
-    /**
-     * `expectedMessage` pins the squash commit body. Without it GitHub composes the message from the
-     * live pull-request body at merge time, so an edit landing after the final validated read would
-     * reach history unvalidated.
-     */
-    merge: (
-        number: number,
-        expectedHead: string,
-        hasDependents: boolean,
-        expectedTitle?: string,
-        expectedMessage?: string
-    ) => void;
-    retarget: (number: number, baseBranch: string) => void;
-    deliveryReceipts: (number: number) => DeliveryReceiptComment[];
-    deliveryReceiptProof: (number: number) => DeliveryReceiptProof;
-    addDeliveryReceipt: (number: number, body: string) => DeliveryReceiptComment;
-    readDeliveryReceiptAuthority: (number: number) => PersistedDeliveryReceiptAuthority | undefined;
-    writeDeliveryReceiptAuthority: (
-        number: number,
-        authority: PersistedDeliveryReceiptAuthority,
-        expectedCurrent?: DeliveryReceiptAuthorityExpectation
-    ) => void;
-    clearDeliveryReceiptAuthority: (number: number, expectedCurrent?: DeliveryReceiptAuthorityExpectation) => void;
-    log: (message: string) => void;
-};
+export type DeliveryPort = CheckEvidencePort &
+    LedgerMeasurementReadPort & {
+        fetch: () => void;
+        /**
+         * Read from fetched object data only: the paths a lint ledger binds that the head and the
+         * fetched `origin/main` both changed since their merge base.
+         */
+        lintLedgerCrossing: (headRefOid: string) => LintLedgerCrossing;
+        pullRequest: (number: number) => PullRequestSnapshot;
+        reviewState: (number: number, expectedHead: string) => ReviewState;
+        reviewBundleDeliveryAuthorization: (number: number, head: string) => DeliveryAuthorizationBinding;
+        dependents: (baseBranch: string) => StackedPullRequest[];
+        repositoryDeletesMergedBranches: () => boolean;
+        /** The full message of a commit on the repository, exactly as GitHub stores it. */
+        mergeCommitMessage: (oid: string) => string;
+        /**
+         * `expectedMessage` pins the squash commit body. Without it GitHub composes the message from the
+         * live pull-request body at merge time, so an edit landing after the final validated read would
+         * reach history unvalidated.
+         */
+        merge: (
+            number: number,
+            expectedHead: string,
+            hasDependents: boolean,
+            expectedTitle?: string,
+            expectedMessage?: string
+        ) => void;
+        retarget: (number: number, baseBranch: string) => void;
+        deliveryReceipts: (number: number) => DeliveryReceiptComment[];
+        deliveryReceiptProof: (number: number) => DeliveryReceiptProof;
+        addDeliveryReceipt: (number: number, body: string) => DeliveryReceiptComment;
+        readDeliveryReceiptAuthority: (number: number) => PersistedDeliveryReceiptAuthority | undefined;
+        writeDeliveryReceiptAuthority: (
+            number: number,
+            authority: PersistedDeliveryReceiptAuthority,
+            expectedCurrent?: DeliveryReceiptAuthorityExpectation
+        ) => void;
+        clearDeliveryReceiptAuthority: (number: number, expectedCurrent?: DeliveryReceiptAuthorityExpectation) => void;
+        log: (message: string) => void;
+    };
 
 /**
  * What the head's review bundle says about delivery authorization (#4584, #3376, spec #3367 AC-005).
@@ -461,18 +481,6 @@ function validatePullRequest(
     }
 }
 
-/**
- * The ruleset is non-strict, so `Gate` measured the head merged into an older `main`. Lint ledgers
- * bind exact per-file figures, and a file both sides changed since the merge base can combine two
- * green measurements into a red `main`; a fresh `Gate` on a head carrying current `main` decides it.
- */
-function validateLintLedgerCrossing(pullRequest: PullRequestSnapshot, port: DeliveryPort): void {
-    const refusal = lintLedgerCrossingRefusal(pullRequest.number, port.lintLedgerCrossing(pullRequest.headRefOid));
-    if (refusal !== undefined) {
-        fail(refusal);
-    }
-}
-
 function validateCiAdmission(pullRequest: PullRequestSnapshot, checks: CheckEvidencePort, mode: CiAdmissionMode): void {
     if (mode === 'advisory') {
         validateAdvisoryMergeGate(pullRequest, checks);
@@ -482,8 +490,6 @@ function validateCiAdmission(pullRequest: PullRequestSnapshot, checks: CheckEvid
     validateGateProvenance(pullRequest, checks.gateProvenance(pullRequest.number, pullRequest.headRefOid));
 }
 
-/** GitHub Actions' immutable app node id; the app's slug and name are display only. */
-const GITHUB_ACTIONS_APP_NODE_ID = 'MDM6QXBwMTUzNjg=';
 /**
  * The health-gates.yml `scope` job, which a draft run skips by design. A draft run's `Gate` fails
  * without having judged anything, so only a failed attempt whose scope job did not skip is a verdict.
@@ -935,10 +941,6 @@ type WorkflowJobs = Record<string, WorkflowJob>;
  */
 type CalledWorkflow = { name?: unknown; jobs: WorkflowJobs } | { unreadable: string };
 type CalledWorkflows = Record<string, CalledWorkflow>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function failUnreadableWorkflow(reason: string): never {
     return fail(`cannot read ${HEALTH_GATES_WORKFLOW_PATH} to determine which checks gate the merge: ${reason}`);
@@ -3128,10 +3130,11 @@ function deliverPullRequestWithCiAdmission(
     validateBaseBranch(initial);
     const initialTrackerTarget = trackerCompletionTarget(initial);
     validatePullRequest(initial, port, ciAdmissionMode);
-    validateLintLedgerCrossing(initial, port);
     const initialReview = port.reviewState(number, initial.headRefOid);
     validateReview(number, initialReview);
     validateDeliveryAuthorization(initial, initialReview, port);
+    // After the review checks: a dispatch runs the approved head's code in main's scope.
+    validateLintLedgerCrossing(initial, port);
 
     const dependents = port.dependents(initial.headRefName).filter((candidate) => candidate.number !== number);
     if (dependents.length > 0 && port.repositoryDeletesMergedBranches()) {
@@ -3203,11 +3206,11 @@ function deliverPullRequestWithCiAdmission(
                 validateStableTrackerTarget(number, initialTrackerTarget, finalTrackerTarget);
                 validateStablePullRequest(initial, finalSnapshot);
                 validatePullRequest(finalSnapshot, port, ciAdmissionMode);
-                validateLintLedgerCrossing(finalSnapshot, port);
                 validateBaseBranch(finalSnapshot);
                 const finalReview = port.reviewState(number, finalSnapshot.headRefOid);
                 validateReview(number, finalReview);
                 validateDeliveryAuthorization(finalSnapshot, finalReview, port);
+                validateLintLedgerCrossing(finalSnapshot, port);
                 const finalDependents = port
                     .dependents(finalSnapshot.headRefName)
                     .filter((candidate) => candidate.number !== number);
@@ -3352,14 +3355,6 @@ export function run(command: string, args: string[]): void {
             throw new Error(`${command} failed with exit ${result.status ?? 'signal'}: ${stderr}`);
         }
         throw new Error(`${command} failed with exit ${result.status ?? 'signal'}`);
-    }
-}
-
-function parseJson<Value>(value: string, label: string): Value {
-    try {
-        return JSON.parse(value) as Value;
-    } catch (error) {
-        throw new Error(`${label} returned invalid JSON`, { cause: error });
     }
 }
 
@@ -3829,50 +3824,6 @@ function readRequiredStatusCheckContexts(repository: string, shell: ShellRunner)
     return [...new Set(requiredStatusCheckArrays.flat().map((check) => check.context))];
 }
 
-function readPaginatedRestPages(shell: Pick<ShellRunner, 'capture'>, path: string, label: string): unknown[] {
-    const pages = parseJson<unknown>(shell.capture('gh', ['api', '--paginate', '--slurp', path]), label);
-    if (!Array.isArray(pages) || pages.length === 0) {
-        fail(`${label} is unreadable`);
-    }
-    return pages;
-}
-
-/** Every item of a `{ total_count, <key>: [] }` listing, refused unless the pages add up to the total. */
-function readCountedRestItems(
-    shell: Pick<ShellRunner, 'capture'>,
-    path: string,
-    key: string,
-    label: string
-): Record<string, unknown>[] {
-    let total: number | undefined;
-    const items: unknown[] = [];
-    for (const page of readPaginatedRestPages(shell, path, label)) {
-        if (!isRecord(page) || !Number.isSafeInteger(page.total_count) || !Array.isArray(page[key])) {
-            fail(`${label} is unreadable`);
-        }
-        if (total !== undefined && total !== page.total_count) {
-            fail(`${label} changed while it was read`);
-        }
-        total = page.total_count as number;
-        items.push(...(page[key] as unknown[]));
-    }
-    if (items.length !== total) {
-        fail(`${label} is incomplete: ${items.length} of ${String(total)} item(s) read`);
-    }
-    if (!items.every(isRecord)) {
-        fail(`${label} is unreadable`);
-    }
-    return items;
-}
-
-function isPositiveInteger(value: unknown): value is number {
-    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-}
-
-function isNullableString(value: unknown): value is string | null {
-    return value === null || typeof value === 'string';
-}
-
 function readGateProvenance(
     repository: string,
     number: number,
@@ -4040,6 +3991,7 @@ export function shellPort(
             const fetchArgs = [
                 'fetch',
                 '--prune',
+                '--no-tags',
                 options.gitToken === undefined ? 'origin' : GITHUB_HTTPS_REMOTE,
                 '+refs/heads/*:refs/remotes/origin/*',
             ];
@@ -4063,6 +4015,7 @@ export function shellPort(
                 `refs/remotes/origin/${REQUIRED_BASE_BRANCH}`,
                 headRefOid
             ),
+        ...ledgerMeasurementReadShellPort(repository, shell),
         pullRequest: (number) => {
             const snapshot = toPullRequestSnapshot(
                 shell.capture('gh', ['pr', 'view', String(number), '--repo', repository, '--json', pullRequestFields]),
@@ -4289,13 +4242,6 @@ function deliveryLockGit(primaryRoot: string, args: string[], input?: string) {
         shell: false,
         ...(input === undefined ? {} : { input }),
     });
-}
-
-function trustedDeliveryGitEnv(parent: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-    return {
-        ...parent,
-        GIT_NO_REPLACE_OBJECTS: '1',
-    };
 }
 
 function deliveryObjectId(value: string, invalidMessage: string): string {
@@ -4801,6 +4747,7 @@ export { withPullRequestMutationLock as withPullRequestDeliveryLock };
 export type DeliveryCoordinatorDependencies = {
     cleanupAfterDelivery?: (primaryRoot: string, head: string) => Promise<void>;
     reportCleanupFailure?: (message: string) => void;
+    refreshCommitGraph?: (primaryRoot: string) => void;
     primaryRoot: () => string;
     serializeDelivery: DeliverySerialization;
     authenticateAuthor: (primaryRoot: string, permissions: MintPermissions) => Promise<DeliveryAuthentication>;
@@ -4812,6 +4759,15 @@ export type DeliveryCoordinatorDependencies = {
         primaryRoot: string,
         markRemoteMutationAttempt: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt']
     ) => DeliveryPort;
+    /**
+     * The measurement-branch port over one authentication. Absent, a crossing that needs a fresh
+     * measurement is refused without one being dispatched, and no branch is swept after a merge.
+     */
+    ledgerMeasurementRefPort?: (
+        repository: string,
+        authentication: DeliveryAuthentication,
+        primaryRoot: string
+    ) => LedgerMeasurementRefPort;
     trackerPort: (session: DeliveryAuthentication['session']) => ReconcileTrackerIssuePort;
     completeIssue: (issueNumber: number, actorNodeId: string, port: ReconcileTrackerIssuePort) => void;
     deliver: (
@@ -4829,6 +4785,7 @@ function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinato
             await runCleanup(primaryRoot, head);
         },
         reportCleanupFailure: (message) => console.error(message),
+        refreshCommitGraph,
         serializeDelivery: withPullRequestMutationLock,
         authenticateAuthor: (primaryRoot, permissions) =>
             authenticateRole({ primaryRoot, role: 'author', permissions }),
@@ -4867,6 +4824,14 @@ function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinato
                 markRemoteMutationAttempt,
             });
         },
+        ledgerMeasurementRefPort: (repository, authentication, primaryRoot) => {
+            const ghEnv = authentication.session.env;
+            const gitEnv = trustedDeliveryGitEnv(ghEnv);
+            return ledgerMeasurementRefShellPort(repository, {
+                capture: (command, args) =>
+                    spawnCapture(command, args, { env: command === 'git' ? gitEnv : ghEnv, cwd: primaryRoot }),
+            });
+        },
         trackerPort: (session) => trackerIssueShellPort(session, cwd),
         completeIssue: completeTrackerIssue,
         deliver: deliverPullRequest,
@@ -4895,8 +4860,7 @@ export async function coordinateDelivery(
     dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd())
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
-    let deliveredHead: string | undefined;
-    await dependencies.serializeDelivery(
+    const deliveredHead = await dependencies.serializeDelivery(
         primaryRoot,
         number,
         async ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) => {
@@ -4935,20 +4899,34 @@ export async function coordinateDelivery(
                     dependencies.trackerPort(authenticatedTracker.session),
                     markRemoteMutationAttempt
                 );
-                dependencies.deliver(
-                    number,
-                    dependencies.deliveryPort(repository, authorAuth, primaryRoot, markRemoteMutationAttempt),
-                    {
-                        complete: (issueNumber) =>
-                            dependencies.completeIssue(
-                                issueNumber,
-                                authenticatedTracker.minted.actorNodeId,
-                                trackerPort
-                            ),
-                    },
-                    markRemoteMutationKnownAbsent
+                try {
+                    dependencies.deliver(
+                        number,
+                        dependencies.deliveryPort(repository, authorAuth, primaryRoot, markRemoteMutationAttempt),
+                        {
+                            complete: (issueNumber) =>
+                                dependencies.completeIssue(
+                                    issueNumber,
+                                    authenticatedTracker.minted.actorNodeId,
+                                    trackerPort
+                                ),
+                        },
+                        markRemoteMutationKnownAbsent
+                    );
+                } catch (error) {
+                    if (!(error instanceof LedgerMeasurementDispatchRequired)) {
+                        throw error;
+                    }
+                    return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, dependencies);
+                }
+                sweepLedgerMeasurementRefsAfterDelivery(
+                    mergeSnapshot.headRefOid,
+                    repository,
+                    authorAuth,
+                    primaryRoot,
+                    dependencies
                 );
-                deliveredHead = mergeSnapshot.headRefOid;
+                return mergeSnapshot.headRefOid;
             } finally {
                 trackerAuth?.session.dispose();
                 authorAuth.session.dispose();
@@ -4956,13 +4934,22 @@ export async function coordinateDelivery(
         }
     );
     // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
-    if (deliveredHead !== undefined && dependencies.cleanupAfterDelivery !== undefined) {
+    if (dependencies.cleanupAfterDelivery !== undefined) {
         try {
             await dependencies.cleanupAfterDelivery(primaryRoot, deliveredHead);
         } catch {
             dependencies.reportCleanupFailure?.(
                 'Delivery completed; lane cleanup is pending. Inspect pnpm lane:cleanup --status and worker-error.log.'
             );
+        }
+    }
+    // Best-effort like cleanup: a busy commit-graph lock or an I/O error must not fail a completed merge.
+    if (dependencies.refreshCommitGraph !== undefined) {
+        try {
+            dependencies.refreshCommitGraph(primaryRoot);
+        } catch (error) {
+            const firstLine = (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
+            dependencies.reportCleanupFailure?.(`Delivery completed; the commit-graph refresh failed: ${firstLine}`);
         }
     }
 }

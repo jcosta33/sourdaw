@@ -159,11 +159,13 @@ beforeEach(async () => {
     ]);
     ({ garbageCollectCachedAudioBuffersBySize } =
         await import('../../useCases/garbageCollectCachedAudioBuffersBySize'));
+    const references = await import('../liveAudioBufferReferences');
     setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
+    references.setLiveAudioBufferReferenceReader(() => []);
+    references.setHistoryAudioBufferReferenceReader(() => []);
 });
 
 afterEach(() => {
-    setDurableAudioBufferOwnershipProvider(null);
     clearRuntimeAudioBufferCache();
     vi.unstubAllGlobals();
 });
@@ -227,6 +229,48 @@ describe('audio buffer save durability', () => {
         if (result.status === 'durable') {
             result.release();
         }
+    });
+
+    it('keeps shared PCM protected when an older overlapping save releases its receipt', async () => {
+        const controls = installFakeAudioIndexedDb({ existingStores: CURRENT_STORES });
+        const sharedId = 'shared-save-buffer';
+        const firstOnlyId = 'first-save-buffer';
+        const secondOnlyId = 'second-save-buffer';
+        const sharedSamples = [0.125, -0.5, 0.75];
+        seedOrdinaryBuffer(controls, sharedId, sharedSamples);
+        seedOrdinaryBuffer(controls, firstOnlyId, [-0.25]);
+        const firstReceipt = await expectDurableReceipt([sharedId, firstOnlyId]);
+        expect(firstReceipt.isCurrent()).toBe(true);
+
+        controls.pauseWriteSettlements();
+        audioBufferCache.set(secondOnlyId, makeBuffer([0.5, -0.125]));
+        const secondSave = expectDurableReceipt([sharedId, secondOnlyId]);
+        await waitForPendingWrite(controls);
+        expect(controls.committed.has(secondOnlyId)).toBe(false);
+        expect(firstReceipt.isCurrent()).toBe(true);
+        controls.releaseNextWriteSettlement();
+        const secondReceipt = await secondSave;
+        expect(firstReceipt.isCurrent()).toBe(false);
+        expect(secondReceipt.isCurrent()).toBe(true);
+
+        firstReceipt.release();
+        const collect = () =>
+            settlePromiseWithWrites(garbageCollectCachedAudioBuffersBySize({ maxSizeBytes: 0 }), controls);
+        await expect(collect()).resolves.toBe(1);
+        expect(controls.committed.has(firstOnlyId)).toBe(false);
+        expect(controls.committedMeta.has(firstOnlyId)).toBe(false);
+        expect(controls.committed.get(sharedId)).toEqual(makeStoredBuffer(sharedSamples));
+        expect(controls.committedMeta.get(sharedId)).toEqual({
+            ...makeMetadata(sharedSamples),
+            persistenceRevision: `${sharedId}-persistence`,
+        });
+        expect(Array.from(controls.committed.get(secondOnlyId)?.channelData[0] ?? [])).toEqual([0.5, -0.125]);
+        expect(secondReceipt.isCurrent()).toBe(true);
+
+        secondReceipt.release();
+        await expect(collect()).resolves.toBe(2);
+        expect(controls.committed.size).toBe(0);
+        expect(controls.committedMeta.size).toBe(0);
     });
 
     it('protects a required finalized recovery while an admitted ordinary write is still settling', async () => {
@@ -707,6 +751,59 @@ describe('audio buffer save durability', () => {
         expect(imported.publish()).toBe(1);
         expect(receipt.isCurrent()).toBe(false);
         receipt.release();
+    });
+
+    it('joins concurrent import persistence, rolls back an aborted batch, and retries directly', async () => {
+        const controls = installFakeAudioIndexedDb({ existingStores: CURRENT_STORES });
+        const replacementId = 'concurrent-import-replacement';
+        const newId = 'concurrent-import-new';
+        const replacementSamples = [0.125, -0.5, 0.75];
+        const newSamples = [-0.25, 0.375];
+        seedOrdinaryBuffer(controls, replacementId, [0.5]);
+        const previousData = controls.committed.get(replacementId);
+        const previousMetadata = controls.committedMeta.get(replacementId);
+        const imported = audioBufferCache.importBuffers({
+            buffers: {},
+            decodedBuffers: {
+                [replacementId]: makeBuffer(replacementSamples),
+                [newId]: makeBuffer(newSamples),
+            },
+            context: testContext(),
+        });
+        if (!imported) {
+            throw new Error('Expected a valid imported audio candidate');
+        }
+        expect(imported.publish()).toBe(2);
+        controls.pauseWriteSettlements();
+        controls.abortNextWrite();
+        const first = imported.persist();
+        await waitForPendingWrite(controls);
+        const second = imported.persist();
+        expect(controls.writeTransactionCount()).toBe(1);
+        expect(controls.pendingWriteSettlementCount()).toBe(1);
+
+        controls.releaseNextWriteSettlement();
+        await expect(Promise.all([first, second])).resolves.toEqual([false, false]);
+        expect(controls.committed.get(replacementId)).toEqual(previousData);
+        expect(controls.committedMeta.get(replacementId)).toEqual(previousMetadata);
+        expect(controls.committed.has(newId)).toBe(false);
+        expect(controls.committedMeta.has(newId)).toBe(false);
+
+        const retry = imported.persist();
+        await waitForPendingWrite(controls);
+        const joinedRetry = imported.persist();
+        expect(controls.writeTransactionCount()).toBe(2);
+        expect(controls.pendingWriteSettlementCount()).toBe(1);
+        controls.releaseNextWriteSettlement();
+        await expect(Promise.all([retry, joinedRetry])).resolves.toEqual([true, true]);
+        await expect(imported.persist()).resolves.toBe(true);
+        expect(controls.writeTransactionCount()).toBe(2);
+        clearRuntimeAudioBufferCache();
+        await expect(
+            audioBufferCache.restoreFromIdb({ context: testContext(), ids: [replacementId, newId] })
+        ).resolves.toBe(2);
+        expect(audioBufferCache.get(replacementId)?.getChannelData(0)).toEqual(new Float32Array(replacementSamples));
+        expect(audioBufferCache.get(newId)?.getChannelData(0)).toEqual(new Float32Array(newSamples));
     });
 
     it('observes a failed import batch, then retries exact resident and nonresident sources on a later barrier', async () => {

@@ -323,7 +323,9 @@ jobs:
     # daw-wasm-decoder, proof-chamber and scoring ride `main` as the committed
     # `public/wasm/*` packages, and this job is the only leg of the nightly
     # train that tests them, so `deploy-web` waits on it. `sourdaw-native` is
-    # excluded for the platform reason `native-macos` records below.
+    # excluded: `native-macos` below tests it here, and pull-request
+    # validation's `native-linux` and `native-windows-crate` legs lint and
+    # test it on Linux and Windows.
     #
     # The collaboration server is deliberately not here: sharing one job made
     # a server test failure freeze the web deploy even though the bundle ships
@@ -441,7 +443,8 @@ jobs:
     name: Native audio backend (Windows)
     needs: decide
     # The Windows half of the same platform evidence, in debug profile for the
-    # reason `native-macos` records above.
+    # reason `native-macos` records above. The desktop package smoke separately
+    # builds the Windows addon and scan helper in release mode and launches the installer output.
     #
     # The WASAPI backend under crates/daw-engine/src/device/wasapi/ compiles
     # only for the Windows target: elsewhere `cfg(any(windows, test))` reaches
@@ -669,6 +672,55 @@ jobs:
         with:
           name: desktop-editor-workspace-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/sourdaw-editor-workspace-${{ github.run_id }}-${{ github.run_attempt }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Observe Grand Boule output audition in the packaged app
+        id: prove-grand-boule-audition
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          FERMENTER_CAPTURE_OUTCOME: ${{ steps.capture-fermenter.outcome }}
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
+            if ! SwitchAudioSource -t input -s "BlackHole 2ch"; then
+              echo "::warning::Could not preselect BlackHole input; the packaged audition will verify the current input"
+            fi
+          else
+            echo "::warning::BlackHole input preselection is limited to GitHub-hosted runners"
+          fi
+          node scripts/proveDesktopFermenter.ts --audition --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --json "$RUNNER_TEMP/sourdaw-grand-boule-audition-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+
+      - name: Upload the Grand Boule output audition record
+        if: ${{ !cancelled() && (steps.prove-grand-boule-audition.outcome == 'success' || steps.prove-grand-boule-audition.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-grand-boule-audition-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sourdaw-grand-boule-audition-${{ github.run_id }}-${{ github.run_attempt }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Observe Crumbs Sampler in the packaged app
+        id: prove-crumbs-sampler
+        if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          FERMENTER_CAPTURE_OUTCOME: ${{ steps.capture-fermenter.outcome }}
+        run: |
+          node scripts/proveDesktopFermenter.ts --crumbs --receipt "$RUNNER_TEMP/sourdaw-fermenter-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json" \
+            --json "$RUNNER_TEMP/sourdaw-crumbs-sampler-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+
+      - name: Upload the Crumbs Sampler record
+        if: ${{ !cancelled() && (steps.prove-crumbs-sampler.outcome == 'success' || steps.prove-crumbs-sampler.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-crumbs-sampler-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sourdaw-crumbs-sampler-${{ github.run_id }}-${{ github.run_attempt }}.json
           retention-days: 7
           if-no-files-found: error
 

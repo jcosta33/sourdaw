@@ -30,9 +30,13 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
     return { ...actual, persistCrdtProject: mocks.persistCrdtProject };
 });
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    getSidechainTargetCapability: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>())
+        .getSidechainTargetCapability,
+    isMidiTransformDevice: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>())
+        .isMidiTransformDevice,
     startFaustNote: vi.fn(),
-    soundsNativeNotes: vi.fn(() => false),
+    takesCarriedNativeNotes: vi.fn(() => false),
     writeNativeBuiltinParameters: vi.fn(),
     analyzePitchForClip: vi.fn(),
     applyNoteExpression: vi.fn(),

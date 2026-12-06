@@ -62,17 +62,15 @@ import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
 import { offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlinePpqEndpointProjectorState } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
-import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { type StripAutomationDeviceEntry } from '../offlineRender/projectStripAutomationWrites';
 
-import { engineHostedStripIds } from './engineHostedStripIds';
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
+import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
 import { nativeBuiltinAutomation } from './nativeBuiltinAutomation';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 import { nativeDeviceParameterLaw } from './nativeDeviceParameterLaw';
-import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { projectLiveAutomationWrites, type LiveAutomationWrites } from './projectLiveAutomationWrites';
-import { type StripCarrier } from './stripCarriers';
+import { wholeFrameDelaySeconds } from './wholeFrameDelaySeconds';
 
 /** What a session with no clock to place automation on holds. */
 const NO_AUTOMATION: LiveAutomationWrites = { entries: [], exclusions: [] };
@@ -80,7 +78,7 @@ const NO_AUTOMATION: LiveAutomationWrites = { entries: [], exclusions: [] };
 /** The hosted devices the engine is sounding on one strip, in that strip's chain order. */
 function carriedHostedDevices(track: Track): readonly StripAutomationDeviceEntry[] {
     return track.devices.flatMap((device) =>
-        device.externalInstanceId !== undefined && isDeviceCarriedByNativeSession(track.id, device.id)
+        device.externalInstanceId !== undefined && isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
             ? [{ deviceId: device.id, deviceType: device.type, externalInstanceId: device.externalInstanceId }]
             : []
     );
@@ -89,30 +87,10 @@ function carriedHostedDevices(track: Track): readonly StripAutomationDeviceEntry
 /** The built-ins the engine is sounding on one strip, in that strip's chain order. */
 function carriedBuiltinDevices(track: Track): readonly StripAutomationDeviceEntry[] {
     return track.devices.flatMap((device) =>
-        nativeBuiltinBody(device.type) !== null && isDeviceCarriedByNativeSession(track.id, device.id)
+        nativeBuiltinBody(device.type) !== null && isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
             ? [{ deviceId: device.id, deviceType: device.type }]
             : []
     );
-}
-
-/**
- * The strips this write's delay must be measured against (#4153).
- *
- * The session has claimed its strips by the time a writer arms, so its carried
- * set names every track the engine sounds — but a claim is read off
- * `create-track-strip` commands and never names a bus, and the engine's own
- * compensation counts a Bacteria on a bus like any other. So the carried tracks
- * are extended with the bus strips `engineHostedStripIds` names against them,
- * which is the same law the session's programme was read under rather than a
- * second derivation of it: a write delayed against a different set than its
- * programme lands off the material it is meant to move.
- */
-function engineHostedStripIdsOfCarriedSession(stripTracks: readonly Track[]): ReadonlySet<string> {
-    const carried = nativeLiveGraphSession.carriedStripIds;
-    const carriers = new Map<string, StripCarrier>(
-        [...carried].map((stripId): [string, StripCarrier] => [stripId, { carrier: 'native' }])
-    );
-    return new Set([...carried, ...engineHostedStripIds(carriers, stripTracks)]);
 }
 
 export type ReadLiveAutomationWritesInput = Readonly<{
@@ -150,7 +128,7 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
     const builtin = builtinAutomation.law;
     const { law, hosted } = nativeDeviceParameterLaw({ source: offlineDeviceParameterLawState, stripTracks, builtin });
     const trackById = new Map(stripTracks.map((track): [string, Track] => [track.id, track]));
-    const hostedStripIds = engineHostedStripIdsOfCarriedSession(stripTracks);
+    const compensationDelay = liveAutomationCompensationDelay(stripTracks);
 
     const projected = projectLiveAutomationWrites({
         stripTracks,
@@ -160,7 +138,9 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
         changes,
         projectBeatToSeconds,
         sampleRate,
-        compensationDelaySeconds: (stripId) => getCompensationDelay(stripId, undefined, hostedStripIds),
+        // Whole frames, the delay the writer folds a loop seam by: a write is
+        // stamped on its own frame plus the delay's, on either route.
+        compensationDelaySeconds: (stripId) => wholeFrameDelaySeconds(compensationDelay(stripId), sampleRate),
         vcaMultiplierByTrackId,
         slewTickSeconds: automationSlewTickSecondsForGrain(
             transportStore.value?.scheduleGrainMs ?? defaultTransportState.scheduleGrainMs
