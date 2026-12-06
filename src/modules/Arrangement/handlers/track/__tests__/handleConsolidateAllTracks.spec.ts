@@ -428,4 +428,9 @@ describe('handleConsolidateAllTracks', () => {
     it('is undoable', () => {
         expect(handleConsolidateAllTracks.undoable).toBe(true);
     });
+
+    it('declares unsupported-external preview execution with no abort compensation', () => {
+        expect(handleConsolidateAllTracks.previewExecution).toBe('unsupported-external');
+        expect(handleConsolidateAllTracks.requiresAbortCompensation).toBe(false);
+    });
 });

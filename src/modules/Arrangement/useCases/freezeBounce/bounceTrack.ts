@@ -484,7 +484,7 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
         includeSends: options.includeSends,
         signal: options.signal,
         transactionScope: scope,
-        withinOpenTransaction: options.withinOpenTransaction === true || options.transactionScope !== undefined,
+        withinOpenTransaction: options.withinOpenTransaction === true,
     });
     if (!source) {
         return false;

@@ -909,5 +909,28 @@ describe('bounceTrack', () => {
             // the return a second time.
             expect(mocks.trackStore.value?.tracks[0]?.sends).toEqual([]);
         });
+
+        it('suppresses error notification when renderTrackOffline rejects after AbortSignal cancels the bounce', async () => {
+            const sourceTrack = createAudioTrack({ clips: [createAudioClip({})] });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            const controller = new AbortController();
+            mocks.renderTrackOffline.mockImplementationOnce(async () => {
+                controller.abort();
+                throw new Error('Offline render failed after cancel');
+            });
+
+            const didWrite = await bounceTrack('track-1', {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off',
+                tailHandling: 'off',
+                destination: 'replace',
+                signal: controller.signal,
+            });
+
+            expect(didWrite).toBe(false);
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+        });
     });
 });

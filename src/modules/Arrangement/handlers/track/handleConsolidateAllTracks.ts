@@ -145,9 +145,6 @@ async function renderConsolidationTracks(input: {
         }
     }
 
-    if (!input.source.matches()) {
-        return null;
-    }
     return { wroteAnyTrack, writtenTrackIds, pendingPublishes, pendingWrites };
 }
 

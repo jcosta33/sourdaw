@@ -111,4 +111,9 @@ describe('handleBounceToNewTrack', () => {
     it('is not command-undoable, because the use case files its own undo entry', () => {
         expect(handleBounceToNewTrack.undoable).toBe(false);
     });
+
+    it('declares unsupported-external preview execution with no abort compensation', () => {
+        expect(handleBounceToNewTrack.previewExecution).toBe('unsupported-external');
+        expect(handleBounceToNewTrack.requiresAbortCompensation).toBe(false);
+    });
 });

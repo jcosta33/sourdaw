@@ -54,7 +54,7 @@ import { setArrangementEventBus } from '../../arrangementEventBus';
 import { createTrack } from '../../createTrack';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { bounceInPlace } from '../bounceInPlace';
-import { bounceTrack, type BounceOptions } from '../bounceTrack';
+import { BOUNCE_SOURCE_CHANGED_MESSAGE, bounceTrack, type BounceOptions } from '../bounceTrack';
 import { BOUNCE_SOURCE_CHANGED_REASON, captureBounceTrackSource } from '../captureBounceTrackSource';
 import { renderTrackOffline } from '../renderOffline';
 
@@ -1957,5 +1957,101 @@ describe('bounceTrack async authority and source guards', () => {
         expect(validation!.validateDocument(divergentDoc)).toMatch(
             /^Bounce output differs from its captured publication:/
         );
+
+        expect(validation!.beforeCommit()).toBeNull();
+        expect(validation!.beforeMutation?.(root)).toBeNull();
+        cacheAudioBuffer({ bufferId: 'buffer-1', buffer: pcmBuffer(384000) });
+        expect(validation!.beforeCommit()).toBe(BOUNCE_SOURCE_CHANGED_REASON);
+        expect(validation!.beforeMutation?.(root)).toBe(BOUNCE_SOURCE_CHANGED_REASON);
+    });
+
+    it('commits open-transaction bounceInPlace after Action 0 stages a new device on peer not yet in CRDT root', async () => {
+        const handlers = getArrangementHandlers();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+
+        const addPeerDeviceAction = {
+            type: 'addDevice' as const,
+            payload: { trackId: 'peer', deviceType: 'eq' as const },
+        };
+        const bounceAction = { type: 'bounceInPlace' as const, payload: { trackId: 'track-1' } };
+        const tx = runWithAutomergeStorageTransaction(undefined, (scope) =>
+            (async () => {
+                scope(() => {
+                    const state = trackStore.value!;
+                    trackStore.set({
+                        ...state,
+                        tracks: updateFixtureTrack(state.tracks, 'peer', (track) => ({
+                            ...track,
+                            devices: [
+                                { id: 'staged-eq', name: 'EQ', type: 'eq', bypassed: false, parameterValues: {} },
+                            ],
+                        })),
+                    });
+                });
+                return scope(() =>
+                    handlers.bounceInPlace.execute(bounceAction, {
+                        actions: [addPeerDeviceAction, bounceAction],
+                        actionIndex: 1,
+                    })
+                );
+            })()
+        );
+        if (tx.status === 'threw') {
+            throw tx.error;
+        }
+        const execution = await tx.value;
+        expect(execution?.status).toBe('written');
+        const guard = execution?.commitValidation;
+        expect(guard).toBeDefined();
+        const preCommitDoc = getCrdtDoc<Record<string, unknown>>('root')!;
+        expect(guard!.beforeCommit()).toBeNull();
+        expect(guard!.beforeMutation?.(preCommitDoc)).toBeNull();
+
+        tx.validateCommit(() => guard!.beforeCommit());
+        tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
+        tx.commit();
+        await execution?.afterCommit?.();
+        flushAutomergeStorageWrites();
+
+        const after = rawTracks();
+        expect(after[0]?.devices.map((device) => device.id)).toEqual(['staged-eq']);
+        expect(after[1]?.clips[0]?.id).not.toBe('source');
+    });
+
+    it('notifies and skips remaining tracks when a sibling eligible track changes during track 1 render in consolidateAllTracks', async () => {
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: updateFixtureTrack(state.tracks, 'peer', (track) => ({
+                ...track,
+                clips: [ClipDummy.create({ id: 'peer-clip', trackId: 'peer', startBeat: 0, endBeat: 4 })],
+            })),
+        });
+        flushAutomergeStorageWrites();
+
+        const firstGate = gateRender();
+        const pending = executeAppAction({ type: 'consolidateAllTracks', payload: undefined });
+        await firstGate.entered;
+
+        await executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: 'track-1', expectedGain: 0.5, gain: 0.25 },
+        });
+        flushAutomergeStorageWrites();
+        const expected = rawTracks();
+
+        firstGate.release(pcmBuffer());
+        await pending;
+        flushAutomergeStorageWrites();
+
+        expect(renderTrackOffline).toHaveBeenCalledTimes(1);
+        expect(notifications).toContainEqual({
+            message: BOUNCE_SOURCE_CHANGED_MESSAGE,
+            level: 'warning',
+        });
+        expect(cache).not.toHaveBeenCalled();
+        expect(rawTracks()).toEqual(expected);
+        expect(rawTracks()[0]?.clips[0]?.id).toBe('peer-clip');
+        expect(rawTracks()[1]?.gain).toBe(0.25);
     });
 });

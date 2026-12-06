@@ -26,12 +26,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type Track } from '../../models/Track';
 import { takeLaneCrdtEntityIdentity } from '../../stores/takeLaneStore';
 import { getTrackEligibility } from '../../stores/trackEligibility';
-import {
-    encodeTracksForCrdt,
-    sanitizeTrackSnapshot,
-    trackCrdtEntityIdentity,
-    trackStore,
-} from '../../stores/trackStore';
+import { encodeTracksForCrdt, trackCrdtEntityIdentity, trackStore } from '../../stores/trackStore';
 import { selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
@@ -181,10 +176,6 @@ function areTargetTracksBounceable(targetTrackIds: readonly string[]): boolean {
     });
 }
 
-function readDocumentTracks(document: Readonly<Record<string, unknown>>): readonly Track[] {
-    return sanitizeTrackSnapshot(document.tracks).tracks;
-}
-
 function clonePlainDocumentValue(value: unknown): unknown {
     if (Array.isArray(value)) {
         return value.map(clonePlainDocumentValue);
@@ -321,7 +312,7 @@ function buildCommitValidation(input: BuildCommitValidationInput): HandlerCommit
             !witness.signal?.aborted &&
             captureProjectRootIdentity() === witness.rootIdentity &&
             valuesEqual(witness.projectSource(document), expectedDocSource) &&
-            runtimeMatches(readDocumentTracks(document))
+            runtimeMatches(witness.initialTracks)
                 ? null
                 : BOUNCE_SOURCE_CHANGED_REASON,
         validateDocument: (document) => {
@@ -439,15 +430,7 @@ function createBounceTrackSource(witness: CapturedBounceWitness): BounceTrackSou
         if (!isCurrentProject() || !witness.expectedDocSource || witness.revision === null) {
             return false;
         }
-        if (!matchesCommittedRoot(witness)) {
-            return false;
-        }
-        const currentRoot = getCrdtDoc('root');
-        if (currentRoot === undefined) {
-            return false;
-        }
-        const runtimeTracks = witness.withinOpenTransaction ? witness.initialTracks : readDocumentTracks(currentRoot);
-        return runtimeMatches(runtimeTracks);
+        return matchesCommittedRoot(witness) && runtimeMatches(witness.initialTracks);
     }
 
     function matches(): boolean {
