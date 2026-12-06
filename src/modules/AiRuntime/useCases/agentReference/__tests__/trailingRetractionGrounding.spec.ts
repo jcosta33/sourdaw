@@ -1007,7 +1007,10 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
 
     describe('creative whole-prompt scope with trailing retraction cues', () => {
         const catalog = getExecutableAppActionGroundingCatalog();
-        const groundingRules = getExecutableAppActionGroundingRules('setTrackGain')!;
+        const groundingRules = getExecutableAppActionGroundingRules('setTrackGain');
+        if (groundingRules === null) {
+            throw new Error('Missing setTrackGain grounding rules');
+        }
 
         it.each(['warm up Vocals - oops', 'warm up Vocals - just kidding', 'warm up Vocals - no wait'])(
             'refuses creative whole-prompt scope for %j',

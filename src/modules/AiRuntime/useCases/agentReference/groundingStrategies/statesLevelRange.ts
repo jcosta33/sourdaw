@@ -133,9 +133,9 @@ function trailingAdjacentWords(tokens: readonly ClauseToken[], end: number): Arr
 }
 
 function statesUnmaskedSongSection(tokens: readonly ClauseToken[], placeNames: ReadonlySet<string>): boolean {
-    const placeRuns = [...placeNames]
-        .map((name) => name.split(' '))
-        .toSorted((left, right) => right.length - left.length);
+    const placeRuns = Array.from(placeNames, (name) => name.split(' ')).toSorted(
+        (left, right) => right.length - left.length
+    );
     return tokens.some((_token, index) => {
         const length = findUnmaskedPlaceLength(tokens, index, placeRuns);
         if (length === 0) {

@@ -369,7 +369,6 @@ function findBoundary(pattern: RegExp, masked: string, from: number): number | n
 function namesOtherControl(masked: string): boolean {
     return readWords(masked, false).some(
         (token) =>
-            token.kind === 'word' &&
             !LEVEL_CONTROL_WORDS.includes(token.word) &&
             withSingularForm(token.word).some((form) => CONTROL_WORDS.has(form))
     );

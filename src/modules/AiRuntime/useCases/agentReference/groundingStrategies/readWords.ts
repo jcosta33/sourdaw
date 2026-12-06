@@ -1,7 +1,7 @@
-import { type ClauseToken } from './levelClauseTypes';
+import { type ClauseWord } from './levelClauseTypes';
 import { normalizePromptText } from './normalizePromptText';
 
-export function readWords(text: string, inName: boolean): ClauseToken[] {
+export function readWords(text: string, inName: boolean): ClauseWord[] {
     return normalizePromptText(text)
         .split(' ')
         .filter((word) => word.length > 0)

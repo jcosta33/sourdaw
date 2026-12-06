@@ -184,11 +184,7 @@ import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectFo
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
-import {
-    applyCoordinatedListClause,
-    recordDroppedCoordinatedListRange,
-    recordInlineLevelRange,
-} from './recordInlineLevelRange';
+import { recordLevelRanges } from './recordInlineLevelRange';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
 import { refinementCourtesy } from './refinementCourtesy';
@@ -1531,14 +1527,14 @@ function getCoordinatedLevelLists(input: {
             return [];
         }
         if (!readsAsCollapsedLevelClause(list, input)) {
-            if (findPromptNumbers(input.clauses[list.firstClauseIndex]!.masked).length === 0) {
-                recordInlineLevelRange(input.ranges, {
-                    actionName: input.actionName,
-                    catalog: input.catalog,
-                    clause: { masked: list.collapsedMasked, text: list.collapsedText },
-                    context: input.context,
-                });
-            }
+            recordLevelRanges.collapsedInline(input.ranges, {
+                actionName: input.actionName,
+                catalog: input.catalog,
+                clause: { masked: list.collapsedMasked, text: list.collapsedText },
+                clauses: input.clauses,
+                context: input.context,
+                firstClauseIndex: list.firstClauseIndex,
+            });
             return [];
         }
         const range = { firstClauseIndex: list.firstClauseIndex, lastClauseIndex: list.lastClauseIndex };
@@ -1546,23 +1542,29 @@ function getCoordinatedLevelLists(input: {
             ? withoutTrailingRangePhrase(clause, input.context)
             : clause.masked;
         const singleFigure = endsOnItsOneFigure(figureText);
-        const validTargets =
-            list.memberIds !== null && !list.memberNamedOutsideList && !hasCourtesyNamedMember(list, input.prompt);
-        if (!validTargets || !list.everyOtherClauseNamesAnotherTrack) {
-            recordDroppedCoordinatedListRange(input.ranges, {
+        const courtesyMember = hasCourtesyNamedMember(list, input.prompt);
+        if (
+            list.memberIds === null ||
+            list.memberNamedOutsideList ||
+            !list.everyOtherClauseNamesAnotherTrack ||
+            courtesyMember
+        ) {
+            recordLevelRanges.droppedList(input.ranges, {
                 actionName: input.actionName,
+                cardinality: targetRule.cardinality,
                 catalog: input.catalog,
                 clauses: input.clauses,
                 context: input.context,
-                eligible: validTargets && targetRule.cardinality !== 'many' && singleFigure,
-                lastClauseIndex: list.lastClauseIndex,
+                courtesyMember,
+                list,
+                singleFigure,
             });
             return [{ ...range, scope: null }];
         }
         if (targetRule.cardinality === 'many') {
             return [{ ...range, scope: getCoordinatedSetScope(list, clause, intent.phrase) }];
         }
-        const scope = singleFigure ? getCoordinatedListScope(list, list.memberIds!, clause, intent.phrase) : null;
+        const scope = singleFigure ? getCoordinatedListScope(list, list.memberIds, clause, intent.phrase) : null;
         return [{ ...range, scope }];
     });
 }
@@ -1776,7 +1778,7 @@ function resolveActionPromptScope({
             (list) => clauseIndex >= list.firstClauseIndex && clauseIndex <= list.lastClauseIndex
         );
         if (coordinatedList) {
-            takesContinuation = applyCoordinatedListClause(
+            takesContinuation = recordLevelRanges.applyCoordinatedClause(
                 matchingScopes,
                 coordinatedList,
                 clauseIndex,
@@ -1810,7 +1812,7 @@ function resolveActionPromptScope({
                     continue;
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
-                    recordInlineLevelRange(ranges, { actionName, catalog, clause, context });
+                    recordLevelRanges.inline(ranges, { actionName, catalog, clause, context });
                     continue;
                 }
                 const sendSetScope = getSendSetScope({

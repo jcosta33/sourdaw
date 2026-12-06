@@ -7756,9 +7756,9 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
     });
 
     it.each([
-        ['rename Bass to "Cafe\u0301"', 'Caf\u00e9'],
-        ['rename Bass to Cafe\u0301', 'Caf\u00e9'],
-        ['rename Bass to "Caf\u00e9"', 'Cafe\u0301'],
+        ['rename Bass to "Cafe\u0301"', 'Caf\u00E9'],
+        ['rename Bass to Cafe\u0301', 'Caf\u00E9'],
+        ['rename Bass to "Caf\u00E9"', 'Cafe\u0301'],
     ] as const)('grounds NFC/NFD accented stated name in %j against call name %j', (refinement, targetName) => {
         expect(outcomeOf(refine(P1_CARD, refinement, [vocalsBy(-3), snareBy(-2), rename(targetName)])).status).toBe(
             'grounded'
