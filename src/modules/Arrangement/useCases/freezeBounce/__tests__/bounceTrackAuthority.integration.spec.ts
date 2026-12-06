@@ -338,9 +338,7 @@ describe('bounceTrack async authority and source guards', () => {
             expect(trackStore.value?.tracks).toEqual(projectBTracks);
             expect(cache).not.toHaveBeenCalled();
             expect(undoStore.value?.past).toHaveLength(0);
-            expect(notifications).toEqual([
-                { message: 'Bounce cancelled because its source changed during rendering.', level: 'warning' },
-            ]);
+            expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
         }
     );
 
@@ -389,9 +387,7 @@ describe('bounceTrack async authority and source guards', () => {
             expect(trackStore.value?.tracks).toEqual(tracksAfterDelete);
             expect(cache).not.toHaveBeenCalled();
             expect(undoStore.value?.past).toHaveLength(undoBefore);
-            expect(notifications).toEqual([
-                { message: 'Bounce cancelled because its source changed during rendering.', level: 'warning' },
-            ]);
+            expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
         }
     );
 
@@ -502,11 +498,7 @@ describe('bounceTrack async authority and source guards', () => {
         expect(actionHistoryStore.value?.entries).toEqual(historyBefore);
         expect(undoStore.value?.past).toHaveLength(undoBefore);
         expect(cache).not.toHaveBeenCalled();
-        expect(
-            notifications.some(
-                (notice) => notice.message === 'Bounce cancelled because its source changed during rendering.'
-            )
-        ).toBe(true);
+        expect(notifications.some((notice) => notice.message === BOUNCE_SOURCE_CHANGED_MESSAGE)).toBe(true);
     });
 
     it('refuses held bounceInPlace after an equal-state CRDT A-B-A edit via revision history', async () => {
@@ -534,9 +526,7 @@ describe('bounceTrack async authority and source guards', () => {
         expect(rawTracks()).toEqual(before);
         expect(cache).not.toHaveBeenCalled();
         expect(undoStore.value?.past).toHaveLength(undoBefore);
-        expect(notifications).toEqual([
-            { message: 'Bounce cancelled because its source changed during rendering.', level: 'warning' },
-        ]);
+        expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
     });
 
     it('refuses held bounceInPlace when a 2-hop transitive peer leader automation lane changes during render', async () => {
@@ -1314,7 +1304,7 @@ describe('bounceTrack async authority and source guards', () => {
             throw foreignTx.error;
         }
 
-        expect(guard!.beforeCommit()).toBe('Bounce source changed while rendering');
+        expect(guard!.beforeCommit()).toBe(BOUNCE_SOURCE_CHANGED_REASON);
         tx.validateCommit(() => guard!.beforeCommit());
         tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
         expect(() => tx.commit()).toThrow();
@@ -1563,12 +1553,12 @@ describe('bounceTrack async authority and source guards', () => {
             },
         });
         const mutatedDoc = getCrdtDoc<Record<string, unknown>>('root')!;
-        expect(guard!.beforeCommit()).toBe('Bounce source changed while rendering');
-        expect(guard!.beforeMutation?.(mutatedDoc)).toBe('Bounce source changed while rendering');
+        expect(guard!.beforeCommit()).toBe(BOUNCE_SOURCE_CHANGED_REASON);
+        expect(guard!.beforeMutation?.(mutatedDoc)).toBe(BOUNCE_SOURCE_CHANGED_REASON);
         expect(guard!.validateDocument(mutatedDoc)).toBeNull();
 
         controller.abort();
-        expect(guard!.validateDocument(mutatedDoc)).toBe('Bounce source changed while rendering');
+        expect(guard!.validateDocument(mutatedDoc)).toBe(BOUNCE_SOURCE_CHANGED_REASON);
 
         tx.validateCommit(() => guard!.beforeCommit());
         tx.validateDocument(guard!.documentId, guard!.validateDocument, guard!.beforeMutation);
@@ -1614,7 +1604,7 @@ describe('bounceTrack async authority and source guards', () => {
         expect(guard!.validateDocument(doc)).toBeNull();
         switchToOtherProject();
         expect(controller.signal.aborted).toBe(false);
-        expect(guard!.validateDocument(doc)).toBe('Bounce source changed while rendering');
+        expect(guard!.validateDocument(doc)).toBe(BOUNCE_SOURCE_CHANGED_REASON);
         tx.abort();
     });
 
@@ -2196,5 +2186,94 @@ describe('bounceTrack async authority and source guards', () => {
         expect(rootAfter.transport?.scheduleGrainMs).toBeUndefined();
         expect(validation!.beforeCommit()).toBe(BOUNCE_SOURCE_CHANGED_REASON);
         expect(validation!.beforeMutation?.(rootAfter as Record<string, unknown>)).toBe(BOUNCE_SOURCE_CHANGED_REASON);
+    });
+
+    it('rejects a divergent full-track field on an addedTrackIds bounced track in validateDocument', () => {
+        const source = captureBounceTrackSource({ trackId: 'track-1', includeSends: false });
+        expect(source).not.toBeNull();
+
+        const bouncedClip = ClipDummy.create({
+            id: 'bounced-new-track-clip',
+            trackId: 'bounced-track-1',
+            startBeat: 0,
+            endBeat: 4,
+            audioBufferId: 'expected-buffer',
+        });
+        const bouncedTrack: Track = {
+            ...createTrack({ id: 'bounced-track-1', name: 'Source (Bounced)', kind: 'audio' }),
+            clips: [bouncedClip],
+            gain: 1,
+            pan: 0,
+        };
+        const replacementTracks = [...structuredClone(trackStore.value!.tracks), bouncedTrack];
+        const validation = source!.commitValidation({
+            replacementTracks,
+            addedTrackIds: [bouncedTrack.id],
+            addedClipIds: [bouncedClip.id],
+        });
+        expect(validation).toBeDefined();
+
+        const root = structuredClone(getCrdtDoc<Record<string, unknown>>('root')!);
+        const matchingDoc = { ...root, tracks: { tracks: replacementTracks } };
+        const divergentDoc = {
+            ...root,
+            tracks: {
+                tracks: updateFixtureTrack(structuredClone(replacementTracks), bouncedTrack.id, (track) => ({
+                    ...track,
+                    gain: 0.25,
+                    name: 'Tampered Bounced Track',
+                })),
+            },
+        };
+
+        expect(validation!.validateDocument(matchingDoc)).toBeNull();
+        expect(validation!.validateDocument(divergentDoc)).toMatch(
+            /^Bounce output differs from its captured publication:/
+        );
+    });
+
+    it('refuses held bounceTrack when a pad-output host child track changes gain during render', async () => {
+        const state = trackStore.value!;
+        const padChild = {
+            ...createTrack({ id: 'pad-child-1', name: 'Kick Pad', kind: 'audio' }),
+            parentId: 'track-1',
+            gain: 0.8,
+        };
+        trackStore.set({
+            ...state,
+            tracks: [
+                ...updateFixtureTrack(state.tracks, 'track-1', (track) => ({
+                    ...track,
+                    devices: [
+                        { id: 'toaster-1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} },
+                    ],
+                })),
+                padChild,
+            ],
+        });
+        flushAutomergeStorageWrites();
+
+        const gate = gateRender();
+        const pending = bounceTrack('track-1', BOUNCE_REPLACE);
+        await gate.entered;
+
+        await executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: 'pad-child-1', expectedGain: 0.8, gain: 0.2 },
+        });
+        flushAutomergeStorageWrites();
+        const expected = rawTracks();
+        const undoBefore = undoStore.value?.past.length ?? 0;
+
+        gate.release(pcmBuffer());
+        const didWrite = await pending;
+        flushAutomergeStorageWrites();
+
+        expect(didWrite).toBe(false);
+        expect(rawTracks()).toEqual(expected);
+        expect(trackStore.value?.tracks).toEqual(expected);
+        expect(cache).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(undoBefore);
+        expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
     });
 });
