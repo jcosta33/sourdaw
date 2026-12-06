@@ -25,7 +25,7 @@ import { namesTrackSelectorForm } from './namesTrackSelectorForm';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { readExplicitProtections } from './readExplicitProtections';
 import { readFamilyStatement, type FamilyStatement } from './readFamilyStatement';
-import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
+import { hasNumericTrackPositionSyntax, readNumericTrackPositionIds } from './readNumericTrackPositionIds';
 import { readOnce } from './readOnce';
 import { readStatedNaming, STATED_NAME_FORMS } from './readStatedNaming';
 import { readTrackPosition } from './readTrackPosition';
@@ -339,8 +339,19 @@ function readReachableOwnedIds(texts: EvidenceTexts, input: RequestReadingInput)
     if (dependencyId !== undefined || !picksByNameAlone(input.selectorTerms)) {
         return null;
     }
-    if (readStatedIds(texts.whole, 'track', context).length === 0 && !refersToSelectedTrack(texts.whole, context)) {
+    if (
+        readStatedIds(texts.whole, 'track', context).length === 0 &&
+        !refersToSelectedTrack(texts.whole, context) &&
+        !hasNumericTrackPositionSyntax(texts.whole)
+    ) {
         return null;
+    }
+    if (hasNumericTrackPositionSyntax(texts.scoped)) {
+        const numericTrackIds = [
+            ...readStatedIds(texts.scoped, 'track', context),
+            ...readNumericTrackPositionIds(texts.scoped, context),
+        ];
+        return new Set(numericTrackIds.flatMap((trackId) => getTrackOwnedObjectIds(trackId, context)));
     }
     const ownerTexts = readOwnerTexts(texts);
     const namedTrackIds = ownerTexts.flatMap((text) => readStatedIds(text, 'track', context));
@@ -451,7 +462,11 @@ function getProtectedIds(
 
 /** Whether the text names a track by whole name, id or position. */
 function namesTrack(text: string, context: ProjectContext): boolean {
-    return namesObjectByName(text, 'track', context) || readTrackPosition(text) !== undefined;
+    return (
+        namesObjectByName(text, 'track', context) ||
+        readTrackPosition(text) !== undefined ||
+        hasNumericTrackPositionSyntax(text)
+    );
 }
 
 /**
@@ -691,9 +706,9 @@ function statesTrack(text: string, trackId: string, context: ProjectContext): bo
 }
 
 /**
- * The texts an instruction's owner track is read from. An instruction stating a track by position
- * ("bypass the EQ on track 2") names one the shared resolver does not bind, so its owner is also read
- * from the whole request, as it was before instructions were read apart.
+ * The texts an instruction's owner track is read from for non-numeric position references (such as
+ * ordinals like "the first track"), which the shared resolver does not bind, so its owner is also
+ * read from the whole request, as it was before instructions were read apart.
  */
 function readOwnerTexts(texts: EvidenceTexts): string[] {
     return readTrackPosition(texts.scoped) === undefined ? [texts.scoped] : [texts.scoped, texts.whole];
@@ -701,9 +716,11 @@ function readOwnerTexts(texts: EvidenceTexts): string[] {
 
 /** Whether the request states the owner track the instruction picks by. */
 function statesOwnerTrack(texts: EvidenceTexts, trackId: string, context: ProjectContext): boolean {
-    const positionIds = readNumericTrackPositionIds(texts.scoped, context);
-    if (positionIds.length > 0) {
-        return positionIds.includes(trackId);
+    if (hasNumericTrackPositionSyntax(texts.scoped)) {
+        return (
+            readStatedIds(texts.scoped, 'track', context).includes(trackId) ||
+            readNumericTrackPositionIds(texts.scoped, context).includes(trackId)
+        );
     }
     return readOwnerTexts(texts).some((text) => statesTrack(text, trackId, context));
 }

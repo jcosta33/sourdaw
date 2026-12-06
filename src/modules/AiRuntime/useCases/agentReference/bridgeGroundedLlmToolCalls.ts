@@ -65,6 +65,7 @@ import {
     type CompiledTargetCallTerms,
 } from './admitCompiledTargets';
 import { admitCreativeCommandBatch, type CreativeCallAdmission } from './admitCreativeCommandBatch';
+import { admitsCompiledTargetWithoutReferenceResolution } from './admitsCompiledTargetWithoutReferenceResolution';
 import { type BatchLocalActionIdentity } from './BatchLocalActionIdentity';
 import {
     BATCH_LOCAL_BINDING_PATTERN,
@@ -146,7 +147,6 @@ import { getReferencedCancellationAction } from './groundingStrategies/getRefere
 import { getReferenceRanges, type ReferenceRange } from './groundingStrategies/getReferenceRanges';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
-import { getUniversalTrackControlIntentPhrases } from './groundingStrategies/getUniversalTrackControlIntentPhrases';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
@@ -181,7 +181,6 @@ import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
-import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
@@ -4539,38 +4538,6 @@ function getInstructionRange(
         return undefined;
     }
     return { start: scope.start, end: scope.start + scope.text.length };
-}
-
-function admitsCompilerResolvedTargetWithoutReferenceResolution(actionName: string, prompt: string): boolean {
-    if (actionName === 'renameClip') {
-        return false;
-    }
-    if (actionName === 'muteTrack' || actionName === 'soloTrack') {
-        return getUniversalTrackControlIntentPhrases(prompt).length > 0;
-    }
-    return true;
-}
-
-function admitsCompiledTargetWithoutReferenceResolution(input: {
-    actionName: string;
-    assertedValue: unknown;
-    capability: GroundingRules['targetRules'][number]['capability'];
-    context: ProjectContext;
-    instructionPrompt: string;
-    prompt: string;
-    selectorTerms?: CompiledSelectorTerms;
-}): boolean {
-    const { actionName, assertedValue, capability, context, instructionPrompt, prompt, selectorTerms } = input;
-    // Exact-name picks still face per-instruction numeric evidence in compiled target admission.
-    // Other selector shapes need that scope here because their admission has no name pick to prove.
-    const numericPrompt = selectorTerms?.where?.name === undefined ? instructionPrompt : prompt;
-    return (
-        admitsCompilerResolvedTargetWithoutReferenceResolution(actionName, prompt) ||
-        ((actionName === 'muteTrack' || actionName === 'soloTrack') &&
-            capability === 'track' &&
-            typeof assertedValue === 'string' &&
-            readNumericTrackPositionIds(numericPrompt, context).includes(assertedValue))
-    );
 }
 
 /**

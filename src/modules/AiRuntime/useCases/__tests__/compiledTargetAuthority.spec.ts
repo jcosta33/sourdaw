@@ -1948,6 +1948,42 @@ describe('an owner-track pick answers to a request that names or selects a track
         expect(result.rejections).toEqual([{ index: 1, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
     });
 
+    it.each(['99', '0', '1.5'])('refuses name fallback for the unresolved numeric owner track %s', (position) => {
+        const result = compileMix(`Mute Vocals. Bypass the EQ on track ${position}.`, [
+            trackItem('muteTrack', mixVocals, { muted: true }),
+            bypassItem(mixVocalsEq, mixVocals.id),
+        ]);
+
+        expect(payloadTargets(result)).toEqual([mixVocals.id]);
+        expect(result.rejections).toEqual([{ index: 1, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+    });
+
+    it.each([
+        'Bypass the EQ on track 99.',
+        'Bypass the EQ on track 1.5.',
+        'Bypass the EQ on track 99 so it sounds better.',
+    ])('refuses selection fallback for "%s" when Vocals is selected', (prompt) => {
+        const result = compileAndBridge(prompt, [bypassItem(mixVocalsEq, mixVocals.id)], [], {
+            ...mixContext,
+            selectedTrackId: mixVocals.id,
+        });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+    });
+
+    it('refuses selection fallback for "Mute Keys. Bypass the EQ on track 99." when Vocals is selected', () => {
+        const result = compileAndBridge(
+            'Mute Keys. Bypass the EQ on track 99.',
+            [trackItem('muteTrack', mixKeys, { muted: true }), bypassItem(mixVocalsEq, mixVocals.id)],
+            [],
+            { ...mixContext, selectedTrackId: mixVocals.id }
+        );
+
+        expect(payloadTargets(result)).toEqual([mixKeys.id]);
+        expect(result.rejections).toEqual([{ index: 1, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+    });
+
     it('refuses devices off the selected track a request bypasses on the selected track', () => {
         const result = compileAndBridge(
             'Bypass all devices on the selected track',
@@ -2038,6 +2074,33 @@ describe('an instruction naming no track takes no selected owner once another in
 
             expect(payloadTargets(result)).toEqual([mixKeys.id]);
             expect(result.rejections).toEqual([{ index: 1, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+        });
+
+        it.each(['99', '1.5'])(
+            'refuses the Keys EQ and mutes Keys for "Mute Keys. Bypass the EQ on track %s."',
+            (position) => {
+                const result = compileAndBridge(
+                    `Mute Keys. Bypass the EQ on track ${position}.`,
+                    items,
+                    [],
+                    fragmentContext
+                );
+
+                expect(payloadTargets(result)).toEqual([mixKeys.id]);
+                expect(result.rejections).toEqual([{ index: 1, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
+            }
+        );
+
+        it('refuses the Keys EQ for "Bypass the EQ on track 99."', () => {
+            const result = compileAndBridge(
+                'Bypass the EQ on track 99.',
+                [bypassEqsItem([{ nameIncludes: 'EQ' }], 1)],
+                [],
+                fragmentContext
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([{ index: 0, name: 'bypassDevice', reason: UNAUTHORIZED_DEVICE }]);
         });
     });
 
