@@ -56,13 +56,7 @@ export async function readStartupSnapshot(page: Frame): Promise<Snapshot> {
         if (!document || !tracks || !projectState?.projectId || !projectState.initialized || projectState.loading) {
             throw new Error('The actual saved project has not hydrated');
         }
-        if (!agentProjectInspectionPort.isConfigured()) {
-            throw new Error('Production project inspection is not configured');
-        }
-        const inspection = agentProjectInspectionPort.inspect({ projectDocument: document, targetIds: [] });
-        if (!inspection) {
-            throw new Error('Production project inspection returned no evidence');
-        }
+        const inspection = agentProjectInspectionPort.inspector()({ projectDocument: document, targetIds: [] });
         const witness = crdt.captureDurableDocumentWitness();
         const rootTracks = document.tracks;
         if (typeof rootTracks !== 'object' || rootTracks === null || !('tracks' in rootTracks)) {

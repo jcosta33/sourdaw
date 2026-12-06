@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -65,6 +66,7 @@ function sourceEntry(): number {
 
 describe('visible tempo-map command entry', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         Container.clear();
         setNotificationEventBus(
             createEventBus<{ 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload }>()

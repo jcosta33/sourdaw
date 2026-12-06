@@ -1,6 +1,7 @@
 import { getObjectId } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -64,6 +65,7 @@ function rawClips(clipId: string): Clip[] {
 
 describe('tempo source preparation while a recording owns unpublished PCM', () => {
     beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('provisional tempo source');
         removeCrdtDoc('root');

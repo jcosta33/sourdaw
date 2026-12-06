@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 
 import { commandDeviceVersionsPort } from '../commandDeviceVersionsPort';
 import { getCommandDeviceIds } from '../getCommandDeviceIds';
@@ -84,11 +84,6 @@ function configureSnapshotOperandResolvers(
     });
     commandDeviceVersionsPort.setResolver((deviceType) => versions[deviceType]);
 }
-
-afterEach(() => {
-    commandDeviceVersionsPort.setDeviceTypeResolver(null);
-    commandDeviceVersionsPort.setResolver(null);
-});
 
 describe('getCommandDeviceIds', () => {
     it('omits the compare-and-swap precondition while collecting the devices the command operates on', () => {

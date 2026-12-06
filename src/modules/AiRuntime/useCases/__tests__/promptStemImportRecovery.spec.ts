@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -410,6 +411,7 @@ function retainLegacyStemRecovery() {
 describe('prompt stem import recovery', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillCommandRegisteredPorts();
         agentResourceLimitsStore.set(DEFAULT_AGENT_RESOURCE_LIMITS);
         mocks.pickFiles.mockResolvedValue(
             selectedStemNames.map((name) => new File([name], name, { type: 'audio/wav' }))
@@ -530,7 +532,6 @@ describe('prompt stem import recovery', () => {
 
     afterEach(() => {
         agentResourceLimitsStore.set(DEFAULT_AGENT_RESOURCE_LIMITS);
-        commandProjectRevisionPort.setProvider(null);
         clearHandlerRegistry();
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);

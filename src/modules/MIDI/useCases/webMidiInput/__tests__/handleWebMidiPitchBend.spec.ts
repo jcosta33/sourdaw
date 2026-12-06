@@ -36,7 +36,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         builtinSynthVoice: { read: () => synthVoices },
         writeNativeBuiltinParameters: vi.fn(),
-        soundsNativeNotes: vi.fn(() => false),
+        takesCarriedNativeNotes: vi.fn(() => false),
         audioEngine: {
             context: audio_clock,
         },

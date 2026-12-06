@@ -4030,14 +4030,21 @@ describe('lane publish', () => {
     });
 
     describe('authoring model and tracker metadata', () => {
-        it('refuses an invalid --model with the same rule and pattern lane:open enforces', () => {
+        it('refuses a bare family --model with the same rule and pattern lane:open enforces', () => {
             // The rule and pattern are mirrored in publishLane rather than imported (the trusted
             // publish snapshot's dependency graph is closed), so these pins hold the two spellings
             // to one contract: the quoted message alone would let a diverging pattern through.
-            const message = refusalMessage(() => parsePublishLaneArgs(['12', '--model', 'glm 5.3']));
+            const message = refusalMessage(() => parsePublishLaneArgs(['12', '--model', 'kimi']));
             expect(message).toBe(`--model must be ${AUTHOR_MODEL_RULE}`);
             expect(AUTHOR_MODEL_PATTERN).toEqual(OPEN_LANE_MODEL_PATTERN);
         });
+
+        it.each(['kimi-k2.5', 'glm-5.3-flash', 'claude-sonnet-4.5', 'gpt-5.2-codex', 'kimi-thinking'])(
+            'accepts qualified public model %s',
+            (model) => {
+                expect(parsePublishLaneArgs(['12', '--model', model])).toEqual({ issue: 12, model, help: false });
+            }
+        );
 
         it('builds the idempotent model label creation command under the bare model name', () => {
             expect(ensureModelLabelArgs('glm-5.3')).toEqual([

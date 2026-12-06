@@ -89,6 +89,12 @@ resolves that revision by SHA and squash delivery never lands the lane head on
 reported by name and skipped, so one stale table entry cannot abort the run; a
 branch that merely cannot be compared holds nothing and is passed over, while
 any comparison that cannot be answered still refuses and deletes nothing.
+Ledger-measurement pair branches (`ledger-measurement/<head>/<main>`, exactly two full commit ids)
+belong to no pull request, so the merged-PR rule never reaches them. A pair branch is deleted once
+no run of it is queued or in progress and either its head is no open pull request's head (closed,
+merged or moved past) or its `main` is no longer current main; a branch with a live run is always
+kept, and an incomplete listing of open pull requests or live runs keeps them all. Live runs are
+read again after planning and before deleting. No other name is ever touched by this rule.
 
 ## Issue claims
 

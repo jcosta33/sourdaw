@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -34,6 +35,10 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
     activateExternalPlugin: mocks.activateExternalPlugin,
     unloadPluginCarryingLiveState: mocks.unloadPluginCarryingLiveState,
 }));
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),

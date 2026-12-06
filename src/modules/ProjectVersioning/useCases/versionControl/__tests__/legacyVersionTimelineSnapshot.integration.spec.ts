@@ -1,6 +1,7 @@
 import { toJS } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -38,6 +39,10 @@ import {
 import { createDefaultState, type ProjectVersion } from '../../../models/ProjectVersion';
 import { versionControlStore } from '../../../stores/versionControlStore';
 import { getVersionControlHandlers } from '../../getVersionControlHandlers';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 const runtimeIo = vi.hoisted(() => ({
     clearRuntimeCachedAudioBuffers: vi.fn(),

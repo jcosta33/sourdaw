@@ -1,6 +1,8 @@
 import * as Automerge from '@automerge/automerge';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -68,6 +70,11 @@ import { isRecord } from '#/utils/structuralEquality';
 import { type AutomationLane, type AutomationPoint } from '../../../models/Automation';
 import { automationStore, type AutomationStoreState } from '../../../stores/automationStore';
 import { insertAutomationLanePoints } from '../../../useCases/automation/insertAutomationLanePoints';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+});
 
 type Root = { automation: AutomationStoreState; tracks: TrackStoreState };
 type InsertAction = Extract<AppAction, { type: 'insertAutomationLanePoints' }>;
@@ -342,7 +349,6 @@ describe('local automation lane insertion', () => {
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
-        sessionUndoWitnessStampPort.setProvider(null);
     });
 
     it('keeps one exact shape entry, the previous point, and color across past and future reloads', async () => {

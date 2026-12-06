@@ -6,9 +6,10 @@ import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 /**
  * Reads the track fields a subgraph render consumes: strip topology and mixing (`kind`, `gain`,
  * `pan`, `sends`, `parentId`, `disabled`, `outputId`, VCA membership), what it plays (`clips`,
- * `devices`), how it reads automation and the chord track (`automationMode`, `followChordTrack`),
- * and freeze state. Every other field (naming, layout, recording setup, solo, MIDI FX, the MIDI
- * output route and the stored alternatives) has no reader in the offline render. Reading by an
+ * `devices`), its MIDI FX chain (`midiFx`, by the fields `applyTrackMidiFx` reads: id, kind, bypass and
+ * parameter values), how it reads automation and the chord track (`automationMode`,
+ * `followChordTrack`), and freeze state. Every other field (naming, layout, recording setup, solo, the
+ * MIDI output route and the stored alternatives) has no reader in the offline render. Reading by an
  * allowlist keeps a field a later change adds to `Track` out of the print until a reader needs it.
  */
 function pickRenderedFields(track: Track) {
@@ -20,6 +21,12 @@ function pickRenderedFields(track: Track) {
         pan: track.pan,
         clips: track.clips,
         devices: track.devices,
+        midiFx: track.midiFx.map(({ id, type, bypassed, parameterValues }) => ({
+            id,
+            type,
+            bypassed,
+            parameterValues,
+        })),
         sends: track.sends,
         parentId: track.parentId,
         disabled: track.disabled,

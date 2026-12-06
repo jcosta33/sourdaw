@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { Container } from '#/infra/di/Container';
@@ -30,6 +31,10 @@ import {
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
 import { type AppAction } from '#/utils/handlerContract';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
 
 // Real production handlers, dispatch, CRDT authority and undo history: a
 // nameless addTrack is named by the track owner, once, before it is recorded.

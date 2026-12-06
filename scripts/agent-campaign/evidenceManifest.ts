@@ -163,7 +163,7 @@ export function computeFixtureDigest(root: string, path: string): string | null 
     return hashFile(absolute);
 }
 
-function asRecord(value: unknown, label: string): Record<string, unknown> {
+export function asRecord(value: unknown, label: string): Record<string, unknown> {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
         throw new TypeError(`${label}: expected an object`);
     }

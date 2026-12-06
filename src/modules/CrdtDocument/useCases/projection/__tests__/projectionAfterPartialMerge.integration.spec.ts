@@ -33,6 +33,9 @@ async function openProject(
     const { createCommandPreviewWorkspace } = await import('../../createCommandPreviewWorkspace');
     const { captureProjectRevision } = await import('../../captureProjectRevision');
     const { setupProjectionBridge } = await import('../setupProjectionBridge');
+    // Imported after the case's module reset, so it fills the instances this case exercises.
+    const { fillCrdtDocumentRegisteredPorts } = await import('#/app/__tests__/fillCrdtDocumentRegisteredPorts');
+    fillCrdtDocumentRegisteredPorts();
     if (beforeInstall) {
         await beforeInstall();
     }
