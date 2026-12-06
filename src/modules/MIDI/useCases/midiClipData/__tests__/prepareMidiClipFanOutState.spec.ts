@@ -5200,4 +5200,185 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).not.toBeNull();
     });
+
+    it('sorts out-of-order pre-head RPNs, checks external bends within +SAME_BEAT_TOLERANCE, and enforces spanless readEnd boundaries', () => {
+        // 1. Unsorted pre-head RPN beat ordering (`.toSorted` in resolveHeadControlAndBendRows):
+        // Beat 2 RPN 0 = +/-12 is listed BEFORE beat 1 RPN 0 = +/-2. Chronological order at headBeat = 3
+        // must yield range +/-12 (not +/-2), matching the bend at beat 4 and succeeding with CC6 = 12.
+        const unsortedRpnSource = {
+            sourceClipId: 'orig-unsorted-rpn',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'rpn-b2-msb', controller: 101, value: 0, beat: 2, channel: 0 },
+                        { id: 'rpn-b2-lsb', controller: 100, value: 0, beat: 2, channel: 0 },
+                        { id: 'rpn-b2-data', controller: 6, value: 12, beat: 2, channel: 0 },
+                        { id: 'rpn-b1-msb', controller: 101, value: 0, beat: 1, channel: 0 },
+                        { id: 'rpn-b1-lsb', controller: 100, value: 0, beat: 1, channel: 0 },
+                        { id: 'rpn-b1-data', controller: 6, value: 2, beat: 1, channel: 0 },
+                    ],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-after-head', value: 2048, beat: 4, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 6,
+            phaseHeadBeat: 0,
+            passLengthBeats: 6,
+            readStartBeat: 3,
+        };
+        midiStore.set({
+            notesByClipId: { 'host-clip': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        const unsortedRpnPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-unsorted-rpn',
+                    frozenSource: unsortedRpnSource,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 6,
+                },
+            ],
+        });
+        expect(unsortedRpnPlan).not.toBeNull();
+        const dataEntryAtHead = unsortedRpnPlan!.next.clips[1]!.data.controlChanges.value.find(
+            (row) => row.controller === 6
+        );
+        expect(dataEntryAtHead?.value).toBe(12);
+        expect(dataEntryAtHead?.beat).toBe(3);
+
+        // 2. External bend within `(clipEndBeat, clipEndBeat + SAME_BEAT_TOLERANCE]` on a 3-pass looped non-frozen clip:
+        // Copy 0 (frozen [0, 12), readStartBeat = 8 + 5e-10) collapses its beat-2 bend onto 8 + 5e-10.
+        // Copy 1 (non-frozen [0, 8 + 2e-10), loopLength 4) wraps a note tail onto Pass 2 at startBeat = 8 (ownBendBeat = 7).
+        // Copy 0's bend sits past clipEndBeat = 8 + 2e-10 but within +SAME_BEAT_TOLERANCE, flipping Pass 2's bend owner.
+        const tolBoundaryFrozenSource = {
+            sourceClipId: 'orig-ext-bend-tol',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-tol-0', value: -4096, beat: 2, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 12,
+            phaseHeadBeat: 0,
+            passLengthBeats: 12,
+            readStartBeat: 8 + 5e-10,
+        };
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [{ ...note('n-pass2-wrap', 3, 60), duration: 2, pitchBend: 2000, channel: 0 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-tol-0',
+                        frozenSource: tolBoundaryFrozenSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 12,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-tol-1',
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 8 + 2e-10,
+                        midiOffsetBeats: 0,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 3. Spanless sub-tolerance pedal-lift proximity guard (`Math.abs(row.beat - readEnd) <= SAME_BEAT_TOLERANCE`):
+        // A sustain lift at beat 3 (strictly past readEndBeat + SAME_BEAT_TOLERANCE) is outside the sub-tolerance
+        // window [2, 2 + 5e-10) and must not falsely trigger refusal.
+        const lateLiftSpanlessSource = {
+            sourceClipId: 'orig-spanless-late-lift',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-late-lift', controller: 64, value: 0, beat: 3, channel: 0 }],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 2,
+            readEndBeat: 2 + 5e-10,
+        };
+        midiStore.set({
+            notesByClipId: { 'host-clip': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        const lateLiftPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-spanless-late-lift',
+                    frozenSource: lateLiftSpanlessSource,
+                },
+            ],
+        });
+        expect(lateLiftPlan).not.toBeNull();
+        expect(lateLiftPlan!.next.clips[1]!.data.controlChanges.value).toEqual([]);
+
+        // 4. Spanless exact `beat === readEnd` strict `< readEnd` boundaries for non-lift CC and pitch bend:
+        // Neither a non-lift CC nor a pitch bend at exact `beat === readEndBeat` emits on the half-open window.
+        const exactReadEndSpanlessSource = {
+            sourceClipId: 'orig-spanless-at-end',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-at-read-end', controller: 64, value: 127, beat: 2 + 5e-10, channel: 0 }],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-at-read-end', value: 2048, beat: 2 + 5e-10, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 2,
+            readEndBeat: 2 + 5e-10,
+        };
+        const exactReadEndPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['host-clip'],
+            copies: [
+                {
+                    sourceClipId: 'host-clip',
+                    targetClipId: 'frag-spanless-at-end',
+                    frozenSource: exactReadEndSpanlessSource,
+                },
+            ],
+        });
+        expect(exactReadEndPlan).not.toBeNull();
+        expect(exactReadEndPlan!.next.clips[1]!.data.controlChanges.value).toEqual([]);
+        expect(exactReadEndPlan!.next.clips[1]!.data.pitchBends.value).toEqual([]);
+    });
 });
