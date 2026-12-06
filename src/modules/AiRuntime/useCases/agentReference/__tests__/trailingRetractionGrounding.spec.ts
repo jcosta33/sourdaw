@@ -658,4 +658,108 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
             expect(result.actions).toHaveLength(1);
         });
     });
+
+    describe('batch-wide statedNames masking across sibling calls', () => {
+        it.each([
+            [
+                'turn Vocals down 2 dB and create a "Forget That" bus',
+                [
+                    { name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } },
+                    { name: 'createBus', arguments: { name: 'Forget That' } },
+                ],
+            ],
+            [
+                'turn Vocals down 2 dB and add an "Oops" audio track',
+                [
+                    { name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } },
+                    { name: 'addTrack', arguments: { name: 'Oops', kind: 'audio' } },
+                ],
+            ],
+        ] as const)('still grounds sibling calls alongside a cue-named creation in %j', (prompt, calls) => {
+            const result = bridgeGroundedLlmToolCalls({
+                calls,
+                prompt,
+                context,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(2);
+        });
+
+        it('cancels only the nearest preceding action when the cue-named batch ends with a standalone retraction', () => {
+            const single = bridgeGroundedLlmToolCalls({
+                calls: [{ name: 'createBus', arguments: { name: 'Forget That' } }],
+                prompt: 'create a "Forget That" bus - forget that',
+                context,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+            const both = bridgeGroundedLlmToolCalls({
+                calls: [
+                    { name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } },
+                    { name: 'createBus', arguments: { name: 'Forget That' } },
+                ],
+                prompt: 'turn Vocals down 2 dB and create a "Forget That" bus - forget that',
+                context,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(single.actions).toEqual([]);
+            expect(both.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', deltaDb: -2 } }]);
+        });
+    });
+
+    describe('shared track and section names across non-in prepositions', () => {
+        const kickInSectionContext: ProjectContext = {
+            ...context,
+            sections: [{ id: 'section-kick-in', name: 'Kick-In', startBeat: 32, endBeat: 48 }],
+        };
+
+        it.each(['turn Vocals down 2 dB, over Kick-In', 'turn Vocals down 2 dB over Kick-In'])(
+            'refuses %j and names the range once a section shares the Kick-In track name',
+            (prompt) => {
+                const result = bridgeGroundedLlmToolCalls({
+                    calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+                    prompt,
+                    context: kickInSectionContext,
+                    markerSignatures: [],
+                    sectionSignatures: [],
+                });
+
+                expect(result.actions).toEqual([]);
+                expect(result.rejections).toEqual([
+                    { index: 0, name: 'setTrackGain', reason: describeRangeRefusal('over Kick-In') },
+                ]);
+            }
+        );
+
+        it('keeps "turn Vocals down 2 dB, over Kick-In" grounded when no section carries that name', () => {
+            const result = bridgeGroundedLlmToolCalls({
+                calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -2 } }],
+                prompt: 'turn Vocals down 2 dB, over Kick-In',
+                context,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(1);
+        });
+
+        it('still grounds targeting the Kick-In track while the Kick-In section is present', () => {
+            const result = bridgeGroundedLlmToolCalls({
+                calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-kick-in', deltaDb: -2 } }],
+                prompt: 'turn Kick-In down 2 dB',
+                context: kickInSectionContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+            });
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(1);
+        });
+    });
 });

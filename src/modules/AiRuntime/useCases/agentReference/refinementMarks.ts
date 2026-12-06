@@ -25,6 +25,21 @@ function readSignBefore(before: string): RegExpExecArray | null {
     return SIGN_MARK.exec(before);
 }
 
+function scanUnreadMark(composedText: string): string | null {
+    return (
+        Array.from(composedText).find(
+            (character) => character !== PROJECT_REFERENCE_MASK_GLYPH && UNREAD_MARK.test(character)
+        ) ?? null
+    );
+}
+
+function stripClosingMarksWhenClauseHasBody(composedText: string): string {
+    if (/[\p{L}\p{N}□]/u.test(composedText)) {
+        return composedText.replace(CLOSING_MARKS, '');
+    }
+    return composedText;
+}
+
 /**
  * A mark anywhere in the clause outside the object names it states that is none of the ones its figure
  * is read by: the decimal mark and percent sign inside the figure, and the sign before it. The text it
@@ -34,11 +49,7 @@ function readSignBefore(before: string): RegExpExecArray | null {
  * letter ("Cafe\u0301") reads as the one letter it composes, and only a mark composing none is unread.
  */
 function findUnreadMark(text: string): string | null {
-    return (
-        Array.from(text.normalize('NFC').replace(CLOSING_MARKS, '')).find(
-            (character) => character !== PROJECT_REFERENCE_MASK_GLYPH && UNREAD_MARK.test(character)
-        ) ?? null
-    );
+    return scanUnreadMark(text.normalize('NFC').replace(CLOSING_MARKS, ''));
 }
 
 /** A quotation of object names alone ("the "Bass" track"), read as the names it quotes. */
@@ -76,15 +87,16 @@ function readFigureSpans(masked: string): Array<readonly [number, number]> {
  * at its commas, semicolons and full stops.
  */
 function findClauseUnreadMark(masked: string): string | null {
+    const composed = stripClosingMarksWhenClauseHasBody(masked.normalize('NFC'));
     const unquoted = blankSpans(
-        masked,
-        Array.from(masked.matchAll(QUOTED_NAMES), (match) => [match.index, match.index + match[0].length])
+        composed,
+        Array.from(composed.matchAll(QUOTED_NAMES), (match) => [match.index, match.index + match[0].length])
     );
     const read = blankSpans(unquoted, [
         ...readFigureSpans(unquoted),
         ...Array.from(unquoted.matchAll(WORD_APOSTROPHE), (match) => [match.index, match.index + 1] as const),
     ]);
-    return findUnreadMark(read);
+    return scanUnreadMark(read);
 }
 
 /**

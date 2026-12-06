@@ -12,6 +12,7 @@ import { type LevelClause } from './levelClauseTypes';
 import { SONG_SECTION_NOUNS } from './levelClauseWords';
 import { MUSICAL_TIME_PATTERN } from './musicalTimePattern';
 import { namesStretchOfSong } from './namesStretchOfSong';
+import { normalizePromptText } from './normalizePromptText';
 import { readTokens } from './readTokens';
 import { readWords } from './readWords';
 import { withSingularForm } from './withSingularForm';
@@ -35,16 +36,39 @@ const SECTION_RANGE_PREPOSITIONS: ReadonlySet<string> = new Set([
 ]);
 const SONG_SECTION_NOUN_SET: ReadonlySet<string> = new Set(SONG_SECTION_NOUNS);
 
-function readsSectionSpanNoun(
-    words: readonly { word: string }[]
-): { noun: string; startsWithDeterminer: boolean } | null {
+function getPlaceNames(context: ProjectContext): ReadonlySet<string> {
+    const names = [
+        ...(context.sections ?? []).map((section) => section.name),
+        ...(context.markers ?? []).map((marker) => marker.name),
+    ];
+    return new Set(names.map(normalizePromptText).filter((name) => name.length > 0));
+}
+
+function isSongSectionNoun(word: string): boolean {
+    return withSingularForm(word).some((form) => SONG_SECTION_NOUN_SET.has(form));
+}
+
+function readsMaskedPlace(
+    words: readonly { word: string }[],
+    placeNames: ReadonlySet<string>
+): { startsWithDeterminer: boolean } | null {
     const first = words[0];
-    const second = words[1];
-    if (words.length === 1 && first !== undefined) {
-        return { noun: first.word, startsWithDeterminer: false };
+    if (first === undefined) {
+        return null;
     }
-    if (words.length === 2 && first !== undefined && second !== undefined && DETERMINER_PATTERN.test(first.word)) {
-        return { noun: second.word, startsWithDeterminer: true };
+    const fullName = words.map((token) => token.word).join(' ');
+    if (placeNames.has(fullName) || (words.length === 1 && isSongSectionNoun(first.word))) {
+        return { startsWithDeterminer: false };
+    }
+    const second = words[1];
+    if (second !== undefined && DETERMINER_PATTERN.test(first.word)) {
+        const afterDeterminer = words
+            .slice(1)
+            .map((token) => token.word)
+            .join(' ');
+        if (placeNames.has(afterDeterminer) || (words.length === 2 && isSongSectionNoun(second.word))) {
+            return { startsWithDeterminer: true };
+        }
     }
     return null;
 }
@@ -66,10 +90,11 @@ function hasRangePrepositionBefore(
     return !(preposition === 'for' && beforePreposition !== undefined && LEVEL_CONTROL_SET.has(beforePreposition));
 }
 
-function statesMaskedSongSection(clause: LevelClause): boolean {
+function statesMaskedSongSection(clause: LevelClause, context: ProjectContext): boolean {
+    const placeNames = getPlaceNames(context);
     return findMaskedSpans(clause, 0, clause.masked.length).some((span) => {
-        const parsed = readsSectionSpanNoun(readWords(clause.text.slice(span.start, span.end), false));
-        if (parsed === null || !withSingularForm(parsed.noun).some((form) => SONG_SECTION_NOUN_SET.has(form))) {
+        const parsed = readsMaskedPlace(readWords(clause.text.slice(span.start, span.end), false), placeNames);
+        if (parsed === null) {
             return false;
         }
         const nextWord = readWords(clause.masked.slice(span.end), false)[0]?.word;
@@ -96,7 +121,7 @@ export function statesLevelRange(input: {
     return (
         MUSICAL_TIME_PATTERN.test(clause.masked) ||
         findRangePhrases(clause.text, context).length > 0 ||
-        statesMaskedSongSection(clause) ||
+        statesMaskedSongSection(clause, context) ||
         namesStretchOfSong(
             readTokens(clause, 0, clause.masked.length, context),
             getStretchWords(context),

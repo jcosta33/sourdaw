@@ -1,5 +1,3 @@
-import { escapeRegExp } from './escapeRegExp';
-
 /** A quotation mark around a name the refinement states. */
 export const NAME_QUOTE_OPENERS = '"“‘\'«`';
 export const NAME_QUOTE_CLOSERS = '"”’\'»`';
@@ -9,50 +7,69 @@ export const NAME_QUOTE_CLOSERS = '"”’\'»`';
  * words joined by a hyphen, slash, period or apostrophe that touch letters on both sides, a spaced
  * ampersand or spaces. Any other mark, a spaced dash above all, may end the name and state something else.
  */
-const PLAIN_NAME = /^[\p{L}\p{N}]+(?:(?:[-/.'’]|\s+&\s+|\s+)[\p{L}\p{N}]+)*$/u;
+const PLAIN_NAME = /^[\p{L}\p{N}\p{M}]+(?:(?:[-/.'’]|\s+&\s+|\s+)[\p{L}\p{N}\p{M}]+)*$/u;
 
 const NAMING_PREFIX_PATTERN = /\b(?:named|called|to)\s+$/iu;
 
-export type StatedNameSpan = { from: number; end: number };
+type StatedNameSpan = { from: number; end: number };
 
-function isQuotedAt(text: string, start: number, end: number): boolean {
-    const before = text[start - 1];
-    const after = text[end];
-    return (
-        before !== undefined &&
-        after !== undefined &&
-        NAME_QUOTE_OPENERS.includes(before) &&
-        NAME_QUOTE_CLOSERS.includes(after)
-    );
+function findClosingQuote(text: string, open: number, lowerName: string): number | null {
+    const maxClose = Math.min(text.length - 1, open + Math.max(lowerName.length * 4, 16) + 4);
+    for (let close = open + 2; close <= maxClose; close += 1) {
+        const closing = text[close];
+        if (closing === undefined || !NAME_QUOTE_CLOSERS.includes(closing)) {
+            continue;
+        }
+        if (
+            text
+                .slice(open + 1, close)
+                .normalize('NFC')
+                .toLowerCase() === lowerName
+        ) {
+            return close;
+        }
+    }
+    return null;
 }
 
-function findQuotedSpans(text: string, name: string): StatedNameSpan[] {
-    const lowerText = text.toLowerCase();
-    const lowerName = name.toLowerCase();
+function findQuotedSpans(text: string, lowerName: string): StatedNameSpan[] {
     const spans: StatedNameSpan[] = [];
-    let cursor = 0;
-    while (cursor <= lowerText.length - lowerName.length) {
-        const index = lowerText.indexOf(lowerName, cursor);
-        if (index < 0) {
-            break;
+    for (let open = 0; open < text.length; open += 1) {
+        const opening = text[open];
+        if (opening === undefined || !NAME_QUOTE_OPENERS.includes(opening)) {
+            continue;
         }
-        const end = index + name.length;
-        if (isQuotedAt(text, index, end)) {
-            spans.push({ from: index - 1, end: end + 1 });
-            cursor = end + 1;
-        } else {
-            cursor = index + 1;
+        const close = findClosingQuote(text, open, lowerName);
+        if (close !== null) {
+            spans.push({ from: open, end: close + 1 });
+            open = close;
         }
     }
     return spans;
 }
 
-function findWholeWordSpans(text: string, name: string): StatedNameSpan[] {
-    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, 'giu');
-    return Array.from(text.matchAll(pattern), (match) => ({
+function findWholeWordSpans(text: string, lowerName: string): StatedNameSpan[] {
+    const wordTokens = Array.from(text.matchAll(/[\p{L}\p{N}\p{M}]+/gu), (match) => ({
         from: match.index,
         end: match.index + match[0].length,
     }));
+    const targetTokenCount = Array.from(lowerName.matchAll(/[\p{L}\p{N}\p{M}]+/gu)).length;
+    if (targetTokenCount === 0 || wordTokens.length < targetTokenCount) {
+        return [];
+    }
+    const spans: StatedNameSpan[] = [];
+    for (let index = 0; index <= wordTokens.length - targetTokenCount; index += 1) {
+        const first = wordTokens[index];
+        const last = wordTokens[index + targetTokenCount - 1];
+        if (first === undefined || last === undefined) {
+            continue;
+        }
+        if (text.slice(first.from, last.end).normalize('NFC').toLowerCase() === lowerName) {
+            spans.push({ from: first.from, end: last.end });
+            index += targetTokenCount - 1;
+        }
+    }
+    return spans;
 }
 
 /**
@@ -65,18 +82,20 @@ export function findStatedNameSpans(
     text: string,
     name: string,
     options?: { allowUnmarkedWordMatch?: boolean }
-): StatedNameSpan[] {
+): Array<{ from: number; end: number }> {
     if (name.length === 0) {
         return [];
     }
-    const quoted = findQuotedSpans(text, name);
+    const composedName = name.normalize('NFC');
+    const lowerName = composedName.toLowerCase();
+    const quoted = findQuotedSpans(text, lowerName);
     if (quoted.length > 0) {
         return quoted;
     }
-    if (!PLAIN_NAME.test(name)) {
+    if (!PLAIN_NAME.test(composedName)) {
         return [];
     }
-    const wholeWord = findWholeWordSpans(text, name);
+    const wholeWord = findWholeWordSpans(text, lowerName);
     const prefixed = wholeWord.filter((span) => NAMING_PREFIX_PATTERN.test(text.slice(0, span.from)));
     if (prefixed.length > 0) {
         return prefixed;

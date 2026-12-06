@@ -7650,4 +7650,25 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
             expect(outcomeOf(refine(P0_CARD, text, [vocalsBy(-4)])).status).not.toBe('grounded');
         }
     });
+
+    it.each([
+        ['rename Bass to "Cafe\u0301"', 'Caf\u00e9'],
+        ['rename Bass to Cafe\u0301', 'Caf\u00e9'],
+        ['rename Bass to "Caf\u00e9"', 'Cafe\u0301'],
+    ] as const)('grounds NFC/NFD accented stated name in %j against call name %j', (refinement, targetName) => {
+        expect(outcomeOf(refine(P1_CARD, refinement, [vocalsBy(-3), snareBy(-2), rename(targetName)])).status).toBe(
+            'grounded'
+        );
+    });
+
+    it.each(['make it 2 dB, ???', 'make it 2 dB, !'])(
+        'asks instead of consuming standalone punctuation clause in %j',
+        (refinement) => {
+            expect(outcomeOf(refine(P0_CARD, refinement, [vocalsBy(-2)])).status).not.toBe('grounded');
+        }
+    );
+
+    it('still grounds a trailing exclamation mark on a linear-gain value clause ("80%!")', () => {
+        expect(outcomeOf(refine(GAIN_CARD, '80%!', [vocalsGain(0.8)])).status).toBe('grounded');
+    });
 });

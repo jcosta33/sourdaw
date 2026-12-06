@@ -9,7 +9,7 @@ import { statesLevelRange } from './statesLevelRange';
 
 type GroundingCatalogEntry = ReturnType<typeof getExecutableAppActionGroundingCatalog>[number];
 
-const LEVEL_RANGE_OPENER = /\b(?:in|during|over|across|from|for)\b/giu;
+const LEVEL_RANGE_OPENER = /\b(?:in|during|over|across|throughout|from|into|until|through|before|after|for)\b/giu;
 const FALLBACK_RANGE_OPENER = /\b(?:at|on)\b/giu;
 const TRAILING_SEPARATORS = /[\s\-–—:/~*([]+$/u;
 

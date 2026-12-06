@@ -67,12 +67,6 @@ const restrictionPattern = (phrases: readonly string[]) =>
 const RESTRICTION_WORDS = restrictionPattern([...RESTRICTION_PHRASES, ...PROTECTION_CLOSING_PHRASES]);
 /** The restriction words a clause qualifying a level may hold, leaving out the ones a protection closes on. */
 const LEVEL_RESTRICTION_WORDS = restrictionPattern(RESTRICTION_PHRASES);
-/** The words a protection closes on ("leave Vocals alone", "keep the Bass unchanged"), which restrict no level. */
-const PROTECTION_CLOSING_WORDS = restrictionPattern([
-    ...PROTECTION_CLOSING_PHRASES,
-    ...PROTECTION_STATE_CLOSING_PHRASES,
-    'intact',
-]);
 
 /**
  * The one closed word or phrase a restatement or protection clause may close on, read off its end as
@@ -232,7 +226,6 @@ export const refinementActionWords = {
     withoutClosingWord,
     restrictionWords: RESTRICTION_WORDS,
     levelRestrictionWords: LEVEL_RESTRICTION_WORDS,
-    protectionClosingWords: PROTECTION_CLOSING_WORDS,
     protectionStateClosingPhrases: PROTECTION_STATE_CLOSING_PHRASES,
     actionWords: readActionWords,
     isSame: isSameWords,
