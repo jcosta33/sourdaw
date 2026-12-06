@@ -234,6 +234,7 @@ vi.mock('../../../stores/elasticAudio', () => ({
 
 vi.mock('#/modules/AudioEngine/stores', () => ({
     engineRtDiagnosticsStore: { value: null, subscribe: () => () => {} },
+    nativeEngineRearmStore: { value: null, subscribe: () => () => {} },
     audioBufferCache: {
         get: () => ({ duration: mocks.source.seconds }),
         getWaveformPeaks: (...args: unknown[]) => mocks.getWaveformPeaks(...args),
@@ -894,6 +895,20 @@ describe('ElasticEditorPanel', () => {
                 expect(peakXs).toHaveLength(200 + 2 * 16 + 1);
             });
 
+            function stubScrolledCanvasRect(canvas: HTMLCanvasElement, container: HTMLElement): void {
+                canvas.getBoundingClientRect = () => ({
+                    left: -container.scrollLeft,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: 0,
+                    height: 0,
+                    x: -container.scrollLeft,
+                    y: 0,
+                    toJSON: () => ({}),
+                });
+            }
+
             it('hit-tests and adds markers using scrolled canvas coordinates after automatic scroll', () => {
                 const clip = fixtureClip() as StretchedClip & { audioOffsetSeconds?: number };
                 const state = mocks.warpStates.get('c1');
@@ -912,18 +927,7 @@ describe('ElasticEditorPanel', () => {
                     throw new Error('Missing waveform container');
                 }
                 Object.defineProperty(container, 'clientWidth', { configurable: true, value: 200 });
-                canvas.getBoundingClientRect = () =>
-                    ({
-                        left: -container.scrollLeft,
-                        top: 0,
-                        right: 0,
-                        bottom: 0,
-                        width: 0,
-                        height: 0,
-                        x: -container.scrollLeft,
-                        y: 0,
-                        toJSON: () => ({}),
-                    }) as DOMRect;
+                stubScrolledCanvasRect(canvas, container);
                 canvas.setPointerCapture = vi.fn();
                 flushFrame();
                 expect(container.scrollLeft).toBe(2000);
@@ -1098,18 +1102,7 @@ describe('ElasticEditorPanel', () => {
                     throw new Error('Missing waveform container');
                 }
                 Object.defineProperty(container, 'clientWidth', { configurable: true, value: 200 });
-                canvas.getBoundingClientRect = () =>
-                    ({
-                        left: -container.scrollLeft,
-                        top: 0,
-                        right: 0,
-                        bottom: 0,
-                        width: 0,
-                        height: 0,
-                        x: -container.scrollLeft,
-                        y: 0,
-                        toJSON: () => ({}),
-                    }) as DOMRect;
+                stubScrolledCanvasRect(canvas, container);
                 canvas.setPointerCapture = vi.fn();
                 flushFrame();
 

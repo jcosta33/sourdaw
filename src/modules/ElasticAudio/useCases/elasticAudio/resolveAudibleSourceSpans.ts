@@ -72,7 +72,9 @@ function resolveLoopedSourceSpans({
         configuredLoopLengthBeats: clip.loopLength,
         loopEnabled: true,
     });
-    const secondsAtBeat = (beat: number): number => readSecondsAtBeat({ beat, clock });
+    function secondsAtBeat(beat: number): number {
+        return readSecondsAtBeat({ beat, clock });
+    }
     const spans: SourceSpanBeats[] = [];
     for (let iteration = 0; iteration < loop.iterationCount; iteration++) {
         const iterationStartBeat = clip.startBeat + iteration * loop.loopLengthBeats;
