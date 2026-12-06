@@ -52,7 +52,7 @@ export const WORKFLOW_FILE_INVENTORY_KEY = 'workflowFileInventory';
 
 // The full nightly train and required unit suite retain their fixed shards.
 // The pull-request browser matrix is generated from a validated affected plan.
-export const UNIT_SHARDS = [1, 2, 3, 4] as const;
+export const UNIT_SHARDS = [1, 2, 3, 4, 5, 6] as const;
 export const E2E_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 export const SHARD_MATRIX_JOBS: ReadonlyArray<readonly [string, string, readonly number[]]> = [

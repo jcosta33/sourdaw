@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomInt, randomUUID } from 'node:crypto';
 import { accessSync, constants, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -10,7 +10,11 @@ import { assertIndependentUnitObjects, copyUnitCheckout } from './unitExecutionC
 import { ownCheckoutDirectories } from './unitShardCheckoutOwnership.ts';
 import {
     droppedCommand,
+    droppedCommandArgs,
     exportUnitCoverage,
+    isValidUnitShard,
+    listIsolatedAccountProcesses,
+    readIsolatedVitestProgress,
     safeEnvironment,
     sweepIsolatedAccount,
     systemPath,
@@ -68,7 +72,22 @@ export type UnitIsolationPorts = {
     pause: (ms: number) => void;
 };
 
+export type MonitoredUnitIsolationPorts = UnitIsolationPorts & {
+    spawn?: (file: string, args: string[], options: { cwd: string; stdio: 'inherit' | 'pipe' }) => ChildProcess;
+    now?: () => number;
+    setInterval?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
+    clearInterval?: (timer: ReturnType<typeof setInterval>) => void;
+    onSignal?: (signal: 'SIGINT' | 'SIGTERM', listener: () => void) => () => void;
+    stallTimeoutMs?: number;
+    stallPollMs?: number;
+    killGraceMs?: number;
+};
+
 const helperName = 'scripts/runIsolatedUnitShard.ts';
+const DEFAULT_STALL_TIMEOUT_MS = 600_000;
+const DEFAULT_STALL_POLL_MS = 30_000;
+const DEFAULT_KILL_GRACE_MS = 5_000;
+const POST_KILL_WAIT_MS = 2_000;
 
 function nativeCommand(file: string, args: string[], options: CommandOptions = {}): CommandResult {
     const result = spawnSync(file, args, {
@@ -482,8 +501,8 @@ export function runUnitPhase(
     if (phase !== 'install' && phase !== 'browsers' && !runsShard) {
         throw new Error('unit isolation phase is invalid');
     }
-    if (runsShard && !/^[1-4]\/4$/.test(shard ?? '')) {
-        throw new Error('unit shard must remain one of four');
+    if (runsShard && !isValidUnitShard(shard)) {
+        throw new Error('unit shard must remain one of six');
     }
     const options = { cwd: context.workspace, env: safeEnvironment(context), inheritOutput: true };
     if (runsShard) {
@@ -522,12 +541,7 @@ export function runUnitPhase(
     return ports.run(context.pnpm, args, options).status ?? 1;
 }
 
-export function launchUnitPhase(
-    path: string,
-    phase: string,
-    shard: string | undefined,
-    ports: UnitIsolationPorts = nativePorts()
-): number {
+function loadValidatedContext(path: string, ports: UnitIsolationPorts): UnitIsolationContext {
     const root = workspace(ports, false);
     const metadata = ports.metadata(path);
     if (
@@ -548,14 +562,228 @@ export function launchUnitPhase(
     ) {
         throw new Error('unit isolation context does not belong to this runner');
     }
-    const start = performance.now();
-    const phaseStatus = droppedCommand(ports, context, phase, shard).status ?? 1;
+    return context;
+}
+
+function finalizeUnitPhase(
+    ports: UnitIsolationPorts,
+    context: UnitIsolationContext,
+    phase: string,
+    shard: string | undefined,
+    phaseStatus: number,
+    start: number,
+    end: number
+): number {
     const sweepStatus = sweepIsolatedAccount(ports, context);
     const status = phaseStatus === 0 ? sweepStatus : phaseStatus;
     if (status === 0 && phase === 'coverage-shard') {
-        exportUnitCoverage(ports, context, shard ?? '', Math.ceil(performance.now() - start));
+        exportUnitCoverage(ports, context, shard ?? '', Math.max(1, Math.ceil(end - start)));
     }
     return status;
+}
+
+function dumpIsolatedDiagnostics(
+    ports: UnitIsolationPorts,
+    context: UnitIsolationContext,
+    phase: string,
+    shard: string | undefined,
+    reason: string
+): void {
+    console.error(
+        `unit isolation diagnostic (${reason}) phase=${phase}${shard === undefined ? '' : ` shard=${shard}`} uid=${context.uid}`
+    );
+    const processes = listIsolatedAccountProcesses(ports, context);
+    if (processes === undefined) {
+        console.error(`active uid=${context.uid} processes: unavailable`);
+    } else if (processes.length === 0) {
+        console.error(`active uid=${context.uid} processes: (none)`);
+    } else {
+        console.error(`active uid=${context.uid} processes:`);
+        for (const proc of processes) {
+            console.error(
+                `  pid=${proc.pid} ppid=${proc.ppid} elapsed=${proc.elapsed} state=${proc.state} cmd=${proc.command}`
+            );
+        }
+    }
+    const progress = readIsolatedVitestProgress(ports, context);
+    if (progress === undefined) {
+        console.error('vitest progress: unavailable');
+        return;
+    }
+    console.error(`vitest progress dir: ${progress.progressDir}`);
+    console.error(
+        `vitest modules-in-flight: ${progress.inFlightModules.length === 0 ? '(none)' : progress.inFlightModules.join(', ')}`
+    );
+    console.error(
+        `vitest module-ended: ${progress.lastCompletedFile ?? '(none)'}${progress.lastCompletedAt ? ` (${progress.lastCompletedAt})` : ''}`
+    );
+    console.error(
+        `vitest case-ready: ${progress.activeCase ?? '(none)'}${progress.activeCaseAt ? ` (${progress.activeCaseAt})` : ''}`
+    );
+    if (progress.runEndDetail !== undefined || progress.runEndAt !== undefined) {
+        console.error(
+            `vitest run-end: ${progress.runEndDetail ?? ''}${progress.runEndAt ? ` (${progress.runEndAt})` : ''}`
+        );
+    }
+}
+
+async function stopChildHandle(child: ChildProcess, graceMs: number): Promise<void> {
+    if (child.exitCode !== null || child.signalCode !== null) {
+        return;
+    }
+    const exited = new Promise<true>((resolveExit) => {
+        child.once('exit', () => resolveExit(true));
+    });
+    const waitWithin = async (ms: number): Promise<boolean> => {
+        if (child.exitCode !== null || child.signalCode !== null) {
+            return true;
+        }
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timedOut = new Promise<false>((resolveTimeout) => {
+            timer = setTimeout(() => resolveTimeout(false), ms);
+        });
+        try {
+            return await Promise.race([exited, timedOut]);
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+    try {
+        child.kill('SIGTERM');
+    } catch {
+        return;
+    }
+    if (!(await waitWithin(graceMs))) {
+        try {
+            child.kill('SIGKILL');
+        } catch {
+            return;
+        }
+        await waitWithin(POST_KILL_WAIT_MS);
+    }
+}
+
+export function launchUnitPhase(
+    path: string,
+    phase: string,
+    shard: string | undefined,
+    ports: UnitIsolationPorts = nativePorts()
+): number {
+    const context = loadValidatedContext(path, ports);
+    const start = performance.now();
+    const phaseStatus = droppedCommand(ports, context, phase, shard).status ?? 1;
+    return finalizeUnitPhase(ports, context, phase, shard, phaseStatus, start, performance.now());
+}
+
+export async function launchMonitoredUnitPhase(
+    path: string,
+    phase: string,
+    shard: string | undefined,
+    ports: MonitoredUnitIsolationPorts = nativePorts()
+): Promise<number> {
+    const context = loadValidatedContext(path, ports);
+    const now = ports.now ?? (() => performance.now());
+    const spawnChild =
+        ports.spawn ?? ((file, args, options) => spawn(file, args, { cwd: options.cwd, stdio: options.stdio }));
+    const scheduleInterval = ports.setInterval ?? ((fn, ms) => setInterval(fn, ms));
+    const cancelInterval = ports.clearInterval ?? ((timer) => clearInterval(timer));
+    const subscribeSignal =
+        ports.onSignal ??
+        ((signal, listener) => {
+            process.on(signal, listener);
+            return () => {
+                process.off(signal, listener);
+            };
+        });
+    const isShardPhase = phase === 'shard' || phase === 'coverage-shard';
+    const stallTimeoutMs = ports.stallTimeoutMs ?? (isShardPhase ? DEFAULT_STALL_TIMEOUT_MS : 0);
+    const stallPollMs = ports.stallPollMs ?? DEFAULT_STALL_POLL_MS;
+    const killGraceMs = ports.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
+
+    const start = now();
+    const child = spawnChild('/usr/bin/sudo', droppedCommandArgs(context, phase, shard), {
+        cwd: '/',
+        stdio: 'inherit',
+    });
+
+    return await new Promise<number>((resolvePhase, rejectPhase) => {
+        let settled = false;
+        let pollTimer: ReturnType<typeof setInterval> | undefined;
+        let aborting: Promise<void> | undefined;
+        const unsubscribers: Array<() => void> = [];
+
+        const cleanup = (): void => {
+            if (pollTimer !== undefined) {
+                cancelInterval(pollTimer);
+                pollTimer = undefined;
+            }
+            while (unsubscribers.length > 0) {
+                unsubscribers.pop()?.();
+            }
+        };
+
+        const abortPhase = (reason: string): void => {
+            if (settled || aborting !== undefined) {
+                return;
+            }
+            cleanup();
+            aborting = (async () => {
+                try {
+                    dumpIsolatedDiagnostics(ports, context, phase, shard, reason);
+                    await stopChildHandle(child, killGraceMs);
+                    sweepIsolatedAccount(ports, context);
+                    settled = true;
+                    resolvePhase(1);
+                } catch (error) {
+                    settled = true;
+                    rejectPhase(error);
+                }
+            })();
+        };
+
+        for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+            unsubscribers.push(subscribeSignal(signal, () => abortPhase(`interrupted by ${signal}`)));
+        }
+
+        if (isShardPhase && stallTimeoutMs > 0 && stallPollMs > 0) {
+            let lastMarker: string | undefined;
+            let lastChangeAt = now();
+            pollTimer = scheduleInterval(() => {
+                if (settled || aborting !== undefined) {
+                    return;
+                }
+                const progress = readIsolatedVitestProgress(ports, context);
+                const currentNow = now();
+                if (progress !== undefined) {
+                    const marker = `${progress.progressDir}:${progress.newestMtimeMs}`;
+                    if (marker !== lastMarker) {
+                        lastMarker = marker;
+                        lastChangeAt = currentNow;
+                        return;
+                    }
+                }
+                if (currentNow - lastChangeAt >= stallTimeoutMs) {
+                    abortPhase(`stalled for ${Math.round(stallTimeoutMs / 1000)} s without progress`);
+                }
+            }, stallPollMs);
+        }
+
+        const finishNormal = (code: number): void => {
+            if (settled || aborting !== undefined) {
+                return;
+            }
+            settled = true;
+            cleanup();
+            try {
+                resolvePhase(finalizeUnitPhase(ports, context, phase, shard, code, start, now()));
+            } catch (error) {
+                rejectPhase(error);
+            }
+        };
+
+        child.once('error', () => finishNormal(1));
+        child.once('exit', (code) => finishNormal(code ?? 1));
+    });
 }
 
 function argument(args: string[], key: string): string {
@@ -566,7 +794,7 @@ function argument(args: string[], key: string): string {
     return value;
 }
 
-function main(args: string[], ports: UnitIsolationPorts): number {
+async function main(args: string[], ports: MonitoredUnitIsolationPorts): Promise<number> {
     const mode = args[0];
     if (mode === 'prepare') {
         const output = ports.env.GITHUB_OUTPUT;
@@ -598,14 +826,14 @@ function main(args: string[], ports: UnitIsolationPorts): number {
         return runUnitPhase(parseContext(argument(args, '--context-json')), argument(args, '--phase'), shard, ports);
     }
     if (mode === 'install' || mode === 'browsers' || mode === 'shard' || mode === 'coverage-shard') {
-        return launchUnitPhase(argument(args, '--context'), mode, shard, ports);
+        return await launchMonitoredUnitPhase(argument(args, '--context'), mode, shard, ports);
     }
     throw new Error('unit isolation command is invalid');
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     try {
-        process.exitCode = main(process.argv.slice(2), nativePorts());
+        process.exitCode = await main(process.argv.slice(2), nativePorts());
     } catch (error) {
         console.error(error instanceof Error ? error.message : 'unit isolation failed');
         process.exitCode = 1;

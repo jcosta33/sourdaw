@@ -491,7 +491,7 @@ jobs:
         run: pnpm deps:validate
 
   unit:
-    name: Unit suite ${{ matrix.shard }}/4
+    name: Unit suite ${{ matrix.shard }}/6
     needs: decide
     if: (needs.decide.outputs.web == 'true')
     runs-on: ubuntu-latest
@@ -499,7 +499,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -552,7 +552,7 @@ jobs:
         id: run_shard
         env:
           VITEST_MAX_WORKERS: 2
-        run: node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/4
+        run: node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6
 
       # The shard failure is already fatal above; this only names which of the
       # four it was, in the annotation list and the run summary, so a reader

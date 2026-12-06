@@ -868,7 +868,7 @@
         ]
       },
       "unit": {
-        "name": "Unit suite ${{ matrix.shard }}/4",
+        "name": "Unit suite ${{ matrix.shard }}/6",
         "needs": "decide",
         "if": "(needs.decide.outputs.web == 'true')",
         "runs-on": "ubuntu-latest",
@@ -880,7 +880,9 @@
               1,
               2,
               3,
-              4
+              4,
+              5,
+              6
             ]
           }
         },
@@ -937,7 +939,7 @@
             "env": {
               "VITEST_MAX_WORKERS": 2
             },
-            "run": "node scripts/runIsolatedUnitShard.ts coverage-shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/4"
+            "run": "node scripts/runIsolatedUnitShard.ts coverage-shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/6"
           },
           {
             "name": "Report shard failure",
@@ -1921,7 +1923,7 @@
         ]
       },
       "unit": {
-        "name": "Unit suite ${{ matrix.shard }}/4",
+        "name": "Unit suite ${{ matrix.shard }}/6",
         "needs": "decide",
         "if": "needs.decide.outputs.web == 'true'",
         "runs-on": "ubuntu-latest",
@@ -1933,7 +1935,9 @@
               1,
               2,
               3,
-              4
+              4,
+              5,
+              6
             ]
           }
         },
@@ -1989,7 +1993,7 @@
             "env": {
               "VITEST_MAX_WORKERS": 2
             },
-            "run": "node scripts/runIsolatedUnitShard.ts shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/4"
+            "run": "node scripts/runIsolatedUnitShard.ts shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/6"
           },
           {
             "name": "Report shard failure",
