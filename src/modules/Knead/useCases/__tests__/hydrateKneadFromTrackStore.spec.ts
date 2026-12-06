@@ -14,6 +14,7 @@ import {
 } from '#/modules/Arrangement/stores';
 
 import { defaultKneadState, kneadStore, type KneadClipState, type NoteBlob } from '../../stores/kneadStore';
+import { expandClipKneadState } from '../expandClipKneadState';
 import { hydrateKneadFromTrackStore } from '../hydrateKneadFromTrackStore';
 import { projectClipKneadState } from '../projectClipKneadState';
 
@@ -1184,9 +1185,18 @@ describe('hydrateKneadFromTrackStore', () => {
                 },
             ],
         };
+        const trailingMalformedDuplicate = {
+            blobs: 'not-an-array',
+            retuneSpeedMs: 99,
+            humanizePercent: 99,
+            formantPreserve: false,
+        } as unknown as ClipKneadState;
+        const trailingNonRecordDuplicate = 'malformed-knead-state' as unknown as ClipKneadState;
         setTrackClips([
             { id: 'clip-1', kneadState: earlierDuplicate },
             { id: 'clip-1', kneadState: winningDuplicate },
+            { id: 'clip-1', kneadState: trailingMalformedDuplicate },
+            { id: 'clip-1', kneadState: trailingNonRecordDuplicate },
         ]);
 
         const setSpy = vi.spyOn(kneadStore, 'set');
@@ -1213,6 +1223,53 @@ describe('hydrateKneadFromTrackStore', () => {
         expect(setSpy).not.toHaveBeenCalled();
     });
 
+    it('ignores inherited prototype clips on kneadStore.clips and writes an own property', () => {
+        const inheritedClip = makeClipState('clip-inherited', {
+            retuneSpeedMs: 85,
+            toleranceCents: 77,
+            toleranceTimeMs: 9,
+            blobs: [
+                makeBlob({
+                    id: 'blob-1',
+                    driftPercent: 14,
+                    gainDb: -6,
+                    muted: true,
+                }),
+            ],
+        });
+        const inheritedMap = Object.create({ 'clip-inherited': inheritedClip }) as Record<string, KneadClipState>;
+        kneadStore.set({ ...defaultKneadState, clips: inheritedMap });
+
+        const projected = projectClipKneadState(
+            makeClipState('clip-inherited', {
+                retuneSpeedMs: 40,
+                blobs: [makeBlob({ id: 'blob-1' })],
+            })
+        );
+        setTrackClips([{ id: 'clip-inherited', kneadState: projected }]);
+
+        hydrateKneadFromTrackStore();
+
+        const nextClips = kneadStore.value?.clips;
+        expect(nextClips).toBeDefined();
+        expect(Object.hasOwn(nextClips!, 'clip-inherited')).toBe(true);
+        expect(nextClips?.['clip-inherited']).toEqual(
+            makeClipState('clip-inherited', {
+                retuneSpeedMs: 40,
+                toleranceCents: 25,
+                toleranceTimeMs: 30,
+                blobs: [
+                    makeBlob({
+                        id: 'blob-1',
+                        driftPercent: 0,
+                        gainDb: 0,
+                        muted: false,
+                    }),
+                ],
+            })
+        );
+    });
+
     it('does nothing when trackStore or kneadStore has not been initialized yet', () => {
         const existing = makeClipState('clip-1');
         kneadStore.set({ ...defaultKneadState, clips: { 'clip-1': existing } });
@@ -1228,5 +1285,24 @@ describe('hydrateKneadFromTrackStore', () => {
 
         hydrateKneadFromTrackStore();
         expect(setSpy).not.toHaveBeenCalled();
+    });
+});
+
+describe('expandClipKneadState', () => {
+    it('returns null without throwing when projected state is null, primitive, or lacks a blobs array', () => {
+        expect(expandClipKneadState('clip-1', null as unknown as ClipKneadState, undefined)).toBeNull();
+        expect(expandClipKneadState('clip-1', 'bad' as unknown as ClipKneadState, undefined)).toBeNull();
+        expect(
+            expandClipKneadState(
+                'clip-1',
+                {
+                    blobs: 'not-an-array',
+                    retuneSpeedMs: 25,
+                    humanizePercent: 40,
+                    formantPreserve: true,
+                } as unknown as ClipKneadState,
+                undefined
+            )
+        ).toBeNull();
     });
 });
