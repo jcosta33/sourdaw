@@ -754,6 +754,89 @@ mod tests {
         }
     }
 
+    #[test]
+    fn continuously_poisoned_channel_still_tracks_healthy_channel() {
+        const SR: f32 = 44100.0;
+        let blocks = (SR * 1.5) as usize / 128;
+
+        for poison in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for poison_left in [true, false] {
+                let mut engine = ScoringEngine::new(SR);
+                let mut n = 0usize;
+                for _ in 0..blocks {
+                    let mut left = [0.0_f32; 128];
+                    let mut right = [0.0_f32; 128];
+                    for i in 0..128 {
+                        let sine = (TAU * 440.0 * n as f32 / SR).sin() * 0.8;
+                        if poison_left {
+                            left[i] = poison;
+                            right[i] = sine;
+                        } else {
+                            left[i] = sine;
+                            right[i] = poison;
+                        }
+                        n += 1;
+                    }
+                    engine.process(&mut left, &mut right);
+                    assert!(
+                        left.iter().chain(right.iter()).all(|s| s.is_finite()),
+                        "non-finite passthrough output for continuous poison={poison:?} \
+                         (poison_left={poison_left})"
+                    );
+                }
+
+                assert!(
+                    engine.active,
+                    "engine failed to lock healthy channel when other channel carried {poison:?} \
+                     (poison_left={poison_left})"
+                );
+                assert_eq!(engine.midi_note, 69);
+                assert!(engine.cents.is_finite() && engine.cents.abs() < 30.0);
+            }
+        }
+    }
+
+    #[test]
+    fn stereo_sum_overflow_falls_back_to_finite_half_sum() {
+        let mut engine = ScoringEngine::new(44100.0);
+        let mut left = [2e38_f32];
+        let mut right = [2e38_f32];
+        engine.process(&mut left, &mut right);
+
+        assert!(left[0].is_finite() && right[0].is_finite());
+        let window_len = engine.analysis_window.len();
+        engine
+            .analysis_buf
+            .extract(&mut engine.analysis_window, window_len);
+        let pushed = engine.analysis_window[window_len - 1];
+        assert!(
+            pushed.is_finite() && pushed > 0.0,
+            "overflowing stereo sum collapsed to {pushed} instead of using finite half-sum"
+        );
+    }
+
+    #[test]
+    fn release_flushes_subnormal_confidence_to_zero() {
+        for bits in [1_u32, 0x0000_1000_u32] {
+            let mut engine = ScoringEngine::new(44100.0);
+            engine.confidence = f32::from_bits(bits);
+            engine.release();
+            assert_eq!(
+                engine.confidence, 0.0,
+                "ScoringEngine::release failed to flush subnormal confidence (bits={bits:#x})"
+            );
+        }
+    }
+
+    #[test]
+    fn process_handles_mismatched_channel_lengths_without_panicking() {
+        let mut engine = ScoringEngine::new(44100.0);
+        let mut left = [0.25_f32; 16];
+        let mut right = [0.25_f32; 8];
+        engine.process(&mut left, &mut right);
+        assert!(left.iter().chain(right.iter()).all(|s| s.is_finite()));
+    }
+
     /// Regression (PR #513 review): with a fixed 4096-sample window the
     /// detector floor at 96 kHz was 46.9 Hz, so bass E1 (41.2 Hz) was
     /// undetectable. The window now scales with sample rate.

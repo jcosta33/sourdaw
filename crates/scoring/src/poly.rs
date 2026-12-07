@@ -347,4 +347,45 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn poly_tracker_flushes_subnormal_confidence_and_rejects_non_finite_cents() {
+        // Silent hop must flush subnormal decaying confidence to exact 0.0.
+        for bits in [1_u32, 0x0000_1000_u32] {
+            let mut tracker = PolyStringTracker::new(44100.0);
+            tracker.set_guitar_standard();
+            tracker.enabled = true;
+            tracker.results[0].confidence = f32::from_bits(bits);
+            for _ in 0..tracker.hop_size {
+                tracker.process_sample(0.0);
+            }
+            assert!(!tracker.results[0].active);
+            assert_eq!(
+                tracker.results[0].confidence, 0.0,
+                "PolyStringTracker failed to flush subnormal confidence (bits={bits:#x})"
+            );
+        }
+
+        // A non-finite cents calculation (e.g. target freq_hz == 0.0) must not
+        // activate the string or leak non-finite cents, and must flush subnormal
+        // confidence.
+        let mut tracker = PolyStringTracker::new(44100.0);
+        tracker.set_guitar_standard();
+        tracker.enabled = true;
+        tracker.strings[0].freq_hz = 0.0;
+        tracker.results[0].confidence = f32::from_bits(0x0000_1000);
+        feed_sine(&mut tracker, 82.41, 1.5);
+        assert!(
+            !tracker.results[0].active,
+            "non-finite cents must not mark string active"
+        );
+        assert!(
+            tracker.results[0].cents.is_finite(),
+            "non-finite cents leaked into string result"
+        );
+        assert_eq!(
+            tracker.results[0].confidence, 0.0,
+            "subnormal confidence was not flushed on non-finite cents"
+        );
+    }
 }

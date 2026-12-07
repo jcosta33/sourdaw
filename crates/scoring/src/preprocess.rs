@@ -165,6 +165,21 @@ mod tests {
             );
         }
 
+        // Finite extreme inputs that overflow `prev_out + input - prev_in` must
+        // reset state cleanly and recover on subsequent normal signal.
+        let mut dc = DcBlocker::new(44_100.0);
+        let _ = dc.process(f32::MAX);
+        let overflowed = dc.process(f32::MAX);
+        assert!(
+            overflowed.is_finite(),
+            "DcBlocker emitted non-finite on finite overflow: {overflowed}"
+        );
+        let recovered = dc.process(0.4);
+        assert!(
+            recovered.is_finite() && recovered.abs() > 0.1,
+            "DcBlocker failed to recover after finite overflow: {recovered}"
+        );
+
         // Subnormal state decays to exact 0.0 rather than lingering subnormal.
         let mut dc = DcBlocker::new(44_100.0);
         dc.prev_out = f32::from_bits(1);
@@ -201,6 +216,32 @@ mod tests {
                 "Bandpass stayed dead after {poison:?} (peak={recovered_peak})"
             );
         }
+
+        // Finite extreme inputs driving the integrator past f32::MAX must reset
+        // state cleanly and recover on a subsequent normal sine wave.
+        let mut bp = Bandpass::new(500.0, 0.5, 44_100.0);
+        for _ in 0..64 {
+            let y = bp.process(f32::MAX);
+            assert!(y.is_finite(), "Bandpass overflowed on +f32::MAX: {y}");
+        }
+        for _ in 0..64 {
+            let y = bp.process(-f32::MAX);
+            assert!(y.is_finite(), "Bandpass overflowed on -f32::MAX: {y}");
+        }
+        let mut recovered_peak = 0.0_f32;
+        for n in 0..512 {
+            let s = (TAU * 500.0 * n as f32 / 44_100.0).sin() * 0.8;
+            let y = bp.process(s);
+            assert!(
+                y.is_finite(),
+                "Bandpass stayed non-finite after finite overflow at sample {n}"
+            );
+            recovered_peak = recovered_peak.max(y.abs());
+        }
+        assert!(
+            recovered_peak > 0.2,
+            "Bandpass stayed dead after finite overflow (peak={recovered_peak})"
+        );
 
         // Subnormal state decays to exact 0.0.
         let mut bp = Bandpass::new(500.0, 0.5, 44_100.0);
