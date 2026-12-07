@@ -66,6 +66,47 @@ function formatSize(bytes?: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
 }
 
+type SampleRowPreviewButtonProps = {
+    displayName: string;
+    isPlaying: boolean;
+    descriptionId?: string;
+    actionTabIndex?: number;
+    onPlay: () => void;
+    onStop: () => void;
+};
+
+const SampleRowPreviewButton = ({
+    displayName,
+    isPlaying,
+    descriptionId,
+    actionTabIndex,
+    onPlay,
+    onStop,
+}: SampleRowPreviewButtonProps): ReactElement => (
+    <Button
+        variant="bare"
+        size="bare"
+        type="button"
+        tabIndex={actionTabIndex}
+        aria-label={isPlaying ? `Stop ${displayName}` : `Play ${displayName}`}
+        aria-describedby={!isPlaying ? descriptionId : undefined}
+        className={cn(
+            'size-4 rounded flex items-center justify-center shrink-0 transition-colors',
+            isPlaying ? 'bg-white/10 text-foreground' : 'text-muted-foreground/40 hover:text-foreground'
+        )}
+        onClick={(e) => {
+            e.stopPropagation();
+            if (isPlaying) {
+                onStop();
+            } else {
+                onPlay();
+            }
+        }}
+    >
+        {isPlaying ? <span className="text-[8px] font-bold">■</span> : <span className="text-[8px]">▶</span>}
+    </Button>
+);
+
 export const SampleRow = ({
     sample,
     isPlaying,
@@ -121,29 +162,14 @@ export const SampleRow = ({
                     {description}
                 </span>
             ) : null}
-            {/* Play button */}
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                tabIndex={actionTabIndex}
-                aria-label={isPlaying ? `Stop ${sample.displayName}` : `Play ${sample.displayName}`}
-                aria-describedby={description && !isPlaying ? descriptionId : undefined}
-                className={cn(
-                    'size-4 rounded flex items-center justify-center shrink-0 transition-colors',
-                    isPlaying ? 'bg-white/10 text-foreground' : 'text-muted-foreground/40 hover:text-foreground'
-                )}
-                onClick={(e) => {
-                    e.stopPropagation();
-                    if (isPlaying) {
-                        onStop();
-                    } else {
-                        onPlay();
-                    }
-                }}
-            >
-                {isPlaying ? <span className="text-[8px] font-bold">■</span> : <span className="text-[8px]">▶</span>}
-            </Button>
+            <SampleRowPreviewButton
+                displayName={sample.displayName}
+                isPlaying={isPlaying}
+                descriptionId={description ? descriptionId : undefined}
+                actionTabIndex={actionTabIndex}
+                onPlay={onPlay}
+                onStop={onStop}
+            />
 
             <File className="size-3 text-muted-foreground/40 shrink-0" />
             <span className="min-w-16 flex-1 text-[10px] text-foreground truncate">{sample.displayName}</span>

@@ -262,8 +262,8 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
         const bpm = sample.analysis?.bpm;
         return bpm !== undefined && Number.isFinite(bpm) && bpm > 0 ? String(bpm) : '';
     };
-    const readSourceBpm = (sample: SampleRecord) => toBpm(Number(sourceBpmDraft(sample)));
-    const sourceBpmStatus = (sample: SampleRecord) =>
+    const readSourceBpm = (sample: SampleRecord | undefined) => toBpm(Number(sourceBpmDraft(sample)));
+    const sourceBpmStatus = (sample: SampleRecord | undefined) =>
         getSourceBpmStatus(syncToProjectTempo, sourceBpmDraft(sample), readSourceBpm(sample));
     const moveListFocus = (next: number): void => {
         const clamped = Math.max(0, Math.min(shownFiles.length - 1, next));
@@ -648,7 +648,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                         candidate={auditionCandidate}
                         syncToProjectTempo={syncToProjectTempo}
                         sourceBpm={sourceBpmDraft(auditionCandidate)}
-                        sourceBpmStatus={auditionCandidate ? sourceBpmStatus(auditionCandidate) : undefined}
+                        sourceBpmStatus={sourceBpmStatus(auditionCandidate)}
                         onSyncChange={(enabled) => {
                             handleStopPreview();
                             setSyncToProjectTempo(enabled);
