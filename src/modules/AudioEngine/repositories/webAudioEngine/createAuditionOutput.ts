@@ -51,9 +51,13 @@ function retire(state: OutputState): void {
 }
 
 function publish(state: OutputState, next: CueAvailability): void {
-    if (state.availability === next) return;
+    if (state.availability === next) {
+        return;
+    }
     state.availability = next;
-    for (const listener of state.listeners) listener();
+    for (const listener of state.listeners) {
+        listener();
+    }
 }
 
 type Retirement = 'ready' | 'detached' | 'blocked';
@@ -76,7 +80,9 @@ function useStereo(state: OutputState): Retirement {
         return 'blocked';
     }
     const maximum = state.context.destination.maxChannelCount;
-    if (maximum === 0) return 'detached';
+    if (maximum === 0) {
+        return 'detached';
+    }
     try {
         state.context.destination.channelCount = Math.min(state.priorLayout.channelCount, maximum);
         state.context.destination.channelInterpretation = state.priorLayout.channelInterpretation;
@@ -90,7 +96,7 @@ function useStereo(state: OutputState): Retirement {
 
 function hasAudibleSink(context: AudioContext): boolean {
     const sinkId = (context as AudioContext & { sinkId?: string | { type: string } }).sinkId;
-    return context.state !== 'closed' && (typeof sinkId !== 'object' || sinkId === null);
+    return context.state !== 'closed' && typeof sinkId !== 'object';
 }
 
 function finishReconfiguration(state: OutputState, availability: CueAvailability): void {
@@ -106,11 +112,21 @@ function matchMainLayout(state: OutputState): void {
     }
 }
 
+function lifecycleUnavailable(state: OutputState): boolean {
+    return state.disposed || state.switching;
+}
+
+function appliedCueLayout(destination: AudioDestinationNode): boolean {
+    return destination.channelCount === 4 && destination.channelInterpretation === 'discrete';
+}
+
 function prepareOutput(state: OutputState): boolean {
-    if (state.disposed || state.switching || state.reconfiguring) return false;
+    if (lifecycleUnavailable(state) || state.reconfiguring) {
+        return false;
+    }
     state.reconfiguring = true;
     const retirement = useStereo(state);
-    if (state.disposed || state.switching) {
+    if (lifecycleUnavailable(state)) {
         state.reconfiguring = false;
         return false;
     }
@@ -140,7 +156,9 @@ function prepareOutput(state: OutputState): boolean {
 }
 
 function refresh(state: OutputState): void {
-    if (!prepareOutput(state)) return;
+    if (!prepareOutput(state)) {
+        return;
+    }
     const destination = state.context.destination;
     state.priorLayout = {
         channelCount: destination.channelCount,
@@ -149,7 +167,7 @@ function refresh(state: OutputState): void {
     try {
         destination.channelCount = 4;
         destination.channelInterpretation = 'discrete';
-        if (destination.channelCount !== 4 || destination.channelInterpretation !== 'discrete') {
+        if (!appliedCueLayout(destination)) {
             throw new Error('Four channel destination was not applied');
         }
         state.cue.connect(state.cueSplit);
@@ -166,7 +184,9 @@ function refresh(state: OutputState): void {
 }
 
 function invalidate(state: OutputState): boolean {
-    if (state.disposed || state.reconfiguring) return false;
+    if (state.disposed || state.reconfiguring) {
+        return false;
+    }
     state.reconfiguring = true;
     const retirement = useStereo(state);
     finishReconfiguration(state, state.nativeOwned && retirement === 'ready' ? 'native' : 'unavailable');
@@ -174,7 +194,9 @@ function invalidate(state: OutputState): boolean {
 }
 
 function isEligible(state: OutputState, intent: AudioPreviewIntent): boolean {
-    if (!intent.isCurrent() || intent.signal.aborted) return false;
+    if (!intent.isCurrent() || intent.signal.aborted) {
+        return false;
+    }
     const destination = state.context.destination;
     return (
         state.applied &&
@@ -184,8 +206,7 @@ function isEligible(state: OutputState, intent: AudioPreviewIntent): boolean {
         !state.nativeOwned &&
         hasAudibleSink(state.context) &&
         destination.maxChannelCount >= 4 &&
-        destination.channelCount === 4 &&
-        destination.channelInterpretation === 'discrete'
+        appliedCueLayout(destination)
     );
 }
 
@@ -194,14 +215,18 @@ function isCueCurrent(state: OutputState, intent: AudioPreviewIntent): boolean {
 }
 
 function admitCue(state: OutputState, intent: AudioPreviewIntent): boolean {
-    if (!isEligible(state, intent)) return false;
+    if (!isEligible(state, intent)) {
+        return false;
+    }
     state.active.set(intent.signal, intent);
     intent.signal.addEventListener('abort', () => state.active.delete(intent.signal), { once: true });
     return true;
 }
 
 function dispose(state: OutputState): void {
-    if (state.disposed) return;
+    if (state.disposed) {
+        return;
+    }
     state.disposed = true;
     state.applied = false;
     try {
@@ -252,7 +277,9 @@ export function createAuditionOutput(context: AudioContext): AuditionOutput {
         beginSwitch: () => {
             state.switching = true;
             const retired = invalidate(state);
-            if (!retired) state.switching = false;
+            if (!retired) {
+                state.switching = false;
+            }
             return retired;
         },
         endSwitch: () => {
@@ -261,7 +288,9 @@ export function createAuditionOutput(context: AudioContext): AuditionOutput {
         },
         refresh: () => refresh(state),
         setNativeOwned: (owned) => {
-            if (state.nativeOwned === owned) return;
+            if (state.nativeOwned === owned) {
+                return;
+            }
             state.nativeOwned = owned;
             refresh(state);
         },

@@ -1,9 +1,4 @@
-import { type ReactElement, useId, useSyncExternalStore } from 'react';
-
-import { useStore } from '#/infra/store/useStore';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
-import { executeUserAppAction } from '#/modules/Command/useCases';
-import { auditionOutputStore } from '#/modules/ControlRoom/stores';
+import { type ReactElement, useId } from 'react';
 
 const REASONS = {
     native: 'Cue is unavailable while native playback owns the output.',
@@ -12,21 +7,25 @@ const REASONS = {
     available: undefined,
 };
 
-export function AuditionOutputControl(): ReactElement {
+type AuditionOutputControlProps = {
+    output: 'main' | 'cue';
+    availability: 'available' | 'stereo' | 'native' | 'unavailable';
+    onChange: (destination: 'main' | 'cue') => void;
+};
+
+export function AuditionOutputControl({ output, availability, onChange }: AuditionOutputControlProps): ReactElement {
     const helpId = useId();
-    const output = useStore(auditionOutputStore, 'main');
-    const availability = useSyncExternalStore(audioEngine.subscribeCueAvailability, audioEngine.getCueAvailability);
     const reason = REASONS[availability];
     return (
         <>
             <label className="flex items-center gap-1.5">
                 Audition output
                 <select
-                    value={output ?? 'main'}
+                    value={output}
                     aria-describedby={reason ? helpId : undefined}
                     onChange={(event) => {
                         const destination = event.currentTarget.value === 'cue' ? 'cue' : 'main';
-                        void executeUserAppAction({ type: 'setAuditionOutput', payload: { destination } });
+                        onChange(destination);
                     }}
                 >
                     <option value="main">Main 1/2</option>

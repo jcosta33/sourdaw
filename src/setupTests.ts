@@ -242,7 +242,7 @@ function createMinimalBaseAudioContext(sampleRate: number = DEFAULT_STUB_SAMPLE_
         createGain,
         createAnalyser,
         createChannelSplitter,
-        createChannelMerger: () => stubNode as unknown as ChannelMergerNode,
+        createChannelMerger: () => stubNode,
         resume: async (): Promise<void> => {},
         suspend: async (): Promise<void> => {},
     };

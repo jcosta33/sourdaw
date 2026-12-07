@@ -67,7 +67,9 @@ describe('createAuditionOutput', () => {
         const preview = intent();
         expect(output.admitCue(preview)).toBe(true);
         const cue = context.createGain.mock.results[1]?.value;
-        if (!cue) throw new Error('Expected Cue input');
+        if (!cue) {
+            throw new Error('Expected Cue input');
+        }
         cue.disconnect.mockImplementationOnce(() => {
             throw new Error('disconnect failed');
         });
@@ -83,7 +85,9 @@ describe('createAuditionOutput', () => {
         const old = intent();
         expect(output.admitCue(old)).toBe(true);
         const cue = context.createGain.mock.results[1]?.value;
-        if (!cue) throw new Error('Expected Cue input');
+        if (!cue) {
+            throw new Error('Expected Cue input');
+        }
         cue.disconnect.mockImplementationOnce(() => {
             throw new Error('disconnect failed');
         });
@@ -141,7 +145,9 @@ describe('createAuditionOutput', () => {
                 configurable: true,
                 get: () => count,
                 set: (value: number) => {
-                    if (value > maximum) throw new Error('exceeds sink');
+                    if (value > maximum) {
+                        throw new Error('exceeds sink');
+                    }
                     count = value;
                 },
             },
@@ -168,7 +174,9 @@ describe('createAuditionOutput', () => {
                 configurable: true,
                 get: () => count,
                 set: (value: number) => {
-                    if (value > maximum) throw new Error('exceeds sink');
+                    if (value > maximum) {
+                        throw new Error('exceeds sink');
+                    }
                     count = value;
                 },
             },
@@ -195,7 +203,9 @@ describe('createAuditionOutput', () => {
                 configurable: true,
                 get: () => count,
                 set: (value: number) => {
-                    if (value === 2 && rejectStereo) throw new Error('old sink refused');
+                    if (value === 2 && rejectStereo) {
+                        throw new Error('old sink refused');
+                    }
                     count = value;
                 },
             },
@@ -250,7 +260,9 @@ describe('createAuditionOutput', () => {
             configurable: true,
             get: () => 2,
             set: (value: number) => {
-                if (value === 4) throw new Error('unsupported');
+                if (value === 4) {
+                    throw new Error('unsupported');
+                }
             },
         });
         const output = createAuditionOutput(context as unknown as AudioContext);

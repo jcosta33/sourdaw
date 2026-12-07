@@ -165,12 +165,16 @@ function schedulePreviewGain(param: AudioParam, value: number, now: number, star
 }
 
 function resolvePreviewDestination(input: BufferPreviewInput, intent: AudioPreviewIntent): AudioNode | null {
-    if (input.route === 'cue') return audioEngine.resolveCuePreview(intent);
+    if (input.route === 'cue') {
+        return audioEngine.resolveCuePreview(intent);
+    }
     return input.destination ?? audioEngine.auditionMainOutput;
 }
 
 function validatePreviewInput(input: BufferPreviewInput): void {
-    if (input.gain !== undefined) validateGain(input.gain);
+    if (input.gain !== undefined) {
+        validateGain(input.gain);
+    }
 }
 
 /** Play an exact held buffer under its admitting gesture, without entering the project cache. */
@@ -233,7 +237,7 @@ export function playAudioBufferPreview(
     const graph = { context, sources, connectSource };
     const start = () => startBufferPreview({ graph, input, lifetime, isCurrent, finish, stop: abort });
 
-    function wireOutput(): void {
+    function wireOutput(destination: AudioNode): void {
         connectSource(source);
         gain?.connect(destination);
         source.onended = () => finish(false);
@@ -242,7 +246,7 @@ export function playAudioBufferPreview(
 
     let ready: Promise<void>;
     try {
-        wireOutput();
+        wireOutput(destination);
         if (!intent.isCurrent()) {
             finish(false);
             return null;

@@ -192,7 +192,9 @@ describe('usePreviewAudio', () => {
         let pending: Promise<void> | undefined;
         act(() => {
             const request = result.current.library.begin();
-            if (!request) throw new Error('Expected Cue admission');
+            if (!request) {
+                throw new Error('Expected Cue admission');
+            }
             pending = request.playFile('old', { arrayBuffer: async () => new ArrayBuffer(4) } as File);
         });
         await waitFor(() => expect(mockContext.ctx.decodeAudioData).toHaveBeenCalledTimes(1));
@@ -213,7 +215,9 @@ describe('usePreviewAudio', () => {
         const { result } = renderHook(() => usePreviewAudio());
         act(() => {
             const request = result.current.library.begin();
-            if (!request) throw new Error('Expected Cue admission');
+            if (!request) {
+                throw new Error('Expected Cue admission');
+            }
             request.play('cue', previewBuffer());
         });
         expect(result.current.playingId).toBe('cue');
@@ -238,7 +242,9 @@ describe('usePreviewAudio', () => {
         act(() => auditionOutputStore.set('main'));
         act(() => {
             const request = result.current.library.begin();
-            if (!request) throw new Error('Expected Main admission');
+            if (!request) {
+                throw new Error('Expected Main admission');
+            }
             request.play('library', previewBuffer());
         });
         expect(mockContext.source.stop).toHaveBeenCalledTimes(1);
@@ -252,7 +258,9 @@ describe('usePreviewAudio', () => {
         act(() => result.current.library.setGain(0.25));
         act(() => {
             const request = result.current.library.begin();
-            if (!request) throw new Error('Expected Library admission');
+            if (!request) {
+                throw new Error('Expected Library admission');
+            }
             request.play('library', previewBuffer());
         });
         expect(mockContext.gain.gain.value).toBe(0.25);
@@ -268,7 +276,9 @@ describe('usePreviewAudio', () => {
         let pending!: Promise<void>;
         act(() => {
             const request = result.current.library.begin();
-            if (!request) throw new Error('Expected Library admission');
+            if (!request) {
+                throw new Error('Expected Library admission');
+            }
             pending = request.playFile('library', file);
         });
         await waitFor(() => expect(mockContext.ctx.decodeAudioData).toHaveBeenCalledTimes(1));
@@ -298,7 +308,9 @@ describe('usePreviewAudio', () => {
         });
         await act(async () => {
             const request = result.current.library.begin();
-            if (!request) throw new Error('Expected Library admission');
+            if (!request) {
+                throw new Error('Expected Library admission');
+            }
             request.play('library', previewBuffer(), schedule);
         });
         expect(mockContext.source.start).toHaveBeenCalledWith(4, 0);
@@ -321,7 +333,9 @@ describe('usePreviewAudio', () => {
         let pending!: Promise<void>;
         act(() => {
             const request = result.current.library.begin();
-            if (!request) throw new Error('Expected Library admission');
+            if (!request) {
+                throw new Error('Expected Library admission');
+            }
             pending = request.playFile('old', file);
         });
         await waitFor(() => expect(mockContext.ctx.decodeAudioData).toHaveBeenCalledTimes(1));

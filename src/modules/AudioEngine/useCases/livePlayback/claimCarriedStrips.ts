@@ -59,7 +59,9 @@ export function claimCarriedStrips(stripIds: ReadonlySet<string>, topology?: rea
     if (topology) {
         nativeLiveGraphSession.stripRoutes = indexStripRoutes(topology);
     }
-    if (stripIds.size > 0) audioEngine.setCueNativeOwned(true);
+    if (stripIds.size > 0) {
+        audioEngine.setCueNativeOwned(true);
+    }
     nativeLiveGraphSession.carriedStripIds = stripIds;
     nativeLiveGraphSession.downstreamStripIds = downstreamStripIds(stripIds, nativeLiveGraphSession.stripRoutes);
     setNativeCarriedTracks(stripIds);

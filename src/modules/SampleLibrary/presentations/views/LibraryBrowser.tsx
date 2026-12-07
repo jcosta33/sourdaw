@@ -47,6 +47,7 @@ import { SampleRow } from '../components/SampleRow';
 
 import { beginLibraryRequest, stopLibraryRequest } from './beginLibraryRequest';
 import { type LibraryPreview, type PreviewSchedule } from './libraryPreviewTypes';
+import { useLibraryAuditionOutput } from './useLibraryAuditionOutput';
 import { startSampleDrag } from './startSampleDrag';
 import { SpatialMapRenderer } from './SpatialMapRenderer';
 
@@ -91,6 +92,7 @@ function buildFileCountIndex(tree: FolderNode | undefined): Map<string, number> 
 
 export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): ReactElement => {
     const state = useStore(libraryStore, defaultLibraryState);
+    const auditionOutput = useLibraryAuditionOutput();
 
     const addToTrackHandler = (sample: SampleRecord): (() => void) | undefined => {
         if (!onAddSample) {
@@ -263,7 +265,9 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
         handleStopPreview();
         const requestId = previewRequestIdRef.current;
         const request = beginLibraryRequest(previewRef.current, requestId, previewRequestIdRef, setLoadingSyncId);
-        if (!request) return;
+        if (!request) {
+            return;
+        }
         if (!syncToProjectTempo) {
             await openSamplePreview(sample, requestId, request);
             return;
@@ -284,7 +288,9 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
             request.stop();
             return;
         }
-        if (!request.isCurrent()) return;
+        if (!request.isCurrent()) {
+            return;
+        }
         setLoadingSyncId(sample.id);
         try {
             await openSamplePreview(sample, requestId, request, schedule);
@@ -616,6 +622,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                     </div>
 
                     <LibraryAuditionControls
+                        auditionOutput={auditionOutput}
                         gain={preview.gain}
                         onGainChange={preview.setGain}
                         candidate={auditionCandidate}

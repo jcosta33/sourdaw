@@ -426,16 +426,21 @@ export const usePreviewAudio = (): SidebarPreviewHandle => {
     useEffect(() => {
         let previous = auditionOutputStore.value;
         return auditionOutputStore.subscribe((next) => {
-            if (next === previous) return;
+            if (next === previous) {
+                return;
+            }
             previous = next;
             const request = requestRef.current;
-            if (request && request !== 'unmounted' && request.library)
+            if (request && request !== 'unmounted' && request.library) {
                 retireRequest({ requestRef, setPlayingId }, request);
+            }
         });
     }, []);
     const beginLibrary = (): ReturnType<LibraryPreviewHandle['begin']> => {
         const owner = admitPreview(state, true);
-        if (!owner) return null;
+        if (!owner) {
+            return null;
+        }
         let route: 'cue' | undefined;
         if (auditionOutputStore.value === 'cue') {
             const original = owner.intent;

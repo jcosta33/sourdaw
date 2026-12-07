@@ -7,7 +7,9 @@ export function beginLibraryRequest(
     setLoadingSyncId: (id: string | null) => void
 ): ReturnType<LibraryPreview['begin']> {
     const request = preview.begin();
-    if (!request) return null;
+    if (!request) {
+        return null;
+    }
     request.signal.addEventListener(
         'abort',
         () => {

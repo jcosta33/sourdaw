@@ -111,12 +111,16 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         lifecycle.master().monitorDimNode.connect(output.main);
     }
     const onDeviceChange = () => {
-        if (readContext() === outputContext) output?.refresh();
+        if (readContext() === outputContext) {
+            output?.refresh();
+        }
     };
     globalThis.navigator?.mediaDevices?.addEventListener('devicechange', onDeviceChange);
     readContext().addEventListener?.('sinkchange', onDeviceChange);
     const onContextStateChange = () => {
-        if (outputContext.state === 'closed') onDeviceChange();
+        if (outputContext.state === 'closed') {
+            onDeviceChange();
+        }
     };
     readContext().addEventListener?.('statechange', onContextStateChange);
 
@@ -309,7 +313,9 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
             return lifecycle.master().analyserRight;
         },
         get auditionMainOutput() {
-            if (readContext() !== outputContext) return readContext().destination;
+            if (readContext() !== outputContext) {
+                return readContext().destination;
+            }
             return output?.main ?? readContext().destination;
         },
         getCueAvailability: () =>
@@ -324,7 +330,9 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         refreshCueOutput: onDeviceChange,
         beginCueOutputSwitch: () => output?.beginSwitch() ?? true,
         endCueOutputSwitch: () => {
-            if (readContext() === outputContext) output?.endSwitch();
+            if (readContext() === outputContext) {
+                output?.endSwitch();
+            }
         },
         setCueNativeOwned: (owned) => output?.setNativeOwned(owned),
         get audioPreviewOutput() {
