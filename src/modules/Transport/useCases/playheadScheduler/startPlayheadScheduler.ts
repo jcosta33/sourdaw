@@ -1727,8 +1727,7 @@ export function startPlayheadScheduler(
                 sources,
                 current,
                 initial ? initialSchedulingAnchor : undefined,
-                unfrozeMidiMedia,
-                trackId
+                { mediaOwnerTransition: unfrozeMidiMedia, onlyTrackId: trackId }
             );
             retireSupersededMidiMedia([track], ctx, audio, frozen, sources);
         }
@@ -1861,7 +1860,7 @@ export function startPlayheadScheduler(
                     dyingBufferPool?.sources ?? schedulerSession.activeAudioSources,
                     current,
                     initial ? initialSchedulingAnchor : undefined,
-                    mediaOwnerTransition
+                    { mediaOwnerTransition }
                 );
             } else {
                 loopAudioSchedule.recoverMappedWindow(dyingBufferPool, seam.passHighWater, seam.passUpTo, bufferInput);
@@ -1951,7 +1950,7 @@ export function startPlayheadScheduler(
                     incomingBufferPool?.sources ?? schedulerSession.activeAudioSources,
                     current,
                     initial ? initialSchedulingAnchor : undefined,
-                    mediaOwnerTransition
+                    { mediaOwnerTransition }
                 );
             } else {
                 loopAudioSchedule.recoverMappedWindow(
@@ -2025,7 +2024,10 @@ export function startPlayheadScheduler(
                     windowBufferPool?.sources ?? schedulerSession.activeAudioSources,
                     current,
                     initial ? initialSchedulingAnchor : undefined,
-                    mediaOwnerTransition
+                    {
+                        mediaOwnerTransition,
+                        rollingSchedulingAnchor: !initial && !current.isLooping ? eventSchedulingAnchor : undefined,
+                    }
                 );
             } else {
                 loopAudioSchedule.recoverMappedWindow(
