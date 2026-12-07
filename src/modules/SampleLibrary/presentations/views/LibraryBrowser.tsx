@@ -47,9 +47,9 @@ import { SampleRow } from '../components/SampleRow';
 
 import { beginLibraryRequest, stopLibraryRequest } from './beginLibraryRequest';
 import { type LibraryPreview, type PreviewSchedule } from './libraryPreviewTypes';
-import { useLibraryAuditionOutput } from './useLibraryAuditionOutput';
-import { startSampleDrag } from './startSampleDrag';
 import { SpatialMapRenderer } from './SpatialMapRenderer';
+import { startSampleDrag } from './startSampleDrag';
+import { useLibraryAuditionOutput } from './useLibraryAuditionOutput';
 
 type LibraryBrowserProps = {
     preview: LibraryPreview;

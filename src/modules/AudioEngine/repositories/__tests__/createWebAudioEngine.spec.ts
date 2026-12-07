@@ -552,7 +552,7 @@ describe('Cue output lifetime', () => {
         const intent = engine.beginAudioPreviewIntent();
         expect(engine.admitCuePreview(intent)).toBe(true);
         const replacement = createMockAudioContext();
-        engine.context = asAudioContext(replacement);
+        expect(Reflect.set(engine, 'context', asAudioContext(replacement))).toBe(true);
         expect(intent.signal.aborted).toBe(true);
         expect(engine.getCueAvailability()).toBe('unavailable');
         expect(engine.auditionMainOutput).toBe(replacement.destination);

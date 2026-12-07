@@ -4,8 +4,8 @@ import { createAdjustmentLayerRuntime } from '../engine/AdjustmentLayerRuntime';
 import { createDeviceReadinessDiagnostics } from '../engine/deviceReadinessDiagnostics';
 
 import { stopInputMonitoring } from './audioRecorder/stopInputMonitoring';
-import { createAuditionOutput } from './webAudioEngine/createAuditionOutput';
 import { createAudioPreview } from './webAudioEngine/createAudioPreview';
+import { createAuditionOutput } from './webAudioEngine/createAuditionOutput';
 import { createEngineDeviceCollaborators } from './webAudioEngine/createEngineDeviceCollaborators';
 import { createEngineDiagnostics } from './webAudioEngine/createEngineDiagnostics';
 import { createEngineLifecycle } from './webAudioEngine/createEngineLifecycle';

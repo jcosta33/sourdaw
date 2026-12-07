@@ -62,7 +62,7 @@ function publish(state: OutputState, next: CueAvailability): void {
 
 type Retirement = 'ready' | 'detached' | 'blocked';
 
-function useStereo(state: OutputState): Retirement {
+function retireCueOutput(state: OutputState): Retirement {
     state.applied = false;
     if (state.priorLayout === null) {
         retire(state);
@@ -125,7 +125,7 @@ function prepareOutput(state: OutputState): boolean {
         return false;
     }
     state.reconfiguring = true;
-    const retirement = useStereo(state);
+    const retirement = retireCueOutput(state);
     if (lifecycleUnavailable(state)) {
         state.reconfiguring = false;
         return false;
@@ -178,7 +178,7 @@ function refresh(state: OutputState): void {
         finishReconfiguration(state, 'available');
     } catch (error) {
         logger.warn(`Could not apply the Cue output layout: ${String(error)}`);
-        useStereo(state);
+        retireCueOutput(state);
         finishReconfiguration(state, 'unavailable');
     }
 }
@@ -188,7 +188,7 @@ function invalidate(state: OutputState): boolean {
         return false;
     }
     state.reconfiguring = true;
-    const retirement = useStereo(state);
+    const retirement = retireCueOutput(state);
     finishReconfiguration(state, state.nativeOwned && retirement === 'ready' ? 'native' : 'unavailable');
     return retirement !== 'blocked';
 }
