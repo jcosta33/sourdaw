@@ -13940,19 +13940,6 @@
             "count": 2
         }
     },
-    "src/modules/Knead/useCases/dspAnalysis.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 7
-        }
-    },
-    "src/modules/Knead/useCases/hydrateKneadFromTrackStore.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Knead/useCases/restoreClipPitchAnalysis.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
