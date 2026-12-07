@@ -36,6 +36,7 @@ describe('createAuditionOutput', () => {
         const merger = context.createChannelMerger.mock.results[0]?.value;
         expect(splitter?.connect).toHaveBeenCalledWith(merger, 0, 2);
         expect(splitter?.connect).toHaveBeenCalledWith(merger, 1, 3);
+        expect(merger?.connect).toHaveBeenCalledWith(context.destination);
         expect(output.main.connect).toHaveBeenCalledWith(context.destination);
         output.dispose();
         expect(preview.signal.aborted).toBe(true);
