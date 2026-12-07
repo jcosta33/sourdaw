@@ -7650,4 +7650,203 @@ describe('prepareMidiClipFanOutState', () => {
         expect(frozenCopyB.expression!.pressure).toHaveLength(1);
         expect(frozenCopyB.expression!.slide![0]!.value).toBe(70);
     });
+
+    it('checks dropped trailing repeats for note and bend-owner parity and guards closing-line endBeat and non-empty span', () => {
+        // 1. Finding 1 Input 1 (phantom note fabricated on sub-tolerance dropped trailing repeat):
+        // Fragment [0.3, 0.9), loopLength 0.3 has Repeat 2 [0.8999999999999999, 0.9) (span 1.11e-16 <= tol).
+        // Pre-flatten emits 2 notes (0.3, 0.6), post-flatten fabricates a 3rd note-on at 0.8999999999999999 -> null.
+        midiStore.set({ notesByClipId: { 'clip-src': [] }, ccByClipId: {}, pitchBendByClipId: {} });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-src'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-src',
+                        targetClipId: 'frag-trailing-phantom',
+                        frozenSource: {
+                            sourceClipId: 'clip-src',
+                            sourceEntryBeat: 0.2,
+                            sourceEndBeat: 0.5,
+                            phaseHeadBeat: 0.5,
+                            passLengthBeats: 0.3,
+                            rows: {
+                                notes: {
+                                    present: true,
+                                    value: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.1, velocity: 100 }],
+                                },
+                                controlChanges: { present: false, value: [] },
+                                pitchBends: { present: false, value: [] },
+                            },
+                        },
+                        fragmentStartBeat: 0.3,
+                        fragmentEndBeat: 0.9,
+                        loopEnabled: true,
+                        loopLength: 0.3,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 2. Finding 1 Input 2 (bend-owner inversion on sub-tolerance dropped trailing repeat):
+        // Clip A [0, 4 + 5e-10), loopLength 4 has Repeat 1 [4, 4 + 5e-10) in droppedTrailingRepeats.
+        // Overlapping Clip B [2, 4) holds bend at 3.5: pre-flatten has recordedOwnBendBeat = 3 < 3.5 (channel wins),
+        // post-flatten has ownBendBeat = 4 > 3.5 (note wins) -> must refuse (`null`).
+        midiStore.set({
+            notesByClipId: { 'clip-a': [], 'clip-b': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-b': [{ id: 'pb', beat: 3.5, value: -4096, channel: 0 }],
+            },
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-a', 'clip-b'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-a',
+                        targetClipId: 'frag-trailing-a',
+                        frozenSource: {
+                            sourceClipId: 'clip-a',
+                            sourceEntryBeat: 0,
+                            sourceEndBeat: 4,
+                            phaseHeadBeat: 0,
+                            passLengthBeats: 4,
+                            readStartBeat: 0,
+                            rows: {
+                                notes: {
+                                    present: true,
+                                    value: [
+                                        {
+                                            id: 'n1',
+                                            pitch: 60,
+                                            startBeat: -1,
+                                            duration: 2,
+                                            velocity: 100,
+                                            pitchBend: 1000,
+                                            channel: 0,
+                                        },
+                                    ],
+                                },
+                                controlChanges: { present: false, value: [] },
+                                pitchBends: { present: false, value: [] },
+                            },
+                        },
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4 + 5e-10,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                    {
+                        sourceClipId: 'clip-b',
+                        targetClipId: 'frag-trailing-b',
+                        fragmentStartBeat: 2,
+                        fragmentEndBeat: 4,
+                        midiOffsetBeats: 2,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 3. Finding 2 (`resolvePreFlattenClosingLine`: `lastRepeat.endBeat === fragmentEndBeat &&`):
+        // Repeat 2 [1.2, 1.2000000000000028) is dropped; Repeat 1 ends at 1.2 !== fragmentEndBeat while
+        // `lastVisibleEnd + beatOffset === 101.2 + (-100) === 1.2000000000000028`. Must strip lift and succeed.
+        midiStore.set({ notesByClipId: { 'clip-src': [] }, ccByClipId: {}, pitchBendByClipId: {} });
+        const endBeatPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['clip-src'],
+            copies: [
+                {
+                    sourceClipId: 'clip-src',
+                    targetClipId: 'frag-closing-endbeat',
+                    frozenSource: {
+                        sourceClipId: 'clip-src',
+                        sourceEntryBeat: 100.6,
+                        sourceEndBeat: 101.2,
+                        phaseHeadBeat: 0,
+                        passLengthBeats: 1,
+                        readEndBeat: 101.2,
+                        rows: {
+                            notes: { present: false, value: [] },
+                            controlChanges: {
+                                present: true,
+                                value: [{ id: 'cc-lift', controller: 64, value: 0, beat: 101.2, channel: 0 }],
+                            },
+                            pitchBends: { present: false, value: [] },
+                        },
+                    },
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 1.2000000000000028,
+                    loopEnabled: true,
+                    loopLength: 0.6,
+                },
+            ],
+        });
+        expect(endBeatPlan).not.toBeNull();
+        const endBeatCcs = endBeatPlan!.next.clips.find((c) => c.clipId === 'frag-closing-endbeat')!.data.controlChanges
+            .value;
+        expect(
+            projectClipControllerEvents({
+                controlChanges: endBeatCcs,
+                clip: {
+                    startBeat: 0,
+                    endBeat: 1.2000000000000028,
+                    midiOffsetBeats: 100.6,
+                    loopEnabled: true,
+                    loopLength: 0.6,
+                },
+                fromBeat: 0,
+                toBeat: 1.2000000000000028,
+            })
+        ).toEqual([]);
+
+        // 4. Finding 3 (`resolvePreFlattenClosingLine`: `lastVisibleStart < lastVisibleEnd &&`):
+        // Repeat 1 [4, 5) has lastVisibleStart = 1 === lastVisibleEnd = 1 while `1 + 4 === 5 === fragmentEndBeat`.
+        // Must strip lift and succeed with empty emitted controls.
+        const emptySpanPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['clip-src'],
+            copies: [
+                {
+                    sourceClipId: 'clip-src',
+                    targetClipId: 'frag-closing-emptyspan',
+                    frozenSource: {
+                        sourceClipId: 'clip-src',
+                        sourceEntryBeat: 0,
+                        sourceEndBeat: 4,
+                        phaseHeadBeat: 0,
+                        passLengthBeats: 4,
+                        readStartBeat: 1,
+                        readEndBeat: 1 + 1.5e-9,
+                        rows: {
+                            notes: { present: false, value: [] },
+                            controlChanges: {
+                                present: true,
+                                value: [{ id: 'cc-lift', controller: 64, value: 0, beat: 1 + 0.7e-9, channel: 0 }],
+                            },
+                            pitchBends: { present: false, value: [] },
+                        },
+                    },
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 5,
+                    loopEnabled: true,
+                    loopLength: 4,
+                },
+            ],
+        });
+        expect(emptySpanPlan).not.toBeNull();
+        const emptySpanCcs = emptySpanPlan!.next.clips.find((c) => c.clipId === 'frag-closing-emptyspan')!.data
+            .controlChanges.value;
+        expect(
+            projectClipControllerEvents({
+                controlChanges: emptySpanCcs,
+                clip: {
+                    startBeat: 0,
+                    endBeat: 5,
+                    midiOffsetBeats: 0,
+                    loopEnabled: true,
+                    loopLength: 4,
+                },
+                fromBeat: 0,
+                toBeat: 5,
+            })
+        ).toEqual([]);
+    });
 });

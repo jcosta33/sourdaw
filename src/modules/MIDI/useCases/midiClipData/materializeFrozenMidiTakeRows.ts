@@ -545,6 +545,7 @@ export function materializeFrozenMidiTakeRows(
     if (!controlAndBend) {
         return null;
     }
+    const allRepeats = [...geometry.repeats, ...geometry.droppedTrailingRepeats];
     const preFlattenPitchBends = verifyFrozenControllerAndBendParity({
         source: input.source,
         recordingPassIndex: input.recordingPassIndex,
@@ -554,7 +555,7 @@ export function materializeFrozenMidiTakeRows(
         loopLength: input.loopLength,
         clipOrder: input.clipOrder ?? 0,
         fragmentStartInSource: geometry.fragmentStartInSource,
-        repeats: geometry.repeats,
+        repeats: allRepeats,
         materializedNotes: notes,
         materializedControlChanges: controlAndBend.controlChanges,
         materializedPitchBends: controlAndBend.pitchBends,
@@ -567,7 +568,7 @@ export function materializeFrozenMidiTakeRows(
         controlChanges: controlAndBend.controlChanges,
         pitchBends: controlAndBend.pitchBends,
         fragmentStartInSource: geometry.fragmentStartInSource,
-        repeats: geometry.repeats,
+        repeats: allRepeats,
         preFlattenPitchBends,
     };
 }

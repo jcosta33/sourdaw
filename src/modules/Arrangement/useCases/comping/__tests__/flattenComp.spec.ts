@@ -2608,4 +2608,59 @@ describe('flattenComp', () => {
             { pitch: 69, startBeat: 0.5, duration: 1 },
         ]);
     });
+
+    it('refuses to flatten when a sub-tolerance dropped trailing repeat would fabricate a phantom note without mutating stores or undo', () => {
+        const phantomHostClip = ClipDummy.create({
+            id: 'midi-trailing-phantom-host',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0.3,
+            endBeat: 0.9,
+            loopEnabled: true,
+            loopLength: 0.3,
+        });
+        seedTrack([phantomHostClip], 'midi');
+        midiStore.set({
+            notesByClipId: { [phantomHostClip.id]: [] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        seedLane(
+            [
+                {
+                    id: 'take-trailing-phantom',
+                    clipId: phantomHostClip.id,
+                    startBeat: 0.3,
+                    endBeat: 0.9,
+                    midiSource: {
+                        sourceClipId: phantomHostClip.id,
+                        sourceEntryBeat: 0.2,
+                        sourceEndBeat: 0.5,
+                        phaseHeadBeat: 0.5,
+                        passLengthBeats: 0.3,
+                        rows: {
+                            notes: {
+                                present: true,
+                                value: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.1, velocity: 100 }],
+                            },
+                            controlChanges: { present: false, value: [] },
+                            pitchBends: { present: false, value: [] },
+                        },
+                    },
+                },
+            ],
+            [{ startBeat: 0.3, endBeat: 0.9, takeId: 'take-trailing-phantom' }]
+        );
+
+        const clipsBefore = structuredClone(liveClips());
+        const midiBefore = structuredClone(midiStore.value);
+        const undoBefore = structuredClone(undoStore.value);
+        const lanesBefore = structuredClone(takeLaneStore.value!.lanes);
+
+        expect(flattenComp(TRACK_ID)).toBe(false);
+        expect(liveClips()).toEqual(clipsBefore);
+        expect(midiStore.value).toEqual(midiBefore);
+        expect(undoStore.value).toEqual(undoBefore);
+        expect(takeLaneStore.value!.lanes).toEqual(lanesBefore);
+    });
 });
