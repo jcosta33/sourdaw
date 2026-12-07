@@ -80,6 +80,189 @@ describe('prepareTempoSyncedPreview', () => {
         ]);
     });
 
+    it('continues one source through a loop tempo step and wraps without taking the end marker', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'step', beat: 4, tempo: 125, curve: 'instant' },
+            { id: 'excluded', beat: 8, tempo: 160, curve: 'instant' },
+        ]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments).toEqual([
+            {
+                startTime: 552_003 / sampleRate,
+                endTime: 644_163 / sampleRate,
+                sourceOffset: 0,
+                playbackRate: 125 / 120,
+            },
+            {
+                startTime: 644_163 / sampleRate,
+                endTime: 759_363 / sampleRate,
+                sourceOffset: 2,
+                playbackRate: 100 / 120,
+            },
+            {
+                startTime: 759_363 / sampleRate,
+                endTime: 851_523 / sampleRate,
+                sourceOffset: 4,
+                playbackRate: 125 / 120,
+            },
+            {
+                startTime: 851_523 / sampleRate,
+                endTime: 966_723 / sampleRate,
+                sourceOffset: 6,
+                playbackRate: 100 / 120,
+            },
+        ]);
+    });
+
+    it('keeps both fractional passes when the final floating-point remainder cannot advance', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 4,
+            loopEnd: 4 + 1 / 3,
+        });
+        playheadClockRef.beat = 3.5;
+        publishAnchor([
+            { id: 'start', beat: 4, tempo: 100, curve: 'instant' },
+            { id: 'step', beat: 4 + 1 / 6, tempo: 125, curve: 'instant' },
+        ]);
+        const programme = requireSchedule()({ ...clock, bufferDuration: 16_000 / sampleRate });
+        dispose = programme?.dispose;
+        expect(programme?.segments).toHaveLength(4);
+        expect(programme?.segments.map((segment) => segment.sourceOffset)).toEqual(
+            [0, 1 / 6 / 2, 1 / 3 / 2, 1 / 2 / 2].map((value) => expect.closeTo(value, 10))
+        );
+        for (let index = 1; index < programme!.segments.length; index++) {
+            expect(programme!.segments[index]!.startTime).toBe(programme!.segments[index - 1]!.endTime);
+        }
+    });
+
+    it('refuses a stepped loop whose eager source expansion exceeds the preview limit', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 0.001,
+        });
+        playheadClockRef.beat = 0;
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'step', beat: 0.0005, tempo: 125, curve: 'instant' },
+        ]);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
+        expect(unavailable).toHaveBeenCalledExactlyOnceWith('looping');
+    });
+
+    it('launches after the step at the next loop start and continues across both rates', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        playheadClockRef.beat = 5;
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'step', beat: 4, tempo: 125, curve: 'instant' },
+            { id: 'end', beat: 8, tempo: 160, curve: 'instant' },
+        ]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments.map(({ sourceOffset, playbackRate }) => ({ sourceOffset, playbackRate }))).toEqual([
+            { sourceOffset: 0, playbackRate: 100 / 120 },
+            { sourceOffset: 2, playbackRate: 125 / 120 },
+            { sourceOffset: 4, playbackRate: 100 / 120 },
+            { sourceOffset: 6, playbackRate: 125 / 120 },
+        ]);
+        expect(programme!.segments[0]!.startTime).toBe(549_123 / sampleRate);
+        expect(programme!.segments[3]!.endTime - programme!.segments[0]!.startTime).toBeCloseTo(
+            414_720 / sampleRate,
+            10
+        );
+    });
+
+    it('keeps a matching run-up into the stepped cycle', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 6,
+            loopEnd: 12,
+        });
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'step', beat: 8, tempo: 125, curve: 'instant' },
+        ]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]).toEqual({
+            startTime: 552_003 / sampleRate,
+            endTime: 667_203 / sampleRate,
+            sourceOffset: 0,
+            playbackRate: 100 / 120,
+        });
+        expect(programme?.segments[1]?.sourceOffset).toBe(2);
+    });
+
+    it('refuses an interpolated ramp within a cycle', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([
+            { id: 'ramp', beat: 0, tempo: 100, curve: 'linear' },
+            { id: 'target', beat: 4, tempo: 125, curve: 'instant' },
+        ]);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
+        expect(unavailable).toHaveBeenCalledExactlyOnceWith('looping');
+    });
+
+    it('cancels an armed stepped preview on a loop edit', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'step', beat: 4, tempo: 125, curve: 'instant' },
+        ]);
+        const stop = vi.fn();
+        const unavailable = vi.fn();
+        const programme = prepareTempoSyncedPreview(120, unavailable)?.({ ...clock, stop });
+        dispose = programme?.dispose;
+        expect(programme?.segments).toHaveLength(4);
+        transportStore.set({ ...transportStore.value!, loopEnd: 7 });
+        expect(stop).toHaveBeenCalledOnce();
+        expect(unavailable).toHaveBeenCalledExactlyOnceWith('timing-changed');
+    });
+
     it('chooses a bar after decode and honors a meter change that cuts an earlier bar', () => {
         timeSignatureMapStore.set({ changes: [{ id: 'seven', beat: 2.5, numerator: 7, denominator: 8 }] });
         const schedule = requireSchedule();
@@ -427,7 +610,7 @@ describe('prepareTempoSyncedPreview', () => {
         expect(successor?.segments).toHaveLength(1);
     });
 
-    it('refuses held clocks and cycles with a tempo change', () => {
+    it('refuses held clocks and cycles with multiple tempo changes', () => {
         transportStore.set({
             ...defaultTransportState,
             isPlaying: true,
@@ -439,6 +622,7 @@ describe('prepareTempoSyncedPreview', () => {
         publishAnchor([
             { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
             { id: 'step', beat: 4, tempo: 120, curve: 'instant' },
+            { id: 'second', beat: 6, tempo: 130, curve: 'instant' },
         ]);
         const unavailable = vi.fn();
         playheadClockRef.hold = { generation: schedulerSession.generation, beat: 1.5 };
