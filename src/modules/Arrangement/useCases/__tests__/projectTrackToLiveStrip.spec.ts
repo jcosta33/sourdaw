@@ -41,6 +41,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         activateExternalPlugin: mocks.activateExternalPlugin,
         isFaustInstrumentModule: actual.isFaustInstrumentModule,
         isFaustModule: actual.isFaustModule,

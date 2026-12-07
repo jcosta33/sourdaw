@@ -147,6 +147,7 @@ vi.mock('../../stores/audioBufferCache', () => ({
     },
 }));
 vi.mock('#/modules/Routing/stores', () => ({
+    isSavedClapDetectorRoute: () => false,
     sidechainStore: mocks.sidechainStore,
 }));
 vi.mock('../offlineRender/createWebAudioOfflineBackend', async (importOriginal) => {
