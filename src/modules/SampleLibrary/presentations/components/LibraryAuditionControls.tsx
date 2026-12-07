@@ -5,10 +5,30 @@ import { Row, Stack } from '#/components/layout';
 
 import { type SampleRecord } from '../../models/LibraryTypes';
 
+export type SourceBpmStatus = 'unknown' | 'invalid' | undefined;
+
+export function getSourceBpmStatus(enabled: boolean, draft: string, bpm: number | undefined): SourceBpmStatus {
+    if (!enabled || bpm !== undefined) {
+        return undefined;
+    }
+    return draft ? 'invalid' : 'unknown';
+}
+
+export function sourceBpmMessage(status: SourceBpmStatus): string | undefined {
+    if (status === 'unknown') {
+        return 'Source BPM is unknown. Enter a BPM from 20 to 400, or turn off Sync for Raw.';
+    }
+    if (status === 'invalid') {
+        return 'Source BPM is invalid. Enter a BPM from 20 to 400, or turn off Sync for Raw.';
+    }
+    return undefined;
+}
+
 type LibraryAuditionControlsProps = {
     candidate: Pick<SampleRecord, 'id' | 'displayName'> | undefined;
     syncToProjectTempo: boolean;
     sourceBpm: string;
+    sourceBpmStatus: SourceBpmStatus;
     onSyncChange: (enabled: boolean) => void;
     onSourceBpmChange: (sampleId: string, draft: string) => void;
 };
@@ -17,6 +37,7 @@ export const LibraryAuditionControls = ({
     candidate,
     syncToProjectTempo,
     sourceBpm,
+    sourceBpmStatus,
     onSyncChange,
     onSourceBpmChange,
 }: LibraryAuditionControlsProps): ReactElement | null => {
@@ -55,8 +76,8 @@ export const LibraryAuditionControls = ({
                         />
                     </Row>
                     <p id={sourceBpmHelpId}>
-                        {candidate.displayName}. Enter its known BPM (20–400). Sync plays one pass from the next
-                        available bar and changes pitch with tempo.
+                        {candidate.displayName}. {sourceBpmMessage(sourceBpmStatus) ?? 'Source BPM is set.'} Sync plays
+                        one pass from the next available bar and changes pitch with tempo.
                     </p>
                 </div>
             ) : null}

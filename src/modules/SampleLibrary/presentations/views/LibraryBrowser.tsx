@@ -41,7 +41,7 @@ import { isNativeSampleLibraryRuntimeAvailable } from '../../useCases/isNativeSa
 import { readNativeLibrarySampleFile } from '../../useCases/readNativeLibrarySampleFile';
 import { requestPermission } from '../../useCases/requestPermission';
 import { toggleFavorite } from '../../useCases/toggleFavorite';
-import { LibraryAuditionControls } from '../components/LibraryAuditionControls';
+import { getSourceBpmStatus, LibraryAuditionControls } from '../components/LibraryAuditionControls';
 import { LibraryBrowserToolbar } from '../components/LibraryBrowserToolbar';
 import { LibraryRootCard } from '../components/LibraryRootCard';
 import { SampleRow } from '../components/SampleRow';
@@ -262,7 +262,9 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
         const bpm = sample.analysis?.bpm;
         return bpm !== undefined && Number.isFinite(bpm) && bpm > 0 ? String(bpm) : '';
     };
-    const readSourceBpm = (sample: SampleRecord) => toBpm(Number(sourceBpmDraft(sample)));
+    const readSourceBpm = (sample: SampleRecord | undefined) => toBpm(Number(sourceBpmDraft(sample)));
+    const sourceBpmStatus = (sample: SampleRecord | undefined) =>
+        getSourceBpmStatus(syncToProjectTempo, sourceBpmDraft(sample), readSourceBpm(sample));
     const moveListFocus = (next: number): void => {
         const clamped = Math.max(0, Math.min(shownFiles.length - 1, next));
         setActiveIndex(clamped);
@@ -646,6 +648,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                         candidate={auditionCandidate}
                         syncToProjectTempo={syncToProjectTempo}
                         sourceBpm={sourceBpmDraft(auditionCandidate)}
+                        sourceBpmStatus={sourceBpmStatus(auditionCandidate)}
                         onSyncChange={(enabled) => {
                             handleStopPreview();
                             setSyncToProjectTempo(enabled);
@@ -690,6 +693,9 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                                     key={sample.id}
                                     sample={sample}
                                     isPlaying={isAuditioning(sample.id)}
+                                    sourceBpmStatus={sourceBpmStatus(sample)}
+                                    onFocus={syncToProjectTempo ? () => setActiveIndex(index) : undefined}
+                                    actionTabIndex={syncToProjectTempo && index !== listCursor ? -1 : undefined}
                                     showBrowserDecodeWarnings={showBrowserDecodeWarnings}
                                     tabIndex={index === listCursor ? 0 : -1}
                                     onKeyDown={onOptionKeyDown(index)}
