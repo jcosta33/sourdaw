@@ -2419,13 +2419,14 @@ describe('flattenComp', () => {
         ]);
     });
 
-    it('flattens an audio comp clip carrying non-finite MIDI loop fields without applying MIDI loop validation', () => {
+    it('flattens an audio comp clip carrying non-finite MIDI fields without applying MIDI loop validation', () => {
         const audioClip = ClipDummy.create({
             id: 'audio-nonfinite-loop',
             trackId: TRACK_ID,
             type: 'audio',
             startBeat: 0,
             endBeat: 4,
+            midiOffsetBeats: Number.NaN,
             loopEnabled: true,
             loopLength: Number.POSITIVE_INFINITY,
             loopOriginBeat: Number.NaN,

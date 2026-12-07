@@ -6334,4 +6334,88 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).not.toBeNull();
     });
+
+    it('detects bend-owner inversion when pre and post external bends differ only in clipOrder', () => {
+        // Copy 0 (clipOrder 0, frozen [0.1, 4/3)): emits pre-only bend at B = 1.3333333323333332 (postBends = []).
+        // Copy 2 (clipOrder 2, frozen [1/3, 4/3)): emits post-only bend at exact same B (preBends = []).
+        // Copy 1 (clipOrder 1, non-frozen [0.3333333323333332, 3), loopLength 1, midiOffsetBeats 0.5):
+        //   Pass 1 starts at B = 1.3333333323333332 with own carried bend (recordedBeat ~0.8333, clipOrder 1)
+        //   and wrapped note tail (ownBendBeat ~1.0333).
+        //   Pre: clipOrder 1 beats clipOrder 0 -> own bend (0.8333 < 1.0333) -> note wins.
+        //   Post: clipOrder 2 beats clipOrder 1 -> Copy 2 (1.3333 > 1.0333) -> channel wins.
+        // `precedingBendsDiffer` must detect `left.clipOrder !== right.clipOrder` (0 vs 2) and refuse (`null`).
+        const preOnlyCopy0Source = {
+            sourceClipId: 'orig-cliporder-pre-only',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-pre-only-c0', value: -4096, beat: 0.9333333323333332, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0.4,
+            passLengthBeats: 4,
+        };
+        const postOnlyCopy2Source = {
+            sourceClipId: 'orig-cliporder-post-only',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-post-only-c2', value: -4096, beat: 1.233333332333333, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0.1,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0.2,
+            passLengthBeats: 4,
+        };
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [],
+                'clip-1': [{ ...note('n-mid-cliporder', 1.2, 60), duration: 0.5, pitchBend: 2000, channel: 0 }],
+                'clip-2': [],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-0': [],
+                'clip-1': [{ id: 'pb-mid-cliporder', value: 4096, beat: 0, channel: 0 }],
+                'clip-2': [],
+            },
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1', 'clip-2'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-co-0',
+                        frozenSource: preOnlyCopy0Source,
+                        fragmentStartBeat: 0.1,
+                        fragmentEndBeat: 4 / 3,
+                    },
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-co-1',
+                        fragmentStartBeat: 0.3333333323333332,
+                        fragmentEndBeat: 3,
+                        midiOffsetBeats: 0.5,
+                        loopEnabled: true,
+                        loopLength: 1,
+                    },
+                    {
+                        sourceClipId: 'clip-2',
+                        targetClipId: 'frag-co-2',
+                        frozenSource: postOnlyCopy2Source,
+                        fragmentStartBeat: 1 / 3,
+                        fragmentEndBeat: 4 / 3,
+                    },
+                ],
+            })
+        ).toBeNull();
+    });
 });
