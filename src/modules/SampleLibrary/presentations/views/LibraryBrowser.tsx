@@ -79,6 +79,8 @@ type PreviewSchedule = NonNullable<Parameters<typeof playAudioBufferPreview>[0][
 
 type LibraryPreview = {
     playingId: string | null;
+    gain: number;
+    setGain: (gain: number) => void;
     prepareSync: (sourceBpm: number) => PreviewSchedule | null;
     play: (id: string, buffer: AudioBuffer, schedule?: PreviewSchedule) => void;
     playFile: (id: string, file: File, schedule?: PreviewSchedule) => Promise<void>;
@@ -645,6 +647,8 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                     </div>
 
                     <LibraryAuditionControls
+                        gain={preview.gain}
+                        onGainChange={preview.setGain}
                         candidate={auditionCandidate}
                         syncToProjectTempo={syncToProjectTempo}
                         sourceBpm={sourceBpmDraft(auditionCandidate)}

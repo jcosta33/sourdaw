@@ -16,6 +16,8 @@ type LibraryBrowserMocks = {
     notifyUser: ReturnType<typeof vi.fn>;
     preview: {
         playingId: string | null;
+        gain: number;
+        setGain: Mock<(gain: number) => void>;
         prepareSync: Mock<Preview['prepareSync']>;
         play: Mock<Preview['play']>;
         playFile: Mock<Preview['playFile']>;
@@ -39,6 +41,8 @@ const mocks = vi.hoisted((): LibraryBrowserMocks => ({
     notifyUser: vi.fn(),
     preview: {
         playingId: null,
+        gain: 0.7,
+        setGain: vi.fn(),
         prepareSync: vi.fn<Preview['prepareSync']>(),
         play: vi.fn<Preview['play']>(),
         playFile: vi.fn<Preview['playFile']>(),
@@ -175,6 +179,22 @@ describe('LibraryBrowser', () => {
         render(<LibraryBrowser preview={mocks.preview} />);
         const buttons = screen.queryAllByRole('button');
         expect(buttons.length).toBeGreaterThanOrEqual(0);
+    });
+
+    it('offers an audition level control for the selected Library candidate', () => {
+        mocks.libraryState = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'First.wav',
+            displayName: 'First',
+        });
+        render(<LibraryBrowser preview={mocks.preview} />);
+        const level = screen.getByRole('slider', { name: 'Audition level' });
+        expect(level).toHaveValue('70');
+        fireEvent.change(level, { target: { value: '0' } });
+        expect(mocks.preview.setGain).toHaveBeenCalledWith(0);
+        expect(level).toHaveAttribute('aria-valuetext', '70%');
     });
 
     it('sends a source BPM only for the candidate it was entered for, while Raw stays the default', () => {
