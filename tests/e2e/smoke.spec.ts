@@ -256,8 +256,8 @@ async function createPlayableMidiClip(page: Page): Promise<Locator> {
     return pianoRoll;
 }
 
-async function renameProject(page: Page, name: string): Promise<void> {
-    await page.getByRole('button', { name: 'Untitled Project' }).click();
+async function renameProject(page: Page, name: string, previousName = 'Untitled Project'): Promise<void> {
+    await page.getByRole('button', { name: previousName, exact: true }).click();
     const projectNameInput = page.locator('input:focus');
     await projectNameInput.fill(name);
     await projectNameInput.press('Enter');
@@ -747,6 +747,82 @@ test.describe('Offline project smoke', () => {
             expect(savedFolder).toBe(existingFolder);
             const originalHash = createHash('sha256').update(original).digest('hex');
             expect(await readFile(join(savedFolder, 'media', `asset.${originalHash}.bin`))).toEqual(original);
+            await page.evaluate((hash) => {
+                const evidence = { lookups: 0, reads: [] as number[][], active: 0, peak: 0 };
+                Reflect.set(window, '__durableOriginalEvidence', evidence);
+                const get = IDBObjectStore.prototype.get;
+                IDBObjectStore.prototype.get = function (key) {
+                    const request = get.call(this, key);
+                    if (
+                        this.transaction.db.name === 'sourdaw-collaboration-original-assets' &&
+                        this.name === 'assets' &&
+                        key === `sha256:${hash}`
+                    ) {
+                        request.addEventListener('success', () => {
+                            const blob: Blob = request.result.blob;
+                            evidence.lookups += 1;
+                            const readBlob = blob.arrayBuffer.bind(blob);
+                            blob.arrayBuffer = async () => {
+                                evidence.reads.push([0, blob.size]);
+                                evidence.active += 1;
+                                evidence.peak = Math.max(evidence.peak, evidence.active);
+                                try {
+                                    return await readBlob();
+                                } finally {
+                                    evidence.active -= 1;
+                                }
+                            };
+                            const slice = blob.slice.bind(blob);
+                            blob.slice = (start = 0, end = blob.size, type) => {
+                                const part = slice(start, end, type);
+                                const read = part.arrayBuffer.bind(part);
+                                part.arrayBuffer = async () => {
+                                    evidence.reads.push([start, end]);
+                                    evidence.active += 1;
+                                    evidence.peak = Math.max(evidence.peak, evidence.active);
+                                    try {
+                                        return await read();
+                                    } finally {
+                                        evidence.active -= 1;
+                                    }
+                                };
+                                return part;
+                            };
+                        });
+                    }
+                    return request;
+                };
+            }, originalHash);
+            const resavedName = 'Smoke saved PCM verified';
+            await renameProject(page, resavedName, name);
+            await page.keyboard.press(`${MODIFIER}+s`);
+            await expect(dirtyIndicator(page)).toHaveCount(0);
+            const durableEvidence = await page.evaluate(
+                () =>
+                    Reflect.get(window, '__durableOriginalEvidence') as {
+                        lookups: number;
+                        reads: number[][];
+                        peak: number;
+                    }
+            );
+            expect(durableEvidence.lookups).toBeGreaterThan(0);
+            const expectedOriginalRanges = Array.from(
+                { length: Math.ceil(original.length / windowBytes) },
+                (_, index) => [index * windowBytes, Math.min((index + 1) * windowBytes, original.length)]
+            );
+            expect(durableEvidence.reads.length).toBeGreaterThan(0);
+            expect(durableEvidence.reads.length % expectedOriginalRanges.length).toBe(0);
+            for (let index = 0; index < durableEvidence.reads.length; index += expectedOriginalRanges.length) {
+                expect(durableEvidence.reads.slice(index, index + expectedOriginalRanges.length)).toEqual(
+                    expectedOriginalRanges
+                );
+            }
+            expect(durableEvidence.peak).toBe(1);
+            expect(await readFile(join(savedFolder, 'media', `asset.${originalHash}.bin`))).toEqual(original);
+            await testInfo.attach('durable-original-save', {
+                contentType: 'application/json',
+                body: JSON.stringify(durableEvidence),
+            });
             const pcmFolder = join(savedFolder, 'pcm');
             const channels = await readdir(pcmFolder);
             expect(channels).toHaveLength(1);
@@ -756,7 +832,7 @@ test.describe('Offline project smoke', () => {
             await startBlankProject(page);
             await assertOffline();
 
-            const reopened = await openSavedProjectInFreshPage(page, name, {
+            const reopened = await openSavedProjectInFreshPage(page, resavedName, {
                 observe: (nextPage) => observeFolderPcm(nextPage, windowBytes),
             });
             try {

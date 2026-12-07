@@ -294,7 +294,10 @@ describe('durable asset ownership lifecycle', () => {
             reason: 'missing-asset',
         });
         const corrupted = bytes.slice();
-        corrupted[corrupted.length - 1] ^= 1;
+        corrupted.set(
+            bytes.slice(-1).map((byte) => byte ^ 1),
+            corrupted.length - 1
+        );
         durableAssetIndexedDb.overwriteAssetBlob(staged.hash, new Blob([corrupted]));
         await expect(fresh.reopenDurableAsset(staged.hash)).resolves.toEqual({
             status: 'failed',
