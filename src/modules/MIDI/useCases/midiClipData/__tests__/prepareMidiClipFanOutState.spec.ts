@@ -6337,7 +6337,7 @@ describe('prepareMidiClipFanOutState', () => {
         ).not.toBeNull();
     });
 
-    it('detects bend-owner inversion when pre and post external bends differ only in clipOrder', () => {
+    it('detects Pass-1 bend-owner inversion from a 1-ULP timeline-beat reorder across three copies', () => {
         // Every copy preserves strict emitted-bend parity (zero dropped or fabricated bends):
         // Copy 0 (clipOrder 0, non-frozen [0, 2)): emits bend at exact beat 1.
         // Copy 2 (clipOrder 2, frozen [0.9, 2), sourceEntryBeat 0, phaseHeadBeat 0.2, bend at 0.7999999999999999):
@@ -6345,8 +6345,6 @@ describe('prepareMidiClipFanOutState', () => {
         // Copy 1 (clipOrder 1, non-frozen [0.4999999989999999, 2), loopLength 0.5, midiOffsetBeats 0.5):
         //   otherBends.pre  sorts as [Copy 2 (0.9999999999999999, clipOrder 2), Copy 0 (1, clipOrder 0)].
         //   otherBends.post sorts as [Copy 0 (1, clipOrder 0), Copy 2 (1, clipOrder 2)].
-        //   At both indices, channel, channelScoped, beat (±tol), and recordedBeat (±tol) all match;
-        //   ONLY `left.clipOrder !== right.clipOrder` (2 vs 0) differs in `precedingBendsDiffer`.
         //   On Pass 1 (startBeat = 0.9999999989999999, +tol = 0.9999999999999999), wrapped note tail has ownBendBeat ~0.8:
         //   pre has Copy 2 in force (channel wins), post has neither (1 > 0.9999999999999999 -> note wins).
         const ulpShiftCopy2Source = {
@@ -6933,6 +6931,7 @@ describe('prepareMidiClipFanOutState', () => {
             clipOrder: 0,
             fragmentStartInSource: 0,
             repeats: baseRepeats,
+            materializedNotes: [] as ReturnType<typeof note>[],
             materializedControlChanges: baseSource.rows.controlChanges.value,
             materializedPitchBends: baseSource.rows.pitchBends.value,
         };
@@ -7048,6 +7047,139 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).toBeNull();
 
+        // Same-beat, same-(channel, channelScoped) pitch bends with distinct values are order-sensitive (last-write-wins).
+        const sameLaneOrderSource = {
+            ...baseSource,
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: {
+                    present: true,
+                    value: [
+                        { id: 'pb-first', value: 4096, beat: 1, channel: 0, channelScoped: false },
+                        { id: 'pb-second', value: -4096, beat: 1, channel: 0, channelScoped: false },
+                    ],
+                },
+            },
+        };
+        expect(
+            verifyFrozenControllerAndBendParity({
+                ...baseParityInput,
+                source: sameLaneOrderSource,
+                materializedControlChanges: [],
+                materializedPitchBends: [
+                    { id: 'pb-second', value: -4096, beat: 1, channel: 0, channelScoped: false },
+                    { id: 'pb-first', value: 4096, beat: 1, channel: 0, channelScoped: false },
+                ],
+            })
+        ).toBeNull();
+
+        // Empty-source materialized-length guards (empty-all positive control + fabricated note/CC/bend refusals).
+        const emptyParitySource = {
+            ...baseSource,
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+        };
+        const emptyParityInput = {
+            ...baseParityInput,
+            source: emptyParitySource,
+            materializedNotes: [],
+            materializedControlChanges: [],
+            materializedPitchBends: [],
+        };
+        expect(verifyFrozenControllerAndBendParity(emptyParityInput)).toEqual([]);
+        expect(
+            verifyFrozenControllerAndBendParity({
+                ...emptyParityInput,
+                materializedNotes: [note('n-fab-empty', 1, 60)],
+            })
+        ).toBeNull();
+        expect(
+            verifyFrozenControllerAndBendParity({
+                ...emptyParityInput,
+                materializedControlChanges: [baseCc],
+            })
+        ).toBeNull();
+        expect(
+            verifyFrozenControllerAndBendParity({
+                ...emptyParityInput,
+                materializedPitchBends: [baseBend],
+            })
+        ).toBeNull();
+
+        // Note-segment parity unit checks: commuting same-beat chord order + wrapped same-id segments pass,
+        // while isolated id, startBeat (> tol), and duration (> tol) mismatches return null.
+        const nWrap = { id: 'n-wrap', pitch: 60, startBeat: 1.5, duration: 1, velocity: 100 };
+        const nInner = { id: 'n-inner', pitch: 64, startBeat: 0.5, duration: 0.5, velocity: 100 };
+        const nChord = { id: 'n-chord', pitch: 67, startBeat: 0.5, duration: 0.5, velocity: 100 };
+        const loopedNoteRepeats = [
+            {
+                absoluteOccurrenceIndex: 0,
+                startBeat: 0,
+                endBeat: 2,
+                passHeadBeat: 0,
+                strideBeats: 2,
+                loops: true,
+            },
+        ];
+        const noteParitySource = {
+            ...emptyParitySource,
+            sourceEndBeat: 2,
+            passLengthBeats: 2,
+            rows: {
+                notes: { present: true, value: [nWrap, nInner, nChord] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+        };
+        const noteParityInput = {
+            ...emptyParityInput,
+            source: noteParitySource,
+            fragmentEndBeat: 2,
+            loopEnabled: true,
+            loopLength: 2,
+            repeats: loopedNoteRepeats,
+        };
+        expect(
+            verifyFrozenControllerAndBendParity({
+                ...noteParityInput,
+                materializedNotes: [nChord, nInner, nWrap],
+            })
+        ).not.toBeNull();
+        const singleNoteSource = {
+            ...emptyParitySource,
+            rows: {
+                notes: { present: true, value: [nInner] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+        };
+        const singleNoteInput = {
+            ...emptyParityInput,
+            source: singleNoteSource,
+        };
+        expect(
+            verifyFrozenControllerAndBendParity({
+                ...singleNoteInput,
+                materializedNotes: [{ ...nInner, id: 'n-other' }],
+            })
+        ).toBeNull();
+        expect(
+            verifyFrozenControllerAndBendParity({
+                ...singleNoteInput,
+                materializedNotes: [{ ...nInner, startBeat: 0.6 }],
+            })
+        ).toBeNull();
+        expect(
+            verifyFrozenControllerAndBendParity({
+                ...singleNoteInput,
+                materializedNotes: [{ ...nInner, duration: 0.6 }],
+            })
+        ).toBeNull();
+
         // Direct `hasFrozenMidiBendOwnerInversion` checks for defense-in-depth guards:
         // (a) `precedingBendsDiffer` length mismatch + `findLatestOverlappingExternalBendBeat` `...postBends`:
         const bend0 = { beat: 0.1, recordedBeat: 0.1, channel: 0, channelScoped: false, clipOrder: 0 };
@@ -7152,6 +7284,25 @@ describe('prepareMidiClipFanOutState', () => {
                 postPrecedingPitchBends: [bend28],
             })
         ).toBe(true);
+        // `repeatHasBendOwnerMismatch` (`origSegments.length !== nextSegments.length`):
+        // strictly more sounding segments in `nextNotes` matching the `origSegments` prefix must return `true`.
+        expect(
+            hasFrozenMidiBendOwnerInversion({
+                kind: 'frozen',
+                clipOrder: 1,
+                source: plainSource,
+                fragment: { startBeat: 0, endBeat: 4 },
+                fragmentStartInSource: 0,
+                repeats: baseRepeats,
+                nextNotes: [
+                    ...plainSource.rows.notes.value,
+                    { id: 'n-f-zextra', pitch: 64, startBeat: 3.5, duration: 0.25, velocity: 100, channel: 0 },
+                ],
+                nextPitchBends: [],
+                prePrecedingPitchBends: [bend0],
+                postPrecedingPitchBends: [bend0],
+            })
+        ).toBe(true);
 
         // (d) Isolated single-field witnesses for every clause in `precedingBendsDiffer`:
         // channel, channelScoped, clipOrder, exact beat, and exact recordedBeat.
@@ -7210,6 +7361,32 @@ describe('prepareMidiClipFanOutState', () => {
                 postPrecedingPitchBends: [{ beat: 1, recordedBeat: 1, channel: 0, channelScoped: false, clipOrder: 2 }],
             })
         ).toBe(true);
+        // Matching-clipOrder positive control alongside `direct-pbd-cliporder`.
+        expect(
+            hasFrozenMidiBendOwnerInversion({
+                kind: 'clip',
+                clipOrder: 1,
+                clipId: 'direct-pbd-cliporder-same',
+                startBeat: 1,
+                endBeat: 2,
+                midiOffsetBeats: 1,
+                loopEnabled: false,
+                notes: [
+                    {
+                        id: 'n-cross',
+                        pitch: 60,
+                        startBeat: 0.5,
+                        duration: 1,
+                        velocity: 100,
+                        pitchBend: 2000,
+                        channel: 0,
+                    },
+                ],
+                pitchBends: [{ id: 'pb-own-carry', value: 1024, beat: 0, channel: 0 }],
+                prePrecedingPitchBends: [{ beat: 1, recordedBeat: 1, channel: 0, channelScoped: false, clipOrder: 0 }],
+                postPrecedingPitchBends: [{ beat: 1, recordedBeat: 1, channel: 0, channelScoped: false, clipOrder: 0 }],
+            })
+        ).toBe(false);
         expect(
             hasFrozenMidiBendOwnerInversion({
                 kind: 'clip',
@@ -7263,5 +7440,214 @@ describe('prepareMidiClipFanOutState', () => {
                 postPrecedingPitchBends: [{ beat: 1, recordedBeat: 1, channel: 0, channelScoped: false, clipOrder: 0 }],
             })
         ).toBe(true);
+    });
+
+    it('refuses non-dyadic 1-ULP looped note fabrication/drop across all repeats, accepts unsorted source CCs, and deep-clones nested note expressions', () => {
+        // 1a. Finding 1 Input A (0-bend, 1-repeat triplet fabrication):
+        // Pre-flatten emits 0 notes (silence); post-flatten fabricates a 0.25-beat audible note -> must refuse (`null`).
+        midiStore.set({ notesByClipId: { 'clip-src': [] }, ccByClipId: {}, pitchBendByClipId: {} });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-src'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-src',
+                        targetClipId: 'frag-triplet-fab',
+                        frozenSource: {
+                            sourceClipId: 'clip-src',
+                            sourceEntryBeat: 1 / 3,
+                            sourceEndBeat: 1,
+                            phaseHeadBeat: 2 / 3,
+                            passLengthBeats: 1,
+                            rows: {
+                                notes: {
+                                    present: true,
+                                    value: [{ id: 'n1', pitch: 60, velocity: 100, startBeat: 4 / 3, duration: 0.25 }],
+                                },
+                                controlChanges: { present: false, value: [] },
+                                pitchBends: { present: false, value: [] },
+                            },
+                        },
+                        fragmentStartBeat: 4 / 3,
+                        fragmentEndBeat: 5 / 3,
+                        loopEnabled: true,
+                        loopLength: 1 / 3,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 1b. Finding 1 Input B (multi-repeat k = 5 drop WITH pitch bend present):
+        // Repeat 5 ([2.2, 2.5)) emits a ~0.1-beat note pre-flatten that post-flatten drops -> must refuse (`null`).
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-src'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-src',
+                        targetClipId: 'frag-k5-drop',
+                        frozenSource: {
+                            sourceClipId: 'clip-src',
+                            sourceEntryBeat: 0.3,
+                            sourceEndBeat: 1.5,
+                            phaseHeadBeat: 0.1,
+                            passLengthBeats: 1.2,
+                            rows: {
+                                notes: {
+                                    present: true,
+                                    value: [{ id: 'n1', pitch: 60, velocity: 100, startBeat: 1.2, duration: 0.1 }],
+                                },
+                                controlChanges: { present: false, value: [] },
+                                pitchBends: {
+                                    present: true,
+                                    value: [{ id: 'pb1', beat: 1, value: 1024, channel: 0 }],
+                                },
+                            },
+                        },
+                        fragmentStartBeat: 0.7,
+                        fragmentEndBeat: 2.5,
+                        loopEnabled: true,
+                        loopLength: 0.3,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 1c. Positive control: normal looped frozen take with matching notes across 6 repeats succeeds,
+        // and out-of-order same-channel, same-controller CCs in source (beat 2 listed before beat 1) succeed.
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-src'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-src',
+                        targetClipId: 'frag-loop-ok',
+                        frozenSource: {
+                            sourceClipId: 'clip-src',
+                            sourceEntryBeat: 0,
+                            sourceEndBeat: 4,
+                            phaseHeadBeat: 0,
+                            passLengthBeats: 4,
+                            rows: {
+                                notes: {
+                                    present: true,
+                                    value: [{ id: 'n-ok', pitch: 60, velocity: 100, startBeat: 0.25, duration: 0.25 }],
+                                },
+                                controlChanges: {
+                                    present: true,
+                                    value: [
+                                        { id: 'cc-late', controller: 64, value: 0, beat: 0.75, channel: 0 },
+                                        { id: 'cc-early', controller: 64, value: 127, beat: 0.25, channel: 0 },
+                                    ],
+                                },
+                                pitchBends: { present: false, value: [] },
+                            },
+                        },
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 6,
+                        loopEnabled: true,
+                        loopLength: 1,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+
+        // 2. `duplicateNote` (`structuredClone(note)`): mutating nested expression curves on one target copy
+        // leaves live source, `previous` snapshot, `frozenSource.rows.notes.value`, and sibling copy untouched.
+        const liveExprNote = {
+            id: 'n-live-expr',
+            pitch: 60,
+            startBeat: 0.5,
+            duration: 1,
+            velocity: 100,
+            expression: {
+                pitchBend: [{ offsetBeats: 0.25, value: 1000 }],
+                pressure: [{ offsetBeats: 0.25, value: 80 }],
+                slide: [{ offsetBeats: 0.25, value: 64 }],
+            },
+        };
+        midiStore.set({
+            notesByClipId: { 'clip-live': [liveExprNote] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        const livePlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['clip-live'],
+            copies: [
+                { sourceClipId: 'clip-live', targetClipId: 'frag-live-a' },
+                { sourceClipId: 'clip-live', targetClipId: 'frag-live-b' },
+            ],
+        });
+        expect(livePlan).not.toBeNull();
+        const liveCopyA = livePlan!.next.clips.find((c) => c.clipId === 'frag-live-a')!.data.notes.value[0]!;
+        const liveCopyB = livePlan!.next.clips.find((c) => c.clipId === 'frag-live-b')!.data.notes.value[0]!;
+        const livePrev = livePlan!.previous.clips.find((c) => c.clipId === 'clip-live')!.data.notes.value[0]!;
+        Object.assign(liveCopyA.expression!.pitchBend![0]!, { value: -9999 });
+        liveCopyA.expression!.pressure!.push({ offsetBeats: 0.5, value: 120 });
+        Object.assign(liveCopyA.expression!.slide![0]!, { value: 0 });
+        expect(liveExprNote.expression.pitchBend[0]!.value).toBe(1000);
+        expect(liveExprNote.expression.pressure).toHaveLength(1);
+        expect(liveExprNote.expression.slide[0]!.value).toBe(64);
+        expect(livePrev.expression!.pitchBend![0]!.value).toBe(1000);
+        expect(liveCopyB.expression!.pitchBend![0]!.value).toBe(1000);
+        expect(liveCopyB.expression!.pressure).toHaveLength(1);
+        expect(liveCopyB.expression!.slide![0]!.value).toBe(64);
+
+        const frozenExprNote = {
+            id: 'n-frozen-expr',
+            pitch: 64,
+            startBeat: 0.5,
+            duration: 1,
+            velocity: 100,
+            expression: {
+                pitchBend: [{ offsetBeats: 0.25, value: 1500 }],
+                pressure: [{ offsetBeats: 0.25, value: 90 }],
+                slide: [{ offsetBeats: 0.25, value: 70 }],
+            },
+        };
+        const frozenExprSource = {
+            sourceClipId: 'orig-expr',
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            rows: {
+                notes: { present: true, value: [frozenExprNote] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            },
+        };
+        midiStore.set({ notesByClipId: { 'clip-frozen': [] }, ccByClipId: {}, pitchBendByClipId: {} });
+        const frozenPlan = prepareMidiClipFanOutState({
+            sourceClipIds: ['clip-frozen'],
+            copies: [
+                {
+                    sourceClipId: 'clip-frozen',
+                    targetClipId: 'frag-frz-a',
+                    frozenSource: frozenExprSource,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 2,
+                },
+                {
+                    sourceClipId: 'clip-frozen',
+                    targetClipId: 'frag-frz-b',
+                    frozenSource: frozenExprSource,
+                    fragmentStartBeat: 0,
+                    fragmentEndBeat: 2,
+                },
+            ],
+        });
+        expect(frozenPlan).not.toBeNull();
+        const frozenCopyA = frozenPlan!.next.clips.find((c) => c.clipId === 'frag-frz-a')!.data.notes.value[0]!;
+        const frozenCopyB = frozenPlan!.next.clips.find((c) => c.clipId === 'frag-frz-b')!.data.notes.value[0]!;
+        Object.assign(frozenCopyA.expression!.pitchBend![0]!, { value: -8888 });
+        frozenCopyA.expression!.pressure!.push({ offsetBeats: 0.5, value: 127 });
+        Object.assign(frozenCopyA.expression!.slide![0]!, { value: 1 });
+        expect(frozenExprSource.rows.notes.value[0]!.expression.pitchBend[0]!.value).toBe(1500);
+        expect(frozenExprSource.rows.notes.value[0]!.expression.pressure).toHaveLength(1);
+        expect(frozenExprSource.rows.notes.value[0]!.expression.slide[0]!.value).toBe(70);
+        expect(frozenCopyB.expression!.pitchBend![0]!.value).toBe(1500);
+        expect(frozenCopyB.expression!.pressure).toHaveLength(1);
+        expect(frozenCopyB.expression!.slide![0]!.value).toBe(70);
     });
 });

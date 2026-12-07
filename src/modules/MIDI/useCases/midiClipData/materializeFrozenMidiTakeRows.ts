@@ -555,6 +555,7 @@ export function materializeFrozenMidiTakeRows(
         clipOrder: input.clipOrder ?? 0,
         fragmentStartInSource: geometry.fragmentStartInSource,
         repeats: geometry.repeats,
+        materializedNotes: notes,
         materializedControlChanges: controlAndBend.controlChanges,
         materializedPitchBends: controlAndBend.pitchBends,
     });
