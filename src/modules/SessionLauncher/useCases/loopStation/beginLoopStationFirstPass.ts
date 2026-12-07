@@ -62,12 +62,15 @@ export const beginLoopStationFirstPass = inject({ startCapture: startLoopStation
                 const playbackDelay =
                     (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(slot.trackId);
                 const quantized = transport?.isPlaying ? planQuantizedPass(slot, context, root) : null;
-                const capture = startCapture({
+                const input: Parameters<typeof startCapture>[0] = {
                     slotId: slot.id,
                     trackId: slot.trackId,
                     inputId: track.inputId,
-                    ...(quantized && { startFrame: quantized.start.frame }),
-                });
+                };
+                if (quantized) {
+                    input.startFrame = quantized.start.frame;
+                }
+                const capture = startCapture(input);
                 observeFirstPass(slot, capture, root, {
                     context,
                     playbackDelay,

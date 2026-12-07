@@ -39,13 +39,16 @@ export function createLoopRecordClock(context: AudioContext, root: ReturnType<ty
     return { nextBoundary, lengthBeats, isCurrent, subscribe };
 
     function currentPosition(): ClockPosition | null {
-        return captureProjectRootIdentity() === root &&
-            generation === playheadClockRef.generation &&
-            sameRollingTimeline(transportStore.value, roll) &&
-            valuesEqual(tempoChanges, tempoMapStore.value?.changes ?? []) &&
-            valuesEqual(meterChanges, timeSignatureMapStore.value?.changes ?? [])
-            ? readPosition()
-            : null;
+        if (
+            captureProjectRootIdentity() !== root ||
+            generation !== playheadClockRef.generation ||
+            !sameRollingTimeline(transportStore.value, roll) ||
+            !valuesEqual(tempoChanges, tempoMapStore.value?.changes ?? []) ||
+            !valuesEqual(meterChanges, timeSignatureMapStore.value?.changes ?? [])
+        ) {
+            return null;
+        }
+        return readPosition();
     }
 
     function isCurrent(boundary: Boundary): boolean {
@@ -140,20 +143,28 @@ function browserPosition(roll: Transport, tempoChanges: TempoChanges): ClockPosi
     if (audioTimeSeconds === null) {
         return null;
     }
+    const contextSeconds = audioTimeSeconds;
     const { isLooping, loopEnd, loopStart, tempo } = roll;
     const cycle = isLooping && loopEnd > loopStart && beat < loopEnd ? { from: loopStart, to: loopEnd } : null;
-    const secondsBetween = (from: number, to: number) => secondsBetweenBeats(tempoChanges, from, to, tempo);
     return {
         beat,
         pass: playheadWrapCountRef.current + seamsCrossed,
         cycle,
         browser: true,
-        contextTimeAtBeat: (target) =>
-            cycle && target === cycle.to && pendingLoopSeam && seamsCrossed === 0
-                ? pendingLoopSeam.audioTimeSeconds
-                : audioTimeSeconds + secondsBetween(beat, target),
+        contextTimeAtBeat,
         secondsBetween,
     };
+
+    function contextTimeAtBeat(target: number): number {
+        if (cycle && target === cycle.to && pendingLoopSeam && seamsCrossed === 0) {
+            return pendingLoopSeam.audioTimeSeconds;
+        }
+        return contextSeconds + secondsBetween(beat, target);
+    }
+
+    function secondsBetween(from: number, to: number): number {
+        return secondsBetweenBeats(tempoChanges, from, to, tempo);
+    }
 }
 
 function nativePosition(
@@ -164,10 +175,10 @@ function nativePosition(
     const { loopStart, loopEnd, secondsAtBeat } = geometry;
     const seamSeconds = secondsAtBeat(loopEnd);
     const startSeconds = secondsAtBeat(loopStart);
-    const cycle =
-        geometry.isLooping && loopEnd > loopStart && songSeconds < seamSeconds
-            ? { from: loopStart, to: loopEnd }
-            : null;
+    let cycle: Cycle | null = null;
+    if (geometry.isLooping && loopEnd > loopStart && songSeconds < seamSeconds) {
+        cycle = { from: loopStart, to: loopEnd };
+    }
     const forwardSeconds = Math.max(0, renderContextSeconds - contextSeconds);
     const unfoldedSongSeconds = songSeconds + forwardSeconds;
     const period = seamSeconds - startSeconds;
