@@ -146,11 +146,16 @@ describe('restoreProjectOriginalMedia integrity before ownership', () => {
         const owner = 'changed-after-validation';
         const entry = await original('mutable-incoming');
         const changed = await original('Xutable-incoming');
-        const nativeDigest = crypto.subtle.digest.bind(crypto.subtle);
-        vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce(async (...args) => {
-            const digest = await nativeDigest(...args);
-            entry.bytes.set(changed.bytes);
-            return digest;
+        const nativeSlice = Blob.prototype.slice;
+        vi.spyOn(Blob.prototype, 'slice').mockImplementationOnce(function (this: Blob, start, end, contentType) {
+            const part = nativeSlice.call(this, start, end, contentType);
+            const read = part.arrayBuffer.bind(part);
+            part.arrayBuffer = async () => {
+                const bytes = await read();
+                entry.bytes.set(changed.bytes);
+                return bytes;
+            };
+            return part;
         });
 
         await expect(
@@ -176,11 +181,16 @@ describe('restoreProjectOriginalMedia integrity before ownership', () => {
         const before = await storageSnapshot();
         const hashing = Promise.withResolvers<void>();
         const resume = Promise.withResolvers<void>();
-        const nativeDigest = crypto.subtle.digest.bind(crypto.subtle);
-        vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce(async (...args) => {
-            hashing.resolve();
-            await resume.promise;
-            return nativeDigest(...args);
+        const nativeSlice = Blob.prototype.slice;
+        vi.spyOn(Blob.prototype, 'slice').mockImplementationOnce(function (this: Blob, start, end, contentType) {
+            const part = nativeSlice.call(this, start, end, contentType);
+            const read = part.arrayBuffer.bind(part);
+            part.arrayBuffer = async () => {
+                hashing.resolve();
+                await resume.promise;
+                return read();
+            };
+            return part;
         });
         let current = true;
         const operation = restoreProjectOriginalMedia(
