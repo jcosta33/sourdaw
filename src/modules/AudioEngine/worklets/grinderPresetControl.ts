@@ -12,6 +12,7 @@ import { type GrinderPresetAutomation } from './grinderPresetAutomation';
 // Worklet isolation: restated from `src/utils/grinderNeuralParameterLaw.ts`;
 // pinned by `src/modules/AudioEngine/worklets/__tests__/grinderPresetControlLawParity.spec.ts`.
 const MAX_NEURAL_CONV_LAYERS = 10;
+const NEURAL_CONV_WEIGHTS_PER_LAYER = 3;
 const NEURAL_MODEL_MODE_KEY = 'neuralModelMode';
 const NEURAL_MODEL_SLOT_KEY = 'neuralModelSlot';
 const NEURAL_CUSTOM_TIER_KEY = 'neuralCustomTier';
@@ -150,7 +151,7 @@ function isFiniteNumber(value: unknown): value is number {
 function isWeightTriple(value: unknown): boolean {
     return (
         Array.isArray(value) &&
-        value.length === 3 &&
+        value.length === NEURAL_CONV_WEIGHTS_PER_LAYER &&
         isFiniteNumber(value[0]) &&
         isFiniteNumber(value[1]) &&
         isFiniteNumber(value[2])
@@ -350,9 +351,10 @@ function applyBuiltinModelSlot(instance: GrinderInstance, preset: RuntimeGrinder
         return;
     }
     const slot =
-        findPresetValue(preset.overrides, 'neuralModelSlot') ?? findPresetValue(preset.parameters, 'neuralModelSlot');
+        findPresetValue(preset.overrides, NEURAL_MODEL_SLOT_KEY) ??
+        findPresetValue(preset.parameters, NEURAL_MODEL_SLOT_KEY);
     if (slot !== undefined) {
-        instance.set_param('neuralModelSlot', slot);
+        instance.set_param(NEURAL_MODEL_SLOT_KEY, slot);
     }
 }
 
@@ -369,8 +371,8 @@ function applyPresetScalars(
     for (const parameter of preset.parameters) {
         if (
             parameter.parameterId === 'neuralEnabled' ||
-            parameter.parameterId === 'neuralModelMode' ||
-            parameter.parameterId === 'neuralModelSlot'
+            parameter.parameterId === NEURAL_MODEL_MODE_KEY ||
+            parameter.parameterId === NEURAL_MODEL_SLOT_KEY
         ) {
             continue;
         }

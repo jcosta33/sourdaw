@@ -111,6 +111,7 @@ function reportHydrationIssue(
 function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: boolean; webOnly: boolean }): void {
     if (options.force) {
         if (options.webOnly) {
+            grinderNeuralHydration.begin(live.deviceId, 'web');
             grinderNeuralHydration.consumeWebLoadedModel(live.deviceId);
         }
         return;
@@ -178,7 +179,7 @@ function applyResolvedHydration(
         return;
     }
     if (options.webOnly) {
-        grinderNeuralHydration.markWebHydrated(live.deviceId);
+        grinderNeuralHydration.markWebHydrated(live.deviceId, resolved.modelDigest);
     } else {
         grinderNeuralHydration.markHydrated(live.deviceId, resolved.modelDigest);
     }

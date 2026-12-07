@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     GRINDER_NEURAL_CONV_WEIGHT_PARAM_PREFIX,
+    GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER,
     GRINDER_NEURAL_CUSTOM_TIER_KEY,
     GRINDER_NEURAL_MAX_CONV_LAYERS,
     GRINDER_NEURAL_MODEL_MODE_KEY,
@@ -60,15 +61,25 @@ function parseControlTuples(source: string): Array<[string, string]> {
  * to `src/utils/grinderNeuralParameterLaw.ts`.
  */
 describe('grinderPresetControl worklet neural law parity', () => {
-    it('matches GRINDER_NEURAL_MAX_CONV_LAYERS and key literals in grinderPresetControl.ts', () => {
+    it('matches GRINDER_NEURAL_MAX_CONV_LAYERS, GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER, and key literals in grinderPresetControl.ts', () => {
         const source = readWorkletControlSource();
         expect(source).toContain(`const MAX_NEURAL_CONV_LAYERS = ${GRINDER_NEURAL_MAX_CONV_LAYERS};`);
+        expect(source).toContain(`const NEURAL_CONV_WEIGHTS_PER_LAYER = ${GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER};`);
         expect(source).toContain(`const NEURAL_MODEL_MODE_KEY = '${GRINDER_NEURAL_MODEL_MODE_KEY}';`);
         expect(source).toContain(`const NEURAL_MODEL_SLOT_KEY = '${GRINDER_NEURAL_MODEL_SLOT_KEY}';`);
         expect(source).toContain(`const NEURAL_CUSTOM_TIER_KEY = '${GRINDER_NEURAL_CUSTOM_TIER_KEY}';`);
         expect(source).toContain(
             `const NEURAL_CONV_WEIGHT_PARAM_PREFIX = '${GRINDER_NEURAL_CONV_WEIGHT_PARAM_PREFIX}';`
         );
+    });
+
+    it('uses the restated mode and slot key constants in applyBuiltinModelSlot and applyPresetScalars', () => {
+        const source = readWorkletControlSource();
+        const presetHelpers = source.slice(source.indexOf('function applyBuiltinModelSlot('));
+        expect(presetHelpers).not.toContain(`'${GRINDER_NEURAL_MODEL_MODE_KEY}'`);
+        expect(presetHelpers).not.toContain(`'${GRINDER_NEURAL_MODEL_SLOT_KEY}'`);
+        expect(presetHelpers).toContain('NEURAL_MODEL_MODE_KEY');
+        expect(presetHelpers).toContain('NEURAL_MODEL_SLOT_KEY');
     });
 
     it('matches GRINDER_NEURAL_TIER_INDEX entries exactly', () => {

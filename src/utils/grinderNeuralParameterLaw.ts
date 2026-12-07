@@ -121,26 +121,29 @@ function addGrinderProfileConvWeights(convWeights: unknown, target: Record<strin
     }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * Project a structured imported Grinder profile onto the flat `neuralCustom*`
  * parameter map accepted by native `set-grinder-model` (`NeuralCapture`).
  */
 export function projectGrinderNeuralProfileParameters(profile: unknown): Record<string, number> {
-    if (typeof profile !== 'object' || profile === null || Array.isArray(profile)) {
+    if (!isRecord(profile)) {
         return {};
     }
-    const record = profile as Record<string, unknown>;
     const projected: Record<string, number> = {};
-    const tierIndex = readGrinderNeuralTierIndex(record.preferredTier);
+    const tierIndex = readGrinderNeuralTierIndex(profile.preferredTier);
     if (tierIndex !== null) {
         projected[GRINDER_NEURAL_CUSTOM_TIER_KEY] = tierIndex;
     }
     for (const [field, parameterName] of GRINDER_NEURAL_PROFILE_SCALAR_FIELDS) {
-        const value = record[field];
+        const value = profile[field];
         if (isFiniteNumber(value)) {
             projected[parameterName] = value;
         }
     }
-    addGrinderProfileConvWeights(record.convWeights, projected);
+    addGrinderProfileConvWeights(profile.convWeights, projected);
     return projected;
 }

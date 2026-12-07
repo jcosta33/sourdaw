@@ -32,14 +32,20 @@ function bumpChannelGeneration(map: Map<string, number>, deviceId: string): numb
     return next;
 }
 
+function bumpIfPresent(map: Map<string, number>, deviceId: string): void {
+    if (map.has(deviceId)) {
+        bumpChannelGeneration(map, deviceId);
+    }
+}
+
 function generationMapFor(channel: GrinderHydrationChannel): Map<string, number> {
     return channel === 'web' ? webGenerationByDevice : dualGenerationByDevice;
 }
 
 function invalidateDeviceState(deviceId: string): void {
-    bumpChannelGeneration(webGenerationByDevice, deviceId);
-    bumpChannelGeneration(dualGenerationByDevice, deviceId);
-    bumpChannelGeneration(syncGenerationByDevice, deviceId);
+    bumpIfPresent(webGenerationByDevice, deviceId);
+    bumpIfPresent(dualGenerationByDevice, deviceId);
+    bumpIfPresent(syncGenerationByDevice, deviceId);
     lastHydratedDigestByDevice.delete(deviceId);
     lastIssueKeyByDevice.delete(deviceId);
     importedActiveDevices.delete(deviceId);
@@ -126,7 +132,10 @@ export const grinderNeuralHydration = {
         webLoadedModelDevices.add(deviceId);
         dualLoadedModelDevices.add(deviceId);
     },
-    markWebHydrated(deviceId: string): void {
+    markWebHydrated(deviceId: string, modelDigest: string): void {
+        if (lastHydratedDigestByDevice.get(deviceId) !== modelDigest) {
+            lastHydratedDigestByDevice.delete(deviceId);
+        }
         lastIssueKeyByDevice.delete(deviceId);
         importedActiveDevices.add(deviceId);
         webLoadedModelDevices.add(deviceId);
@@ -177,8 +186,8 @@ export const grinderNeuralHydration = {
         modelDigest: string | null,
         options?: { importedActive?: boolean; preserveDualUnload?: boolean }
     ): GrinderExplicitSyncToken {
-        bumpChannelGeneration(webGenerationByDevice, deviceId);
-        bumpChannelGeneration(dualGenerationByDevice, deviceId);
+        bumpIfPresent(webGenerationByDevice, deviceId);
+        bumpIfPresent(dualGenerationByDevice, deviceId);
         const syncGeneration = bumpChannelGeneration(syncGenerationByDevice, deviceId);
         lastIssueKeyByDevice.delete(deviceId);
         if (modelDigest === null) {

@@ -3,22 +3,46 @@ import { describe, expect, it } from 'vitest';
 import {
     GRINDER_NEURAL_CUSTOM_TIER_KEY,
     GRINDER_NEURAL_MAX_CONV_LAYERS,
-    GRINDER_NEURAL_TIER_INDEX,
-    GRINDER_NEURAL_TIERS,
     projectGrinderNeuralProfileParameters,
 } from '../grinderNeuralParameterLaw';
 
 describe('projectGrinderNeuralProfileParameters', () => {
-    it('defaults omitted preferredTier to 0 and maps all four supported tiers', () => {
+    it('defaults omitted preferredTier to 0 and maps all four supported tiers to their literal indices', () => {
         expect(projectGrinderNeuralProfileParameters({})).toEqual({
             [GRINDER_NEURAL_CUSTOM_TIER_KEY]: 0,
         });
 
-        for (const tier of GRINDER_NEURAL_TIERS) {
+        const expectedTiers: ReadonlyArray<readonly [string, number]> = [
+            ['standard', 0],
+            ['lite', 1],
+            ['nano', 2],
+            ['recurrent', 3],
+        ];
+        for (const [tier, expectedIndex] of expectedTiers) {
             expect(projectGrinderNeuralProfileParameters({ preferredTier: tier })).toEqual({
-                [GRINDER_NEURAL_CUSTOM_TIER_KEY]: GRINDER_NEURAL_TIER_INDEX[tier],
+                neuralCustomTier: expectedIndex,
             });
         }
+    });
+
+    it('projects all five finite profile scalars onto their literal neuralCustom* parameter names', () => {
+        expect(
+            projectGrinderNeuralProfileParameters({
+                preferredTier: 'nano',
+                inputDrive: 2.25,
+                asymmetry: -0.35,
+                outputTrim: 0.85,
+                contourMix: 0.6,
+                recurrentBias: 0.12,
+            })
+        ).toEqual({
+            neuralCustomTier: 2,
+            neuralCustomInputDrive: 2.25,
+            neuralCustomAsymmetry: -0.35,
+            neuralCustomOutputTrim: 0.85,
+            neuralCustomContourMix: 0.6,
+            neuralCustomLstmBias: 0.12,
+        });
     });
 
     it('rejects unknown tier names and Object.prototype keys without inventing a tier', () => {

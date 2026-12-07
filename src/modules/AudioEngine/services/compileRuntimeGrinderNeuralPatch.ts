@@ -1,4 +1,8 @@
-import { GRINDER_NEURAL_MAX_CONV_LAYERS, GRINDER_NEURAL_TIERS } from '#/utils/grinderNeuralParameterLaw';
+import {
+    GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER,
+    GRINDER_NEURAL_MAX_CONV_LAYERS,
+    GRINDER_NEURAL_TIERS,
+} from '#/utils/grinderNeuralParameterLaw';
 
 import { type RuntimeGrinderNeuralPatchCompilation } from '../models/RuntimeGrinderNeuralPatch';
 
@@ -108,7 +112,7 @@ function compileImportedPayload(value: unknown): RuntimeGrinderNeuralPatchCompil
     for (const layer of rawWeights) {
         if (
             !Array.isArray(layer) ||
-            layer.length !== 3 ||
+            layer.length !== GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER ||
             typeof layer[0] !== 'number' ||
             !Number.isFinite(layer[0]) ||
             typeof layer[1] !== 'number' ||

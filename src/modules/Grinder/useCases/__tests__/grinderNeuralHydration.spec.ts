@@ -3267,6 +3267,11 @@ describe('live Grinder NAM reload hydration', () => {
             web: false,
             dual: true,
         });
+        expect(getGrinderState('grinder-web-before-dual-legacy').patch.neuralModelProfile).toMatchObject({
+            inputDrive: 2.1,
+            model: null,
+            modelDigest: null,
+        });
         vi.mocked(updateDevicePatch).mockClear();
 
         // Subsequent dual CRDT reconciliation MUST still push a dual unload (no webOnly option) so Native unloads A.
@@ -4214,5 +4219,236 @@ describe('live Grinder NAM reload hydration', () => {
         await applying;
         expect(notifyUser).not.toHaveBeenCalled();
         expect(grinderNeuralHydration.needsBuiltinRevert('grinder-prune-sync')).toBe(false);
+    });
+
+    it('clears lastHydratedDigest when webOnly hydrates a different digest B so returning to A re-hydrates, while keeping same-digest webOnly reloads deduplicated', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const entryB = makeImportedEntry('amp-b', MODEL_B_DOCUMENT);
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [entryA, entryB],
+        });
+
+        // (a) dual A -> webOnly A -> dual A keeps lastHydratedDigest intact and skips duplicate dual push.
+        seedProjectDevice('track-1', {
+            id: 'grinder-web-same-digest',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-same-digest',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        vi.mocked(updateDevicePatch).mockClear();
+
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-same-digest',
+            logger: { warn: loggerWarn },
+            force: true,
+            webOnly: true,
+        });
+        expect(updateDevicePatch).toHaveBeenCalledTimes(1);
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-web-same-digest')).toBe(entryA.profile.modelDigest);
+        vi.mocked(updateDevicePatch).mockClear();
+
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-same-digest',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+
+        // (b) dual A -> webOnly B -> dual A clears lastHydratedDigest on mismatch so dual A re-hydrates live audio & grinderStore.
+        seedProjectDevice('track-1', {
+            id: 'grinder-web-swap-digest',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-swap-digest',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        vi.mocked(updateDevicePatch).mockClear();
+
+        seedProjectDevice('track-1', {
+            id: 'grinder-web-swap-digest',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryB),
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-swap-digest',
+            logger: { warn: loggerWarn },
+            force: true,
+            webOnly: true,
+        });
+        expect(updateDevicePatch).toHaveBeenCalledTimes(1);
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-web-swap-digest')).toBeUndefined();
+        expect(getGrinderState('grinder-web-swap-digest').patch.neuralModelProfile?.modelDigest).toBe(
+            entryB.profile.modelDigest
+        );
+        vi.mocked(updateDevicePatch).mockClear();
+
+        seedProjectDevice('track-1', {
+            id: 'grinder-web-swap-digest',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-web-swap-digest',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        expect(updateDevicePatch).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(updateDevicePatch).mock.calls[0]).toHaveLength(3);
+        const rehydrated = vi.mocked(updateDevicePatch).mock.calls[0]?.[2] as { modelJson: string };
+        expect(JSON.parse(rehydrated.modelJson)).toEqual(MODEL_A_DOCUMENT);
+        expect(getGrinderState('grinder-web-swap-digest').patch.neuralModelProfile?.modelDigest).toBe(
+            entryA.profile.modelDigest
+        );
+    });
+
+    it('fences earlier web-channel cold restores on forced builtin audioDevice.loaded for both rejection and resolution', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+
+        // (a) Rejection path: superseded web cold restore logs no stale warning while dual remains armed.
+        const rejectingRestore = Promise.withResolvers<{ ok: true; entries: [] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(rejectingRestore.promise);
+        seedProjectDevice('track-1', {
+            id: 'grinder-forced-builtin-fence-reject',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+        const staleRejectRun = hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-forced-builtin-fence-reject',
+            logger: { warn: loggerWarn },
+            force: true,
+            webOnly: true,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1));
+
+        seedProjectDevice('track-1', {
+            id: 'grinder-forced-builtin-fence-reject',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: { neuralModelMode: 0, neuralModelSlot: 1 },
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-forced-builtin-fence-reject',
+            logger: { warn: loggerWarn },
+            force: true,
+            webOnly: true,
+        });
+        expect(grinderNeuralHydration.needsBuiltinRevert('grinder-forced-builtin-fence-reject')).toBe(true);
+
+        rejectingRestore.reject(new Error('stale web restore error'));
+        await staleRejectRun;
+        expect(loggerWarn).not.toHaveBeenCalled();
+
+        // (b) Resolution path: superseded web cold restore emits no redundant builtin patch or grinderStore overwrite.
+        const resolvingRestore = Promise.withResolvers<{ ok: true; entries: (typeof entryA)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(resolvingRestore.promise);
+        seedProjectDevice('track-1', {
+            id: 'grinder-forced-builtin-fence-resolve',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+        const staleResolveRun = hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-forced-builtin-fence-resolve',
+            logger: { warn: loggerWarn },
+            force: true,
+            webOnly: true,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(2));
+
+        seedProjectDevice('track-1', {
+            id: 'grinder-forced-builtin-fence-resolve',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: { neuralModelMode: 0, neuralModelSlot: 2, gain: 3.0 },
+        });
+        replaceGrinderProjectParameters('grinder-forced-builtin-fence-resolve', {
+            neuralModelMode: 0,
+            neuralModelSlot: 2,
+            gain: 9.0,
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-forced-builtin-fence-resolve',
+            logger: { warn: loggerWarn },
+            force: true,
+            webOnly: true,
+        });
+
+        resolvingRestore.resolve({ ok: true, entries: [entryA] });
+        await staleResolveRun;
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+        expect(getGrinderState('grinder-forced-builtin-fence-resolve').patch.gain).toBe(9.0);
+        expect(grinderNeuralHydration.needsBuiltinRevert('grinder-forced-builtin-fence-resolve')).toBe(true);
+    });
+
+    it('fences a pending built-in applyRectifierHeavyRuntime forward apply tracked only in syncGenerationByDevice when CRDT prunes the Grinder', async () => {
+        const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => {});
+        const builtinDevice: Device = {
+            id: 'grinder-prune-builtin-sync',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: { neuralModelMode: 0, neuralModelSlot: 0 },
+        };
+        seedProjectDevice('track-1', builtinDevice);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [builtinDevice])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        // Built-in forward apply records modelDigest: null, importedActive: false -> tracked ONLY in generation maps!
+        const pendingPlay = Promise.withResolvers<void>();
+        const applying = applyRectifierHeavyRuntime(
+            {
+                trackId: 'track-1',
+                deviceId: 'grinder-prune-builtin-sync',
+                presetId: 'gr-rectifier-heavy' as const,
+                deviceIds: ['grinder-prune-builtin-sync'],
+                ownerIncarnation: { trackObjectId: 'track-obj-1', deviceObjectId: 'device-obj-1' },
+                before: { neuralModelMode: 0, neuralModelSlot: 1 },
+                after: { neuralModelMode: 0, neuralModelSlot: 0 },
+            },
+            { play: () => pendingPlay.promise, readEffectiveValue: () => undefined }
+        );
+        expect(grinderNeuralHydration.needsBuiltinRevert('grinder-prune-builtin-sync')).toBe(false);
+
+        // CRDT removes the Grinder WITHOUT audioDevice.removed -> pruneAbsentDevices must still discover it via syncGenerationByDevice.
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        reconcileGrinderNeuralModelsFromProject();
+
+        // Same ID reappears before play() rejects -> fenced syncToken suppresses error logging and notifyUser toast.
+        seedProjectDevice('track-1', builtinDevice);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [builtinDevice])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        vi.mocked(notifyUser).mockClear();
+        pendingPlay.reject(new Error('stale builtin preset after CRDT prune'));
+        await applying;
+        expect(notifyUser).not.toHaveBeenCalled();
+        expect(errorSpy).not.toHaveBeenCalled();
     });
 });

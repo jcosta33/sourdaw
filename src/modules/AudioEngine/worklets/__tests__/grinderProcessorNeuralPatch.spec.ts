@@ -322,6 +322,18 @@ describe('GrinderProcessor neural patch (applyNeuralPatch)', () => {
         expect(grinderLoadModelCalls).toEqual([modelA, modelA]);
     });
 
+    it('skips builtin unload when applying a model-less imported profile with no loaded NAM model', async () => {
+        const processor = await createReadyGrinderProcessor();
+        patch(processor, {
+            neuralModelMode: 'imported',
+            profile: { preferredTier: 'lite', inputDrive: 1.75 },
+        });
+
+        const modeCalls = grinderSetParamCalls.filter(({ name }) => name === 'neuralModelMode');
+        expect(modeCalls).toEqual([{ name: 'neuralModelMode', value: 1 }]);
+        expect(grinderSetParamCalls).toContainEqual({ name: 'neuralCustomInputDrive', value: 1.75 });
+    });
+
     it('faults the processor when the runtime rejects a model the sender validated', async () => {
         setGrinderModelRejection('unsupported NAM file version "0.4.9"');
         const processor = await createReadyGrinderProcessor();
