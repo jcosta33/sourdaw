@@ -49,6 +49,14 @@ function readTiming(): Timing | null {
     };
 }
 
+function readLoop(): { start: number; end: number } | null {
+    const transport = transportStore.value;
+    if (!transport?.isLooping) {
+        return null;
+    }
+    return { start: transport.loopStart, end: transport.loopEnd };
+}
+
 function hasCommittedBrowserClock(tempo: number): boolean {
     const anchor = schedulerSession.browserPreviewClock;
     return (
@@ -56,12 +64,7 @@ function hasCommittedBrowserClock(tempo: number): boolean {
         playheadClockRef.generation === schedulerSession.generation &&
         anchor !== null &&
         anchor.relocationEpoch === schedulerSession.previewRelocationEpoch &&
-        valuesEqual(
-            anchor.loop,
-            transportStore.value?.isLooping
-                ? { start: transportStore.value.loopStart, end: transportStore.value.loopEnd }
-                : null
-        ) &&
+        valuesEqual(anchor.loop, readLoop()) &&
         anchor.tempo === tempo &&
         valuesEqual(anchor.tempoChanges, tempoMapStore.value?.changes ?? null)
     );
@@ -145,26 +148,23 @@ export function prepareTempoSyncedPreview(
         return null;
     }
 
-    const transport = transportStore.value;
-    if (!transport) {
-        onUnavailable('clock');
-        return null;
-    }
+    return createPreviewSchedule(timing, sourceBpm, onUnavailable);
+}
+
+function createPreviewSchedule(
+    timing: Timing,
+    sourceBpm: number,
+    onUnavailable: (reason: UnavailableReason) => void
+): PreviewSchedule {
     const generation = schedulerSession.generation;
     const epoch = schedulerSession.previewRelocationEpoch;
-    const loop = transport.isLooping ? { start: transport.loopStart, end: transport.loopEnd } : null;
-    const clickTiming = timing;
+    const loop = readLoop();
     function matchesClick(): boolean {
-        const transport = transportStore.value;
         return (
             generation === schedulerSession.generation &&
             epoch === schedulerSession.previewRelocationEpoch &&
-            valuesEqual(loop, transport?.isLooping ? { start: transport.loopStart, end: transport.loopEnd } : null) &&
-            transport?.tempo === clickTiming.tempo &&
-            transport.timeSignatureNumerator === clickTiming.numerator &&
-            transport.timeSignatureDenominator === clickTiming.denominator &&
-            valuesEqual(tempoMapStore.value?.changes ?? null, clickTiming.changes) &&
-            valuesEqual(timeSignatureMapStore.value?.changes ?? null, clickTiming.meterChanges)
+            valuesEqual(loop, readLoop()) &&
+            valuesEqual(timing, readTiming())
         );
     }
 
@@ -175,23 +175,25 @@ export function prepareTempoSyncedPreview(
             onUnavailable(unavailable);
             return null;
         }
-        const segments =
-            loop !== null
-                ? planLoopPreview({
-                      changes: timing.changes ?? [],
-                      meterChanges: timing.meterChanges ?? [],
-                      tempo: timing.tempo,
-                      numerator: timing.numerator,
-                      denominator: timing.denominator,
-                      loopStart: loop.start,
-                      loopEnd: loop.end,
-                      sourceBpm,
-                      bufferDuration: preview.bufferDuration,
-                      sampleRate: preview.sampleRate,
-                      currentTime: preview.currentTime,
-                      lead: SCHEDULE_AHEAD_SECONDS,
-                  })
-                : planSegments(timing, sourceBpm, preview);
+        let segments: readonly [PreviewSegment, ...PreviewSegment[]] | UnavailableReason;
+        if (loop) {
+            segments = planLoopPreview({
+                changes: timing.changes ?? [],
+                meterChanges: timing.meterChanges ?? [],
+                tempo: timing.tempo,
+                numerator: timing.numerator,
+                denominator: timing.denominator,
+                loopStart: loop.start,
+                loopEnd: loop.end,
+                sourceBpm,
+                bufferDuration: preview.bufferDuration,
+                sampleRate: preview.sampleRate,
+                currentTime: preview.currentTime,
+                lead: SCHEDULE_AHEAD_SECONDS,
+            });
+        } else {
+            segments = planSegments(timing, sourceBpm, preview);
+        }
         if (typeof segments === 'string') {
             onUnavailable(segments);
             return null;

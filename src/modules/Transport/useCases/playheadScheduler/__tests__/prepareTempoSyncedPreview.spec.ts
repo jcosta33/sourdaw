@@ -317,6 +317,27 @@ describe('prepareTempoSyncedPreview', () => {
         expect(unavailable).toHaveBeenLastCalledWith('looping');
     });
 
+    it.each([
+        { beat: 4, accepted: true },
+        { beat: 3, accepted: false },
+    ])('admits an unchanged meter marker only on the existing grid at $beat', ({ beat, accepted }) => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        timeSignatureMapStore.set({ changes: [{ id: 'marker', beat, numerator: 4, denominator: 4 }] });
+        publishAnchor([]);
+        const unavailable = vi.fn();
+        const programme = prepareTempoSyncedPreview(120, unavailable)?.(clock);
+        dispose = programme?.dispose;
+        expect(Boolean(programme)).toBe(accepted);
+        expect(unavailable.mock.calls).toEqual(accepted ? [] : [['looping']]);
+    });
+
     it('accepts a non-dyadic physical bar line as the loop start', () => {
         transportStore.set({
             ...defaultTransportState,
