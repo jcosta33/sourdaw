@@ -291,16 +291,20 @@ function validateRuntimeProvenance(
             fail(`${label}: malformed runtime provenance file observation`);
         }
         if (file.path === ffmpegPath) {
-            if (observedFfmpeg) fail(`${label}: duplicate FFmpeg observation`);
+            if (observedFfmpeg) {
+                fail(`${label}: duplicate FFmpeg observation`);
+            }
             observedFfmpeg = true;
             continue;
         }
-        if (expectedFiles.get(file.path) !== file.sha256)
+        if (expectedFiles.get(file.path) !== file.sha256) {
             fail(`${label}: runtime legal provenance does not match pinned source`);
+        }
         expectedFiles.delete(file.path);
     }
-    if (!observedFfmpeg || expectedFiles.size !== 0)
+    if (!observedFfmpeg || expectedFiles.size > 0) {
         fail(`${label}: runtime legal provenance does not match pinned source`);
+    }
 }
 
 function git(cwd: string, args: string[], env: NodeJS.ProcessEnv): string {
@@ -348,7 +352,9 @@ function legalTreePaths(tree: Buffer): string[] {
         .filter(Boolean)
         .map((row) => {
             const match = /^(100644|100755) blob [0-9a-f]{40}\tpublic\/legal\/(.+)$/u.exec(row);
-            if (!match) fail('strict provenance: unsupported legal tree entry');
+            if (!match) {
+                fail('strict provenance: unsupported legal tree entry');
+            }
             return match[2]!;
         });
 }
@@ -364,7 +370,7 @@ function legalFileBytes(
     const args =
         platform === 'win32'
             ? [
-                  '--attr-source=' + revision,
+                  `--attr-source=${revision}`,
                   '-c',
                   `core.attributesFile=${join(root, 'no-attributes')}`,
                   '-c',
@@ -390,14 +396,18 @@ async function buildExpectedRuntime(revision: string, platform: string, arch: st
         GIT_NO_LAZY_FETCH: '1',
     };
     const sourceObjects = git(cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'objects'], env).trim();
-    if (!isAbsolute(sourceObjects)) fail('strict provenance: trusted Git object path is not absolute');
+    if (!isAbsolute(sourceObjects)) {
+        fail('strict provenance: trusted Git object path is not absolute');
+    }
     const temp = await mkdtemp(join(tmpdir(), 'desktop-provenance-'));
     try {
         const bare = join(temp, 'repo.git');
         git(temp, ['init', '--bare', '--template=', bare], env);
         const isolated = { ...env, GIT_DIR: bare, GIT_OBJECT_DIRECTORY: sourceObjects };
         const resolved = git(temp, ['rev-parse', `${revision}^{commit}`], isolated).trim();
-        if (resolved !== revision) fail('strict provenance: expected revision must name an exact Git commit');
+        if (resolved !== revision) {
+            fail('strict provenance: expected revision must name an exact Git commit');
+        }
         const source = git(temp, ['show', `${revision}:public/legal/ELECTRON-SOURCES.json`], isolated);
         const contract = readRuntimeContract(source);
         const matchingTargets = contract.targets.filter((item) => item.platform === platform && item.arch === arch);
@@ -409,8 +419,9 @@ async function buildExpectedRuntime(revision: string, platform: string, arch: st
             !SHA256.test(contract.licenseSha256) ||
             !target ||
             !SHA256.test(target.noticesSha256)
-        )
+        ) {
             fail('strict provenance: invalid pinned runtime contract');
+        }
         const prefix = platform === 'darwin' ? 'Contents/Resources/legal/' : 'resources/legal/';
         const paths = legalTreePaths(
             gitBytes(temp, ['ls-tree', '-rz', '--full-tree', revision, 'public/legal'], isolated)
@@ -445,8 +456,8 @@ async function buildExpectedRuntime(revision: string, platform: string, arch: st
                     .digest('hex')
             );
         }
-        const licensePath = prefix + 'electron-LICENSE.txt';
-        const noticesPath = prefix + 'electron-LICENSES.chromium.html';
+        const licensePath = `${prefix}electron-LICENSE.txt`;
+        const noticesPath = `${prefix}electron-LICENSES.chromium.html`;
         if (result.has(licensePath) || result.has(noticesPath)) {
             fail('strict provenance: legal tree collides with reserved Electron notices');
         }
@@ -548,9 +559,13 @@ async function main(args: readonly string[]): Promise<void> {
     let strict = false;
     while (args[index] === '--strict' || args[index] === '--print-manifest') {
         const flag = args[index];
-        if (flag === '--strict' && !strict) strict = true;
-        else if (flag === '--print-manifest' && !assemble) assemble = true;
-        else fail(usage);
+        if (flag === '--strict' && !strict) {
+            strict = true;
+        } else if (flag === '--print-manifest' && !assemble) {
+            assemble = true;
+        } else {
+            fail(usage);
+        }
         index += 1;
     }
     const positional = args.slice(index);

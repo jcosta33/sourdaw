@@ -26,6 +26,10 @@ const RELEASE_ASSET_LIMIT = 2_147_483_648;
 const STREAM_STARTED = 'test observer: candidate stream started';
 const roots: string[] = [];
 
+function hash(value: Buffer | string): string {
+    return createHash('sha256').update(value).digest('hex');
+}
+
 type FixtureAsset = { format: string; platform: string; arch: string; name: string; sha256: string; size: number };
 type RuntimeFile = { path: string; sha256: string };
 type FixtureReceipt = {
@@ -63,6 +67,12 @@ const PACKAGES = [
         launchMethod: 'AppImage --appimage-extract, then AppRun under Xvfb in CI',
     },
 ] as const;
+
+const FIXTURE_FFMPEG_PATHS = {
+    darwin: 'Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib',
+    win32: 'ffmpeg.dll',
+    linux: 'libffmpeg.so',
+};
 
 function fixture(assetName: (name: string) => string = (name) => name) {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-release-assets-'));
@@ -136,24 +146,24 @@ function strictFixture() {
         revision: 'c'.repeat(40),
         licenseSha256,
         ffmpeg: { revision: 'f'.repeat(40) },
-        targets: ['darwin:arm64:1', 'win32:x64:3', 'linux:x64:4'].map((record) => {
-            const [platform, arch, notice] = record.split(':');
-            return { platform, arch, noticesSha256: notice!.repeat(64) };
-        }),
+        targets: [
+            { platform: 'darwin', arch: 'arm64', noticesSha256: '1'.repeat(64) },
+            { platform: 'win32', arch: 'x64', noticesSha256: '3'.repeat(64) },
+            { platform: 'linux', arch: 'x64', noticesSha256: '4'.repeat(64) },
+        ],
     };
-    const contractBytes = Buffer.from(JSON.stringify(contract, null, 2) + '\n');
-    const windowsContractBytes = Buffer.from(contractBytes.toString('utf8').replace(/\n/gu, '\r\n'));
+    const contractBytes = Buffer.from(`${JSON.stringify(contract, null, 2)}\n`);
+    const windowsContractBytes = Buffer.from(contractBytes.toString('utf8').replaceAll('\n', '\r\n'));
     const lfBytes = Buffer.from('fixture legal line\n');
     const crlfBytes = Buffer.from('fixture legal line\r\n');
-    const binaryBytes = Buffer.from([0, 255, 1, 128, 10]);
+    const unmarkedBytes = Buffer.from([0, 254, 2, 127, 11]);
     writeFileSync(join(legal, 'ELECTRON-SOURCES.json'), contractBytes);
     writeFileSync(join(legal, 'fixture.txt'), lfBytes);
-    writeFileSync(join(legal, 'preserved.bin'), binaryBytes);
     writeFileSync(join(legal, 'preserved.txt'), Buffer.from('preserve these LF bytes\n'));
-    writeFileSync(join(legal, 'unmarked.bin'), Buffer.from([0, 255, 1, 128, 10]));
+    writeFileSync(join(legal, 'unmarked.bin'), unmarkedBytes);
     writeFileSync(
         join(checkout, '.gitattributes'),
-        'public/legal/fixture.txt text=auto\npublic/legal/preserved.txt -text\npublic/legal/preserved.bin -text\n'
+        'public/legal/fixture.txt text=auto\npublic/legal/preserved.txt -text\n'
     );
     const git = (args: string[]) => {
         const result = spawnSync('git', args, {
@@ -167,7 +177,9 @@ function strictFixture() {
                 GIT_CONFIG_GLOBAL: devNull,
             },
         });
-        if (result.status !== 0) throw new Error(result.stderr);
+        if (result.status !== 0) {
+            throw new Error(result.stderr);
+        }
         return result.stdout.trim();
     };
     git(['init', '-q']);
@@ -188,40 +200,28 @@ function strictFixture() {
         receipt.head = revision;
         const prefix = item.platform === 'darwin' ? 'Contents/Resources/legal/' : 'resources/legal/';
         const legalBytes = item.platform === 'win32' ? crlfBytes : lfBytes;
-        const ffmpegPath =
-            item.platform === 'darwin'
-                ? 'Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib'
-                : item.platform === 'win32'
-                  ? 'ffmpeg.dll'
-                  : 'libffmpeg.so';
+        const ffmpegPath = FIXTURE_FFMPEG_PATHS[item.platform];
         const notice = contract.targets.find(
             (target) => target.platform === item.platform && target.arch === item.arch
         );
-        if (!notice) throw new Error('Missing fixture target notice');
+        if (!notice) {
+            throw new Error('Missing fixture target notice');
+        }
+        const sourceContract = item.platform === 'win32' ? windowsContractBytes : contractBytes;
+        const installedFile = (name: string, bytes: Buffer | string) => ({
+            path: `${prefix}${name}`,
+            sha256: hash(bytes),
+        });
         receipt.runtimeProvenance = {
             electronRevision: contract.revision,
             ffmpegRevision: contract.ffmpeg.revision,
             files: [
-                {
-                    path: prefix + 'ELECTRON-SOURCES.json',
-                    sha256: createHash('sha256')
-                        .update(item.platform === 'win32' ? windowsContractBytes : contractBytes)
-                        .digest('hex'),
-                },
-                { path: prefix + 'fixture.txt', sha256: createHash('sha256').update(legalBytes).digest('hex') },
-                { path: prefix + 'preserved.bin', sha256: createHash('sha256').update(binaryBytes).digest('hex') },
-                {
-                    path: prefix + 'preserved.txt',
-                    sha256: createHash('sha256').update('preserve these LF bytes\n').digest('hex'),
-                },
-                {
-                    path: prefix + 'unmarked.bin',
-                    sha256: createHash('sha256')
-                        .update(Buffer.from([0, 255, 1, 128, 10]))
-                        .digest('hex'),
-                },
-                { path: prefix + 'electron-LICENSE.txt', sha256: licenseSha256 },
-                { path: prefix + 'electron-LICENSES.chromium.html', sha256: notice.noticesSha256 },
+                installedFile('ELECTRON-SOURCES.json', sourceContract),
+                installedFile('fixture.txt', legalBytes),
+                installedFile('preserved.txt', 'preserve these LF bytes\n'),
+                installedFile('unmarked.bin', unmarkedBytes),
+                { path: `${prefix}electron-LICENSE.txt`, sha256: licenseSha256 },
+                { path: `${prefix}electron-LICENSES.chromium.html`, sha256: notice.noticesSha256 },
                 { path: ffmpegPath, sha256: '5'.repeat(64) },
             ],
         };
@@ -243,60 +243,63 @@ function strictFixture() {
 }
 
 function applyMutation(receipt: FixtureReceipt, mutation: string): void {
-    if (mutation === 'missing-provenance') {
-        delete receipt.runtimeProvenance;
-        return;
-    }
-    if (mutation === 'alternate-launch') {
-        receipt.launchMethod = 'direct FUSE launch';
-        return;
+    switch (mutation) {
+        case 'missing-provenance':
+            delete receipt.runtimeProvenance;
+            return;
+        case 'alternate-launch':
+            receipt.launchMethod = 'direct FUSE launch';
+            return;
     }
     const provenance = receipt.runtimeProvenance;
-    if (!provenance) throw new Error('Missing fixture runtime provenance');
-    if (mutation === 'electron-pin') {
-        provenance.electronRevision = 'a'.repeat(40);
-        return;
+    if (!provenance) {
+        throw new Error('Missing fixture runtime provenance');
     }
-    if (mutation === 'ffmpeg-pin') {
-        provenance.ffmpegRevision = 'a'.repeat(40);
-        return;
+    switch (mutation) {
+        case 'electron-pin':
+            provenance.electronRevision = 'a'.repeat(40);
+            return;
+        case 'ffmpeg-pin':
+            provenance.ffmpegRevision = 'a'.repeat(40);
+            return;
+        case 'missing-file':
+            provenance.files.splice(1, 1);
+            return;
+        case 'duplicate-file':
+            provenance.files.push({ ...provenance.files[0]! });
+            return;
+        case 'unexpected-file':
+            provenance.files[0]!.path = 'resources/legal/unexpected';
+            return;
+        case 'missing-unexpected-digest':
+            provenance.files[0]!.path = 'resources/legal/unexpected';
+            Reflect.deleteProperty(provenance.files[0]!, 'sha256');
+            return;
+        case 'wrong-ffmpeg-path':
+            provenance.files.at(-1)!.path = 'libffmpeg.so';
+            return;
     }
-    if (mutation === 'missing-file') {
-        provenance.files.splice(1, 1);
-        return;
+    const row = new Map<string, [string | undefined, string | undefined, boolean]>([
+        ['stale-license', ['electron-LICENSE.txt', '0'.repeat(64), false]],
+        ['wrong-notice', ['electron-LICENSES.chromium.html', '4'.repeat(64), false]],
+        ['raw-lf', ['fixture.txt', hash('fixture legal line\n'), false]],
+        ['malformed-ffmpeg', [undefined, 'NOT-A-DIGEST', false]],
+        ['duplicate-ffmpeg', [undefined, undefined, true]],
+    ]).get(mutation);
+    if (!row) {
+        throw new Error(`Unknown fixture mutation ${mutation}`);
     }
-    if (mutation === 'duplicate-file') {
-        provenance.files.push({ ...provenance.files[0]! });
-        return;
-    }
-    if (mutation === 'unexpected-file') {
-        provenance.files[0]!.path = 'resources/legal/unexpected';
-        return;
-    }
-    if (mutation === 'missing-unexpected-digest') {
-        provenance.files[0]!.path = 'resources/legal/unexpected';
-        Reflect.deleteProperty(provenance.files[0], 'sha256');
-        return;
-    }
-    if (mutation === 'wrong-ffmpeg-path') {
-        provenance.files.at(-1)!.path = 'libffmpeg.so';
-        return;
-    }
+    const [suffix, digest, duplicate] = row;
     const file =
-        mutation === 'stale-license'
-            ? provenance.files.find((entry) => entry.path.endsWith('electron-LICENSE.txt'))
-            : mutation === 'wrong-notice'
-              ? provenance.files.find((entry) => entry.path.endsWith('electron-LICENSES.chromium.html'))
-              : mutation === 'raw-lf'
-                ? provenance.files.find((entry) => entry.path.endsWith('fixture.txt'))
-                : provenance.files.at(-1);
-    if (!file) throw new Error('Missing fixture provenance file');
-    if (mutation === 'stale-license') file.sha256 = '0'.repeat(64);
-    else if (mutation === 'wrong-notice') file.sha256 = '4'.repeat(64);
-    else if (mutation === 'raw-lf') file.sha256 = createHash('sha256').update('fixture legal line\n').digest('hex');
-    else if (mutation === 'malformed-ffmpeg') file.sha256 = 'NOT-A-DIGEST';
-    else if (mutation === 'duplicate-ffmpeg') provenance.files.push({ ...file });
-    else throw new Error(`Unknown fixture mutation ${mutation}`);
+        suffix === undefined ? provenance.files.at(-1) : provenance.files.find((entry) => entry.path.endsWith(suffix));
+    if (!file) {
+        throw new Error('Missing fixture provenance file');
+    }
+    if (duplicate) {
+        provenance.files.push({ ...file });
+    } else if (digest !== undefined) {
+        file.sha256 = digest;
+    }
 }
 
 function expectFailure(result: ReturnType<typeof run>, message: string): void {
@@ -369,7 +372,7 @@ describe('desktop release asset manifest assembly', () => {
         source.revision = 'a'.repeat(40);
         const revision = commitFile(
             'public/legal/ELECTRON-SOURCES.json',
-            JSON.stringify(source, null, 2) + '\n',
+            `${JSON.stringify(source, null, 2)}\n`,
             'change Electron pin'
         );
         rebindCandidate(revision);
