@@ -4,6 +4,7 @@ import {
     type PointerEvent as ReactPointerEvent,
     type ReactElement,
     type ReactNode,
+    type RefObject,
     type SetStateAction,
     useEffect,
     useId,
@@ -156,12 +157,36 @@ function watchTitleDrag(target: HTMLButtonElement, pointerId: number, clearDrag:
 function useTitleMovement(
     bounds: DevicePanelGeometry,
     area: Size,
-    setGeometry: FloatingDevicePanelProps['setGeometry']
+    setGeometry: FloatingDevicePanelProps['setGeometry'],
+    panelRef: RefObject<HTMLDivElement | null>
 ) {
-    const dragRef = useRef<{ id: number; x: number; y: number; start: DevicePanelGeometry; finish: () => void } | null>(
-        null
-    );
+    const dragRef = useRef<{
+        id: number;
+        x: number;
+        y: number;
+        start: DevicePanelGeometry;
+        current: DevicePanelGeometry;
+        moved: boolean;
+        syncOnCommit: boolean;
+        finish: () => void;
+    } | null>(null);
 
+    function translate(current: DevicePanelGeometry, base: DevicePanelGeometry): void {
+        if (panelRef.current) {
+            panelRef.current.style.translate = `${current.left - base.left}px ${current.top - base.top}px`;
+        }
+    }
+
+    useLayoutEffect(() => {
+        const gesture = dragRef.current;
+        if (gesture) {
+            gesture.current = gesture.syncOnCommit ? bounds : fitGeometry(gesture.current, area);
+            gesture.syncOnCommit = false;
+            translate(gesture.current, bounds);
+        } else if (panelRef.current) {
+            panelRef.current.style.removeProperty('translate');
+        }
+    });
     useLayoutEffect(() => () => dragRef.current?.finish(), []);
 
     function startMove(event: ReactPointerEvent<HTMLButtonElement>): void {
@@ -170,9 +195,24 @@ function useTitleMovement(
         }
         event.currentTarget.setPointerCapture(event.pointerId);
         const finish = watchTitleDrag(event.currentTarget, event.pointerId, () => {
+            const gesture = dragRef.current;
             dragRef.current = null;
+            if (gesture?.moved) {
+                setGeometry(gesture.current);
+            } else {
+                panelRef.current?.style.removeProperty('translate');
+            }
         });
-        dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, start: bounds, finish };
+        dragRef.current = {
+            id: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            start: bounds,
+            current: bounds,
+            moved: false,
+            syncOnCommit: false,
+            finish,
+        };
     }
 
     function move(event: ReactPointerEvent<HTMLButtonElement>): void {
@@ -180,21 +220,31 @@ function useTitleMovement(
         if (!gesture || gesture.id !== event.pointerId) {
             return;
         }
-        setGeometry(
-            fitGeometry(
-                {
-                    ...gesture.start,
-                    left: gesture.start.left + event.clientX - gesture.x,
-                    top: gesture.start.top + event.clientY - gesture.y,
-                },
-                area
-            )
+        gesture.current = fitGeometry(
+            {
+                ...gesture.start,
+                left: gesture.start.left + event.clientX - gesture.x,
+                top: gesture.start.top + event.clientY - gesture.y,
+            },
+            area
         );
+        gesture.moved ||= gesture.current.left !== gesture.start.left || gesture.current.top !== gesture.start.top;
+        translate(gesture.current, bounds);
     }
 
     function endMove(event: ReactPointerEvent<HTMLButtonElement>): void {
         if (dragRef.current?.id === event.pointerId) {
             dragRef.current.finish();
+        }
+    }
+
+    function flushMovement(): void {
+        const gesture = dragRef.current;
+        if (gesture) {
+            gesture.syncOnCommit = true;
+            if (gesture.moved) {
+                setGeometry(gesture.current);
+            }
         }
     }
 
@@ -210,7 +260,11 @@ function useTitleMovement(
             return;
         }
         event.preventDefault();
-        setGeometry(fitGeometry({ ...bounds, left: bounds.left + step[0], top: bounds.top + step[1] }, area));
+        flushMovement();
+        setGeometry((previous) => {
+            const fitted = fitGeometry(previous, area);
+            return fitGeometry({ ...fitted, left: fitted.left + step[0], top: fitted.top + step[1] }, area);
+        });
     }
 
     return {
@@ -220,6 +274,7 @@ function useTitleMovement(
         onPointerCancel: endMove,
         onLostPointerCapture: endMove,
         onKeyDown: moveByKey,
+        flushMovement,
     };
 }
 
@@ -251,9 +306,10 @@ export function FloatingDevicePanel({
     }, []);
 
     const { dialogRef, dismiss } = useDevicePanelFocus(onClose, otherSurfaceOwnsEscape);
-    const titleMovement = useTitleMovement(bounds, area, setGeometry);
+    const { flushMovement, ...titleMovement } = useTitleMovement(bounds, area, setGeometry, dialogRef);
 
     function resize(axis: keyof Size, delta: number): void {
+        flushMovement();
         setGeometry((previous) => {
             const fitted = fitGeometry(previous, area);
             const origin = axis === 'width' ? fitted.left : fitted.top;
