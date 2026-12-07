@@ -173,6 +173,22 @@ export function validateElectronRuntimeProvenance(
     return errors;
 }
 
+function validateReleaseChecksums(shasums: string, contract: ElectronRuntimeContract): string[] {
+    const records = shasums.split(/\r?\n/u).map((line) => /^([0-9a-f]{64}) \*(.+)$/u.exec(line));
+    const errors: string[] = [];
+    for (const target of contract.targets) {
+        const matches = records.filter((record) => record?.[2] === target.archive);
+        if (matches.length === 0) {
+            errors.push(`${target.archive}: Electron release checksum record missing`);
+        } else if (matches.length > 1) {
+            errors.push(`${target.archive}: Electron release checksum records duplicated (${matches.length})`);
+        } else if (matches[0]?.[1] !== target.sha256) {
+            errors.push(`${target.archive}: Electron release checksum drifted`);
+        }
+    }
+    return errors;
+}
+
 export async function validateElectronSourcesOnline(
     root: string,
     contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
@@ -194,11 +210,10 @@ export async function validateElectronSourcesOnline(
             `https://github.com/electron/electron/releases/download/v${contract.version}/SHASUMS256.txt`
         );
         const shasums = await response.text();
-        if (
-            !response.ok ||
-            contract.targets.some((target) => !shasums.includes(`${target.sha256} *${target.archive}`))
-        ) {
+        if (!response.ok) {
             errors.push('Electron release checksums drifted');
+        } else {
+            errors.push(...validateReleaseChecksums(shasums, contract));
         }
     } catch (error) {
         errors.push(
