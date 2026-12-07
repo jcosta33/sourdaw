@@ -154,23 +154,23 @@ function watchTitleDrag(target: HTMLButtonElement, pointerId: number, clearDrag:
     return finish;
 }
 
-function useTitleMovement(
+type TitleDrag = {
+    id: number;
+    x: number;
+    y: number;
+    start: DevicePanelGeometry;
+    current: DevicePanelGeometry;
+    moved: boolean;
+    syncOnCommit: boolean;
+    finish: () => void;
+};
+
+function useDragProjection(
     bounds: DevicePanelGeometry,
     area: Size,
-    setGeometry: FloatingDevicePanelProps['setGeometry'],
-    panelRef: RefObject<HTMLDivElement | null>
+    panelRef: RefObject<HTMLDivElement | null>,
+    dragRef: RefObject<TitleDrag | null>
 ) {
-    const dragRef = useRef<{
-        id: number;
-        x: number;
-        y: number;
-        start: DevicePanelGeometry;
-        current: DevicePanelGeometry;
-        moved: boolean;
-        syncOnCommit: boolean;
-        finish: () => void;
-    } | null>(null);
-
     const overriddenSize = useRef({ width: false, height: false });
 
     function translate(current: DevicePanelGeometry, base: DevicePanelGeometry): void {
@@ -206,6 +206,63 @@ function useTitleMovement(
             }
         }
     });
+    return translate;
+}
+
+function copyGeometry(geometry: DevicePanelGeometry): DevicePanelGeometry {
+    return { left: geometry.left, top: geometry.top, width: geometry.width, height: geometry.height };
+}
+
+function useResizeFocus(dragRef: RefObject<TitleDrag | null>, setGeometry: FloatingDevicePanelProps['setGeometry']) {
+    const focused = useRef(false);
+    return {
+        focused,
+        focusResize: () => {
+            focused.current = true;
+            if (dragRef.current?.moved) {
+                setGeometry(copyGeometry(dragRef.current.current));
+            }
+        },
+        blurResize: () => {
+            focused.current = false;
+        },
+    };
+}
+
+function movePanelByKey(
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    area: Size,
+    setGeometry: FloatingDevicePanelProps['setGeometry'],
+    flushMovement: () => void
+): void {
+    const directions: Record<string, readonly [number, number]> = {
+        ArrowLeft: [-10, 0],
+        ArrowRight: [10, 0],
+        ArrowUp: [0, -10],
+        ArrowDown: [0, 10],
+    };
+    const step = directions[event.key];
+    if (!step) {
+        return;
+    }
+    event.preventDefault();
+    flushMovement();
+    setGeometry((previous) => {
+        const fitted = fitGeometry(previous, area);
+        return fitGeometry({ ...fitted, left: fitted.left + step[0], top: fitted.top + step[1] }, area);
+    });
+}
+
+function useTitleMovement(
+    bounds: DevicePanelGeometry,
+    area: Size,
+    setGeometry: FloatingDevicePanelProps['setGeometry'],
+    panelRef: RefObject<HTMLDivElement | null>
+) {
+    const dragRef = useRef<TitleDrag | null>(null);
+    const { focused: resizeFocused, focusResize, blurResize } = useResizeFocus(dragRef, setGeometry);
+    const translate = useDragProjection(bounds, area, panelRef, dragRef);
+
     useLayoutEffect(() => () => dragRef.current?.finish(), []);
 
     function startMove(event: ReactPointerEvent<HTMLButtonElement>): void {
@@ -217,7 +274,7 @@ function useTitleMovement(
             const gesture = dragRef.current;
             dragRef.current = null;
             if (gesture?.moved) {
-                setGeometry({ ...gesture.current });
+                setGeometry(copyGeometry(gesture.current));
             } else {
                 panelRef.current?.style.removeProperty('translate');
             }
@@ -249,6 +306,9 @@ function useTitleMovement(
         );
         gesture.moved ||= gesture.current.left !== gesture.start.left || gesture.current.top !== gesture.start.top;
         translate(gesture.moved ? gesture.current : bounds, bounds);
+        if (resizeFocused.current && gesture.moved) {
+            setGeometry(copyGeometry(gesture.current));
+        }
     }
 
     function endMove(event: ReactPointerEvent<HTMLButtonElement>): void {
@@ -258,32 +318,12 @@ function useTitleMovement(
     }
 
     function flushMovement(): void {
-        const gesture = dragRef.current;
-        if (gesture) {
-            gesture.syncOnCommit = true;
-            if (gesture.moved) {
-                setGeometry(gesture.current);
+        if (dragRef.current) {
+            dragRef.current.syncOnCommit = true;
+            if (dragRef.current.moved) {
+                setGeometry(dragRef.current.current);
             }
         }
-    }
-
-    function moveByKey(event: ReactKeyboardEvent<HTMLButtonElement>): void {
-        const directions: Record<string, readonly [number, number]> = {
-            ArrowLeft: [-10, 0],
-            ArrowRight: [10, 0],
-            ArrowUp: [0, -10],
-            ArrowDown: [0, 10],
-        };
-        const step = directions[event.key];
-        if (!step) {
-            return;
-        }
-        event.preventDefault();
-        flushMovement();
-        setGeometry((previous) => {
-            const fitted = fitGeometry(previous, area);
-            return fitGeometry({ ...fitted, left: fitted.left + step[0], top: fitted.top + step[1] }, area);
-        });
     }
 
     return {
@@ -292,8 +332,11 @@ function useTitleMovement(
         onPointerUp: endMove,
         onPointerCancel: endMove,
         onLostPointerCapture: endMove,
-        onKeyDown: moveByKey,
+        onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) =>
+            movePanelByKey(event, area, setGeometry, flushMovement),
         flushMovement,
+        focusResize,
+        blurResize,
     };
 }
 
@@ -309,6 +352,8 @@ export function FloatingDevicePanel({
 }: FloatingDevicePanelProps): ReactElement {
     const titleId = useId();
     const workspaceRef = useRef<HTMLDivElement>(null);
+    const widthHandleRef = useRef<HTMLDivElement>(null);
+    const heightHandleRef = useRef<HTMLDivElement>(null);
     const [area, setArea] = useState<Size>({ width: 0, height: 0 });
     const bounds = fitGeometry(geometry, area);
 
@@ -325,7 +370,12 @@ export function FloatingDevicePanel({
     }, []);
 
     const { dialogRef, dismiss } = useDevicePanelFocus(onClose, otherSurfaceOwnsEscape);
-    const { flushMovement, ...titleMovement } = useTitleMovement(bounds, area, setGeometry, dialogRef);
+    const { flushMovement, focusResize, blurResize, ...titleMovement } = useTitleMovement(
+        bounds,
+        area,
+        setGeometry,
+        dialogRef
+    );
 
     function resize(axis: keyof Size, delta: number): void {
         flushMovement();
@@ -347,6 +397,16 @@ export function FloatingDevicePanel({
                 aria-labelledby={titleId}
                 tabIndex={-1}
                 style={bounds}
+                onFocusCapture={(event) => {
+                    if (event.target === widthHandleRef.current || event.target === heightHandleRef.current) {
+                        focusResize();
+                    }
+                }}
+                onBlurCapture={(event) => {
+                    if (event.target === widthHandleRef.current || event.target === heightHandleRef.current) {
+                        blurResize();
+                    }
+                }}
                 className={`pointer-events-auto absolute isolate focus:outline-none ${borderColor}`}
             >
                 <Row shrink={false} className="relative z-10 gap-1 border-b border-border/30 bg-surface-app pl-2 pr-1">
@@ -376,6 +436,7 @@ export function FloatingDevicePanel({
                     {children}
                 </div>
                 <DragResizeHandle
+                    ref={widthHandleRef}
                     side="right"
                     className="absolute inset-y-8 right-0 touch-none"
                     aria-label={`Resize ${label} width`}
@@ -385,6 +446,7 @@ export function FloatingDevicePanel({
                     onResize={(delta) => resize('width', delta)}
                 />
                 <DragResizeHandle
+                    ref={heightHandleRef}
                     side="bottom"
                     className="touch-none"
                     aria-label={`Resize ${label} height`}

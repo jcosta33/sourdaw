@@ -174,6 +174,28 @@ describe('FloatingDevicePanel', () => {
         expect(panel.style.translate).toBe('');
     });
 
+    it('uses the displayed title position for resize End while capture remains active', () => {
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1568);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
+        render(<Workspace />);
+        const panel = openEditor();
+        const title = getTitleWithPointerCapture();
+        fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
+        fireEvent.pointerMove(title, { pointerId: 1, clientX: 180, clientY: 100 });
+        const width = screen.getByRole('separator', { name: 'Resize Sampler width' });
+        act(() => width.focus());
+        expect(width).toHaveAttribute('aria-valuemax', '1404');
+        fireEvent.keyDown(width, { key: 'End' });
+        expect(panel).toHaveStyle({ left: '164px', width: '1404px' });
+        expect(title.hasPointerCapture(1)).toBe(true);
+        fireEvent.pointerMove(title, { pointerId: 1, clientX: 170, clientY: 100 });
+        expect(width).toHaveAttribute('aria-valuemax', '1414');
+        fireEvent.keyDown(width, { key: 'End' });
+        expect(panel).toHaveStyle({ left: '154px', width: '1414px' });
+        fireEvent.pointerUp(title, { pointerId: 1 });
+        expect(panel.style.translate).toBe('');
+    });
+
     it('clamps a captured drag on workspace resize and settles it when the editor closes', () => {
         let availableWidth = 1568;
         let measure: () => void = () => {
