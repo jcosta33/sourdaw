@@ -5,7 +5,7 @@ import { audioEngine } from '../../repositories/createWebAudioEngine';
 
 type StartCapture = (input: Parameters<typeof capture>[0]) => ReturnType<typeof capture>;
 
-/** Start a free-running loop capture without changing the arrangement recorder. */
+/** Start a slot-owned loop capture without changing the arrangement recorder. */
 export const startLoopStationCapture: StartCapture = inject({ audioEngine })(
     ({ audioEngine }) =>
         function startLoopStationCapture(input: Parameters<StartCapture>[0]): ReturnType<StartCapture> {

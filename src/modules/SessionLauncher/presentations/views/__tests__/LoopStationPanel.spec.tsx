@@ -12,7 +12,7 @@ type LoopSlotMock = {
     trackId: string;
     row: number;
     column: number;
-    state: 'empty' | 'recording' | 'playing' | 'overdubbing' | 'stopped';
+    state: 'empty' | 'queuedRecord' | 'recording' | 'queuedFinish' | 'ready' | 'playing' | 'overdubbing' | 'stopped';
     lengthBeats: number;
     layers: Array<{ id: string; layerIndex: number; recordedAt: string; muted: boolean; volume: number }>;
     loopCount: number;
@@ -219,6 +219,53 @@ describe('LoopStationPanel', () => {
         renderPanel();
         fireEvent.click(screen.getByRole('button', { name: /record or overdub slot 1/i }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
+            type: 'toggleLoopRecord',
+            payload: { slotId: 'slot-1' },
+        });
+    });
+
+    it.each([
+        { state: 'queuedRecord', status: 'Record queued', label: 'Record or overdub slot 1', pending: true },
+        { state: 'recording', status: 'Rec', label: 'Finish slot 1', pending: false },
+        { state: 'queuedFinish', status: 'Finish queued', label: 'Finish slot 1', pending: true },
+        { state: 'ready', status: 'Ready', label: null, pending: false },
+    ] as const)('announces $status and exposes the matching slot controls', ({ state, status, label, pending }) => {
+        mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true }];
+        mocks.loopState.slots = [
+            {
+                id: 'slot-1',
+                trackId: 't1',
+                row: 0,
+                column: 0,
+                state,
+                lengthBeats: state === 'ready' ? 3 : 0,
+                layers:
+                    state === 'ready'
+                        ? [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }]
+                        : [],
+                loopCount: 0,
+                volume: 1,
+                quantize: true,
+                fadeBeats: 0,
+            },
+        ];
+        renderPanel();
+
+        expect(screen.getByRole('status')).toHaveTextContent(status);
+        const play = screen.getByRole('button', { name: 'Play slot 1' });
+        if (label === null) {
+            expect(play).toBeEnabled();
+            expect(screen.queryByRole('button', { name: /record or overdub slot 1/i })).not.toBeInTheDocument();
+            return;
+        }
+        expect(play).toBeDisabled();
+        const record = screen.getByRole('button', { name: label, exact: true });
+        if (pending) {
+            expect(record).toBeDisabled();
+            return;
+        }
+        fireEvent.click(record);
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'toggleLoopRecord',
             payload: { slotId: 'slot-1' },
         });

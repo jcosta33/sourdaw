@@ -24,12 +24,15 @@ export function toggleRecord(slotId: string): void {
                 triggerSlot(slotId);
             }
             return;
+        case 'queuedRecord':
+        case 'queuedFinish':
         case 'finishing':
             return;
         case 'waiting':
         case 'recording':
             finishRecording(slotId);
             return;
+        case 'ready':
         case 'playing':
             notifyUser('This slot already holds a first pass.', 'info');
             return;
