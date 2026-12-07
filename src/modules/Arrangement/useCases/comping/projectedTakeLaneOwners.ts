@@ -488,6 +488,7 @@ const projectTakeLaneOwnersByActionType: {
     compareToReference: keepOwners,
     toggleControlRoomMono: keepOwners,
     toggleControlRoomDim: keepOwners,
+    setAuditionOutput: keepOwners,
     switchMonitor: keepOwners,
     getMentorTips: keepOwners,
     searchSamples: keepOwners,

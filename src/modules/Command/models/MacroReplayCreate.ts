@@ -528,6 +528,7 @@ export const macroReplayCreateByActionType: {
     compareToReference: notAGeneratedCreate,
     toggleControlRoomMono: notAGeneratedCreate,
     toggleControlRoomDim: notAGeneratedCreate,
+    setAuditionOutput: notAGeneratedCreate,
     switchMonitor: notAGeneratedCreate,
     getMentorTips: notAGeneratedCreate,
     searchSamples: notAGeneratedCreate,

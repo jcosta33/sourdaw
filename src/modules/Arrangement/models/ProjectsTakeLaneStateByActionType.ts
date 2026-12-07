@@ -344,6 +344,7 @@ export const projectsTakeLaneStateByActionType: { readonly [Type in AppActionTyp
     compareToReference: false,
     toggleControlRoomMono: false,
     toggleControlRoomDim: false,
+    setAuditionOutput: false,
     switchMonitor: false,
     getMentorTips: false,
     searchSamples: false,

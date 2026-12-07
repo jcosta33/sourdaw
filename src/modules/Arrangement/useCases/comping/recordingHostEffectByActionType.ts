@@ -361,6 +361,7 @@ export const recordingHostEffectByActionType: {
     compareToReference: leaveHosts,
     toggleControlRoomMono: leaveHosts,
     toggleControlRoomDim: leaveHosts,
+    setAuditionOutput: leaveHosts,
     switchMonitor: leaveHosts,
     getMentorTips: leaveHosts,
     searchSamples: leaveHosts,

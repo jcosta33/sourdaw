@@ -472,6 +472,7 @@ export const plannedTrackByActionType: {
     compareToReference: noPlannedTrack,
     toggleControlRoomMono: noPlannedTrack,
     toggleControlRoomDim: noPlannedTrack,
+    setAuditionOutput: noPlannedTrack,
     switchMonitor: noPlannedTrack,
     getMentorTips: noPlannedTrack,
     searchSamples: noPlannedTrack,

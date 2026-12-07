@@ -386,6 +386,7 @@ const seedMaterializerByActionType: {
     compareToReference: leaveSeedUnminted,
     toggleControlRoomMono: leaveSeedUnminted,
     toggleControlRoomDim: leaveSeedUnminted,
+    setAuditionOutput: leaveSeedUnminted,
     switchMonitor: leaveSeedUnminted,
     getMentorTips: leaveSeedUnminted,
     searchSamples: leaveSeedUnminted,

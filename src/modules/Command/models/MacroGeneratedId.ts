@@ -399,6 +399,7 @@ export const macroGeneratedIdByActionType: {
     compareToReference: noGeneratedId,
     toggleControlRoomMono: noGeneratedId,
     toggleControlRoomDim: noGeneratedId,
+    setAuditionOutput: noGeneratedId,
     switchMonitor: noGeneratedId,
     getMentorTips: noGeneratedId,
     searchSamples: noGeneratedId,

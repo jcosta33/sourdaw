@@ -357,6 +357,7 @@ export const rangeOverlapByActionType: {
     compareToReference: rangeOverlapRules.none,
     toggleControlRoomMono: rangeOverlapRules.none,
     toggleControlRoomDim: rangeOverlapRules.none,
+    setAuditionOutput: rangeOverlapRules.none,
     switchMonitor: rangeOverlapRules.none,
     getMentorTips: rangeOverlapRules.none,
     searchSamples: rangeOverlapRules.none,

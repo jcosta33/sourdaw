@@ -413,6 +413,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     compareToReference: noHandlerMintedIds,
     toggleControlRoomMono: noHandlerMintedIds,
     toggleControlRoomDim: noHandlerMintedIds,
+    setAuditionOutput: noHandlerMintedIds,
     switchMonitor: noHandlerMintedIds,
     getMentorTips: noHandlerMintedIds,
     searchSamples: noHandlerMintedIds,

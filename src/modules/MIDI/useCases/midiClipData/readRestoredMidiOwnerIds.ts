@@ -360,6 +360,7 @@ const restoredMidiOwnerIdsByActionType: {
     compareToReference: noOwnerIds,
     toggleControlRoomMono: noOwnerIds,
     toggleControlRoomDim: noOwnerIds,
+    setAuditionOutput: noOwnerIds,
     switchMonitor: noOwnerIds,
     getMentorTips: noOwnerIds,
     searchSamples: noOwnerIds,

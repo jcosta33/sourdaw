@@ -546,6 +546,7 @@ export const trackProjectionByActionType: {
     compareToReference: keepTrack,
     toggleControlRoomMono: keepTrack,
     toggleControlRoomDim: keepTrack,
+    setAuditionOutput: keepTrack,
     switchMonitor: keepTrack,
     getMentorTips: keepTrack,
     searchSamples: keepTrack,

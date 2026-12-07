@@ -377,6 +377,7 @@ export const deviceChainProjectorByActionType: {
     compareToReference: null,
     toggleControlRoomMono: null,
     toggleControlRoomDim: null,
+    setAuditionOutput: null,
     switchMonitor: null,
     getMentorTips: null,
     searchSamples: null,

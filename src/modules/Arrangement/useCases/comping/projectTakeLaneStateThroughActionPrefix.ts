@@ -499,6 +499,7 @@ const projectTakeLaneActionByActionType: {
     compareToReference: keepLanes,
     toggleControlRoomMono: keepLanes,
     toggleControlRoomDim: keepLanes,
+    setAuditionOutput: keepLanes,
     switchMonitor: keepLanes,
     getMentorTips: keepLanes,
     searchSamples: keepLanes,

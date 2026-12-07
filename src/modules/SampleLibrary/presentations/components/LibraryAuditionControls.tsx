@@ -1,9 +1,11 @@
-import { type ReactElement, useId } from 'react';
+import { type ComponentProps, type ReactElement, useId } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { Row, Stack } from '#/components/layout';
 
 import { type SampleRecord } from '../../models/LibraryTypes';
+
+import { AuditionOutputControl } from './AuditionOutputControl';
 
 export type SourceBpmStatus = 'unknown' | 'invalid' | undefined;
 
@@ -25,6 +27,7 @@ export function sourceBpmMessage(status: SourceBpmStatus): string | undefined {
 }
 
 type LibraryAuditionControlsProps = {
+    auditionOutput: ComponentProps<typeof AuditionOutputControl>;
     gain: number;
     onGainChange: (gain: number) => void;
     candidate: Pick<SampleRecord, 'id' | 'displayName'> | undefined;
@@ -37,6 +40,7 @@ type LibraryAuditionControlsProps = {
 
 export const LibraryAuditionControls = ({
     candidate,
+    auditionOutput,
     gain,
     onGainChange,
     syncToProjectTempo,
@@ -53,6 +57,7 @@ export const LibraryAuditionControls = ({
 
     return (
         <Stack gap={0.5} shrink={false} className="px-2 pb-1 text-xs text-muted-foreground">
+            <AuditionOutputControl {...auditionOutput} />
             <label className="flex items-center gap-1.5">
                 Audition level
                 <input

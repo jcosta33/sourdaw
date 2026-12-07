@@ -399,6 +399,7 @@ const projectClipActionByActionType: {
     compareToReference: keepState,
     toggleControlRoomMono: keepState,
     toggleControlRoomDim: keepState,
+    setAuditionOutput: keepState,
     switchMonitor: keepState,
     getMentorTips: keepState,
     searchSamples: keepState,

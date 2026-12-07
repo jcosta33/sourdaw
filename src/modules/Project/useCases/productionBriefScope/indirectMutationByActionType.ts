@@ -353,6 +353,7 @@ export const indirectMutationByActionType: {
     compareToReference: indirectMutationRules.none,
     toggleControlRoomMono: indirectMutationRules.none,
     toggleControlRoomDim: indirectMutationRules.none,
+    setAuditionOutput: indirectMutationRules.none,
     switchMonitor: indirectMutationRules.none,
     getMentorTips: indirectMutationRules.none,
     searchSamples: indirectMutationRules.none,

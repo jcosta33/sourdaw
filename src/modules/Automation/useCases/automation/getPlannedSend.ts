@@ -507,6 +507,7 @@ const plannedSendByActionType: {
     compareToReference: unchangedSend,
     toggleControlRoomMono: unchangedSend,
     toggleControlRoomDim: unchangedSend,
+    setAuditionOutput: unchangedSend,
     switchMonitor: unchangedSend,
     getMentorTips: unchangedSend,
     searchSamples: unchangedSend,

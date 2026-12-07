@@ -498,6 +498,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     compareToReference: unaffected,
     toggleControlRoomMono: unaffected,
     toggleControlRoomDim: unaffected,
+    setAuditionOutput: unaffected,
     switchMonitor: unaffected,
     getMentorTips: unaffected,
     searchSamples: unaffected,

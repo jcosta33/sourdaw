@@ -415,6 +415,7 @@ export const macroReplayPayloadResetByActionType: {
     compareToReference: keepRecordedPayload,
     toggleControlRoomMono: keepRecordedPayload,
     toggleControlRoomDim: keepRecordedPayload,
+    setAuditionOutput: keepRecordedPayload,
     switchMonitor: keepRecordedPayload,
     getMentorTips: keepRecordedPayload,
     searchSamples: keepRecordedPayload,

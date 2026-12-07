@@ -485,6 +485,7 @@ export const macroReplayRemapByActionType: {
     compareToReference: leaveReferencesUnmapped,
     toggleControlRoomMono: leaveReferencesUnmapped,
     toggleControlRoomDim: leaveReferencesUnmapped,
+    setAuditionOutput: leaveReferencesUnmapped,
     switchMonitor: leaveReferencesUnmapped,
     getMentorTips: leaveReferencesUnmapped,
     searchSamples: leaveReferencesUnmapped,

@@ -364,6 +364,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     compareToReference: anyArguments,
     toggleControlRoomMono: anyArguments,
     toggleControlRoomDim: anyArguments,
+    setAuditionOutput: anyArguments,
     switchMonitor: anyArguments,
     getMentorTips: anyArguments,
     searchSamples: anyArguments,

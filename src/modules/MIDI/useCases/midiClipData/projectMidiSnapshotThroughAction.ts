@@ -427,6 +427,7 @@ const midiSnapshotByActionType: {
     compareToReference: unchangedSnapshot,
     toggleControlRoomMono: unchangedSnapshot,
     toggleControlRoomDim: unchangedSnapshot,
+    setAuditionOutput: unchangedSnapshot,
     switchMonitor: unchangedSnapshot,
     getMentorTips: unchangedSnapshot,
     searchSamples: unchangedSnapshot,

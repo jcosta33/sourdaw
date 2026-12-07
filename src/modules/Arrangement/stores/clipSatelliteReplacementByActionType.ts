@@ -353,6 +353,7 @@ export const clipSatelliteReplacementByActionType: {
     compareToReference: noReplacements,
     toggleControlRoomMono: noReplacements,
     toggleControlRoomDim: noReplacements,
+    setAuditionOutput: noReplacements,
     switchMonitor: noReplacements,
     getMentorTips: noReplacements,
     searchSamples: noReplacements,

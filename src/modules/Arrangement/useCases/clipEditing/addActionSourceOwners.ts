@@ -520,6 +520,7 @@ const addActionSourceOwnersByActionType: {
     compareToReference: addNoOwners,
     toggleControlRoomMono: addNoOwners,
     toggleControlRoomDim: addNoOwners,
+    setAuditionOutput: addNoOwners,
     switchMonitor: addNoOwners,
     getMentorTips: addNoOwners,
     searchSamples: addNoOwners,

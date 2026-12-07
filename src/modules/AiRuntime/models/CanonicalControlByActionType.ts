@@ -352,6 +352,7 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     compareToReference: ownControl,
     toggleControlRoomMono: ownControl,
     toggleControlRoomDim: ownControl,
+    setAuditionOutput: ownControl,
     switchMonitor: ownControl,
     getMentorTips: ownControl,
     searchSamples: ownControl,

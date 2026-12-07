@@ -349,6 +349,7 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     compareToReference: 'none',
     toggleControlRoomMono: 'none',
     toggleControlRoomDim: 'none',
+    setAuditionOutput: 'none',
     switchMonitor: 'none',
     getMentorTips: 'none',
     searchSamples: 'none',

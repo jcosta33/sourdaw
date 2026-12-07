@@ -366,6 +366,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     compareToReference: noSupportPath,
     toggleControlRoomMono: noSupportPath,
     toggleControlRoomDim: noSupportPath,
+    setAuditionOutput: noSupportPath,
     switchMonitor: noSupportPath,
     getMentorTips: noSupportPath,
     searchSamples: noSupportPath,
