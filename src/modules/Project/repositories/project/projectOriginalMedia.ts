@@ -46,10 +46,11 @@ async function hashMediaWindows(
 async function verifyStoredMedia(
     file: ProjectFileSnapshot,
     entry: ProjectMediaFile,
-    checkCurrent: () => void
+    checkCurrent: () => void,
+    write?: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
 ): Promise<void> {
     checkCurrent();
-    if ((await hashMediaWindows(file, entry.byteLength, checkCurrent)) !== entry.sha256) {
+    if ((await hashMediaWindows(file, entry.byteLength, checkCurrent, write)) !== entry.sha256) {
         throw new Error(`Project file failed integrity verification: ${entry.path}`);
     }
     checkCurrent();

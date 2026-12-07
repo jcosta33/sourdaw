@@ -50,6 +50,7 @@ type ReopenedPcm = {
 type CreateAudioBuffer = (channels: number, length: number, sampleRate: number) => AudioBuffer;
 
 class ProjectPcmDestinationError extends Error {}
+class ProjectOriginalDestinationError extends Error {}
 
 type WriteProjectDirectoryInput = {
     directory: ProjectDirectoryHandle;
@@ -474,7 +475,7 @@ async function readDirectoryGeneration<Pcm>(
             return { manifest, document, snapshot, media, pcm };
         } catch (error) {
             checkCurrent();
-            if (error instanceof ProjectPcmDestinationError) {
+            if (error instanceof ProjectPcmDestinationError || error instanceof ProjectOriginalDestinationError) {
                 throw error;
             }
             firstError ??= error;
@@ -500,6 +501,31 @@ async function readProjectDirectory(
         },
         { checkCurrent }
     );
+}
+
+async function readOriginalForReopen(
+    directory: ProjectDirectoryHandle,
+    entry: ProjectMediaFile,
+    checkCurrent: () => void
+): Promise<Uint8Array> {
+    const file = await openStoredFile(directory, entry, checkCurrent);
+    let destination: Uint8Array | undefined;
+    let offset = 0;
+    await projectOriginalMedia.verify(file, entry, checkCurrent, async (bytes) => {
+        try {
+            destination ??= new Uint8Array(entry.byteLength);
+            destination.set(bytes, offset);
+            offset += bytes.byteLength;
+        } catch (error) {
+            throw new ProjectOriginalDestinationError('Could not prepare a resident project original', {
+                cause: error,
+            });
+        }
+    });
+    if (!destination) {
+        throw new Error(`Project original has no bytes: ${entry.path}`);
+    }
+    return destination;
 }
 
 async function readProjectDirectoryForReopen(
@@ -530,7 +556,7 @@ async function readProjectDirectoryForReopen(
             }
             return { decoded, frozen };
         },
-        { checkCurrent }
+        { checkCurrent, readMedia: (entry) => readOriginalForReopen(directory, entry, checkCurrent) }
     );
 }
 
