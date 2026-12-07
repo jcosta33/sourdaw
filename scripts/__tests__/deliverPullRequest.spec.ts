@@ -8873,16 +8873,16 @@ describe('pull-request delivery', () => {
      * through the alias, never as a satisfying success.
      */
     it('merges an UNSTABLE head whose cancelled unit shard was retired by the raw template skip name', () => {
-        expect(gatingCheckNames.has('Validation / Unit suite 3/4')).toBe(true);
-        expect(gatingSkipAliases.get('Validation / Unit suite 3/4')).toBe(
-            'Validation / Unit suite ${{ matrix.shard }}/4'
+        expect(gatingCheckNames.has('Validation / Unit suite 3/6')).toBe(true);
+        expect(gatingSkipAliases.get('Validation / Unit suite 3/6')).toBe(
+            'Validation / Unit suite ${{ matrix.shard }}/6'
         );
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' }), pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: withGatedCoverage([
-                checkRun({ name: 'Validation / Unit suite 3/4', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
+                checkRun({ name: 'Validation / Unit suite 3/6', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
                 checkRun({
-                    name: 'Validation / Unit suite ${{ matrix.shard }}/4',
+                    name: 'Validation / Unit suite ${{ matrix.shard }}/6',
                     conclusion: 'SKIPPED',
                     startedAt: REVIEW_RUN_START,
                 }),
@@ -8904,9 +8904,9 @@ describe('pull-request delivery', () => {
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: [
-                checkRun({ name: 'Validation / Unit suite 3/4', conclusion: 'CANCELLED', startedAt: REVIEW_RUN_START }),
+                checkRun({ name: 'Validation / Unit suite 3/6', conclusion: 'CANCELLED', startedAt: REVIEW_RUN_START }),
                 checkRun({
-                    name: 'Validation / Unit suite ${{ matrix.shard }}/4',
+                    name: 'Validation / Unit suite ${{ matrix.shard }}/6',
                     conclusion: 'SKIPPED',
                     startedAt: PUSH_RUN_START,
                 }),
@@ -8922,7 +8922,7 @@ describe('pull-request delivery', () => {
         }
 
         expect(String(thrown)).toBe(
-            'Error: PR #42 merge state is UNSTABLE and check Validation / Unit suite 3/4 was cancelled and never succeeded on head'
+            'Error: PR #42 merge state is UNSTABLE and check Validation / Unit suite 3/6 was cancelled and never succeeded on head'
         );
         expect(calls).not.toContain('merge:42:head');
     });

@@ -19,7 +19,12 @@ import {
     rememberLibraryAssetMapping,
     resolveDroppedSampleFile,
 } from '#/modules/SampleLibrary/useCases';
+import { beatAtSecondsFromAnchor } from '#/modules/Transport/useCases';
+import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { type SampleDragTiming } from '#/utils/sampleDragTiming';
+
+import { planLibraryPlacementTiming } from './planLibraryPlacementTiming';
 
 type LibrarySamplePayload = {
     name: string;
@@ -28,6 +33,7 @@ type LibrarySamplePayload = {
     libraryRootId?: string;
     audioBufferId?: string;
     durationSeconds?: number;
+    timing?: SampleDragTiming;
 };
 
 /** The clip lands on `trackId` when it names an audio track, else on a new audio track named after the sample. */
@@ -40,7 +46,7 @@ type PlaceLibrarySampleInput = {
     authority: { isCurrent: () => boolean };
     /** Names the undo group of the placement after the gesture that made it. */
     origin: 'timeline-drop' | 'browser-add';
-    /** Read when the sample's length becomes known, so the clip spans it at the tempo in force then. */
+    /** Read the Raw placement tempo when the sample's length becomes known. */
     readTempo: () => number;
 };
 
@@ -83,7 +89,10 @@ function resolveAudioTarget(placement: LibrarySamplePlacement, name: string): Au
     return { trackId: track.id, newTrack: track };
 }
 
-function beatsForSeconds(seconds: number, readTempo: () => number): number {
+function beatsForSeconds(seconds: number, timing: SampleDragTiming | undefined, readTempo: () => number): number {
+    if (timing?.mode === 'sync') {
+        return beatAtSecondsFromAnchor([], 0, seconds, timing.sourceBpm);
+    }
     return Math.max(1, Math.ceil((seconds / 60) * readTempo()));
 }
 
@@ -112,7 +121,7 @@ async function prepareCachedSample(
     authority: Authority,
     readTempo: () => number
 ): Promise<Preparation> {
-    const durationBeats = beatsForSeconds(buffer.duration, readTempo);
+    const durationBeats = beatsForSeconds(buffer.duration, sample.timing, readTempo);
     try {
         const staged = await stageClipAudioAsset(buffer, sample.name);
         return {
@@ -180,7 +189,7 @@ async function decodeLibraryFile(
             audioBuffer: result.buffer,
             audioBufferId: result.id,
             decodedAudioBufferId: result.id,
-            durationBeats: beatsForSeconds(result.buffer.duration, readTempo),
+            durationBeats: beatsForSeconds(result.buffer.duration, sample.timing, readTempo),
         };
     } catch {
         notifyIfCurrent(authority, `"${sample.name}" could not be decoded — the file may be DRM-protected or corrupt.`);
@@ -299,10 +308,10 @@ async function prepareSample(
 }
 
 function buildPlacementActions(
-    sample: LibrarySamplePayload,
+    { sample, placement }: Pick<PlaceLibrarySampleInput, 'sample' | 'placement'>,
     prepared: PreparedSample,
-    placement: LibrarySamplePlacement,
-    targetPlan: AudioTargetPlan
+    targetPlan: AudioTargetPlan,
+    clipSourceTime: NonNullable<ReturnType<typeof planLibraryPlacementTiming>>['clipSourceTime']
 ): CreationBatchAction[] {
     const actions: CreationBatchAction[] = [];
     if (targetPlan.newTrack) {
@@ -318,6 +327,7 @@ function buildPlacementActions(
             type: 'audio',
             audioBufferId: prepared.audioBufferId,
             assetHash: prepared.assetHash,
+            ...clipSourceTime,
         },
     });
     return actions;
@@ -339,8 +349,59 @@ async function promoteCommittedSample(
     }
 }
 
-function isPreparedSampleCurrent(prepared: PreparedSample, authority: Authority): boolean {
-    return authority.isCurrent() && getCachedAudioBuffer({ bufferId: prepared.audioBufferId }) === prepared.audioBuffer;
+function confirmPreparedSampleSource(prepared: PreparedSample, authority: Authority, name: string): boolean {
+    if (!authority.isCurrent()) {
+        return false;
+    }
+    if (getCachedAudioBuffer({ bufferId: prepared.audioBufferId }) === prepared.audioBuffer) {
+        return true;
+    }
+    notifyUser(`Could not place "${name}" — its audio changed before placement.`, 'error');
+    return false;
+}
+
+async function commitPreparedPlacement(
+    input: PlaceLibrarySampleInput,
+    prepared: PreparedSample
+): Promise<Awaited<ReturnType<typeof executeAppActionBatch>> | null> {
+    const { sample, placement, authority, origin } = input;
+    if (!confirmPreparedSampleSource(prepared, authority, sample.name)) {
+        return null;
+    }
+    const timingPlan = planLibraryPlacementTiming(sample.timing, placement.startBeat, prepared.durationBeats);
+    if (timingPlan === null) {
+        notifyIfCurrent(
+            authority,
+            'Sync placement needs a steady tempo across the loop. Choose another spot or turn off Sync.'
+        );
+        return null;
+    }
+    const targetPlan = resolveAudioTarget(placement, sample.name);
+    if (!targetPlan) {
+        return null;
+    }
+    const canCommit = () => {
+        if (!confirmPreparedSampleSource(prepared, authority, sample.name)) {
+            return false;
+        }
+        if (!timingPlan.isCurrent()) {
+            notifyIfCurrent(
+                authority,
+                'The project tempo changed before placement. Drop the loop again to use the current tempo.'
+            );
+            return false;
+        }
+        return true;
+    };
+    const naming = BATCH_NAMING[origin];
+    const actions = buildPlacementActions(input, prepared, targetPlan, timingPlan.clipSourceTime);
+    return executeAppActionBatch(actions, {
+        groupId: `${naming.groupIdPrefix}-${crypto.randomUUID()}`,
+        groupLabel: `${naming.groupLabelPrefix}: ${sample.name}`,
+        source: 'manual',
+        requireCompensation: true,
+        shouldExecute: canCommit,
+    }).catch(() => null);
 }
 
 /**
@@ -350,13 +411,15 @@ function isPreparedSampleCurrent(prepared: PreparedSample, authority: Authority)
  * failure there explains itself and leaves the project untouched. A staged
  * asset is promoted once on commit and released on every other path.
  */
-export async function placeLibrarySample({
-    sample,
-    placement,
-    authority,
-    origin,
-    readTempo,
-}: PlaceLibrarySampleInput): Promise<void> {
+export async function placeLibrarySample(input: PlaceLibrarySampleInput): Promise<void> {
+    const { sample, authority, readTempo } = input;
+    if (sample.timing?.mode === 'sync' && isDesktopRuntime()) {
+        notifyIfCurrent(
+            authority,
+            'Sync placement is available in the browser. Turn off Sync to place the original audio here.'
+        );
+        return;
+    }
     const assetTransfer = getAssetTransfer();
     let prepared: PreparedSample | null = null;
     let committed = false;
@@ -381,33 +444,7 @@ export async function placeLibrarySample({
         }
         const preparedSample = preparation.prepared;
         prepared = preparedSample;
-        const canCommit = () => {
-            const current = isPreparedSampleCurrent(preparedSample, authority);
-            if (!current) {
-                notifyIfCurrent(authority, `Could not place "${sample.name}" — its audio changed before placement.`);
-            }
-            return current;
-        };
-        if (!canCommit()) {
-            releasePrepared(preparedSample, assetTransfer);
-            return;
-        }
-        const targetPlan = resolveAudioTarget(placement, sample.name);
-        if (!targetPlan) {
-            releasePrepared(preparedSample, assetTransfer);
-            return;
-        }
-        const naming = BATCH_NAMING[origin];
-        const batchResult = await executeAppActionBatch(
-            buildPlacementActions(sample, preparedSample, placement, targetPlan),
-            {
-                groupId: `${naming.groupIdPrefix}-${crypto.randomUUID()}`,
-                groupLabel: `${naming.groupLabelPrefix}: ${sample.name}`,
-                source: 'manual',
-                requireCompensation: true,
-                shouldExecute: canCommit,
-            }
-        ).catch(() => null);
+        const batchResult = await commitPreparedPlacement(input, preparedSample);
         if (!retainedCreation(batchResult)) {
             releasePrepared(preparedSample, assetTransfer);
             return;

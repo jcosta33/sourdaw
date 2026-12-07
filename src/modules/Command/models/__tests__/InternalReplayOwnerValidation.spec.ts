@@ -24,6 +24,7 @@ describe('internalReplayOwnerValidationByActionType', () => {
             'restoreDevice',
             'restoreDrawnClip',
             'restoreGrooveAssignment',
+            'restoreTrackDisabled',
             'restoreTrackHeights',
         ]);
     });

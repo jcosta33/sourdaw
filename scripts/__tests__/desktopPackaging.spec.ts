@@ -16,7 +16,12 @@ import {
     resolvePackagedResourcesPath,
     type AfterPackContext,
 } from '../flipElectronFuses';
-import { packageReceipt, readPackagedRuntimeProvenance } from '../smokeDesktopPackage';
+import {
+    directAppImageReceipt,
+    packageReceipt,
+    readPackagedRuntimeProvenance,
+    verifyAppImageMount,
+} from '../smokeDesktopPackage';
 
 vi.mock('@electron/fuses', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@electron/fuses')>()),
@@ -317,5 +322,77 @@ describe('installed desktop runtime provenance', () => {
         await expect(readPackagedRuntimeProvenance(binary, layout, contract, sourceLegal)).rejects.toThrow(
             'libffmpeg.so: expected a nonempty packaged file'
         );
+    });
+});
+
+describe('direct AppImage smoke evidence', () => {
+    const mount = '/tmp/.mount_sourda123456';
+    const appImage = '/tmp/sourdaw-package-A/Sourdaw.AppImage';
+    const observed = {
+        executable: `${mount}/sourdaw`,
+        appDir: mount,
+        appImage,
+        filesystem: 'fuse.Sourdaw',
+    };
+    const head = 'a'.repeat(40);
+    const artifact = { name: 'Sourdaw.AppImage', sha256: digest(appImage) };
+    const runner = { os: 'Ubuntu 22.04.5 LTS', kernel: '6.8.0-1045-azure' };
+    const provenance = { electronRevision: 'electron', ffmpegRevision: 'ffmpeg', files: [] };
+
+    it('attributes the live FUSE mount to the selected AppImage', () => {
+        expect(verifyAppImageMount(appImage, observed)).toBe('fuse.Sourdaw');
+    });
+
+    it('rejects an extracted executable even when AppImage environment points at a FUSE mount', () => {
+        expect(() => verifyAppImageMount(appImage, { ...observed, executable: '/tmp/squashfs-root/sourdaw' })).toThrow(
+            'browser executable'
+        );
+    });
+
+    it('rejects a non-FUSE mount with the expected executable and artifact paths', () => {
+        expect(() => verifyAppImageMount(appImage, { ...observed, filesystem: 'ext4' })).toThrow('FUSE');
+    });
+
+    it('rejects a mounted executable that identifies a different AppImage with the same name', () => {
+        expect(() =>
+            verifyAppImageMount(appImage, { ...observed, appImage: '/tmp/sourdaw-package-B/Sourdaw.AppImage' })
+        ).toThrow('APPIMAGE');
+    });
+
+    it('records direct evidence separately from the release verifier’s extracted receipt', () => {
+        const extracted = packageReceipt(head, 'appimage', 'passed', artifact, provenance);
+        expect(extracted).toMatchObject({
+            artifact,
+            format: 'appimage',
+            launchMethod: 'AppImage --appimage-extract, then AppRun under Xvfb in CI',
+        });
+        expect(
+            directAppImageReceipt(head, artifact, runner, { filesystem: 'fuse.Sourdaw', runtimeProvenance: provenance })
+        ).toMatchObject({
+            artifact,
+            format: 'appimage',
+            launchMethod: 'execute AppImage via FUSE under Xvfb in CI',
+            requestedMode: 'direct-fuse',
+            runner,
+            status: 'passed',
+            filesystem: 'fuse.Sourdaw',
+            runtimeProvenance: provenance,
+            renderer: 'launch-screen',
+            rendererUrlPrefix: 'app://sourdaw/',
+            sample: 'app://sourdaw/samples/levain/bassoon/PSBassoon_A1_v1_1.wav',
+            nativeIpc: 'is_scan_path_authorized returned true',
+            plugin: { descriptorId: 'com.sourdaw.harness-tone', format: 'clap', matchesInstalledFixture: true },
+        });
+        expect(directAppImageReceipt(head, artifact, runner, undefined)).toEqual({
+            head,
+            platform: 'linux',
+            arch: 'x64',
+            format: 'appimage',
+            launchMethod: 'execute AppImage via FUSE under Xvfb in CI',
+            requestedMode: 'direct-fuse',
+            status: 'failed',
+            artifact,
+            runner,
+        });
     });
 });

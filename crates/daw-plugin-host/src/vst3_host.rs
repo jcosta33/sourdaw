@@ -614,6 +614,10 @@ impl Vst3HostState {
     }
 
     /// Read and clear the restart flags that need a reactivation cycle.
+    pub(crate) fn component_restart_pending(&self) -> bool {
+        self.component_restart.load(Ordering::Acquire) != 0
+    }
+
     pub fn take_component_restart(&self) -> int32 {
         self.component_restart.swap(0, Ordering::AcqRel)
     }

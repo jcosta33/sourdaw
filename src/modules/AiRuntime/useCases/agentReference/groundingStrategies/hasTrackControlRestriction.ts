@@ -5,7 +5,7 @@ export const trackControlRestrictionPatterns: readonly RegExp[] = [
     /\bsave\s+for\b/u,
     /\bwith\s+(?:the\s+)?exception\s+of\b/u,
     /\b(?:all\s+but|but\s+not|not\s+including)\b/u,
-    /\b(?:keep|leave|preserve|retain)\b/u,
+    /\b(?:keep|keeping|leave|leaving|preserve|preserving|retain|retaining)\b/u,
 ];
 
 export function hasTrackControlRestriction(prompt: string): boolean {

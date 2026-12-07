@@ -4,8 +4,21 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
-import { access, chmod, copyFile, mkdir, mkdtemp, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import {
+    access,
+    chmod,
+    copyFile,
+    mkdir,
+    mkdtemp,
+    readdir,
+    readFile,
+    readlink,
+    realpath,
+    rm,
+    stat,
+    writeFile,
+} from 'node:fs/promises';
+import { homedir, release, tmpdir, version } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, toNamespacedPath } from 'node:path';
 
 import { type Page } from 'playwright';
@@ -56,6 +69,15 @@ const PACKAGED_FFMPEG_PATHS = {
     win32: 'ffmpeg.dll',
     linux: 'libffmpeg.so',
 } as const;
+
+type AppImageRunner = { os: string; kernel: string };
+type AppImageMount = {
+    executable: string;
+    appDir: string;
+    appImage: string | undefined;
+    filesystem: string;
+};
+type DirectAppImageEvidence = { filesystem: string; runtimeProvenance: PackagedRuntimeProvenance };
 
 const STARTUP_TIMEOUT_MS = 45_000;
 const SCAN_TIMEOUT_MS = 60_000;
@@ -223,14 +245,14 @@ async function withInstalledPackage(
     }
 }
 
-async function withFreshHarnessPlugin(verify: (pluginPath: string) => Promise<void>): Promise<void> {
+async function withFreshHarnessPlugin<Result>(verify: (pluginPath: string) => Promise<Result>): Promise<Result> {
     const source = await realpath(harnessPluginDestination(process.platform, homedir(), process.env.LOCALAPPDATA));
     // A fresh path under the authorized root forces a real scan even if another format populated the registry.
     const root = await mkdtemp(join(dirname(source), 'package-smoke-'));
     try {
         const path = join(root, basename(source));
         await copyFile(source, path);
-        await verify(path);
+        return await verify(path);
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -311,12 +333,73 @@ async function verifyNativePluginScan(page: Page, pluginPath: string): Promise<v
     );
 }
 
+export function verifyAppImageMount(expectedAppImage: string, observed: AppImageMount): string {
+    assert.equal(observed.appImage, expectedAppImage, 'browser APPIMAGE does not identify the copied package');
+    assert(
+        isAbsolute(observed.appDir) && dirname(observed.executable) === observed.appDir,
+        'browser executable did not run from its AppImage mount root'
+    );
+    assert.match(observed.filesystem, /^fuse(?:\.[\w.-]+)?$/u, 'browser mount must use FUSE');
+    return observed.filesystem;
+}
+
+async function readMountedAppImage(page: Page, artifact: string): Promise<DirectAppImageEvidence> {
+    const browser = page.context().browser();
+    assert(browser !== null, 'expected a browser CDP connection for the direct AppImage');
+    const session = await browser.newBrowserCDPSession();
+    try {
+        const { processInfo } = await session.send('SystemInfo.getProcessInfo');
+        const pid = processInfo.find((process) => process.type === 'browser')?.id;
+        assert(pid !== undefined && Number.isSafeInteger(pid) && pid > 0, 'CDP did not report a browser PID');
+        const proc = `/proc/${pid}`;
+        const executable = await readlink(join(proc, 'exe'));
+        const environment = (await readFile(join(proc, 'environ'), 'utf8')).split('\0');
+        const appDir = environment.find((entry) => entry.startsWith('APPDIR='))?.slice('APPDIR='.length);
+        const appImage = environment.find((entry) => entry.startsWith('APPIMAGE='))?.slice('APPIMAGE='.length);
+        assert(appDir !== undefined && isAbsolute(appDir), 'browser APPDIR must identify an absolute mount root');
+        const filesystem = execFileSync(
+            'findmnt',
+            ['--task', String(pid), '--noheadings', '--raw', '--output', 'FSTYPE', '--mountpoint', appDir],
+            { encoding: 'utf8', timeout: 5000 }
+        ).trim();
+        const observedFilesystem = verifyAppImageMount(await realpath(artifact), {
+            executable,
+            appDir,
+            appImage,
+            filesystem,
+        });
+        const runtimeProvenance = await readPackagedRuntimeProvenance(executable, FORMATS.appimage);
+        return { filesystem: observedFilesystem, runtimeProvenance };
+    } finally {
+        await session.detach();
+    }
+}
+
+async function checkDirectAppImagePrerequisites(): Promise<void> {
+    for (const key of ['APPIMAGE_EXTRACT_AND_RUN', 'APPIMAGE_NO_FUSE', 'TARGET_APPIMAGE', 'APPDIR', 'APPIMAGE']) {
+        assert(process.env[key] === undefined, `direct AppImage smoke must run without inherited ${key}`);
+    }
+    const uid = process.getuid?.();
+    assert(uid !== undefined && uid > 0, 'direct AppImage smoke requires a non-root Linux user');
+    console.log(`Checking /dev/fuse access for unprivileged uid ${uid}`);
+    const device = await stat('/dev/fuse');
+    assert(device.isCharacterDevice(), '/dev/fuse must be a character device');
+    await access('/dev/fuse', constants.R_OK | constants.W_OK);
+}
+
+async function appImageRunner(): Promise<AppImageRunner> {
+    const osRelease = await readFile('/etc/os-release', 'utf8');
+    const os = /^PRETTY_NAME="?([^"\r\n]+)"?$/mu.exec(osRelease)?.[1] ?? version();
+    return { os, kernel: release() };
+}
+
 async function verifyInstalledApp(
     binary: string,
     scratch: string,
     pluginPath: string,
-    diagnostics: Diagnostics
-): Promise<void> {
+    diagnostics: Diagnostics,
+    observeMount?: (page: Page) => Promise<DirectAppImageEvidence>
+): Promise<DirectAppImageEvidence | undefined> {
     await access(binary, constants.X_OK);
     const app = await launchPackagedApp(binary, join(scratch, 'profile'), diagnostics, scratch);
     try {
@@ -324,13 +407,47 @@ async function verifyInstalledApp(
         assert(app.page.url().startsWith(RENDERER_URL_PREFIX), 'expected the packaged app:// renderer');
         await verifyBundledSample(app.page);
         await verifyNativePluginScan(app.page, pluginPath);
+        return await observeMount?.(app.page);
     } finally {
         try {
-            await app.quit();
+            if (observeMount === undefined) {
+                await app.quit();
+            } else {
+                await app.quitObserved();
+            }
         } finally {
             process.stdout.write(`\n--- packaged app output ---\n${app.output().trim()}\n`);
         }
     }
+}
+
+async function verifyDirectAppImage(
+    copy: string,
+    artifact: PackageArtifact,
+    scratch: string,
+    diagnostics: Diagnostics
+): Promise<DirectAppImageEvidence> {
+    await checkDirectAppImagePrerequisites();
+    console.log(`Executing copied AppImage ${artifact.name} (${artifact.sha256})`);
+    const evidence = await withFreshHarnessPlugin((pluginPath) =>
+        verifyInstalledApp(copy, scratch, pluginPath, diagnostics, (page) =>
+            step('verify the live AppImage FUSE mount and runtime files', () => readMountedAppImage(page, copy))
+        )
+    );
+    assert(evidence !== undefined, 'direct launch must observe the running AppImage mount');
+    return evidence;
+}
+
+function observedLaunchEvidence(runtimeProvenance: PackagedRuntimeProvenance) {
+    // Only locally defined outcomes reach the receipt. Raw diagnostics stay in the CI log.
+    return {
+        runtimeProvenance,
+        renderer: 'launch-screen',
+        rendererUrlPrefix: RENDERER_URL_PREFIX,
+        sample: SAMPLE_URL,
+        nativeIpc: 'is_scan_path_authorized returned true',
+        plugin: { descriptorId: PLUGIN_DESCRIPTOR, format: 'clap', matchesInstalledFixture: true },
+    };
 }
 
 export function packageReceipt(
@@ -354,25 +471,61 @@ export function packageReceipt(
     }
 
     assert(runtimeProvenance !== undefined, 'successful smoke must observe the installed runtime files');
-    // Only locally defined outcomes reach the receipt. Raw diagnostics stay in the CI log.
-    const launchEvidence = {
-        runtimeProvenance,
-        renderer: 'launch-screen',
-        rendererUrlPrefix: RENDERER_URL_PREFIX,
-        sample: SAMPLE_URL,
-        nativeIpc: 'is_scan_path_authorized returned true',
-        plugin: { descriptorId: PLUGIN_DESCRIPTOR, format: 'clap', matchesInstalledFixture: true },
-    };
+    const launchEvidence = observedLaunchEvidence(runtimeProvenance);
     if (FORMATS[format].platform === 'darwin') {
         return { ...receipt, minimumSystemVersion: MACOS_MINIMUM_SYSTEM_VERSION, ...launchEvidence };
     }
     return { ...receipt, ...launchEvidence };
 }
 
+export function directAppImageReceipt(
+    head: string,
+    artifact: PackageArtifact | undefined,
+    runner: AppImageRunner,
+    evidence: DirectAppImageEvidence | undefined
+) {
+    const receipt = {
+        head,
+        platform: 'linux',
+        arch: 'x64',
+        format: 'appimage',
+        launchMethod: 'execute AppImage via FUSE under Xvfb in CI',
+        requestedMode: 'direct-fuse',
+        artifact,
+        runner,
+    } as const;
+    if (evidence === undefined) {
+        return { ...receipt, status: 'failed' } as const;
+    }
+    assert(artifact !== undefined, 'successful AppImage smoke must identify the copied package');
+    return {
+        ...receipt,
+        status: 'passed',
+        filesystem: evidence.filesystem,
+        ...observedLaunchEvidence(evidence.runtimeProvenance),
+    } as const;
+}
+
+async function writeReceipt(
+    directory: string,
+    name: string,
+    receipt: { status: ReceiptStatus; artifact: PackageArtifact | undefined }
+): Promise<void> {
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, `${name}.json`), `${JSON.stringify(receipt, null, 2)}\n`);
+    console.log(`${name}: ${receipt.status} ${JSON.stringify(receipt.artifact)}`);
+}
+
 async function main(): Promise<void> {
     const format = parseFormat(process.argv[2]);
     const receipts = process.argv[3];
     assert(receipts !== undefined, 'Pass a directory for the package smoke receipts');
+    const mode = process.argv[4];
+    const directFuse = mode === '--direct-fuse';
+    assert(
+        mode === undefined || (directFuse && format === 'appimage' && process.argv.length === 5),
+        '--direct-fuse is only available for the AppImage smoke'
+    );
     const target = FORMATS[format];
     const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     assert.match(head, /^[0-9a-f]{40}$/u);
@@ -380,10 +533,17 @@ async function main(): Promise<void> {
     let status: ReceiptStatus = 'failed';
     let artifact: PackageArtifact | undefined;
     let runtimeProvenance: PackagedRuntimeProvenance | undefined;
+    let runner: AppImageRunner | undefined;
+    let directEvidence: DirectAppImageEvidence | undefined;
+    let completed = false;
     try {
         assert.equal(head, process.env.SOURDAW_PACKAGE_HEAD ?? head, 'checkout differs from the requested head');
         assert.equal(process.platform, target.platform);
         assert.equal(process.arch, target.arch);
+        if (directFuse) {
+            runner = await appImageRunner();
+            console.log(`Direct AppImage FUSE smoke on ${runner.os} (${runner.kernel})`);
+        }
         const output = resolve('release/desktop');
         const names = (await readdir(output)).filter((name) => name.endsWith(target.extension));
         assert.equal(
@@ -404,16 +564,37 @@ async function main(): Promise<void> {
                     await verifyInstalledApp(binary, scratch, pluginPath, diagnostics);
                 })
             );
+            if (directFuse) {
+                await writeReceipt(
+                    receipts,
+                    format,
+                    packageReceipt(head, format, 'passed', artifact, runtimeProvenance)
+                );
+                status = 'passed';
+                directEvidence = await verifyDirectAppImage(copy, artifact, scratch, diagnostics);
+            }
         } finally {
             await rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
         }
         status = 'passed';
+        completed = true;
     } finally {
         printDiagnostics(diagnostics);
-        const receipt = packageReceipt(head, format, status, artifact, runtimeProvenance);
-        await mkdir(receipts, { recursive: true });
-        await writeFile(join(receipts, `${format}.json`), `${JSON.stringify(receipt, null, 2)}\n`);
-        console.log(`${format}: ${status} ${JSON.stringify(artifact)}`);
+        if (!directFuse || status === 'failed') {
+            await writeReceipt(receipts, format, packageReceipt(head, format, status, artifact, runtimeProvenance));
+        }
+        if (directFuse) {
+            await writeReceipt(
+                receipts,
+                'appimage-direct',
+                directAppImageReceipt(
+                    head,
+                    artifact,
+                    runner ?? { os: version(), kernel: release() },
+                    completed ? directEvidence : undefined
+                )
+            );
+        }
     }
 }
 

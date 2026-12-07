@@ -1,23 +1,18 @@
 import { logger } from '#/infra/logger/appLogger';
 
-import { type RecordingSession } from './recordingSession';
+import { recordingTempFilesBeingRead, type RecordingSession } from './recordingSession';
 
 /**
- * Remove the settled session's OPFS temp file. The main thread owns the
- * removal because settlement terminates the worker synchronously, and a
- * terminated worker never resumes its in-flight `removeEntry` — this thread
- * outlives it. Runs on every settle path (empty take, invalid metadata,
- * worker error, worker crash, flush timeout, decode failure, completion).
- *
- * Idempotent: the worker's own removal after posting the WAV is a fast path
- * that may already have deleted the entry, and the file may never have been
- * created (initialization failed before `getFileHandle`). A missing entry is
- * fine; anything else is logged and dropped — the startup sweep retries.
+ * Claim removal once on the main thread. An outstanding OPFS read retains the
+ * backing and retries retirement when it settles.
  */
-export function removeRecordingTempFile(session: RecordingSession): void {
+export function removeRecordingTempFile(session: Pick<RecordingSession, 'tempFile'>): void {
     const { tempFile } = session;
+    if (tempFile === null || recordingTempFilesBeingRead.has(tempFile)) {
+        return;
+    }
     session.tempFile = null;
-    if (tempFile === null || typeof navigator.storage?.getDirectory !== 'function') {
+    if (typeof navigator.storage?.getDirectory !== 'function') {
         return;
     }
     void navigator.storage
