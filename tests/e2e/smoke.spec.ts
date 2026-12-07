@@ -731,7 +731,8 @@ test.describe('Offline project smoke', () => {
                 .click({ button: 'right', position: { x: 8, y: 8 } });
             const chooser = page.waitForEvent('filechooser');
             await page.getByRole('menuitem', { name: /Import Audio/i }).click();
-            await (await chooser).setFiles({ name: 'saved-take.wav', mimeType: 'audio/wav', buffer: buildSineWav(7) });
+            const original = buildSineWav(7);
+            await (await chooser).setFiles({ name: 'saved-take.wav', mimeType: 'audio/wav', buffer: original });
             const timeline = page.getByLabel('Timeline editor surface');
             const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
             await expect(async () => {
@@ -743,6 +744,11 @@ test.describe('Offline project smoke', () => {
             await expect(dirtyIndicator(page)).toHaveCount(0);
             const savedFolder = await expectCommittedProjectFolder(page, folderPath);
             expect(savedFolder).toBe(existingFolder);
+            const originalHash = createHash('sha256').update(original).digest('hex');
+            expect(await readFile(join(savedFolder, 'media', `asset.${originalHash}.bin`))).toEqual(original);
+            const manifest = JSON.parse(await readFile(join(savedFolder, 'manifest.json'), 'utf8')) as {
+                pcm: Array<{ sampleRate: number }>;
+            };
             const pcmFolder = join(savedFolder, 'pcm');
             const channels = await readdir(pcmFolder);
             expect(channels).toHaveLength(1);
@@ -783,6 +789,17 @@ test.describe('Offline project smoke', () => {
                         pcm.readFloatLE((frame + index) * Float32Array.BYTES_PER_ELEMENT)
                     )
                 );
+                const decodedSamples = await reopened.page.evaluate(
+                    async ({ encoded, rate, frame }) => {
+                        const binary = atob(encoded);
+                        const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+                        const context = new OfflineAudioContext(1, 1, rate);
+                        const decoded = await context.decodeAudioData(bytes.buffer);
+                        return Array.from(decoded.getChannelData(0).subarray(frame, frame + 8));
+                    },
+                    { encoded: original.toString('base64'), rate: manifest.pcm[0]!.sampleRate, frame }
+                );
+                expect(samples).toEqual(decodedSamples);
                 await testInfo.attach('saved-pcm-read-and-playback', {
                     contentType: 'application/json',
                     body: JSON.stringify(evidence),
