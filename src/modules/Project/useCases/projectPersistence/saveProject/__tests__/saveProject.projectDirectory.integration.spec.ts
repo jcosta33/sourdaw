@@ -1946,4 +1946,212 @@ describe('project directory save and cold Recent open', () => {
         expect(await runtime.project.saveProject({ requestFolderSelection: true })).toBe(true);
         expect(folder.selectionCalls).toBe(0);
     }, 70_000);
+
+    it('bounds source and stored original payload operations during directory Save', async () => {
+        const samples = Float32Array.from({ length: 262_151 }, (_, index) => ((index % 101) - 50) / 100);
+        const runtime = await createSavedDirectoryProject();
+        const original = makeWave(samples);
+        const expected = await fileBytes(original);
+        await runtime.arrangement.importAudioFile(original, { shouldContinue: () => true });
+        const capture = projectOriginalMediaPort.capture.bind(projectOriginalMediaPort);
+        const sourceReads: number[] = [];
+        let active = 0;
+        let maximumActive = 0;
+        const observe = async () => {
+            active++;
+            maximumActive = Math.max(maximumActive, active);
+            await Promise.resolve();
+            active--;
+        };
+        vi.spyOn(projectOriginalMediaPort, 'capture').mockImplementation(async (...args) => {
+            const captured = await capture(...args);
+            for (const [hash, source] of captured.media) {
+                if (source.size <= 256 * 1024) {
+                    continue;
+                }
+                const bytes = expected;
+                const blob = new Blob([bytes], { type: source.type });
+                Object.defineProperties(blob, {
+                    arrayBuffer: {
+                        value: async () => {
+                            sourceReads.push(bytes.byteLength);
+                            await observe();
+                            return bytes.slice().buffer;
+                        },
+                    },
+                    slice: {
+                        value: (start: number, end: number) => ({
+                            arrayBuffer: async () => {
+                                sourceReads.push(end - start);
+                                await observe();
+                                return bytes.slice(start, end).buffer;
+                            },
+                        }),
+                    },
+                });
+                captured.media.set(hash, blob);
+            }
+            return captured;
+        });
+        const media = await runtime.directory.getDirectoryHandle('media');
+        const storedReads: number[] = [];
+        const writes: number[] = [];
+        media.readRange = async (_name, start, end) => {
+            storedReads.push(end - start);
+            await observe();
+        };
+        media.writeRange = async (_name, start, end) => {
+            writes.push(end - start);
+            await observe();
+        };
+        expect(await runtime.project.saveProject({ requestFolderSelection: true })).toBe(true);
+        const windows = [256 * 1024, 256 * 1024, expected.byteLength - 512 * 1024];
+        expect(sourceReads).toEqual([...windows, ...windows]);
+        expect(maximumActive).toBe(1);
+        expect(storedReads.length).toBeGreaterThan(0);
+        expect(Math.max(...storedReads)).toBeLessThanOrEqual(256 * 1024);
+        expect(writes).toEqual([256 * 1024, 256 * 1024, expected.byteLength - 512 * 1024]);
+        const saved = [...media.files.values()].find((bytes) => bytes.byteLength === expected.byteLength);
+        expect(saved).toEqual(expected);
+        sourceReads.length = 0;
+        storedReads.length = 0;
+        writes.length = 0;
+        expect(await runtime.project.saveProject({ requestFolderSelection: true })).toBe(true);
+        expect(sourceReads).toEqual(windows);
+        expect(maximumActive).toBe(1);
+        expect(storedReads.length).toBeGreaterThan(0);
+        expect(Math.max(...storedReads)).toBeLessThanOrEqual(256 * 1024);
+        expect(writes).toEqual([]);
+        const corrupted = Uint8Array.from(saved!);
+        corrupted[corrupted.length - 1] = (corrupted.at(-1) ?? 0) ^ 1;
+        const name = [...media.files.entries()].find(([, bytes]) => bytes === saved)?.[0];
+        if (!name) {
+            throw new Error('Expected saved original name');
+        }
+        media.files.set(name, corrupted);
+        const manifest = Uint8Array.from(runtime.directory.files.get('manifest.json')!);
+        let manifestReads = 0;
+        runtime.directory.beforeRead = async (fileName) => {
+            if (fileName === 'manifest.json') {
+                manifestReads++;
+            }
+        };
+        expect(await runtime.project.saveProject({ requestFolderSelection: true })).toBe(false);
+        expect(manifestReads).toBe(0);
+        expect(runtime.directory.files.get('manifest.json')).toEqual(manifest);
+        expect(media.files.get(name)).toEqual(corrupted);
+    }, 70_000);
+
+    it('bounds verification of a previous original no longer in the current Save', async () => {
+        const samples = Float32Array.from({ length: 262_151 }, (_, index) => ((index % 101) - 50) / 100);
+        const runtime = await createSavedDirectoryProject([makeWave(samples)]);
+        const capture = projectOriginalMediaPort.capture.bind(projectOriginalMediaPort);
+        vi.spyOn(projectOriginalMediaPort, 'capture').mockImplementation(async (...args) => {
+            const captured = await capture(...args);
+            return { media: new Map(), unavailable: [...captured.media.keys(), ...captured.unavailable] };
+        });
+        const media = await runtime.directory.getDirectoryHandle('media');
+        const storedReads: number[] = [];
+        media.readRange = async (_name, start, end) => {
+            storedReads.push(end - start);
+        };
+        expect(await runtime.project.saveProject({ requestFolderSelection: true })).toBe(true);
+        expect(storedReads).toEqual([256 * 1024, 256 * 1024, 58]);
+    }, 70_000);
+
+    async function cancellationFixture(boundary: 'before-create' | 'after-write') {
+        const runtime = await createSavedDirectoryProject();
+        const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
+        const prior = await projectDirectory.read(runtime.directory, runtime.projectId);
+        const samples = Float32Array.from({ length: 262_151 }, (_, index) => ((index % 73) - 36) / 100);
+        const bytes = await fileBytes(makeWave(samples));
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+        const hash = `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+        const name = `asset.${hash.slice(7)}.bin`;
+        let current = true;
+        let sourceReads = 0;
+        let writeAttempts = 0;
+        const source = new Blob([bytes]);
+        Object.defineProperty(source, 'slice', {
+            configurable: true,
+            value: (start: number, end: number) => ({
+                arrayBuffer: async () => {
+                    sourceReads++;
+                    if (boundary === 'before-create' && current) {
+                        current = false;
+                    }
+                    return bytes.slice(start, end).buffer;
+                },
+            }),
+        });
+        const media = await runtime.directory.getDirectoryHandle('media');
+        media.writeRange = async (path) => {
+            if (boundary === 'after-write' && path === name) {
+                writeAttempts++;
+                current = false;
+            }
+        };
+        const manifest = Uint8Array.from(runtime.directory.files.get('manifest.json')!);
+        const save = () =>
+            projectDirectory.write({
+                directory: runtime.directory,
+                projectId: runtime.projectId,
+                document: prior.document,
+                snapshot: prior.snapshot,
+                media: new Map([[hash, source]]),
+                unavailableOriginals: [],
+                pcm: new Map(),
+                isCurrent: () => current,
+            });
+        return {
+            runtime,
+            projectDirectory,
+            prior,
+            bytes,
+            name,
+            source,
+            media,
+            manifest,
+            save,
+            sourceReads: () => sourceReads,
+            writeAttempts: () => writeAttempts,
+            resume: () => {
+                current = true;
+                media.writeRange = undefined;
+            },
+        };
+    }
+
+    it('retries safely after cancellation before original creation', async () => {
+        const fixture = await cancellationFixture('before-create');
+        await expect(fixture.save()).rejects.toThrow();
+        expect(fixture.runtime.directory.files.get('manifest.json')).toEqual(fixture.manifest);
+        expect(fixture.sourceReads()).toBe(1);
+        expect(fixture.media.files.has(fixture.name)).toBe(false);
+        fixture.resume();
+        Object.defineProperty(fixture.source, 'slice', {
+            value: (start: number, end: number) => ({
+                arrayBuffer: async () => fixture.bytes.slice(start, end).buffer,
+            }),
+        });
+        await expect(fixture.save()).resolves.toMatchObject({ projectId: fixture.runtime.projectId });
+        expect(fixture.media.files.get(fixture.name)).toEqual(fixture.bytes);
+    }, 70_000);
+
+    it('preserves an uncertain empty original after cancellation during writing', async () => {
+        const fixture = await cancellationFixture('after-write');
+        await expect(fixture.save()).rejects.toThrow();
+        expect(fixture.runtime.directory.files.get('manifest.json')).toEqual(fixture.manifest);
+        expect(fixture.writeAttempts()).toBe(1);
+        fixture.resume();
+        const handle = await fixture.media.getFileHandle(fixture.name);
+        expect((await handle.getFile()).size).toBe(0);
+        await expect(fixture.save()).rejects.toThrow();
+        expect((await handle.getFile()).size).toBe(0);
+        expect(fixture.runtime.directory.files.get('manifest.json')).toEqual(fixture.manifest);
+        expect(
+            (await fixture.projectDirectory.read(fixture.runtime.directory, fixture.runtime.projectId)).manifest
+                .generation
+        ).toBe(fixture.prior.manifest.generation);
+    }, 70_000);
 });
