@@ -389,9 +389,12 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
 
                 <CrustStyleControls patch={patch} setParam={handleSetParam} />
 
-                <Grid gap={2} className="items-start @sm:grid-cols-[minmax(0,1fr)_10rem]">
+                <Grid
+                    gap={2}
+                    className="items-start @sm:grid-cols-[minmax(0,1fr)_10rem] @3xl:grid-cols-[minmax(0,3fr)_10rem_minmax(20rem,2fr)]"
+                >
                     <Stack gap={2} className="min-w-0">
-                        <Row align="stretch" gap={2} className="min-h-44">
+                        <Row align="stretch" gap={2} className="min-h-44 @3xl:h-72">
                             <CrustGainStrip
                                 value={patch.gain}
                                 gestureAuthority={numeric.authority('gain')}
@@ -438,7 +441,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                 </div>
                             </Stack>
                         </Row>
-                        <Grid gap={1.5} className="grid-cols-2 @3xl:grid-cols-4">
+                        <Grid gap={1.5} className="grid-cols-2 @5xl:grid-cols-4">
                             <MetricTile label="Push" value={`${patch.gain.toFixed(1)} dB`} detail="Input shove" />
                             <MetricTile
                                 label="Shave"
@@ -459,7 +462,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                             />
                         </Grid>
                     </Stack>
-                    <div className="crust-window w-fit @sm:col-start-2 @sm:row-span-2 @sm:row-start-1">
+                    <div className="crust-window w-fit @sm:col-start-2 @sm:row-span-2 @sm:row-start-1 @3xl:row-span-1">
                         <CrustMeteringStrip
                             grDb={grDb}
                             outputDb={outputDb}
