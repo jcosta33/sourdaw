@@ -154,6 +154,23 @@ describe('prepareTempoSyncedPreview', () => {
         expect(programme?.segments[0]?.startTime).toBe(552_003 / sampleRate);
     });
 
+    it('advances to the next bar when grid tolerance admits a bar that rounds before the lead frame', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 11,
+        });
+        playheadClockRef.beat = 1.5;
+        playheadClockRef.audioTimeSeconds = (480_003 - 0.50001) / sampleRate;
+        publishAnchor([]);
+        const programme = requireSchedule()({ ...clock, currentTime: 547_203 / sampleRate });
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]?.startTime).toBe(667_202 / sampleRate);
+    });
+
     it('moves a missed off-bar loop downbeat to the next pass, not the wrap', () => {
         transportStore.set({
             ...defaultTransportState,
