@@ -1,3 +1,5 @@
+import { rectifierHeavyInstallations } from './grinderParamBridge/rectifierHeavyInstallationState';
+
 type GrinderHydrationChannel = 'web' | 'dual';
 
 export type GrinderHydrationToken = Readonly<{
@@ -51,6 +53,7 @@ function invalidateDeviceState(deviceId: string): void {
     importedActiveDevices.delete(deviceId);
     webLoadedModelDevices.delete(deviceId);
     dualLoadedModelDevices.delete(deviceId);
+    rectifierHeavyInstallations.delete(deviceId);
 }
 
 function collectTrackedDeviceIds(): Set<string> {
@@ -82,6 +85,10 @@ export const grinderNeuralHydration = {
     begin(deviceId: string, channel: GrinderHydrationChannel = 'dual'): GrinderHydrationToken {
         const generation = bumpChannelGeneration(generationMapFor(channel), deviceId);
         return { projectEpoch, channel, generation };
+    },
+    beginExplicitSync(deviceId: string): GrinderExplicitSyncToken {
+        const syncGeneration = bumpChannelGeneration(syncGenerationByDevice, deviceId);
+        return { projectEpoch, syncGeneration };
     },
     isCurrent(deviceId: string, token: GrinderHydrationToken): boolean {
         return (

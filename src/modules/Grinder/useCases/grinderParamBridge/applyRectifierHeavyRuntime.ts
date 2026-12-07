@@ -5,7 +5,10 @@ import { type applyRuntimeGrinderPreset } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type GrinderFactoryPresetAction } from '../../events/grinderAppActions';
-import { resolveGrinderImportedNeuralPatch } from '../../models/GrinderNeuralModelContent';
+import {
+    needsGrinderNeuralLibraryRestore,
+    resolveGrinderImportedNeuralPatch,
+} from '../../models/GrinderNeuralModelContent';
 import { grinderNeuralLibraryStore } from '../../stores/grinderNeuralLibraryStore';
 import { getGrinderState, replaceGrinderProjectParameters } from '../../stores/grinderStore';
 import {
@@ -13,6 +16,7 @@ import {
     type GrinderExplicitSyncToken,
     type GrinderLoadedModelSnapshot,
 } from '../grinderNeuralHydrationState';
+import { restoreGrinderNeuralLibrary } from '../restoreGrinderNeuralLibrary';
 
 import { buildRectifierHeavyPlayback } from './buildRectifierHeavyPlayback';
 import { getRectifierHeavyPresetImage } from './getRectifierHeavyPresetImage';
@@ -63,68 +67,115 @@ function readPlaybackNeuralDigest(values: Readonly<Record<string, number>>, mode
     return resolved.status === 'resolved' ? resolved.modelDigest : null;
 }
 
-function rollbackSyncOnFailure(
-    deviceId: string,
-    syncToken: GrinderExplicitSyncToken | null,
-    keepImportedActive: boolean,
-    priorLoadedModels: GrinderLoadedModelSnapshot
-): boolean {
-    if (syncToken === null) {
+type RollbackContext = Readonly<{
+    syncToken: GrinderExplicitSyncToken;
+    keepImportedActive: boolean;
+    priorLoadedModels: GrinderLoadedModelSnapshot;
+}>;
+
+type PreparedPlaybackInstall = Readonly<{
+    playback: ReturnType<typeof buildRectifierHeavyPlayback>;
+    name: string | undefined;
+    rollback: RollbackContext;
+}>;
+
+function rollbackSyncOnFailure(deviceId: string, rollback: RollbackContext | null): boolean {
+    if (rollback === null) {
         return true;
     }
-    if (!grinderNeuralHydration.isExplicitSyncCurrent(deviceId, syncToken)) {
+    if (!grinderNeuralHydration.isExplicitSyncCurrent(deviceId, rollback.syncToken)) {
         return false;
     }
-    if (keepImportedActive) {
-        grinderNeuralHydration.rollbackExplicitImportedSync(deviceId, priorLoadedModels);
+    if (rollback.keepImportedActive) {
+        grinderNeuralHydration.rollbackExplicitImportedSync(deviceId, rollback.priorLoadedModels);
     }
     return true;
+}
+
+function preparePlaybackInstall(
+    payload: Payload,
+    values: Record<string, number>,
+    readEffectiveValue: Dependencies['readEffectiveValue']
+): PreparedPlaybackInstall {
+    const { deviceId } = payload;
+    const hadImportedActive = grinderNeuralHydration.needsBuiltinRevert(deviceId);
+    const priorLoadedModels = grinderNeuralHydration.snapshotLoadedModels(deviceId);
+    const playback = buildRectifierHeavyPlayback(payload, values, readEffectiveValue);
+    for (const { parameterId } of playback.web.parameters) {
+        paramBatcher.cancel(`${deviceId}:${parameterId}`);
+    }
+    const targetIsImported = isImportedNeuralPatch(playback.web.neural);
+    const syncToken = grinderNeuralHydration.recordExplicitSync(
+        deviceId,
+        readPlaybackNeuralDigest(values, playback.native.modelJson),
+        { importedActive: targetIsImported }
+    );
+    const previous = getGrinderState(deviceId);
+    const name = payload.direction === 'undo' ? previous.basePatch.name : getRectifierHeavyPresetImage()?.patch.name;
+    return {
+        playback,
+        name,
+        rollback: {
+            syncToken,
+            keepImportedActive: hadImportedActive || targetIsImported,
+            priorLoadedModels,
+        },
+    };
+}
+
+function handleInstallFailure(
+    payload: Payload,
+    installation: object,
+    rollback: RollbackContext | null,
+    error: unknown
+): void {
+    const { deviceId } = payload;
+    if (!rollbackSyncOnFailure(deviceId, rollback)) {
+        return;
+    }
+    if (rectifierHeavyInstallations.get(deviceId) !== installation) {
+        return;
+    }
+    if (!currentProjectValues(payload)) {
+        return;
+    }
+    logger.error(new Error('Could not synchronize the Grinder preset to live audio', { cause: error }));
+    notifyUser('Grinder saved the preset change, but live audio could not confirm it.', 'warning');
 }
 
 export async function applyRectifierHeavyRuntime(
     payload: Payload,
     { play, readEffectiveValue }: Dependencies
 ): Promise<void> {
-    const values = currentProjectValues(payload);
-    if (!values) {
+    const initialValues = currentProjectValues(payload);
+    if (!initialValues) {
         return;
     }
     const { deviceId } = payload;
     const installation = {};
     rectifierHeavyInstallations.set(deviceId, installation);
-    const hadImportedActive = grinderNeuralHydration.needsBuiltinRevert(deviceId);
-    const priorLoadedModels = grinderNeuralHydration.snapshotLoadedModels(deviceId);
-    let targetIsImported = false;
-    let syncToken: GrinderExplicitSyncToken | null = null;
+    let rollback: RollbackContext | null = null;
     try {
-        const playback = buildRectifierHeavyPlayback(payload, values, readEffectiveValue);
-        for (const { parameterId } of playback.web.parameters) {
-            paramBatcher.cancel(`${deviceId}:${parameterId}`);
+        let values = initialValues;
+        if (needsGrinderNeuralLibraryRestore(initialValues) && !grinderNeuralLibraryStore.value?.hydrated) {
+            grinderNeuralHydration.beginExplicitSync(deviceId);
+            await restoreGrinderNeuralLibrary();
+            if (rectifierHeavyInstallations.get(deviceId) !== installation) {
+                return;
+            }
+            const refreshedValues = currentProjectValues(payload);
+            if (!refreshedValues) {
+                return;
+            }
+            values = refreshedValues;
         }
-        targetIsImported = isImportedNeuralPatch(playback.web.neural);
-        syncToken = grinderNeuralHydration.recordExplicitSync(
-            deviceId,
-            readPlaybackNeuralDigest(values, playback.native.modelJson),
-            { importedActive: targetIsImported }
-        );
-        const previous = getGrinderState(deviceId);
-        const name =
-            payload.direction === 'undo' ? previous.basePatch.name : getRectifierHeavyPresetImage()?.patch.name;
-        const installed = play(playback);
-        replaceGrinderProjectParameters(deviceId, values, name);
+        const prepared = preparePlaybackInstall(payload, values, readEffectiveValue);
+        rollback = prepared.rollback;
+        const installed = play(prepared.playback);
+        replaceGrinderProjectParameters(deviceId, values, prepared.name);
         await installed;
     } catch (error) {
-        if (!rollbackSyncOnFailure(deviceId, syncToken, hadImportedActive || targetIsImported, priorLoadedModels)) {
-            return;
-        }
-        if (rectifierHeavyInstallations.get(deviceId) !== installation) {
-            return;
-        }
-        if (!currentProjectValues(payload)) {
-            return;
-        }
-        logger.error(new Error('Could not synchronize the Grinder preset to live audio', { cause: error }));
-        notifyUser('Grinder saved the preset change, but live audio could not confirm it.', 'warning');
+        handleInstallFailure(payload, installation, rollback, error);
     } finally {
         if (rectifierHeavyInstallations.get(deviceId) === installation) {
             rectifierHeavyInstallations.delete(deviceId);

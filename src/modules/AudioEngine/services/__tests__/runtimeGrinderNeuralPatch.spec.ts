@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { isGrinderNeuralPatch } from '../../worklets/grinderPresetControl';
 import { compileRuntimeGrinderNeuralPatch } from '../compileRuntimeGrinderNeuralPatch';
 
 function createPatch(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -157,6 +158,25 @@ describe('compileRuntimeGrinderNeuralPatch', () => {
 
         expect(result).toMatchObject({ status: 'invalid' });
     });
+
+    it.each([
+        ['omitted neuralModelSlot', { neuralModelMode: 'builtin' }],
+        ['undefined neuralModelSlot', { neuralModelMode: 'builtin', neuralModelSlot: undefined }],
+    ])(
+        'omits own neuralModelSlot key on slotless builtin patch (%s) so worklet admission passes',
+        (_label, payload) => {
+            const result = compileRuntimeGrinderNeuralPatch(createPatch({ patch: payload }));
+
+            expect(result.status).toBe('compiled');
+            if (result.status !== 'compiled') {
+                throw new Error(`Expected compiled builtin patch, got ${result.reason}`);
+            }
+            expect(result.patch.patch).toStrictEqual({ neuralModelMode: 'builtin' });
+            expect(Object.hasOwn(result.patch.patch, 'neuralModelSlot')).toBe(false);
+            expect(Object.isFrozen(result.patch.patch)).toBe(true);
+            expect(isGrinderNeuralPatch(result.patch.patch)).toBe(true);
+        }
+    );
 
     it.each([0, 2])(
         'compiles and freezes a builtin neural patch carrying non-negative integer neuralModelSlot %i',

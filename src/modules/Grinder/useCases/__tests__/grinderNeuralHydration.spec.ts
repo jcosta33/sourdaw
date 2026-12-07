@@ -1803,7 +1803,7 @@ describe('live Grinder NAM reload hydration', () => {
 
     it('keeps explicit sync current across cold-library legacy scalar-only reconciliation while applyRectifierHeavyRuntime is pending', async () => {
         const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => {});
-        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
         const pendingRestore = Promise.withResolvers<{ ok: true; entries: [] }>();
         mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(pendingRestore.promise);
         const legacyValues = {
@@ -1850,6 +1850,7 @@ describe('live Grinder NAM reload hydration', () => {
         try {
             // Cold-library reconciliation calls begin(deviceId, 'dual') to await IndexedDB restore.
             // Because syncGeneration is decoupled from dualGeneration, this must NOT supersede applyRectifierHeavyRuntime.
+            grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
             reconcileGrinderNeuralModelsFromProject();
             await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1));
 
@@ -4450,5 +4451,484 @@ describe('live Grinder NAM reload hydration', () => {
         await applying;
         expect(notifyUser).not.toHaveBeenCalled();
         expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it('restores an unhydrated neural library before cold applyRectifierHeavyRuntime undo back to a digested NAM capture and fences concurrent reconciliation', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const pendingRestore = Promise.withResolvers<{ ok: true; entries: (typeof entryA)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(pendingRestore.promise);
+
+        const encoded = encodeGrinderPatchCommands(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                gain: 7.25,
+                neuralModelSource: 'imported',
+                neuralModelProfile: entryA.profile,
+            })
+        );
+        const beforeValues = Object.fromEntries(
+            encoded.flatMap((cmd) => (cmd.kind === 'parameter' ? [[cmd.key, cmd.value]] : []))
+        );
+        const device: Device = {
+            id: 'grinder-cold-undo-digest',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: beforeValues,
+        };
+        seedProjectDevice('track-1', device);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [device])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        const play = vi.fn<Parameters<typeof applyRectifierHeavyRuntime>[1]['play']>(async () => {});
+        const undoRun = applyRectifierHeavyRuntime(
+            {
+                trackId: 'track-1',
+                deviceId: 'grinder-cold-undo-digest',
+                presetId: 'gr-rectifier-heavy' as const,
+                direction: 'undo' as const,
+                deviceIds: ['grinder-cold-undo-digest'],
+                ownerIncarnation: { trackObjectId: 'track-obj-1', deviceObjectId: 'device-obj-1' },
+                before: beforeValues,
+                after: { neuralModelMode: 0, neuralModelSlot: 0 },
+            },
+            { play, readEffectiveValue: () => undefined }
+        );
+
+        // Concurrent CRDT reconciliation starts while IndexedDB restore is in flight.
+        reconcileGrinderNeuralModelsFromProject();
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1));
+        expect(play).not.toHaveBeenCalled();
+
+        pendingRestore.resolve({ ok: true, entries: [entryA] });
+        await undoRun;
+        // Flush any remaining microtasks for concurrent reconcile continuation.
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(play).toHaveBeenCalledTimes(1);
+        const sentPlayback = play.mock.calls[0]?.[0];
+        if (!sentPlayback) {
+            throw new Error('Expected applyRectifierHeavyRuntime to pass a playback payload to play()');
+        }
+        expect(JSON.parse(sentPlayback.native.modelJson ?? 'null')).toEqual(MODEL_A_DOCUMENT);
+        const webNeural = sentPlayback.web.neural;
+        expect(webNeural).toMatchObject({ neuralModelMode: 'imported', modelJson: expect.any(String) });
+        const webModelJson =
+            typeof webNeural === 'object' &&
+            webNeural !== null &&
+            'modelJson' in webNeural &&
+            typeof webNeural.modelJson === 'string'
+                ? webNeural.modelJson
+                : 'null';
+        expect(JSON.parse(webModelJson)).toEqual(MODEL_A_DOCUMENT);
+        expect(sentPlayback.web.parameters).toContainEqual({ parameterId: 'gain', value: 7.25 });
+        expect(getGrinderState('grinder-cold-undo-digest').patch.gain).toBe(7.25);
+        expect(getGrinderState('grinder-cold-undo-digest').patch.neuralModelProfile?.modelDigest).toBe(
+            entryA.profile.modelDigest
+        );
+        expect(notifyUser).not.toHaveBeenCalled();
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('restores an unhydrated neural library before cold applyRectifierHeavyRuntime undo back to a legacy scalar-matched NAM capture', async () => {
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const pendingRestore = Promise.withResolvers<{ ok: true; entries: (typeof entryA)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(pendingRestore.promise);
+
+        const legacyBefore = {
+            ...makeLegacyScalarOnlyParams(entryA),
+            gain: 6.5,
+        };
+        const device: Device = {
+            id: 'grinder-cold-undo-legacy',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: legacyBefore,
+        };
+        seedProjectDevice('track-1', device);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [device])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        const play = vi.fn<Parameters<typeof applyRectifierHeavyRuntime>[1]['play']>(async () => {});
+        const undoRun = applyRectifierHeavyRuntime(
+            {
+                trackId: 'track-1',
+                deviceId: 'grinder-cold-undo-legacy',
+                presetId: 'gr-rectifier-heavy' as const,
+                direction: 'undo' as const,
+                deviceIds: ['grinder-cold-undo-legacy'],
+                ownerIncarnation: { trackObjectId: 'track-obj-1', deviceObjectId: 'device-obj-1' },
+                before: legacyBefore,
+                after: { neuralModelMode: 0, neuralModelSlot: 0 },
+            },
+            { play, readEffectiveValue: () => undefined }
+        );
+        reconcileGrinderNeuralModelsFromProject();
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1));
+
+        pendingRestore.resolve({ ok: true, entries: [entryA] });
+        await undoRun;
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(play).toHaveBeenCalledTimes(1);
+        const sentPlayback = play.mock.calls[0]?.[0];
+        if (!sentPlayback) {
+            throw new Error('Expected applyRectifierHeavyRuntime to pass a playback payload to play()');
+        }
+        expect(sentPlayback.native.modelJson).not.toBeNull();
+        expect(JSON.parse(sentPlayback.native.modelJson ?? 'null')).toEqual(MODEL_A_DOCUMENT);
+        const webNeural = sentPlayback.web.neural;
+        expect(webNeural).toMatchObject({ neuralModelMode: 'imported', modelJson: expect.any(String) });
+        const webModelJson =
+            typeof webNeural === 'object' &&
+            webNeural !== null &&
+            'modelJson' in webNeural &&
+            typeof webNeural.modelJson === 'string'
+                ? webNeural.modelJson
+                : 'null';
+        expect(JSON.parse(webModelJson)).toEqual(MODEL_A_DOCUMENT);
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('fences cold applyRectifierHeavyRuntime across restoreGrinderNeuralLibrary awaits on superseding call, project reset, removal, ABA prune, and rejection', async () => {
+        const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => {});
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const encoded = encodeGrinderPatchCommands(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: entryA.profile,
+            })
+        );
+        const beforeValues = Object.fromEntries(
+            encoded.flatMap((cmd) => (cmd.kind === 'parameter' ? [[cmd.key, cmd.value]] : []))
+        );
+        const makePayload = (deviceId: string) => ({
+            trackId: 'track-1',
+            deviceId,
+            presetId: 'gr-rectifier-heavy' as const,
+            direction: 'undo' as const,
+            deviceIds: [deviceId],
+            ownerIncarnation: { trackObjectId: 'track-obj-1', deviceObjectId: 'device-obj-1' },
+            before: beforeValues,
+            after: { neuralModelMode: 0, neuralModelSlot: 0 },
+        });
+        const seedDevice = (deviceId: string, parameterValues: Record<string, number> = beforeValues) => {
+            const dev: Device = { id: deviceId, name: 'Grinder', type: 'grinder', bypassed: false, parameterValues };
+            seedProjectDevice('track-1', dev);
+            trackStore.set({
+                tracks: [makeTrackWithDevices('track-1', [dev])],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+        };
+
+        // (a) Superseded by a newer applyRectifierHeavyRuntime during restore await.
+        const restoreA = Promise.withResolvers<{ ok: true; entries: (typeof entryA)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(restoreA.promise);
+        seedDevice('grinder-fence-superseded');
+        const playOld = vi.fn(async () => {});
+        const playNew = vi.fn(async () => {});
+        const oldRun = applyRectifierHeavyRuntime(makePayload('grinder-fence-superseded'), {
+            play: playOld,
+            readEffectiveValue: () => undefined,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1));
+        const newRun = applyRectifierHeavyRuntime(makePayload('grinder-fence-superseded'), {
+            play: playNew,
+            readEffectiveValue: () => undefined,
+        });
+        restoreA.resolve({ ok: true, entries: [entryA] });
+        await Promise.all([oldRun, newRun]);
+        expect(playOld).not.toHaveBeenCalled();
+        expect(playNew).toHaveBeenCalledTimes(1);
+
+        // (b) Project switch (resetGrinderForProject) during restore await.
+        resetGrinderForProject();
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+        const restoreB = Promise.withResolvers<{ ok: true; entries: (typeof entryA)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(restoreB.promise);
+        seedDevice('grinder-fence-reset');
+        const playReset = vi.fn(async () => {});
+        const resetRun = applyRectifierHeavyRuntime(makePayload('grinder-fence-reset'), {
+            play: playReset,
+            readEffectiveValue: () => undefined,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(2));
+        resetGrinderForProject();
+        restoreB.resolve({ ok: true, entries: [entryA] });
+        await resetRun;
+        expect(playReset).not.toHaveBeenCalled();
+
+        // (c) Device removed during restore await.
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+        const restoreC = Promise.withResolvers<{ ok: true; entries: (typeof entryA)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(restoreC.promise);
+        seedDevice('grinder-fence-removed');
+        const playRemoved = vi.fn(async () => {});
+        const removedRun = applyRectifierHeavyRuntime(makePayload('grinder-fence-removed'), {
+            play: playRemoved,
+            readEffectiveValue: () => undefined,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(3));
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        mocks.resolveEligibleDeviceWriteTarget.mockReturnValue({ status: 'ineligible', reason: 'missing' });
+        restoreC.resolve({ ok: true, entries: [entryA] });
+        await removedRun;
+        expect(playRemoved).not.toHaveBeenCalled();
+
+        // (d) ABA: device pruned via CRDT and re-added with the same ID during restore await -> must be fenced.
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+        const restoreD = Promise.withResolvers<{ ok: true; entries: (typeof entryA)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(restoreD.promise);
+        seedDevice('grinder-fence-aba');
+        const playAba = vi.fn(async () => {});
+        const abaRun = applyRectifierHeavyRuntime(makePayload('grinder-fence-aba'), {
+            play: playAba,
+            readEffectiveValue: () => undefined,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(4));
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        reconcileGrinderNeuralModelsFromProject();
+        seedDevice('grinder-fence-aba');
+        restoreD.resolve({ ok: true, entries: [entryA] });
+        await abaRun;
+        expect(playAba).not.toHaveBeenCalled();
+
+        // (e) restoreGrinderNeuralLibrary rejection: active logs & notifies; superseded returns quietly.
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+        const restoreRejectActive = Promise.withResolvers<{ ok: true; entries: [] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(restoreRejectActive.promise);
+        seedDevice('grinder-fence-reject-active');
+        vi.mocked(notifyUser).mockClear();
+        errorSpy.mockClear();
+        const activeRejectRun = applyRectifierHeavyRuntime(makePayload('grinder-fence-reject-active'), {
+            play: vi.fn(async () => {}),
+            readEffectiveValue: () => undefined,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(5));
+        restoreRejectActive.reject(new Error('IndexedDB failed'));
+        await activeRejectRun;
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(notifyUser).toHaveBeenCalledTimes(1);
+
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+        const restoreRejectSuperseded = Promise.withResolvers<{ ok: true; entries: [] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(restoreRejectSuperseded.promise);
+        seedDevice('grinder-fence-reject-superseded');
+        vi.mocked(notifyUser).mockClear();
+        errorSpy.mockClear();
+        const supersededRejectRun = applyRectifierHeavyRuntime(makePayload('grinder-fence-reject-superseded'), {
+            play: vi.fn(async () => {}),
+            readEffectiveValue: () => undefined,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(6));
+        resetGrinderForProject();
+        restoreRejectSuperseded.reject(new Error('stale IndexedDB failure'));
+        await supersededRejectRun;
+        expect(errorSpy).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('prevents ABA generation-counter reuse across remove/re-add for both hydration channel restores and explicit sync tokens', async () => {
+        const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => {});
+        const entryA = makeImportedEntry('amp-a', MODEL_A_DOCUMENT);
+        const entryB = makeImportedEntry('amp-b', MODEL_B_DOCUMENT);
+
+        // (a) Channel generation ABA (resolve path): cold restore #1 starts (gen 1) -> remove -> re-add + warm settle #2 -> #1 settles and must stay fenced.
+        const staleResolve = Promise.withResolvers<{ ok: true; entries: (typeof entryA)[] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(staleResolve.promise);
+        seedProjectDevice('track-1', {
+            id: 'grinder-aba-channel-resolve',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+        const firstCold = hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-aba-channel-resolve',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(1));
+
+        // Remove/prune device -> bumpIfPresent advances generation to 2 (deleting would reset to 0!).
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        reconcileGrinderNeuralModelsFromProject();
+
+        // Re-add same device ID with entryB and settle warm hydration #2 (gen 3; would collide with gen 1 if deleted!).
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [entryA, entryB],
+        });
+        seedProjectDevice('track-1', {
+            id: 'grinder-aba-channel-resolve',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryB),
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-aba-channel-resolve',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        expect(updateDevicePatch).toHaveBeenCalledTimes(1);
+        vi.mocked(updateDevicePatch).mockClear();
+
+        // Switch project back to entryA just before stale restore #1 resolves: #1 must stay fenced and emit NO patch!
+        seedProjectDevice('track-1', {
+            id: 'grinder-aba-channel-resolve',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+        staleResolve.resolve({ ok: true, entries: [entryA, entryB] });
+        await firstCold;
+        expect(updateDevicePatch).not.toHaveBeenCalled();
+
+        // (a2) Channel generation ABA (reject path): stale restore #1 rejects after remove -> re-add -> #2 -> must log NO stale warning.
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
+        const staleReject = Promise.withResolvers<{ ok: true; entries: [] }>();
+        mocks.restoreGrinderNeuralLibraryResult.mockReturnValueOnce(staleReject.promise);
+        seedProjectDevice('track-1', {
+            id: 'grinder-aba-channel-reject',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryA),
+        });
+        const firstRejectCold = hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-aba-channel-reject',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        await vi.waitFor(() => expect(mocks.restoreGrinderNeuralLibraryResult).toHaveBeenCalledTimes(2));
+
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        reconcileGrinderNeuralModelsFromProject();
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [entryA, entryB],
+        });
+        seedProjectDevice('track-1', {
+            id: 'grinder-aba-channel-reject',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: makeSavedParams(entryB),
+        });
+        await hydrateGrinderNeuralModelFromProject({
+            deviceId: 'grinder-aba-channel-reject',
+            logger: { warn: loggerWarn },
+            force: false,
+        });
+        loggerWarn.mockClear();
+
+        staleReject.reject(new Error('stale ABA cold failure'));
+        await firstRejectCold;
+        expect(loggerWarn).not.toHaveBeenCalled();
+
+        // (b) Explicit sync generation ABA: applyRectifierHeavyRuntime #1 (syncGen 1) -> remove -> re-add + #2 (syncGen 3) -> #1 rejects -> must NOT roll back #2's digest!
+        const encodeFor = (entry: typeof entryA) =>
+            Object.fromEntries(
+                encodeGrinderPatchCommands(
+                    migrateGrinderPatch({
+                        ...DEFAULT_PATCH,
+                        neuralModelSource: 'imported',
+                        neuralModelProfile: entry.profile,
+                    })
+                ).flatMap((cmd) => (cmd.kind === 'parameter' ? [[cmd.key, cmd.value]] : []))
+            );
+        const valuesA = encodeFor(entryA);
+        const valuesB = encodeFor(entryB);
+        const deviceA: Device = {
+            id: 'grinder-aba-sync',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: valuesA,
+        };
+        const deviceB: Device = {
+            id: 'grinder-aba-sync',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: valuesB,
+        };
+        seedProjectDevice('track-1', deviceA);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [deviceA])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+
+        const play1 = Promise.withResolvers<void>();
+        const run1 = applyRectifierHeavyRuntime(
+            {
+                trackId: 'track-1',
+                deviceId: 'grinder-aba-sync',
+                presetId: 'gr-rectifier-heavy' as const,
+                direction: 'undo' as const,
+                deviceIds: ['grinder-aba-sync'],
+                ownerIncarnation: { trackObjectId: 'track-obj-1', deviceObjectId: 'device-obj-1' },
+                before: valuesA,
+                after: { neuralModelMode: 0, neuralModelSlot: 0 },
+            },
+            { play: () => play1.promise, readEffectiveValue: () => undefined }
+        );
+
+        // Prune grinder-aba-sync via CRDT reconcile (bumps syncGeneration to 2; map.delete would reset to 0!).
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        reconcileGrinderNeuralModelsFromProject();
+
+        // Re-add same ID with entryB and start applyRectifierHeavyRuntime #2 (syncGen 3; collides with 1 if deleted!).
+        seedProjectDevice('track-1', deviceB);
+        trackStore.set({
+            tracks: [makeTrackWithDevices('track-1', [deviceB])],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        const play2 = Promise.withResolvers<void>();
+        const run2 = applyRectifierHeavyRuntime(
+            {
+                trackId: 'track-1',
+                deviceId: 'grinder-aba-sync',
+                presetId: 'gr-rectifier-heavy' as const,
+                direction: 'undo' as const,
+                deviceIds: ['grinder-aba-sync'],
+                ownerIncarnation: { trackObjectId: 'track-obj-1', deviceObjectId: 'device-obj-1' },
+                before: valuesB,
+                after: { neuralModelMode: 0, neuralModelSlot: 0 },
+            },
+            { play: () => play2.promise, readEffectiveValue: () => undefined }
+        );
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-aba-sync')).toBe(entryB.profile.modelDigest);
+
+        // #1 rejects now: must NOT roll back #2's hydrated digest and must NOT log or notify!
+        vi.mocked(notifyUser).mockClear();
+        errorSpy.mockClear();
+        play1.reject(new Error('stale ABA explicit sync failure'));
+        await run1;
+        expect(grinderNeuralHydration.lastHydratedDigest('grinder-aba-sync')).toBe(entryB.profile.modelDigest);
+        expect(notifyUser).not.toHaveBeenCalled();
+        expect(errorSpy).not.toHaveBeenCalled();
+
+        play2.resolve();
+        await run2;
     });
 });

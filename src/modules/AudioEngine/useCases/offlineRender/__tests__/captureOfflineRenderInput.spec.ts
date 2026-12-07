@@ -257,6 +257,23 @@ describe('captureOfflineRenderInput', () => {
                 },
             },
             {
+                id: 'grinder-mode-nan-digest',
+                parameterValues: {
+                    neuralModelMode: Number.NaN,
+                    neuralCustomModelDigest0: 0x0102,
+                    neuralCustomModelDigest1: 0x0304,
+                    neuralCustomModelDigest2: 0x0506,
+                    neuralCustomModelDigest3: 0x0708,
+                },
+            },
+            {
+                id: 'grinder-mode-nan-scalars',
+                parameterValues: {
+                    ...LEGACY_IMPORTED_SCALARS,
+                    neuralModelMode: Number.NaN,
+                },
+            },
+            {
                 id: 'grinder-cleared-digest-only',
                 parameterValues: {
                     neuralModelMode: 1,

@@ -72,12 +72,12 @@ describe('projectGrinderNeuralProfileParameters', () => {
     it('skips malformed or non-finite convWeight rows and caps layers at GRINDER_NEURAL_MAX_CONV_LAYERS', () => {
         const layers: unknown[] = [
             [0.1, 0.2, 0.3],
+            [Number.NaN, 0.5, 0.6],
             [0.4, Number.NaN, 0.6],
+            [0.4, 0.5, Number.POSITIVE_INFINITY],
             [0.7, 0.8],
             'not-a-layer',
             [1, 2, 3, 4],
-            [0.5, Number.POSITIVE_INFINITY, -0.5],
-            [0.6, 0.7, 0.8],
             [0.1, 0.1, 0.1],
             [0.2, 0.2, 0.2],
             [0.9, -0.9, 0],
@@ -96,9 +96,6 @@ describe('projectGrinderNeuralProfileParameters', () => {
             neuralCustomConvWeight0_0: 0.1,
             neuralCustomConvWeight0_1: 0.2,
             neuralCustomConvWeight0_2: 0.3,
-            neuralCustomConvWeight6_0: 0.6,
-            neuralCustomConvWeight6_1: 0.7,
-            neuralCustomConvWeight6_2: 0.8,
             neuralCustomConvWeight7_0: 0.1,
             neuralCustomConvWeight7_1: 0.1,
             neuralCustomConvWeight7_2: 0.1,
@@ -109,6 +106,9 @@ describe('projectGrinderNeuralProfileParameters', () => {
             neuralCustomConvWeight9_1: -0.9,
             neuralCustomConvWeight9_2: 0,
         });
+        expect(projected).not.toHaveProperty('neuralCustomConvWeight1_0');
+        expect(projected).not.toHaveProperty('neuralCustomConvWeight2_0');
+        expect(projected).not.toHaveProperty('neuralCustomConvWeight3_0');
         expect(projected).not.toHaveProperty('neuralCustomConvWeight10_0');
         expect(projected).not.toHaveProperty('neuralCustomConvWeight11_0');
     });

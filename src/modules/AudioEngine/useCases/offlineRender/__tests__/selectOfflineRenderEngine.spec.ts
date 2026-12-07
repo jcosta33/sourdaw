@@ -860,6 +860,30 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                     },
                 }),
                 device({
+                    id: 'grind-mode-nan-digest',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: Number.NaN,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                        neuralCustomModelDigest2: 0x0506,
+                        neuralCustomModelDigest3: 0x0708,
+                    },
+                }),
+                device({
+                    id: 'grind-mode-nan-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: Number.NaN,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: 0.05,
+                    },
+                }),
+                device({
                     id: 'grind-cleared-digest-only',
                     type: 'grinder',
                     parameterValues: {
