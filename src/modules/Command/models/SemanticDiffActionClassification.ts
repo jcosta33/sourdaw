@@ -367,6 +367,7 @@ export const semanticDiffClassificationByActionType: {
     compareToReference: NONE,
     toggleControlRoomMono: NONE,
     toggleControlRoomDim: NONE,
+    setAuditionOutput: NONE,
     switchMonitor: NONE,
     getMentorTips: NONE,
     searchSamples: NONE,

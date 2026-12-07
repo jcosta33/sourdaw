@@ -374,6 +374,7 @@ export const legacyLoopAnchorInverseByActionType: {
     compareToReference: keepAction,
     toggleControlRoomMono: keepAction,
     toggleControlRoomDim: keepAction,
+    setAuditionOutput: keepAction,
     switchMonitor: keepAction,
     getMentorTips: keepAction,
     searchSamples: keepAction,

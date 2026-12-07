@@ -1,0 +1,217 @@
+import { logger } from '#/infra/logger/appLogger';
+import { runAllEffects } from '#/utils/runEffects';
+
+import { type AudioPreviewIntent } from '../../models/AudioPreviewIntent';
+
+type CueAvailability = 'available' | 'stereo' | 'native' | 'unavailable';
+type OutputState = {
+    context: AudioContext;
+    main: GainNode;
+    cue: GainNode;
+    cueSplit: ChannelSplitterNode;
+    merger: ChannelMergerNode;
+    listeners: Set<() => void>;
+    active: Map<AbortSignal, AudioPreviewIntent>;
+    nativeOwned: boolean;
+    applied: boolean;
+    disposed: boolean;
+    switching: boolean;
+    reconfiguring: boolean;
+    availability: CueAvailability;
+};
+
+type AuditionOutput = {
+    main: GainNode;
+    availability(): CueAvailability;
+    subscribe(listener: () => void): () => void;
+    admitCue(intent: AudioPreviewIntent): boolean;
+    resolveCue(intent: AudioPreviewIntent): AudioNode | null;
+    isCueCurrent(intent: AudioPreviewIntent): boolean;
+    invalidate(): void;
+    beginSwitch(): boolean;
+    endSwitch(): void;
+    refresh(): void;
+    setNativeOwned(owned: boolean): void;
+    dispose(): void;
+};
+
+function stereoInput(context: AudioContext): GainNode {
+    const node = context.createGain();
+    node.channelCount = 2;
+    node.channelCountMode = 'explicit';
+    node.channelInterpretation = 'speakers';
+    return node;
+}
+
+function retire(state: OutputState): void {
+    const previous = [...state.active.values()];
+    state.active.clear();
+    runAllEffects(previous.map((intent) => () => intent.release()));
+}
+
+function publish(state: OutputState, next: CueAvailability): void {
+    if (state.availability === next) return;
+    state.availability = next;
+    for (const listener of state.listeners) listener();
+}
+
+function useStereo(state: OutputState): boolean {
+    state.applied = false;
+    try {
+        runAllEffects([
+            () => retire(state),
+            () => state.cue.disconnect(),
+            () => state.cueSplit.disconnect(),
+            () => state.merger.disconnect(),
+        ]);
+    } catch (error) {
+        logger.warn(`Could not retire every Cue output edge: ${String(error)}`);
+        return false;
+    }
+    try {
+        state.context.destination.channelCount = Math.min(2, state.context.destination.maxChannelCount);
+        state.context.destination.channelInterpretation = 'speakers';
+        return true;
+    } catch (error) {
+        logger.warn(`Could not restore the stereo output layout: ${String(error)}`);
+        return false;
+    }
+}
+
+function hasAudibleSink(context: AudioContext): boolean {
+    const sinkId = (context as AudioContext & { sinkId?: string | { type: string } }).sinkId;
+    return context.state !== 'closed' && (typeof sinkId !== 'object' || sinkId === null);
+}
+
+function finishReconfiguration(state: OutputState, availability: CueAvailability): void {
+    state.reconfiguring = false;
+    publish(state, availability);
+}
+
+function refresh(state: OutputState): void {
+    if (state.disposed || state.switching || state.reconfiguring) return;
+    state.reconfiguring = true;
+    if (!useStereo(state)) return finishReconfiguration(state, 'unavailable');
+    if (state.nativeOwned) return finishReconfiguration(state, 'native');
+    if (!hasAudibleSink(state.context)) return finishReconfiguration(state, 'unavailable');
+    const destination = state.context.destination;
+    if (destination.maxChannelCount < 4) return finishReconfiguration(state, 'stereo');
+    try {
+        destination.channelCount = 4;
+        destination.channelInterpretation = 'discrete';
+        if (destination.channelCount !== 4 || destination.channelInterpretation !== 'discrete') {
+            throw new Error('Four channel destination was not applied');
+        }
+        state.cue.connect(state.cueSplit);
+        state.cueSplit.connect(state.merger, 0, 2);
+        state.cueSplit.connect(state.merger, 1, 3);
+        state.merger.connect(destination);
+        state.applied = true;
+        finishReconfiguration(state, 'available');
+    } catch (error) {
+        logger.warn(`Could not apply the Cue output layout: ${String(error)}`);
+        useStereo(state);
+        finishReconfiguration(state, 'unavailable');
+    }
+}
+
+function invalidate(state: OutputState): boolean {
+    if (state.disposed || state.reconfiguring) return false;
+    state.reconfiguring = true;
+    const retired = useStereo(state);
+    finishReconfiguration(state, state.nativeOwned && retired ? 'native' : 'unavailable');
+    return retired;
+}
+
+function isEligible(state: OutputState, intent: AudioPreviewIntent): boolean {
+    if (!intent.isCurrent() || intent.signal.aborted) return false;
+    const destination = state.context.destination;
+    return (
+        state.applied &&
+        !state.disposed &&
+        !state.switching &&
+        !state.reconfiguring &&
+        !state.nativeOwned &&
+        hasAudibleSink(state.context) &&
+        destination.maxChannelCount >= 4 &&
+        destination.channelCount === 4 &&
+        destination.channelInterpretation === 'discrete'
+    );
+}
+
+function isCueCurrent(state: OutputState, intent: AudioPreviewIntent): boolean {
+    return isEligible(state, intent) && state.active.has(intent.signal);
+}
+
+function admitCue(state: OutputState, intent: AudioPreviewIntent): boolean {
+    if (!isEligible(state, intent)) return false;
+    state.active.set(intent.signal, intent);
+    intent.signal.addEventListener('abort', () => state.active.delete(intent.signal), { once: true });
+    return true;
+}
+
+function dispose(state: OutputState): void {
+    if (state.disposed) return;
+    state.disposed = true;
+    state.applied = false;
+    try {
+        runAllEffects([
+            () => retire(state),
+            () => state.main.disconnect(),
+            () => state.cue.disconnect(),
+            () => state.cueSplit.disconnect(),
+            () => state.merger.disconnect(),
+        ]);
+    } finally {
+        publish(state, 'unavailable');
+        state.listeners.clear();
+    }
+}
+
+/** Owns the last software mapping into the live Web Audio output. */
+export function createAuditionOutput(context: AudioContext): AuditionOutput {
+    const state: OutputState = {
+        context,
+        main: stereoInput(context),
+        cue: stereoInput(context),
+        cueSplit: context.createChannelSplitter(2),
+        merger: context.createChannelMerger(4),
+        listeners: new Set(),
+        active: new Map(),
+        nativeOwned: false,
+        applied: false,
+        disposed: false,
+        switching: false,
+        reconfiguring: false,
+        availability: 'unavailable',
+    };
+    state.main.connect(context.destination);
+    refresh(state);
+    return {
+        main: state.main,
+        availability: () => state.availability,
+        subscribe: (listener) => {
+            state.listeners.add(listener);
+            return () => state.listeners.delete(listener);
+        },
+        admitCue: (intent) => admitCue(state, intent),
+        resolveCue: (intent) => (isCueCurrent(state, intent) ? state.cue : null),
+        isCueCurrent: (intent) => isCueCurrent(state, intent),
+        invalidate: () => invalidate(state),
+        beginSwitch: () => {
+            state.switching = true;
+            return invalidate(state);
+        },
+        endSwitch: () => {
+            state.switching = false;
+            refresh(state);
+        },
+        refresh: () => refresh(state),
+        setNativeOwned: (owned) => {
+            if (state.nativeOwned === owned) return;
+            state.nativeOwned = owned;
+            refresh(state);
+        },
+        dispose: () => dispose(state),
+    };
+}

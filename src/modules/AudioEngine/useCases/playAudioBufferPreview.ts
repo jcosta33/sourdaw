@@ -28,6 +28,7 @@ type BufferPreviewInput = {
     intent?: AudioPreviewIntent;
     gain?: number;
     destination?: AudioNode;
+    route?: 'cue';
     schedule?: PreviewSchedule;
 };
 
@@ -163,21 +164,32 @@ function schedulePreviewGain(param: AudioParam, value: number, now: number, star
     param.setValueAtTime(value, now + 0.05);
 }
 
+function resolvePreviewDestination(input: BufferPreviewInput, intent: AudioPreviewIntent): AudioNode | null {
+    if (input.route === 'cue') return audioEngine.resolveCuePreview(intent);
+    return input.destination ?? audioEngine.auditionMainOutput;
+}
+
+function validatePreviewInput(input: BufferPreviewInput): void {
+    if (input.gain !== undefined) validateGain(input.gain);
+}
+
 /** Play an exact held buffer under its admitting gesture, without entering the project cache. */
 export function playAudioBufferPreview(
     input: BufferPreviewInput
 ): { stop: () => void; setGain: (gain: number) => void; ready: Promise<void> } | null {
-    if (input.gain !== undefined) {
-        validateGain(input.gain);
-    }
+    validatePreviewInput(input);
     const intent = input.intent ?? audioEngine.beginAudioPreviewIntent();
     if (!intent.isCurrent()) {
         return null;
     }
     const context = getAudioContext();
+    const destination = resolvePreviewDestination(input, intent);
+    if (destination === null) {
+        intent.release();
+        return null;
+    }
     const { source, gain } = allocatePreviewNodes(context, input, intent);
     const sources: PreviewSources = [{ node: source, started: false }];
-    const destination = input.destination ?? context.destination;
     const output = gain ?? destination;
     const lifetime: PreviewLifetime = { ended: false };
     const abort = () => finish(true);

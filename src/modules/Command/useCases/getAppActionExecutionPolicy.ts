@@ -411,6 +411,7 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     compareToReference: defaultPolicy,
     toggleControlRoomMono: defaultPolicy,
     toggleControlRoomDim: defaultPolicy,
+    setAuditionOutput: defaultPolicy,
     switchMonitor: defaultPolicy,
     getMentorTips: defaultPolicy,
     searchSamples: defaultPolicy,

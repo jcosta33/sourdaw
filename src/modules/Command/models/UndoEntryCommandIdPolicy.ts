@@ -344,6 +344,7 @@ export const undoEntryStoresCommandIdByActionType: { readonly [Type in AppAction
     compareToReference: false,
     toggleControlRoomMono: false,
     toggleControlRoomDim: false,
+    setAuditionOutput: false,
     switchMonitor: false,
     getMentorTips: false,
     searchSamples: false,

@@ -444,6 +444,7 @@ const lowerByActionType: {
     compareToReference: cloneForReplay,
     toggleControlRoomMono: cloneForReplay,
     toggleControlRoomDim: cloneForReplay,
+    setAuditionOutput: cloneForReplay,
     switchMonitor: cloneForReplay,
     getMentorTips: cloneForReplay,
     searchSamples: cloneForReplay,

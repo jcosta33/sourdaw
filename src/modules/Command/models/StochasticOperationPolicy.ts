@@ -344,6 +344,7 @@ export const commandRequiresSeedByActionType: { readonly [Type in AppActionType]
     compareToReference: false,
     toggleControlRoomMono: false,
     toggleControlRoomDim: false,
+    setAuditionOutput: false,
     switchMonitor: false,
     getMentorTips: false,
     searchSamples: false,

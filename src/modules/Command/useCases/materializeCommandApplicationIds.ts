@@ -512,6 +512,7 @@ const applicationIdMaterializerByActionType: {
     compareToReference: materializeByIdRule,
     toggleControlRoomMono: materializeByIdRule,
     toggleControlRoomDim: materializeByIdRule,
+    setAuditionOutput: materializeByIdRule,
     switchMonitor: materializeByIdRule,
     getMentorTips: materializeByIdRule,
     searchSamples: materializeByIdRule,

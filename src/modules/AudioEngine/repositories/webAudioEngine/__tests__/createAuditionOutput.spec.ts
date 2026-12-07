@@ -1,0 +1,127 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+
+import { createAuditionOutput } from '../createAuditionOutput';
+
+function fixture(channels: number) {
+    const context = createMockAudioContext();
+    Object.assign(context.destination, {
+        maxChannelCount: channels,
+        channelCount: 2,
+        channelInterpretation: 'speakers',
+    });
+    return { context, output: createAuditionOutput(context as unknown as AudioContext) };
+}
+
+function intent() {
+    const controller = new AbortController();
+    return {
+        signal: controller.signal,
+        isCurrent: () => !controller.signal.aborted,
+        release: vi.fn(() => controller.abort()),
+    };
+}
+
+describe('createAuditionOutput', () => {
+    it('maps Cue to the last two discrete outputs while Main remains connected', () => {
+        const { context, output } = fixture(4);
+        const preview = intent();
+        expect(output.availability()).toBe('available');
+        expect(output.admitCue(preview)).toBe(true);
+        expect(output.resolveCue(preview)).not.toBeNull();
+        expect(context.destination.channelCount).toBe(4);
+        expect(context.destination.channelInterpretation).toBe('discrete');
+        const splitter = context.createChannelSplitter.mock.results[0]?.value;
+        const merger = context.createChannelMerger.mock.results[0]?.value;
+        expect(splitter?.connect).toHaveBeenCalledWith(merger, 0, 2);
+        expect(splitter?.connect).toHaveBeenCalledWith(merger, 1, 3);
+        expect(output.main.connect).toHaveBeenCalledWith(context.destination);
+        output.dispose();
+        expect(preview.signal.aborted).toBe(true);
+        expect(output.resolveCue(preview)).toBeNull();
+    });
+
+    it('closes admission before abort callbacks and drops Cue before a stereo switch', () => {
+        const { context, output } = fixture(4);
+        const preview = intent();
+        const reentrant = intent();
+        expect(output.admitCue(preview)).toBe(true);
+        preview.signal.addEventListener('abort', () => {
+            expect(output.admitCue(reentrant)).toBe(false);
+        });
+        output.beginSwitch();
+        expect(preview.signal.aborted).toBe(true);
+        expect(output.availability()).toBe('unavailable');
+        expect(output.resolveCue(reentrant)).toBeNull();
+        expect(context.destination.channelCount).toBe(2);
+        Object.assign(context.destination, { maxChannelCount: 2 });
+        output.endSwitch();
+        expect(output.availability()).toBe('stereo');
+        expect(output.admitCue(intent())).toBe(false);
+        expect(output.main.disconnect).not.toHaveBeenCalled();
+    });
+
+    it('keeps the discrete layout if Cue cannot be detached before an output switch', () => {
+        const { context, output } = fixture(4);
+        const preview = intent();
+        expect(output.admitCue(preview)).toBe(true);
+        const cue = context.createGain.mock.results[1]?.value;
+        if (!cue) throw new Error('Expected Cue input');
+        cue.disconnect.mockImplementationOnce(() => {
+            throw new Error('disconnect failed');
+        });
+        expect(output.beginSwitch()).toBe(false);
+        expect(preview.signal.aborted).toBe(true);
+        expect(output.availability()).toBe('unavailable');
+        expect(context.destination.channelCount).toBe(4);
+        expect(context.destination.channelInterpretation).toBe('discrete');
+    });
+
+    it('refuses a silent sink or closed context and recovers only for a fresh gesture', () => {
+        const { context, output } = fixture(4);
+        const preview = intent();
+        expect(output.admitCue(preview)).toBe(true);
+        Object.assign(context, { sinkId: { type: 'none' } });
+        output.refresh();
+        expect(preview.signal.aborted).toBe(true);
+        expect(output.availability()).toBe('unavailable');
+        expect(output.admitCue(intent())).toBe(false);
+        Object.assign(context, { sinkId: '', state: 'closed' });
+        output.refresh();
+        expect(output.availability()).toBe('unavailable');
+        Object.assign(context, { state: 'running' });
+        output.refresh();
+        expect(output.availability()).toBe('available');
+        expect(output.resolveCue(preview)).toBeNull();
+    });
+
+    it('fails closed when the destination refuses the four-channel layout', () => {
+        const context = createMockAudioContext();
+        Object.assign(context.destination, { maxChannelCount: 4 });
+        Object.defineProperty(context.destination, 'channelCount', {
+            configurable: true,
+            get: () => 2,
+            set: (value: number) => {
+                if (value === 4) throw new Error('unsupported');
+            },
+        });
+        const output = createAuditionOutput(context as unknown as AudioContext);
+        expect(output.availability()).toBe('unavailable');
+        expect(output.admitCue(intent())).toBe(false);
+        expect(output.main.connect).toHaveBeenCalledWith(context.destination);
+    });
+
+    it('retires Cue on native authority and requires fresh admission when released', () => {
+        const { output } = fixture(4);
+        const prior = intent();
+        expect(output.admitCue(prior)).toBe(true);
+        output.setNativeOwned(true);
+        expect(prior.signal.aborted).toBe(true);
+        expect(output.availability()).toBe('native');
+        output.setNativeOwned(false);
+        expect(output.availability()).toBe('available');
+        expect(output.resolveCue(prior)).toBeNull();
+        expect(output.admitCue(intent())).toBe(true);
+    });
+});

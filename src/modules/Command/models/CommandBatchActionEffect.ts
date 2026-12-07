@@ -438,6 +438,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     compareToReference: NONE,
     toggleControlRoomMono: NONE,
     toggleControlRoomDim: NONE,
+    setAuditionOutput: NONE,
     switchMonitor: NONE,
     getMentorTips: NONE,
     searchSamples: NONE,

@@ -344,6 +344,7 @@ export const macroRecordingExcludesActionType: { readonly [Type in AppActionType
     compareToReference: false,
     toggleControlRoomMono: false,
     toggleControlRoomDim: false,
+    setAuditionOutput: true,
     switchMonitor: false,
     getMentorTips: false,
     searchSamples: false,

@@ -24,6 +24,7 @@ export type AudioPreviewPorts = Readonly<{
     /** The edge whose connection to {@link readMonitorMono} carries programme to the listening output. */
     readProgrammeGate: () => GainNode;
     readMonitorMono: () => GainNode;
+    readMainOutput: () => AudioNode;
     isDisposed: () => boolean;
     isFallback: () => boolean;
 }>;
@@ -32,6 +33,7 @@ type ToneNodes = { oscillator: OscillatorNode; gain: GainNode };
 
 type ToneState = ToneNodes & {
     readContext: () => AudioContext;
+    readMainOutput: () => AudioNode;
     intent: AudioPreviewIntent;
     ended: boolean;
     started: boolean;
@@ -83,7 +85,7 @@ function wireTone(tone: ToneState, frequency: number, stop: () => void, finish: 
         tone.oscillator.type = 'sine';
         tone.oscillator.frequency.value = frequency;
         tone.oscillator.connect(tone.gain);
-        tone.gain.connect(tone.readContext().destination);
+        tone.gain.connect(tone.readMainOutput());
         tone.oscillator.onended = () => finish(false);
         tone.intent.signal.addEventListener('abort', stop, { once: true });
     } catch (error) {
@@ -104,12 +106,19 @@ function startTone(tone: ToneState, durationSeconds: number): void {
     tone.oscillator.stop(now + durationSeconds);
 }
 
-function playPreviewTone(
-    readContext: () => AudioContext,
-    frequency: number,
-    durationSeconds: number,
-    intent: AudioPreviewIntent
-): AudioPreviewTone | null {
+function playPreviewTone({
+    readContext,
+    readMainOutput,
+    frequency,
+    durationSeconds,
+    intent,
+}: {
+    readContext: () => AudioContext;
+    readMainOutput: () => AudioNode;
+    frequency: number;
+    durationSeconds: number;
+    intent: AudioPreviewIntent;
+}): AudioPreviewTone | null {
     assertToneInput(frequency, durationSeconds);
     if (!intent.isCurrent()) {
         return null;
@@ -117,6 +126,7 @@ function playPreviewTone(
     const tone: ToneState = {
         ...createToneNodes(readContext(), intent),
         readContext,
+        readMainOutput,
         intent,
         ended: false,
         started: false,
@@ -151,6 +161,7 @@ export function createAudioPreview({
     readContext,
     readProgrammeGate,
     readMonitorMono,
+    readMainOutput,
     isDisposed,
     isFallback,
 }: AudioPreviewPorts): AudioPreview {
@@ -218,7 +229,7 @@ export function createAudioPreview({
         setProgrammeSuppressed,
         holdRestoration,
         playTone: (frequency, durationSeconds, intent) =>
-            playPreviewTone(readContext, frequency, durationSeconds, intent),
+            playPreviewTone({ readContext, readMainOutput, frequency, durationSeconds, intent }),
         beginReset: () => {
             resetDepth++;
         },

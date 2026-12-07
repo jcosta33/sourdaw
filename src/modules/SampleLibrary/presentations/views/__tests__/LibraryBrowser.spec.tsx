@@ -19,8 +19,9 @@ type LibraryBrowserMocks = {
         gain: number;
         setGain: Mock<(gain: number) => void>;
         prepareSync: Mock<Preview['prepareSync']>;
-        play: Mock<Preview['play']>;
-        playFile: Mock<Preview['playFile']>;
+        begin: Mock<Preview['begin']>;
+        play: Mock<NonNullable<ReturnType<Preview['begin']>>['play']>;
+        playFile: Mock<NonNullable<ReturnType<Preview['begin']>>['playFile']>;
         stop: Mock<() => void>;
     };
     projectSpatialMap: ReturnType<typeof vi.fn>;
@@ -44,8 +45,9 @@ const mocks = vi.hoisted((): LibraryBrowserMocks => ({
         gain: 0.7,
         setGain: vi.fn(),
         prepareSync: vi.fn<Preview['prepareSync']>(),
-        play: vi.fn<Preview['play']>(),
-        playFile: vi.fn<Preview['playFile']>(),
+        begin: vi.fn<Preview['begin']>(),
+        play: vi.fn<NonNullable<ReturnType<Preview['begin']>>['play']>(),
+        playFile: vi.fn<NonNullable<ReturnType<Preview['begin']>>['playFile']>(),
         stop: vi.fn<() => void>(),
     },
     projectSpatialMap: vi.fn(),
@@ -55,6 +57,7 @@ const mocks = vi.hoisted((): LibraryBrowserMocks => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    audioEngine: { subscribeCueAvailability: () => () => {}, getCueAvailability: () => 'stereo' },
     cacheAudioBuffer: vi.fn(),
     getAudioContext: vi.fn(),
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,
@@ -62,7 +65,9 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 }));
 
 vi.mock('#/infra/store/useStore', () => ({
-    useStore: vi.fn((_store, defaultValue) => mocks.libraryState ?? defaultValue),
+    useStore: vi.fn((_store, defaultValue) =>
+        typeof defaultValue === 'string' ? defaultValue : (mocks.libraryState ?? defaultValue)
+    ),
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
@@ -154,6 +159,19 @@ describe('LibraryBrowser', () => {
         mocks.getCachedAudioBuffer.mockReset();
         mocks.ensureFactorySampleBuffer.mockReset();
         mocks.ensureFactorySampleBuffer.mockResolvedValue({ status: 'unavailable' });
+        let controller: AbortController | null = null;
+        mocks.preview.stop.mockImplementation(() => controller?.abort());
+        mocks.preview.begin.mockImplementation(() => {
+            controller = new AbortController();
+            const request = controller;
+            return {
+                signal: request.signal,
+                isCurrent: () => !request.signal.aborted,
+                play: mocks.preview.play,
+                playFile: mocks.preview.playFile,
+                stop: () => request.abort(),
+            };
+        });
         mocks.preview.play.mockReset();
         mocks.preview.prepareSync.mockReset();
         embeddingStore.set({ embeddings: new Map(), modelStatus: 'idle' });
@@ -190,6 +208,10 @@ describe('LibraryBrowser', () => {
             displayName: 'First',
         });
         render(<LibraryBrowser preview={mocks.preview} />);
+        const output = screen.getByRole('combobox', { name: 'Audition output' });
+        expect(output).toHaveValue('main');
+        expect(screen.getByRole('option', { name: 'Cue 3/4' })).toBeDisabled();
+        expect(output).toHaveAccessibleDescription('Cue needs an output with at least four channels.');
         const level = screen.getByRole('slider', { name: 'Audition level' });
         expect(level).toHaveValue('70');
         fireEvent.change(level, { target: { value: '0' } });

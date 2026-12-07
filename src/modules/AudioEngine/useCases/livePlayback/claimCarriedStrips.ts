@@ -5,8 +5,10 @@
  */
 
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
+import { audioEngine } from '../../repositories/createWebAudioEngine';
 import { setNativeCarriedTracks } from '../trackAudioControls/setNativeCarriedTracks';
 
+import { isNativeProgrammeOutputOwned } from './isNativeProgrammeOutputOwned';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 
 function indexStripRoutes(topology: readonly AudioGraphCommand[]): ReadonlyMap<string, readonly string[]> {
@@ -57,7 +59,13 @@ export function claimCarriedStrips(stripIds: ReadonlySet<string>, topology?: rea
     if (topology) {
         nativeLiveGraphSession.stripRoutes = indexStripRoutes(topology);
     }
+    if (stripIds.size > 0) audioEngine.setCueNativeOwned(true);
     nativeLiveGraphSession.carriedStripIds = stripIds;
     nativeLiveGraphSession.downstreamStripIds = downstreamStripIds(stripIds, nativeLiveGraphSession.stripRoutes);
     setNativeCarriedTracks(stripIds);
+    queueMicrotask(() => {
+        audioEngine.setCueNativeOwned(
+            nativeLiveGraphSession.carriedStripIds.size > 0 || isNativeProgrammeOutputOwned()
+        );
+    });
 }

@@ -351,6 +351,7 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     compareToReference: noApplicationIdRule,
     toggleControlRoomMono: noApplicationIdRule,
     toggleControlRoomDim: noApplicationIdRule,
+    setAuditionOutput: noApplicationIdRule,
     switchMonitor: noApplicationIdRule,
     getMentorTips: noApplicationIdRule,
     searchSamples: noApplicationIdRule,

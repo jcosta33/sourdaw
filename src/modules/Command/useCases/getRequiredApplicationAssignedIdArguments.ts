@@ -396,6 +396,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     compareToReference: ruleDrivenArguments,
     toggleControlRoomMono: ruleDrivenArguments,
     toggleControlRoomDim: ruleDrivenArguments,
+    setAuditionOutput: ruleDrivenArguments,
     switchMonitor: ruleDrivenArguments,
     getMentorTips: ruleDrivenArguments,
     searchSamples: ruleDrivenArguments,

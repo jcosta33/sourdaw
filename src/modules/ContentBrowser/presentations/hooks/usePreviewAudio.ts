@@ -2,15 +2,27 @@ import { type RefObject, useState, useRef, useEffect } from 'react';
 
 import { logger } from '#/infra/logger/appLogger';
 import {
+    audioEngine,
     beginAudioPreviewIntent,
     getAudioContext,
     playAudioBufferPreview,
     playAudioPreviewTone,
 } from '#/modules/AudioEngine/useCases';
+import { auditionOutputStore } from '#/modules/ControlRoom/stores';
 import { prepareTempoSyncedPreview } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { renderPresetPreview } from '../../useCases/renderPresetPreview';
+
+import {
+    createOwner,
+    observePresetReady,
+    releaseRequest,
+    type AudioPreviewIntent,
+    type Owner,
+    type PresetTerminal,
+    type PreviewRequest,
+} from './previewRequest';
 
 type PreviewSchedule = NonNullable<Parameters<typeof playAudioBufferPreview>[0]['schedule']>;
 
@@ -22,11 +34,17 @@ export type PreviewHandle = {
     stop: () => void;
 };
 
-type LibraryPreviewHandle = Pick<PreviewHandle, 'playingId' | 'playFile' | 'stop'> & {
-    play: (id: string, buffer: AudioBuffer, schedule?: PreviewSchedule) => void;
+type LibraryPreviewHandle = Pick<PreviewHandle, 'playingId' | 'stop'> & {
     prepareSync: (sourceBpm: number) => PreviewSchedule | null;
     gain: number;
     setGain: (gain: number) => void;
+    begin: () => {
+        signal: AbortSignal;
+        isCurrent: () => boolean;
+        play: PreviewHandle['play'];
+        playFile: PreviewHandle['playFile'];
+        stop: () => void;
+    } | null;
 };
 
 type SidebarPreviewHandle = PreviewHandle & {
@@ -45,61 +63,6 @@ const SYNC_UNAVAILABLE_MESSAGES: Record<Parameters<Parameters<typeof prepareTemp
 };
 
 const DEFAULT_PREVIEW_GAIN = 0.7;
-
-type AudioPreviewIntent = NonNullable<Parameters<typeof playAudioBufferPreview>[0]['intent']>;
-type PresetReadyOutcome = { status: 'ready' } | { status: 'failed'; error: unknown };
-type PresetTerminal = {
-    readyOutcome: Promise<PresetReadyOutcome>;
-    phase: 'pending' | 'cleanup-current' | 'cleanup-retired' | 'settled' | 'revoked';
-};
-type PreviewRequest = {
-    phase: 'admitting' | 'active' | 'settled';
-    owner: Owner | null;
-    preset: PresetTerminal | null;
-};
-type Owner = {
-    request: PreviewRequest;
-    intent: AudioPreviewIntent;
-    stop: () => void;
-    setGain?: (gain: number) => void;
-};
-
-function createOwner(request: PreviewRequest, original: Owner['intent']): Owner {
-    let released = false;
-    return {
-        request,
-        intent: {
-            ...original,
-            release: () => {
-                if (released) {
-                    return;
-                }
-                released = true;
-                original.release();
-            },
-        },
-        stop: () => undefined,
-    };
-}
-
-function observePresetReady(intent: Owner['intent']): Promise<PresetReadyOutcome> {
-    return (intent.ready ?? Promise.resolve()).then(
-        (): PresetReadyOutcome => ({ status: 'ready' }),
-        (error: unknown): PresetReadyOutcome => ({ status: 'failed', error })
-    );
-}
-
-function releaseRequest(request: PreviewRequest, preserveTerminal = false): void {
-    request.phase = 'settled';
-    if (request.preset && !preserveTerminal) {
-        request.preset.phase = 'revoked';
-    }
-    try {
-        request.owner?.stop();
-    } finally {
-        request.owner?.intent.release();
-    }
-}
 
 type PreviewState = {
     requestRef: RefObject<PreviewRequest | 'unmounted' | null>;
@@ -153,12 +116,12 @@ function abortPreview(state: PreviewState, owner: Owner): void {
     }
 }
 
-function admitPreview(state: PreviewState): Owner | null {
+function admitPreview(state: PreviewState, library = false): Owner | null {
     const previous = state.requestRef.current;
     if (previous === 'unmounted') {
         return null;
     }
-    const request: PreviewRequest = { phase: 'admitting', owner: null, preset: null };
+    const request: PreviewRequest = { phase: 'admitting', owner: null, preset: null, library };
     // Teardown and engine admission can synchronously start a newer hook request.
     state.requestRef.current = request;
     if (previous) {
@@ -253,6 +216,7 @@ function startPreviewBuffer(
         onFailure?: PreviewFailure;
         schedule?: PreviewSchedule;
         libraryGainRef?: RefObject<number>;
+        route?: 'cue';
     } = {}
 ): ReturnType<typeof playAudioBufferPreview> {
     const {
@@ -260,6 +224,7 @@ function startPreviewBuffer(
         onFailure = (currentOwner, error) => reportPreviewFailure(state, currentOwner, error),
         schedule,
         libraryGainRef,
+        route,
     } = options;
     if (!isCurrentPreview(state, owner)) {
         return null;
@@ -270,6 +235,9 @@ function startPreviewBuffer(
         intent: playbackIntent,
         onEnded: () => finishPreview(state, owner),
     };
+    if (route) {
+        input.route = route;
+    }
     if (schedule) {
         input.schedule = schedule;
     }
@@ -351,10 +319,10 @@ function playPreview(
     state: PreviewState,
     id: string,
     source: Parameters<PreviewHandle['play']>[1],
-    options: { schedule?: PreviewSchedule; libraryGainRef?: RefObject<number> } = {}
+    options: { schedule?: PreviewSchedule; libraryGainRef?: RefObject<number>; owner?: Owner; route?: 'cue' } = {}
 ): void {
-    const { schedule, libraryGainRef } = options;
-    const owner = admitPreview(state);
+    const { schedule, libraryGainRef, route } = options;
+    const owner = options.owner ?? admitPreview(state);
     if (owner === null) {
         return;
     }
@@ -370,12 +338,12 @@ function playPreview(
             reportPreviewFailure(state, currentOwner, error, 'Could not start the synced sample preview.');
         state.setPlayingId(id);
         void resumePreviewContext(state, owner, onFailure)
-            .then(() => startPreviewBuffer(state, owner, id, source, { schedule, onFailure, libraryGainRef }))
+            .then(() => startPreviewBuffer(state, owner, id, source, { schedule, onFailure, libraryGainRef, route }))
             .catch((error: unknown) => onFailure(owner, error));
         return;
     }
     void resumePreviewContext(state, owner);
-    startPreviewBuffer(state, owner, id, source, { libraryGainRef });
+    startPreviewBuffer(state, owner, id, source, { libraryGainRef, route });
 }
 
 function playPreviewTone(state: PreviewState, id: string, frequency: number, durationSec: number): void {
@@ -399,10 +367,10 @@ async function playPreviewFile(
     state: PreviewState,
     id: string,
     file: File,
-    options: { schedule?: PreviewSchedule; libraryGainRef?: RefObject<number> } = {}
+    options: { schedule?: PreviewSchedule; libraryGainRef?: RefObject<number>; owner?: Owner; route?: 'cue' } = {}
 ): Promise<void> {
-    const { schedule, libraryGainRef } = options;
-    const owner = admitPreview(state);
+    const { schedule, libraryGainRef, route } = options;
+    const owner = options.owner ?? admitPreview(state);
     if (owner === null) {
         return;
     }
@@ -423,7 +391,7 @@ async function playPreviewFile(
         }
         const buffer = await getAudioContext().decodeAudioData(bytes);
         if (isCurrentPreview(state, owner)) {
-            startPreviewBuffer(state, owner, id, buffer, { schedule, onFailure, libraryGainRef });
+            startPreviewBuffer(state, owner, id, buffer, { schedule, onFailure, libraryGainRef, route });
         }
     } catch (error: unknown) {
         if (onFailure) {
@@ -455,6 +423,38 @@ export const usePreviewAudio = (): SidebarPreviewHandle => {
         return () => unmountPreview({ requestRef, setPlayingId });
     }, []);
     const state = { requestRef, setPlayingId };
+    useEffect(() => {
+        let previous = auditionOutputStore.value;
+        return auditionOutputStore.subscribe((next) => {
+            if (next === previous) return;
+            previous = next;
+            const request = requestRef.current;
+            if (request && request !== 'unmounted' && request.library)
+                retireRequest({ requestRef, setPlayingId }, request);
+        });
+    }, []);
+    const beginLibrary = (): ReturnType<LibraryPreviewHandle['begin']> => {
+        const owner = admitPreview(state, true);
+        if (!owner) return null;
+        let route: 'cue' | undefined;
+        if (auditionOutputStore.value === 'cue') {
+            const original = owner.intent;
+            if (!audioEngine.admitCuePreview(original)) {
+                retireRequest(state, owner.request);
+                return null;
+            }
+            route = 'cue';
+            owner.intent = { ...original, isCurrent: () => audioEngine.isCuePreviewCurrent(original) };
+        }
+        return {
+            signal: owner.intent.signal,
+            isCurrent: () => isCurrentPreview(state, owner),
+            play: (id, source, schedule) => playPreview(state, id, source, { owner, schedule, libraryGainRef, route }),
+            playFile: (id, file, schedule) =>
+                playPreviewFile(state, id, file, { owner, schedule, libraryGainRef, route }),
+            stop: () => retireRequest(state, owner.request),
+        };
+    };
     const prepareSync: LibraryPreviewHandle['prepareSync'] = (sourceBpm) =>
         prepareTempoSyncedPreview(sourceBpm, (reason) => notifyUser(SYNC_UNAVAILABLE_MESSAGES[reason], 'warning'));
     return {
@@ -474,8 +474,7 @@ export const usePreviewAudio = (): SidebarPreviewHandle => {
                 }
             },
             prepareSync,
-            play: (id, source, schedule) => playPreview(state, id, source, { schedule, libraryGainRef }),
-            playFile: (id, file, schedule) => playPreviewFile(state, id, file, { schedule, libraryGainRef }),
+            begin: beginLibrary,
             stop: () => stopPreview(state),
         },
         prepareSync,

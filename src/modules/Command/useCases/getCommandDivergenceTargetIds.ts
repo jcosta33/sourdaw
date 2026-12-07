@@ -395,6 +395,7 @@ const extraTargetsByActionType: {
     compareToReference: noExtraTargets,
     toggleControlRoomMono: noExtraTargets,
     toggleControlRoomDim: noExtraTargets,
+    setAuditionOutput: noExtraTargets,
     switchMonitor: noExtraTargets,
     getMentorTips: noExtraTargets,
     searchSamples: noExtraTargets,

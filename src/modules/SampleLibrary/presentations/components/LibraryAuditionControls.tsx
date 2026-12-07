@@ -5,6 +5,8 @@ import { Row, Stack } from '#/components/layout';
 
 import { type SampleRecord } from '../../models/LibraryTypes';
 
+import { AuditionOutputControl } from './AuditionOutputControl';
+
 export type SourceBpmStatus = 'unknown' | 'invalid' | undefined;
 
 export function getSourceBpmStatus(enabled: boolean, draft: string, bpm: number | undefined): SourceBpmStatus {
@@ -53,6 +55,7 @@ export const LibraryAuditionControls = ({
 
     return (
         <Stack gap={0.5} shrink={false} className="px-2 pb-1 text-xs text-muted-foreground">
+            <AuditionOutputControl />
             <label className="flex items-center gap-1.5">
                 Audition level
                 <input
