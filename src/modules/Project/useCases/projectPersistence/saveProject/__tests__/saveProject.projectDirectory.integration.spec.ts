@@ -2032,7 +2032,9 @@ describe('project directory save and cold Recent open', () => {
         const manifest = Uint8Array.from(runtime.directory.files.get('manifest.json')!);
         let manifestReads = 0;
         runtime.directory.beforeRead = async (fileName) => {
-            if (fileName === 'manifest.json') manifestReads++;
+            if (fileName === 'manifest.json') {
+                manifestReads++;
+            }
         };
         expect(await runtime.project.saveProject({ requestFolderSelection: true })).toBe(false);
         expect(manifestReads).toBe(0);
@@ -2070,11 +2072,14 @@ describe('project directory save and cold Recent open', () => {
             const hash = `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
             const name = `asset.${hash.slice(7)}.bin`;
             let current = true;
+            let sourceReads = 0;
+            let writeAttempts = 0;
             const source = new Blob([bytes]);
             Object.defineProperty(source, 'slice', {
                 configurable: true,
                 value: (start: number, end: number) => ({
                     arrayBuffer: async () => {
+                        sourceReads++;
                         if (boundary === 'before-create' && current) {
                             current = false;
                         }
@@ -2085,6 +2090,7 @@ describe('project directory save and cold Recent open', () => {
             const media = await runtime.directory.getDirectoryHandle('media');
             media.writeRange = async (path) => {
                 if (boundary === 'after-write' && path === name) {
+                    writeAttempts++;
                     current = false;
                 }
             };
@@ -2105,6 +2111,7 @@ describe('project directory save and cold Recent open', () => {
             current = true;
             media.writeRange = undefined;
             if (boundary === 'before-create') {
+                expect(sourceReads).toBe(1);
                 expect(media.files.has(name)).toBe(false);
                 // The cancelled source must stop cancelling before the legitimate retry.
                 Object.defineProperty(source, 'slice', {
@@ -2115,6 +2122,7 @@ describe('project directory save and cold Recent open', () => {
                 await expect(save()).resolves.toMatchObject({ projectId: runtime.projectId });
                 expect(media.files.get(name)).toEqual(bytes);
             } else {
+                expect(writeAttempts).toBe(1);
                 const handle = await media.getFileHandle(name);
                 expect((await handle.getFile()).size).toBe(0);
                 await expect(save()).rejects.toThrow();
