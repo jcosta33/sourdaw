@@ -28,8 +28,10 @@ const clock = {
 
 function publishAnchor(changes: TempoChange[]): void {
     tempoMapStore.set({ changes });
+    const state = transportStore.value!;
     schedulerSession.browserPreviewClock = {
-        epoch: schedulerSession.discontinuityEpoch,
+        relocationEpoch: schedulerSession.previewRelocationEpoch,
+        loop: state.isLooping ? { start: state.loopStart, end: state.loopEnd } : null,
         tempo: 100,
         tempoChanges: tempoMapStore.value!.changes,
     };
@@ -109,11 +111,208 @@ describe('prepareTempoSyncedPreview', () => {
         expect(onUnavailable).toHaveBeenCalledExactlyOnceWith('native-output');
     });
 
-    it('refuses an engaged project loop', () => {
-        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 100, isLooping: true, loopEnd: 16 });
-        const onUnavailable = vi.fn();
-        expect(prepareTempoSyncedPreview(120, onUnavailable)).toBeNull();
-        expect(onUnavailable).toHaveBeenCalledExactlyOnceWith('looping');
+    it('launches on the next physical bar inside an engaged loop', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments).toEqual([
+            { startTime: 552_003 / sampleRate, endTime: 1_012_803 / sampleRate, sourceOffset: 0, playbackRate: 5 / 6 },
+        ]);
+    });
+
+    it('launches on the next pass after the outgoing final bar', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        playheadClockRef.beat = 7.9;
+        publishAnchor([]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments).toEqual([
+            { startTime: 598_083 / sampleRate, endTime: 1_058_883 / sampleRate, sourceOffset: 0, playbackRate: 5 / 6 },
+        ]);
+    });
+
+    it('keeps a queued preview across natural wraps and cancels a real relocation', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([]);
+        const stop = vi.fn();
+        const schedule = requireSchedule();
+        advanceSchedulerDiscontinuityEpoch(true);
+        const programme = schedule({ ...clock, stop });
+        dispose = programme?.dispose;
+        expect(programme?.segments).toHaveLength(1);
+        advanceSchedulerDiscontinuityEpoch(true);
+        expect(stop).not.toHaveBeenCalled();
+        advanceSchedulerDiscontinuityEpoch();
+        expect(stop).toHaveBeenCalledOnce();
+    });
+
+    it('refuses a changed cycle until its new clock is committed', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(120, unavailable)).toBeNull();
+        expect(unavailable).toHaveBeenCalledWith('clock');
+        publishAnchor([]);
+        expect(prepareTempoSyncedPreview(120, unavailable)).toBeTypeOf('function');
+    });
+
+    it('refuses a cut bar at the loop end even when a meter change opens there', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 6,
+        });
+        timeSignatureMapStore.set({ changes: [{ id: 'cut', beat: 6, numerator: 3, denominator: 4 }] });
+        publishAnchor([]);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
+        expect(unavailable).toHaveBeenCalledWith('looping');
+    });
+
+    it.each([10.04, 10.2])('uses a pending seam on either side of its audio instant at %s', (currentTime) => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        playheadClockRef.beat = 7.9;
+        publishAnchor([]);
+        playheadClockRef.pendingLoopSeam = {
+            generation: schedulerSession.generation,
+            anchorBeat: 7.9,
+            anchorAudioTimeSeconds: 10 + offset,
+            tempo: 100,
+            tempoMapChanges: [],
+            audioTimeSeconds: 10.06 + offset,
+            loopStart: 0,
+            loopEnd: 8,
+            passIndex: 1,
+        };
+        const programme = requireSchedule()({ ...clock, currentTime });
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]?.startTime).toBe(598_083 / sampleRate);
+    });
+
+    it('uses the committed seam frame instead of reconstructing the outgoing anchor', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        playheadClockRef.beat = 7.5;
+        publishAnchor([]);
+        playheadClockRef.pendingLoopSeam = {
+            generation: schedulerSession.generation,
+            anchorBeat: 7.5,
+            anchorAudioTimeSeconds: 10 + offset,
+            tempo: 100,
+            tempoMapChanges: [],
+            audioTimeSeconds: 10.3 + 4 / sampleRate,
+            loopStart: 0,
+            loopEnd: 8,
+            passIndex: 1,
+        };
+        const programme = requireSchedule()({ ...clock, currentTime: 10.1 });
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]?.startTime).toBe(494_404 / sampleRate);
+    });
+
+    it('allows a mixed run-up when the selected bar lies inside a constant cycle', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 8,
+            loopEnd: 16,
+        });
+        playheadClockRef.beat = 7;
+        publishAnchor([
+            { id: 'early', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'cycle', beat: 8, tempo: 100, curve: 'instant' },
+        ]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]?.startTime).toBe(504_003 / sampleRate);
+    });
+
+    it('stops queued sound on a loop edit and admits a successor after clock commit', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([]);
+        const stop = vi.fn();
+        const programme = requireSchedule()({ ...clock, stop });
+        dispose = programme?.dispose;
+        transportStore.set({ ...transportStore.value!, loopEnd: 12 });
+        expect(stop).toHaveBeenCalledOnce();
+        dispose?.();
+        publishAnchor([]);
+        expect(requireSchedule()(clock)?.segments).toHaveLength(1);
+    });
+
+    it('refuses held clocks and cycles with a tempo change', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'step', beat: 4, tempo: 120, curve: 'instant' },
+        ]);
+        const unavailable = vi.fn();
+        playheadClockRef.hold = { generation: schedulerSession.generation, beat: 1.5 };
+        expect(prepareTempoSyncedPreview(120, unavailable)).toBeNull();
+        expect(unavailable).toHaveBeenLastCalledWith('clock');
+        playheadClockRef.hold = null;
+        expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
+        expect(unavailable).toHaveBeenLastCalledWith('looping');
     });
 
     it('rejects the outgoing ticket if the scheduler relocated while the file was loading', () => {

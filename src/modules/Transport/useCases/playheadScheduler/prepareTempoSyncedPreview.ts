@@ -20,6 +20,7 @@ import { tempoMapStore } from '../../stores/tempoMapStore';
 import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 import { transportStore } from '../../stores/transportStore';
 
+import { planLoopPreview } from './planLoopPreview';
 import { SCHEDULE_AHEAD_SECONDS } from './projectLoopSeamWindow';
 import { schedulerSession } from './schedulerSession';
 
@@ -53,9 +54,14 @@ function hasCommittedBrowserClock(tempo: number): boolean {
     return (
         playheadClockRef.hold === null &&
         playheadClockRef.generation === schedulerSession.generation &&
-        playheadClockRef.pendingLoopSeam === null &&
         anchor !== null &&
-        anchor.epoch === schedulerSession.discontinuityEpoch &&
+        anchor.relocationEpoch === schedulerSession.previewRelocationEpoch &&
+        valuesEqual(
+            anchor.loop,
+            transportStore.value?.isLooping
+                ? { start: transportStore.value.loopStart, end: transportStore.value.loopEnd }
+                : null
+        ) &&
         anchor.tempo === tempo &&
         valuesEqual(anchor.tempoChanges, tempoMapStore.value?.changes ?? null)
     );
@@ -68,9 +74,6 @@ function readClockRefusal(): UnavailableReason | null {
     }
     if (readNativeEngineStatus().audibleCarrier || readNativeEnginePlayheadSeconds() !== null) {
         return 'native-output';
-    }
-    if (transport.isLooping) {
-        return 'looping';
     }
     if (!hasCommittedBrowserClock(transport.tempo)) {
         return 'clock';
@@ -142,14 +145,21 @@ export function prepareTempoSyncedPreview(
         return null;
     }
 
+    const transport = transportStore.value;
+    if (!transport) {
+        onUnavailable('clock');
+        return null;
+    }
     const generation = schedulerSession.generation;
-    const epoch = schedulerSession.discontinuityEpoch;
+    const epoch = schedulerSession.previewRelocationEpoch;
+    const loop = transport.isLooping ? { start: transport.loopStart, end: transport.loopEnd } : null;
     const clickTiming = timing;
     function matchesClick(): boolean {
         const transport = transportStore.value;
         return (
             generation === schedulerSession.generation &&
-            epoch === schedulerSession.discontinuityEpoch &&
+            epoch === schedulerSession.previewRelocationEpoch &&
+            valuesEqual(loop, transport?.isLooping ? { start: transport.loopStart, end: transport.loopEnd } : null) &&
             transport?.tempo === clickTiming.tempo &&
             transport.timeSignatureNumerator === clickTiming.numerator &&
             transport.timeSignatureDenominator === clickTiming.denominator &&
@@ -165,7 +175,23 @@ export function prepareTempoSyncedPreview(
             onUnavailable(unavailable);
             return null;
         }
-        const segments = planSegments(timing, sourceBpm, preview);
+        const segments =
+            loop !== null
+                ? planLoopPreview({
+                      changes: timing.changes ?? [],
+                      meterChanges: timing.meterChanges ?? [],
+                      tempo: timing.tempo,
+                      numerator: timing.numerator,
+                      denominator: timing.denominator,
+                      loopStart: loop.start,
+                      loopEnd: loop.end,
+                      sourceBpm,
+                      bufferDuration: preview.bufferDuration,
+                      sampleRate: preview.sampleRate,
+                      currentTime: preview.currentTime,
+                      lead: SCHEDULE_AHEAD_SECONDS,
+                  })
+                : planSegments(timing, sourceBpm, preview);
         if (typeof segments === 'string') {
             onUnavailable(segments);
             return null;
