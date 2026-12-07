@@ -6,7 +6,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
-import { MACOS_MINIMUM_SYSTEM_VERSION, type ElectronReleaseTarget } from './electronRuntimeContract.ts';
+import {
+    MACOS_ELECTRON_FFMPEG_PATH,
+    MACOS_MINIMUM_SYSTEM_VERSION,
+    type ElectronReleaseTarget,
+} from './electronRuntimeContract.ts';
 import { formatSemanticVersion, parseSemanticVersion } from './releaseVersion.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
@@ -19,7 +23,7 @@ const SOURCE_REVISION = /^[0-9a-f]{40}$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
 const RENDERER_URL = 'app://sourdaw/';
 const FFMPEG_PATHS = {
-    darwin: 'Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib',
+    darwin: MACOS_ELECTRON_FFMPEG_PATH,
     win32: 'ffmpeg.dll',
     linux: 'libffmpeg.so',
 } as const;
@@ -241,48 +245,68 @@ function git(cwd: string, args: string[], env: NodeJS.ProcessEnv): string {
     });
 }
 
-async function expectedRuntime(revision: string, platform: string, arch: string) {
+function gitBytes(cwd: string, args: string[], env: NodeJS.ProcessEnv): Buffer {
+    return execFileSync('git', args, {
+        cwd,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: 8 * 1024 * 1024,
+    });
+}
+
+async function buildExpectedRuntime(revision: string, platform: string, arch: string) {
     const cwd = process.cwd();
-    const env = {
-        ...process.env,
+    const env: NodeJS.ProcessEnv = {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        TMPDIR: process.env.TMPDIR,
         GIT_CONFIG_NOSYSTEM: '1',
         GIT_ATTR_NOSYSTEM: '1',
         GIT_NO_REPLACE_OBJECTS: '1',
         GIT_NO_LAZY_FETCH: '1',
     };
-    delete env.GIT_DIR;
-    delete env.GIT_WORK_TREE;
-    delete env.GIT_CONFIG;
-    delete env.GIT_CONFIG_COUNT;
-    git(cwd, ['cat-file', '-e', `${revision}^{commit}`], env);
-    const source = git(cwd, ['show', `${revision}:public/legal/ELECTRON-SOURCES.json`], env);
-    const contract = JSON.parse(source) as RuntimeContract;
-    const target = contract.targets.find((item) => item.platform === platform && item.arch === arch);
-    if (!target || !/^[0-9a-f]{40}$/u.test(contract.revision) || !/^[0-9a-f]{40}$/u.test(contract.ffmpeg.revision))
-        fail('strict provenance: invalid pinned runtime contract');
-    const prefix = platform === 'darwin' ? 'Contents/Resources/legal/' : 'resources/legal/';
-    const tree = git(cwd, ['ls-tree', '-rz', '--full-tree', revision, 'public/legal'], env);
-    const paths = tree
-        .split('\0')
-        .filter(Boolean)
-        .map((row) => {
-            const match = /^(100644|100755) blob [0-9a-f]{40}\tpublic\/legal\/(.+)$/u.exec(row);
-            if (!match) fail('strict provenance: unsupported legal tree entry');
-            return match[2]!;
-        });
+    const sourceCommonDir = git(cwd, ['rev-parse', '--git-common-dir'], env).trim();
+    const sourceObjects = join(
+        sourceCommonDir.startsWith('/') ? sourceCommonDir : join(cwd, sourceCommonDir),
+        'objects'
+    );
     const temp = await mkdtemp(join(tmpdir(), 'desktop-provenance-'));
     try {
         const bare = join(temp, 'repo.git');
-        git(cwd, ['init', '--bare', '--template=', bare], env);
-        const objects = git(cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'objects'], env).trim();
-        const isolated = { ...env, GIT_DIR: bare, GIT_OBJECT_DIRECTORY: objects };
-        const result: Record<string, string> = {};
+        git(temp, ['init', '--bare', '--template=', bare], env);
+        const isolated = { ...env, GIT_DIR: bare, GIT_OBJECT_DIRECTORY: sourceObjects };
+        const resolved = git(temp, ['rev-parse', `${revision}^{commit}`], isolated).trim();
+        if (resolved !== revision) fail('strict provenance: expected revision must name an exact Git commit');
+        const source = git(temp, ['show', `${revision}:public/legal/ELECTRON-SOURCES.json`], isolated);
+        const contract = parseJsonWithUniqueKeys<RuntimeContract>(source, 'pinned Electron runtime contract');
+        const matchingTargets = contract.targets.filter((item) => item.platform === platform && item.arch === arch);
+        const target = matchingTargets[0];
+        if (
+            matchingTargets.length !== 1 ||
+            !/^[0-9a-f]{40}$/u.test(contract.revision) ||
+            !/^[0-9a-f]{40}$/u.test(contract.ffmpeg.revision) ||
+            !SHA256.test(contract.licenseSha256) ||
+            !target ||
+            !SHA256.test(target.noticesSha256)
+        )
+            fail('strict provenance: invalid pinned runtime contract');
+        const prefix = platform === 'darwin' ? 'Contents/Resources/legal/' : 'resources/legal/';
+        const tree = git(temp, ['ls-tree', '-rz', '--full-tree', revision, 'public/legal'], isolated);
+        const paths = tree
+            .split('\0')
+            .filter(Boolean)
+            .map((row) => {
+                const match = /^(100644|100755) blob [0-9a-f]{40}\tpublic\/legal\/(.+)$/u.exec(row);
+                if (!match) fail('strict provenance: unsupported legal tree entry');
+                return match[2]!;
+            });
+        const result = new Map<string, string>();
         for (const path of paths) {
             const attrs = git(
-                cwd,
+                temp,
                 [
                     '-c',
-                    `core.attributesFile=${process.platform === 'win32' ? 'NUL' : '/dev/null'}`,
+                    `core.attributesFile=${join(temp, 'no-attributes')}`,
                     'check-attr',
                     '--source',
                     revision,
@@ -298,16 +322,32 @@ async function expectedRuntime(revision: string, platform: string, arch: string)
                 ],
                 isolated
             );
-            if (
-                /filter\0(?!unspecified\0|unset\0)|ident\0(?!unspecified\0|unset\0)|working-tree-encoding\0(?!unspecified\0|unset\0)/u.test(
-                    attrs
-                )
-            )
-                fail('strict provenance: unsupported legal checkout transform');
+            const attributes = attrs.split('\0');
+            for (let index = 1; index < attributes.length; index += 3) {
+                const attribute = attributes[index];
+                const value = attributes[index + 1];
+                const allowed =
+                    attribute === 'filter' || attribute === 'ident' || attribute === 'working-tree-encoding'
+                        ? value === 'unspecified' || value === 'unset'
+                        : attribute === 'text'
+                          ? value === 'unspecified' || value === 'unset' || value === 'auto'
+                          : attribute === 'eol'
+                            ? value === 'unspecified' || value === 'unset' || value === 'lf' || value === 'crlf'
+                            : attribute === 'crlf'
+                              ? value === 'unspecified' ||
+                                value === 'unset' ||
+                                value === 'input' ||
+                                value === 'true' ||
+                                value === 'false'
+                              : false;
+                if (!allowed) fail(`strict provenance: unsupported ${String(attribute)} legal checkout transform`);
+            }
             const args =
                 platform === 'win32'
                     ? [
                           '--attr-source=' + revision,
+                          '-c',
+                          `core.attributesFile=${join(temp, 'no-attributes')}`,
                           '-c',
                           'core.autocrlf=true',
                           'cat-file',
@@ -315,16 +355,31 @@ async function expectedRuntime(revision: string, platform: string, arch: string)
                           `${revision}:public/legal/${path}`,
                       ]
                     : ['cat-file', 'blob', `${revision}:public/legal/${path}`];
-            result[prefix + path] = createHash('sha256')
-                .update(git(cwd, args, isolated))
-                .digest('hex');
+            result.set(
+                prefix + path,
+                createHash('sha256')
+                    .update(gitBytes(temp, args, isolated))
+                    .digest('hex')
+            );
         }
-        result[prefix + 'electron-LICENSE.txt'] = contract.licenseSha256;
-        result[prefix + 'electron-LICENSES.chromium.html'] = target.noticesSha256;
+        result.set(prefix + 'electron-LICENSE.txt', contract.licenseSha256);
+        result.set(prefix + 'electron-LICENSES.chromium.html', target.noticesSha256);
         return { contract, files: result };
     } finally {
         await rm(temp, { recursive: true, force: true });
     }
+}
+
+const runtimeExpectations = new Map<string, ReturnType<typeof buildExpectedRuntime>>();
+
+function expectedRuntime(revision: string, platform: string, arch: string) {
+    const key = `${revision}:${platform}:${arch}`;
+    let expectation = runtimeExpectations.get(key);
+    if (expectation === undefined) {
+        expectation = buildExpectedRuntime(revision, platform, arch);
+        runtimeExpectations.set(key, expectation);
+    }
+    return expectation;
 }
 
 function checkReceipt(
@@ -375,9 +430,10 @@ function checkReceipt(
             fail(`${label}: invalid runtime provenance file paths`);
         const fixed = observed.filter((entry) => isRecord(entry) && entry.path !== wantedFfmpeg);
         if (
-            fixed.length !== Object.keys(expected).length ||
+            fixed.length !== expected.size ||
             fixed.some(
-                (entry) => !isRecord(entry) || typeof entry.path !== 'string' || expected[entry.path] !== entry.sha256
+                (entry) =>
+                    !isRecord(entry) || typeof entry.path !== 'string' || expected.get(entry.path) !== entry.sha256
             )
         )
             fail(`${label}: runtime legal provenance does not match pinned source`);
@@ -432,15 +488,17 @@ async function main(args: readonly string[]): Promise<void> {
         process.stdout.write(`${usage}\n`);
         return;
     }
-    const flags = args.filter((arg) => arg.startsWith('--'));
-    const assemble = flags.includes('--print-manifest');
-    const strict = flags.includes('--strict');
-    if (
-        flags.some((flag) => flag !== '--strict' && flag !== '--print-manifest') ||
-        new Set(flags).size !== flags.length
-    )
-        fail(usage);
-    const positional = args.filter((arg) => !arg.startsWith('--'));
+    let index = 0;
+    let assemble = false;
+    let strict = false;
+    while (args[index] === '--strict' || args[index] === '--print-manifest') {
+        const flag = args[index];
+        if (flag === '--strict' && !strict) strict = true;
+        else if (flag === '--print-manifest' && !assemble) assemble = true;
+        else fail(usage);
+        index += 1;
+    }
+    const positional = args.slice(index);
     const [root, version, revision] = positional;
     if (positional.length !== 3 || root === undefined || version === undefined || revision === undefined) {
         fail(usage);
