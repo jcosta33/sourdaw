@@ -223,6 +223,26 @@ describe('prepareTempoSyncedPreview', () => {
         expect(unavailable).toHaveBeenCalledExactlyOnceWith('looping');
     });
 
+    it('counts every tempo span against the expansion ceiling', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 0.003,
+        });
+        playheadClockRef.beat = 0;
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'first', beat: 0.001, tempo: 125, curve: 'instant' },
+            { id: 'second', beat: 0.002, tempo: 150, curve: 'instant' },
+        ]);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(120, unavailable)?.({ ...clock, bufferDuration: 2.1 })).toBeNull();
+        expect(unavailable).toHaveBeenCalledExactlyOnceWith('looping');
+    });
+
     it('launches after the step at the next loop start and continues across both rates', () => {
         transportStore.set({
             ...defaultTransportState,

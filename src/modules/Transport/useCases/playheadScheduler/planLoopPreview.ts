@@ -193,55 +193,66 @@ const MAX_PREVIEW_SEGMENTS = 4096;
 type Segment = { startTime: number; endTime: number; sourceOffset: number; playbackRate: number };
 type LaunchGeometry = { boundary: number; startTime: number; spans: Span[] };
 
-function planSteppedCycle(input: LoopPlan, geometry: LaunchGeometry) {
+type Pass = { start: number; end: number; consumed: number; elapsed: number; ends: number[] };
+type SpanPlan = { input: LoopPlan; geometry: LaunchGeometry; segments: Segment[] };
+
+function appendPass(plan: SpanPlan, pass: Pass): 'source-tempo' | null {
+    const { input, geometry, segments } = plan;
+    const { changes, tempo, sourceBpm, sampleRate } = input;
     const { boundary, startTime, spans } = geometry;
-    const { changes, loopStart, loopEnd, tempo, sourceBpm, bufferDuration, sampleRate } = input;
+    for (const [index, span] of spans.entries()) {
+        const fromBeat = Math.max(pass.start, index === 0 ? Math.min(boundary, span.fromBeat) : span.fromBeat);
+        const toBeat = Math.min(pass.end, span.toBeat);
+        if (toBeat <= fromBeat) continue;
+        const playbackRate = span.tempo / sourceBpm;
+        if (!Number.isFinite(playbackRate) || playbackRate !== boundStretchRatio(playbackRate)) return 'source-tempo';
+        const previous = segments.at(-1);
+        let startFrame = Math.round(startTime * sampleRate);
+        if (previous) startFrame = Math.round(previous.endTime * sampleRate);
+        let endSeconds = pass.ends[index];
+        if (toBeat !== span.toBeat || endSeconds === undefined) {
+            endSeconds = secondsBetweenBeats(changes, pass.start, toBeat, tempo);
+        }
+        const endFrame = Math.round((startTime + pass.elapsed + endSeconds) * sampleRate);
+        if (endFrame > startFrame) {
+            segments.push({
+                startTime: startFrame / sampleRate,
+                endTime: endFrame / sampleRate,
+                sourceOffset: secondsBetweenBeats([], 0, pass.consumed + (fromBeat - pass.start), sourceBpm),
+                playbackRate,
+            });
+        }
+    }
+    return null;
+}
+
+function planSteppedCycle(input: LoopPlan, geometry: LaunchGeometry) {
+    const { boundary, spans } = geometry;
+    const { changes, loopStart, loopEnd, tempo, sourceBpm, bufferDuration } = input;
     const sourceBeats = beatAtSecondsFromAnchor([], 0, bufferDuration, sourceBpm);
     const firstLength = loopEnd - boundary;
     const cycleLength = loopEnd - loopStart;
     const passCount = 1 + Math.ceil(Math.max(0, sourceBeats - firstLength) / cycleLength);
-    if (!Number.isFinite(passCount) || passCount * spans.length > MAX_PREVIEW_SEGMENTS) {
-        return 'looping' as const;
-    }
+    if (!Number.isFinite(passCount) || passCount * spans.length > MAX_PREVIEW_SEGMENTS) return 'looping' as const;
     const firstSeconds = secondsBetweenBeats(changes, boundary, loopEnd, tempo);
     const cycleSeconds = secondsBetweenBeats(changes, loopStart, loopEnd, tempo);
     const firstEnds = spans.map(({ toBeat }) => secondsBetweenBeats(changes, boundary, toBeat, tempo));
     const cycleEnds = spans.map(({ toBeat }) => secondsBetweenBeats(changes, loopStart, toBeat, tempo));
-    const segments: Segment[] = [];
+    const plan: SpanPlan = { input, geometry, segments: [] };
     for (let index = 0; index < passCount; index++) {
         const first = index === 0;
-        const passStart = first ? boundary : loopStart;
+        const start = first ? boundary : loopStart;
         const consumed = first ? 0 : firstLength + (index - 1) * cycleLength;
-        const passEnd = Math.min(loopEnd, passStart + sourceBeats - consumed);
-        const elapsed = first ? 0 : firstSeconds + (index - 1) * cycleSeconds;
-        for (const [spanIndex, span] of spans.entries()) {
-            const fromBeat = Math.max(passStart, span === spans[0] ? Math.min(boundary, span.fromBeat) : span.fromBeat);
-            const toBeat = Math.min(passEnd, span.toBeat);
-            if (toBeat <= fromBeat) continue;
-            const playbackRate = span.tempo / sourceBpm;
-            if (!Number.isFinite(playbackRate) || playbackRate !== boundStretchRatio(playbackRate)) {
-                return 'source-tempo' as const;
-            }
-            const previous = segments.at(-1);
-            const startFrame = previous
-                ? Math.round(previous.endTime * sampleRate)
-                : Math.round(startTime * sampleRate);
-            const fullSpanSeconds = first ? firstEnds[spanIndex] : cycleEnds[spanIndex];
-            const endSeconds =
-                toBeat === span.toBeat && fullSpanSeconds !== undefined
-                    ? fullSpanSeconds
-                    : secondsBetweenBeats(changes, passStart, toBeat, tempo);
-            const endFrame = Math.round((startTime + elapsed + endSeconds) * sampleRate);
-            if (endFrame > startFrame) {
-                segments.push({
-                    startTime: startFrame / sampleRate,
-                    endTime: endFrame / sampleRate,
-                    sourceOffset: secondsBetweenBeats([], 0, consumed + fromBeat - passStart, sourceBpm),
-                    playbackRate,
-                });
-            }
-        }
+        const pass: Pass = {
+            start,
+            consumed,
+            end: Math.min(loopEnd, start + (sourceBeats - consumed)),
+            elapsed: first ? 0 : firstSeconds + (index - 1) * cycleSeconds,
+            ends: first ? firstEnds : cycleEnds,
+        };
+        const refusal = appendPass(plan, pass);
+        if (refusal) return refusal;
     }
-    const [first, ...rest] = segments;
+    const [first, ...rest] = plan.segments;
     return first ? ([first, ...rest] as const) : ('clock' as const);
 }
