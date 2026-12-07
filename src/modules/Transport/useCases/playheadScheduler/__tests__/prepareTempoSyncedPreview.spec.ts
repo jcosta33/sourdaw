@@ -290,7 +290,9 @@ describe('prepareTempoSyncedPreview', () => {
         expect(stop).toHaveBeenCalledOnce();
         dispose?.();
         publishAnchor([]);
-        expect(requireSchedule()(clock)?.segments).toHaveLength(1);
+        const successor = requireSchedule()(clock);
+        dispose = successor?.dispose;
+        expect(successor?.segments).toHaveLength(1);
     });
 
     it('refuses held clocks and cycles with a tempo change', () => {
@@ -313,6 +315,24 @@ describe('prepareTempoSyncedPreview', () => {
         playheadClockRef.hold = null;
         expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
         expect(unavailable).toHaveBeenLastCalledWith('looping');
+    });
+
+    it('accepts a non-dyadic physical bar line as the loop start', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            timeSignatureNumerator: 1,
+            timeSignatureDenominator: 3,
+            isLooping: true,
+            loopStart: 20 / 3,
+            loopEnd: 28 / 3,
+        });
+        playheadClockRef.beat = 7;
+        publishAnchor([]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments).toHaveLength(1);
     });
 
     it('rejects the outgoing ticket if the scheduler relocated while the file was loading', () => {

@@ -47,12 +47,20 @@ export function planLoopPreview(input: LoopPlan) {
         !Number.isFinite(loopEnd) ||
         loopStart < 0 ||
         loopEnd <= loopStart ||
-        anchorBeat >= loopEnd
+        anchorBeat >= loopEnd ||
+        !Number.isFinite(anchorBeat) ||
+        !Number.isFinite(anchorTime) ||
+        !Number.isFinite(currentTime) ||
+        !Number.isFinite(sampleRate) ||
+        sampleRate <= 0 ||
+        !Number.isFinite(bufferDuration) ||
+        bufferDuration <= 0
     ) {
         return 'looping' as const;
     }
     const meter = getTimeSignatureSegmentAtBeat(meterChanges, loopStart, numerator, denominator);
-    const startsOnBar = readNextPhysicalBarBoundary({ beat: loopStart, includeCurrent: true }) === loopStart;
+    const startsOnBar =
+        meter.startBeat === loopStart || getBarAtBeat(meterChanges, loopStart, numerator, denominator).opensBar;
     const endsOnBar = getBarAtBeat(
         meterChanges.filter((change) => change.beat < loopEnd),
         loopEnd,
