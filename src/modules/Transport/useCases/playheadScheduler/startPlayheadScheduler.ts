@@ -2025,7 +2025,9 @@ export function startPlayheadScheduler(
                     windowBufferPool?.sources ?? schedulerSession.activeAudioSources,
                     current,
                     initial ? initialSchedulingAnchor : undefined,
-                    mediaOwnerTransition
+                    mediaOwnerTransition,
+                    undefined,
+                    !initial && !current.isLooping ? eventSchedulingAnchor : undefined
                 );
             } else {
                 loopAudioSchedule.recoverMappedWindow(

@@ -251,6 +251,54 @@ describe('scheduleAudioClips', () => {
         disposeAudioClipScheduling();
     });
 
+    it('maps a rolling clip against the tick frame while clamping to the latest audio time', () => {
+        const source = makeFakeSource();
+        mockCreateBufferSource.mockReturnValue(source as unknown as AudioBufferSourceNode);
+        mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+        mockResolveClips.mockReturnValue([makeAudioClip({ startBeat: 4, endBeat: 8 })] as never);
+        trackStoreState.value = { tracks: [makeAudioTrack([])] };
+        const tick = 480000 / 48000;
+        vi.mocked(getCurrentTime).mockReturnValue((480000 + 256) / 48000);
+        scheduleAudioClips(
+            3.9,
+            4.1,
+            3.8,
+            new Set(),
+            new Set(),
+            [],
+            defaultTransportState,
+            undefined,
+            false,
+            undefined,
+            tick
+        );
+        expect(Math.round(source.start.mock.calls[0]![0] * 48000)).toBe(484800);
+    });
+
+    it('clamps a rolling source to the latest clock after its mapped start has passed', () => {
+        const source = makeFakeSource();
+        mockCreateBufferSource.mockReturnValue(source as unknown as AudioBufferSourceNode);
+        mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+        mockResolveClips.mockReturnValue([makeAudioClip({ startBeat: 4, endBeat: 8 })] as never);
+        trackStoreState.value = { tracks: [makeAudioTrack([])] };
+        vi.mocked(getCurrentTime).mockReturnValue(10.2);
+        scheduleAudioClips(
+            3.9,
+            4.1,
+            3.8,
+            new Set(),
+            new Set(),
+            [],
+            defaultTransportState,
+            undefined,
+            false,
+            undefined,
+            10
+        );
+        expect(source.start.mock.calls[0]![0]).toBe(10.2);
+        expect(source.start.mock.calls[0]![1]).toBeCloseTo(0.1, 9);
+    });
+
     it('does not notify when there are no tracks', () => {
         trackStoreState.value = { tracks: [] };
         scheduleAudioClips(0, 4, 0, new Set(), new Set(), [], defaultTransportState);

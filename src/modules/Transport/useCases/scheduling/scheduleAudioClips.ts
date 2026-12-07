@@ -707,7 +707,8 @@ export function scheduleAudioClips(
     transport: TransportState,
     initialSchedulingAnchor?: number,
     mediaOwnerTransition = false,
-    onlyTrackId?: string
+    onlyTrackId?: string,
+    rollingSchedulingAnchor?: number
 ): void {
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
@@ -854,10 +855,12 @@ export function scheduleAudioClips(
         // the look-ahead the flat rate placed the clip at the wrong instant
         // and sized it wrongly, drifting against MIDI, which converts through
         // the map. Source entry is canonical seconds, or legacy beats read
-        // at the clip's start tempo.
+        // at the clip's start tempo. The rolling tick anchor shares the
+        // metronome clock without changing the initial window's media floor;
+        // the emitter still reads the current clock to clamp late starts.
         function beatToAudioTime(beat: number): number {
             return (
-                (initialSchedulingAnchor ?? getCurrentTime()) +
+                (initialSchedulingAnchor ?? rollingSchedulingAnchor ?? getCurrentTime()) +
                 secondsBetweenBeats(changes, accumulatedPosition, beat, transport.tempo) +
                 compensation
             );

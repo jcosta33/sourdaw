@@ -902,6 +902,19 @@ describe('startPlayheadScheduler', () => {
         expect(schedulerTimingDiagnostics.snapshot().ticksSettled).toBe(1);
     });
 
+    it('forwards the rolling tick clock to the ordinary audio window', async () => {
+        transportStoreState.value = playingState({ playheadPosition: 0 });
+        ctxTime.now = 10;
+        startPlayheadScheduler();
+        const worker = schedulerSession.worker as unknown as { onmessage: ((event: { data: unknown }) => void) | null };
+        ctxTime.now = 10 + 256 / 48000;
+        await runSchedulerTick(worker);
+        const metronomeCall = vi.mocked(scheduleMetronome).mock.calls.at(-1)!;
+        const audioCall = vi.mocked(scheduleAudioClips).mock.calls.at(-1)!;
+        expect(audioCall[10]).toBe(metronomeCall[4]);
+        expect(metronomeCall[4]).toBe(10 + 256 / 48000);
+    });
+
     it('skips a tick when a prior tick is still in flight', async () => {
         transportStoreState.value = playingState();
         // scheduleMidiNotes resolves on the next microtask; the second tick
