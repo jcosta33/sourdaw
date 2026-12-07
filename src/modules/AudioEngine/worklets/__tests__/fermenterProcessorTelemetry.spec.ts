@@ -73,6 +73,7 @@ class FermenterInstanceMock {
     advance_silence(): void {
         advanceSilence();
     }
+    free(): void {}
 }
 
 vi.mock('../../wasm/daw_dsp.js', () => ({
