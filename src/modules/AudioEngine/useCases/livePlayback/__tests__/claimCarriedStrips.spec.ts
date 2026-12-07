@@ -28,9 +28,7 @@ describe('claimCarriedStrips Cue authority', () => {
         claimCarriedStrips(strips);
         expect(boundary.setCueNativeOwned).toHaveBeenCalledWith(true);
         expect(boundary.setNativeCarriedTracks).toHaveBeenCalledWith(strips);
-        expect(boundary.setCueNativeOwned.mock.invocationCallOrder[0]).toBeLessThan(
-            boundary.setNativeCarriedTracks.mock.invocationCallOrder[0]
-        );
+        expect(boundary.setCueNativeOwned).toHaveBeenCalledBefore(boundary.setNativeCarriedTracks);
         claimCarriedStrips(new Set());
         await vi.waitFor(() => expect(boundary.setCueNativeOwned).toHaveBeenLastCalledWith(false));
         expect(nativeLiveGraphSession.carriedStripIds.size).toBe(0);
