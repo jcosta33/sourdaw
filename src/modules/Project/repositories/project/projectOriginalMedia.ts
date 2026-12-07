@@ -17,7 +17,7 @@ async function hashMediaWindows(
     source: { size?: number; slice?: (start: number, end: number) => { arrayBuffer: () => Promise<ArrayBuffer> } },
     byteLength: number,
     checkCurrent: () => void,
-    write?: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
+    write?: (bytes: Uint8Array<ArrayBuffer>) => void | Promise<void>
 ): Promise<string> {
     checkCurrent();
     if (source.size !== byteLength || !source.slice) {
@@ -47,7 +47,7 @@ async function verifyStoredMedia(
     file: ProjectFileSnapshot,
     entry: ProjectMediaFile,
     checkCurrent: () => void,
-    write?: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
+    write?: (bytes: Uint8Array<ArrayBuffer>) => void | Promise<void>
 ): Promise<void> {
     checkCurrent();
     if ((await hashMediaWindows(file, entry.byteLength, checkCurrent, write)) !== entry.sha256) {

@@ -511,7 +511,7 @@ async function readOriginalForReopen(
     const file = await openStoredFile(directory, entry, checkCurrent);
     let destination: Uint8Array | undefined;
     let offset = 0;
-    await projectOriginalMedia.verify(file, entry, checkCurrent, async (bytes) => {
+    await projectOriginalMedia.verify(file, entry, checkCurrent, (bytes) => {
         try {
             destination ??= new Uint8Array(entry.byteLength);
             destination.set(bytes, offset);
