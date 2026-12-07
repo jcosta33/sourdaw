@@ -288,7 +288,8 @@ impl From<&BusInfo> for BusDescription {
     }
 }
 
-/// What the component says about one audio bus before anything is negotiated.
+/// One declared audio row. The collected identity drives activation, while
+/// its fallback width is refreshed after negotiation for processing.
 struct DeclaredBus {
     description: Option<BusDescription>,
     channels: usize,
@@ -341,21 +342,48 @@ pub(crate) unsafe fn negotiate_bus_layout(
     let input_count = read_count(BusDirection::Input)?;
     let output_count = read_count(BusDirection::Output)?;
     // SAFETY: these counts just came from the initialised component.
-    let inputs = unsafe { declared_buses(component, BusDirection::Input, input_count) };
+    let mut inputs = unsafe { declared_buses(component, BusDirection::Input, input_count) };
     // SAFETY: likewise for the output count.
-    let outputs = unsafe { declared_buses(component, BusDirection::Output, output_count) };
+    let mut outputs = unsafe { declared_buses(component, BusDirection::Output, output_count) };
 
     // SAFETY: this fn's contract makes `processor` the audio processor of an
     // initialised, inactive component, the state `setBusArrangements` needs.
     unsafe { negotiate_main_pair(processor, &inputs, &outputs) };
 
-    // SAFETY: the processor is initialised by this fn's contract, which is
-    // all `getBusArrangement` needs.
+    let settled_input_count = read_count(BusDirection::Input)?;
+    let settled_output_count = read_count(BusDirection::Output)?;
+    // SAFETY: the component is still initialised and inactive, and both
+    // settled counts were just read from it.
+    let inputs_match = unsafe {
+        settle_bus_info(
+            component,
+            BusDirection::Input,
+            &mut inputs,
+            settled_input_count,
+        )
+    };
+    // SAFETY: likewise for the output count.
+    let outputs_match = unsafe {
+        settle_bus_info(
+            component,
+            BusDirection::Output,
+            &mut outputs,
+            settled_output_count,
+        )
+    };
+    // SAFETY: the processor is initialised and the settled count belongs to
+    // its component.
     let (input_geometry, mut input_ports) =
-        unsafe { accepted_geometry(processor, &inputs, BusDirection::Input) };
-    // SAFETY: as for the inputs above.
-    let (output_geometry, mut output_ports) =
-        unsafe { accepted_geometry(processor, &outputs, BusDirection::Output) };
+        unsafe { accepted_geometry(processor, &inputs, BusDirection::Input, settled_input_count) };
+    // SAFETY: likewise for the output count.
+    let (output_geometry, mut output_ports) = unsafe {
+        accepted_geometry(
+            processor,
+            &outputs,
+            BusDirection::Output,
+            settled_output_count,
+        )
+    };
     let geometry = BusLayout {
         inputs: input_geometry,
         outputs: output_geometry,
@@ -370,15 +398,7 @@ pub(crate) unsafe fn negotiate_bus_layout(
         input_channels: input_row.map_or(0, |(_, channels)| channels),
         output_channels: output_row.map_or(0, |(_, channels)| channels),
     };
-    let settled_input_count = read_count(BusDirection::Input)?;
-    let settled_output_count = read_count(BusDirection::Output)?;
-    // SAFETY: the component is still initialised and inactive, and the counts
-    // were just read from it.
-    let layout = if settled_input_count == input_count
-        && settled_output_count == output_count
-        && unsafe { descriptions_match(component, BusDirection::Input, &inputs) }
-        && unsafe { descriptions_match(component, BusDirection::Output, &outputs) }
-    {
+    let layout = if inputs_match && outputs_match {
         Ok(())
     } else {
         Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation { legacy_programme })
@@ -599,7 +619,8 @@ pub(crate) unsafe fn readback_matches(
         // SAFETY: the count just came from the initialised component.
         let declared = unsafe { declared_buses(component, direction, count) };
         // SAFETY: the declarations just came from this processor's component.
-        let (geometry, readback) = unsafe { accepted_geometry(processor, &declared, direction) };
+        let (geometry, readback) =
+            unsafe { accepted_geometry(processor, &declared, direction, count) };
         let expected_ports = &ports[offset..offset + expected.len()];
         if geometry != *expected
             || readback.iter().zip(expected_ports).any(|(now, old)| {
@@ -616,24 +637,33 @@ pub(crate) unsafe fn readback_matches(
     true
 }
 
-/// A component may change its bus list inside `setBusArrangements`. An
-/// accepted width belongs to the pre-negotiation descriptor only if the row
-/// still describes the same port. This check never drives activation.
+/// Refresh each frozen row's fallback width and check whether the port
+/// descriptions still match. A plug-in can adapt its widths even when
+/// `setBusArrangements` returns false. Only the settled channel count can
+/// stand in for unavailable arrangement readback.
 ///
 /// # Safety
-/// The component must be initialised and have the same bus count as `declared`.
-unsafe fn descriptions_match(
+/// The component must be initialised and `count` must have been read from it.
+unsafe fn settle_bus_info(
     component: &ComPtr<IComponent>,
     direction: BusDirection,
-    declared: &[DeclaredBus],
+    declared: &mut [DeclaredBus],
+    count: int32,
 ) -> bool {
-    let direction = direction.vst3_code();
-    declared.iter().enumerate().all(|(index, old)| {
-        // SAFETY: this function's contract makes the component initialised,
-        // and the current count equals `declared.len()`.
-        let info = unsafe { read_bus_info(component, direction, index as int32) };
-        old.description == info.as_ref().map(BusDescription::from)
-    })
+    let mut descriptions_match = count as usize == declared.len();
+    for (index, bus) in declared.iter_mut().enumerate() {
+        let info = if index < count as usize {
+            // SAFETY: the initialised component still declares this row.
+            unsafe { read_bus_info(component, direction.vst3_code(), index as int32) }
+        } else {
+            None
+        };
+        descriptions_match &= bus.description == info.as_ref().map(BusDescription::from);
+        let channels = info.and_then(|info| usize::try_from(info.channelCount).ok());
+        bus.channels = channels.unwrap_or(0);
+        bus.channels_known = channels.is_some();
+    }
+    descriptions_match
 }
 
 /// Enforce the single-main-bus invariant on one direction's declared buses.
@@ -758,13 +788,18 @@ fn requested_arrangements(
 /// still allowed to have agreed to something narrower.
 ///
 /// # Safety
-/// `processor` must be the audio processor of an initialised component.
+/// `processor` must be the audio processor of an initialised component, and
+/// `count` must be the component's settled row count.
 unsafe fn accepted_geometry(
     processor: &ComPtr<IAudioProcessor>,
     declared: &[DeclaredBus],
     direction: BusDirection,
+    count: int32,
 ) -> (Vec<BusGeometry>, Vec<AudioPort>) {
     build_accepted_geometry(declared, direction, |index| {
+        if index >= count as usize {
+            return None;
+        }
         let mut arrangement: SpeakerArrangement = SpeakerArr::kEmpty;
         // SAFETY: initialised processor by this fn's contract; `arrangement`
         // is a local the plugin writes for the call's duration only.

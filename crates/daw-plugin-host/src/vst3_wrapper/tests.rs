@@ -680,20 +680,19 @@ unsafe fn fake_set_bus_arrangements(
     num_outs: int32,
 ) -> tresult {
     state.arrangement_requests.fetch_add(1, Ordering::AcqRel);
-    if state.refuses_arrangements.load(Ordering::Acquire) {
-        return kResultFalse;
-    }
     let mut buses = state.buses.lock().expect("bus mutex");
     if usize::try_from(num_ins) != Ok(buses.inputs.len())
         || usize::try_from(num_outs) != Ok(buses.outputs.len())
     {
         return kResultFalse;
     }
-    // SAFETY: the count check above makes `num_ins` equal `buses.inputs.len()`, and
-    // this fn's contract says `inputs` addresses that many arrangements.
-    unsafe { accept_arrangements(&mut buses.inputs, inputs) };
-    // SAFETY: likewise `num_outs` equals `buses.outputs.len()` for `outputs`.
-    unsafe { accept_arrangements(&mut buses.outputs, outputs) };
+    let refuses = state.refuses_arrangements.load(Ordering::Acquire);
+    if !refuses {
+        // SAFETY: the checked input count equals the length of the live array.
+        unsafe { accept_arrangements(&mut buses.inputs, inputs) };
+        // SAFETY: the checked output count equals the length of the live array.
+        unsafe { accept_arrangements(&mut buses.outputs, outputs) };
+    }
     if let Some(mutated) = state
         .buses_after_arrangements
         .lock()
@@ -701,6 +700,9 @@ unsafe fn fake_set_bus_arrangements(
         .take()
     {
         *buses = mutated;
+    }
+    if refuses {
+        return kResultFalse;
     }
     kResultOk
 }
@@ -4184,6 +4186,77 @@ fn a_secondary_bus_failing_both_bus_info_and_arrangement_fails_closed_on_deactiv
     let mut empty_wrapper = load(&confirmed_empty, COMBINED_CID);
     render(&mut empty_wrapper, 1.0, 8);
     assert_eq!(confirmed_empty.observed_outputs(), vec![fed(2), unfed(0)]);
+}
+
+#[test]
+fn fallback_bus_width_is_read_after_arrangement_negotiation() {
+    let buses = |aux| {
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus {
+                arrangement_result: kNotImplemented,
+                ..FakeBus::aux(aux)
+            },
+        ]
+    };
+    let state = FakeState::with_buses(buses(SIX_CHANNELS), buses(SpeakerArr::kMono));
+    state.refuses_arrangements.store(true, Ordering::Release);
+    *state
+        .buses_after_arrangements
+        .lock()
+        .expect("bus mutation mutex") = Some(FakeBuses {
+        inputs: buses(SpeakerArr::kMono),
+        outputs: buses(SIX_CHANNELS),
+    });
+
+    let mut wrapper = load(&state, COMBINED_CID);
+    {
+        let settled = state.buses.lock().expect("bus mutex");
+        assert_eq!(settled.inputs[1].channels(), 1);
+        assert_eq!(settled.outputs[1].channels(), 6);
+    }
+    render(&mut wrapper, 0.25, 8);
+    assert_eq!(state.observed_outputs(), [fed(2), unfed(6)]);
+    assert_eq!(state.observed_inputs(), [fed(2), unfed(1)]);
+}
+
+#[test]
+fn a_pre_negotiation_width_cannot_replace_missing_settled_metadata() {
+    let inputs = vec![FakeBus::main(SpeakerArr::kStereo)];
+    let main = FakeBus::main(SpeakerArr::kStereo);
+    let aux = FakeBus {
+        arrangement_result: kNotImplemented,
+        ..FakeBus::aux(SpeakerArr::kMono)
+    };
+    let state = FakeState::with_buses(inputs.clone(), vec![main, aux]);
+    state.refuses_arrangements.store(true, Ordering::Release);
+    *state
+        .buses_after_arrangements
+        .lock()
+        .expect("bus mutation mutex") = Some(FakeBuses {
+        inputs,
+        outputs: vec![
+            main,
+            FakeBus {
+                describe_result: kNotImplemented,
+                ..aux
+            },
+        ],
+    });
+
+    let error = try_load(&state, COMBINED_CID)
+        .err()
+        .expect("the settled bus must report a width");
+    assert!(matches!(
+        error,
+        Vst3Error::BusLayout(BusLayoutError::UnknownAudioBusWidth {
+            direction: BusDirection::Output,
+            bus_index: 1,
+            ..
+        })
+    ));
+    assert_eq!(state.setup_calls.load(Ordering::Acquire), 0);
+    assert_eq!(state.set_active_calls.load(Ordering::Acquire), 0);
 }
 
 #[test]
