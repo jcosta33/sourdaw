@@ -78,6 +78,59 @@ describe('createAuditionOutput', () => {
         expect(context.destination.channelInterpretation).toBe('discrete');
     });
 
+    it('recovers after a failed switch and admits only a fresh Cue request', () => {
+        const { context, output } = fixture(4);
+        const old = intent();
+        expect(output.admitCue(old)).toBe(true);
+        const cue = context.createGain.mock.results[1]?.value;
+        if (!cue) throw new Error('Expected Cue input');
+        cue.disconnect.mockImplementationOnce(() => {
+            throw new Error('disconnect failed');
+        });
+        expect(output.beginSwitch()).toBe(false);
+        output.refresh();
+        expect(output.availability()).toBe('available');
+        expect(output.resolveCue(old)).toBeNull();
+        expect(output.admitCue(intent())).toBe(true);
+    });
+
+    it('restores an explicitly mono destination after retiring Cue', () => {
+        const context = createMockAudioContext();
+        Object.assign(context.destination, { maxChannelCount: 4, channelCount: 1, channelInterpretation: 'speakers' });
+        const output = createAuditionOutput(context as unknown as AudioContext);
+        expect(output.availability()).toBe('available');
+        expect(output.main.channelCount).toBe(1);
+        expect(output.main.channelInterpretation).toBe('speakers');
+        expect(output.beginSwitch()).toBe(true);
+        expect(context.destination.channelCount).toBe(1);
+        expect(output.main.channelCount).toBe(1);
+        expect(context.destination.channelInterpretation).toBe('speakers');
+    });
+
+    it('keeps a discrete stereo destination discrete on Main through Cue expansion', () => {
+        const context = createMockAudioContext();
+        Object.assign(context.destination, { maxChannelCount: 4, channelCount: 2, channelInterpretation: 'discrete' });
+        const output = createAuditionOutput(context as unknown as AudioContext);
+        expect(output.main.channelCount).toBe(2);
+        expect(output.main.channelInterpretation).toBe('discrete');
+        expect(output.beginSwitch()).toBe(true);
+        expect(context.destination.channelCount).toBe(2);
+        expect(context.destination.channelInterpretation).toBe('discrete');
+    });
+
+    it('permits output switching when the current sink has no channels and no Cue layout was applied', () => {
+        const context = createMockAudioContext();
+        Object.assign(context.destination, { maxChannelCount: 0 });
+        const setCount = vi.fn(() => {
+            throw new Error('no channels');
+        });
+        Object.defineProperty(context.destination, 'channelCount', { configurable: true, get: () => 2, set: setCount });
+        const output = createAuditionOutput(context as unknown as AudioContext);
+        expect(output.availability()).toBe('stereo');
+        expect(output.beginSwitch()).toBe(true);
+        expect(setCount).not.toHaveBeenCalled();
+    });
+
     it('refuses a silent sink or closed context and recovers only for a fresh gesture', () => {
         const { context, output } = fixture(4);
         const preview = intent();

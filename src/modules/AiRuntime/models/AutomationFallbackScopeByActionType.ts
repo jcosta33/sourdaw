@@ -361,6 +361,7 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     compareToReference: noFallbackScope,
     toggleControlRoomMono: noFallbackScope,
     toggleControlRoomDim: noFallbackScope,
+    setAuditionOutput: noFallbackScope,
     switchMonitor: noFallbackScope,
     getMentorTips: noFallbackScope,
     searchSamples: noFallbackScope,

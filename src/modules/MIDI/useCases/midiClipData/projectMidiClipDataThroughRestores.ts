@@ -390,6 +390,7 @@ const controllerRestoresByActionType: {
     compareToReference: noControllerRestores,
     toggleControlRoomMono: noControllerRestores,
     toggleControlRoomDim: noControllerRestores,
+    setAuditionOutput: noControllerRestores,
     switchMonitor: noControllerRestores,
     getMentorTips: noControllerRestores,
     searchSamples: noControllerRestores,

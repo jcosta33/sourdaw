@@ -352,6 +352,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     compareToReference: 'none',
     toggleControlRoomMono: 'none',
     toggleControlRoomDim: 'none',
+    setAuditionOutput: 'none',
     switchMonitor: 'none',
     getMentorTips: 'none',
     searchSamples: 'none',

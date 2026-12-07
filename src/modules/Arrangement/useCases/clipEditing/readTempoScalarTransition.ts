@@ -364,6 +364,7 @@ const tempoScalarTransitionByActionType: {
     compareToReference: notATempoAction,
     toggleControlRoomMono: notATempoAction,
     toggleControlRoomDim: notATempoAction,
+    setAuditionOutput: notATempoAction,
     switchMonitor: notATempoAction,
     getMentorTips: notATempoAction,
     searchSamples: notATempoAction,

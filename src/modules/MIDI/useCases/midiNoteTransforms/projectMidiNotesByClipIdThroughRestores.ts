@@ -404,6 +404,7 @@ const notesProjectionByActionType: {
     compareToReference: noNotesProjection,
     toggleControlRoomMono: noNotesProjection,
     toggleControlRoomDim: noNotesProjection,
+    setAuditionOutput: noNotesProjection,
     switchMonitor: noNotesProjection,
     getMentorTips: noNotesProjection,
     searchSamples: noNotesProjection,

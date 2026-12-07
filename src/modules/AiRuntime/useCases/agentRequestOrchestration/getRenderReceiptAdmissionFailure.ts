@@ -359,6 +359,7 @@ const renderReceiptGateByActionType: GateLookup = {
     compareToReference: notRenderReceiptGated,
     toggleControlRoomMono: notRenderReceiptGated,
     toggleControlRoomDim: notRenderReceiptGated,
+    setAuditionOutput: notRenderReceiptGated,
     switchMonitor: notRenderReceiptGated,
     getMentorTips: notRenderReceiptGated,
     searchSamples: notRenderReceiptGated,

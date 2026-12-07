@@ -508,6 +508,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     compareToReference: describeFromRegistry,
     toggleControlRoomMono: describeFromRegistry,
     toggleControlRoomDim: describeFromRegistry,
+    setAuditionOutput: describeFromRegistry,
     switchMonitor: describeFromRegistry,
     getMentorTips: describeFromRegistry,
     searchSamples: describeFromRegistry,

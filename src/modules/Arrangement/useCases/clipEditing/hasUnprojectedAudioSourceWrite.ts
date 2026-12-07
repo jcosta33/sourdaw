@@ -404,6 +404,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     compareToReference: noUnprojectedWrite,
     toggleControlRoomMono: noUnprojectedWrite,
     toggleControlRoomDim: noUnprojectedWrite,
+    setAuditionOutput: noUnprojectedWrite,
     switchMonitor: noUnprojectedWrite,
     getMentorTips: noUnprojectedWrite,
     searchSamples: noUnprojectedWrite,

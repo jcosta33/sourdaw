@@ -528,6 +528,7 @@ export const grooveTemplateProjectorByActionType: {
     compareToReference: leaveGrooveTemplateStateUnchanged,
     toggleControlRoomMono: leaveGrooveTemplateStateUnchanged,
     toggleControlRoomDim: leaveGrooveTemplateStateUnchanged,
+    setAuditionOutput: leaveGrooveTemplateStateUnchanged,
     switchMonitor: leaveGrooveTemplateStateUnchanged,
     getMentorTips: leaveGrooveTemplateStateUnchanged,
     searchSamples: leaveGrooveTemplateStateUnchanged,

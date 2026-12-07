@@ -358,6 +358,7 @@ export const automationRecordingPolicyByActionType: {
     compareToReference: noPolicy,
     toggleControlRoomMono: noPolicy,
     toggleControlRoomDim: noPolicy,
+    setAuditionOutput: noPolicy,
     switchMonitor: noPolicy,
     getMentorTips: noPolicy,
     searchSamples: noPolicy,

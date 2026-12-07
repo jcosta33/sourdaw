@@ -17,6 +17,7 @@ type OutputState = {
     disposed: boolean;
     switching: boolean;
     reconfiguring: boolean;
+    priorLayout: { channelCount: number; channelInterpretation: ChannelInterpretation } | null;
     availability: CueAvailability;
 };
 
@@ -57,6 +58,10 @@ function publish(state: OutputState, next: CueAvailability): void {
 
 function useStereo(state: OutputState): boolean {
     state.applied = false;
+    if (state.priorLayout === null) {
+        retire(state);
+        return true;
+    }
     try {
         runAllEffects([
             () => retire(state),
@@ -69,8 +74,9 @@ function useStereo(state: OutputState): boolean {
         return false;
     }
     try {
-        state.context.destination.channelCount = Math.min(2, state.context.destination.maxChannelCount);
-        state.context.destination.channelInterpretation = 'speakers';
+        state.context.destination.channelCount = state.priorLayout.channelCount;
+        state.context.destination.channelInterpretation = state.priorLayout.channelInterpretation;
+        state.priorLayout = null;
         return true;
     } catch (error) {
         logger.warn(`Could not restore the stereo output layout: ${String(error)}`);
@@ -88,14 +94,27 @@ function finishReconfiguration(state: OutputState, availability: CueAvailability
     publish(state, availability);
 }
 
+function matchMainLayout(state: OutputState): void {
+    const { channelCount, channelInterpretation } = state.context.destination;
+    if (channelCount === 1 || channelCount === 2) {
+        state.main.channelCount = channelCount;
+        state.main.channelInterpretation = channelInterpretation;
+    }
+}
+
 function refresh(state: OutputState): void {
     if (state.disposed || state.switching || state.reconfiguring) return;
     state.reconfiguring = true;
     if (!useStereo(state)) return finishReconfiguration(state, 'unavailable');
+    matchMainLayout(state);
     if (state.nativeOwned) return finishReconfiguration(state, 'native');
     if (!hasAudibleSink(state.context)) return finishReconfiguration(state, 'unavailable');
     const destination = state.context.destination;
     if (destination.maxChannelCount < 4) return finishReconfiguration(state, 'stereo');
+    state.priorLayout = {
+        channelCount: destination.channelCount,
+        channelInterpretation: destination.channelInterpretation,
+    };
     try {
         destination.channelCount = 4;
         destination.channelInterpretation = 'discrete';
@@ -183,6 +202,7 @@ export function createAuditionOutput(context: AudioContext): AuditionOutput {
         disposed: false,
         switching: false,
         reconfiguring: false,
+        priorLayout: null,
         availability: 'unavailable',
     };
     state.main.connect(context.destination);
@@ -200,7 +220,9 @@ export function createAuditionOutput(context: AudioContext): AuditionOutput {
         invalidate: () => invalidate(state),
         beginSwitch: () => {
             state.switching = true;
-            return invalidate(state);
+            const retired = invalidate(state);
+            if (!retired) state.switching = false;
+            return retired;
         },
         endSwitch: () => {
             state.switching = false;

@@ -379,6 +379,7 @@ const sourceTrackStepByActionType: {
     compareToReference: keepTracks,
     toggleControlRoomMono: keepTracks,
     toggleControlRoomDim: keepTracks,
+    setAuditionOutput: keepTracks,
     switchMonitor: keepTracks,
     getMentorTips: keepTracks,
     searchSamples: keepTracks,

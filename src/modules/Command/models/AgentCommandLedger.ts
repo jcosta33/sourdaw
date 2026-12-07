@@ -477,7 +477,6 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
             'connectPush',
             'disconnectPush',
             'setControlSurface',
-            'setAuditionOutput',
             'switchMonitor',
             'toggleControlRoomDim',
             'toggleControlRoomMono',

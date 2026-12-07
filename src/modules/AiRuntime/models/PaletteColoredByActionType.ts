@@ -344,6 +344,7 @@ export const paletteColoredByActionType: { readonly [Type in AppActionType]: boo
     compareToReference: false,
     toggleControlRoomMono: false,
     toggleControlRoomDim: false,
+    setAuditionOutput: false,
     switchMonitor: false,
     getMentorTips: false,
     searchSamples: false,

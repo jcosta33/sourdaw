@@ -525,6 +525,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     compareToReference: readEffectDeclaredEdits,
     toggleControlRoomMono: readEffectDeclaredEdits,
     toggleControlRoomDim: readEffectDeclaredEdits,
+    setAuditionOutput: readEffectDeclaredEdits,
     switchMonitor: readEffectDeclaredEdits,
     getMentorTips: readEffectDeclaredEdits,
     searchSamples: readEffectDeclaredEdits,

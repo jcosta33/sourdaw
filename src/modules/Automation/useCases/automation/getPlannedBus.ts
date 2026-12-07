@@ -429,6 +429,7 @@ const plannedBusByActionType: {
     compareToReference: unchangedBus,
     toggleControlRoomMono: unchangedBus,
     toggleControlRoomDim: unchangedBus,
+    setAuditionOutput: unchangedBus,
     switchMonitor: unchangedBus,
     getMentorTips: unchangedBus,
     searchSamples: unchangedBus,

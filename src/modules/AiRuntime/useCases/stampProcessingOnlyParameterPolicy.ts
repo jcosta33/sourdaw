@@ -384,6 +384,7 @@ const stampByActionType: Stamp = {
     compareToReference: leaveUnstamped,
     toggleControlRoomMono: leaveUnstamped,
     toggleControlRoomDim: leaveUnstamped,
+    setAuditionOutput: leaveUnstamped,
     switchMonitor: leaveUnstamped,
     getMentorTips: leaveUnstamped,
     searchSamples: leaveUnstamped,

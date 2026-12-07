@@ -348,6 +348,7 @@ export const dynamicEffectProofKindByActionType: { readonly [Type in AppActionTy
     compareToReference: 'none',
     toggleControlRoomMono: 'none',
     toggleControlRoomDim: 'none',
+    setAuditionOutput: 'none',
     switchMonitor: 'none',
     getMentorTips: 'none',
     searchSamples: 'none',

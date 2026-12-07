@@ -363,6 +363,7 @@ export const plannedOwnerProjectorByActionType: {
     compareToReference: projectEveryOwner,
     toggleControlRoomMono: projectEveryOwner,
     toggleControlRoomDim: projectEveryOwner,
+    setAuditionOutput: projectEveryOwner,
     switchMonitor: projectEveryOwner,
     getMentorTips: projectEveryOwner,
     searchSamples: projectEveryOwner,

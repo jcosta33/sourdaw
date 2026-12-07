@@ -349,6 +349,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     compareToReference: 'content',
     toggleControlRoomMono: 'content',
     toggleControlRoomDim: 'content',
+    setAuditionOutput: 'content',
     switchMonitor: 'content',
     getMentorTips: 'content',
     searchSamples: 'content',

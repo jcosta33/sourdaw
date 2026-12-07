@@ -223,17 +223,27 @@ describe('usePreviewAudio', () => {
     });
 
     it('keeps a non-Library preview playing across pair and eligibility changes until another gesture', () => {
+        Object.assign(webAudio.ctx.destination, { maxChannelCount: 4 });
+        engineApi.audioEngine.refreshCueOutput();
+        expect(engineApi.audioEngine.getCueAvailability()).toBe('available');
         const { result } = renderHook(() => usePreviewAudio());
         act(() => result.current.play('other', previewBuffer()));
         expect(result.current.playingId).toBe('other');
         expect(mockContext.source.stop).not.toHaveBeenCalled();
         act(() => auditionOutputStore.set('cue'));
-        act(() => engineApi.audioEngine.invalidateCueOutput());
+        act(() => engineApi.audioEngine.setCueNativeOwned(true));
+        expect(engineApi.audioEngine.getCueAvailability()).toBe('native');
         expect(result.current.playingId).toBe('other');
         expect(mockContext.source.stop).not.toHaveBeenCalled();
-        act(() => result.current.library.begin());
+        act(() => auditionOutputStore.set('main'));
+        act(() => {
+            const request = result.current.library.begin();
+            if (!request) throw new Error('Expected Main admission');
+            request.play('library', previewBuffer());
+        });
         expect(mockContext.source.stop).toHaveBeenCalledTimes(1);
-        expect(result.current.playingId).toBeNull();
+        expect(mockContext.sources[1]?.start).toHaveBeenCalledTimes(1);
+        expect(result.current.playingId).toBe('library');
     });
 
     it('uses the selected Library level without changing the generic preview default', () => {

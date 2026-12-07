@@ -358,6 +358,7 @@ export const automationReferenceByActionType: {
     compareToReference: automationReferenceRules.namesLaneOrContent,
     toggleControlRoomMono: automationReferenceRules.namesLaneOrContent,
     toggleControlRoomDim: automationReferenceRules.namesLaneOrContent,
+    setAuditionOutput: automationReferenceRules.namesLaneOrContent,
     switchMonitor: automationReferenceRules.namesLaneOrContent,
     getMentorTips: automationReferenceRules.namesLaneOrContent,
     searchSamples: automationReferenceRules.namesLaneOrContent,

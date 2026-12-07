@@ -254,6 +254,7 @@ const runtimeActionMembershipByActionType = {
     setYeastProcessorParam: true,
     startMacroRecording: true,
     stopMacroRecording: true,
+    setAuditionOutput: false,
     switchMonitor: true,
     toggleChordTrack: true,
     toggleControlRoomDim: true,

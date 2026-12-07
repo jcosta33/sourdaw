@@ -449,6 +449,7 @@ export const plannedDeviceWriteStepByActionType: {
     compareToReference: commandStep,
     toggleControlRoomMono: commandStep,
     toggleControlRoomDim: commandStep,
+    setAuditionOutput: commandStep,
     switchMonitor: commandStep,
     getMentorTips: commandStep,
     searchSamples: commandStep,

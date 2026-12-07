@@ -376,6 +376,7 @@ export const masterGainProjectionByActionType: {
     compareToReference: keepMasterPercent,
     toggleControlRoomMono: keepMasterPercent,
     toggleControlRoomDim: keepMasterPercent,
+    setAuditionOutput: keepMasterPercent,
     switchMonitor: keepMasterPercent,
     getMentorTips: keepMasterPercent,
     searchSamples: keepMasterPercent,

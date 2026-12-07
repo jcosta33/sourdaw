@@ -371,6 +371,7 @@ export const legacyRangeRemovalByActionType: {
     compareToReference: notLegacyRangeWrite,
     toggleControlRoomMono: notLegacyRangeWrite,
     toggleControlRoomDim: notLegacyRangeWrite,
+    setAuditionOutput: notLegacyRangeWrite,
     switchMonitor: notLegacyRangeWrite,
     getMentorTips: notLegacyRangeWrite,
     searchSamples: notLegacyRangeWrite,

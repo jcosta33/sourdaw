@@ -414,6 +414,7 @@ export const trackNameProjectionByActionType: {
     compareToReference: keepTrackNames,
     toggleControlRoomMono: keepTrackNames,
     toggleControlRoomDim: keepTrackNames,
+    setAuditionOutput: keepTrackNames,
     switchMonitor: keepTrackNames,
     getMentorTips: keepTrackNames,
     searchSamples: keepTrackNames,

@@ -349,6 +349,7 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     compareToReference: true,
     toggleControlRoomMono: true,
     toggleControlRoomDim: true,
+    setAuditionOutput: false,
     switchMonitor: true,
     getMentorTips: true,
     searchSamples: true,

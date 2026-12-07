@@ -420,6 +420,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     compareToReference: describeAsPlanned,
     toggleControlRoomMono: describeAsPlanned,
     toggleControlRoomDim: describeAsPlanned,
+    setAuditionOutput: describeAsPlanned,
     switchMonitor: describeAsPlanned,
     getMentorTips: describeAsPlanned,
     searchSamples: describeAsPlanned,

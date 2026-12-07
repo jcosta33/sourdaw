@@ -366,6 +366,7 @@ const midiReplayProducerByActionType: {
     compareToReference: producesNothing,
     toggleControlRoomMono: producesNothing,
     toggleControlRoomDim: producesNothing,
+    setAuditionOutput: producesNothing,
     switchMonitor: producesNothing,
     getMentorTips: producesNothing,
     searchSamples: producesNothing,

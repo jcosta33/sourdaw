@@ -363,6 +363,7 @@ const retiredClipIdsByActionType: {
     compareToReference: retiresNoClip,
     toggleControlRoomMono: retiresNoClip,
     toggleControlRoomDim: retiresNoClip,
+    setAuditionOutput: retiresNoClip,
     switchMonitor: retiresNoClip,
     getMentorTips: retiresNoClip,
     searchSamples: retiresNoClip,
