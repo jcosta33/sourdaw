@@ -10,7 +10,6 @@ import {
     Radio,
     Monitor,
     Drum,
-    Layers,
     Snowflake,
     AlertCircle,
 } from 'lucide-react';
@@ -46,6 +45,7 @@ import { InputSelector } from './TrackHeader/InputSelector';
 import { LevainLoadingSpinner } from './TrackHeader/LevainLoadingSpinner';
 import { ResizeHandle } from './TrackHeader/ResizeHandle';
 import { TrackLevelIndicator } from './TrackHeader/TrackLevelIndicator';
+import { VariationLanesButton } from './TrackHeader/VariationLanesButton';
 
 const TRACK_KIND_ICON: Record<string, typeof Music> = {
     audio: AudioLines,
@@ -57,6 +57,13 @@ const TRACK_KIND_ICON: Record<string, typeof Music> = {
 // The stacked layout needs two 24px bands, a 16px input, two gaps,
 // and room for the bottom resize handle and focus indicators.
 const MIN_STACKED_HEADER_HEIGHT = 80;
+
+function getStackedHeaderContainerClass(kind: Track['kind'], trackHeight: number): string | undefined {
+    if ((kind === 'audio' || kind === 'midi') && trackHeight >= MIN_STACKED_HEADER_HEIGHT) {
+        return '@container/track-header';
+    }
+    return undefined;
+}
 
 const INPUT_MONITORING_LABEL: Record<InputMonitoring, string> = {
     auto: 'Auto',
@@ -214,14 +221,12 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
         );
     }
 
-    const canStackControls =
-        (track.kind === 'audio' || track.kind === 'midi') && trackHeight >= MIN_STACKED_HEADER_HEIGHT;
-
     return (
         <TrackContextMenu track={track}>
             <div
                 className={cn(
-                    '@container/track-header relative flex shrink-0 flex-col border-b border-border-soft cursor-pointer transition-colors duration-fast',
+                    'relative flex shrink-0 flex-col border-b border-border-soft cursor-pointer transition-colors duration-fast',
+                    getStackedHeaderContainerClass(track.kind, trackHeight),
                     track.parentId ? 'border-l-2 border-l-white/5' : '',
                     isSelected ? 'bg-surface-base' : 'hover:bg-surface-panel',
                     getHiddenTrackRowClass(track.hidden),
@@ -239,19 +244,14 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
             >
                 <Row
                     gap={1}
-                    className={cn(
-                        'h-full px-2',
-                        canStackControls &&
-                            '@max-[240px]/track-header:grid @max-[240px]/track-header:grid-cols-[minmax(0,1fr)_auto] @max-[240px]/track-header:grid-rows-[16px_24px_24px] @max-[240px]/track-header:content-start @max-[240px]/track-header:gap-y-0.5 @max-[240px]/track-header:px-1 @max-[240px]/track-header:pt-0.5'
-                    )}
+                    className="h-full px-2 @max-[240px]/track-header:grid @max-[240px]/track-header:grid-cols-[minmax(0,1fr)_auto] @max-[240px]/track-header:grid-rows-[16px_24px_24px] @max-[240px]/track-header:content-start @max-[240px]/track-header:gap-y-0.5 @max-[240px]/track-header:px-1 @max-[240px]/track-header:pt-0.5"
                 >
                     <Row
                         gap={1}
                         grow
                         className={cn(
                             track.parentId && 'pl-5',
-                            canStackControls &&
-                                '@max-[240px]/track-header:col-start-1 @max-[240px]/track-header:row-start-2'
+                            '@max-[240px]/track-header:col-start-1 @max-[240px]/track-header:row-start-2'
                         )}
                     >
                         <div
@@ -272,48 +272,20 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
                         <InputSelector
                             trackId={track.id}
                             inputId={track.inputId}
-                            className={
-                                canStackControls
-                                    ? '@max-[240px]/track-header:col-span-2 @max-[240px]/track-header:row-start-1 @max-[240px]/track-header:max-w-full @max-[240px]/track-header:justify-self-start'
-                                    : undefined
-                            }
+                            className="@max-[240px]/track-header:col-span-2 @max-[240px]/track-header:row-start-1 @max-[240px]/track-header:max-w-full @max-[240px]/track-header:justify-self-start"
                         />
                     ) : null}
 
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Button
-                                variant="bare"
-                                size="bare"
-                                type="button"
-                                aria-label={`Variation lanes for ${track.name}`}
-                                aria-pressed={track.showVariationLanes}
-                                className={cn(
-                                    'size-5 rounded flex items-center justify-center transition-colors focus-visible:ring-1 focus-visible:ring-border-focus',
-                                    canStackControls &&
-                                        '@max-[240px]/track-header:col-start-2 @max-[240px]/track-header:row-start-2',
-                                    track.showVariationLanes
-                                        ? 'bg-accent-gold/20 text-accent-gold'
-                                        : 'text-muted-foreground hover:text-foreground'
-                                )}
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    toggleVariationLanes(track.id);
-                                }}
-                            >
-                                <Layers className="size-3" />
-                            </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">Variation Lanes (Track Alternatives)</TooltipContent>
-                    </Tooltip>
+                    <VariationLanesButton
+                        trackName={track.name}
+                        pressed={track.showVariationLanes}
+                        onToggle={() => toggleVariationLanes(track.id)}
+                        className="@max-[240px]/track-header:col-start-2 @max-[240px]/track-header:row-start-2"
+                    />
 
                     <Row
                         gap={1}
-                        className={cn(
-                            '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus',
-                            canStackControls &&
-                                '@max-[240px]/track-header:col-span-2 @max-[240px]/track-header:row-start-3 @max-[240px]/track-header:[&>button]:size-6 @max-[240px]/track-header:[&>button]:shrink-0'
-                        )}
+                        className="[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus @max-[240px]/track-header:col-span-2 @max-[240px]/track-header:row-start-3 @max-[240px]/track-header:[&>button]:size-6 @max-[240px]/track-header:[&>button]:shrink-0"
                     >
                         {track.kind === 'audio' || track.kind === 'midi' ? (
                             <Tooltip>
