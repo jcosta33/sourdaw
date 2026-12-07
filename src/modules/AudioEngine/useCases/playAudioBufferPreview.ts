@@ -152,6 +152,17 @@ function validateGain(gain: number): void {
     }
 }
 
+function schedulePreviewGain(param: AudioParam, value: number, now: number, startsAt: number | undefined): void {
+    param.cancelScheduledValues(now);
+    if (startsAt === undefined || now < startsAt) {
+        param.setValueAtTime(value, now);
+        return;
+    }
+    param.setValueAtTime(param.value, now);
+    param.setTargetAtTime(value, now, 0.005);
+    param.setValueAtTime(value, now + 0.05);
+}
+
 /** Play an exact held buffer under its admitting gesture, without entering the project cache. */
 export function playAudioBufferPreview(
     input: BufferPreviewInput
@@ -248,16 +259,7 @@ export function playAudioBufferPreview(
         if (!isCurrent() || gain === null) {
             return;
         }
-        const now = context.currentTime;
-        const param = gain.gain;
-        param.cancelScheduledValues(now);
-        if (lifetime.startsAt === undefined || now < lifetime.startsAt) {
-            param.setValueAtTime(value, now);
-            return;
-        }
-        param.setValueAtTime(param.value, now);
-        param.setTargetAtTime(value, now, 0.005);
-        param.setValueAtTime(value, now + 0.05);
+        schedulePreviewGain(gain.gain, value, context.currentTime, lifetime.startsAt);
     };
     return lifetime.ended ? null : { stop: () => finish(true), setGain, ready };
 }

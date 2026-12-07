@@ -9743,9 +9743,6 @@
         }
     },
     "src/modules/AudioEngine/useCases/playAudioBufferPreview.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         },

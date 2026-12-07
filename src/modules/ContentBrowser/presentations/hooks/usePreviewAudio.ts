@@ -252,21 +252,21 @@ function startPreviewBuffer(
         playbackIntent?: AudioPreviewIntent;
         onFailure?: PreviewFailure;
         schedule?: PreviewSchedule;
-        libraryGain?: RefObject<number>;
+        libraryGainRef?: RefObject<number>;
     } = {}
 ): ReturnType<typeof playAudioBufferPreview> {
     const {
         playbackIntent = owner.intent,
         onFailure = (currentOwner, error) => reportPreviewFailure(state, currentOwner, error),
         schedule,
-        libraryGain,
+        libraryGainRef,
     } = options;
     if (!isCurrentPreview(state, owner)) {
         return null;
     }
     const input: Parameters<typeof playAudioBufferPreview>[0] = {
         buffer,
-        gain: libraryGain?.current ?? DEFAULT_PREVIEW_GAIN,
+        gain: libraryGainRef?.current ?? DEFAULT_PREVIEW_GAIN,
         intent: playbackIntent,
         onEnded: () => finishPreview(state, owner),
     };
@@ -278,7 +278,7 @@ function startPreviewBuffer(
         return null;
     }
     owner.stop = playback.stop;
-    if (libraryGain) {
+    if (libraryGainRef) {
         owner.setGain = playback.setGain;
     }
     if (isCurrentPreview(state, owner)) {
@@ -351,9 +351,9 @@ function playPreview(
     state: PreviewState,
     id: string,
     source: Parameters<PreviewHandle['play']>[1],
-    schedule?: PreviewSchedule,
-    libraryGain?: RefObject<number>
+    options: { schedule?: PreviewSchedule; libraryGainRef?: RefObject<number> } = {}
 ): void {
+    const { schedule, libraryGainRef } = options;
     const owner = admitPreview(state);
     if (owner === null) {
         return;
@@ -370,12 +370,12 @@ function playPreview(
             reportPreviewFailure(state, currentOwner, error, 'Could not start the synced sample preview.');
         state.setPlayingId(id);
         void resumePreviewContext(state, owner, onFailure)
-            .then(() => startPreviewBuffer(state, owner, id, source, { schedule, onFailure, libraryGain }))
+            .then(() => startPreviewBuffer(state, owner, id, source, { schedule, onFailure, libraryGainRef }))
             .catch((error: unknown) => onFailure(owner, error));
         return;
     }
     void resumePreviewContext(state, owner);
-    startPreviewBuffer(state, owner, id, source, { libraryGain });
+    startPreviewBuffer(state, owner, id, source, { libraryGainRef });
 }
 
 function playPreviewTone(state: PreviewState, id: string, frequency: number, durationSec: number): void {
@@ -399,9 +399,9 @@ async function playPreviewFile(
     state: PreviewState,
     id: string,
     file: File,
-    schedule?: PreviewSchedule,
-    libraryGain?: RefObject<number>
+    options: { schedule?: PreviewSchedule; libraryGainRef?: RefObject<number> } = {}
 ): Promise<void> {
+    const { schedule, libraryGainRef } = options;
     const owner = admitPreview(state);
     if (owner === null) {
         return;
@@ -423,7 +423,7 @@ async function playPreviewFile(
         }
         const buffer = await getAudioContext().decodeAudioData(bytes);
         if (isCurrentPreview(state, owner)) {
-            startPreviewBuffer(state, owner, id, buffer, { schedule, onFailure, libraryGain });
+            startPreviewBuffer(state, owner, id, buffer, { schedule, onFailure, libraryGainRef });
         }
     } catch (error: unknown) {
         if (onFailure) {
@@ -447,7 +447,7 @@ export const usePreviewAudio = (): SidebarPreviewHandle => {
     const requestRef = useRef<PreviewRequest | 'unmounted' | null>(null);
     const [playingId, setPlayingId] = useState<string | null>(null);
     const [gain, setGain] = useState(DEFAULT_PREVIEW_GAIN);
-    const libraryGain = useRef(gain);
+    const libraryGainRef = useRef(gain);
     useEffect(() => {
         if (requestRef.current === 'unmounted') {
             requestRef.current = null;
@@ -466,7 +466,7 @@ export const usePreviewAudio = (): SidebarPreviewHandle => {
                 if (!Number.isFinite(value) || value < 0 || value > 1) {
                     return;
                 }
-                libraryGain.current = value;
+                libraryGainRef.current = value;
                 setGain(value);
                 const request = requestRef.current;
                 if (request && request !== 'unmounted' && request.owner && isCurrentPreview(state, request.owner)) {
@@ -474,15 +474,15 @@ export const usePreviewAudio = (): SidebarPreviewHandle => {
                 }
             },
             prepareSync,
-            play: (id, source, schedule) => playPreview(state, id, source, schedule, libraryGain),
-            playFile: (id, file, schedule) => playPreviewFile(state, id, file, schedule, libraryGain),
+            play: (id, source, schedule) => playPreview(state, id, source, { schedule, libraryGainRef }),
+            playFile: (id, file, schedule) => playPreviewFile(state, id, file, { schedule, libraryGainRef }),
             stop: () => stopPreview(state),
         },
         prepareSync,
-        play: (id, source, schedule) => playPreview({ requestRef, setPlayingId }, id, source, schedule),
+        play: (id, source, schedule) => playPreview({ requestRef, setPlayingId }, id, source, { schedule }),
         playTone: (id, frequency, durationSec) =>
             playPreviewTone({ requestRef, setPlayingId }, id, frequency, durationSec),
-        playFile: (id, file, schedule) => playPreviewFile({ requestRef, setPlayingId }, id, file, schedule),
+        playFile: (id, file, schedule) => playPreviewFile({ requestRef, setPlayingId }, id, file, { schedule }),
         stop: () => stopPreview({ requestRef, setPlayingId }),
     };
 };
