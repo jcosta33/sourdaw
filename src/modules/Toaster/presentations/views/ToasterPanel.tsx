@@ -394,7 +394,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
             <Stack gap={3}>
                 <div
                     data-testid="toaster-performance-row"
-                    className="grid gap-3 @[42rem]:grid-cols-[minmax(19rem,1fr)_minmax(0,1fr)]"
+                    className="grid gap-3 @[42rem]:grid-cols-[minmax(19rem,26rem)_minmax(0,1fr)]"
                 >
                     <SectionCard title="Pad bay">
                         <Row justify="between" wrap gap={2}>
@@ -463,7 +463,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                             onReleasePad={releasePad}
                         />
                     </SectionCard>
-                    <Stack gap={3} justify="between" className="toaster-window min-w-0 p-3">
+                    <Stack gap={3} className="toaster-window min-w-0 p-3">
                         <SectionCard title="Transport" detail="Keep the rhythm tools tight and ready.">
                             <Row wrap gap={2}>
                                 <DawPluginChip
@@ -539,8 +539,12 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                                 {activeVoices} voices
                             </DawPluginLed>
                         </SectionCard>
-                        <SectionCard title="Macros" detail="Master motion and room stay within reach.">
-                            <Grid cols={3} gapX={2} gapY={3}>
+                        <SectionCard
+                            title="Macros"
+                            detail="Master motion and room stay within reach."
+                            className="@[42rem]:flex-1"
+                        >
+                            <Grid cols={3} gapX={2} gapY={3} className="@[42rem]:flex-1">
                                 <Knob
                                     value={kit.swing}
                                     onChange={(value) => setToasterKitParam(deviceId, 'swing', value)}
