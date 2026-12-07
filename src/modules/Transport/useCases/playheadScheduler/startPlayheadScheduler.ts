@@ -56,6 +56,7 @@ import { isTakeTargetTrack } from '../transportControls/isTakeTargetTrack';
 import { panicYeastRuntime } from '../transportControls/panicYeastRuntime';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
+import { advancePreviewRelocationEpoch } from './advancePreviewRelocationEpoch';
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
 import { beatAtSecondsFromAnchor } from './beatAtSecondsFromAnchor';
 import { createLoopAudioSchedule } from './createLoopAudioSchedule';
@@ -834,7 +835,7 @@ export function startPlayheadScheduler(
                 current.tempo
             );
             newPosition = current.loopStart + positiveModulo(wrappedPastSeam - current.loopStart, loopLength);
-            advanceSchedulerDiscontinuityEpoch();
+            advanceSchedulerDiscontinuityEpoch(!reemitAfterEdit);
             rackDiscontinuity = true;
             // Anchor the next window at the seam itself. The gate is inclusive
             // at its lower bound, so `loopStart` exactly — nudging below it
@@ -887,7 +888,7 @@ export function startPlayheadScheduler(
             // pass instead of scheduling across it.
             const wrappedUpTo = projectedSeam.wrappedUpTo;
 
-            advanceSchedulerDiscontinuityEpoch();
+            advanceSchedulerDiscontinuityEpoch(!reemitAfterEdit);
             rackDiscontinuity = true;
             tickStartPosition = current.loopStart;
             // The handover between the two windows happens between their
@@ -1080,6 +1081,8 @@ export function startPlayheadScheduler(
             if (!rackDiscontinuity) {
                 advanceSchedulerDiscontinuityEpoch();
                 rackDiscontinuity = true;
+            } else {
+                advancePreviewRelocationEpoch();
             }
         }
 
@@ -1150,7 +1153,8 @@ export function startPlayheadScheduler(
             playheadClockRef.beat = publishedBeat;
             playheadClockRef.audioTimeSeconds = now;
             schedulerSession.browserPreviewClock = {
-                epoch: schedulerSession.discontinuityEpoch,
+                relocationEpoch: schedulerSession.previewRelocationEpoch,
+                loop: current.isLooping ? { start: current.loopStart, end: current.loopEnd } : null,
                 tempo: current.tempo,
                 tempoChanges: liveChanges,
             };
