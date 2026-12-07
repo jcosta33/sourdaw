@@ -35,6 +35,7 @@ export { formatExternalPluginParameterValue } from './pluginLifecycle/formatExte
 export { refreshExternalPluginTails } from './pluginLifecycle/refreshExternalPluginTails';
 export { setPluginBypass } from './pluginLifecycle/setPluginBypass';
 export { readPluginState } from './pluginLifecycle/readPluginState';
+export { captureExternalPluginAttachment } from './pluginLifecycle/captureExternalPluginAttachment';
 export { readExternalPluginStateForCapture } from './pluginLifecycle/readExternalPluginStateForCapture';
 export { restorePluginState } from './pluginLifecycle/restorePluginState';
 export { activateExternalPlugin } from './pluginLifecycle/activateExternalPlugin';

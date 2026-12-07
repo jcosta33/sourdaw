@@ -3,12 +3,19 @@ import { getSidechainTargetCapability } from '#/modules/AudioEngine/useCases';
 import { type HandlerExecutionResult } from '#/utils/handlerContract';
 import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 
+import { type ClapDetectorRoute } from '../../models/ClapDetectorRoute';
 import { sidechainRoutesMatch, type SidechainRoute } from '../../models/SidechainRoute';
 import { sidechainStore } from '../../stores/sidechainStore';
 
-import { reconcileSidechainRouteRuntime } from './reconcileSidechainRouteRuntime';
+import { getAllSidechainRoutes } from './getAllSidechainRoutes';
 
-export function addSidechainRouteSnapshot(route: SidechainRoute): HandlerExecutionResult {
+import { reconcileSidechainRouteRuntime } from './reconcileSidechainRouteRuntime';
+import { writeClapDetectorRoute } from './writeClapDetectorRoute';
+
+export function addSidechainRouteSnapshot(route: SidechainRoute | ClapDetectorRoute): HandlerExecutionResult {
+    if ('clapDetector' in route) {
+        return writeClapDetectorRoute('add', route);
+    }
     if (route.sourceTrackId === route.targetTrackId) {
         return { status: 'conflict' };
     }
@@ -57,7 +64,7 @@ export function addSidechainRouteSnapshot(route: SidechainRoute): HandlerExecuti
         (candidate) =>
             candidate.sourceTrackId === route.sourceTrackId && candidate.targetDeviceId === route.targetDeviceId
     );
-    if (duplicateKey) {
+    if (duplicateKey || state.clapDetectorRoute?.id === route.id) {
         return { status: 'conflict' };
     }
 
@@ -66,13 +73,13 @@ export function addSidechainRouteSnapshot(route: SidechainRoute): HandlerExecuti
             sourceId: route.sourceTrackId,
             targetId: route.targetTrackId,
             tracks,
-            sidechainRoutes: state.routes,
+            sidechainRoutes: getAllSidechainRoutes('routing-edges'),
         })
     ) {
         return { status: 'conflict' };
     }
 
-    sidechainStore.set({ routes: [...state.routes, route] });
+    sidechainStore.set({ ...state, routes: [...state.routes, route] });
 
     let commitEffectFinalized = false;
     let ambiguousCommitEffectFinalized = false;

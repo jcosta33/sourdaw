@@ -17,7 +17,7 @@ export function listSendDestinations<Destination extends SendDestinationTrack>(
     trackId: string,
     tracks: readonly Destination[]
 ): Destination[] {
-    const sidechainRoutes = getAllSidechainRoutes();
+    const sidechainRoutes = getAllSidechainRoutes('routing-edges');
     const existingBusIds = new Set(tracks.find((track) => track.id === trackId)?.sends?.map((send) => send.busId));
     return tracks.filter(
         (bus) =>

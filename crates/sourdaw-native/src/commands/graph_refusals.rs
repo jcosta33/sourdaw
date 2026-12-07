@@ -220,6 +220,7 @@ pub(crate) enum GraphRefusal {
     DetectorUnavailable,
     DetectorDuplicate,
     DetectorRequiresStopped,
+    ProjectClapDetectorStandalone,
     DetectorArrival,
     DetectorScheduledOnly,
     DetectorOfflinePort,
@@ -662,6 +663,7 @@ impl fmt::Display for GraphRefusal {
             Self::DetectorUnavailable => f.write_str("Hosted detector target could not be inspected on the control path"),
             Self::DetectorDuplicate => f.write_str("A hosted detector route is already connected"),
             Self::DetectorRequiresStopped => f.write_str("Hosted detector edits require a settled stopped transport"),
+            Self::ProjectClapDetectorStandalone => f.write_str("A saved CLAP detector edit requires a standalone stopped graph command"),
             Self::DetectorArrival => f.write_str("Hosted detector route cannot align this arrival path"),
             Self::DetectorScheduledOnly => {
                 f.write_str("Hosted detector routing requires scheduled inputs without capture monitoring")

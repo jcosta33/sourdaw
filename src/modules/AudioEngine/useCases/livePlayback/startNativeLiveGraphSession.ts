@@ -97,6 +97,7 @@ import { type NativeGraphTransport } from '../../repositories/nativeGraph/native
 import { nativeTimelineMaterialLeases } from '../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 
+import { captureSavedClapDetectorStart } from './captureSavedClapDetectorStart';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
 import { clipProgrammeSource } from './clipProgrammeSource';
@@ -120,6 +121,8 @@ import { rollNativeSessionTransport } from './rollNativeSessionTransport';
 import { sendNativeGrinderNeuralPatch } from './sendNativeGrinderNeuralPatch';
 import { startNativeEnginePlayheadFeed } from './startNativeEnginePlayheadFeed';
 import { projectStripCarriers, type StripCarrier } from './stripCarriers';
+import { stageSavedClapDetector } from './stageSavedClapDetector';
+import { stopNativeEnginePlayheadFeed } from './stopNativeEnginePlayheadFeed';
 import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 import { startNativeEngineLivenessWatch } from './watchNativeEngineLiveness';
 import { watchNativePluginAttachments } from './watchNativePluginAttachments';
@@ -570,15 +573,19 @@ function reasonOf(error: unknown): string {
 function finalRollAdmission(
     validateModel: (() => void) | undefined,
     validateInput: (() => void) | undefined,
+    ownsDetector: (() => boolean) | undefined,
     claim: () => void
 ): Readonly<{ validate: () => void; claim: () => void }> | undefined {
-    if (!validateModel && !validateInput) {
+    if (!validateModel && !validateInput && !ownsDetector) {
         return undefined;
     }
     return {
         validate: () => {
             validateModel?.();
             validateInput?.();
+            if (ownsDetector && !ownsDetector()) {
+                throw new Error('Saved CLAP detector route or attachment changed before playback');
+            }
         },
         claim,
     };
@@ -795,6 +802,7 @@ async function installRolledSession(input: {
     monitor: LiveGraphMonitorMode;
     validateModelRoll?: () => void;
     validateInputMonitor?: () => void;
+    detector?: Extract<Awaited<ReturnType<typeof stageSavedClapDetector>>, { outcome: 'connected' }>;
 }): Promise<string | null> {
     const { session, backend, topology, installed, rebound, monitor } = input;
     // Its admission already preempted older gestures. Installing that request
@@ -818,7 +826,10 @@ async function installRolledSession(input: {
     const reboundStripIds = carriedStripIds(rebound.commands);
     const monitorTrackIds = nativeInputMonitorTrackIds(rebound.commands);
     nativeLiveGraphSession.inputMonitorTrackIds = monitorTrackIds;
-    const defersClaim = input.validateModelRoll !== undefined || input.validateInputMonitor !== undefined;
+    const defersClaim =
+        input.validateModelRoll !== undefined ||
+        input.validateInputMonitor !== undefined ||
+        input.detector !== undefined;
     // A model roll defers the programme claim to its admitted roll below.
     nativeLiveGraphSession.compensationDelaysByStripId = installed.programme.compensationDelaysByStripId;
     nativeLiveGraphSession.clipProgrammeSource = clipProgrammeSource({
@@ -846,20 +857,30 @@ async function installRolledSession(input: {
         sampleRate: session.sampleRate,
         programmeEndSeconds: programmeEndSeconds(installed.programme),
         opensInputMonitor: monitorTrackIds.length > 0,
-        modelRollAdmission: finalRollAdmission(input.validateModelRoll, input.validateInputMonitor, () => {
-            if (!shadowed) {
-                claimCarriersOf({
-                    ...topology,
-                    commands: rebound.commands,
-                    attachedInstanceIds: installed.attachedInstanceIds,
-                    programme: installed.programme,
-                });
+        modelRollAdmission: finalRollAdmission(
+            input.validateModelRoll,
+            input.validateInputMonitor,
+            input.detector?.isCurrent,
+            () => {
+                if (!shadowed) {
+                    claimCarriersOf({
+                        ...topology,
+                        commands: rebound.commands,
+                        attachedInstanceIds: installed.attachedInstanceIds,
+                        programme: installed.programme,
+                    });
+                }
+                nativeLiveGraphSession.programmeCarrier = reboundStripIds.size > 0 && !shadowed;
+                nativeLiveGraphSession.audibleCarrier =
+                    nativeLiveGraphSession.programmeCarrier && !nativeLiveGraphSession.auditionOutputSuppressed;
             }
-            nativeLiveGraphSession.programmeCarrier = reboundStripIds.size > 0 && !shadowed;
-            nativeLiveGraphSession.audibleCarrier =
-                nativeLiveGraphSession.programmeCarrier && !nativeLiveGraphSession.auditionOutputSuppressed;
-        }),
+        ),
     });
+    input.detector?.settleRoll(parkedReason);
+    if (parkedReason !== null && input.detector && !input.detector.isCurrent()) {
+        await abandonStagedDetectorStart(backend, monitorTrackIds, parkedReason);
+        return parkedReason;
+    }
     if (monitor === 'audible' && parkedReason !== null) {
         // A parked engine renders no frame at all, so a strip gated out of Web
         // Audio for it is a strip on no carrier whatsoever — silent for the
@@ -925,12 +946,35 @@ async function cleanUpFailedStart(
     abandonSessionStart(backend);
 }
 
+async function abandonStagedDetectorStart(
+    backend: ReturnType<typeof createNativeLiveGraphBackend>,
+    monitorTracks: readonly string[],
+    reason: string
+): Promise<NativeLiveGraphSessionResult> {
+    // A detector IPC can have landed even when its caller lost authority or
+    // cannot read the reply. Keep the transport parked and discard the handles
+    // for the replaced topology. A fresh start must install its own graph.
+    nativeLiveGraphSession.rolling = false;
+    nativeLiveGraphSession.audibleCarrier = false;
+    nativeLiveGraphSession.programmeCarrier = false;
+    disarmNativeLiveAutomationWriter();
+    disarmNativeLiveMidiWriter();
+    stopNativeEnginePlayheadFeed();
+    const replaced = nativeLiveGraphSession.backend;
+    nativeLiveGraphSession.backend = null;
+    if (replaced !== backend) {
+        replaced?.dispose();
+    }
+    return declineUnreconciledStart(backend, monitorTracks, reason);
+}
+
 async function settleInputMonitorStart(input: {
     prepared: PreparedSession;
     installed: InstalledProjection;
     rebound: Extract<TopologyBatchOutcome, { outcome: 'applied' }>;
     session: StartNativeLiveGraphSessionInput;
     transport: NativeGraphTransport;
+    savedDetector: ReturnType<typeof captureSavedClapDetectorStart>;
 }): Promise<NativeLiveGraphSessionResult> {
     const { prepared, session, transport } = input;
     let { rebound, installed } = input;
@@ -969,6 +1013,21 @@ async function settleInputMonitorStart(input: {
             rebound = fallback;
         }
     }
+    const detector = input.savedDetector
+        ? await stageSavedClapDetector({
+              capture: input.savedDetector,
+              result: rebound.result,
+              commands: rebound.commands,
+              backend: prepared.backend,
+          })
+        : null;
+    if (detector?.outcome === 'declined') {
+        return abandonStagedDetectorStart(
+            prepared.backend,
+            nativeInputMonitorTrackIds(rebound.commands),
+            detector.reason
+        );
+    }
     reconcileStartedCarriers(prepared, rebound.commands, installed);
     const abandonedReason = await installRolledSession({
         session,
@@ -979,6 +1038,7 @@ async function settleInputMonitorStart(input: {
         monitor: prepared.monitor,
         validateInputMonitor,
         validateModelRoll: prepared.validateModelRoll,
+        detector: detector?.outcome === 'connected' ? detector : undefined,
     });
     if (abandonedReason !== null) {
         return { outcome: 'declined', reason: abandonedReason };
@@ -1002,6 +1062,7 @@ export function startNativeLiveGraphSession(
     // is itself a start (see `nativeLiveGraphSessionState.ts`).
     const materialOwner = nativeTimelineMaterialLeases.captureOwner();
     nativeLiveGraphSession.rearmEpoch += 1;
+    const savedDetector = captureSavedClapDetectorStart();
     // And the pending count with it, synchronously for the same reason: a
     // retire already queued ahead of this start would otherwise read an epoch
     // this bump has left standing still and publish a re-arm offer for the play
@@ -1081,6 +1142,7 @@ export function startNativeLiveGraphSession(
                     installed,
                     rebound,
                     transport: availability.transport,
+                    savedDetector,
                 });
             } catch (error) {
                 await cleanUpFailedStart(backend, stagedMonitors);
@@ -1093,6 +1155,7 @@ export function startNativeLiveGraphSession(
             // Exactly once per request, whichever way this start ended — a
             // decline, a throw, or an installed session. A count left standing
             // would withhold every later offer for the rest of the process.
+            savedDetector?.release();
             nativeLiveGraphSession.startsPending -= 1;
         }
     });

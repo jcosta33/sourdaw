@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import {
     holdNextNativePreparation,
     installNativePreparationWorker,
@@ -1832,6 +1833,148 @@ describe('project directory save and cold Recent open', () => {
         const { audioBufferCache } = await import('#/modules/AudioEngine/stores');
         const exported = await audioBufferCache.exportBuffers([freezeId]);
         expect(exported[freezeId]?.freezeProjectId).toBe(runtime.projectStores.projectStore.value?.createdAt);
+    }, 70_000);
+
+    it('restores saved CLAP detector intent and its history when the plug-in is absent', async () => {
+        const runtime = await createSavedDirectoryProject();
+        const { createStereoPanner, createAnalyser, createChannelSplitter } = createMockAudioContext();
+        Object.assign(runtime.audio.audioEngine.context, { createStereoPanner, createAnalyser, createChannelSplitter });
+        vi.stubGlobal(
+            'AudioWorkletNode',
+            class extends AudioWorkletNode {
+                constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
+                    super(context, name, options);
+                    Object.assign(this.port, { close: vi.fn() });
+                }
+            }
+        );
+        const targetTrackId = 'detector-programme';
+        const targetDeviceId = 'detector-device';
+        const pluginId = 'harness-fx-clap';
+        const descriptorId = 'com.sourdaw.harness-fx.detector';
+        await runtime.command.executeAppAction({
+            type: 'addTrack',
+            payload: { id: targetTrackId, kind: 'audio', name: 'Detector programme' },
+        });
+        await runtime.command.executeAppAction({
+            type: 'restoreDevice',
+            payload: {
+                trackId: targetTrackId,
+                deviceIndex: 0,
+                deviceSnapshot: {
+                    id: targetDeviceId,
+                    type: 'external-plugin',
+                    name: 'HarnessFx',
+                    bypassed: false,
+                    parameterValues: {},
+                    externalPluginId: pluginId,
+                },
+            },
+        });
+        const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
+        const older = await projectDirectory.read(runtime.directory, runtime.projectId);
+        expect(JSON.parse(older.snapshot)).not.toHaveProperty('clapDetectorRoute');
+
+        const stock = {
+            id: 'stock-sidechain',
+            sourceTrackId: runtime.clip.trackId,
+            targetTrackId: 'stock-programme',
+            targetDeviceId: 'stock-compressor',
+            targetParameterId: 'threshold',
+            gain: 1,
+        };
+        await runtime.command.executeAppAction({
+            type: 'addTrack',
+            payload: { id: stock.targetTrackId, kind: 'audio', name: 'Stock programme' },
+        });
+        await runtime.command.executeAppAction({
+            type: 'restoreDevice',
+            payload: {
+                trackId: stock.targetTrackId,
+                deviceIndex: 0,
+                deviceSnapshot: {
+                    id: stock.targetDeviceId,
+                    type: 'builtin-sidechain-compressor',
+                    name: 'Stock compressor',
+                    bypassed: true,
+                    parameterValues: {},
+                },
+            },
+        });
+        await runtime.command.executeAppAction({
+            type: 'addSidechainRoute',
+            payload: {
+                routeId: stock.id,
+                sourceTrackId: stock.sourceTrackId,
+                targetTrackId: stock.targetTrackId,
+                targetDeviceId: stock.targetDeviceId,
+            },
+        });
+        const route = {
+            id: 'detector-key',
+            sourceTrackId: runtime.clip.trackId,
+            targetTrackId,
+            targetDeviceId,
+            clapDetector: { pluginId, descriptorId, sourceChannel: 'right' as const, portId: 47 },
+        };
+        await runtime.command.executeAppAction({
+            type: 'addSidechainRoute',
+            payload: {
+                routeId: route.id,
+                sourceTrackId: route.sourceTrackId,
+                targetTrackId,
+                targetDeviceId,
+                clapDetector: route.clapDetector,
+            },
+        });
+        const readRoute = () => {
+            const raw = runtime.crdt.getCrdtDoc<{ sidechainRoutes?: { clapDetectorRoute?: unknown } }>(
+                runtime.crdt.DOC_PREFIX_ROOT
+            );
+            if (!raw) {
+                throw new Error('Expected the actual raw project root');
+            }
+            return runtime.automerge.toJS(raw).sidechainRoutes?.clapDetectorRoute;
+        };
+        expect(readRoute()).toEqual(route);
+        expect(runtime.command.captureUndoHistory().past.at(-1)).toMatchObject({ label: 'Add CLAP detector route' });
+        expect(await runtime.command.undo()).toEqual({ headConsumed: true });
+        expect(readRoute()).toBeUndefined();
+        await runtime.command.redo();
+        expect(readRoute()).toEqual(route);
+        expect(await runtime.project.saveProject()).toBe(true);
+        const saved = await projectDirectory.read(runtime.directory, runtime.projectId);
+        expect(JSON.parse(saved.snapshot)).toMatchObject({ clapDetectorRoute: route, sidechainRoutes: [stock] });
+        runtime.command.stampSessionUndoWitness();
+        expect(sessionStorage.getItem('sourdaw-undo-session')).toBeTruthy();
+        clearHandlerRegistry();
+        runtime.command.registerProductionCommandHandlers(runtime.handlerMaps);
+        expect(runtime.command.captureUndoHistory().past.at(-1)).toMatchObject({ label: 'Add CLAP detector route' });
+        await runtime.audio.clearRuntimeCachedAudioBuffers();
+        runtime.crdt.resetCrdtProjectAuthority('Boot');
+        runtime.helpers.resetModuleStoresToDefault();
+        clearHandlerRegistry();
+        runtime.command.registerProductionCommandHandlers(runtime.handlerMaps, { deferSessionRestore: true });
+        expect(await runtime.project.loadProject({ transaction: runtime.runProjectLoadTransaction() })).toBe(true);
+        expect(runtime.project.getDurableProjectOwnerId()).toBe(runtime.projectId);
+        const { sidechainStore } = await import('#/modules/Routing/stores');
+        expect(sidechainStore.value).toEqual({ routes: [stock], clapDetectorRoute: route });
+        expect(readRoute()).toEqual(route);
+        await expect(
+            runtime.command.executeAppAction({
+                type: 'setTrackOutput',
+                payload: { trackId: targetTrackId, outputId: route.sourceTrackId },
+            })
+        ).rejects.toMatchObject({ name: 'AppActionConflictError' });
+        expect(
+            runtime.arrangementStores.trackStore.value?.tracks.find(({ id }) => id === targetTrackId)?.outputId
+        ).not.toBe(route.sourceTrackId);
+        expect(await runtime.command.undo()).toEqual({ headConsumed: true });
+        expect(readRoute()).toBeUndefined();
+        expect(sidechainStore.value?.routes).toEqual([stock]);
+        await runtime.command.redo();
+        expect(sidechainStore.value).toEqual({ routes: [stock], clapDetectorRoute: route });
+        expect(readRoute()).toEqual(route);
     }, 70_000);
 
     it('keeps real saved clip Undo and Redo executable after a directory boot reopen', async () => {

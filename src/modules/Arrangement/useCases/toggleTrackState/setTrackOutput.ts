@@ -102,7 +102,7 @@ export function setTrackOutput(
             sourceId: trackId,
             targetId: outputId,
             tracks: getAllTracks(),
-            sidechainRoutes: getAllSidechainRoutes(),
+            sidechainRoutes: getAllSidechainRoutes('routing-edges'),
         })
     ) {
         logger.warn(

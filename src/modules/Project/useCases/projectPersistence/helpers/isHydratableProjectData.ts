@@ -5,6 +5,7 @@ import {
     isGrooveTemplateState,
     isValidMidiNoteExpression,
 } from '#/modules/MIDI/stores';
+import { isSavedClapDetectorRoute } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
 
 import { isProductionBrief } from '../../../models/ProductionBrief';
@@ -15,6 +16,7 @@ import {
     type ProjectArrangementSnapshot,
     type ProjectAutomation,
     type ProjectClip,
+    type ProjectClapDetectorRoute,
     type ProjectChordTrackState,
     type ProjectExportedAudioBuffer,
     type ProjectGrooveState,
@@ -65,6 +67,7 @@ export type HydratableProjectData = {
     timeSignatureMap?: ProjectTimeSignatureMap;
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
+    clapDetectorRoute?: ProjectClapDetectorRoute;
     arrangements?: HydratableArrangementSnapshot[];
     activeArrangementId?: string;
     audioBuffers?: Record<string, ProjectExportedAudioBuffer>;
@@ -961,6 +964,9 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
         value.sidechainRoutes !== undefined &&
         (!Array.isArray(value.sidechainRoutes) || !value.sidechainRoutes.every(isSidechainRoute))
     ) {
+        return false;
+    }
+    if (value.clapDetectorRoute !== undefined && !isSavedClapDetectorRoute(value.clapDetectorRoute)) {
         return false;
     }
     if (value.adjustmentLayers !== undefined && !isAdjustmentLayers(value.adjustmentLayers)) {

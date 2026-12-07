@@ -1,6 +1,7 @@
 import { getTrackEligibility, trackStore } from '#/modules/Arrangement/stores';
 import { getEngineState, unwireSidechainRoute, wireSidechainRoute } from '#/modules/AudioEngine/useCases';
 
+import { copyClapDetectorRoute, type ClapDetectorRoute } from '../../models/ClapDetectorRoute';
 import { type SidechainRoute } from '../../models/SidechainRoute';
 import { sidechainStore } from '../../stores/sidechainStore';
 
@@ -15,7 +16,10 @@ export type SetSidechainRoutesResult = {
     wiredLive: boolean;
 };
 
-export function setSidechainRoutes(routes: SidechainRoute[]): SetSidechainRoutesResult {
+export function setSidechainRoutes(
+    routes: SidechainRoute[],
+    clapDetectorRoute?: ClapDetectorRoute
+): SetSidechainRoutesResult {
     const state = sidechainStore.value;
     if (state) {
         for (const route of state.routes) {
@@ -36,7 +40,10 @@ export function setSidechainRoutes(routes: SidechainRoute[]): SetSidechainRoutes
         return true;
     });
 
-    sidechainStore.set({ routes: eligibleRoutes });
+    sidechainStore.set({
+        routes: eligibleRoutes,
+        ...(clapDetectorRoute ? { clapDetectorRoute: copyClapDetectorRoute(clapDetectorRoute) } : {}),
+    });
 
     // Issue the wiring regardless of engine readiness: when the engine is in
     // fallback mode it now queues each route for replay rather than dropping it,

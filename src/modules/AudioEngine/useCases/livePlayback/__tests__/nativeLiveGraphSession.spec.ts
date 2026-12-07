@@ -22,6 +22,7 @@ import { trackStore, type Device, type Track } from '#/modules/Arrangement/store
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
+import { sidechainStore } from '#/modules/Routing/stores';
 
 import {
     type AudioGraphBackend,
@@ -45,6 +46,7 @@ import {
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
 import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
+import { nativeClapDetectorStatusStore } from '../../../stores/nativeClapDetectorStatusStore';
 import { audioDeviceStore } from '../../audioDeviceSelection/helpers';
 import { setInputDevice } from '../../audioDeviceSelection/setInputDevice';
 import { startInputMonitoring } from '../../audioRecorder/startInputMonitoring';
@@ -694,6 +696,59 @@ function attachReportedInstancesInStore(): void {
     });
 }
 
+const DETECTOR_INCARNATION = '12345678-1234-4234-8234-123456789abc:1';
+const CLAP_DETECTOR_ROUTE = {
+    id: 'detector-route',
+    sourceTrackId: 'audio-1',
+    targetTrackId: 'programme',
+    targetDeviceId: 'detector-device',
+    clapDetector: {
+        pluginId: 'harness-fx-clap',
+        descriptorId: 'com.sourdaw.harness-fx.detector',
+        sourceChannel: 'right' as const,
+        portId: 47,
+    },
+};
+
+function prepareSavedClapDetector(instanceId: string, externalPluginId = CLAP_DETECTOR_ROUTE.clapDetector.pluginId) {
+    const device = { ...externalPluginDevice(instanceId), id: CLAP_DETECTOR_ROUTE.targetDeviceId, externalPluginId };
+    trackStore.set({
+        tracks: [createTrack({ id: 'audio-1' }), createTrack({ id: 'programme', devices: [device] })],
+        selectedTrackId: null,
+        ghostClips: [],
+    });
+    const programme = PLAYING_PROGRAMME.playbacksByStripId.get('audio-1');
+    if (!programme) {
+        throw new Error('Expected scheduled audio for the detector fixture');
+    }
+    mocks.programmeOverride = {
+        ...PLAYING_PROGRAMME,
+        playbacksByStripId: new Map([
+            ['audio-1', programme],
+            ['programme', programme.map((clip) => ({ ...clip, trackId: 'programme' }))],
+        ]),
+    };
+    const reports = [{ kind: 'track', id: 'programme', deviceIds: [device.id] }];
+    return {
+        first: { ...APPLIED, engineIncarnation: DETECTOR_INCARNATION, admittedBatch: 4 },
+        rebound: { ...APPLIED, engineIncarnation: DETECTOR_INCARNATION, admittedBatch: 5, reports },
+        connected: { ...APPLIED, engineIncarnation: DETECTOR_INCARNATION, admittedBatch: 6 },
+        stopped: { ...rollingReading(0), playing: false, engineIncarnation: DETECTOR_INCARNATION, batchesApplied: 5 },
+    };
+}
+
+function detectorCommands(): NativeGraphWireBatch['commands'] {
+    return mocks.applyGraphCommands.mock.calls
+        .flatMap(([input]) => (input.batch as NativeGraphWireBatch).commands)
+        .filter((command) => command.kind === 'connect-clap-detector');
+}
+
+function detectorRolls(): NativeGraphWireBatch['commands'] {
+    return mocks.applyGraphCommands.mock.calls
+        .flatMap(([input]) => (input.batch as NativeGraphWireBatch).commands)
+        .filter((command) => command.kind === 'set-transport' && command.playing);
+}
+
 beforeEach(async () => {
     disarmNativeLiveAutomationWriter();
     mocks.availability = { available: true, transport };
@@ -730,6 +785,7 @@ beforeEach(async () => {
     // previous one's would build strips against an engine that never took
     // those instances.
     externalPluginParameterStore.set(defaultExternalPluginParameterState);
+    sidechainStore.set({ routes: [] });
     retractEveryCrumbsEngineAttachment();
     // The pool memo is module state and process-wide by design, so a case that
     // inherited the previous one's belief would see no registration at all.
@@ -982,6 +1038,201 @@ describe('startNativeLiveGraphSession', () => {
         // The second batch replaced every strip the first built, so its reports
         // are the only ones describing the graph the engine now holds.
         expect(result).toEqual({ outcome: 'started', runtimeRevision: 2, reports: boundReports });
+    });
+
+    it('binds saved CLAP channel and declared port after the resettled attachment topology reaches a stopped callback', async () => {
+        sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
+        const instanceId = 'clap-fresh-runtime';
+        const fixture = prepareSavedClapDetector(instanceId);
+        attachReportedInstancesInStore();
+        const callback = Promise.withResolvers<EngineTransportPosition>();
+        const readStoppedCallback = vi.fn(() => callback.promise);
+        vi.mocked(getEngineTransportPosition)
+            .mockResolvedValueOnce({ ...fixture.stopped, batchesApplied: 4 })
+            .mockImplementationOnce(readStoppedCallback);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockResolvedValueOnce(fixture.rebound)
+            .mockResolvedValueOnce(fixture.connected);
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(readStoppedCallback).toHaveBeenCalledOnce());
+            expect(topologyBatches()).toHaveLength(2);
+            expect(detectorCommands()).toEqual([]);
+            expect(detectorRolls()).toEqual([]);
+            expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'waiting' });
+        } finally {
+            callback.resolve(fixture.stopped);
+            await start;
+        }
+        expect(await start).toMatchObject({ outcome: 'started' });
+        expect(detectorCommands()).toEqual([
+            {
+                kind: 'connect-clap-detector',
+                sourceStripId: 'audio-1',
+                sourceChannel: 'right',
+                target: {
+                    deviceId: 'detector-device',
+                    instanceId: 'clap-fresh-runtime',
+                    engineIncarnation: DETECTOR_INCARNATION,
+                    portId: 47,
+                    projectEndpoint: {
+                        trackId: 'programme',
+                        descriptorId: CLAP_DETECTOR_ROUTE.clapDetector.descriptorId,
+                        stoppedFence: 5,
+                    },
+                },
+            },
+        ]);
+        expect(detectorRolls()).toHaveLength(1);
+        expect(mocks.applyGraphCommands.mock.calls[2]?.[0]).toMatchObject({ batch: { commands: detectorCommands() } });
+        expect(mocks.applyGraphCommands.mock.calls[3]?.[0]).toMatchObject({ batch: { commands: detectorRolls() } });
+        expect(nativeClapDetectorStatusStore.value).toEqual({ routeId: CLAP_DETECTOR_ROUTE.id, state: 'connected' });
+    });
+
+    it('retains saved CLAP intent through missing, changed and refused endpoints before a compatible replacement', async () => {
+        sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
+        const start = () => startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        const missing = prepareSavedClapDetector('clap-missing');
+        mocks.applyGraphCommands.mockResolvedValueOnce(missing.first);
+        expect(await start()).toMatchObject({ outcome: 'started' });
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'unavailable' });
+        expect(detectorCommands()).toEqual([]);
+
+        const wrongId = 'clap-wrong-plugin';
+        const wrong = prepareSavedClapDetector(wrongId, 'another.clap.effect');
+        attachReportedInstancesInStore();
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...wrong.first, attachedPlugins: [{ instanceId: wrongId }] })
+            .mockResolvedValueOnce(wrong.rebound);
+        expect(await start()).toMatchObject({ outcome: 'started' });
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'unavailable' });
+        expect(detectorCommands()).toEqual([]);
+
+        const recoveredId = 'clap-recovered-runtime';
+        const recovered = prepareSavedClapDetector(recoveredId);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...recovered.first, attachedPlugins: [{ instanceId: recoveredId }] })
+            .mockResolvedValueOnce(recovered.rebound)
+            .mockResolvedValueOnce({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'Hosted detector needs a unique mono auxiliary input on a stereo effect',
+            });
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce(recovered.stopped);
+        expect(await start()).toMatchObject({ outcome: 'started' });
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'refused' });
+        expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
+        expect(detectorRolls()).toHaveLength(3);
+
+        mocks.applyGraphCommands.mockResolvedValueOnce(recovered.rebound).mockResolvedValueOnce(recovered.connected);
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce(recovered.stopped);
+        expect(await start()).toMatchObject({ outcome: 'started' });
+        expect(detectorCommands().at(-1)).toMatchObject({
+            sourceChannel: 'right',
+            target: { instanceId: recoveredId, portId: 47 },
+        });
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'connected' });
+        expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
+    });
+
+    it('retires a stopped detector reply if the same saved route was removed and restored in flight', async () => {
+        sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
+        const instanceId = 'clap-undo-redo';
+        const fixture = prepareSavedClapDetector(instanceId);
+        attachReportedInstancesInStore();
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce(fixture.stopped);
+        const connect = Promise.withResolvers<unknown>();
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockResolvedValueOnce(fixture.rebound)
+            .mockReturnValueOnce(connect.promise);
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(detectorCommands()).toHaveLength(1));
+            sidechainStore.set({ routes: [] });
+            sidechainStore.set({ routes: [], clapDetectorRoute: { ...CLAP_DETECTOR_ROUTE } });
+        } finally {
+            connect.resolve(fixture.connected);
+            await start;
+        }
+        expect(await start).toMatchObject({ outcome: 'declined' });
+        expect(detectorRolls()).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeClapDetectorStatusStore.value).toBeNull();
+        expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
+        expect(await repositionNativeLiveGraphSession({ positionSeconds: 0 })).toMatchObject({ outcome: 'declined' });
+        expect(detectorRolls()).toEqual([]);
+    });
+
+    it('does not roll an installed scheduled key after its source track disappears while waiting', async () => {
+        sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
+        const instanceId = 'clap-deleted-source';
+        const fixture = prepareSavedClapDetector(instanceId);
+        attachReportedInstancesInStore();
+        const callback = Promise.withResolvers<EngineTransportPosition>();
+        const readStoppedCallback = vi.fn(() => callback.promise);
+        vi.mocked(getEngineTransportPosition).mockImplementationOnce(readStoppedCallback);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockResolvedValueOnce(fixture.rebound);
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(readStoppedCallback).toHaveBeenCalledOnce());
+            const state = trackStore.value;
+            if (!state) {
+                throw new Error('Expected a project with the scheduled key source');
+            }
+            trackStore.set({
+                ...state,
+                tracks: state.tracks.filter(({ id }) => id !== CLAP_DETECTOR_ROUTE.sourceTrackId),
+            });
+        } finally {
+            callback.resolve(fixture.stopped);
+            await start;
+        }
+
+        expect(await start).toMatchObject({ outcome: 'declined' });
+        expect(detectorCommands()).toEqual([]);
+        expect(detectorRolls()).toEqual([]);
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'unavailable' });
+        expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
+    });
+
+    it('keeps an attachment lost during map installation from rolling or reporting connected', async () => {
+        sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
+        const instanceId = 'clap-maps-attachment';
+        const fixture = prepareSavedClapDetector(instanceId);
+        attachReportedInstancesInStore();
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce(fixture.stopped);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockResolvedValueOnce(fixture.rebound)
+            .mockResolvedValueOnce(fixture.connected);
+        const maps = Promise.withResolvers<SetEngineTransportMapsResult>();
+        mocks.setEngineTransportMaps.mockReturnValueOnce(maps.promise);
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(mocks.setEngineTransportMaps).toHaveBeenCalledOnce());
+            expect(detectorCommands()).toHaveLength(1);
+            expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'waiting' });
+            externalPluginParameterStore.set(defaultExternalPluginParameterState);
+        } finally {
+            maps.resolve({
+                outcome: 'applied',
+                applied: { sampleRate: SAMPLE_RATE, tempoSegments: 1, timeSignatureSegments: 1, loopEnabled: false },
+            });
+            await start;
+        }
+        expect(await start).toMatchObject({ outcome: 'declined' });
+        expect(detectorRolls()).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'unavailable' });
+        expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
     });
 
     it('reads the current master level again when the real start rebinds a newly attached plugin', async () => {

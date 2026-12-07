@@ -58,9 +58,15 @@ import { nativeTimelineMaterialLeases } from './nativeTimelineMaterialLeases';
 import { readNativeStripReports } from './readNativeStripReports';
 import { registerNativeSampleBanks, type AcquireNativeSampleBank } from './registerNativeSampleBanks';
 import { releaseNativeSampleBankClaims } from './releaseNativeSampleBankClaims';
+import { type NativeGraphWireCommand } from './serializeAudioGraphCommand';
 import { serializeAudioGraphCommandBatch } from './serializeAudioGraphCommandBatch';
 
 export const NATIVE_LIVE_BACKEND_ID = 'native/live';
+
+type ClapDetectorAdmission = Readonly<{
+    command: Extract<NativeGraphWireCommand, { kind: 'connect-clap-detector' | 'disconnect-clap-detector' }>;
+    validate: () => void;
+}>;
 
 export type NativeLiveGraphBackendDeps = Readonly<{
     /**
@@ -356,7 +362,8 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
 
     async function apply(
         batch: AudioGraphCommandBatch,
-        finalizeTransport?: () => NativeRollTransport
+        finalizeTransport?: () => NativeRollTransport,
+        detector?: ClapDetectorAdmission
     ): Promise<AudioGraphApplyResult> {
         if (disposed) {
             return rejected('backend disposed');
@@ -393,6 +400,7 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                     material.assertOpen();
                     let admittedBatch = batch;
                     let raw: unknown;
+                    let dispatchingDetector = false;
                     try {
                         validateAdmission?.();
                         if (finalizeTransport) {
@@ -402,10 +410,18 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                             finalizeTransport = undefined;
                             admittedBatch = createNativeRollBatch(finalize());
                         }
+                        const wireBatch = serializeAudioGraphCommandBatch(admittedBatch, claim);
+                        if (detector) {
+                            detector.validate();
+                            dispatchingDetector = true;
+                        }
                         raw = await transport.applyGraphCommands({
-                            batch: serializeAudioGraphCommandBatch(admittedBatch, claim),
+                            batch: detector ? { ...wireBatch, commands: [detector.command] } : wireBatch,
                         });
                     } catch (error) {
+                        if (dispatchingDetector) {
+                            throw error;
+                        }
                         return rejected(reasonOf(error));
                     }
                     const result = readAppliedResult(raw, admittedBatch);
@@ -437,6 +453,9 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
         },
         apply(batch: AudioGraphCommandBatch): Promise<AudioGraphApplyResult> {
             return apply(batch);
+        },
+        applyClapDetector(admission: ClapDetectorAdmission): Promise<AudioGraphApplyResult> {
+            return apply({ schemaVersion: 1, commands: [] }, undefined, admission);
         },
         /** A single roll's final position and carrier handoff, after material preparation. */
         rollAtFinalAdmission(

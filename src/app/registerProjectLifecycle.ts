@@ -140,7 +140,10 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
         {
             module: 'Routing',
             resetForProject: () => setSidechainRoutes([]),
-            hydrateFromProjectData: (data) => setSidechainRoutes(data.sidechainRoutes ?? []),
+            hydrateFromProjectData: (data) =>
+                data.clapDetectorRoute
+                    ? setSidechainRoutes(data.sidechainRoutes ?? [], data.clapDetectorRoute)
+                    : setSidechainRoutes(data.sidechainRoutes ?? []),
         },
         { module: 'Gluten', resetForProject: () => resetGlutenForProject() },
         { module: 'Fermenter', resetForProject: () => resetFermenterForProject() },

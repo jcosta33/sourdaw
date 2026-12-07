@@ -18,6 +18,7 @@
  */
 
 import { abandonNativeLiveGraphSession } from './abandonNativeLiveGraphSession';
+import { invalidateSavedClapDetectorStart } from './captureSavedClapDetectorStart';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
 import { describeEngineNotRenderingRefusal } from './describeEngineNotRenderingRefusal';
@@ -42,6 +43,7 @@ export function stopNativeLiveGraphSession(
     input: StopNativeLiveGraphSessionInput
 ): Promise<StopNativeLiveGraphSessionResult> {
     invalidateNativeAuditionMonitoring();
+    invalidateSavedClapDetectorStart();
     return queueOnNativeLiveGraphSession(async (): Promise<StopNativeLiveGraphSessionResult> => {
         const monitorTrackIds = nativeLiveGraphSession.inputMonitorTrackIds;
         if (monitorTrackIds.length === 0) {
