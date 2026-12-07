@@ -198,6 +198,19 @@ describe('ToasterPanel', () => {
         expect(await screen.findByRole('status')).toHaveTextContent('Could not assign the groove.');
     });
 
+    it('cancels a groove amount preview without committing it', () => {
+        render(<ToasterPanel deviceId="toaster-test" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        const amount = screen.getByRole('slider', { name: 'Pattern groove amount' });
+        expect(amount).toHaveValue('1');
+        fireEvent.change(amount, { target: { value: '0.4' } });
+        expect(amount).toHaveValue('0.4');
+        fireEvent.pointerCancel(amount);
+        expect(amount).toHaveValue('1');
+        fireEvent.blur(amount);
+        expect(mocks.assignToasterPatternGroove).not.toHaveBeenCalled();
+    });
+
     it('commits one assignment after a continuous amount drag', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
         fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));

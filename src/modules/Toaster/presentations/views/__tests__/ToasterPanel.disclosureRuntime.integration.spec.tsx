@@ -298,7 +298,14 @@ describe('Toaster sections keep the real performance connected', () => {
         await waitFor(() => expect(selectedState().kit.patterns).toHaveLength(2));
         mark('copy B committed');
         expect(selectedState().kit.activePatternId).toBe('A1');
-        expect(screen.getByLabelText('Morph B target', { selector: 'select' })).toHaveValue('B1');
+        const target = screen.getByLabelText('Morph B target', { selector: 'select' });
+        expect(target).toHaveValue('B1');
+        fireEvent.change(target, { target: { value: '' } });
+        await waitFor(() => expect(selectedState().kit.morph?.targetPatternId).toBeNull());
+        expect(screen.getByText('Morph off', { selector: 'button' })).toBeDisabled();
+        fireEvent.change(target, { target: { value: 'B1' } });
+        await waitFor(() => expect(selectedState().kit.morph?.targetPatternId).toBe('B1'));
+        expect(screen.getByText('Morph off', { selector: 'button' })).toBeEnabled();
 
         mark('select B pending');
         fireEvent.click(screen.getByText('Pattern B1', { selector: 'button' }));
@@ -345,6 +352,23 @@ describe('Toaster sections keep the real performance connected', () => {
         mark('saved state and restored UI complete');
         // Multiple bounded waits and section updates share this overall deadline.
     }, 10_000);
+    it('routes a step velocity drag to the selected pattern track only', async () => {
+        render(<ToasterPanel deviceId={DEVICE_ID} />);
+        view('Pattern');
+        const before = selectedState().kit.patterns[0];
+        const cell = screen.getByTestId('toaster-step-0-1');
+        fireEvent.keyDown(cell, { key: 'Enter' });
+        expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.active).toBe(true);
+        fireEvent.pointerDown(cell, { clientY: 50, pointerId: 1, altKey: true });
+        const row = cell.parentElement;
+        expect(row).not.toBeNull();
+        if (!row) throw new Error('Step row is missing');
+        fireEvent.pointerMove(row, { clientY: 30, pointerId: 1 });
+        await waitFor(() => expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.velocity).toBeCloseTo(0.7));
+        expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[0]).toEqual(before?.tracks[0]?.steps[0]);
+        expect(selectedState().kit.patterns[0]?.tracks[1]).toEqual(before?.tracks[1]);
+        expect(cell).toHaveAccessibleName(/velocity 70%/);
+    });
     it('keeps the pad grid mounted when navigating sections', () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
         const pad = screen.getByTestId('toaster-pad-0');

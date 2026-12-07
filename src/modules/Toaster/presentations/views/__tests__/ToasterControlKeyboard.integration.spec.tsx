@@ -198,7 +198,25 @@ describe('Toaster real controls', () => {
             expect(toasterStore.value?.[OTHER]).toBe(other);
         }
     );
+    it('filters kits without changing the current pad or kit', () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Trigger Snare' }));
+        const previous = state();
+        const pad = screen.getByTestId('toaster-pad-1');
+        const search = screen.getByRole('textbox', { name: 'Search Toaster kits' });
+        fireEvent.change(search, { target: { value: 'no matching kit' } });
+        expect(screen.queryByRole('button', { name: 'Load kit Sourdough 808' })).not.toBeInTheDocument();
+        expect(screen.getByTestId('toaster-pad-1')).toBe(pad);
+        expect(state()).toBe(previous);
+        fireEvent.change(search, { target: { value: '' } });
+        expect(screen.getByRole('button', { name: 'Load kit Sourdough 808' })).toBeInTheDocument();
+        expect(screen.getByTestId('toaster-pad-1')).toBe(pad);
+        expect(state()).toBe(previous);
+    });
     it.each([
+        ['Tone', 'tone', 0.5, 0.51, 'ArrowUp'],
+        ['Level', 'volume', 0.8, 0.81, 'ArrowUp'],
+        ['Pan', 'pan', 0, 0.01, 'ArrowUp'],
         ['Bright', 'filterCutoff', 20000, 19990, 'ArrowDown'],
         ['Hit', 'decay', 0.5, 0.51, 'ArrowUp'],
         ['Crunch', 'drive', 0, 0.1, 'ArrowUp'],
