@@ -165,17 +165,20 @@ test.describe('Toaster kit shelf and sequencer', () => {
             await expect
                 .poll(async () =>
                     row.evaluate((element) => {
-                        const [pad, performance] = Array.from(element.children);
-                        if (!pad || !performance) return false;
+                        const pad = element.children.item(0);
+                        const performance = element.children.item(1);
+                        const pane = element.nextElementSibling;
+                        if (!pad || !performance || !pane) {
+                            return false;
+                        }
                         const left = pad.getBoundingClientRect();
                         const right = performance.getBoundingClientRect();
-                        const pane = element.nextElementSibling?.getBoundingClientRect();
+                        const taskBounds = pane.getBoundingClientRect();
                         return (
-                            Boolean(pane) &&
                             right.left >= left.right &&
                             Math.abs(left.top - right.top) <= 1 &&
                             Math.abs(left.bottom - right.bottom) <= 1 &&
-                            (pane?.top ?? 0) >= Math.max(left.bottom, right.bottom)
+                            taskBounds.top >= Math.max(left.bottom, right.bottom)
                         );
                     })
                 )
