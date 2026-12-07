@@ -137,6 +137,23 @@ describe('prepareTempoSyncedPreview', () => {
         ]);
     });
 
+    it.each([-0.25, 0.25])('admits a physical bar that rounds to the lead frame at offset %s', (offsetFrames) => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 7,
+        });
+        playheadClockRef.beat = 1.5;
+        playheadClockRef.audioTimeSeconds = (480_003 + offsetFrames) / sampleRate;
+        publishAnchor([]);
+        const programme = requireSchedule()({ ...clock, currentTime: 547_203 / sampleRate });
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]?.startTime).toBe(552_003 / sampleRate);
+    });
+
     it('moves a missed off-bar loop downbeat to the next pass, not the wrap', () => {
         transportStore.set({
             ...defaultTransportState,
