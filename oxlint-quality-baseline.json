@@ -12988,9 +12988,6 @@
         }
     },
     "src/modules/Crust/presentations/views/CrustPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         },

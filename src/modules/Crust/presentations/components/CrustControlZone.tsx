@@ -183,18 +183,18 @@ const SliderRow = ({
     gestureAuthority?: GestureAuthority;
     onCancel?: () => void;
 }): ReactElement => {
-    const acceptingEdits = useRef(false);
-    const hasUnfinishedPreview = useRef(false);
+    const acceptingEditsRef = useRef(false);
+    const hasUnfinishedPreviewRef = useRef(false);
     const cancelPreview = useEffectEvent(() => onCancel?.());
 
     useLayoutEffect(() => {
-        acceptingEdits.current = true;
+        acceptingEditsRef.current = true;
         return () => {
             // The shared slider settles in passive cleanup. Retire this preview
             // first so switching sections cannot commit it as a real edit.
-            acceptingEdits.current = false;
-            if (hasUnfinishedPreview.current) {
-                hasUnfinishedPreview.current = false;
+            acceptingEditsRef.current = false;
+            if (hasUnfinishedPreviewRef.current) {
+                hasUnfinishedPreviewRef.current = false;
                 cancelPreview();
             }
         };
@@ -230,15 +230,15 @@ const SliderRow = ({
                 onPointerCancel={onCancel}
                 onValueCommit={(values) => {
                     const next = values[0];
-                    if (next !== undefined && (acceptingEdits.current || !onCancel)) {
-                        hasUnfinishedPreview.current = false;
+                    if (next !== undefined && (acceptingEditsRef.current || !onCancel)) {
+                        hasUnfinishedPreviewRef.current = false;
                         onChange(next, false, false);
                     }
                 }}
                 onValueChange={(values) => {
                     const nextValue = values[0];
                     if (nextValue !== undefined) {
-                        hasUnfinishedPreview.current = true;
+                        hasUnfinishedPreviewRef.current = true;
                         onChange(nextValue, true);
                     }
                 }}
@@ -327,6 +327,29 @@ export const CrustStyleControls = ({ patch, setParam }: { patch: CrustPatch; set
     </Grid>
 );
 
+const ChannelLinkControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
+    <Stack gap={1}>
+        <SliderRow
+            label="Link Trans"
+            value={patch.channelLinkTransient}
+            gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.channelLinkTransient)}
+            onCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.channelLinkTransient) : undefined}
+            onChange={(value, transient, recordingSample) =>
+                setParam(CRUST_PARAM_IDS.channelLinkTransient, value, transient, recordingSample)
+            }
+        />
+        <SliderRow
+            label="Link Rel"
+            value={patch.channelLinkRelease}
+            gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.channelLinkRelease)}
+            onCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.channelLinkRelease) : undefined}
+            onChange={(value, transient, recordingSample) =>
+                setParam(CRUST_PARAM_IDS.channelLinkRelease, value, transient, recordingSample)
+            }
+        />
+    </Stack>
+);
+
 const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
     <Stack gap={2} shrink={false}>
         {/* Algorithm pills */}
@@ -394,27 +417,12 @@ const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
             />
         </Row>
 
-        {/* Channel link sliders */}
-        <Stack gap={1}>
-            <SliderRow
-                label="Link Trans"
-                value={patch.channelLinkTransient}
-                gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.channelLinkTransient)}
-                onCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.channelLinkTransient) : undefined}
-                onChange={(value, transient, recordingSample) =>
-                    setParam(CRUST_PARAM_IDS.channelLinkTransient, value, transient, recordingSample)
-                }
-            />
-            <SliderRow
-                label="Link Rel"
-                value={patch.channelLinkRelease}
-                gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.channelLinkRelease)}
-                onCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.channelLinkRelease) : undefined}
-                onChange={(value, transient, recordingSample) =>
-                    setParam(CRUST_PARAM_IDS.channelLinkRelease, value, transient, recordingSample)
-                }
-            />
-        </Stack>
+        <ChannelLinkControls
+            patch={patch}
+            setParam={setParam}
+            gestureAuthority={gestureAuthority}
+            onCancel={onCancel}
+        />
 
         <div>
             <SectionLabel>Oversampling</SectionLabel>
@@ -688,25 +696,19 @@ const LoudnessStatistics = ({
 const SECTIONS = ['Limiter', 'Saturation', 'Routing', 'Dither', 'Loudness'] as const;
 type CrustSection = (typeof SECTIONS)[number];
 
-const CrustSectionControls = ({ section, ...props }: Props & { section: CrustSection }): ReactElement => {
-    switch (section) {
-        case 'Limiter':
-            return <LimiterControls {...props} />;
-        case 'Saturation':
-            return <SaturationControls {...props} />;
-        case 'Routing':
-            return <RoutingControls {...props} />;
-        case 'Dither':
-            return <DitherControls {...props} />;
-        case 'Loudness':
-            return <LoudnessStatistics {...props} />;
-    }
-};
+const SECTION_CONTROLS = {
+    Limiter: LimiterControls,
+    Saturation: SaturationControls,
+    Routing: RoutingControls,
+    Dither: DitherControls,
+    Loudness: LoudnessStatistics,
+} satisfies Record<CrustSection, (props: Props) => ReactElement>;
 
 export const CrustControlZone = (props: Props): ReactElement => {
     const [section, setSection] = useState<CrustSection>('Limiter');
     const selectorId = useId();
     const sectionId = useId();
+    const SectionControls = SECTION_CONTROLS[section];
 
     return (
         <Stack gap={2} className="crust-window min-w-0 p-2">
@@ -734,7 +736,7 @@ export const CrustControlZone = (props: Props): ReactElement => {
                 </DawCompactSelect>
             </Row>
             <section id={sectionId} aria-label={section}>
-                <CrustSectionControls section={section} {...props} />
+                <SectionControls {...props} />
             </section>
         </Stack>
     );

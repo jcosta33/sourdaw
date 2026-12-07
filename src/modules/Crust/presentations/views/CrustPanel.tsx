@@ -124,14 +124,14 @@ const CrustPicker = ({
     onOpenChange,
     children,
 }: CrustPickerProps): ReactElement => {
-    const trigger = useRef<HTMLButtonElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
 
     return (
         <div role="group" aria-label={`${label} selector`} className="min-w-0">
             <Popover open={open} onOpenChange={onOpenChange}>
                 <PopoverTrigger asChild>
                     <Button
-                        ref={trigger}
+                        ref={triggerRef}
                         variant="bare"
                         size="bare"
                         type="button"
@@ -165,7 +165,7 @@ const CrustPicker = ({
                         event.preventDefault();
                         event.stopPropagation();
                         onOpenChange(false);
-                        trigger.current?.focus();
+                        triggerRef.current?.focus();
                     }}
                 >
                     {children}
