@@ -49,7 +49,7 @@ export function isGrinderParameterAllowedForNeuralSource(
 
 export const GRINDER_NEURAL_TIERS = ['standard', 'lite', 'nano', 'recurrent'] as const;
 
-export type GrinderNeuralTierName = (typeof GRINDER_NEURAL_TIERS)[number];
+type GrinderNeuralTierName = (typeof GRINDER_NEURAL_TIERS)[number];
 
 export const GRINDER_NEURAL_TIER_INDEX: Readonly<Record<GrinderNeuralTierName, number>> = {
     standard: 0,
@@ -59,6 +59,12 @@ export const GRINDER_NEURAL_TIER_INDEX: Readonly<Record<GrinderNeuralTierName, n
 };
 
 export const GRINDER_NEURAL_MAX_CONV_LAYERS = 10;
+export const GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER = 3;
+export const GRINDER_NEURAL_CONV_WEIGHT_PARAM_PREFIX = 'neuralCustomConvWeight';
+
+export function grinderNeuralConvWeightParamKey(layer: number, index: number): string {
+    return `${GRINDER_NEURAL_CONV_WEIGHT_PARAM_PREFIX}${layer}_${index}`;
+}
 
 export const GRINDER_NEURAL_CUSTOM_TIER_KEY = 'neuralCustomTier';
 
@@ -102,16 +108,16 @@ function addGrinderProfileConvWeights(convWeights: unknown, target: Record<strin
     const layerCount = Math.min(convWeights.length, GRINDER_NEURAL_MAX_CONV_LAYERS);
     for (let layer = 0; layer < layerCount; layer++) {
         const weights = convWeights[layer];
-        if (!isUnknownArray(weights) || weights.length !== 3) {
+        if (!isUnknownArray(weights) || weights.length !== GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER) {
             continue;
         }
         const [first, second, third] = weights;
         if (!isFiniteNumber(first) || !isFiniteNumber(second) || !isFiniteNumber(third)) {
             continue;
         }
-        target[`neuralCustomConvWeight${layer}_0`] = first;
-        target[`neuralCustomConvWeight${layer}_1`] = second;
-        target[`neuralCustomConvWeight${layer}_2`] = third;
+        target[grinderNeuralConvWeightParamKey(layer, 0)] = first;
+        target[grinderNeuralConvWeightParamKey(layer, 1)] = second;
+        target[grinderNeuralConvWeightParamKey(layer, 2)] = third;
     }
 }
 

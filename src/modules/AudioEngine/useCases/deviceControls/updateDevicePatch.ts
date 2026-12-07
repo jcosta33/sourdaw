@@ -1,5 +1,8 @@
 import { logger } from '#/infra/logger/appLogger';
-import { projectGrinderNeuralProfileParameters } from '#/utils/grinderNeuralParameterLaw';
+import {
+    GRINDER_NEURAL_MODEL_MODE_KEY,
+    projectGrinderNeuralProfileParameters,
+} from '#/utils/grinderNeuralParameterLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { extractBacteriaModAssignments } from '../../engine/BacteriaNode';
@@ -45,11 +48,16 @@ function buildNativeGrinderPatchValues(
     values: Readonly<Record<string, number>>,
     modelJson: string | null
 ): Record<string, number> {
-    const neuralModelMode = patch.neuralModelMode === 'imported' || modelJson !== null ? 1 : 0;
-    if (patch.neuralModelMode === 'imported' && modelJson === null) {
-        return { ...projectGrinderNeuralProfileParameters(patch.profile), ...values, neuralModelMode };
+    const mode = patch[GRINDER_NEURAL_MODEL_MODE_KEY];
+    const neuralModelMode = mode === 'imported' || modelJson !== null ? 1 : 0;
+    if (mode === 'imported' && modelJson === null) {
+        return {
+            ...projectGrinderNeuralProfileParameters(patch.profile),
+            ...values,
+            [GRINDER_NEURAL_MODEL_MODE_KEY]: neuralModelMode,
+        };
     }
-    return { ...values, neuralModelMode };
+    return { ...values, [GRINDER_NEURAL_MODEL_MODE_KEY]: neuralModelMode };
 }
 
 export function updateDevicePatch(

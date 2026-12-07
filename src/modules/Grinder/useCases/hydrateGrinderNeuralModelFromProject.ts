@@ -110,6 +110,9 @@ function reportHydrationIssue(
 
 function revertToBuiltinIfHydrated(live: LiveGrinderTarget, options: { force: boolean; webOnly: boolean }): void {
     if (options.force) {
+        if (options.webOnly) {
+            grinderNeuralHydration.consumeWebLoadedModel(live.deviceId);
+        }
         return;
     }
     if (!grinderNeuralHydration.needsBuiltinRevert(live.deviceId)) {

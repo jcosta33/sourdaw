@@ -9,7 +9,13 @@ import { type GrinderInstance } from '../wasm/daw_dsp.js';
 
 import { type GrinderPresetAutomation } from './grinderPresetAutomation';
 
+// Worklet isolation: restated from `src/utils/grinderNeuralParameterLaw.ts`;
+// pinned by `src/modules/AudioEngine/worklets/__tests__/grinderPresetControlLawParity.spec.ts`.
 const MAX_NEURAL_CONV_LAYERS = 10;
+const NEURAL_MODEL_MODE_KEY = 'neuralModelMode';
+const NEURAL_MODEL_SLOT_KEY = 'neuralModelSlot';
+const NEURAL_CUSTOM_TIER_KEY = 'neuralCustomTier';
+const NEURAL_CONV_WEIGHT_PARAM_PREFIX = 'neuralCustomConvWeight';
 type UnknownRecord = Record<string, unknown>;
 
 type GrinderNeuralPatch =
@@ -34,6 +40,8 @@ type GrinderNeuralPatch =
 /** The digest of the model the worklet has already parsed and loaded. */
 export type LoadedNeuralModelDigest = { current: string | null };
 
+// Worklet isolation: restated from `src/utils/grinderNeuralParameterLaw.ts` (`GRINDER_NEURAL_TIER_INDEX`);
+// pinned by `src/modules/AudioEngine/worklets/__tests__/grinderPresetControlLawParity.spec.ts`.
 const NEURAL_TIER_INDEX: Record<string, number> = {
     standard: 0,
     lite: 1,
@@ -84,6 +92,8 @@ function loadPatchNeuralModel(
     }
 }
 
+// Worklet isolation: restated from `src/utils/grinderNeuralParameterLaw.ts` (`GRINDER_NEURAL_PROFILE_SCALAR_FIELDS`);
+// pinned by `src/modules/AudioEngine/worklets/__tests__/grinderPresetControlLawParity.spec.ts`.
 const NEURAL_MODEL_CONTROLS = [
     ['inputDrive', 'neuralCustomInputDrive'],
     ['asymmetry', 'neuralCustomAsymmetry'],
@@ -100,25 +110,25 @@ function applyNeuralControls(
 ): void {
     if (patch.neuralModelMode === 'builtin') {
         loadedModelDigest.current = null;
-        instance.set_param('neuralModelMode', 0);
+        instance.set_param(NEURAL_MODEL_MODE_KEY, 0);
         if (patch.neuralModelSlot !== undefined) {
-            instance.set_param('neuralModelSlot', patch.neuralModelSlot);
+            instance.set_param(NEURAL_MODEL_SLOT_KEY, patch.neuralModelSlot);
         }
         return;
     }
 
     const { profile } = patch;
     const tier = NEURAL_TIER_INDEX[profile.preferredTier ?? 'standard'] ?? 0;
-    applyNeuralProfileParameter(instance, 'neuralCustomTier', tier, overrides);
+    applyNeuralProfileParameter(instance, NEURAL_CUSTOM_TIER_KEY, tier, overrides);
     for (const [field, parameter] of NEURAL_MODEL_CONTROLS) {
         applyNeuralProfileParameter(instance, parameter, profile[field], overrides);
     }
     for (const [layer, [first, second, third]] of (profile.convWeights ?? []).entries()) {
-        applyNeuralProfileParameter(instance, `neuralCustomConvWeight${layer}_0`, first, overrides);
-        applyNeuralProfileParameter(instance, `neuralCustomConvWeight${layer}_1`, second, overrides);
-        applyNeuralProfileParameter(instance, `neuralCustomConvWeight${layer}_2`, third, overrides);
+        applyNeuralProfileParameter(instance, `${NEURAL_CONV_WEIGHT_PARAM_PREFIX}${layer}_0`, first, overrides);
+        applyNeuralProfileParameter(instance, `${NEURAL_CONV_WEIGHT_PARAM_PREFIX}${layer}_1`, second, overrides);
+        applyNeuralProfileParameter(instance, `${NEURAL_CONV_WEIGHT_PARAM_PREFIX}${layer}_2`, third, overrides);
     }
-    instance.set_param('neuralModelMode', 1);
+    instance.set_param(NEURAL_MODEL_MODE_KEY, 1);
 }
 
 function applyNeuralProfileParameter(

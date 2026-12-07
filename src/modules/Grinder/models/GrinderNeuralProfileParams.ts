@@ -1,8 +1,11 @@
 import {
+    GRINDER_NEURAL_CONV_WEIGHT_PARAM_PREFIX,
+    GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER,
     GRINDER_NEURAL_DIGEST_PARAM_KEYS,
     GRINDER_NEURAL_LEGACY_SCALAR_PARAM_KEYS,
     GRINDER_NEURAL_TIER_INDEX,
     GRINDER_NEURAL_TIERS,
+    grinderNeuralConvWeightParamKey,
 } from '#/utils/grinderNeuralParameterLaw';
 
 import { type GrinderNeuralModel, type GrinderNeuralProfile } from './GrinderPatch';
@@ -90,7 +93,10 @@ function digestFromParams(values: Readonly<Record<string, unknown>>): string | n
 
 function convWeightParams(convWeights: GrinderNeuralProfile['convWeights']): GrinderNeuralProfileParam[] {
     return convWeights.flatMap((weights, layer) =>
-        weights.map((weight, index): GrinderNeuralProfileParam => [`neuralCustomConvWeight${layer}_${index}`, weight])
+        weights.map((weight, index): GrinderNeuralProfileParam => [
+            grinderNeuralConvWeightParamKey(layer, index),
+            weight,
+        ])
     );
 }
 
@@ -120,9 +126,7 @@ export function grinderNeuralProfileParams(profile: GrinderNeuralProfile): Grind
     return params;
 }
 
-const CONV_WEIGHT_NAME = /^neuralCustomConvWeight(\d+)_(\d+)$/;
-
-const CONV_WEIGHTS_PER_LAYER = 3;
+const CONV_WEIGHT_NAME = new RegExp(`^${GRINDER_NEURAL_CONV_WEIGHT_PARAM_PREFIX}(\\d+)_(\\d+)$`);
 
 function readFiniteNumber(values: Readonly<Record<string, unknown>>, name: string): number | null {
     const raw = values[name];
@@ -186,13 +190,13 @@ function collectConvWeights(values: Readonly<Record<string, unknown>>): Array<[n
         const weights = layers.get(layer);
         // A gap between layer indices, or a layer that is not exactly the
         // triplet the emitter writes, means the record is not one of ours.
-        if (layer !== expectedLayer || !weights || weights.size !== CONV_WEIGHTS_PER_LAYER) {
+        if (layer !== expectedLayer || !weights || weights.size !== GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER) {
             return null;
         }
         const ordered = [...weights.entries()].sort(([left], [right]) => left - right);
         const [first, second, third] = ordered;
         if (
-            ordered.length !== CONV_WEIGHTS_PER_LAYER ||
+            ordered.length !== GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER ||
             first === undefined ||
             second === undefined ||
             third === undefined ||

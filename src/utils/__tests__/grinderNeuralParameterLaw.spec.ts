@@ -89,7 +89,7 @@ describe('projectGrinderNeuralProfileParameters', () => {
         expect(projected).not.toHaveProperty('neuralCustomConvWeight11_0');
     });
 
-    it.each([null, undefined, [], [1, 2, 3], 'imported', 42, true])(
+    it.each([[null], [undefined], [[]], [[1, 2, 3]], ['imported'], [42], [true]])(
         'returns an empty record for non-object profile input %j',
         (profile) => {
             expect(projectGrinderNeuralProfileParameters(profile)).toEqual({});

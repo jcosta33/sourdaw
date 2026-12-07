@@ -9,7 +9,7 @@ import { grinderNeuralLibraryStore } from '../stores/grinderNeuralLibraryStore';
 import { captureOfflineGrinder } from './captureOfflineGrinder';
 import { restoreGrinderNeuralLibrary } from './restoreGrinderNeuralLibrary';
 
-export type PrepareOfflineGrinderInput = {
+type PrepareOfflineGrinderInput = {
     deviceId: string;
     captured?: ReturnType<typeof captureOfflineGrinder>;
     applyPatch?: (patch: Record<string, unknown>) => void;

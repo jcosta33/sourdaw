@@ -140,6 +140,9 @@ export const grinderNeuralHydration = {
     consumeWebLoadedModel(deviceId: string): boolean {
         const hadWebModel = webLoadedModelDevices.has(deviceId);
         webLoadedModelDevices.delete(deviceId);
+        if (hadWebModel) {
+            lastHydratedDigestByDevice.delete(deviceId);
+        }
         return hadWebModel;
     },
     clearDualLoadedModelOnLegacyNone(deviceId: string): { hadDualModel: boolean; hadWebModel: boolean } {
