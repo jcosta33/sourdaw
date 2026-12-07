@@ -1029,7 +1029,7 @@ function projectTakeCommands(
     });
 }
 
-function boundedTransport() {
+function boundedTransport(maxFrames = MAX_WINDOW_FRAMES) {
     const applyGraphCommands = vi.fn<NativeGraphTransport['applyGraphCommands']>().mockResolvedValue({
         acceptance: 'accepted',
         application: 'applied',
@@ -1054,7 +1054,7 @@ function boundedTransport() {
                 if (request.action === 'prepare') {
                     descriptors.push([...request.materials]);
                     for (const { frames } of request.materials) {
-                        if (frames > MAX_WINDOW_FRAMES) {
+                        if (frames > maxFrames) {
                             throw new Error(`native prepare requested ${String(frames)} frames for a short region`);
                         }
                     }
@@ -1257,6 +1257,111 @@ describe('trimmed regions of a long decoded take', () => {
         });
         backend.dispose();
     });
+
+    it.each(['prime then initial apply', 'unprimed initial apply'])(
+        'plans descriptor pressure at the bridge without the native addon on %s',
+        async (route) => {
+            const wideSourceId = 'wide-take';
+            const shortSourceId = 'short-take';
+            const wideFrames = 270_000;
+            const wideTrimCount = 8_193;
+            const wide = new StubAudioBuffer({ length: wideFrames, numberOfChannels: 1, sampleRate: SAMPLE_RATE });
+            const short = new StubAudioBuffer({ length: 128, numberOfChannels: 1, sampleRate: SAMPLE_RATE });
+            audioBufferCache.set(wideSourceId, wide);
+            audioBufferCache.set(shortSourceId, short);
+            const long = makeVirtualTake(LONG_TAKE_CASES[2]);
+            long.publish();
+
+            // One whole source frees the required rows. The other eligible
+            // source saves fewer rows and the over-ceiling source stays windowed.
+            const tracks = [
+                ...disjointTrimTracks(wideSourceId, wideTrimCount),
+                ...disjointTrimTracks(shortSourceId, 2),
+                ...disjointTrimTracks(LONG_TAKE_ID, 2),
+            ];
+            trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+            const commands = projectTakeCommands(tracks);
+            expect(scheduledClips(commands)).toHaveLength(wideTrimCount + 4);
+
+            const { transport, descriptors, applyGraphCommands } = boundedTransport(wideFrames);
+            const primed = route === 'prime then initial apply';
+            probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            const primeResult = primed ? await primeNativeTimelineSamples({ sampleRate: SAMPLE_RATE }) : undefined;
+            const primedIds = primeResult?.outcome === 'primed' ? primeResult.sampleIds.toSorted() : undefined;
+            expect(primedIds).toEqual(primed ? [LONG_TAKE_ID, shortSourceId, wideSourceId] : undefined);
+            expect(descriptors.map((rows) => rows.length)).toEqual(primed ? [5] : []);
+
+            const backend = createNativeLiveGraphBackend({ transport });
+            await expect(backend.apply({ schemaVersion: 1, replaceTopology: true, commands })).resolves.toMatchObject({
+                acceptance: 'accepted',
+                application: 'applied',
+            });
+            const prepared = descriptors.at(-1) ?? [];
+            const whole = prepared.find(({ sourceId }) => sourceId === wideSourceId);
+            expect(whole).toMatchObject({
+                sourceId: wideSourceId,
+                version: expect.stringMatching(/^publication-\d+$/u),
+                frames: wideFrames,
+                sampleRate: SAMPLE_RATE,
+                channels: 1,
+            });
+            expect(prepared.filter(({ sourceId }) => sourceId === shortSourceId).map(({ frames }) => frames)).toEqual([
+                10, 10,
+            ]);
+            expect(prepared.filter(({ sourceId }) => sourceId === LONG_TAKE_ID).map(({ frames }) => frames)).toEqual([
+                10, 10,
+            ]);
+            expect(prepared).toHaveLength(5);
+            expect(descriptors).toHaveLength(primed ? 2 : 1);
+            expect(descriptors[0]).toEqual(expect.arrayContaining(prepared));
+            expect(long.reads).toEqual([
+                { channel: 0, start: 17, end: 27 },
+                { channel: 0, start: 49, end: 59 },
+            ]);
+
+            const uploads = transport.registerTimelineMaterial.mock.calls.map(([upload]) => ({
+                sourceId: upload.sampleId,
+                version: upload.version,
+                pcmBytes: upload.pcm.byteLength,
+            }));
+            expect(uploads).toHaveLength(5);
+            expect(uploads).toEqual(
+                expect.arrayContaining(
+                    prepared.map(({ sourceId, version, frames, channels }) => ({
+                        sourceId,
+                        version,
+                        pcmBytes: frames * channels * 4,
+                    }))
+                )
+            );
+
+            const batch = applyGraphCommands.mock.calls[0]?.[0].batch;
+            const widePlacements = batch?.commands.flatMap((command) => {
+                if (command.kind !== 'schedule-clip' || command.playback.source.sourceId !== wideSourceId) {
+                    return [];
+                }
+                return [command.playback];
+            });
+            expect(
+                widePlacements?.map(({ source, sourceOffsetSeconds }) => ({
+                    materialVersion: source.materialVersion,
+                    sourceOffsetSeconds,
+                }))
+            ).toEqual(
+                scheduledClips(commands)
+                    .filter(({ playback }) => playback.source.sourceId === wideSourceId)
+                    .map(({ playback }) => ({
+                        materialVersion: whole?.version,
+                        sourceOffsetSeconds: playback.sourceOffsetSeconds,
+                    }))
+            );
+            expect(widePlacements?.at(-1)?.sourceOffsetSeconds).toBeCloseTo(
+                disjointTrimOffsetSeconds(wideTrimCount - 1),
+                12
+            );
+            backend.dispose();
+        }
+    );
 
     it.each(LONG_TAKE_CASES)(
         'primes and reuses bounded windows from $frames frames at $sourceRate Hz',
