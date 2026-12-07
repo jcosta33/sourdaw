@@ -22,6 +22,10 @@ type FermenterProcessorLike = {
         postMessage: ReturnType<typeof vi.fn>;
         close: ReturnType<typeof vi.fn>;
     };
+    _instance: FermenterInstanceMock | null;
+    _memory: GrowableMemory | null;
+    _outLeftView: object;
+    _outRightView: object;
     _telemetryView: Float32Array | null;
     _telemetrySeqView: Int32Array | null;
     _queue: unknown[];
@@ -695,6 +699,10 @@ describe('FermenterProcessor message handling', () => {
                 paramId: 1,
                 segments: [{ startFrame: 0, endFrame: 256, startValue: 100, endValue: 500 }],
             });
+            expect(proc._instance).not.toBeNull();
+            expect(proc._memory).not.toBeNull();
+            const prevOutLeftView = proc._outLeftView;
+            const prevOutRightView = proc._outRightView;
             expect(proc._telemetryView).not.toBeNull();
             expect(proc._telemetrySeqView).not.toBeNull();
             expect(proc._queue.length).toBeGreaterThan(0);
@@ -726,6 +734,10 @@ describe('FermenterProcessor message handling', () => {
             expect(callOrder).toEqual(['postMessage:error', 'close']);
             expect(ok).toBe(false);
             expect(freeCalls).toBe(0);
+            expect(proc._instance).toBeNull();
+            expect(proc._memory).toBeNull();
+            expect(proc._outLeftView).not.toBe(prevOutLeftView);
+            expect(proc._outRightView).not.toBe(prevOutRightView);
             expect(proc._telemetryView).toBeNull();
             expect(proc._telemetrySeqView).toBeNull();
             expect(proc._queue).toHaveLength(0);
@@ -838,6 +850,10 @@ describe('FermenterProcessor message handling', () => {
             expect(proc.process([], makeStereoBlock())).toBe(true);
             const seqBeforeDispose = Atomics.load(seqView, 31);
             expect(seqBeforeDispose).toBe(2);
+            expect(proc._instance).not.toBeNull();
+            expect(proc._memory).not.toBeNull();
+            const prevOutLeftView = proc._outLeftView;
+            const prevOutRightView = proc._outRightView;
             expect(proc._telemetryView).not.toBeNull();
             expect(proc._telemetrySeqView).not.toBeNull();
             expect(proc._queue.length).toBeGreaterThan(0);
@@ -850,6 +866,10 @@ describe('FermenterProcessor message handling', () => {
             savedHandler?.({ data: { type: 'dispose' } });
 
             expect(freeCalls).toBe(1);
+            expect(proc._instance).toBeNull();
+            expect(proc._memory).toBeNull();
+            expect(proc._outLeftView).not.toBe(prevOutLeftView);
+            expect(proc._outRightView).not.toBe(prevOutRightView);
             expect(proc._telemetryView).toBeNull();
             expect(proc._telemetrySeqView).toBeNull();
             expect(proc._queue).toHaveLength(0);
