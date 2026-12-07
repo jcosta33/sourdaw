@@ -237,13 +237,17 @@ describe('durable asset ownership lifecycle', () => {
             contentType
         ) {
             const part = originalSlice.call(this, start, end, contentType);
-            if (this.size === bytes.length) windows.set(part, [start, end]);
+            if (this.size === bytes.length) {
+                windows.set(part, [start, end]);
+            }
             return part;
         });
         const readSpy = vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(async function (this: Blob) {
             const window: [number, number] | undefined =
                 windows.get(this) ?? (this.size === bytes.length ? [0, this.size] : undefined);
-            if (!window) return originalRead.call(this);
+            if (!window) {
+                return originalRead.call(this);
+            }
             reads.push(window);
             active += 1;
             peak = Math.max(peak, active);
@@ -279,7 +283,9 @@ describe('durable asset ownership lifecycle', () => {
         ]);
         expect(peak).toBe(1);
         expect(opened).toMatchObject({ status: 'opened', hash: expectedHash, name: 'bounded.wav' });
-        if (opened.status !== 'opened') throw new Error('Expected opened original');
+        if (opened.status !== 'opened') {
+            throw new Error('Expected opened original');
+        }
         expect(new Uint8Array(await Blob.prototype.arrayBuffer.call(opened.blob))).toEqual(bytes);
         await expect(fresh.reopenStagedAsset(staged.leaseId, staged.hash)).resolves.toMatchObject({
             status: 'opened',
@@ -448,7 +454,9 @@ describe('durable asset ownership lifecycle', () => {
         class DeferredBlob extends Blob {
             override slice(start?: number, end?: number, contentType?: string): Blob {
                 const part = super.slice(start, end, contentType);
-                if (contentType !== undefined) return part;
+                if (contentType !== undefined) {
+                    return part;
+                }
                 const read = part.arrayBuffer.bind(part);
                 part.arrayBuffer = async () => {
                     signalHashingStarted();
@@ -533,7 +541,9 @@ describe('durable asset ownership lifecycle', () => {
         class DeferredBlob extends Blob {
             override slice(start?: number, end?: number, contentType?: string): Blob {
                 const part = super.slice(start, end, contentType);
-                if (contentType !== undefined) return part;
+                if (contentType !== undefined) {
+                    return part;
+                }
                 const read = part.arrayBuffer.bind(part);
                 part.arrayBuffer = async () => {
                     hashingStarted.resolve();
