@@ -17,7 +17,7 @@ import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
-import { getCachedAudioBuffer, type playAudioBufferPreview } from '#/modules/AudioEngine/useCases';
+import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
 import { SAMPLE_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -41,11 +41,12 @@ import { isNativeSampleLibraryRuntimeAvailable } from '../../useCases/isNativeSa
 import { readNativeLibrarySampleFile } from '../../useCases/readNativeLibrarySampleFile';
 import { requestPermission } from '../../useCases/requestPermission';
 import { toggleFavorite } from '../../useCases/toggleFavorite';
-import { LibraryAuditionControls } from '../components/LibraryAuditionControls';
+import { getSourceBpmStatus, LibraryAuditionControls } from '../components/LibraryAuditionControls';
 import { LibraryBrowserToolbar } from '../components/LibraryBrowserToolbar';
 import { LibraryRootCard } from '../components/LibraryRootCard';
 import { SampleRow } from '../components/SampleRow';
 
+import { type LibraryPreview, type PreviewSchedule } from './libraryPreviewTypes';
 import { SpatialMapRenderer } from './SpatialMapRenderer';
 
 function startSampleDrag(
@@ -74,16 +75,6 @@ function startSampleDrag(
     );
     event.dataTransfer.effectAllowed = 'copy';
 }
-
-type PreviewSchedule = NonNullable<Parameters<typeof playAudioBufferPreview>[0]['schedule']>;
-
-type LibraryPreview = {
-    playingId: string | null;
-    prepareSync: (sourceBpm: number) => PreviewSchedule | null;
-    play: (id: string, buffer: AudioBuffer, schedule?: PreviewSchedule) => void;
-    playFile: (id: string, file: File, schedule?: PreviewSchedule) => Promise<void>;
-    stop: () => void;
-};
 
 type LibraryBrowserProps = {
     preview: LibraryPreview;
@@ -262,7 +253,9 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
         const bpm = sample.analysis?.bpm;
         return bpm !== undefined && Number.isFinite(bpm) && bpm > 0 ? String(bpm) : '';
     };
-    const readSourceBpm = (sample: SampleRecord) => toBpm(Number(sourceBpmDraft(sample)));
+    const readSourceBpm = (sample: SampleRecord | undefined) => toBpm(Number(sourceBpmDraft(sample)));
+    const sourceBpmStatus = (sample: SampleRecord | undefined) =>
+        getSourceBpmStatus(syncToProjectTempo, sourceBpmDraft(sample), readSourceBpm(sample));
     const moveListFocus = (next: number): void => {
         const clamped = Math.max(0, Math.min(shownFiles.length - 1, next));
         setActiveIndex(clamped);
@@ -643,9 +636,12 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                     </div>
 
                     <LibraryAuditionControls
+                        gain={preview.gain}
+                        onGainChange={preview.setGain}
                         candidate={auditionCandidate}
                         syncToProjectTempo={syncToProjectTempo}
                         sourceBpm={sourceBpmDraft(auditionCandidate)}
+                        sourceBpmStatus={sourceBpmStatus(auditionCandidate)}
                         onSyncChange={(enabled) => {
                             handleStopPreview();
                             setSyncToProjectTempo(enabled);
@@ -690,6 +686,9 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                                     key={sample.id}
                                     sample={sample}
                                     isPlaying={isAuditioning(sample.id)}
+                                    sourceBpmStatus={sourceBpmStatus(sample)}
+                                    onFocus={syncToProjectTempo ? () => setActiveIndex(index) : undefined}
+                                    actionTabIndex={syncToProjectTempo && index !== listCursor ? -1 : undefined}
                                     showBrowserDecodeWarnings={showBrowserDecodeWarnings}
                                     tabIndex={index === listCursor ? 0 : -1}
                                     onKeyDown={onOptionKeyDown(index)}

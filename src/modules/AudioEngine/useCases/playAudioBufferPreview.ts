@@ -95,7 +95,7 @@ function startPreviewSegments({ context, sources, segments, connectSource, onEnd
     }
 }
 
-type PreviewLifetime = { ended: boolean; disposeSchedule?: () => void };
+type PreviewLifetime = { ended: boolean; startsAt?: number; disposeSchedule?: () => void };
 
 type PreviewPlayback = {
     graph: PreviewGraph;
@@ -114,6 +114,7 @@ function startBufferPreview({ graph, input, lifetime, isCurrent, finish, stop }:
     try {
         if (!input.schedule) {
             const source = graph.sources[0];
+            lifetime.startsAt = graph.context.currentTime;
             source.node.start();
             source.started = true;
             return;
@@ -133,6 +134,7 @@ function startBufferPreview({ graph, input, lifetime, isCurrent, finish, stop }:
             return;
         }
         lifetime.disposeSchedule = schedule.dispose;
+        lifetime.startsAt = schedule.segments[0].startTime;
         startPreviewSegments({
             ...graph,
             segments: schedule.segments,
@@ -144,10 +146,29 @@ function startBufferPreview({ graph, input, lifetime, isCurrent, finish, stop }:
     }
 }
 
-/** Play an exact held buffer under its admitting gesture, without entering the project cache. */
-export function playAudioBufferPreview(input: BufferPreviewInput): { stop: () => void; ready: Promise<void> } | null {
-    if (input.gain !== undefined && (!Number.isFinite(input.gain) || input.gain < 0 || input.gain > 1)) {
+function validateGain(gain: number): void {
+    if (!Number.isFinite(gain) || gain < 0 || gain > 1) {
         throw new RangeError('An audition gain must be finite and between zero and one.');
+    }
+}
+
+function schedulePreviewGain(param: AudioParam, value: number, now: number, startsAt: number | undefined): void {
+    param.cancelScheduledValues(now);
+    if (startsAt === undefined || now < startsAt) {
+        param.setValueAtTime(value, now);
+        return;
+    }
+    param.setValueAtTime(param.value, now);
+    param.setTargetAtTime(value, now, 0.005);
+    param.setValueAtTime(value, now + 0.05);
+}
+
+/** Play an exact held buffer under its admitting gesture, without entering the project cache. */
+export function playAudioBufferPreview(
+    input: BufferPreviewInput
+): { stop: () => void; setGain: (gain: number) => void; ready: Promise<void> } | null {
+    if (input.gain !== undefined) {
+        validateGain(input.gain);
     }
     const intent = input.intent ?? audioEngine.beginAudioPreviewIntent();
     if (!intent.isCurrent()) {
@@ -233,5 +254,12 @@ export function playAudioBufferPreview(input: BufferPreviewInput): { stop: () =>
             logger.warn(new Error('Audio preview could not restore its listening output', { cause: error }));
         }
     });
-    return lifetime.ended ? null : { stop: () => finish(true), ready };
+    const setGain = (value: number) => {
+        validateGain(value);
+        if (!isCurrent() || gain === null) {
+            return;
+        }
+        schedulePreviewGain(gain.gain, value, context.currentTime, lifetime.startsAt);
+    };
+    return lifetime.ended ? null : { stop: () => finish(true), setGain, ready };
 }

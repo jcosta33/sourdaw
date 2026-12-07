@@ -361,6 +361,76 @@ describe('project directory manifest commit', () => {
         expect(new TextDecoder().decode(cold.document)).toBe('first');
     });
 
+    it('preserves the previous valid original generation after same-size current corruption', async () => {
+        const directory = new MemoryDirectory();
+        const firstBytes = Uint8Array.from({ length: WINDOW_BYTES * 2 + 13 }, (_, index) => index % 251);
+        const secondBytes = Uint8Array.from(firstBytes, (value) => value ^ 0x55);
+        const firstHash = await hash(firstBytes);
+        const secondHash = await hash(secondBytes);
+        const first = await write(directory, projectId, 'first', new Map([[firstHash, new Blob([firstBytes])]]));
+        await write(directory, projectId, 'second', new Map([[secondHash, new Blob([secondBytes])]]));
+        const media = directory.directories.get('media')!;
+        const name = `asset.${secondHash.slice(7)}.bin`;
+        const corrupt = Uint8Array.from(media.files.get(name)!);
+        corrupt[corrupt.length - 1] = (corrupt.at(-1) ?? 0) ^ 1;
+        media.files.set(name, corrupt);
+        await write(directory, projectId, 'third');
+        directory.files.set('manifest.json', new TextEncoder().encode('broken'));
+        const restored = await projectDirectory.read(directory, projectId);
+        expect(restored.manifest.generation).toBe(first.generation);
+        expect(restored.media.get(firstHash)).toEqual(firstBytes);
+    });
+
+    it('preserves nonempty content created between original lookup and creation', async () => {
+        const directory = new MemoryDirectory();
+        const previous = await write(directory, projectId, 'previous');
+        const raw = Uint8Array.from({ length: WINDOW_BYTES + 3 }, (_, index) => index % 251);
+        const assetHash = await hash(raw);
+        const name = `asset.${assetHash.slice(7)}.bin`;
+        const foreign = new Uint8Array([7, 11, 13]);
+        const media = directory.directories.get('media')!;
+        const getFileHandle = media.getFileHandle.bind(media);
+        media.getFileHandle = async (requested, options) => {
+            if (requested === name && options?.create) {
+                media.files.set(name, foreign);
+            }
+            return getFileHandle(requested, options);
+        };
+        await expect(write(directory, projectId, 'next', new Map([[assetHash, new Blob([raw])]]))).rejects.toThrow(
+            `Existing project content differs: ${name}`
+        );
+        expect(media.files.get(name)).toBe(foreign);
+        expect(media.files.get(name)).toEqual(new Uint8Array([7, 11, 13]));
+        expect(media.closed).not.toContain(name);
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(previous.generation);
+    });
+
+    it('refuses an existing empty original without changing or removing it', async () => {
+        const directory = new MemoryDirectory();
+        const first = await write(directory, projectId, 'first');
+        const raw = Uint8Array.from({ length: WINDOW_BYTES + 3 }, (_, index) => index % 251);
+        const assetHash = await hash(raw);
+        const media = directory.directories.get('media')!;
+        const name = `asset.${assetHash.slice(7)}.bin`;
+        const empty = new Uint8Array();
+        media.files.set(name, empty);
+        await expect(write(directory, projectId, 'second', new Map([[assetHash, new Blob([raw])]]))).rejects.toThrow();
+        expect(media.files.get(name)).toBe(empty);
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(first.generation);
+    });
+
+    it('refuses a changed source even when matching stored content already exists', async () => {
+        const directory = new MemoryDirectory();
+        const raw = Uint8Array.from({ length: WINDOW_BYTES + 3 }, (_, index) => index % 251);
+        const assetHash = await hash(raw);
+        await write(directory, projectId, 'first', new Map([[assetHash, new Blob([raw])]]));
+        const changed = Uint8Array.from(raw);
+        changed[changed.length - 1] = (changed.at(-1) ?? 0) ^ 1;
+        await expect(
+            write(directory, projectId, 'second', new Map([[assetHash, new Blob([changed])]]))
+        ).rejects.toThrow('does not match its asset hash');
+    });
+
     it('rejects a missing or changed original even when the document and PCM are present', async () => {
         const directory = new MemoryDirectory();
         const raw = new TextEncoder().encode('original compressed media');

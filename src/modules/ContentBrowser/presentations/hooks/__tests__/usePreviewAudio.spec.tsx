@@ -41,6 +41,7 @@ const webAudio = vi.hoisted(() => {
             gain: {
                 value: 1,
                 setValueAtTime: vi.fn(),
+                setTargetAtTime: vi.fn(),
                 cancelScheduledValues: vi.fn(),
                 exponentialRampToValueAtTime: vi.fn(),
             },
@@ -160,6 +161,101 @@ describe('usePreviewAudio', () => {
         expect(webAudio.ctx.close).toHaveBeenCalledTimes(1);
         fixture.engine = null;
         vi.unstubAllGlobals();
+    });
+
+    it('uses the selected Library level without changing the generic preview default', () => {
+        const { result } = renderHook(() => usePreviewAudio());
+        expect(result.current.library.gain).toBe(0.7);
+        act(() => result.current.library.setGain(0.25));
+        act(() => result.current.library.play('library', previewBuffer()));
+        expect(mockContext.gain.gain.value).toBe(0.25);
+        act(() => result.current.play('other', previewBuffer()));
+        expect(mockContext.gain.gain.value).toBe(0.7);
+    });
+
+    it('takes the latest Library gain after decode and ignores changes after Stop or another owner', async () => {
+        const held = Promise.withResolvers<AudioBuffer>();
+        mockContext.ctx.decodeAudioData.mockReturnValueOnce(held.promise);
+        const { result } = renderHook(() => usePreviewAudio());
+        const file = { arrayBuffer: async () => new ArrayBuffer(4) } as File;
+        let pending!: Promise<void>;
+        act(() => {
+            pending = result.current.library.playFile('library', file);
+        });
+        await waitFor(() => expect(mockContext.ctx.decodeAudioData).toHaveBeenCalledTimes(1));
+        act(() => result.current.library.setGain(0));
+        await act(async () => {
+            held.resolve(previewBuffer());
+            await pending;
+        });
+        expect(mockContext.gain.gain.value).toBe(0);
+        act(() => result.current.library.setGain(0.4));
+        expect(mockContext.gain.gain.setTargetAtTime).toHaveBeenCalledWith(0.4, 0, 0.005);
+        act(() => result.current.stop());
+        mockContext.gain.gain.setTargetAtTime.mockClear();
+        act(() => result.current.library.setGain(0.8));
+        expect(mockContext.gain.gain.setTargetAtTime).not.toHaveBeenCalled();
+        act(() => result.current.play('other', previewBuffer()));
+        act(() => result.current.library.setGain(0.2));
+        expect(mockContext.gain.gain.setTargetAtTime).not.toHaveBeenCalled();
+        expect(mockContext.gain.gain.value).toBe(0.7);
+    });
+
+    it('updates future Sync admission exactly before its first segment and smooths changes during playback', async () => {
+        const { result } = renderHook(() => usePreviewAudio());
+        const schedule = () => ({
+            segments: [{ startTime: 4, endTime: 5, sourceOffset: 0, playbackRate: 1 }] as const,
+            dispose: vi.fn(),
+        });
+        await act(async () => {
+            result.current.library.play('library', previewBuffer(), schedule);
+        });
+        expect(mockContext.source.start).toHaveBeenCalledWith(4, 0);
+        act(() => result.current.library.setGain(0));
+        expect(mockContext.gain.gain.setValueAtTime).toHaveBeenCalledWith(0, 0);
+        expect(mockContext.gain.gain.setTargetAtTime).not.toHaveBeenCalled();
+        mockContext.ctx.currentTime = 4.2;
+        act(() => result.current.library.setGain(0.8));
+        expect(mockContext.gain.gain.cancelScheduledValues).toHaveBeenLastCalledWith(4.2);
+        expect(mockContext.gain.gain.setTargetAtTime).toHaveBeenCalledWith(0.8, 4.2, 0.005);
+        expect(mockContext.gain.gain.setValueAtTime).toHaveBeenLastCalledWith(0.8, 4.25);
+        expect(mockContext.source.start).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not start a stopped pending Library decode', async () => {
+        const held = Promise.withResolvers<AudioBuffer>();
+        mockContext.ctx.decodeAudioData.mockReturnValueOnce(held.promise);
+        const { result } = renderHook(() => usePreviewAudio());
+        const file = { arrayBuffer: async () => new ArrayBuffer(4) } as File;
+        let pending!: Promise<void>;
+        act(() => {
+            pending = result.current.library.playFile('old', file);
+        });
+        await waitFor(() => expect(mockContext.ctx.decodeAudioData).toHaveBeenCalledTimes(1));
+        act(() => result.current.library.stop());
+        act(() => result.current.library.setGain(0.2));
+        await act(async () => {
+            held.resolve(previewBuffer());
+            await pending;
+        });
+        expect(mockContext.source.start).not.toHaveBeenCalled();
+        expect(mockContext.ctx.createBufferSource).not.toHaveBeenCalled();
+    });
+
+    it('validates preview gain and retires the setter with its engine intent', () => {
+        const preview = engineApi.playAudioBufferPreview({ buffer: previewBuffer(), gain: 0.7, onEnded: vi.fn() });
+        if (!preview) {
+            throw new Error('Expected admitted preview');
+        }
+        expect(() => preview.setGain(Number.NaN)).toThrow(RangeError);
+        expect(() => preview.setGain(-0.1)).toThrow(RangeError);
+        expect(() => preview.setGain(1.1)).toThrow(RangeError);
+        preview.setGain(0);
+        expect(mockContext.gain.gain.setValueAtTime).toHaveBeenLastCalledWith(0, 0.05);
+        engineApi.audioEngine.beginExclusiveAudioPreviewIntent();
+        mockContext.gain.gain.setTargetAtTime.mockClear();
+        preview.setGain(1);
+        expect(mockContext.gain.gain.setTargetAtTime).not.toHaveBeenCalled();
     });
 
     it('retires stale exclusive ownership through real resetGraph while retaining the same context', () => {

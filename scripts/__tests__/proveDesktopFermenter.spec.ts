@@ -1302,6 +1302,7 @@ async function comparisonFixture(attempt = '1') {
         verdict: 'failed',
         failureCode: 'reference-continuity-invalid',
     });
+    expect(canonical).not.toHaveProperty('requestedReceiverSink');
     writeFileSync(baseline, JSON.stringify(canonical));
     return { options: { ...options, baseline }, scheduled, canonical, tracked };
 }
@@ -1333,6 +1334,7 @@ describe('scheduled BlackHole buffer comparison', () => {
         expect(record).toMatchObject({
             diagnostic: 'inconclusive',
             scope: 'packaged-grand-boule-buffer-comparison',
+            requestedReceiverSink: 'none',
             audition: { verdict: 'not-run', failureCode: 'invalid-run-identity', build: null },
         });
         expect(record).not.toHaveProperty('verdict');
@@ -1401,6 +1403,7 @@ describe('scheduled BlackHole buffer comparison', () => {
     it.each([
         { change: 'larger buffer', diagnostic: 'improved-in-this-pair', verdict: 'proven', code: null },
         { change: 'unchanged', diagnostic: 'inconclusive', verdict: 'proven', code: null },
+        { change: '256 frames', diagnostic: 'inconclusive', verdict: 'proven', code: null },
         { change: 'mixed', diagnostic: 'inconclusive', verdict: 'proven', code: null },
         { change: 'omitted', diagnostic: 'inconclusive', verdict: 'proven', code: null },
         { change: 'wrong callback total', diagnostic: 'inconclusive', verdict: 'proven', code: null },
@@ -1424,7 +1427,11 @@ describe('scheduled BlackHole buffer comparison', () => {
             const bytes = readFileSync(options.baseline);
             const observations = bufferObservation(change === 'unchanged' ? 128 : 512);
             const trace = observations.receiverIntegrity[1]!.upstream!;
-            if (change === 'mixed') {
+            if (change === '256 frames') {
+                for (const arm of observations.receiverIntegrity) {
+                    arm.upstream!.captureBlockSizes[0]!.frames = 256;
+                }
+            } else if (change === 'mixed') {
                 trace.captureBlockSizes = [
                     { frames: 512, callbacks: 99 },
                     { frames: 128, callbacks: 1 },
@@ -1448,6 +1455,7 @@ describe('scheduled BlackHole buffer comparison', () => {
             expect(result).toMatchObject({
                 scope: 'packaged-grand-boule-buffer-comparison',
                 requestedFrames: 512,
+                requestedReceiverSink: 'none',
                 sampleRate: 48000,
                 diagnostic,
                 baselineSha256: createHash('sha256').update(bytes).digest('hex'),

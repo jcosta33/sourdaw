@@ -20,6 +20,7 @@ import { tempoMapStore } from '../../stores/tempoMapStore';
 import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 import { transportStore } from '../../stores/transportStore';
 
+import { planLoopPreview } from './planLoopPreview';
 import { SCHEDULE_AHEAD_SECONDS } from './projectLoopSeamWindow';
 import { schedulerSession } from './schedulerSession';
 
@@ -48,14 +49,22 @@ function readTiming(): Timing | null {
     };
 }
 
+function readLoop(): { start: number; end: number } | null {
+    const transport = transportStore.value;
+    if (!transport?.isLooping) {
+        return null;
+    }
+    return { start: transport.loopStart, end: transport.loopEnd };
+}
+
 function hasCommittedBrowserClock(tempo: number): boolean {
     const anchor = schedulerSession.browserPreviewClock;
     return (
         playheadClockRef.hold === null &&
         playheadClockRef.generation === schedulerSession.generation &&
-        playheadClockRef.pendingLoopSeam === null &&
         anchor !== null &&
-        anchor.epoch === schedulerSession.discontinuityEpoch &&
+        anchor.relocationEpoch === schedulerSession.previewRelocationEpoch &&
+        valuesEqual(anchor.loop, readLoop()) &&
         anchor.tempo === tempo &&
         valuesEqual(anchor.tempoChanges, tempoMapStore.value?.changes ?? null)
     );
@@ -68,9 +77,6 @@ function readClockRefusal(): UnavailableReason | null {
     }
     if (readNativeEngineStatus().audibleCarrier || readNativeEnginePlayheadSeconds() !== null) {
         return 'native-output';
-    }
-    if (transport.isLooping) {
-        return 'looping';
     }
     if (!hasCommittedBrowserClock(transport.tempo)) {
         return 'clock';
@@ -142,19 +148,23 @@ export function prepareTempoSyncedPreview(
         return null;
     }
 
+    return createPreviewSchedule(timing, sourceBpm, onUnavailable);
+}
+
+function createPreviewSchedule(
+    timing: Timing,
+    sourceBpm: number,
+    onUnavailable: (reason: UnavailableReason) => void
+): PreviewSchedule {
     const generation = schedulerSession.generation;
-    const epoch = schedulerSession.discontinuityEpoch;
-    const clickTiming = timing;
+    const epoch = schedulerSession.previewRelocationEpoch;
+    const loop = readLoop();
     function matchesClick(): boolean {
-        const transport = transportStore.value;
         return (
             generation === schedulerSession.generation &&
-            epoch === schedulerSession.discontinuityEpoch &&
-            transport?.tempo === clickTiming.tempo &&
-            transport.timeSignatureNumerator === clickTiming.numerator &&
-            transport.timeSignatureDenominator === clickTiming.denominator &&
-            valuesEqual(tempoMapStore.value?.changes ?? null, clickTiming.changes) &&
-            valuesEqual(timeSignatureMapStore.value?.changes ?? null, clickTiming.meterChanges)
+            epoch === schedulerSession.previewRelocationEpoch &&
+            valuesEqual(loop, readLoop()) &&
+            valuesEqual(timing, readTiming())
         );
     }
 
@@ -165,7 +175,25 @@ export function prepareTempoSyncedPreview(
             onUnavailable(unavailable);
             return null;
         }
-        const segments = planSegments(timing, sourceBpm, preview);
+        let segments: readonly [PreviewSegment, ...PreviewSegment[]] | UnavailableReason;
+        if (loop) {
+            segments = planLoopPreview({
+                changes: timing.changes ?? [],
+                meterChanges: timing.meterChanges ?? [],
+                tempo: timing.tempo,
+                numerator: timing.numerator,
+                denominator: timing.denominator,
+                loopStart: loop.start,
+                loopEnd: loop.end,
+                sourceBpm,
+                bufferDuration: preview.bufferDuration,
+                sampleRate: preview.sampleRate,
+                currentTime: preview.currentTime,
+                lead: SCHEDULE_AHEAD_SECONDS,
+            });
+        } else {
+            segments = planSegments(timing, sourceBpm, preview);
+        }
         if (typeof segments === 'string') {
             onUnavailable(segments);
             return null;

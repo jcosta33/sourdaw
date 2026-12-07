@@ -241,6 +241,41 @@ describe('nativeBuiltinBody', () => {
         expect(nativeBuiltinBody('Dutch-Oven')).toBe(nativeBuiltinBody('dutch-oven'));
     });
 
+    it.each([
+        {
+            deviceType: 'builtin-delay',
+            controls: [
+                { key: 'delay-time', wire: 'time_ms', value: 100.5 },
+                { key: 'delay-feedback', wire: 'feedback', value: 0.3 },
+                { key: 'delay-lowcut', wire: 'lowcut_hz', value: 124 },
+                { key: 'delay-highcut', wire: 'highcut_hz', value: 11_000 },
+                { key: 'delay-mix', wire: 'mix', value: 0.75 },
+            ],
+        },
+        {
+            deviceType: 'builtin-bitcrusher',
+            controls: [
+                { key: 'crush-bits', wire: 'bits', value: 7 },
+                { key: 'crush-rate', wire: 'rate', value: 2.5 },
+                { key: 'crush-mix', wire: 'mix', value: 0.6 },
+            ],
+        },
+    ])('projects and addresses every $deviceType control', ({ deviceType, controls }) => {
+        const body = bodyOf(deviceType);
+        const descriptorKeys = getPluginById(deviceType)?.parameters.map((parameter) => parameter.id);
+        expect(descriptorKeys).toEqual(controls.map(({ key }) => key));
+        for (const { key, wire } of controls) {
+            expect(body.addressesParameter(key)).toBe(true);
+            expect(body.parameterName(key)).toBe(wire);
+        }
+        const patch = Object.fromEntries(controls.map(({ key, value }) => [key, value]));
+        expect(body.projectPatch({ ...patch, unrelated: 17 })).toEqual(
+            Object.fromEntries(controls.map(({ wire, value }) => [wire, value]))
+        );
+        expect(body.addressesParameter('unrelated')).toBe(false);
+        expect(body.latencyCompensatedByEngine).toBe(false);
+    });
+
     // Mirrors `BuiltinEffectType::sounds_notes`, which is what decides whether
     // the engine gives the body a note store.
     it('states which bodies sound notes', () => {
