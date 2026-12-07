@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
-import { lstat, open, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, mkdtemp, open, readdir, rm } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import {
@@ -235,6 +234,75 @@ type RuntimeContract = {
     targets: { platform: string; arch: string; noticesSha256: string }[];
 };
 
+function readRuntimeContract(source: string): RuntimeContract {
+    const value = parseJsonWithUniqueKeys<unknown>(source, 'pinned Electron runtime contract');
+    if (!isRecord(value) || !isRecord(value.ffmpeg) || !Array.isArray(value.targets)) {
+        fail('strict provenance: invalid pinned runtime contract');
+    }
+    const targets = value.targets.map((entry) => {
+        if (
+            !isRecord(entry) ||
+            typeof entry.platform !== 'string' ||
+            typeof entry.arch !== 'string' ||
+            typeof entry.noticesSha256 !== 'string'
+        ) {
+            fail('strict provenance: invalid pinned runtime target');
+        }
+        return { platform: entry.platform, arch: entry.arch, noticesSha256: entry.noticesSha256 };
+    });
+    if (
+        typeof value.revision !== 'string' ||
+        typeof value.ffmpeg.revision !== 'string' ||
+        typeof value.licenseSha256 !== 'string'
+    ) {
+        fail('strict provenance: invalid pinned runtime revisions and digests');
+    }
+    return {
+        revision: value.revision,
+        ffmpeg: { revision: value.ffmpeg.revision },
+        licenseSha256: value.licenseSha256,
+        targets,
+    };
+}
+
+function validateRuntimeProvenance(
+    value: unknown,
+    expected: Awaited<ReturnType<typeof expectedRuntime>>,
+    ffmpegPath: string,
+    label: string
+): void {
+    if (
+        !isRecord(value) ||
+        value.electronRevision !== expected.contract.revision ||
+        value.ffmpegRevision !== expected.contract.ffmpeg.revision ||
+        !Array.isArray(value.files)
+    ) {
+        fail(`${label}: runtime provenance does not match pinned source`);
+    }
+    const expectedFiles = new Map(expected.files);
+    let observedFfmpeg = false;
+    for (const file of value.files) {
+        if (
+            !isRecord(file) ||
+            typeof file.path !== 'string' ||
+            typeof file.sha256 !== 'string' ||
+            !SHA256.test(file.sha256)
+        ) {
+            fail(`${label}: malformed runtime provenance file observation`);
+        }
+        if (file.path === ffmpegPath) {
+            if (observedFfmpeg) fail(`${label}: duplicate FFmpeg observation`);
+            observedFfmpeg = true;
+            continue;
+        }
+        if (expectedFiles.get(file.path) !== file.sha256)
+            fail(`${label}: runtime legal provenance does not match pinned source`);
+        expectedFiles.delete(file.path);
+    }
+    if (!observedFfmpeg || expectedFiles.size !== 0)
+        fail(`${label}: runtime legal provenance does not match pinned source`);
+}
+
 function git(cwd: string, args: string[], env: NodeJS.ProcessEnv): string {
     return execFileSync('git', args, {
         cwd,
@@ -258,6 +326,7 @@ async function buildExpectedRuntime(revision: string, platform: string, arch: st
     const cwd = process.cwd();
     const env: NodeJS.ProcessEnv = {
         PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
         HOME: process.env.HOME,
         TMPDIR: process.env.TMPDIR,
         GIT_CONFIG_NOSYSTEM: '1',
@@ -265,11 +334,8 @@ async function buildExpectedRuntime(revision: string, platform: string, arch: st
         GIT_NO_REPLACE_OBJECTS: '1',
         GIT_NO_LAZY_FETCH: '1',
     };
-    const sourceCommonDir = git(cwd, ['rev-parse', '--git-common-dir'], env).trim();
-    const sourceObjects = join(
-        sourceCommonDir.startsWith('/') ? sourceCommonDir : join(cwd, sourceCommonDir),
-        'objects'
-    );
+    const sourceObjects = git(cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'objects'], env).trim();
+    if (!isAbsolute(sourceObjects)) fail('strict provenance: trusted Git object path is not absolute');
     const temp = await mkdtemp(join(tmpdir(), 'desktop-provenance-'));
     try {
         const bare = join(temp, 'repo.git');
@@ -278,7 +344,7 @@ async function buildExpectedRuntime(revision: string, platform: string, arch: st
         const resolved = git(temp, ['rev-parse', `${revision}^{commit}`], isolated).trim();
         if (resolved !== revision) fail('strict provenance: expected revision must name an exact Git commit');
         const source = git(temp, ['show', `${revision}:public/legal/ELECTRON-SOURCES.json`], isolated);
-        const contract = parseJsonWithUniqueKeys<RuntimeContract>(source, 'pinned Electron runtime contract');
+        const contract = readRuntimeContract(source);
         const matchingTargets = contract.targets.filter((item) => item.platform === platform && item.arch === arch);
         const target = matchingTargets[0];
         if (
@@ -331,15 +397,9 @@ async function buildExpectedRuntime(revision: string, platform: string, arch: st
                         ? value === 'unspecified' || value === 'unset'
                         : attribute === 'text'
                           ? value === 'unspecified' || value === 'unset' || value === 'auto'
-                          : attribute === 'eol'
-                            ? value === 'unspecified' || value === 'unset' || value === 'lf' || value === 'crlf'
-                            : attribute === 'crlf'
-                              ? value === 'unspecified' ||
-                                value === 'unset' ||
-                                value === 'input' ||
-                                value === 'true' ||
-                                value === 'false'
-                              : false;
+                          : attribute === 'eol' || attribute === 'crlf'
+                            ? value === 'unspecified' || value === 'unset'
+                            : false;
                 if (!allowed) fail(`strict provenance: unsupported ${String(attribute)} legal checkout transform`);
             }
             const args =
@@ -362,8 +422,13 @@ async function buildExpectedRuntime(revision: string, platform: string, arch: st
                     .digest('hex')
             );
         }
-        result.set(prefix + 'electron-LICENSE.txt', contract.licenseSha256);
-        result.set(prefix + 'electron-LICENSES.chromium.html', target.noticesSha256);
+        const licensePath = prefix + 'electron-LICENSE.txt';
+        const noticesPath = prefix + 'electron-LICENSES.chromium.html';
+        if (result.has(licensePath) || result.has(noticesPath)) {
+            fail('strict provenance: legal tree collides with reserved Electron notices');
+        }
+        result.set(licensePath, contract.licenseSha256);
+        result.set(noticesPath, target.noticesSha256);
         return { contract, files: result };
     } finally {
         await rm(temp, { recursive: true, force: true });
@@ -409,38 +474,8 @@ function checkReceipt(
         fail(`${label}: artifact identity does not match the manifest`);
     }
     checkSmokeObservations(receipt, target.platform, label);
-    if (strictExpected) {
-        const provenance = receipt.runtimeProvenance;
-        if (
-            !isRecord(provenance) ||
-            provenance.electronRevision !== strictExpected.contract.revision ||
-            provenance.ffmpegRevision !== strictExpected.contract.ffmpeg.revision ||
-            !Array.isArray(provenance.files)
-        )
-            fail(`${label}: runtime provenance does not match pinned source`);
-        const expected = strictExpected.files;
-        const observed = provenance.files;
-        const wantedFfmpeg = FFMPEG_PATHS[target.platform];
-        const paths = observed.map((entry) => (isRecord(entry) ? entry.path : undefined));
-        if (
-            paths.includes(undefined) ||
-            new Set(paths).size !== paths.length ||
-            paths.filter((path) => path === wantedFfmpeg).length !== 1
-        )
-            fail(`${label}: invalid runtime provenance file paths`);
-        const fixed = observed.filter((entry) => isRecord(entry) && entry.path !== wantedFfmpeg);
-        if (
-            fixed.length !== expected.size ||
-            fixed.some(
-                (entry) =>
-                    !isRecord(entry) || typeof entry.path !== 'string' || expected.get(entry.path) !== entry.sha256
-            )
-        )
-            fail(`${label}: runtime legal provenance does not match pinned source`);
-        const ffmpeg = observed.find((entry) => isRecord(entry) && entry.path === wantedFfmpeg);
-        if (!isRecord(ffmpeg) || typeof ffmpeg.sha256 !== 'string' || !SHA256.test(ffmpeg.sha256))
-            fail(`${label}: malformed FFmpeg observation`);
-    }
+    if (strictExpected)
+        validateRuntimeProvenance(receipt.runtimeProvenance, strictExpected, FFMPEG_PATHS[target.platform], label);
 }
 
 async function hashAsset(root: string, name: string, expectedSize: number): Promise<string> {
@@ -483,7 +518,7 @@ async function printManifest(root: string, version: string, revision: string, st
 
 async function main(args: readonly string[]): Promise<void> {
     const usage =
-        'Usage: node scripts/verifyDesktopReleaseAssets.ts [--strict] [--print-manifest] <candidate-directory> <X.Y.Z> <40-hex-sha>';
+        'Usage: node scripts/verifyDesktopReleaseAssets.ts [--strict] [--print-manifest] <candidate-directory> <X.Y.Z> <40-hex-sha> (strict source inputs come from this checkout)';
     if (args.length === 1 && args[0] === '--help') {
         process.stdout.write(`${usage}\n`);
         return;
@@ -530,7 +565,9 @@ async function main(args: readonly string[]): Promise<void> {
             fail(`${asset.name}: SHA-256 does not match the manifest`);
         }
     }
-    process.stdout.write(`Verified four desktop asset digests and smoke receipts for ${version} at ${revision}\n`);
+    process.stdout.write(
+        `Verified four desktop asset digests and smoke receipts for ${version} at ${revision}${strict ? ', including installed runtime provenance' : ''}\n`
+    );
 }
 
 if (import.meta.main) {
