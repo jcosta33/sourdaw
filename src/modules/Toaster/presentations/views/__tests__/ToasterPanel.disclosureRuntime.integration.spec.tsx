@@ -133,7 +133,7 @@ function track(): Track {
     };
 }
 function view(value: 'Kits' | 'Pad' | 'Pattern' | 'Mixer'): void {
-    fireEvent.click(screen.getByRole('button', { name: value, exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: value }));
 }
 function selectedState() {
     const state = toasterStore.value?.[DEVICE_ID];
@@ -349,9 +349,9 @@ describe('Toaster sections keep the real performance connected', () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
         const pad = screen.getByTestId('toaster-pad-0');
         for (const section of ['Pad', 'Pattern', 'Mixer', 'Kits']) {
-            fireEvent.click(screen.getByRole('button', { name: section, exact: true }));
+            fireEvent.click(screen.getByRole('button', { name: section }));
             expect(screen.getByTestId('toaster-pad-0')).toBe(pad);
-            expect(screen.getByRole('button', { name: section, exact: true })).toHaveAttribute('aria-pressed', 'true');
+            expect(screen.getByRole('button', { name: section })).toHaveAttribute('aria-pressed', 'true');
         }
     });
     it('exposes each task section while keeping performance controls available', () => {
@@ -619,7 +619,7 @@ describe('Toaster sections keep the real performance connected', () => {
         const releasesAtPlay = current.allNotesOff.mock.calls.length;
         fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
         const pad = screen.getByTestId('toaster-pad-2');
-        const viewControl = screen.getByRole('button', { name: 'Pattern', exact: true });
+        const viewControl = screen.getByRole('button', { name: 'Pattern' });
 
         act(() => pad.focus());
         fireEvent.keyDown(pad, { key: ' ' });
