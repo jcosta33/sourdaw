@@ -273,6 +273,15 @@ function applyMutation(receipt: FixtureReceipt, mutation: string): void {
         provenance.files[0]!.path = 'resources/legal/unexpected';
         return;
     }
+    if (mutation === 'missing-unexpected-digest') {
+        provenance.files[0]!.path = 'resources/legal/unexpected';
+        Reflect.deleteProperty(provenance.files[0], 'sha256');
+        return;
+    }
+    if (mutation === 'wrong-ffmpeg-path') {
+        provenance.files.at(-1)!.path = 'libffmpeg.so';
+        return;
+    }
     const file =
         mutation === 'stale-license'
             ? provenance.files.find((entry) => entry.path.endsWith('electron-LICENSE.txt'))
@@ -395,11 +404,18 @@ describe('desktop release asset manifest assembly', () => {
         ['missing legal path', 'dmg', 'missing-file', 'runtime legal provenance does not match pinned source'],
         ['duplicate legal path', 'dmg', 'duplicate-file', 'runtime legal provenance does not match pinned source'],
         ['unexpected path', 'dmg', 'unexpected-file', 'runtime legal provenance does not match pinned source'],
+        [
+            'unexpected path without digest',
+            'dmg',
+            'missing-unexpected-digest',
+            'malformed runtime provenance file observation',
+        ],
         ['stale Electron license', 'dmg', 'stale-license', 'runtime legal provenance does not match pinned source'],
         ['Windows uses Linux notices', 'nsis', 'wrong-notice', 'runtime legal provenance does not match pinned source'],
         ['Windows raw LF legal file', 'nsis', 'raw-lf', 'runtime legal provenance does not match pinned source'],
         ['malformed FFmpeg observation', 'dmg', 'malformed-ffmpeg', 'malformed runtime provenance file observation'],
         ['duplicate canonical FFmpeg path', 'dmg', 'duplicate-ffmpeg', 'duplicate FFmpeg observation'],
+        ['wrong FFmpeg pathname', 'dmg', 'wrong-ffmpeg-path', 'runtime legal provenance does not match pinned source'],
         [
             'alternate AppImage launch',
             'appimage',

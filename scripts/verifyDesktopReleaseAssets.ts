@@ -470,12 +470,7 @@ function expectedRuntime(revision: string, platform: string, arch: string) {
     return expectation;
 }
 
-function checkReceipt(
-    receipt: unknown,
-    asset: DesktopAsset,
-    revision: string,
-    strictExpected?: Awaited<ReturnType<typeof expectedRuntime>>
-): void {
+async function checkReceipt(receipt: unknown, asset: DesktopAsset, revision: string, strict = false): Promise<void> {
     const { target, name, sha256 } = asset;
     const label = `${target.format}.json`;
     if (!isRecord(receipt) || receipt.status !== 'passed') {
@@ -497,8 +492,14 @@ function checkReceipt(
         fail(`${label}: artifact identity does not match the manifest`);
     }
     checkSmokeObservations(receipt, target.platform, label);
-    if (strictExpected)
-        validateRuntimeProvenance(receipt.runtimeProvenance, strictExpected, FFMPEG_PATHS[target.platform], label);
+    if (strict) {
+        validateRuntimeProvenance(
+            receipt.runtimeProvenance,
+            await expectedRuntime(revision, target.platform, target.arch),
+            FFMPEG_PATHS[target.platform],
+            label
+        );
+    }
 }
 
 async function hashAsset(root: string, name: string, expectedSize: number): Promise<string> {
@@ -528,9 +529,7 @@ async function printManifest(root: string, version: string, revision: string, st
         const sha256 = await hashAsset(root, name, size);
         const receipt = await readJson(root, `${target.format}.json`);
         const asset = { target, name, size, sha256 };
-        checkReceipt(receipt, asset, revision);
-        if (strict)
-            checkReceipt(receipt, asset, revision, await expectedRuntime(revision, target.platform, target.arch));
+        await checkReceipt(receipt, asset, revision, strict);
         assets.push({ format: target.format, platform: target.platform, arch: target.arch, name, size, sha256 });
     }
     const manifest = { schemaVersion: 1, version, sourceRevision: revision, assets };
@@ -576,14 +575,7 @@ async function main(args: readonly string[]): Promise<void> {
     await checkCandidateFiles(root, [MANIFEST, ...packageAndReceiptNames(assets)]);
     for (const asset of assets) {
         const receipt = await readJson(root, `${asset.target.format}.json`);
-        checkReceipt(receipt, asset, revision);
-        if (strict)
-            checkReceipt(
-                receipt,
-                asset,
-                revision,
-                await expectedRuntime(revision, asset.target.platform, asset.target.arch)
-            );
+        await checkReceipt(receipt, asset, revision, strict);
         if ((await hashAsset(root, asset.name, asset.size)) !== asset.sha256) {
             fail(`${asset.name}: SHA-256 does not match the manifest`);
         }
