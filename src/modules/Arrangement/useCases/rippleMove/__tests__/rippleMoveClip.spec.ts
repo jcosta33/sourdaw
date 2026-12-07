@@ -5,6 +5,9 @@ import { getTrackStoreState } from '#/modules/Arrangement/useCases/getTrackStore
 import { rippleMoveClip } from '#/modules/Arrangement/useCases/rippleMove/rippleMoveClip';
 import { setTrackState } from '#/modules/Arrangement/useCases/setTrackState';
 
+import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { TrackDummy } from '../../../__tests__/TrackDummy';
+
 vi.mock('#/modules/Arrangement/useCases/getTrackStoreState', () => ({
     getTrackStoreState: vi.fn(),
 }));
@@ -279,22 +282,25 @@ describe('rippleMoveClip', () => {
     it('clamps gap-closed clips at beat 0 and applies the clamped delta to duration, anchors, and automation', () => {
         const initialState = {
             tracks: [
-                {
+                TrackDummy.create({
                     id: 't1',
                     clips: [
-                        { id: 'c1', startBeat: 10, endBeat: 14 },
-                        {
+                        ClipDummy.create({ id: 'c1', trackId: 't1', startBeat: 10, endBeat: 14 }),
+                        ClipDummy.create({
                             id: 'c2',
+                            trackId: 't1',
                             startBeat: 2,
                             endBeat: 6,
                             loopOriginBeat: 1,
                             audioLoopPassOriginBeat: 2,
-                        },
+                        }),
                     ],
-                },
+                }),
             ],
+            selectedTrackId: null,
+            ghostClips: [],
         };
-        vi.mocked(getTrackStoreState).mockReturnValue(initialState as any);
+        vi.mocked(getTrackStoreState).mockReturnValue(initialState);
 
         rippleMoveClip({
             trackId: 't1',
@@ -315,5 +321,41 @@ describe('rippleMoveClip', () => {
             audioLoopPassOriginBeat: 0,
         });
         expect(shiftClipAutomation).toHaveBeenCalledExactlyOnceWith('c2', -2);
+    });
+
+    it('leaves a gap-closed clip already at beat 0 untouched by reference and skips automation shift', () => {
+        const clipAtZero = ClipDummy.create({
+            id: 'c2',
+            trackId: 't1',
+            startBeat: 0,
+            endBeat: 4,
+            loopOriginBeat: 0,
+        });
+        const initialState = {
+            tracks: [
+                TrackDummy.create({
+                    id: 't1',
+                    clips: [ClipDummy.create({ id: 'c1', trackId: 't1', startBeat: 10, endBeat: 14 }), clipAtZero],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        };
+        vi.mocked(getTrackStoreState).mockReturnValue(initialState);
+
+        rippleMoveClip({
+            trackId: 't1',
+            clipId: 'c1',
+            newStartBeat: 10,
+            clipDuration: 4,
+            plan: {
+                gapClosedClips: [{ clipId: 'c2', origStartBeat: 0, origEndBeat: 4 }],
+                destinationOpenedClips: [],
+            },
+        });
+
+        const shifted = vi.mocked(setTrackState).mock.calls[0]?.[0].tracks[0]?.clips;
+        expect(shifted?.find((clip) => clip.id === 'c2')).toBe(clipAtZero);
+        expect(shiftClipAutomation).not.toHaveBeenCalled();
     });
 });

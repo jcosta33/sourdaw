@@ -30,7 +30,7 @@ function hasValidRippleMoveBounds(oldStartBeat: number, newStartBeat: number, cl
     if (!Number.isFinite(oldStartBeat) || !Number.isFinite(newStartBeat) || !Number.isFinite(clipDuration)) {
         return false;
     }
-    return clipDuration > 0 && newStartBeat >= 0;
+    return clipDuration > 0 && oldStartBeat >= 0 && newStartBeat >= 0;
 }
 
 function classifyRippleShift(
@@ -40,7 +40,7 @@ function classifyRippleShift(
     clipDuration: number
 ): RippleShiftDirection | null {
     const closesGap = clipStartBeat + CLIP_LOOP_WINDOW_BEAT_TOLERANCE >= oldEndBeat;
-    const postCloseStartBeat = closesGap ? Math.max(0, clipStartBeat - clipDuration) : clipStartBeat;
+    const postCloseStartBeat = closesGap ? clipStartBeat - clipDuration : clipStartBeat;
     const opensDestination = postCloseStartBeat + CLIP_LOOP_WINDOW_BEAT_TOLERANCE >= newStartBeat;
 
     if (closesGap === opensDestination) {

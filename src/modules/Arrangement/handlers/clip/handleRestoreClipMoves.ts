@@ -26,11 +26,17 @@ export const handleRestoreClipMoves = createHandler<'restoreClipMoves'>({
         if (shifts.length === 0) {
             return { status: 'written' };
         }
+        const movedClipIds = new Set(action.payload.movedClips.map((moved) => moved.clipId));
+        const shiftMap = new Map(
+            shifts.filter((shifted) => !movedClipIds.has(shifted.clipId)).map((shifted) => [shifted.clipId, shifted])
+        );
+        if (shiftMap.size === 0) {
+            return { status: 'written' };
+        }
         const state = getTrackStoreState();
         if (!state) {
             return { status: 'written' };
         }
-        const shiftMap = new Map(shifts.map((shifted) => [shifted.clipId, shifted]));
         const collateralDeltas = new Map<string, number>();
         setTrackState({
             ...state,

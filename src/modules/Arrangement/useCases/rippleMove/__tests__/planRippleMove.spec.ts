@@ -199,24 +199,63 @@ describe('planRippleMove', () => {
         expect(plan?.destinationOpenedClips.map((shift) => shift.clipId)).toEqual([]);
     });
 
-    it('returns empty shift lists for non-positive duration or negative destination', () => {
+    it('returns empty shift lists for non-positive duration, negative bounds, or non-finite inputs', () => {
         timelineEditingStoreMock.value = { rippleEditing: true };
-        vi.mocked(getTrackStoreState).mockReturnValue({
-            tracks: [
-                {
-                    ...createTrack({ id: 't1', name: 'T1', kind: 'midi' }),
-                    clips: [makeClip('c1', 0, 4), makeClip('c2', 4, 8)],
-                },
-            ],
-            selectedTrackId: null,
-        });
+        const setClips = (clips: Clip[]) => {
+            vi.mocked(getTrackStoreState).mockReturnValue({
+                tracks: [
+                    {
+                        ...createTrack({ id: 't1', name: 'T1', kind: 'midi' }),
+                        clips,
+                    },
+                ],
+                selectedTrackId: null,
+            });
+        };
 
+        const empty = { gapClosedClips: [], destinationOpenedClips: [] };
+
+        // Each fixture puts a neighbor in the exact range that would shift if its bound guard were removed.
+        setClips([makeClip('c1', 0, 4), makeClip('c2', 4, 8)]);
         expect(
-            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: 0, newStartBeat: 4, clipDuration: 0 })
-        ).toEqual({ gapClosedClips: [], destinationOpenedClips: [] });
+            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: 0, newStartBeat: 8, clipDuration: 0 })
+        ).toEqual(empty);
         expect(
-            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: 0, newStartBeat: -2, clipDuration: 4 })
-        ).toEqual({ gapClosedClips: [], destinationOpenedClips: [] });
+            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: 4, newStartBeat: 8, clipDuration: -2 })
+        ).toEqual(empty);
+
+        setClips([makeClip('c1', -2, 2), makeClip('c2', 2, 6)]);
+        expect(
+            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: -2, newStartBeat: 4, clipDuration: 4 })
+        ).toEqual(empty);
+
+        setClips([makeClip('c0', 0, 4), makeClip('c1', 4, 8)]);
+        expect(
+            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: 4, newStartBeat: -2, clipDuration: 4 })
+        ).toEqual(empty);
+        expect(
+            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: -Infinity, newStartBeat: 8, clipDuration: 4 })
+        ).toEqual(empty);
+        expect(
+            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: Infinity, newStartBeat: 0, clipDuration: 4 })
+        ).toEqual(empty);
+        expect(
+            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: Number.NaN, newStartBeat: 0, clipDuration: 4 })
+        ).toEqual(empty);
+        expect(
+            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: 4, newStartBeat: 0, clipDuration: Infinity })
+        ).toEqual(empty);
+        expect(
+            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: 4, newStartBeat: 0, clipDuration: Number.NaN })
+        ).toEqual(empty);
+
+        setClips([makeClip('c1', 0, 4), makeClip('c2', 4, 8)]);
+        expect(
+            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: 0, newStartBeat: Infinity, clipDuration: 4 })
+        ).toEqual(empty);
+        expect(
+            planRippleMove({ trackId: 't1', clipId: 'c1', oldStartBeat: 0, newStartBeat: Number.NaN, clipDuration: 4 })
+        ).toEqual(empty);
     });
 
     it('returns null when the track store is not loaded', () => {
