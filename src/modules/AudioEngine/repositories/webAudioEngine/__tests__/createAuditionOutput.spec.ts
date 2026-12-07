@@ -63,6 +63,46 @@ describe('createAuditionOutput', () => {
         expect(output.main.disconnect).not.toHaveBeenCalled();
     });
 
+    it('publishes loss of a vanished Cue sink once and admits only a fresh request after recovery', () => {
+        const { context, output } = fixture(4);
+        const old = intent();
+        expect(output.admitCue(old)).toBe(true);
+        const cue = output.resolveCue(old);
+        const merger = context.createChannelMerger.mock.results[0]?.value;
+        const observed: string[] = [];
+        const unsubscribe = output.subscribe(() => observed.push(output.availability()));
+        const setCount = vi.fn();
+        Object.defineProperty(context.destination, 'channelCount', {
+            configurable: true,
+            get: () => 4,
+            set: setCount,
+        });
+        Object.assign(context.destination, { maxChannelCount: 0 });
+        output.refresh();
+        expect(old.signal.aborted).toBe(true);
+        expect(output.resolveCue(old)).toBeNull();
+        expect(cue?.disconnect).toHaveBeenCalled();
+        expect(merger?.disconnect).toHaveBeenCalled();
+        expect(output.availability()).toBe('stereo');
+        expect(observed).toEqual(['stereo']);
+        expect(setCount).not.toHaveBeenCalled();
+        expect(output.main.connect).toHaveBeenCalledOnce();
+        expect(output.main.connect).toHaveBeenCalledWith(context.destination);
+        expect(output.main.disconnect).not.toHaveBeenCalled();
+
+        output.refresh();
+        expect(observed).toEqual(['stereo']);
+        unsubscribe();
+        Object.defineProperty(context.destination, 'channelCount', { configurable: true, writable: true, value: 4 });
+        Object.assign(context.destination, { maxChannelCount: 4 });
+        output.refresh();
+        expect(output.availability()).toBe('available');
+        expect(output.admitCue(old)).toBe(false);
+        expect(output.admitCue(intent())).toBe(true);
+        expect(observed).toEqual(['stereo']);
+        expect(output.main.disconnect).not.toHaveBeenCalled();
+    });
+
     it('keeps the discrete layout if Cue cannot be detached before an output switch', () => {
         const { context, output } = fixture(4);
         const preview = intent();
