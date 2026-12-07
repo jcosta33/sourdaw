@@ -709,6 +709,9 @@ describe('FermenterProcessor message handling', () => {
             expect(proc._paramAutomation.length).toBeGreaterThan(0);
             const savedHandler = proc.port.onmessage;
             expect(savedHandler).toBeTypeOf('function');
+            if (!savedHandler) {
+                throw new Error('Expected processor port onmessage handler');
+            }
             resetRecording();
             const callOrder: string[] = [];
             proc.port.postMessage.mockImplementation((msg: unknown) => {
@@ -750,13 +753,14 @@ describe('FermenterProcessor message handling', () => {
 
             // Late messages delivered to a saved handler after faulting must not re-attach
             // telemetry views, re-enqueue events, or double-close the port.
-            savedHandler?.({ data: { type: 'init-sab', sab, byteOffset: 0 } });
-            savedHandler?.({ data: { type: 'dispose' } });
-            savedHandler?.({ data: { type: 'noteOn', note: 64, velocity: 90, sampleFrame: 512 } });
+            savedHandler({ data: { type: 'init-sab', sab, byteOffset: 0 } });
+            savedHandler({ data: { type: 'noteOn', note: 64, velocity: 90, sampleFrame: 512 } });
             expect(proc._telemetryView).toBeNull();
             expect(proc._telemetrySeqView).toBeNull();
             expect(proc._queue).toHaveLength(0);
+            savedHandler({ data: { type: 'dispose' } });
             expect(proc.port.close).toHaveBeenCalledTimes(1);
+            expect(freeCalls).toBe(0);
 
             // After faulting, a subsequent process() returns false, silences outputs, and touches no WASM/telemetry.
             processSizes.length = 0;

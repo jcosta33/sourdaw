@@ -428,6 +428,16 @@ describe('createFermenterNode message surface & lifecycle', () => {
         vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrameMock);
 
         const result = await makeNode();
+        const initMessage = (postMessage.mock.calls as unknown[][]).map(([message]) => message).find(isInitSabMessage);
+        if (initMessage === undefined) {
+            throw new Error('Expected Fermenter telemetry initialization');
+        }
+        const floats = new Float32Array(initMessage.sab, initMessage.byteOffset);
+        const ints = new Int32Array(initMessage.sab, initMessage.byteOffset);
+        floats[FERMENTER_IDX.lifecycle] = 3;
+        Atomics.store(ints, TELEMETRY_SEQ_IDX, 2);
+        expect(result.processorLifecycle()).toBe('sleep');
+
         result.onTelemetry(vi.fn());
         expect(requestAnimationFrameMock).toHaveBeenCalledTimes(1);
 
