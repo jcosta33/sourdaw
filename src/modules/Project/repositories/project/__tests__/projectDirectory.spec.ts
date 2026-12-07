@@ -521,7 +521,9 @@ describe('project directory reopen originals', () => {
             media.backingRead = async (file, start, end) => {
                 if (file === name) {
                     ranges.push([start, end]);
-                    if (failure === 'short window' && start === WINDOW_BYTES * 2) return end - 1;
+                    if (failure === 'short window' && start === WINDOW_BYTES * 2) {
+                        return end - 1;
+                    }
                 }
                 return end;
             };
