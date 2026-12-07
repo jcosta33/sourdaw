@@ -600,7 +600,7 @@ async function openSavedProjectInFreshPage(
 
 type FolderPcmEvidence = {
     ranges: [number, number][];
-    played: { length: number; frame: number; samples: number[] } | null;
+    played: { length: number; frame: number; sampleRate: number; samples: number[] } | null;
 };
 
 async function observeFolderPcm(page: Page, maxReadBytes: number): Promise<void> {
@@ -658,6 +658,7 @@ async function observeFolderPcm(page: Page, maxReadBytes: number): Promise<void>
             evidence.played ??= {
                 length: this.buffer.length,
                 frame,
+                sampleRate: this.buffer.sampleRate,
                 samples: Array.from(this.buffer.getChannelData(0).subarray(frame, frame + 8)),
             };
         };
@@ -746,9 +747,6 @@ test.describe('Offline project smoke', () => {
             expect(savedFolder).toBe(existingFolder);
             const originalHash = createHash('sha256').update(original).digest('hex');
             expect(await readFile(join(savedFolder, 'media', `asset.${originalHash}.bin`))).toEqual(original);
-            const manifest = JSON.parse(await readFile(join(savedFolder, 'manifest.json'), 'utf8')) as {
-                pcm: Array<{ sampleRate: number }>;
-            };
             const pcmFolder = join(savedFolder, 'pcm');
             const channels = await readdir(pcmFolder);
             expect(channels).toHaveLength(1);
@@ -781,7 +779,7 @@ test.describe('Offline project smoke', () => {
                 if (!evidence.played) {
                     throw new Error('The reopened PCM source did not start');
                 }
-                const { frame, length, samples } = evidence.played;
+                const { frame, length, sampleRate, samples } = evidence.played;
                 expect(length * Float32Array.BYTES_PER_ELEMENT).toBe(pcm.byteLength);
                 expect(frame * Float32Array.BYTES_PER_ELEMENT).toBeGreaterThan(windowBytes);
                 expect(samples).toEqual(
@@ -797,7 +795,7 @@ test.describe('Offline project smoke', () => {
                         const decoded = await context.decodeAudioData(bytes.buffer);
                         return Array.from(decoded.getChannelData(0).subarray(frame, frame + 8));
                     },
-                    { encoded: original.toString('base64'), rate: manifest.pcm[0]!.sampleRate, frame }
+                    { encoded: original.toString('base64'), rate: sampleRate, frame }
                 );
                 expect(samples).toEqual(decodedSamples);
                 await testInfo.attach('saved-pcm-read-and-playback', {

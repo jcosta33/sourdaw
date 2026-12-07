@@ -372,7 +372,7 @@ describe('project directory manifest commit', () => {
         const media = directory.directories.get('media')!;
         const name = `asset.${secondHash.slice(7)}.bin`;
         const corrupt = Uint8Array.from(media.files.get(name)!);
-        corrupt[corrupt.length - 1] ^= 1;
+        corrupt[corrupt.length - 1] = (corrupt.at(-1) ?? 0) ^ 1;
         media.files.set(name, corrupt);
         await write(directory, projectId, 'third');
         directory.files.set('manifest.json', new TextEncoder().encode('broken'));
@@ -401,7 +401,7 @@ describe('project directory manifest commit', () => {
         const assetHash = await hash(raw);
         await write(directory, projectId, 'first', new Map([[assetHash, new Blob([raw])]]));
         const changed = Uint8Array.from(raw);
-        changed[changed.length - 1] ^= 1;
+        changed[changed.length - 1] = (changed.at(-1) ?? 0) ^ 1;
         await expect(
             write(directory, projectId, 'second', new Map([[assetHash, new Blob([changed])]]))
         ).rejects.toThrow('does not match its asset hash');

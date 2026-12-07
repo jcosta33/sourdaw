@@ -1,6 +1,4 @@
-import { sha256 } from '@noble/hashes/sha2';
-import { bytesToHex } from '@noble/hashes/utils';
-
+import { projectOriginalMedia } from './projectOriginalMedia';
 import { readProjectPcmChannel, type ProjectFileSnapshot } from './readProjectPcmChannel';
 import { type ProjectPcmDirectory, writeProjectPcmChannel } from './writeProjectPcmChannel';
 
@@ -326,144 +324,6 @@ async function writeContentFile(
     }
 }
 
-const MEDIA_WINDOW_BYTES = 256 * 1024;
-
-async function hashMediaWindows(
-    source: { size?: number; slice?: (start: number, end: number) => { arrayBuffer: () => Promise<ArrayBuffer> } },
-    byteLength: number,
-    checkCurrent: () => void,
-    write?: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
-): Promise<string> {
-    checkCurrent();
-    if (source.size !== byteLength || !source.slice) {
-        throw new Error('Project original media has an invalid size or cannot be sliced');
-    }
-    const digest = sha256.create();
-    for (let start = 0; start < byteLength; start += MEDIA_WINDOW_BYTES) {
-        const end = Math.min(start + MEDIA_WINDOW_BYTES, byteLength);
-        checkCurrent();
-        const bytes = new Uint8Array(await source.slice(start, end).arrayBuffer());
-        checkCurrent();
-        if (bytes.byteLength !== end - start) {
-            throw new Error('Project original media window has an invalid length');
-        }
-        digest.update(bytes);
-        if (write) {
-            checkCurrent();
-            await write(bytes);
-            checkCurrent();
-        }
-    }
-    checkCurrent();
-    return `sha256:${bytesToHex(digest.digest())}`;
-}
-
-async function verifyStoredMedia(
-    directory: ProjectDirectoryHandle,
-    entry: StoredFile,
-    checkCurrent: () => void
-): Promise<void> {
-    const file = await openStoredFile(directory, entry, checkCurrent);
-    checkCurrent();
-    if ((await hashMediaWindows(file, entry.byteLength, checkCurrent)) !== entry.sha256) {
-        throw new Error(`Project file failed integrity verification: ${entry.path}`);
-    }
-    checkCurrent();
-}
-
-async function stageOriginalMedia(
-    directory: ProjectDirectoryHandle,
-    name: string,
-    blob: Blob,
-    entry: ProjectMediaFile,
-    checkCurrent: () => void
-): Promise<void> {
-    checkCurrent();
-    const file = await directory.getFileHandle(name, { create: true });
-    checkCurrent();
-    const snapshot = await file.getFile();
-    checkCurrent();
-    if (snapshot.size !== 0) {
-        throw new Error(`Existing project content differs: ${name}`);
-    }
-    const writer = await file.createWritable();
-    try {
-        checkCurrent();
-        const hash = await hashMediaWindows(blob, entry.byteLength, checkCurrent, (bytes) => writer.write(bytes));
-        if (hash !== entry.assetHash) {
-            throw new Error(`Project original media changed while staging: ${name}`);
-        }
-        checkCurrent();
-        await writer.close();
-        checkCurrent();
-    } catch (error) {
-        // The create call cannot distinguish our entry from a concurrent creator's empty file.
-        try {
-            await writer.abort();
-        } catch (abortError) {
-            throw new AggregateError([error, abortError], `Project original write and abort failed: ${name}`, {
-                cause: abortError,
-            });
-        }
-        throw error;
-    }
-}
-
-async function originalMediaExists(
-    directory: ProjectDirectoryHandle,
-    name: string,
-    checkCurrent: () => void
-): Promise<boolean> {
-    try {
-        checkCurrent();
-        await directory.getFileHandle(name);
-        checkCurrent();
-        return true;
-    } catch (error) {
-        checkCurrent();
-        if (!(error instanceof DOMException && error.name === 'NotFoundError')) {
-            throw error;
-        }
-        return false;
-    }
-}
-
-async function writeMediaFiles(
-    directory: ProjectDirectoryHandle,
-    media: ReadonlyMap<string, Blob>,
-    isCurrent: () => boolean
-): Promise<ProjectMediaFile[]> {
-    function checkCurrent(): void {
-        requireProjectWriteAuthority(isCurrent);
-    }
-    checkCurrent();
-    const mediaDirectory = await directory.getDirectoryHandle('media', { create: true });
-    checkCurrent();
-    const entries: ProjectMediaFile[] = [];
-    for (const [assetHash, blob] of media) {
-        const name = fileNameForHash('asset', assetHash, 'bin');
-        const entry = { assetHash, path: `media/${name}`, sha256: assetHash, byteLength: blob.size };
-        if ((await hashMediaWindows(blob, entry.byteLength, checkCurrent)) !== assetHash) {
-            throw new Error(`Project original media does not match its asset hash: ${assetHash}`);
-        }
-        const existing = await originalMediaExists(mediaDirectory, name, checkCurrent);
-        if (!existing) {
-            await stageOriginalMedia(mediaDirectory, name, blob, entry, checkCurrent);
-        }
-        try {
-            await verifyStoredMedia(directory, entry, checkCurrent);
-        } catch (error) {
-            checkCurrent();
-            const message = existing
-                ? `Existing project content differs: ${name}`
-                : `Project content failed verification after write: ${name}`;
-            throw new Error(message, { cause: error });
-        }
-        entries.push(entry);
-    }
-    return entries;
-}
-
 async function writeFrozenPcmChannel(
     directory: ProjectDirectoryHandle,
     samples: Float32Array,
@@ -588,10 +448,14 @@ async function readDirectoryGeneration<Pcm>(
     directory: ProjectDirectoryHandle,
     projectId: string,
     readPcm: (entries: ProjectPcmBuffer[]) => Promise<Pcm>,
-    checkCurrent: () => void,
-    readMedia: (entry: ProjectMediaFile) => Promise<Uint8Array | undefined> = (entry) =>
-        readVerifiedFile(directory, entry, checkCurrent)
+    options: {
+        checkCurrent: () => void;
+        readMedia?: (entry: ProjectMediaFile) => Promise<Uint8Array | undefined>;
+    }
 ): Promise<ProjectDirectoryGeneration<Pcm>> {
+    const { checkCurrent } = options;
+    const readMedia =
+        options.readMedia ?? ((entry: ProjectMediaFile) => readVerifiedFile(directory, entry, checkCurrent));
     let firstError: unknown;
     for (const name of [MANIFEST, PREVIOUS_MANIFEST]) {
         checkCurrent();
@@ -638,7 +502,7 @@ async function readProjectDirectory(
             }
             return pcm;
         },
-        checkCurrent
+        { checkCurrent }
     );
 }
 
@@ -670,8 +534,47 @@ async function readProjectDirectoryForReopen(
             }
             return { decoded, frozen };
         },
-        checkCurrent
+        { checkCurrent }
     );
+}
+
+async function findPreviousManifest(
+    directory: ProjectDirectoryHandle,
+    projectId: string,
+    checkCurrent: () => void
+): Promise<Uint8Array | null> {
+    let previousManifest: Uint8Array | null = null;
+    try {
+        const bytes = await readFile(directory, MANIFEST);
+        const valid = await readDirectoryGeneration(
+            directory,
+            projectId,
+            (entries) => verifySavedPcm(directory, entries, checkCurrent),
+            {
+                checkCurrent,
+                readMedia: async (entry) => {
+                    const file = await openStoredFile(directory, entry, checkCurrent);
+                    await projectOriginalMedia.verify(file, entry, checkCurrent);
+                    return undefined;
+                },
+            }
+        );
+        try {
+            const current = parseManifest(
+                JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+                projectId
+            );
+            previousManifest =
+                current.generation === valid.manifest.generation ? bytes : await readFile(directory, PREVIOUS_MANIFEST);
+        } catch {
+            previousManifest = await readFile(directory, PREVIOUS_MANIFEST);
+        }
+    } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'NotFoundError')) {
+            throw error;
+        }
+    }
+    return previousManifest;
 }
 
 /** Write immutable content first and replace the small manifest only after every byte is verified. */
@@ -707,37 +610,10 @@ async function writeProjectDirectory({
     await writeContentFile(directory, documentEntry.path, document, isCurrent);
     await writeContentFile(directory, snapshotEntry.path, snapshotBytes, isCurrent);
 
-    const mediaEntries = await writeMediaFiles(directory, media, isCurrent);
+    const mediaEntries = await projectOriginalMedia.write(directory, media, checkCurrent, fileNameForHash);
     const pcmEntries = await writePcmFiles(directory, pcm, freezeProjectIdByBufferId, isCurrent);
 
-    let previousManifest: Uint8Array | null = null;
-    try {
-        const bytes = await readFile(directory, MANIFEST);
-        const valid = await readDirectoryGeneration(
-            directory,
-            projectId,
-            (entries) => verifySavedPcm(directory, entries, checkCurrent),
-            checkCurrent,
-            async (entry) => {
-                await verifyStoredMedia(directory, entry, checkCurrent);
-                return undefined;
-            }
-        );
-        try {
-            const current = parseManifest(
-                JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
-                projectId
-            );
-            previousManifest =
-                current.generation === valid.manifest.generation ? bytes : await readFile(directory, PREVIOUS_MANIFEST);
-        } catch {
-            previousManifest = await readFile(directory, PREVIOUS_MANIFEST);
-        }
-    } catch (error) {
-        if (!(error instanceof DOMException && error.name === 'NotFoundError')) {
-            throw error;
-        }
-    }
+    const previousManifest = await findPreviousManifest(directory, projectId, checkCurrent);
     if (previousManifest) {
         await writeFile(directory, PREVIOUS_MANIFEST, previousManifest, isCurrent);
     }

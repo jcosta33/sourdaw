@@ -2023,7 +2023,7 @@ describe('project directory save and cold Recent open', () => {
         expect(Math.max(...storedReads)).toBeLessThanOrEqual(256 * 1024);
         expect(writes).toEqual([]);
         const corrupted = Uint8Array.from(saved!);
-        corrupted[corrupted.length - 1] ^= 1;
+        corrupted[corrupted.length - 1] = (corrupted.at(-1) ?? 0) ^ 1;
         const name = [...media.files.entries()].find(([, bytes]) => bytes === saved)?.[0];
         if (!name) {
             throw new Error('Expected saved original name');
@@ -2059,80 +2059,99 @@ describe('project directory save and cold Recent open', () => {
         expect(storedReads).toEqual([256 * 1024, 256 * 1024, 58]);
     }, 70_000);
 
-    it.each(['before-create', 'after-write'] as const)(
-        'withholds the manifest on %s cancellation and handles the next Save safely',
-        async (boundary) => {
-            const runtime = await createSavedDirectoryProject();
-            const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
-            const prior = await projectDirectory.read(runtime.directory, runtime.projectId);
-            const samples = Float32Array.from({ length: 262_151 }, (_, index) => ((index % 73) - 36) / 100);
-            const original = makeWave(samples);
-            const bytes = await fileBytes(original);
-            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-            const hash = `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
-            const name = `asset.${hash.slice(7)}.bin`;
-            let current = true;
-            let sourceReads = 0;
-            let writeAttempts = 0;
-            const source = new Blob([bytes]);
-            Object.defineProperty(source, 'slice', {
-                configurable: true,
-                value: (start: number, end: number) => ({
-                    arrayBuffer: async () => {
-                        sourceReads++;
-                        if (boundary === 'before-create' && current) {
-                            current = false;
-                        }
-                        return bytes.slice(start, end).buffer;
-                    },
-                }),
-            });
-            const media = await runtime.directory.getDirectoryHandle('media');
-            media.writeRange = async (path) => {
-                if (boundary === 'after-write' && path === name) {
-                    writeAttempts++;
-                    current = false;
-                }
-            };
-            const manifest = Uint8Array.from(runtime.directory.files.get('manifest.json')!);
-            const save = () =>
-                projectDirectory.write({
-                    directory: runtime.directory,
-                    projectId: runtime.projectId,
-                    document: prior.document,
-                    snapshot: prior.snapshot,
-                    media: new Map([[hash, source]]),
-                    unavailableOriginals: [],
-                    pcm: new Map(),
-                    isCurrent: () => current,
-                });
-            await expect(save()).rejects.toThrow();
-            expect(runtime.directory.files.get('manifest.json')).toEqual(manifest);
-            current = true;
-            media.writeRange = undefined;
-            if (boundary === 'before-create') {
-                expect(sourceReads).toBe(1);
-                expect(media.files.has(name)).toBe(false);
-                // The cancelled source must stop cancelling before the legitimate retry.
-                Object.defineProperty(source, 'slice', {
-                    value: (start: number, end: number) => ({
-                        arrayBuffer: async () => bytes.slice(start, end).buffer,
-                    }),
-                });
-                await expect(save()).resolves.toMatchObject({ projectId: runtime.projectId });
-                expect(media.files.get(name)).toEqual(bytes);
-            } else {
-                expect(writeAttempts).toBe(1);
-                const handle = await media.getFileHandle(name);
-                expect((await handle.getFile()).size).toBe(0);
-                await expect(save()).rejects.toThrow();
-                expect((await handle.getFile()).size).toBe(0);
-                expect(runtime.directory.files.get('manifest.json')).toEqual(manifest);
-                expect((await projectDirectory.read(runtime.directory, runtime.projectId)).manifest.generation).toBe(
-                    prior.manifest.generation
-                );
+    async function cancellationFixture(boundary: 'before-create' | 'after-write') {
+        const runtime = await createSavedDirectoryProject();
+        const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
+        const prior = await projectDirectory.read(runtime.directory, runtime.projectId);
+        const samples = Float32Array.from({ length: 262_151 }, (_, index) => ((index % 73) - 36) / 100);
+        const bytes = await fileBytes(makeWave(samples));
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+        const hash = `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+        const name = `asset.${hash.slice(7)}.bin`;
+        let current = true;
+        let sourceReads = 0;
+        let writeAttempts = 0;
+        const source = new Blob([bytes]);
+        Object.defineProperty(source, 'slice', {
+            configurable: true,
+            value: (start: number, end: number) => ({
+                arrayBuffer: async () => {
+                    sourceReads++;
+                    if (boundary === 'before-create' && current) {
+                        current = false;
+                    }
+                    return bytes.slice(start, end).buffer;
+                },
+            }),
+        });
+        const media = await runtime.directory.getDirectoryHandle('media');
+        media.writeRange = async (path) => {
+            if (boundary === 'after-write' && path === name) {
+                writeAttempts++;
+                current = false;
             }
-        },
-        70_000
-    );
+        };
+        const manifest = Uint8Array.from(runtime.directory.files.get('manifest.json')!);
+        const save = () =>
+            projectDirectory.write({
+                directory: runtime.directory,
+                projectId: runtime.projectId,
+                document: prior.document,
+                snapshot: prior.snapshot,
+                media: new Map([[hash, source]]),
+                unavailableOriginals: [],
+                pcm: new Map(),
+                isCurrent: () => current,
+            });
+        return {
+            runtime,
+            projectDirectory,
+            prior,
+            bytes,
+            name,
+            source,
+            media,
+            manifest,
+            save,
+            sourceReads: () => sourceReads,
+            writeAttempts: () => writeAttempts,
+            resume: () => {
+                current = true;
+                media.writeRange = undefined;
+            },
+        };
+    }
+
+    it('retries safely after cancellation before original creation', async () => {
+        const fixture = await cancellationFixture('before-create');
+        await expect(fixture.save()).rejects.toThrow();
+        expect(fixture.runtime.directory.files.get('manifest.json')).toEqual(fixture.manifest);
+        expect(fixture.sourceReads()).toBe(1);
+        expect(fixture.media.files.has(fixture.name)).toBe(false);
+        fixture.resume();
+        Object.defineProperty(fixture.source, 'slice', {
+            value: (start: number, end: number) => ({
+                arrayBuffer: async () => fixture.bytes.slice(start, end).buffer,
+            }),
+        });
+        await expect(fixture.save()).resolves.toMatchObject({ projectId: fixture.runtime.projectId });
+        expect(fixture.media.files.get(fixture.name)).toEqual(fixture.bytes);
+    }, 70_000);
+
+    it('preserves an uncertain empty original after cancellation during writing', async () => {
+        const fixture = await cancellationFixture('after-write');
+        await expect(fixture.save()).rejects.toThrow();
+        expect(fixture.runtime.directory.files.get('manifest.json')).toEqual(fixture.manifest);
+        expect(fixture.writeAttempts()).toBe(1);
+        fixture.resume();
+        const handle = await fixture.media.getFileHandle(fixture.name);
+        expect((await handle.getFile()).size).toBe(0);
+        await expect(fixture.save()).rejects.toThrow();
+        expect((await handle.getFile()).size).toBe(0);
+        expect(fixture.runtime.directory.files.get('manifest.json')).toEqual(fixture.manifest);
+        expect(
+            (await fixture.projectDirectory.read(fixture.runtime.directory, fixture.runtime.projectId)).manifest
+                .generation
+        ).toBe(fixture.prior.manifest.generation);
+    }, 70_000);
 });
