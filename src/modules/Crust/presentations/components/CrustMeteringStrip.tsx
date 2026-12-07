@@ -160,7 +160,7 @@ export const CrustMeteringStrip = ({
             </MeterSection>
 
             <MeterSection title="Loudness" className="flex-1">
-                <div className="mb-1 flex flex-wrap items-baseline gap-x-1">
+                <div className="mb-1 flex min-h-10 flex-wrap content-start items-baseline gap-x-1">
                     <span
                         className="font-mono font-bold tabular-nums"
                         style={{ fontSize: 20, color: intColor, letterSpacing: '-0.02em' }}
@@ -171,7 +171,7 @@ export const CrustMeteringStrip = ({
                     <span className="text-micro text-muted-foreground">LUFS</span>
                     {targetDiff !== null ? (
                         <span
-                            className="text-micro font-mono"
+                            className="w-full text-micro font-mono tabular-nums"
                             style={{
                                 color: targetDiffColor,
                             }}
@@ -236,14 +236,14 @@ export const CrustMeteringStrip = ({
                 <Row justify="between">
                     <Row gap={1}>
                         <span
-                            className="text-caption font-mono"
+                            className="w-10 text-caption font-mono tabular-nums"
                             style={{
                                 color: truepeakExceeded ? 'var(--color-state-clip)' : 'var(--color-text-primary)',
                             }}
                         >
                             {truepeakMax > -99 ? truepeakMax.toFixed(1) : '—'}
                         </span>
-                        <DawPluginLed tone={truepeakExceeded ? 'danger' : 'neutral'}>
+                        <DawPluginLed tone={truepeakExceeded ? 'danger' : 'neutral'} className="w-14 justify-center">
                             {truepeakExceeded ? 'Clip' : 'Clear'}
                         </DawPluginLed>
                     </Row>

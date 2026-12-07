@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -226,11 +226,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
 
     it('commits a real rotary drag exactly once and clears its transient drag state', async () => {
         render(<CrustPanel deviceId={DEVICE} />);
-        const group = screen.getByRole('group', { name: 'Effect control detail' });
-        fireEvent.click(within(group).getByRole('button', { name: 'shape' }));
-        await waitFor(() =>
-            expect(within(group).getByRole('button', { name: 'shape' })).toHaveAttribute('aria-pressed', 'true')
-        );
+        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
         const lookahead = screen.getByRole('slider', { name: 'Lookahead' });
         const releasePointerCapture = vi.fn();
         Object.defineProperties(lookahead, {
@@ -255,6 +251,32 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         expect(Object.hasOwn(rawDevice().parameterValues, 'lookahead')).toBe(false);
     });
 
+    it('cancels an active rotary preview when its section closes', async () => {
+        render(<CrustPanel deviceId={DEVICE} />);
+        const section = screen.getByRole('combobox', { name: 'Crust section' });
+        const lookahead = screen.getByRole('slider', { name: 'Lookahead' });
+        Object.defineProperties(lookahead, {
+            setPointerCapture: { configurable: true, value: vi.fn() },
+            releasePointerCapture: { configurable: true, value: vi.fn() },
+        });
+
+        fireEvent.pointerDown(lookahead, { button: 0, pointerId: 21, clientY: 100 });
+        fireEvent.pointerMove(lookahead, { pointerId: 21, clientY: 70 });
+        expect(lookahead).toHaveAttribute('aria-valuenow', '4');
+        expect(rawDevice().parameterValues).not.toHaveProperty('lookahead');
+
+        await act(() => {
+            fireEvent.change(section, { target: { value: 'Saturation' } });
+        });
+        expect(screen.queryByRole('slider', { name: 'Lookahead' })).toBeNull();
+        expect(getCrustState(DEVICE).patch.lookahead).toBe(2);
+        expect(rawDevice().parameterValues).not.toHaveProperty('lookahead');
+        expect(captureUndoHistory().past).toHaveLength(0);
+
+        fireEvent.change(section, { target: { value: 'Limiter' } });
+        expect(screen.getByRole('slider', { name: 'Lookahead' })).toHaveAttribute('aria-valuenow', '2');
+    });
+
     it('accepts Alt-reset after a cancelled rotary preview', async () => {
         await act(() =>
             executeUserAppAction({
@@ -269,11 +291,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         );
         clearUndoHistory();
         render(<CrustPanel deviceId={DEVICE} />);
-        const group = screen.getByRole('group', { name: 'Effect control detail' });
-        fireEvent.click(within(group).getByRole('button', { name: 'shape' }));
-        await waitFor(() =>
-            expect(within(group).getByRole('button', { name: 'shape' })).toHaveAttribute('aria-pressed', 'true')
-        );
+        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
         const lookahead = screen.getByRole('slider', { name: 'Lookahead' });
         Object.defineProperties(lookahead, {
             setPointerCapture: { configurable: true, value: vi.fn() },
@@ -299,11 +317,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
 
     it('keeps an external Link Trans edit when a second pointer replaces an abandoned preview', async () => {
         render(<CrustPanel deviceId={DEVICE} />);
-        const group = screen.getByRole('group', { name: 'Effect control detail' });
-        fireEvent.click(within(group).getByRole('button', { name: 'shape' }));
-        await waitFor(() =>
-            expect(within(group).getByRole('button', { name: 'shape' })).toHaveAttribute('aria-pressed', 'true')
-        );
+        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
         const link = screen.getByRole('slider', { name: 'Link Trans' });
         const root = link.closest('[data-slot="slider"]');
         if (!(root instanceof HTMLElement)) {

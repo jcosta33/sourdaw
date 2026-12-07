@@ -1,13 +1,4 @@
-/**
- * CrustControlZone — switches content based on complexity level (1–5).
- *
- * Level 1: 3-tile style selector (TRANSPARENT / PUNCHY / LOUD)
- * Level 2: Full 8-algorithm pills + Lookahead/Attack/Release knobs + CH Link sliders
- * Level 3: L2 + Saturation sub-panel (5 algorithms, curve, drive/mix) + Delta/A=B
- * Level 4: L3 + Multi-band selector + SC HPF + Stereo mode + Dithering
- * Level 5: L4 + Loudness statistics panel
- */
-import { type ReactElement } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
@@ -19,10 +10,9 @@ import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 import { cn } from '#/utils/Styles/cn';
-import { effectDisclosureTierFromLevel, isEffectDisclosureStageVisible } from '#/utils/UI/effectDisclosureTier';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
-import { type CrustDither, type CrustPatch } from '../../models/CrustPatch';
+import { CRUST_OVERSAMPLE_FACTORS, type CrustDither, type CrustPatch } from '../../models/CrustPatch';
 
 import { CrustSatCurve } from './CrustSatCurve';
 
@@ -82,10 +72,12 @@ const Knob = ({
     def,
     disabled = false,
     gestureAuthority,
+    onGestureCancel,
 }: {
     value: number;
     onChange: (v: number, transient?: boolean) => void;
     gestureAuthority?: GestureAuthority;
+    onGestureCancel?: () => void;
     label: string;
     min: number;
     max: number;
@@ -94,15 +86,14 @@ const Knob = ({
     def: number;
     disabled?: boolean;
 }): ReactElement => (
-    <div
-        className={cn('flex flex-col items-center gap-0.5', disabled ? 'pointer-events-none opacity-40' : null)}
-        aria-disabled={disabled}
-    >
+    <Stack align="center" gap={0.5}>
         <RotaryKnob
             aria-label={label}
             value={value}
-            onChange={disabled ? () => {} : onChange}
+            onChange={onChange}
+            disabled={disabled}
             gestureAuthority={gestureAuthority}
+            onGestureCancel={onGestureCancel}
             min={min}
             max={max}
             step={step}
@@ -114,7 +105,7 @@ const Knob = ({
         {unit !== undefined ? (
             <span className="text-[6px] font-mono text-muted-foreground">{fmtKnob(value, unit)}</span>
         ) : null}
-    </div>
+    </Stack>
 );
 
 // A timing knob (Attack/Release) paired with its own Auto toggle. The knob and
@@ -133,12 +124,14 @@ const AutoKnob = ({
     def,
     toggleId,
     gestureAuthority,
+    onGestureCancel,
 }: {
     auto: boolean;
     onAutoChange: (auto: boolean) => void;
     value: number;
     onChange: (v: number, transient?: boolean) => void;
     gestureAuthority?: GestureAuthority;
+    onGestureCancel?: () => void;
     label: string;
     min: number;
     max: number;
@@ -152,6 +145,7 @@ const AutoKnob = ({
             value={value}
             onChange={onChange}
             gestureAuthority={gestureAuthority}
+            onGestureCancel={onGestureCancel}
             min={min}
             max={max}
             step={step}
@@ -252,15 +246,13 @@ const DITHER_OPTIONS: readonly { id: CrustDither; label: string }[] = [
 
 const isCrustDither = (value: string): value is CrustDither => DITHER_OPTIONS.some((option) => option.id === value);
 
-// ── Level sub-panels ──────────────────────────────────────────────────────────
-
 const STYLE_TILES = [
-    { id: 'transparent' as const, label: 'TRANSPARENT', sub: 'Preserves dynamics\nfor any mix' },
-    { id: 'punchy' as const, label: 'PUNCHY', sub: 'Snap & punch\nfor rhythmic mixes' },
-    { id: 'loud' as const, label: 'LOUD', sub: 'Maximum\nloudness' },
+    { id: 'transparent' as const, label: 'TRANSPARENT', sub: 'Preserves dynamics for any mix' },
+    { id: 'punchy' as const, label: 'PUNCHY', sub: 'Snap & punch for rhythmic mixes' },
+    { id: 'loud' as const, label: 'LOUD', sub: 'Maximum loudness' },
 ];
 
-const LevelTile = ({
+const StyleTile = ({
     active,
     label,
     subtitle,
@@ -276,26 +268,26 @@ const LevelTile = ({
         size="bare"
         type="button"
         className={cn(
-            'flex h-full flex-1 flex-col items-center justify-center rounded-[14px] border px-3 py-4 transition-all',
+            'flex min-w-0 flex-col items-center justify-start rounded-md border border-l-[3px] px-1.5 py-1.5 text-center transition-colors',
             active
-                ? 'border-[var(--color-accent-cyan)]/45 border-l-[3px] bg-white/[0.045] text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]'
+                ? 'border-[var(--color-accent-cyan)]/45 bg-white/[0.045] text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]'
                 : 'border-white/8 bg-black/20 text-foreground hover:border-white/14'
         )}
         onClick={onClick}
         aria-pressed={active}
         aria-label={`Style ${label}`}
     >
-        <span className="text-compact font-semibold leading-tight">{label}</span>
-        <span className="mt-1 whitespace-pre-line text-center text-micro leading-snug text-foreground">{subtitle}</span>
+        <span className="text-caption font-semibold leading-tight">{label}</span>
+        <span className="mt-1 text-micro leading-snug text-foreground">{subtitle}</span>
     </Button>
 );
 
-const Level1 = ({ patch, setParam }: { patch: CrustPatch; setParam: Setter }): ReactElement => (
-    <Row gap={2} className="h-full px-2">
+export const CrustStyleControls = ({ patch, setParam }: { patch: CrustPatch; setParam: Setter }): ReactElement => (
+    <Grid cols={3} gap={1.5} role="group" aria-label="Limiter style">
         {STYLE_TILES.map((tile) => {
             const active = patch.style === tile.id;
             return (
-                <LevelTile
+                <StyleTile
                     key={tile.id}
                     active={active}
                     label={tile.label}
@@ -304,10 +296,10 @@ const Level1 = ({ patch, setParam }: { patch: CrustPatch; setParam: Setter }): R
                 />
             );
         })}
-    </Row>
+    </Grid>
 );
 
-const Level2Core = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
+const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
     <Stack gap={2} shrink={false}>
         {/* Algorithm pills */}
         <div>
@@ -331,10 +323,11 @@ const Level2Core = ({ patch, setParam, gestureAuthority, onCancel }: SectionProp
         </div>
 
         {/* Timing knobs */}
-        <Row align="end" gap={3}>
+        <Row align="end" wrap gap={2}>
             <Knob
                 value={patch.lookahead}
                 gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.lookahead)}
+                onGestureCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.lookahead) : undefined}
                 onChange={(v, transient) => setParam(CRUST_PARAM_IDS.lookahead, v, transient)}
                 label="Lookahead"
                 min={0}
@@ -348,6 +341,7 @@ const Level2Core = ({ patch, setParam, gestureAuthority, onCancel }: SectionProp
                 onAutoChange={(auto) => setParam(CRUST_PARAM_IDS.attackAuto, auto)}
                 value={patch.attack}
                 gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.attack)}
+                onGestureCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.attack) : undefined}
                 onChange={(v, transient) => setParam(CRUST_PARAM_IDS.attack, v, transient)}
                 label="Attack"
                 min={0}
@@ -361,6 +355,7 @@ const Level2Core = ({ patch, setParam, gestureAuthority, onCancel }: SectionProp
                 onAutoChange={(auto) => setParam(CRUST_PARAM_IDS.releaseAuto, auto)}
                 value={patch.release}
                 gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.release)}
+                onGestureCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.release) : undefined}
                 onChange={(v, transient) => setParam(CRUST_PARAM_IDS.release, v, transient)}
                 label="Release"
                 min={0}
@@ -392,10 +387,27 @@ const Level2Core = ({ patch, setParam, gestureAuthority, onCancel }: SectionProp
                 }
             />
         </Stack>
+
+        <div>
+            <SectionLabel>Oversampling</SectionLabel>
+            <Row align="stretch" wrap gap={1}>
+                {CRUST_OVERSAMPLE_FACTORS.map((option) => (
+                    <DawPluginChip
+                        key={option}
+                        active={patch.oversampling === option}
+                        tone="copper"
+                        size="xs"
+                        onClick={() => setParam(CRUST_PARAM_IDS.oversampling, option)}
+                    >
+                        {option === 1 ? 'OS off' : `${option}×`}
+                    </DawPluginChip>
+                ))}
+            </Row>
+        </div>
     </Stack>
 );
 
-const SatSection = ({ patch, setParam, gestureAuthority }: SectionProps): ReactElement => (
+const SaturationControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
     <DawPluginSectionCard
         title="Saturation"
         detailMode="badge"
@@ -414,7 +426,7 @@ const SatSection = ({ patch, setParam, gestureAuthority }: SectionProps): ReactE
         className="shrink-0 rounded-[14px] border border-white/8 bg-[linear-gradient(180deg,rgba(212,136,58,0.12),rgba(0,0,0,0.18))] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
         titleClassName="text-[var(--color-accent-copper)]"
     >
-        <Row gap={2}>
+        <Row wrap gap={2}>
             <Row align="stretch" wrap gap={0.5}>
                 {SAT_ALGORITHMS.map((a) => (
                     <DawPluginChip
@@ -443,6 +455,7 @@ const SatSection = ({ patch, setParam, gestureAuthority }: SectionProps): ReactE
                     <Knob
                         value={patch.satDrive}
                         gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.satDrive)}
+                        onGestureCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.satDrive) : undefined}
                         onChange={(v, transient) => setParam(CRUST_PARAM_IDS.satDrive, v, transient)}
                         label="Drive"
                         min={0}
@@ -459,6 +472,7 @@ const SatSection = ({ patch, setParam, gestureAuthority }: SectionProps): ReactE
                 <Knob
                     value={patch.satMix}
                     gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.satMix)}
+                    onGestureCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.satMix) : undefined}
                     onChange={(v, transient) => setParam(CRUST_PARAM_IDS.satMix, v, transient)}
                     label="Mix"
                     min={0}
@@ -473,35 +487,8 @@ const SatSection = ({ patch, setParam, gestureAuthority }: SectionProps): ReactE
     </DawPluginSectionCard>
 );
 
-const Level3Extra = ({ patch, setParam }: { patch: CrustPatch; setParam: Setter }): ReactElement => (
-    <Row gap={2} shrink={false} className="mt-1">
-        <DawPluginToggle
-            id="crust-delta"
-            pressed={patch.deltaListen}
-            tone="steel"
-            size="xs"
-            onLabel="DELTA"
-            offLabel="DELTA"
-            role="switch"
-            aria-checked={patch.deltaListen}
-            onClick={() => setParam(CRUST_PARAM_IDS.deltaListen, !patch.deltaListen)}
-        />
-        <DawPluginToggle
-            id="crust-unity"
-            pressed={patch.unityGain}
-            tone="steel"
-            size="xs"
-            onLabel="A=B"
-            offLabel="A=B"
-            role="switch"
-            aria-checked={patch.unityGain}
-            onClick={() => setParam(CRUST_PARAM_IDS.unityGain, !patch.unityGain)}
-        />
-    </Row>
-);
-
-const Level4Extra = ({ patch, setParam, gestureAuthority }: SectionProps): ReactElement => (
-    <Stack gap={2} shrink={false} className="mt-1 pt-1 border-t border-border/10">
+const RoutingControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
+    <Stack gap={2} shrink={false}>
         <Row align="stretch" wrap gap={3}>
             {/* Multi-band mode */}
             <div>
@@ -550,12 +537,14 @@ const Level4Extra = ({ patch, setParam, gestureAuthority }: SectionProps): React
                         size="xs"
                         role="switch"
                         aria-checked={patch.scHpfEnabled}
+                        aria-label="Sidechain HPF"
                         onClick={() => setParam(CRUST_PARAM_IDS.scHpfEnabled, !patch.scHpfEnabled)}
                     />
                     {patch.scHpfEnabled ? (
                         <Knob
                             value={patch.scHpfFreq}
                             gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.scHpfFreq)}
+                            onGestureCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.scHpfFreq) : undefined}
                             onChange={(v, transient) => setParam(CRUST_PARAM_IDS.scHpfFreq, v, transient)}
                             label="HPF"
                             min={20}
@@ -569,47 +558,67 @@ const Level4Extra = ({ patch, setParam, gestureAuthority }: SectionProps): React
             </div>
         </Row>
 
-        {/* Dithering */}
-        <div>
-            <SectionLabel>Dithering</SectionLabel>
-            <DawCompactSelect
-                value={patch.dither}
-                onChange={(e) => {
-                    if (isCrustDither(e.target.value)) {
-                        setParam(CRUST_PARAM_IDS.dither, e.target.value);
-                    }
-                }}
-                size="micro"
-                tone="inset"
-                className="min-w-[7rem]"
-                aria-label="Dither mode"
+        <Row align="stretch" wrap gap={1.5}>
+            <DawPluginChip
+                active={patch.unityGain}
+                tone="copper"
+                size="sm"
+                onClick={() => setParam(CRUST_PARAM_IDS.unityGain, !patch.unityGain)}
             >
-                {DITHER_OPTIONS.map((d) => (
-                    <option key={d.id} value={d.id}>
-                        {d.label}
-                    </option>
-                ))}
-            </DawCompactSelect>
-            {patch.dither !== 'off' ? (
-                <Row align="stretch" gap={1} className="mt-1">
-                    {([16, 24, 32] as const).map((bd) => (
-                        <DawPluginChip
-                            key={bd}
-                            active={patch.outputBitDepth === bd}
-                            tone="steel"
-                            size="xs"
-                            onClick={() => setParam(CRUST_PARAM_IDS.outputBitDepth, bd)}
-                        >
-                            {bd}-bit
-                        </DawPluginChip>
-                    ))}
-                </Row>
-            ) : null}
-        </div>
+                A=B
+            </DawPluginChip>
+            <DawPluginChip
+                active={patch.deltaListen}
+                tone="copper"
+                size="sm"
+                onClick={() => setParam(CRUST_PARAM_IDS.deltaListen, !patch.deltaListen)}
+            >
+                Delta
+            </DawPluginChip>
+        </Row>
     </Stack>
 );
 
-const Level5Stats = ({
+const DitherControls = ({ patch, setParam }: SectionProps): ReactElement => (
+    <div>
+        <SectionLabel>Dithering</SectionLabel>
+        <DawCompactSelect
+            value={patch.dither}
+            onChange={(e) => {
+                if (isCrustDither(e.target.value)) {
+                    setParam(CRUST_PARAM_IDS.dither, e.target.value);
+                }
+            }}
+            size="micro"
+            tone="inset"
+            className="min-w-[7rem]"
+            aria-label="Dither mode"
+        >
+            {DITHER_OPTIONS.map((d) => (
+                <option key={d.id} value={d.id}>
+                    {d.label}
+                </option>
+            ))}
+        </DawCompactSelect>
+        {patch.dither !== 'off' ? (
+            <Row align="stretch" gap={1} className="mt-1">
+                {([16, 24, 32] as const).map((bd) => (
+                    <DawPluginChip
+                        key={bd}
+                        active={patch.outputBitDepth === bd}
+                        tone="steel"
+                        size="xs"
+                        onClick={() => setParam(CRUST_PARAM_IDS.outputBitDepth, bd)}
+                    >
+                        {bd}-bit
+                    </DawPluginChip>
+                ))}
+            </Row>
+        ) : null}
+    </div>
+);
+
+const LoudnessStatistics = ({
     lufsIntegrated,
     lufsShortTerm,
     lufsMomentary,
@@ -633,76 +642,72 @@ const Level5Stats = ({
         ['GR Max', `${grDb.toFixed(1)} dB`],
     ];
     return (
-        <Grid
-            cols={2}
-            gapX={3}
-            gapY={0.5}
-            className="shrink-0 mt-1 pt-1 border-t border-border/10"
-            aria-label="Loudness statistics"
-            role="group"
-        >
+        <Grid cols={2} gapX={3} gapY={0.5} className="shrink-0" aria-label="Loudness statistics" role="group">
             {rows.map(([label, value]) => (
                 <DawReadoutRow
                     key={label}
                     label={label}
                     value={value}
-                    className="gap-2"
+                    className="min-w-0 flex-wrap gap-x-2 gap-y-0"
                     labelClassName="text-nano text-muted-foreground"
-                    valueClassName="text-micro text-foreground"
+                    valueClassName="text-micro text-foreground tabular-nums"
                 />
             ))}
         </Grid>
     );
 };
 
-// ── Main CrustControlZone ─────────────────────────────────────────────────────
+const SECTIONS = ['Limiter', 'Saturation', 'Routing', 'Dither', 'Loudness'] as const;
+type CrustSection = (typeof SECTIONS)[number];
 
-export const CrustControlZone = ({
-    patch,
-    setParam,
-    gestureAuthority,
-    onCancel,
-    lufsIntegrated,
-    lufsShortTerm,
-    lufsMomentary,
-    lra,
-    truepeakMax,
-    grDb,
-}: Props): ReactElement => {
-    const tier = effectDisclosureTierFromLevel(patch.uiLevel);
+const CrustSectionControls = ({ section, ...props }: Props & { section: CrustSection }): ReactElement => {
+    switch (section) {
+        case 'Limiter':
+            return <LimiterControls {...props} />;
+        case 'Saturation':
+            return <SaturationControls {...props} />;
+        case 'Routing':
+            return <RoutingControls {...props} />;
+        case 'Dither':
+            return <DitherControls {...props} />;
+        case 'Loudness':
+            return <LoudnessStatistics {...props} />;
+    }
+};
+
+export const CrustControlZone = (props: Props): ReactElement => {
+    const [section, setSection] = useState<CrustSection>('Limiter');
+    const selectorId = useId();
+    const sectionId = useId();
 
     return (
-        <Stack
-            gap={2}
-            className="px-2 py-1.5 overflow-y-auto animate-in fade-in duration-150"
-            style={{ maxHeight: '100%' }}
-        >
-            <Level1 patch={patch} setParam={setParam} />
-            {isEffectDisclosureStageVisible(tier, 'shape') ? (
-                <Level2Core patch={patch} setParam={setParam} gestureAuthority={gestureAuthority} onCancel={onCancel} />
-            ) : null}
-
-            {isEffectDisclosureStageVisible(tier, 'build') ? (
-                <>
-                    <SatSection patch={patch} setParam={setParam} gestureAuthority={gestureAuthority} />
-                    <Level3Extra patch={patch} setParam={setParam} />
-                </>
-            ) : null}
-
-            {isEffectDisclosureStageVisible(tier, 'route') ? (
-                <Level4Extra patch={patch} setParam={setParam} gestureAuthority={gestureAuthority} />
-            ) : null}
-
-            {isEffectDisclosureStageVisible(tier, 'lab') ? (
-                <Level5Stats
-                    lufsIntegrated={lufsIntegrated}
-                    lufsShortTerm={lufsShortTerm}
-                    lufsMomentary={lufsMomentary}
-                    lra={lra}
-                    truepeakMax={truepeakMax}
-                    grDb={grDb}
-                />
-            ) : null}
+        <Stack gap={2} className="crust-window min-w-0 p-2">
+            <Row gap={2} wrap>
+                <label htmlFor={selectorId} className="text-caption text-muted-foreground">
+                    Crust section
+                </label>
+                <DawCompactSelect
+                    id={selectorId}
+                    className="min-w-32"
+                    aria-controls={sectionId}
+                    value={section}
+                    onChange={(event) => {
+                        const selected = SECTIONS.find((name) => name === event.currentTarget.value);
+                        if (selected) {
+                            setSection(selected);
+                        }
+                    }}
+                >
+                    {SECTIONS.map((name) => (
+                        <option key={name} value={name}>
+                            {name}
+                        </option>
+                    ))}
+                </DawCompactSelect>
+            </Row>
+            <section id={sectionId} aria-label={section}>
+                <CrustSectionControls section={section} {...props} />
+            </section>
         </Stack>
     );
 };
