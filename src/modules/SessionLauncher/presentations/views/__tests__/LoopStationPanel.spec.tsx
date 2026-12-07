@@ -224,12 +224,7 @@ describe('LoopStationPanel', () => {
         });
     });
 
-    it.each([
-        { state: 'queuedRecord', status: 'Record queued', label: 'Record or overdub slot 1', pending: true },
-        { state: 'recording', status: 'Rec', label: 'Finish slot 1', pending: false },
-        { state: 'queuedFinish', status: 'Finish queued', label: 'Finish slot 1', pending: true },
-        { state: 'ready', status: 'Ready', label: null, pending: false },
-    ] as const)('announces $status and exposes the matching slot controls', ({ state, status, label, pending }) => {
+    function renderRecordingSlot(slot: Pick<LoopSlotMock, 'state' | 'lengthBeats' | 'layers'>): void {
         mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true }];
         mocks.loopState.slots = [
             {
@@ -237,38 +232,46 @@ describe('LoopStationPanel', () => {
                 trackId: 't1',
                 row: 0,
                 column: 0,
-                state,
-                lengthBeats: state === 'ready' ? 3 : 0,
-                layers:
-                    state === 'ready'
-                        ? [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }]
-                        : [],
                 loopCount: 0,
                 volume: 1,
                 quantize: true,
                 fadeBeats: 0,
+                ...slot,
             },
         ];
         renderPanel();
+    }
 
+    it.each([
+        { state: 'queuedRecord', status: 'Record queued', label: 'Record or overdub slot 1' },
+        { state: 'queuedFinish', status: 'Finish queued', label: 'Finish slot 1' },
+    ] as const)('announces $status and disables Record and Play while queued', ({ state, status, label }) => {
+        renderRecordingSlot({ state, lengthBeats: 0, layers: [] });
         expect(screen.getByRole('status')).toHaveTextContent(status);
-        const play = screen.getByRole('button', { name: 'Play slot 1' });
-        if (label === null) {
-            expect(play).toBeEnabled();
-            expect(screen.queryByRole('button', { name: /record or overdub slot 1/i })).not.toBeInTheDocument();
-            return;
-        }
-        expect(play).toBeDisabled();
-        const record = screen.getByRole('button', { name: label });
-        if (pending) {
-            expect(record).toBeDisabled();
-            return;
-        }
-        fireEvent.click(record);
+        expect(screen.getByRole('button', { name: 'Play slot 1' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: label })).toBeDisabled();
+    });
+
+    it('announces recording and dispatches Finish for the slot', () => {
+        renderRecordingSlot({ state: 'recording', lengthBeats: 0, layers: [] });
+        expect(screen.getByRole('status')).toHaveTextContent('Rec');
+        expect(screen.getByRole('button', { name: 'Play slot 1' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Finish slot 1' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'toggleLoopRecord',
             payload: { slotId: 'slot-1' },
         });
+    });
+
+    it('announces Ready and enables Play for the completed first pass', () => {
+        renderRecordingSlot({
+            state: 'ready',
+            lengthBeats: 3,
+            layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+        });
+        expect(screen.getByRole('status')).toHaveTextContent('Ready');
+        expect(screen.getByRole('button', { name: 'Play slot 1' })).toBeEnabled();
+        expect(screen.queryByRole('button', { name: 'Record or overdub slot 1' })).not.toBeInTheDocument();
     });
 
     it('plays only the clicked slot, leaving the other columns alone', () => {

@@ -27,7 +27,8 @@ import type { LoopSlot } from '../../stores/loopStationStore';
 
 type CaptureHandle = ReturnType<typeof startLoopStationCapture>;
 type FirstFrame = Awaited<CaptureHandle['firstFrame']>;
-type CompletedCapture = Extract<Awaited<CaptureHandle['terminal']>, { kind: 'completed' }>;
+type CaptureTerminal = Awaited<CaptureHandle['terminal']>;
+type CompletedCapture = Extract<CaptureTerminal, { kind: 'completed' }>;
 type RecordClock = ReturnType<typeof createLoopRecordClock>;
 type Boundary = ReturnType<RecordClock['nextBoundary']>;
 type QuantizedPass = { clock: RecordClock; start: Boundary };
@@ -52,15 +53,9 @@ export const beginLoopStationFirstPass = inject({ startCapture: startLoopStation
                 return;
             }
             const root = captureProjectRootIdentity();
-            const transport = transportStore.value;
-            const anchorBeat = transport?.playheadPosition ?? 0;
-            const tempo = transport?.tempo ?? DEFAULT_TEMPO_BPM;
-            const tempoChanges = tempoMapStore.value?.changes ?? [];
             try {
-                const context = getAudioContext();
-                const playbackDelay =
-                    (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(slot.trackId);
-                const quantized = transport?.isPlaying ? planQuantizedPass(slot, context, root) : null;
+                const timing = readFirstPassTiming(slot, root);
+                const { quantized } = timing;
                 const input: Parameters<typeof startCapture>[0] = {
                     slotId: slot.id,
                     trackId: slot.trackId,
@@ -70,19 +65,24 @@ export const beginLoopStationFirstPass = inject({ startCapture: startLoopStation
                     input.startFrame = quantized.start.frame;
                 }
                 const capture = startCapture(input);
-                observeFirstPass(slot, capture, root, {
-                    context,
-                    playbackDelay,
-                    anchorBeat,
-                    tempo,
-                    tempoChanges,
-                    quantized,
-                });
+                observeFirstPass(slot, capture, root, timing);
             } catch (error) {
                 reportCaptureFailure(error);
             }
         }
 );
+
+function readFirstPassTiming(slot: LoopSlot, root: ReturnType<typeof captureProjectRootIdentity>): FirstPassTiming {
+    const transport = transportStore.value;
+    const anchorBeat = transport?.playheadPosition ?? 0;
+    const tempo = transport?.tempo ?? DEFAULT_TEMPO_BPM;
+    const tempoChanges = tempoMapStore.value?.changes ?? [];
+    const context = getAudioContext();
+    const playbackDelay =
+        (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(slot.trackId);
+    const quantized = transport?.isPlaying ? planQuantizedPass(slot, context, root) : null;
+    return { context, playbackDelay, anchorBeat, tempo, tempoChanges, quantized };
+}
 
 function planQuantizedPass(
     slot: LoopSlot,
@@ -220,24 +220,14 @@ async function publishFirstFrame(pass: FirstPass): Promise<void> {
 }
 
 async function publishTerminal(pass: FirstPass): Promise<void> {
-    const { slotId, trackId, capture, timing } = pass;
-    const result = await capture.terminal;
+    const { slotId, capture, timing } = pass;
+    const terminal = await capture.terminal;
     if (!ownsCurrentPass(pass)) {
         return;
     }
-    if (!pass.finishing || result.kind !== 'completed') {
-        const reason =
-            result.kind === 'failed' ? result.reason : 'Loop Station input ended before a complete first pass.';
-        throw new Error(reason);
-    }
-    if (!matchesAdmittedCapture(result, pass.firstFrame, timing.context, trackId)) {
-        throw new Error('Loop Station did not receive PCM from its admitted track and clock.');
-    }
-    const { quantized } = timing;
+    const result = validateTerminalCapture(pass, terminal);
     const { end } = pass;
-    if (quantized && (end === undefined || result.buffer.length !== end.frame - quantized.start.frame)) {
-        throw new Error('The captured PCM did not cover the selected bars.');
-    }
+    const { quantized } = timing;
     const buffer = prepareCapturedLoop({
         buffer: result.buffer,
         compensationSeconds: timing.playbackDelay + (result.inputLatencySeconds ?? 0),
@@ -252,6 +242,23 @@ async function publishTerminal(pass: FirstPass): Promise<void> {
     if (!quantized) {
         triggerSlot(slotId);
     }
+}
+
+function validateTerminalCapture(pass: FirstPass, result: CaptureTerminal): CompletedCapture {
+    if (!pass.finishing || result.kind !== 'completed') {
+        const reason =
+            result.kind === 'failed' ? result.reason : 'Loop Station input ended before a complete first pass.';
+        throw new Error(reason);
+    }
+    const { trackId, firstFrame, timing, end } = pass;
+    if (!matchesAdmittedCapture(result, firstFrame, timing.context, trackId)) {
+        throw new Error('Loop Station did not receive PCM from its admitted track and clock.');
+    }
+    const { quantized } = timing;
+    if (quantized && (end === undefined || result.buffer.length !== end.frame - quantized.start.frame)) {
+        throw new Error('The captured PCM did not cover the selected bars.');
+    }
+    return result;
 }
 
 function matchesAdmittedCapture(

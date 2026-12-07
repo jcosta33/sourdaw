@@ -45,13 +45,14 @@ async function attachAudioWitness(page: Page, trackId: string, useSharedTap = fa
             const clock: typeof import('../../src/modules/AudioEngine/models/RecordingRingProtocol') =
                 await import('/src/modules/AudioEngine/models/RecordingRingProtocol.ts');
             const context = getAudioContext();
-            const capacity = 2 ** 20;
-            const shared = useSharedTap
-                ? {
-                      pcm: new Float32Array(new SharedArrayBuffer(capacity * 6 * Float32Array.BYTES_PER_ELEMENT)),
-                      stamps: new Int32Array(new SharedArrayBuffer((capacity + 1) * Int32Array.BYTES_PER_ELEMENT)),
-                  }
-                : null;
+            let shared: SharedTap | null = null;
+            if (useSharedTap) {
+                const capacity = 2 ** 20;
+                shared = {
+                    pcm: new Float32Array(new SharedArrayBuffer(capacity * 6 * Float32Array.BYTES_PER_ELEMENT)),
+                    stamps: new Int32Array(new SharedArrayBuffer((capacity + 1) * Int32Array.BYTES_PER_ELEMENT)),
+                };
+            }
             const moduleUrl = URL.createObjectURL(
                 new Blob(
                     [
