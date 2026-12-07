@@ -166,6 +166,24 @@ Only after publishing a validated blocker:
 
 ### l. Gate and deliver
 
+#### Manually validate the reviewed changes
+
+After the final review round and approval, the agent responsible for delivery must manually
+test each changed behavior it can exercise on the approved head. Start with the PR's How to
+test steps and cover any changed behavior they omit. Use the normal entry point with tools
+available in the environment. For example, perform the edited workflow in the app, invoke a
+changed command with representative input, or follow revised instructions as a reader would.
+
+For each check, compare the observed result with the expected result. Record what you tried
+and what happened in the delivery summary. If part of the change cannot be exercised, name
+that part and the concrete limitation, and continue with the feasible checks. A passing suite
+or a written test plan alone does not establish a manual result.
+
+If a check reveals a defect in the change, hold delivery and return to review and repair.
+Repeat manual validation after the revised head passes review.
+
+#### Deliver the approved head
+
 Confirm the whole `Health gates` workflow succeeded on the exact approved head. From the primary,
 run `pnpm deliver <pr>`. It validates the live head, review authorization and resolved threads and
 squash-merges into `main` as the author App.
