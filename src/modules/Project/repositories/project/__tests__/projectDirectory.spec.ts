@@ -531,15 +531,15 @@ describe('project directory reopen originals', () => {
             expect(reopened.manifest.generation).toBe(previous.generation);
             expect([...reopened.media.keys()]).toEqual([previousHash]);
             expect(reopened.media.get(previousHash)).toEqual(previousBytes);
-            expect(ranges).toEqual(
-                failure === 'truncated file'
-                    ? []
-                    : [
-                          [0, WINDOW_BYTES],
-                          [WINDOW_BYTES, WINDOW_BYTES * 2],
-                          [WINDOW_BYTES * 2, currentBytes.length],
-                      ]
-            );
+            let expectedRanges: [number, number][] = [];
+            if (failure !== 'truncated file') {
+                expectedRanges = [
+                    [0, WINDOW_BYTES],
+                    [WINDOW_BYTES, WINDOW_BYTES * 2],
+                    [WINDOW_BYTES * 2, currentBytes.length],
+                ];
+            }
+            expect(ranges).toEqual(expectedRanges);
         }
     );
 
