@@ -33,6 +33,9 @@ type EmptyStateMockProps = {
     description: string;
 };
 
+// The tooltip's portal keeps its content out of the grid's row order.
+vi.unmock('#/components/ui/tooltip');
+
 // Mock external dependencies
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(function useStoreMock<Value>(_store: unknown, defaultValue: Value): Value {

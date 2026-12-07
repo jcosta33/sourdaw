@@ -416,65 +416,96 @@ export const TrackListView = ({
                 >
                     {visibleTracks.map((track, index) => {
                         return (
-                            <div
-                                key={track.id}
-                                role="row"
-                                tabIndex={track.id === tabStopTrackId ? 0 : -1}
-                                aria-selected={track.id === selectedTrackId}
-                                draggable
-                                onDragStart={(event) => {
-                                    event.dataTransfer.setData('text/plain', track.id);
-                                    event.dataTransfer.effectAllowed = 'move';
-                                    handleDragStart(track.id);
-                                }}
-                                onDragOver={(event) => {
-                                    event.preventDefault();
-                                    event.dataTransfer.dropEffect = 'move';
-                                    handleDragOver(event, index);
-                                }}
-                                onDrop={(event) => {
-                                    event.preventDefault();
-                                    handleDrop(index);
-                                }}
-                                onDragEnd={handleDragEnd}
-                                data-track-id={track.id}
-                                className={
-                                    dragOverIndex === index
-                                        ? 'border-t-2 border-ring outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
-                                        : 'outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
-                                }
-                            >
-                                <TrackHeader track={track} isSelected={track.id === selectedTrackId} />
-                                {getVariationLaneCount(track) > 0 ? (
+                            <Tooltip key={track.id}>
+                                <TooltipTrigger asChild>
                                     <div
-                                        data-testid={`variation-lanes-${track.id}`}
-                                        style={{ height: getVariationLaneExtent(track) }}
+                                        role="row"
+                                        tabIndex={track.id === tabStopTrackId ? 0 : -1}
+                                        aria-selected={track.id === selectedTrackId}
+                                        draggable
+                                        onFocus={(event) => {
+                                            const name = event.currentTarget.querySelector('[data-track-name]');
+                                            if (
+                                                event.target !== event.currentTarget ||
+                                                !event.currentTarget.matches(':focus-visible') ||
+                                                name === null ||
+                                                name.scrollWidth <= name.clientWidth
+                                            ) {
+                                                event.preventDefault();
+                                            }
+                                        }}
+                                        onPointerMove={(event) => {
+                                            if (!(
+                                                event.target instanceof Element &&
+                                                event.target.matches('[data-track-name]')
+                                            )) {
+                                                event.preventDefault();
+                                            }
+                                        }}
+                                        onDragStart={(event) => {
+                                            event.dataTransfer.setData('text/plain', track.id);
+                                            event.dataTransfer.effectAllowed = 'move';
+                                            handleDragStart(track.id);
+                                        }}
+                                        onDragOver={(event) => {
+                                            event.preventDefault();
+                                            event.dataTransfer.dropEffect = 'move';
+                                            handleDragOver(event, index);
+                                        }}
+                                        onDrop={(event) => {
+                                            event.preventDefault();
+                                            handleDrop(index);
+                                        }}
+                                        onDragEnd={handleDragEnd}
+                                        data-track-id={track.id}
+                                        className={
+                                            dragOverIndex === index
+                                                ? 'border-t-2 border-ring outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
+                                                : 'outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
+                                        }
                                     >
-                                        {track.alternatives.map((alternative) => (
+                                        <TrackHeader track={track} isSelected={track.id === selectedTrackId} />
+                                        {getVariationLaneCount(track) > 0 ? (
                                             <div
-                                                key={alternative.id}
-                                                data-testid="variation-lane-row"
-                                                className="box-border flex items-center overflow-hidden border-t border-border/20 bg-surface-well/60 px-3 text-[10px] text-muted-foreground"
-                                                style={{ height: VARIATION_LANE_HEIGHT }}
+                                                data-testid={`variation-lanes-${track.id}`}
+                                                style={{ height: getVariationLaneExtent(track) }}
                                             >
-                                                <span className="truncate">{alternative.name}</span>
+                                                {track.alternatives.map((alternative) => (
+                                                    <div
+                                                        key={alternative.id}
+                                                        data-testid="variation-lane-row"
+                                                        className="box-border flex items-center overflow-hidden border-t border-border/20 bg-surface-well/60 px-3 text-[10px] text-muted-foreground"
+                                                        style={{ height: VARIATION_LANE_HEIGHT }}
+                                                    >
+                                                        <span className="truncate">{alternative.name}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : null}
+                                        {automationRows.get(track.id)?.map((lane) => (
+                                            <div
+                                                key={lane.id}
+                                                role="gridcell"
+                                                data-testid="inline-automation-lane-row"
+                                                data-automation-lane-id={lane.id}
+                                                className="box-border flex items-center overflow-hidden border-t border-border/20 bg-surface-well px-3 text-[10px] text-muted-foreground"
+                                                style={{ height: AUTOMATION_SUB_LANE_HEIGHT }}
+                                            >
+                                                <span className="truncate">{lane.parameterName}</span>
                                             </div>
                                         ))}
                                     </div>
-                                ) : null}
-                                {automationRows.get(track.id)?.map((lane) => (
-                                    <div
-                                        key={lane.id}
-                                        role="gridcell"
-                                        data-testid="inline-automation-lane-row"
-                                        data-automation-lane-id={lane.id}
-                                        className="box-border flex items-center overflow-hidden border-t border-border/20 bg-surface-well px-3 text-[10px] text-muted-foreground"
-                                        style={{ height: AUTOMATION_SUB_LANE_HEIGHT }}
-                                    >
-                                        <span className="truncate">{lane.parameterName}</span>
-                                    </div>
-                                ))}
-                            </div>
+                                </TooltipTrigger>
+                                <TooltipContent
+                                    side="right"
+                                    align="start"
+                                    sideOffset={4}
+                                    className="max-w-72 wrap-anywhere"
+                                >
+                                    <span className="block">{track.name}</span>
+                                    <span className="block text-muted-foreground">Double-click to rename</span>
+                                </TooltipContent>
+                            </Tooltip>
                         );
                     })}
 
