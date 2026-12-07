@@ -948,6 +948,12 @@ unsafe fn read_output_event(header: &clap_event_header) -> Option<PluginParamete
             // `clap_event_param_value` (checked above), which begins with this header.
             let event =
                 unsafe { &*(header as *const clap_event_header as *const clap_event_param_value) };
+            // A non-finite value is refused, as VST3's `performEdit` and
+            // `record_processor_output` refuse one: the renderer rejects a whole
+            // batch that carries one, gesture ends with it.
+            if !event.value.is_finite() {
+                return None;
+            }
             Some(PluginParameterEvent::value(event.param_id, event.value))
         }
         CLAP_EVENT_PARAM_GESTURE_BEGIN | CLAP_EVENT_PARAM_GESTURE_END => {
@@ -4140,6 +4146,10 @@ impl AudioPlugin for ClapWrapper {
     }
 
     fn set_parameter(&mut self, param_id: u32, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
             observe_vendor_call(fixture);
@@ -9133,6 +9143,142 @@ mod tests {
         assert!(unsafe { output_events_try_push(&list, &gesture.header) });
 
         assert!(!queue.has_pending());
+    }
+
+    /// Non-finite parameter values cannot be represented over JSON IPC, and the
+    /// renderer's batch validator rejects an entire `plugin-parameter-events`
+    /// batch if any element carries one — dropping valid edits and `gesture_end`
+    /// boundaries with it.
+    #[test]
+    fn read_output_event_rejects_non_finite_parameter_values() {
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let event = param_value_event(4, value);
+            // SAFETY: `event.header` heads a correctly sized stack `clap_event_param_value`.
+            assert!(
+                unsafe { read_output_event(&event.header) }.is_none(),
+                "non-finite value {value:?} must not be admitted as a parameter event"
+            );
+        }
+
+        for value in [0.0, 0.25, -1.0] {
+            let event = param_value_event(4, value);
+            // SAFETY: `event.header` heads a correctly sized stack `clap_event_param_value`.
+            assert_eq!(
+                unsafe { read_output_event(&event.header) },
+                Some(PluginParameterEvent::value(4, value)),
+                "finite value {value} must still be admitted"
+            );
+        }
+    }
+
+    /// A plugin emitting a non-finite parameter value inside a gesture during
+    /// `process` must have only the bad readings absorbed so valid edits and the
+    /// closing `gesture_end` survive intact, without counting a queue overflow or
+    /// signalling `false` (which would cause the plugin to stop pushing or retry).
+    #[test]
+    fn a_mixed_process_batch_drops_non_finite_values_and_keeps_valid_edits_and_gestures() {
+        let _guard = EMIT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        stage_emitted_events(vec![
+            PluginParameterEvent::gesture_begin(4),
+            PluginParameterEvent::value(4, 0.2),
+            PluginParameterEvent::value(4, f64::NAN),
+            PluginParameterEvent::value(4, f64::INFINITY),
+            PluginParameterEvent::value(4, f64::NEG_INFINITY),
+            PluginParameterEvent::value(4, 0.6),
+            PluginParameterEvent::gesture_end(4),
+        ]);
+        let mut wrapper = stub_wrapper(emitting_plugin_ptr());
+
+        process_one_block(&mut wrapper);
+
+        assert_eq!(
+            captured_events(&wrapper),
+            vec![
+                PluginParameterEvent::gesture_begin(4),
+                PluginParameterEvent::value(4, 0.2),
+                PluginParameterEvent::value(4, 0.6),
+                PluginParameterEvent::gesture_end(4),
+            ]
+        );
+        assert_eq!(
+            emit_answers(),
+            vec![true; 7],
+            "non-finite events are absorbed so the plugin finishes pushing the rest of the block"
+        );
+        assert_eq!(
+            wrapper.parameter_event_queue().take_dropped(),
+            0,
+            "absorbing non-finite events must not count as a queue overflow drop"
+        );
+    }
+
+    /// The off-audio-thread flush path uses `capture_output_events` rather than
+    /// `capture_host_write_events` and must enforce the same non-finite refusal.
+    #[test]
+    fn an_off_audio_thread_flush_drops_non_finite_values_and_keeps_valid_edits_and_gestures() {
+        let _guard = EMIT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        stage_emitted_events(vec![
+            PluginParameterEvent::gesture_begin(8),
+            PluginParameterEvent::value(8, 0.25),
+            PluginParameterEvent::value(8, f64::NAN),
+            PluginParameterEvent::value(8, f64::INFINITY),
+            PluginParameterEvent::value(8, f64::NEG_INFINITY),
+            PluginParameterEvent::value(8, 0.75),
+            PluginParameterEvent::gesture_end(8),
+        ]);
+        FLUSH_CALLS.store(0, Ordering::Relaxed);
+        let mut wrapper = stub_wrapper(emitting_plugin_ptr());
+        wrapper.params_ext = &raw const EMITTING_PARAMS;
+        wrapper.processing.request_stop();
+        wrapper.host_state.request_parameters_flush();
+
+        assert!(wrapper.flush_parameters_off_audio_thread());
+
+        assert_eq!(FLUSH_CALLS.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            captured_events(&wrapper),
+            vec![
+                PluginParameterEvent::gesture_begin(8),
+                PluginParameterEvent::value(8, 0.25),
+                PluginParameterEvent::value(8, 0.75),
+                PluginParameterEvent::gesture_end(8),
+            ]
+        );
+        assert_eq!(emit_answers(), vec![true; 7]);
+        assert_eq!(wrapper.parameter_event_queue().take_dropped(), 0);
+    }
+
+    /// Mirroring `Vst3Wrapper::set_parameter`: a non-finite host write must
+    /// never be flushed into a CLAP plugin.
+    #[test]
+    fn set_parameter_refuses_non_finite_values_without_flushing_the_plugin() {
+        let _guard = EMIT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        stage_emitted_events(Vec::new());
+        FLUSH_CALLS.store(0, Ordering::Relaxed);
+        let mut wrapper = stub_wrapper(emitting_plugin_ptr());
+        wrapper.params_ext = &raw const EMITTING_PARAMS;
+
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            AudioPlugin::set_parameter(&mut wrapper, 8, value);
+        }
+        assert_eq!(
+            FLUSH_CALLS.load(Ordering::Relaxed),
+            0,
+            "non-finite host writes must not invoke params.flush"
+        );
+
+        AudioPlugin::set_parameter(&mut wrapper, 8, 0.5);
+        assert_eq!(
+            FLUSH_CALLS.load(Ordering::Relaxed),
+            1,
+            "finite host writes must still invoke params.flush"
+        );
     }
 
     /// CLAP defines `false` from `try_push`, and it is the truthful answer to a
