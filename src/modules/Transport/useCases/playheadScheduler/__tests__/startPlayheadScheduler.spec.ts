@@ -887,21 +887,37 @@ describe('startPlayheadScheduler', () => {
         const worker = schedulerSession.worker as unknown as {
             onmessage: ((event: { data: unknown }) => void) | null;
         };
-        await runSchedulerTick(worker);
+        emitSchedulerTick(worker);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await new Promise((resolve) => setTimeout(resolve, 0));
 
         expect(vi.mocked(scheduleMetronome)).toHaveBeenCalledTimes(1);
         expect(vi.mocked(scheduleMidiNotes)).toHaveBeenCalledTimes(1);
         expect(vi.mocked(scheduleAudioClips)).toHaveBeenCalledTimes(1);
-        const metronomeCall = vi.mocked(scheduleMetronome).mock.calls[0]!;
-        const audioCall = vi.mocked(scheduleAudioClips).mock.calls[0]!;
-        expect(audioCall[9]?.rollingSchedulingAnchor).toBe(metronomeCall[4]);
-        expect(metronomeCall[4]).toBe(0.1);
         expect(vi.mocked(applyAutomation)).toHaveBeenCalledTimes(1);
         expect(vi.mocked(applyVcaGains)).toHaveBeenCalledTimes(1);
         expect(audioEngineMocks.refreshSidechainAlignment).toHaveBeenCalledTimes(1);
         expect(audioEngineMocks.scheduleAdjustmentLayers).toHaveBeenCalledTimes(1);
         expect(schedulerTimingDiagnostics.snapshot().messagesReceived).toBe(1);
         expect(schedulerTimingDiagnostics.snapshot().ticksSettled).toBe(1);
+    });
+
+    it('forwards the rolling tick clock to the ordinary audio window', async () => {
+        transportStoreState.value = playingState({ playheadPosition: 0 });
+        ctxTime.now = 10;
+        startPlayheadScheduler();
+        const worker = schedulerSession.worker;
+        if (!worker) {
+            throw new Error('Scheduler worker was not created');
+        }
+        ctxTime.now = 10 + 256 / 48000;
+        await runSchedulerTick({
+            onmessage: ({ data }) => worker.onmessage?.(new MessageEvent('message', { data })),
+        });
+        const metronomeCall = vi.mocked(scheduleMetronome).mock.calls[0]!;
+        const audioCall = vi.mocked(scheduleAudioClips).mock.calls[0]!;
+        expect(audioCall[9]?.rollingSchedulingAnchor).toBe(metronomeCall[4]);
+        expect(metronomeCall[4]).toBe(10 + 256 / 48000);
     });
 
     it('skips a tick when a prior tick is still in flight', async () => {

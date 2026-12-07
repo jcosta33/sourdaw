@@ -307,6 +307,30 @@ describe('scheduleAudioClips', () => {
         expect(Math.round(source.start.mock.calls[0]![1] * sampleRate)).toBe(4800);
     });
 
+    it('emits only the selected track during a media handoff', () => {
+        const source = makeFakeSource();
+        mockCreateBufferSource.mockReturnValue(source as unknown as AudioBufferSourceNode);
+        mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+        const target = { ...makeRollingClip(), id: 'target-clip', trackId: 'target' };
+        const peer = { ...makeRollingClip(), id: 'peer-clip', trackId: 'peer' };
+        mockResolveClips.mockImplementation((trackId) => (trackId === 'target' ? [target] : [peer]));
+        trackStoreState.value = {
+            tracks: ['peer', 'target'].map((id) => ({
+                id,
+                kind: 'audio',
+                muted: false,
+                clips: [],
+                freezeState: { status: 'active', frozenBufferId: null },
+            })),
+        };
+        const scheduled = new Set<string>();
+        scheduleAudioClips(3.9, 4.1, 3.8, scheduled, new Set(), [], defaultTransportState, undefined, false, {
+            onlyTrackId: 'target',
+        });
+        expect(source.start).toHaveBeenCalledTimes(1);
+        expect(scheduled).toEqual(new Set(['target-clip:0:4:buf-1:b0']));
+    });
+
     it('does not notify when there are no tracks', () => {
         trackStoreState.value = { tracks: [] };
         scheduleAudioClips(0, 4, 0, new Set(), new Set(), [], defaultTransportState);
