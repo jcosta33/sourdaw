@@ -42,7 +42,7 @@ impl TuningSystem {
 
     /// Given a detected frequency, return (midi_note, note_name_index, octave, cents_deviation).
     pub fn map_frequency(&self, freq: f32) -> (i32, usize, i32, f32) {
-        if freq <= 0.0 {
+        if !freq.is_finite() || freq <= 0.0 {
             return (A4_MIDI_NOTE as i32, 9, 4, 0.0); // default A4
         }
 
@@ -117,6 +117,9 @@ impl TuningSystem {
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {
+        if !value.is_finite() {
+            return;
+        }
         match name {
             "a4_hz" | "reference" => self.a4_hz = value.clamp(400.0, 490.0),
             "transpose" => self.transpose_semitones = (value as i32).clamp(-12, 12),

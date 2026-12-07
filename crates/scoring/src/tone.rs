@@ -1,6 +1,8 @@
 /// Reference tone generator — sine wave at the target note frequency.
 use std::f32::consts::TAU;
 
+use daw_dsp::primitives::flush_denormal;
+
 pub struct ToneGenerator {
     phase: f32,
     freq: f32,
@@ -25,6 +27,9 @@ impl ToneGenerator {
     }
 
     pub fn set_freq(&mut self, freq: f32) {
+        if !freq.is_finite() {
+            return;
+        }
         self.freq = freq.clamp(20.0, 20000.0);
     }
 
@@ -35,7 +40,9 @@ impl ToneGenerator {
 
     #[inline]
     pub fn tick(&mut self) -> f32 {
-        self.amplitude += self.smooth_coeff * (self.target_amplitude - self.amplitude);
+        self.amplitude = flush_denormal(
+            self.amplitude + self.smooth_coeff * (self.target_amplitude - self.amplitude),
+        );
 
         if self.amplitude < 1e-6 {
             return 0.0;
