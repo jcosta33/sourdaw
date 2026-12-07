@@ -24,7 +24,7 @@ import {
     readRecordingPublication,
     RECORDING_RING_CONTROL_INTS,
 } from '../../models/RecordingRingProtocol';
-import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../../models/RecordingWavLimits';
+import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 import { audioRecordingStore } from '../../stores/audioRecordingStore';
 import { audioEngine } from '../createWebAudioEngine';
 
@@ -32,6 +32,7 @@ import { acquireSharedMediaStream } from './acquireSharedMediaStream';
 import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
 import { cleanupRecordingNode } from './cleanupRecordingNode';
 import { clearRecordingStopFlushTimer } from './clearRecordingStopFlushTimer';
+import { readRecordingPcm } from './readRecordingPcm';
 import {
     activeSessions,
     recordingLifecycleState,
@@ -41,7 +42,6 @@ import {
     type RecordingTerminalCallback,
 } from './recordingSession';
 import { releaseSharedMediaStream } from './releaseSharedMediaStream';
-import { removeRecordingTempFile } from './removeRecordingTempFile';
 import { settleRecordingSession } from './settleRecordingSession';
 import { sweepAbandonedRecordingTempFilesOnce } from './sweepAbandonedRecordingTempFiles';
 import { waitForRecordingSessions } from './waitForRecordingSessions';
@@ -257,18 +257,16 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine, lo
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const STOP_PCM_READ_BYTES = 256 * 1024;
-const MONO_PCM_FRAME_BYTES = Float32Array.BYTES_PER_ELEMENT;
-const STOP_PCM_READ_FRAMES = STOP_PCM_READ_BYTES / MONO_PCM_FRAME_BYTES;
-
 type FinalizedRecordingReceipt = {
     frameCount?: unknown;
+    channelCount?: unknown;
     sampleZeroContextFrame?: unknown;
     sampleRate?: unknown;
 };
 
 type FinalizedRecording = {
     frameCount: number;
+    channelCount: 1;
     sampleZeroContextFrame: number;
     sampleRate: number;
 };
@@ -281,6 +279,7 @@ function isFinalizedRecording(
     return (
         typeof frameCount === 'number' &&
         frameCount === session.producerStopFrameCount &&
+        receipt.channelCount === 1 &&
         frameCount <= MAX_MONO_FLOAT32_RIFF_SAMPLES &&
         typeof sampleZeroContextFrame === 'number' &&
         isRecordingSampleCount(sampleZeroContextFrame) &&
@@ -318,9 +317,8 @@ async function readAndDeliver(
         return;
     }
 
-    recordingTempFilesBeingRead.add(tempFile);
     try {
-        const buffer = await readRecordingPcm(tempFile, receipt, ctx, ownsSession);
+        const buffer = await readRecordingPcm(session, receipt, ctx, ownsSession);
         if (buffer && ownsSession()) {
             const { sampleZeroContextFrame, sampleRate } = receipt;
             settleRecordingSession(session, { kind: 'completed', buffer, sampleZeroContextFrame, sampleRate });
@@ -330,47 +328,5 @@ async function readAndDeliver(
             logger.error(new Error(`Failed to read recorded PCM for track ${trackId}`, { cause: error }));
             settleRecordingSession(session, { kind: 'failed', reason: 'pcm-read-failed' });
         }
-    } finally {
-        recordingTempFilesBeingRead.delete(tempFile);
-        removeRecordingTempFile(session);
     }
-}
-
-async function readRecordingPcm(
-    tempFile: string,
-    { frameCount, sampleRate }: FinalizedRecording,
-    ctx: AudioContext,
-    ownsSession: () => boolean
-): Promise<AudioBuffer | null> {
-    const root = await navigator.storage.getDirectory();
-    if (!ownsSession()) {
-        return null;
-    }
-    const handle = await root.getFileHandle(tempFile);
-    if (!ownsSession()) {
-        return null;
-    }
-    const file = await handle.getFile();
-    if (!ownsSession()) {
-        return null;
-    }
-    if (file.size !== WAV_HEADER_BYTES + frameCount * MONO_PCM_FRAME_BYTES) {
-        throw new Error('Finalized recording backing has an unexpected byte length');
-    }
-
-    const buffer = ctx.createBuffer(1, frameCount, sampleRate);
-    for (let frame = 0; frame < frameCount; frame += STOP_PCM_READ_FRAMES) {
-        const frames = Math.min(STOP_PCM_READ_FRAMES, frameCount - frame);
-        const start = WAV_HEADER_BYTES + frame * MONO_PCM_FRAME_BYTES;
-        const byteLength = frames * MONO_PCM_FRAME_BYTES;
-        const pcm = await file.slice(start, start + byteLength).arrayBuffer();
-        if (!ownsSession()) {
-            return null;
-        }
-        if (pcm.byteLength !== byteLength) {
-            throw new Error('Recording PCM read returned an incomplete window');
-        }
-        buffer.copyToChannel(new Float32Array(pcm), 0, frame);
-    }
-    return buffer;
 }

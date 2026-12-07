@@ -17,11 +17,11 @@ import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../models/Recor
  *
  * Port protocol (self.onmessage):
  *   ← { type: 'init',  sab: SharedArrayBuffer, sampleRate: number,
- *       tempFile: string }   (OPFS entry name, minted by the main thread)
+ *       tempFile: string, channelCount?: 1 | 2 }   (OPFS entry name, minted by the main thread)
  *   → { type: 'ready' }
  *   ← { type: 'start' }
  *   ← { type: 'stop'  }
- *   → { type: 'finalized', frameCount: number,
+ *   → { type: 'finalized', frameCount: number, channelCount: 1 | 2,
  *       sampleZeroContextFrame: number | null, sampleRate: number }
  *   → { type: 'error', message: string }                            (on failure)
  *
@@ -37,6 +37,7 @@ const POLL_MS = 50; // drain interval — plenty of margin ahead of worklet writ
  * reservation (before init) sizes its estimates for that rate.
  */
 const DEFAULT_RECORDING_SAMPLE_RATE = 48_000;
+let workerChannelCount: 1 | 2 = 1;
 
 export function canAppendWavSamples(currentSamples: number, appendedSamples: number): boolean {
     return (
@@ -49,21 +50,28 @@ export function canAppendWavSamples(currentSamples: number, appendedSamples: num
 }
 
 /**
- * Build a 44-byte WAV/RIFF header for mono 32-bit IEEE-float PCM.
- *
- * Pure: takes the final sample count and sample rate, returns the header bytes.
- * Exported so the byte layout is verifiable independently of OPFS I/O.
+ * Build a 44-byte WAV/RIFF header for interleaved 32-bit IEEE-float PCM.
+ * The count is scalar samples across all channels. The worker format is set
+ * once at init; callers testing the encoding can pass the channel count.
  */
-export function buildWavHeader(totalSamples: number, sampleRate: number): ArrayBuffer {
+export function buildWavHeader(
+    totalSamples: number,
+    sampleRate: number,
+    channelCount: 1 | 2 = workerChannelCount
+): ArrayBuffer {
     if (!Number.isInteger(totalSamples) || totalSamples < 0 || totalSamples > MAX_MONO_FLOAT32_RIFF_SAMPLES) {
-        throw new RangeError(`WAV sample count ${String(totalSamples)} is outside the mono float32 RIFF range`);
+        throw new RangeError(`WAV sample count ${String(totalSamples)} is outside the float32 RIFF range`);
     }
-    if (!isCaptureSampleRate(sampleRate)) {
+    if ((channelCount !== 1 && channelCount !== 2) || totalSamples % channelCount !== 0) {
+        throw new RangeError('WAV PCM must contain complete mono or stereo frames');
+    }
+    if (!isCaptureSampleRate(sampleRate, channelCount)) {
         throw new RangeError(`WAV sample rate ${String(sampleRate)} is invalid`);
     }
     const header = new ArrayBuffer(WAV_HEADER_BYTES);
     const view = new DataView(header);
-    const dataBytes = totalSamples * 4;
+    const dataBytes = totalSamples * Float32Array.BYTES_PER_ELEMENT;
+    const frameBytes = channelCount * Float32Array.BYTES_PER_ELEMENT;
 
     view.setUint32(0, 0x52494646, false); // "RIFF"
     view.setUint32(4, 36 + dataBytes, true);
@@ -71,10 +79,10 @@ export function buildWavHeader(totalSamples: number, sampleRate: number): ArrayB
     view.setUint32(12, 0x666d7420, false); // "fmt "
     view.setUint32(16, 16, true);
     view.setUint16(20, 3, true); // IEEE float
-    view.setUint16(22, 1, true); // Mono
+    view.setUint16(22, channelCount, true);
     view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 4, true);
-    view.setUint16(32, 4, true);
+    view.setUint32(28, sampleRate * frameBytes, true);
+    view.setUint16(32, frameBytes, true);
     view.setUint16(34, 32, true);
     view.setUint32(36, 0x64617461, false); // "data"
     view.setUint32(40, dataBytes, true);
@@ -208,12 +216,24 @@ let stopRequested = false;
 let initializationPromise: Promise<void> | null = null;
 let drainInFlight: Promise<DrainResult> | null = null;
 
-async function initWorker(sab: SharedArrayBuffer, sampleRate: number, tempFile: string): Promise<void> {
-    if (!isCaptureSampleRate(sampleRate)) {
+async function initWorker(
+    sab: SharedArrayBuffer,
+    sampleRate: number,
+    tempFile: string,
+    channelCount: 1 | 2
+): Promise<void> {
+    if (channelCount !== 1 && channelCount !== 2) {
+        throw new RangeError('Recording requires mono or stereo PCM');
+    }
+    if (!isCaptureSampleRate(sampleRate, channelCount)) {
         throw new RangeError(`Recording sample rate ${String(sampleRate)} is invalid`);
     }
     control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
     ring = new Float32Array(sab, RECORDING_RING_CONTROL_BYTES);
+    if (ring.length === 0 || ring.length % channelCount !== 0) {
+        throw new RangeError('Recording ring must hold complete PCM frames');
+    }
+    workerChannelCount = channelCount;
     localReadHead = 0;
     totalSamplesWritten = 0;
     headerReserved = false;
@@ -228,6 +248,16 @@ async function initWorker(sab: SharedArrayBuffer, sampleRate: number, tempFile: 
 }
 
 type DrainResult = 'drained' | 'empty' | 'retry' | 'failed';
+
+function getPcmChunkError(chunkSamples: number, totalSamples: number, channelCount: 1 | 2): string | null {
+    if (chunkSamples % channelCount !== 0) {
+        return 'Recording ring contained an incomplete PCM frame; take abandoned';
+    }
+    if (!canAppendWavSamples(totalSamples, chunkSamples)) {
+        return `Recording exceeds the float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`;
+    }
+    return null;
+}
 
 async function drain(): Promise<DrainResult> {
     if (!ring || !control || !opfsWritable || takeAbandoned) {
@@ -274,10 +304,9 @@ async function drain(): Promise<DrainResult> {
     }
 
     const chunkSamples = chunk.byteLength / Float32Array.BYTES_PER_ELEMENT;
-    if (!canAppendWavSamples(totalSamplesWritten, chunkSamples)) {
-        abandonTake(
-            `Recording exceeds the mono float32 RIFF limit of ${String(MAX_MONO_FLOAT32_RIFF_SAMPLES)} samples; take abandoned`
-        );
+    const chunkError = getPcmChunkError(chunkSamples, totalSamplesWritten, workerChannelCount);
+    if (chunkError !== null) {
+        abandonTake(chunkError);
         return 'failed';
     }
     const nextTotalSamples = totalSamplesWritten + chunkSamples;
@@ -396,25 +425,26 @@ async function stopWorker(expectedFinalSampleCount: number): Promise<void> {
 
     self.postMessage({
         type: 'finalized',
-        frameCount: totalSamplesWritten,
+        frameCount: totalSamplesWritten / workerChannelCount,
+        channelCount: workerChannelCount,
         sampleZeroContextFrame,
         sampleRate: workerSampleRate,
     });
 }
 
 type WorkerMessage =
-    | { type: 'init'; sab: SharedArrayBuffer; sampleRate: number; tempFile: string }
+    | { type: 'init'; sab: SharedArrayBuffer; sampleRate: number; tempFile: string; channelCount?: 1 | 2 }
     | { type: 'start' }
     | { type: 'stop'; expectedFinalSampleCount: number };
 
-function isCaptureSampleRate(value: number): boolean {
-    return Number.isInteger(value) && value > 0 && value <= 0x3fff_ffff;
+function isCaptureSampleRate(value: number, channelCount: 1 | 2): boolean {
+    return Number.isInteger(value) && value > 0 && value * channelCount * Float32Array.BYTES_PER_ELEMENT <= 0xffff_ffff;
 }
 
 self.onmessage = ({ data }: MessageEvent<WorkerMessage>): void => {
     switch (data.type) {
         case 'init':
-            initializationPromise = initWorker(data.sab, data.sampleRate, data.tempFile);
+            initializationPromise = initWorker(data.sab, data.sampleRate, data.tempFile, data.channelCount ?? 1);
             void initializationPromise
                 .then(() => {
                     if (!stopRequested) {

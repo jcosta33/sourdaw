@@ -3,6 +3,8 @@ import { pushUndoEntry } from '#/modules/Command/useCases';
 import { getNextSlotId } from '../../repositories/loopStationIdCounter/getNextSlotId';
 import { loopStationStore, type LoopSlot } from '../../stores/loopStationStore';
 
+import { stopLoopSlotAudio } from './stopLoopSlotAudio';
+
 export function createSlot(trackId: string, row: number, column: number): void {
     const state = loopStationStore.value;
     if (!state) {
@@ -23,9 +25,7 @@ export function createSlot(trackId: string, row: number, column: number): void {
         fadeBeats: 0.125,
     };
 
-    const previousSlots = state.slots;
-    const nextSlots = [...state.slots, slot];
-    loopStationStore.set({ ...state, slots: nextSlots });
+    loopStationStore.set({ ...state, slots: [...state.slots, slot] });
 
     pushUndoEntry(
         'Create loop slot',
@@ -34,14 +34,15 @@ export function createSlot(trackId: string, row: number, column: number): void {
             if (!current) {
                 return;
             }
-            loopStationStore.set({ ...current, slots: previousSlots });
+            stopLoopSlotAudio(slot.id, true);
+            loopStationStore.set({ ...current, slots: current.slots.filter((candidate) => candidate.id !== slot.id) });
         },
         () => {
             const current = loopStationStore.value;
             if (!current) {
                 return;
             }
-            loopStationStore.set({ ...current, slots: nextSlots });
+            loopStationStore.set({ ...current, slots: [...current.slots, slot] });
         }
     );
 }
