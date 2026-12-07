@@ -25,12 +25,22 @@ describe('handleBounceToNewTrack', () => {
             return true;
         });
 
-        const result = await handleBounceToNewTrack.execute({
-            type: 'bounceToNewTrack',
+        const controller = new AbortController();
+        const action = {
+            type: 'bounceToNewTrack' as const,
             payload: { trackId: 't1' },
+        };
+        const result = await handleBounceToNewTrack.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            signal: controller.signal,
         });
 
-        expect(mocks.bounceToNewTrack).toHaveBeenCalledWith('t1', { deferUndoEntry: expect.any(Function) });
+        expect(mocks.bounceToNewTrack).toHaveBeenCalledWith('t1', {
+            signal: controller.signal,
+            deferUndoEntry: expect.any(Function),
+            onCommitValidation: expect.any(Function),
+        });
         if (!result || result.status !== 'written' || !result.afterCommit || !result.afterAmbiguousCommit) {
             throw new Error('expected the written result to carry the post-commit hooks');
         }
@@ -45,6 +55,34 @@ describe('handleBounceToNewTrack', () => {
         expect(fileUndoEntry).toHaveBeenCalledTimes(1);
         await result.afterAmbiguousCommit();
         expect(fileUndoEntry).toHaveBeenCalledTimes(2);
+    });
+
+    it('forwards withinOpenTransaction when executed in a multi-action context', async () => {
+        mocks.bounceToNewTrack.mockResolvedValue(true);
+        const sibling = { type: 'renameTrack' as const, payload: { trackId: 't1', name: 'Renamed' } };
+        const action = { type: 'bounceToNewTrack' as const, payload: { trackId: 't1' } };
+
+        await handleBounceToNewTrack.execute(action, {
+            actions: [sibling, action],
+            actionIndex: 1,
+        });
+        await handleBounceToNewTrack.execute(action, {
+            actions: [action, sibling],
+            actionIndex: 0,
+        });
+
+        expect(mocks.bounceToNewTrack).toHaveBeenNthCalledWith(1, 't1', {
+            signal: undefined,
+            deferUndoEntry: expect.any(Function),
+            onCommitValidation: expect.any(Function),
+            withinOpenTransaction: true,
+        });
+        expect(mocks.bounceToNewTrack).toHaveBeenNthCalledWith(2, 't1', {
+            signal: undefined,
+            deferUndoEntry: expect.any(Function),
+            onCommitValidation: expect.any(Function),
+            withinOpenTransaction: true,
+        });
     });
 
     it('reports no-write when new-track bounce is rejected', async () => {
@@ -72,5 +110,10 @@ describe('handleBounceToNewTrack', () => {
     // entry on the stack for one command, and that one has no inverse action to run.
     it('is not command-undoable, because the use case files its own undo entry', () => {
         expect(handleBounceToNewTrack.undoable).toBe(false);
+    });
+
+    it('declares unsupported-external preview execution with no abort compensation', () => {
+        expect(handleBounceToNewTrack.previewExecution).toBe('unsupported-external');
+        expect(handleBounceToNewTrack.requiresAbortCompensation).toBe(false);
     });
 });
