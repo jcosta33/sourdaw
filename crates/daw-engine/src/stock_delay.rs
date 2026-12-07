@@ -3,7 +3,7 @@ use daw_dsp::proof::biquad::{BiquadCoeffs, BiquadState};
 const MAX_DELAY_MS: f64 = 2_000.0;
 // The Web Audio node is always part of a feedback cycle.
 const MIN_DELAY_FRAMES: f64 = 128.0;
-const FILTER_Q: f64 = 1.083_926_914_021_203_9; // 0.7 dB, the Web Audio Q.
+const FILTER_Q: f64 = 1.083_926_914_021_204; // 0.7 dB, the Web Audio Q.
 
 struct FeedbackChannel {
     history: Vec<f32>,
