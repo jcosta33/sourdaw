@@ -166,6 +166,55 @@ const clearBodyDragStyles = (): void => {
     document.body.style.userSelect = '';
 };
 
+type ResizePointerCapture = {
+    pointer: CapturedPointer | null;
+    stopWatching: (() => void) | null;
+};
+
+const releaseResizePointerCapture = (capture: ResizePointerCapture): void => {
+    const { pointer, stopWatching } = capture;
+    capture.pointer = null;
+    capture.stopWatching = null;
+    stopWatching?.();
+    releaseCapturedPointer(pointer);
+};
+
+const watchResizePointerCapture = (
+    capture: ResizePointerCapture,
+    onCapturedResizeStart: DragResizeHandleProps['onCapturedResizeStart'],
+    finishResize: () => void
+): void => {
+    const { pointer } = capture;
+    if (!onCapturedResizeStart || !pointer) {
+        return;
+    }
+    const { element, pointerId } = pointer;
+    if (!element.hasPointerCapture?.(pointerId)) {
+        return;
+    }
+
+    const finish = (): void => {
+        if (capture.pointer === pointer) {
+            finishResize();
+        }
+    };
+    const onLostCapture = (event: globalThis.PointerEvent): void => {
+        if (event.target === element && event.pointerId === pointerId) {
+            finish();
+        }
+    };
+    const stopWatching = onCapturedResizeStart(finish);
+    if (capture.pointer !== pointer) {
+        stopWatching();
+        return;
+    }
+    element.addEventListener('lostpointercapture', onLostCapture);
+    capture.stopWatching = () => {
+        element.removeEventListener('lostpointercapture', onLostCapture);
+        stopWatching();
+    };
+};
+
 type UseDragResizeOptions = {
     vertical: boolean;
     effectiveSide: 'left' | 'right' | 'top' | 'bottom';
@@ -198,8 +247,7 @@ const useDragResize = ({
     const verticalRef = useRef(vertical);
     const sideRef = useRef(effectiveSide);
     const cursorRef = useRef(cursor);
-    const capturedPointerRef = useRef<CapturedPointer | null>(null);
-    const stopWatchingCaptureRef = useRef<(() => void) | null>(null);
+    const pointerCaptureRef = useRef<ResizePointerCapture>({ pointer: null, stopWatching: null });
 
     useEffect(() => {
         onResizeRef.current = onResize;
@@ -240,13 +288,7 @@ const useDragResize = ({
         dragOwnerRef.current = null;
         detachDocumentListeners(moveListenerRef.current, endListenerRef.current);
         clearBodyDragStyles();
-
-        const captured = capturedPointerRef.current;
-        capturedPointerRef.current = null;
-        const stopWatchingCapture = stopWatchingCaptureRef.current;
-        stopWatchingCaptureRef.current = null;
-        stopWatchingCapture?.();
-        releaseCapturedPointer(captured);
+        releaseResizePointerCapture(pointerCaptureRef.current);
     };
 
     const handleDocumentEndRef = useRef<(event: DragEvent) => void>(() => {});
@@ -266,38 +308,8 @@ const useDragResize = ({
         startRef.current = verticalRef.current ? clientX : clientY;
         setBodyDragStyles(cursorRef.current ?? (verticalRef.current ? 'col-resize' : 'row-resize'));
 
-        capturedPointerRef.current = capturePointer(targetElement, pointerId);
+        pointerCaptureRef.current.pointer = capturePointer(targetElement, pointerId);
         attachDocumentListeners(moveListenerRef.current, endListenerRef.current);
-    };
-
-    const watchCapturedResize = (captured: CapturedPointer): void => {
-        const { element, pointerId } = captured;
-        if (!onCapturedResizeStart || !element.hasPointerCapture?.(pointerId)) {
-            return;
-        }
-
-        const finish = (): void => {
-            if (capturedPointerRef.current !== captured) {
-                return;
-            }
-            cleanupDrag();
-            onResizeEndRef.current?.();
-        };
-        const onLostCapture = (event: globalThis.PointerEvent): void => {
-            if (event.target === element && event.pointerId === pointerId) {
-                finish();
-            }
-        };
-        const stopWatching = onCapturedResizeStart(finish);
-        if (capturedPointerRef.current !== captured) {
-            stopWatching();
-            return;
-        }
-        element.addEventListener('lostpointercapture', onLostCapture);
-        stopWatchingCaptureRef.current = () => {
-            element.removeEventListener('lostpointercapture', onLostCapture);
-            stopWatching();
-        };
     };
 
     const handleMouseDown = (event: MouseEvent<HTMLDivElement>): void => {
@@ -316,9 +328,11 @@ const useDragResize = ({
         }
         event.preventDefault();
         startDrag(event.clientX, event.clientY, event.currentTarget, event.pointerId);
-        const captured = capturedPointerRef.current;
-        if (event.isPrimary && captured) {
-            watchCapturedResize(captured);
+        if (event.isPrimary) {
+            watchResizePointerCapture(pointerCaptureRef.current, onCapturedResizeStart, () => {
+                cleanupDrag();
+                onResizeEndRef.current?.();
+            });
         }
     };
 
