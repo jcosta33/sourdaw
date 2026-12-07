@@ -158,6 +158,7 @@ function handleNoneHydration(live: LiveGrinderTarget, webOnly: boolean): void {
     if (!recordProfile) {
         return;
     }
+    grinderNeuralHydration.beginExplicitSync(live.deviceId);
     replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
     pushNeuralPatch(live, { neuralModelMode: 'imported', profile: recordProfile }, false);
 }

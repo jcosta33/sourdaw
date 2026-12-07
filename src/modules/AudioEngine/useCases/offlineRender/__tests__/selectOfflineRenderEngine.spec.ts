@@ -894,6 +894,50 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                         neuralCustomModelDigest3: -1,
                     },
                 }),
+                device({
+                    id: 'gluten-with-imported-digest',
+                    type: 'gluten',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                    },
+                }),
+                device({
+                    id: 'gluten-with-imported-legacy-scalars',
+                    type: 'gluten',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: 0.05,
+                    },
+                }),
+                device({
+                    id: 'grind-string-mode-digest',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: '1' as unknown as number,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                    },
+                }),
+                device({
+                    id: 'grind-string-mode-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: '1' as unknown as number,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: 0.05,
+                    },
+                }),
             ]);
 
             const selection = await selectOfflineRenderEngine({

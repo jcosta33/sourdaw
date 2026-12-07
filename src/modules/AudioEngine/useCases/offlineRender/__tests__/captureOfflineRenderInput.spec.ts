@@ -220,7 +220,36 @@ describe('captureOfflineRenderInput', () => {
         const capturedInstrument = vi.fn(async () => {});
         setAudioDeviceRuntimeSink({ captureOfflineInstrument: vi.fn(() => capturedInstrument) });
 
-        const scenarios: readonly { id: string; parameterValues: Record<string, number> }[] = [
+        const scenarios: readonly { id: string; type?: string; parameterValues: Record<string, number> }[] = [
+            {
+                id: 'gluten-with-imported-digest',
+                type: 'gluten',
+                parameterValues: {
+                    neuralModelMode: 1,
+                    neuralCustomModelDigest0: 0x0102,
+                    neuralCustomModelDigest1: 0x0304,
+                },
+            },
+            {
+                id: 'gluten-with-imported-legacy-scalars',
+                type: 'gluten',
+                parameterValues: LEGACY_IMPORTED_SCALARS,
+            },
+            {
+                id: 'grinder-string-mode-digest',
+                parameterValues: {
+                    neuralModelMode: '1' as unknown as number,
+                    neuralCustomModelDigest0: 0x0102,
+                    neuralCustomModelDigest1: 0x0304,
+                },
+            },
+            {
+                id: 'grinder-string-mode-scalars',
+                parameterValues: {
+                    ...LEGACY_IMPORTED_SCALARS,
+                    neuralModelMode: '1' as unknown as number,
+                },
+            },
             {
                 id: 'grinder-5-of-6',
                 parameterValues: {
@@ -290,6 +319,7 @@ describe('captureOfflineRenderInput', () => {
                 {
                     project: makeProjectWithGrinder({
                         id: scenario.id,
+                        type: scenario.type,
                         parameterValues: scenario.parameterValues,
                     }),
                     runtime: makeEmptyRuntime(),
