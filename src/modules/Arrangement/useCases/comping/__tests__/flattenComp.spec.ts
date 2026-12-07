@@ -2419,20 +2419,21 @@ describe('flattenComp', () => {
         ]);
     });
 
-    it('flattens an audio comp clip carrying loopEnabled: false and loopLength: 0 without applying MIDI loop validation', () => {
+    it('flattens an audio comp clip carrying non-finite MIDI loop fields without applying MIDI loop validation', () => {
         const audioClip = ClipDummy.create({
-            id: 'audio-loop-zero',
+            id: 'audio-nonfinite-loop',
             trackId: TRACK_ID,
             type: 'audio',
             startBeat: 0,
             endBeat: 4,
-            loopEnabled: false,
-            loopLength: 0,
+            loopEnabled: true,
+            loopLength: Number.POSITIVE_INFINITY,
+            loopOriginBeat: Number.NaN,
         });
         seedTrack([audioClip], 'audio');
         seedLane(
-            [{ id: 'take-audio-loop-zero', clipId: audioClip.id, startBeat: 0, endBeat: 4 }],
-            [{ startBeat: 0, endBeat: 4, takeId: 'take-audio-loop-zero' }]
+            [{ id: 'take-audio-nonfinite-loop', clipId: audioClip.id, startBeat: 0, endBeat: 4 }],
+            [{ startBeat: 0, endBeat: 4, takeId: 'take-audio-nonfinite-loop' }]
         );
 
         expect(flattenComp(TRACK_ID)).toBe(true);
@@ -2445,29 +2446,29 @@ describe('flattenComp', () => {
         });
     });
 
-    it('flattens MIDI comp clips carrying non-positive loopLength or inactive loopOriginBeat without false refusal', () => {
-        // 1. MIDI clip with loopEnabled: false, loopLength: 0, and stale loopOriginBeat: 2
-        const unloopedZeroClip = ClipDummy.create({
-            id: 'midi-unlooped-loop0',
+    it('flattens MIDI comp clips carrying non-positive loopLength or inactive loop fields without false refusal', () => {
+        // 1. MIDI clip with loopEnabled: false and inactive non-finite loopLength / loopOriginBeat
+        const unloopedInactiveClip = ClipDummy.create({
+            id: 'midi-unlooped-inactive-loop',
             trackId: TRACK_ID,
             type: 'midi',
             startBeat: 0,
             endBeat: 4,
             loopEnabled: false,
-            loopLength: 0,
-            loopOriginBeat: 2,
+            loopLength: Number.POSITIVE_INFINITY,
+            loopOriginBeat: Number.NaN,
         });
-        seedTrack([unloopedZeroClip], 'midi');
+        seedTrack([unloopedInactiveClip], 'midi');
         midiStore.set({
             notesByClipId: {
-                [unloopedZeroClip.id]: [{ id: 'n-unlooped', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }],
+                [unloopedInactiveClip.id]: [{ id: 'n-unlooped', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }],
             },
             ccByClipId: {},
             pitchBendByClipId: {},
         });
         seedLane(
-            [{ id: 'take-unlooped-loop0', clipId: unloopedZeroClip.id, startBeat: 0, endBeat: 4 }],
-            [{ startBeat: 0, endBeat: 4, takeId: 'take-unlooped-loop0' }]
+            [{ id: 'take-unlooped-inactive', clipId: unloopedInactiveClip.id, startBeat: 0, endBeat: 4 }],
+            [{ startBeat: 0, endBeat: 4, takeId: 'take-unlooped-inactive' }]
         );
 
         expect(flattenComp(TRACK_ID)).toBe(true);
