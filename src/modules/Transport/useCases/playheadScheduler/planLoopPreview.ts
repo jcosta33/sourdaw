@@ -3,8 +3,9 @@ import { boundStretchRatio } from '#/utils/stretchRatioBound';
 import {
     beatAtSecondsFromAnchor,
     getConstantTempoInRange,
-    splitRangeAtTempoChanges,
+    getTempoAtBeat,
     secondsBetweenBeats,
+    splitRangeAtTempoChanges,
     type TempoChange,
 } from '../../models/TempoMap';
 import { getBarAtBeat, getTimeSignatureSegmentAtBeat, type TimeSignatureChange } from '../../models/TimeSignatureMap';
@@ -44,7 +45,9 @@ function validCycleInput(input: LoopPlan): boolean {
     );
 }
 
-function readCycle(input: LoopPlan): { tempo: number; firstBar: number; stepBeat: number | null } | null {
+type Cycle = { tempo: number; firstBar: number; step: { beat: number; tempo: number } | null };
+
+function readCycle(input: LoopPlan): Cycle | null {
     const { changes, meterChanges, tempo, numerator, denominator, loopStart, loopEnd } = input;
     if (!validCycleInput(input)) {
         return null;
@@ -69,17 +72,19 @@ function readCycle(input: LoopPlan): { tempo: number; firstBar: number; stepBeat
     if (firstBar === null || firstBar >= loopEnd || cutsAtEnd || !compatibleMarkers) {
         return null;
     }
-    const ranges = splitRangeAtTempoChanges(changes, loopStart, loopEnd);
-    const tempos = ranges.map(({ fromBeat, toBeat }) => getConstantTempoInRange(changes, fromBeat, toBeat, tempo));
-    if (tempos.some((value) => value === null)) {
+    const constantTempo = getConstantTempoInRange(changes, loopStart, loopEnd, tempo);
+    if (constantTempo !== null) {
+        return { tempo: constantTempo, firstBar, step: null };
+    }
+    const firstTempo = getTempoAtBeat(changes, loopStart, tempo);
+    const step = splitRangeAtTempoChanges(changes, loopStart, loopEnd)
+        .slice(1)
+        .find(({ fromBeat }) => getTempoAtBeat(changes, fromBeat, tempo) !== firstTempo);
+    if (!step || getConstantTempoInRange(changes, loopStart, step.fromBeat, tempo) !== firstTempo) {
         return null;
     }
-    const cycleTempo = tempos[0];
-    if (cycleTempo === null || cycleTempo === undefined) {
-        return null;
-    }
-    const steps = ranges.slice(1).filter((_, index) => tempos[index + 1] !== tempos[index]);
-    return steps.length <= 1 ? { tempo: cycleTempo, firstBar, stepBeat: steps[0]?.fromBeat ?? null } : null;
+    const stepTempo = getConstantTempoInRange(changes, step.fromBeat, loopEnd, tempo);
+    return stepTempo === null ? null : { tempo: firstTempo, firstBar, step: { beat: step.fromBeat, tempo: stepTempo } };
 }
 
 function compatibleRunUp(input: LoopPlan, boundary: number, cycleTempo: number): boolean {
@@ -165,8 +170,8 @@ export function planLoopPreview(input: LoopPlan) {
     if (!compatibleRunUp(input, boundary, cycle.tempo)) {
         return 'looping' as const;
     }
-    if (cycle.stepBeat !== null) {
-        return planSteppedCycle(input, boundary, startTime, cycle.stepBeat);
+    if (cycle.step !== null) {
+        return planSteppedCycle(input, boundary, startTime, cycle.tempo, cycle.step);
     }
     const endFrame = Math.round((startFrame / sampleRate + bufferDuration / rate) * sampleRate);
     if (endFrame <= startFrame) {
@@ -181,7 +186,14 @@ export function planLoopPreview(input: LoopPlan) {
 // existing project loop projection's 4096-iteration ceiling.
 const MAX_PREVIEW_SEGMENTS = 4096;
 
-function planSteppedCycle(input: LoopPlan, boundary: number, startTime: number, stepBeat: number) {
+function planSteppedCycle(
+    input: LoopPlan,
+    boundary: number,
+    startTime: number,
+    firstTempo: number,
+    step: { beat: number; tempo: number }
+) {
+    const stepBeat = step.beat;
     const { changes, loopStart, loopEnd, tempo, sourceBpm, bufferDuration, sampleRate } = input;
     const sourceBeats = beatAtSecondsFromAnchor([], 0, bufferDuration, sourceBpm);
     const firstLength = loopEnd - boundary;
@@ -192,6 +204,8 @@ function planSteppedCycle(input: LoopPlan, boundary: number, startTime: number, 
     }
     const firstSeconds = secondsBetweenBeats(changes, boundary, loopEnd, tempo);
     const cycleSeconds = secondsBetweenBeats(changes, loopStart, loopEnd, tempo);
+    const firstStepSeconds = boundary < stepBeat ? secondsBetweenBeats(changes, boundary, stepBeat, tempo) : 0;
+    const cycleStepSeconds = secondsBetweenBeats(changes, loopStart, stepBeat, tempo);
     const segments: { startTime: number; endTime: number; sourceOffset: number; playbackRate: number }[] = [];
     for (let pass = 0; pass < passCount; pass++) {
         const passStart = pass === 0 ? boundary : loopStart;
@@ -207,10 +221,7 @@ function planSteppedCycle(input: LoopPlan, boundary: number, startTime: number, 
         for (let index = 0; index < boundaries.length - 1; index++) {
             const fromBeat = boundaries[index]!;
             const toBeat = boundaries[index + 1]!;
-            const segmentTempo = getConstantTempoInRange(changes, fromBeat, toBeat, tempo);
-            if (segmentTempo === null) {
-                return 'looping' as const;
-            }
+            const segmentTempo = fromBeat < stepBeat ? firstTempo : step.tempo;
             const playbackRate = segmentTempo / sourceBpm;
             if (!Number.isFinite(playbackRate) || playbackRate !== boundStretchRatio(playbackRate)) {
                 return 'source-tempo' as const;
@@ -221,9 +232,17 @@ function planSteppedCycle(input: LoopPlan, boundary: number, startTime: number, 
                           (startTime + elapsed + secondsBetweenBeats(changes, passStart, fromBeat, tempo)) * sampleRate
                       )
                     : Math.round(segments[segments.length - 1]!.endTime * sampleRate);
-            const endFrame = Math.round(
-                (startTime + elapsed + secondsBetweenBeats(changes, passStart, toBeat, tempo)) * sampleRate
-            );
+            const endSeconds =
+                toBeat === loopEnd
+                    ? pass === 0
+                        ? firstSeconds
+                        : cycleSeconds
+                    : toBeat === stepBeat
+                      ? pass === 0
+                          ? firstStepSeconds
+                          : cycleStepSeconds
+                      : secondsBetweenBeats(changes, passStart, toBeat, tempo);
+            const endFrame = Math.round((startTime + elapsed + endSeconds) * sampleRate);
             if (endFrame > startFrame) {
                 segments.push({
                     startTime: startFrame / sampleRate,

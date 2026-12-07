@@ -263,6 +263,45 @@ describe('prepareTempoSyncedPreview', () => {
         expect(unavailable).toHaveBeenCalledExactlyOnceWith('timing-changed');
     });
 
+    it('coalesces same-tempo markers around one actual step', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'same-before', beat: 2, tempo: 100, curve: 'instant' },
+            { id: 'step', beat: 4, tempo: 125, curve: 'instant' },
+            { id: 'same-after', beat: 6, tempo: 125, curve: 'instant' },
+        ]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments).toHaveLength(4);
+        expect(programme?.segments.map((segment) => segment.sourceOffset)).toEqual([0, 2, 4, 6]);
+    });
+
+    it('refuses a step whose second rate is outside the source range', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'step', beat: 4, tempo: 999, curve: 'instant' },
+        ]);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(1, unavailable)?.(clock)).toBeNull();
+        expect(unavailable).toHaveBeenCalledExactlyOnceWith('source-tempo');
+    });
+
     it('chooses a bar after decode and honors a meter change that cuts an earlier bar', () => {
         timeSignatureMapStore.set({ changes: [{ id: 'seven', beat: 2.5, numerator: 7, denominator: 8 }] });
         const schedule = requireSchedule();
