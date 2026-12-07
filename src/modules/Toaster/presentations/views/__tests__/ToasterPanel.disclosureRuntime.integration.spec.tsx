@@ -362,7 +362,9 @@ describe('Toaster sections keep the real performance connected', () => {
         fireEvent.pointerDown(cell, { clientY: 50, pointerId: 1, altKey: true });
         const row = cell.parentElement;
         expect(row).not.toBeNull();
-        if (!row) throw new Error('Step row is missing');
+        if (!row) {
+            throw new Error('Step row is missing');
+        }
         fireEvent.pointerMove(row, { clientY: 30, pointerId: 1 });
         await waitFor(() => expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.velocity).toBeCloseTo(0.7));
         expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[0]).toEqual(before?.tracks[0]?.steps[0]);
