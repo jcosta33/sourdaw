@@ -9154,8 +9154,9 @@ mod tests {
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let event = param_value_event(4, value);
             // SAFETY: `event.header` heads a correctly sized stack `clap_event_param_value`.
+            let parsed = unsafe { read_output_event(&event.header) };
             assert!(
-                unsafe { read_output_event(&event.header) }.is_none(),
+                parsed.is_none(),
                 "non-finite value {value:?} must not be admitted as a parameter event"
             );
         }
@@ -9163,8 +9164,9 @@ mod tests {
         for value in [0.0, 0.25, -1.0] {
             let event = param_value_event(4, value);
             // SAFETY: `event.header` heads a correctly sized stack `clap_event_param_value`.
+            let parsed = unsafe { read_output_event(&event.header) };
             assert_eq!(
-                unsafe { read_output_event(&event.header) },
+                parsed,
                 Some(PluginParameterEvent::value(4, value)),
                 "finite value {value} must still be admitted"
             );
