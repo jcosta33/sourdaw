@@ -8,9 +8,18 @@ import { sidechainRoutesMatch, type SidechainRoute } from '../../models/Sidechai
 import { sidechainStore } from '../../stores/sidechainStore';
 
 import { getAllSidechainRoutes } from './getAllSidechainRoutes';
-
 import { reconcileSidechainRouteRuntime } from './reconcileSidechainRouteRuntime';
 import { writeClapDetectorRoute } from './writeClapDetectorRoute';
+
+function supportsStockRoute(
+    route: SidechainRoute,
+    capability: ReturnType<typeof getSidechainTargetCapability>
+): boolean {
+    if (!capability) {
+        return false;
+    }
+    return route.targetParameterId === capability.targetParameterId && Boolean(route.id) && Number.isFinite(route.gain);
+}
 
 export function addSidechainRouteSnapshot(route: SidechainRoute | ClapDetectorRoute): HandlerExecutionResult {
     if ('clapDetector' in route) {
@@ -38,12 +47,7 @@ export function addSidechainRouteSnapshot(route: SidechainRoute | ClapDetectorRo
 
     const targetDevice = targetTrack.devices.find((device) => device.id === route.targetDeviceId);
     const capability = targetDevice ? getSidechainTargetCapability(targetDevice.type) : null;
-    if (
-        !capability ||
-        route.targetParameterId !== capability.targetParameterId ||
-        !route.id ||
-        !Number.isFinite(route.gain)
-    ) {
+    if (!supportsStockRoute(route, capability)) {
         return { status: 'conflict' };
     }
 

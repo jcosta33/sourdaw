@@ -3,7 +3,10 @@ import { externalPluginParameterStore } from '../../stores/externalPluginParamet
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
 
 export function captureExternalPluginAttachment(instanceId: string): (() => boolean) | null {
-    const attached = () => externalPluginParameterStore.value?.byInstanceId[instanceId]?.engineAttached === true;
+    function attached(): boolean {
+        return externalPluginParameterStore.value?.byInstanceId[instanceId]?.engineAttached === true;
+    }
+
     if (!attached()) {
         return null;
     }

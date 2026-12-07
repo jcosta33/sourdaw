@@ -741,6 +741,13 @@ function isSidechainRoute(value: unknown): value is ProjectSidechainRoute {
     );
 }
 
+function hasValidSidechainRoutes(stockRoutes: unknown, clapRoute: unknown): boolean {
+    return (
+        (stockRoutes === undefined || (Array.isArray(stockRoutes) && stockRoutes.every(isSidechainRoute))) &&
+        (clapRoute === undefined || isSavedClapDetectorRoute(clapRoute))
+    );
+}
+
 function isArrangementSnapshot(value: unknown): value is HydratableArrangementSnapshot {
     if (!isRecord(value) || typeof value.id !== 'string' || typeof value.name !== 'string') {
         return false;
@@ -960,13 +967,7 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (value.takeLanes !== undefined && !isTakeLaneStore(value.takeLanes)) {
         return false;
     }
-    if (
-        value.sidechainRoutes !== undefined &&
-        (!Array.isArray(value.sidechainRoutes) || !value.sidechainRoutes.every(isSidechainRoute))
-    ) {
-        return false;
-    }
-    if (value.clapDetectorRoute !== undefined && !isSavedClapDetectorRoute(value.clapDetectorRoute)) {
+    if (!hasValidSidechainRoutes(value.sidechainRoutes, value.clapDetectorRoute)) {
         return false;
     }
     if (value.adjustmentLayers !== undefined && !isAdjustmentLayers(value.adjustmentLayers)) {
