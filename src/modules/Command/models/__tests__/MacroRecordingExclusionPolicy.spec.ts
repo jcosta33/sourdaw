@@ -20,10 +20,11 @@ const EXPECTED = new Set<string>([
     'setGlutenFactoryPreset',
     'setGrinderFactoryPreset',
     'setProofPatchSelection',
+    'setAuditionOutput',
 ]);
 
 describe('macroRecordingExcludesActionType', () => {
-    it('excludes macro meta-actions, authority-bound MIDI note edits, and local project edits', () => {
+    it('excludes macro meta-actions, authority-bound MIDI note edits, local project edits, and the session audition output', () => {
         const actual = new Set(
             Object.entries(macroRecordingExcludesActionType)
                 .filter(([, value]) => value)
