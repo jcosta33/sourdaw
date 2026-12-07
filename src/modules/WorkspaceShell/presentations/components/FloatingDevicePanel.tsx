@@ -171,20 +171,39 @@ function useTitleMovement(
         finish: () => void;
     } | null>(null);
 
+    const overriddenSize = useRef({ width: false, height: false });
+
     function translate(current: DevicePanelGeometry, base: DevicePanelGeometry): void {
-        if (panelRef.current) {
-            panelRef.current.style.translate = `${current.left - base.left}px ${current.top - base.top}px`;
+        const panel = panelRef.current;
+        if (!panel) {
+            return;
+        }
+        panel.style.translate = `${current.left - base.left}px ${current.top - base.top}px`;
+        for (const axis of ['width', 'height'] as const) {
+            const differs = current[axis] !== base[axis];
+            if (differs || overriddenSize.current[axis]) {
+                panel.style[axis] = `${current[axis]}px`;
+                overriddenSize.current[axis] = differs;
+            }
         }
     }
 
     useLayoutEffect(() => {
         const gesture = dragRef.current;
         if (gesture) {
-            gesture.current = gesture.syncOnCommit ? bounds : fitGeometry(gesture.current, area);
-            gesture.syncOnCommit = false;
-            translate(gesture.current, bounds);
+            if (gesture.syncOnCommit) {
+                gesture.current = bounds;
+                gesture.syncOnCommit = false;
+            }
+            translate(gesture.moved ? fitGeometry(gesture.current, area) : bounds, bounds);
         } else if (panelRef.current) {
             panelRef.current.style.removeProperty('translate');
+            for (const axis of ['width', 'height'] as const) {
+                if (overriddenSize.current[axis]) {
+                    panelRef.current.style[axis] = `${bounds[axis]}px`;
+                    overriddenSize.current[axis] = false;
+                }
+            }
         }
     });
     useLayoutEffect(() => () => dragRef.current?.finish(), []);
@@ -198,7 +217,7 @@ function useTitleMovement(
             const gesture = dragRef.current;
             dragRef.current = null;
             if (gesture?.moved) {
-                setGeometry(gesture.current);
+                setGeometry({ ...gesture.current });
             } else {
                 panelRef.current?.style.removeProperty('translate');
             }
@@ -229,7 +248,7 @@ function useTitleMovement(
             area
         );
         gesture.moved ||= gesture.current.left !== gesture.start.left || gesture.current.top !== gesture.start.top;
-        translate(gesture.current, bounds);
+        translate(gesture.moved ? gesture.current : bounds, bounds);
     }
 
     function endMove(event: ReactPointerEvent<HTMLButtonElement>): void {
