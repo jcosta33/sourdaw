@@ -265,13 +265,16 @@ async function attachAudioWitness(page: Page, trackId: string, useSharedTap = fa
 }
 
 async function observeLoop(page: Page, launchIndex: number) {
+    // Two loop periods take about four seconds, plus worklet message delivery and polling.
     await expect
-        .poll(() =>
-            page.evaluate((index) => {
-                const witness = (window as WitnessWindow).__firstPassWitness;
-                const launch = witness?.launches[index];
-                return !!launch && witness.outputFrames() >= launch.frame + 2 * launch.frames;
-            }, launchIndex)
+        .poll(
+            () =>
+                page.evaluate((index) => {
+                    const witness = (window as WitnessWindow).__firstPassWitness;
+                    const launch = witness?.launches[index];
+                    return !!launch && witness.outputFrames() >= launch.frame + 2 * launch.frames;
+                }, launchIndex),
+            { timeout: 10_000 }
         )
         .toBe(true);
     return page.evaluate((index) => {
