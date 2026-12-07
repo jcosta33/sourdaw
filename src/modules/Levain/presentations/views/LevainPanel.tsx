@@ -79,7 +79,7 @@ const InstrumentBrowser = ({
     );
 
     return (
-        <Stack gap={2} className="h-full min-h-24">
+        <Stack gap={2} className="levain-instrument-browser h-full min-h-24">
             <Row wrap gap={2} shrink={false}>
                 <DawSearchInput
                     value={search}
@@ -108,7 +108,7 @@ const InstrumentBrowser = ({
             <section
                 aria-label="Instrument results"
                 tabIndex={0}
-                className="min-h-0 grow overflow-y-auto overscroll-contain scroll-py-1 [scrollbar-gutter:stable]"
+                className="levain-instrument-results min-h-0 grow overflow-y-auto overscroll-contain scroll-py-1 [scrollbar-gutter:stable]"
             >
                 {loadError === null ? null : (
                     <p className="mb-2 text-compact wrap-anywhere text-state-danger">{loadError}</p>
@@ -358,99 +358,109 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     }
 
     return (
-        <Stack gap={1.5} className="levain-faceplate @container/levain h-full min-w-0 rounded-[18px] p-2">
-            <Grid
-                cols={3}
-                gap={2}
+        <div className="levain-editor-size h-full min-h-0 min-w-0">
+            <Stack
                 as="section"
-                aria-label="Selection detail"
-                className="shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                aria-label="Levain editor"
+                tabIndex={0}
+                gap={1.5}
+                className="levain-faceplate levain-editor-viewport h-full min-w-0 rounded-[18px] p-2"
             >
-                <Stack className="min-w-0">
-                    <span className="text-caption text-muted-foreground">
-                        Instrument · {instrument?.family ?? patch.instrumentFamily}
-                    </span>
-                    <strong className="text-compact wrap-anywhere">{instrument?.label ?? patch.instrumentId}</strong>
-                </Stack>
-                <Stack className="min-w-0">
-                    <span className="text-caption text-muted-foreground">Selected patch articulation</span>
-                    <strong className="text-compact wrap-anywhere">{currentArt || 'Unavailable'}</strong>
-                </Stack>
-                <Stack align="end" className="min-w-0">
-                    <DawPluginLed
+                <Grid
+                    cols={3}
+                    gap={2}
+                    as="section"
+                    aria-label="Selection detail"
+                    className="shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                >
+                    <Stack className="min-w-0">
+                        <span className="text-caption text-muted-foreground">
+                            Instrument · {instrument?.family ?? patch.instrumentFamily}
+                        </span>
+                        <strong className="text-compact wrap-anywhere">
+                            {instrument?.label ?? patch.instrumentId}
+                        </strong>
+                    </Stack>
+                    <Stack className="min-w-0">
+                        <span className="text-caption text-muted-foreground">Selected patch articulation</span>
+                        <strong className="text-compact wrap-anywhere">{currentArt || 'Unavailable'}</strong>
+                    </Stack>
+                    <Stack align="end" className="min-w-0">
+                        <DawPluginLed
+                            tone="amber"
+                            role="status"
+                            aria-live="polite"
+                            aria-label={engineReady ? 'Engine ready' : 'Engine loading'}
+                        >
+                            {engineReady ? 'Ready' : 'Loading'}
+                        </DawPluginLed>
+                        <span
+                            role="status"
+                            aria-live="polite"
+                            aria-label="Samples"
+                            title={sampleLoadError ?? undefined}
+                            className={
+                                sampleLoadError === null
+                                    ? 'text-caption text-muted-foreground'
+                                    : 'text-caption text-state-danger'
+                            }
+                        >
+                            Samples: {loadValue}
+                        </span>
+                    </Stack>
+                </Grid>
+
+                <LevainMacroStrip
+                    macros={patch.macros}
+                    labels={patch.macroLabels}
+                    onMacroChange={(macro, value) => setMacroWithAudio(deviceId, macro, value)}
+                    spaceAvailable={loadedMicPositions?.includes('room') ?? false}
+                    compact
+                />
+
+                <Row gap={2} shrink={false} wrap>
+                    <label htmlFor={sectionSelectId} className="text-caption text-muted-foreground">
+                        Levain section
+                    </label>
+                    <DawCompactSelect
+                        id={sectionSelectId}
+                        className="min-w-32"
+                        aria-controls={sectionId}
+                        value={section}
+                        onChange={(event) => {
+                            const selected = SECTIONS.find((name) => name === event.currentTarget.value);
+                            if (selected) {
+                                setSection(selected);
+                            }
+                        }}
+                    >
+                        {SECTIONS.map((name) => (
+                            <option key={name} value={name}>
+                                {name}
+                            </option>
+                        ))}
+                    </DawCompactSelect>
+                    <DawPluginChip
                         tone="amber"
-                        role="status"
-                        aria-live="polite"
-                        aria-label={engineReady ? 'Engine ready' : 'Engine loading'}
+                        caps={false}
+                        aria-expanded={browsing}
+                        aria-controls={browsing ? sectionId : undefined}
+                        onClick={() => setSection(browsing ? 'Expression' : 'Instruments')}
                     >
-                        {engineReady ? 'Ready' : 'Loading'}
-                    </DawPluginLed>
-                    <span
-                        role="status"
-                        aria-live="polite"
-                        aria-label="Samples"
-                        title={sampleLoadError ?? undefined}
-                        className={
-                            sampleLoadError === null
-                                ? 'text-caption text-muted-foreground'
-                                : 'text-caption text-state-danger'
-                        }
-                    >
-                        Samples: {loadValue}
-                    </span>
-                </Stack>
-            </Grid>
+                        Browse instruments
+                    </DawPluginChip>
+                </Row>
 
-            <LevainMacroStrip
-                macros={patch.macros}
-                labels={patch.macroLabels}
-                onMacroChange={(macro, value) => setMacroWithAudio(deviceId, macro, value)}
-                spaceAvailable={loadedMicPositions?.includes('room') ?? false}
-                compact
-            />
-
-            <Row gap={2} shrink={false} wrap>
-                <label htmlFor={sectionSelectId} className="text-caption text-muted-foreground">
-                    Levain section
-                </label>
-                <DawCompactSelect
-                    id={sectionSelectId}
-                    className="min-w-32"
-                    aria-controls={sectionId}
-                    value={section}
-                    onChange={(event) => {
-                        const selected = SECTIONS.find((name) => name === event.currentTarget.value);
-                        if (selected) {
-                            setSection(selected);
-                        }
-                    }}
+                <section
+                    id={sectionId}
+                    aria-label={section}
+                    tabIndex={browsing ? undefined : 0}
+                    className="levain-window levain-editor-section min-h-0 min-w-0 grow overflow-y-auto overscroll-contain scroll-py-1 p-2 [scrollbar-gutter:stable]"
+                    key={section}
                 >
-                    {SECTIONS.map((name) => (
-                        <option key={name} value={name}>
-                            {name}
-                        </option>
-                    ))}
-                </DawCompactSelect>
-                <DawPluginChip
-                    tone="amber"
-                    caps={false}
-                    aria-expanded={browsing}
-                    aria-controls={browsing ? sectionId : undefined}
-                    onClick={() => setSection(browsing ? 'Expression' : 'Instruments')}
-                >
-                    Browse instruments
-                </DawPluginChip>
-            </Row>
-
-            <section
-                id={sectionId}
-                aria-label={section}
-                tabIndex={browsing ? undefined : 0}
-                className="levain-window min-h-0 min-w-0 grow overflow-y-auto overscroll-contain scroll-py-1 p-2 [scrollbar-gutter:stable]"
-                key={section}
-            >
-                {renderSection()}
-            </section>
-        </Stack>
+                    {renderSection()}
+                </section>
+            </Stack>
+        </div>
     );
 };
