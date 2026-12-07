@@ -56,6 +56,24 @@ async function verifyStoredMedia(
     checkCurrent();
 }
 
+async function readStoredMedia(
+    file: ProjectFileSnapshot,
+    entry: ProjectMediaFile,
+    checkCurrent: () => void
+): Promise<Uint8Array> {
+    let destination: Uint8Array | undefined;
+    let offset = 0;
+    await verifyStoredMedia(file, entry, checkCurrent, (bytes) => {
+        destination ??= new Uint8Array(entry.byteLength);
+        destination.set(bytes, offset);
+        offset += bytes.byteLength;
+    });
+    if (!destination) {
+        throw new Error(`Project original has no bytes: ${entry.path}`);
+    }
+    return destination;
+}
+
 async function stageOriginalMedia(
     directory: MediaDirectory,
     blob: Blob,
@@ -153,4 +171,4 @@ async function writeMediaFiles(
     return entries;
 }
 
-export const projectOriginalMedia = { verify: verifyStoredMedia, write: writeMediaFiles };
+export const projectOriginalMedia = { read: readStoredMedia, verify: verifyStoredMedia, write: writeMediaFiles };

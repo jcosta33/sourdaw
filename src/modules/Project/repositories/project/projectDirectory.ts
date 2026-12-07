@@ -502,25 +502,6 @@ async function readProjectDirectory(
     );
 }
 
-async function readOriginalForReopen(
-    directory: ProjectDirectoryHandle,
-    entry: ProjectMediaFile,
-    checkCurrent: () => void
-): Promise<Uint8Array> {
-    const file = await openStoredFile(directory, entry, checkCurrent);
-    let destination: Uint8Array | undefined;
-    let offset = 0;
-    await projectOriginalMedia.verify(file, entry, checkCurrent, (bytes) => {
-        destination ??= new Uint8Array(entry.byteLength);
-        destination.set(bytes, offset);
-        offset += bytes.byteLength;
-    });
-    if (!destination) {
-        throw new Error(`Project original has no bytes: ${entry.path}`);
-    }
-    return destination;
-}
-
 async function readProjectDirectoryForReopen(
     directory: ProjectDirectoryHandle,
     projectId: string,
@@ -549,7 +530,11 @@ async function readProjectDirectoryForReopen(
             }
             return { decoded, frozen };
         },
-        { checkCurrent, readMedia: (entry) => readOriginalForReopen(directory, entry, checkCurrent) }
+        {
+            checkCurrent,
+            readMedia: async (entry) =>
+                projectOriginalMedia.read(await openStoredFile(directory, entry, checkCurrent), entry, checkCurrent),
+        }
     );
 }
 
