@@ -8,12 +8,19 @@ class MemoryDirectory implements ProjectDirectoryHandle {
     failCloseName: string | null = null;
     corruptCloseName: string | null = null;
     sliceable = true;
+    readonly closed: string[] = [];
+    readonly aborted: string[] = [];
+    abortFailure?: { name: string; error: Error };
+    beforeWrite?: (name: string, offset: number) => Promise<void>;
     onSnapshotSize?: (name: string) => void;
     backingRead?: (name: string, start: number, end: number) => Promise<number | void>;
 
     async getFileHandle(name: string, options?: { create?: boolean }) {
-        if (!this.files.has(name) && !options?.create) {
-            throw new DOMException('Missing file', 'NotFoundError');
+        if (!this.files.has(name)) {
+            if (!options?.create) {
+                throw new DOMException('Missing file', 'NotFoundError');
+            }
+            this.files.set(name, new Uint8Array());
         }
         return {
             getFile: async () => {
@@ -37,25 +44,46 @@ class MemoryDirectory implements ProjectDirectoryHandle {
                 };
             },
             createWritable: async () => {
-                let pending: Uint8Array | null = null;
+                const pending: Uint8Array[] = [];
+                let length = 0;
                 return {
                     write: async (bytes: Uint8Array) => {
-                        pending = Uint8Array.from(bytes);
+                        await this.beforeWrite?.(name, length);
+                        pending.push(Uint8Array.from(bytes));
+                        length += bytes.byteLength;
                     },
                     close: async () => {
+                        this.closed.push(name);
                         if (name === this.failCloseName) {
                             throw new DOMException('Quota', 'QuotaExceededError');
                         }
-                        if (pending) {
-                            this.files.set(name, name === this.corruptCloseName ? new Uint8Array([0]) : pending);
+                        const result = new Uint8Array(length);
+                        let offset = 0;
+                        for (const chunk of pending) {
+                            result.set(chunk, offset);
+                            offset += chunk.byteLength;
                         }
+                        if (name === this.corruptCloseName && result.length > 0) {
+                            result[result.length - 1] = (result.at(-1) ?? 0) ^ 1;
+                        }
+                        this.files.set(name, result);
                     },
                     abort: async () => {
-                        pending = null;
+                        this.aborted.push(name);
+                        if (this.abortFailure?.name === name) {
+                            throw this.abortFailure.error;
+                        }
+                        pending.length = 0;
                     },
                 };
             },
         };
+    }
+
+    async removeEntry(name: string): Promise<void> {
+        if (!this.files.delete(name)) {
+            throw new DOMException('Missing file', 'NotFoundError');
+        }
     }
 
     async getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<MemoryDirectory> {
@@ -84,7 +112,8 @@ async function write(
     projectId: string,
     document: string,
     media: ReadonlyMap<string, Blob> = new Map(),
-    pcm: ReadonlyMap<string, AudioBuffer> = new Map()
+    pcm: ReadonlyMap<string, AudioBuffer> = new Map(),
+    isCurrent: () => boolean = () => true
 ) {
     return projectDirectory.write({
         directory,
@@ -94,7 +123,7 @@ async function write(
         media,
         unavailableOriginals: [],
         pcm,
-        isCurrent: () => true,
+        isCurrent,
     });
 }
 
@@ -148,7 +177,176 @@ describe('project directory manifest commit', () => {
         expect(new TextDecoder().decode(cold.document)).toBe('first');
     });
 
-    it('retains the previous generation when a new original is quota blocked or written incorrectly', async () => {
+    it.each([
+        ['interrupted write', 'Quota', [0, WINDOW_BYTES]],
+        ['superseded save', 'Project changed', [0]],
+        ['changed source', 'changed while staging', [0, WINDOW_BYTES, WINDOW_BYTES * 2]],
+    ])('aborts new PCM after a %s and can retry the intended hash', async (failure, message, expectedOffsets) => {
+        const directory = new MemoryDirectory();
+        const first = await write(directory, projectId, 'first', new Map(), new Map([['older', makePcm()]]));
+        const second = await write(directory, projectId, 'second', new Map(), new Map([['current', makePcm()]]));
+        const currentManifest = directory.files.get('manifest.json');
+        const previousManifest = directory.files.get('manifest.previous.json');
+        const pcm = await directory.getDirectoryHandle('pcm');
+        const samples = longPcm(1);
+        const original = Float32Array.from(samples);
+        const bytes = new Uint8Array(original.buffer);
+        const hashValue = await hash(bytes);
+        const name = `channel.${hashValue.slice(7)}.f32le`;
+        const audio = new Map([['take', makePcm(samples)]]);
+        let current = true;
+        const attemptedOffsets: number[] = [];
+        pcm.beforeWrite = async (writing, offset) => {
+            expect(writing).toBe(name);
+            expect(pcm.files.get(name)?.byteLength).toBe(0);
+            attemptedOffsets.push(offset);
+            if (failure === 'interrupted write' && offset === WINDOW_BYTES) {
+                throw new DOMException('Quota', 'QuotaExceededError');
+            }
+            if (failure === 'superseded save') {
+                current = false;
+            }
+            if (failure === 'changed source' && offset === 0) {
+                samples[WINDOW_FRAMES] = -0.125;
+            }
+        };
+
+        await expect(write(directory, projectId, 'candidate', new Map(), audio, () => current)).rejects.toThrow(
+            message
+        );
+        expect(attemptedOffsets).toEqual(expectedOffsets);
+        expect(pcm.aborted).toContain(name);
+        expect(pcm.closed).not.toContain(name);
+        expect(pcm.files.has(name)).toBe(false);
+        expect(directory.files.get('manifest.json')).toBe(currentManifest);
+        expect(directory.files.get('manifest.previous.json')).toBe(previousManifest);
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(second.generation);
+
+        pcm.beforeWrite = undefined;
+        samples.set(original);
+        const retried = await write(directory, projectId, 'candidate', new Map(), audio);
+        expect(retried.pcm[0]?.channels).toEqual([
+            { path: `pcm/${name}`, sha256: hashValue, byteLength: bytes.length },
+        ]);
+        expect(await hash(pcm.files.get(name)!)).toBe(hashValue);
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(retried.generation);
+        directory.files.set('manifest.json', new TextEncoder().encode('invalid current manifest'));
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(second.generation);
+        if (!previousManifest || !currentManifest) {
+            throw new Error('Expected two committed manifests before the failed Save');
+        }
+        directory.files.set('manifest.previous.json', previousManifest);
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(first.generation);
+    });
+
+    it('keeps an uncertain new PCM entry and reports both failures when abort rejects', async () => {
+        const directory = new MemoryDirectory();
+        const previous = await write(directory, projectId, 'previous', new Map(), new Map([['take', makePcm()]]));
+        const manifestBefore = directory.files.get('manifest.json');
+        const pcm = await directory.getDirectoryHandle('pcm');
+        const samples = longPcm(1);
+        const digest = await hash(new Uint8Array(samples.buffer));
+        const name = `channel.${digest.slice(7)}.f32le`;
+        const writeError = new DOMException('Quota', 'QuotaExceededError');
+        const abortError = new DOMException('Writer did not confirm abort', 'InvalidStateError');
+        pcm.beforeWrite = async (writing, offset) => {
+            if (writing === name && offset === WINDOW_BYTES) {
+                throw writeError;
+            }
+        };
+        pcm.abortFailure = { name, error: abortError };
+
+        await expect(
+            write(directory, projectId, 'candidate', new Map(), new Map([['take', makePcm(samples)]]))
+        ).rejects.toMatchObject({
+            name: 'AggregateError',
+            errors: [writeError, abortError],
+            cause: abortError,
+        });
+        expect(pcm.aborted).toContain(name);
+        expect(pcm.closed).not.toContain(name);
+        expect(pcm.files.get(name)?.byteLength).toBe(0);
+        expect(directory.files.get('manifest.json')).toBe(manifestBefore);
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(previous.generation);
+    });
+
+    it('rejects a wrong same-length stored digest and refuses to replace the existing content', async () => {
+        const directory = new MemoryDirectory();
+        const previous = await write(directory, projectId, 'previous');
+        const pcm = await directory.getDirectoryHandle('pcm');
+        const samples = longPcm(1);
+        const digest = await hash(new Uint8Array(samples.buffer));
+        const name = `channel.${digest.slice(7)}.f32le`;
+        const audio = new Map([['take', makePcm(samples)]]);
+        pcm.corruptCloseName = name;
+        await expect(write(directory, projectId, 'candidate', new Map(), audio)).rejects.toThrow(
+            'failed verification after write'
+        );
+        const wrong = pcm.files.get(name);
+        expect(wrong?.byteLength).toBe(samples.byteLength);
+        expect(await hash(wrong!)).not.toBe(digest);
+        expect(pcm.closed).toEqual([name]);
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(previous.generation);
+        pcm.corruptCloseName = null;
+
+        await expect(write(directory, projectId, 'candidate', new Map(), audio)).rejects.toThrow(
+            'Existing project content differs'
+        );
+        expect(pcm.closed).toEqual([name]);
+        expect(pcm.files.get(name)).toBe(wrong);
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(previous.generation);
+    });
+
+    it('refuses a pre-existing empty PCM file without removing it', async () => {
+        const directory = new MemoryDirectory();
+        const previous = await write(directory, projectId, 'previous');
+        const pcm = await directory.getDirectoryHandle('pcm');
+        const samples = longPcm(1);
+        const digest = await hash(new Uint8Array(samples.buffer));
+        const name = `channel.${digest.slice(7)}.f32le`;
+        const empty = new Uint8Array();
+        pcm.files.set(name, empty);
+
+        await expect(
+            write(directory, projectId, 'candidate', new Map(), new Map([['take', makePcm(samples)]]))
+        ).rejects.toThrow('Existing project content differs');
+        expect(pcm.files.get(name)).toBe(empty);
+        expect(pcm.closed).toEqual([]);
+        expect(pcm.aborted).toEqual([]);
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(previous.generation);
+    });
+
+    it('keeps the last valid PCM generation as the fallback when saving past corrupted current PCM', async () => {
+        const directory = new MemoryDirectory();
+        const previous = await write(directory, projectId, 'previous', new Map(), new Map([['take', makePcm()]]));
+        const current = await write(
+            directory,
+            projectId,
+            'current',
+            new Map(),
+            new Map([['take', makePcm(longPcm(-1))]])
+        );
+        const pcm = await directory.getDirectoryHandle('pcm');
+        const currentPath = current.pcm[0]!.channels[0]!.path.slice('pcm/'.length);
+        const corrupt = pcm.files.get(currentPath)!;
+        corrupt[corrupt.length - 1] = (corrupt.at(-1) ?? 0) ^ 1;
+
+        const saved = await write(
+            directory,
+            projectId,
+            'candidate',
+            new Map(),
+            new Map([['take', makePcm(longPcm(1))]])
+        );
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(saved.generation);
+        directory.files.set('manifest.json', new TextEncoder().encode('invalid current manifest'));
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(previous.generation);
+    });
+
+    it.each([
+        ['quota blocked', 'failCloseName', 'Quota'],
+        ['written incorrectly', 'corruptCloseName', 'failed verification'],
+    ] as const)('retains the previous generation when a new original is %s', async (_, fault, message) => {
         const directory = new MemoryDirectory();
         const first = await write(directory, projectId, 'first');
         const raw = new TextEncoder().encode('second original');
@@ -156,11 +354,8 @@ describe('project directory manifest commit', () => {
         const media = new Map([[assetHash, new Blob([raw])]]);
         const mediaDirectory = await directory.getDirectoryHandle('media');
         const name = `asset.${assetHash.slice(7)}.bin`;
-        mediaDirectory.failCloseName = name;
-        await expect(write(directory, projectId, 'second', media)).rejects.toThrow('Quota');
-        mediaDirectory.failCloseName = null;
-        mediaDirectory.corruptCloseName = name;
-        await expect(write(directory, projectId, 'second', media)).rejects.toThrow('failed verification');
+        mediaDirectory[fault] = name;
+        await expect(write(directory, projectId, 'second', media)).rejects.toThrow(message);
         const cold = await projectDirectory.read(directory, projectId);
         expect(cold.manifest.generation).toBe(first.generation);
         expect(new TextDecoder().decode(cold.document)).toBe('first');
