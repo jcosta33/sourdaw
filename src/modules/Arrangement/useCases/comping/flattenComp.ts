@@ -73,10 +73,10 @@ function assignMidiLoopFields(
     if (resolved.loopEnabled !== true) {
         return;
     }
-    if (resolved.loopLength !== undefined && resolved.loopLength > 0) {
+    if (resolved.loopLength !== undefined && Number.isFinite(resolved.loopLength) && resolved.loopLength > 0) {
         copy.loopLength = resolved.loopLength;
     }
-    if (resolved.loopOriginBeat !== undefined) {
+    if (resolved.loopOriginBeat !== undefined && Number.isFinite(resolved.loopOriginBeat)) {
         copy.loopOriginBeat = resolved.loopOriginBeat;
     }
 }

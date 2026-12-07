@@ -6178,4 +6178,160 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).toBeNull();
     });
+
+    it('ranks same-beat clipOrder in timeline order when copies are passed reversed and enforces exact/ULP lastWindowEnd tail tolerance', () => {
+        // 1. Reversed-order same-beat tie-breaking (`materializeAllCopies` assigns clipOrder from sorted timeline rank):
+        // Same two overlapping clips as `preserves clipOrder tie-breaking on same-beat overlapping bends`,
+        // passed in reversed caller order (`[2, 4)` before `[0, 4)`). Timeline rank must still place `[2, 4)`
+        // after `[0, 4)` so `[2, 4)` outranks `[0, 4)` at beat 2 and detects the bend-owner inversion (`null`).
+        midiStore.set({
+            notesByClipId: {
+                'clip-0': [{ ...note('n-tie-rev', 2.5, 60), duration: 1, pitchBend: 500, channel: 0 }],
+                'clip-1': [],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-0': [{ id: 'pb-0-tie-rev', value: -2048, beat: 0.2, channel: 0 }],
+            },
+        });
+        const reversedTieFrozenSource = {
+            sourceClipId: 'orig-tie-rev',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [
+                        { id: 'rpn-rev-msb', controller: 101, value: 0, beat: 0.5, channel: 0 },
+                        { id: 'rpn-rev-lsb', controller: 100, value: 0, beat: 0.5, channel: 0 },
+                        { id: 'rpn-rev-data', controller: 6, value: 12, beat: 0.5, channel: 0 },
+                    ],
+                },
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb-1-tie-rev', value: 4096, beat: 1, channel: 0 }],
+                },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-0', 'clip-1'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-tie-rev-1',
+                        frozenSource: reversedTieFrozenSource,
+                        fragmentStartBeat: 2,
+                        fragmentEndBeat: 4,
+                    },
+                    {
+                        sourceClipId: 'clip-0',
+                        targetClipId: 'frag-tie-rev-0',
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 4,
+                        midiOffsetBeats: 1,
+                        loopEnabled: true,
+                        loopLength: 2,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // 2. `hasPartialOrDroppedSubToleranceControls` (`headBeat >= lastWindowEnd - SAME_BEAT_TOLERANCE`):
+        // (a) Exact boundary: `headBeat = 1e-9 === lastWindowEnd - 1e-9` (`lastWindowEnd = 2e-9`) with carried CC at 0 -> null.
+        const exactLastBoundarySource = {
+            sourceClipId: 'orig-exact-last-boundary',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-last-exact', controller: 64, value: 127, beat: 0, channel: 0 }],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: -4,
+            passLengthBeats: 4,
+            readStartBeat: 1e-9,
+        };
+        midiStore.set({
+            notesByClipId: { 'host-clip': [] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-exact-last-boundary',
+                        frozenSource: exactLastBoundarySource,
+                        fragmentStartBeat: -4,
+                        fragmentEndBeat: 2e-9,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // (b) Positive-beat ULP witness: `fragment = [0, 6 + 1e-9)`, `loopLength = 4`, `readStartBeat = 2`
+        // gives `lastWindowEnd = 2.000000001000000082740371`, so `Math.abs(headBeat - lastWindowEnd) > 1e-9`
+        // by 1 ULP while `headBeat >= lastWindowEnd - SAME_BEAT_TOLERANCE` is true (matching `projectMidiClipWindow`).
+        const positiveUlpTailSource = {
+            sourceClipId: 'orig-positive-ulp-tail',
+            rows: {
+                notes: { present: false, value: [] },
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc-ulp-tail', controller: 64, value: 127, beat: 0, channel: 0 }],
+                },
+                pitchBends: { present: false, value: [] },
+            },
+            sourceEntryBeat: 0,
+            sourceEndBeat: 4,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readStartBeat: 2,
+        };
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-positive-ulp-tail',
+                        frozenSource: positiveUlpTailSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 6 + 1e-9,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).toBeNull();
+
+        // (c) Positive control just above tolerance (`[0, 6 + 1e-6)`): flattens cleanly without false refusal.
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['host-clip'],
+                copies: [
+                    {
+                        sourceClipId: 'host-clip',
+                        targetClipId: 'frag-above-tol-tail',
+                        frozenSource: positiveUlpTailSource,
+                        fragmentStartBeat: 0,
+                        fragmentEndBeat: 6 + 1e-6,
+                        loopEnabled: true,
+                        loopLength: 4,
+                    },
+                ],
+            })
+        ).not.toBeNull();
+    });
 });

@@ -2507,5 +2507,74 @@ describe('flattenComp', () => {
         expect(midiStore.value!.notesByClipId[loopedFragments[0]!.id]).toMatchObject([
             { pitch: 64, startBeat: 0.5, duration: 1 },
         ]);
+
+        // 3. Looped MIDI comp clip carrying non-finite loopLength: Infinity
+        const infiniteLoopLenClip = ClipDummy.create({
+            id: 'midi-looped-inf-len',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 4,
+            loopEnabled: true,
+            loopLength: Number.POSITIVE_INFINITY,
+        });
+        seedTrack([infiniteLoopLenClip], 'midi');
+        midiStore.set({
+            notesByClipId: {
+                [infiniteLoopLenClip.id]: [{ id: 'n-inf-len', pitch: 67, startBeat: 1, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        seedLane(
+            [{ id: 'take-inf-len', clipId: infiniteLoopLenClip.id, startBeat: 0, endBeat: 4 }],
+            [{ startBeat: 0, endBeat: 4, takeId: 'take-inf-len' }]
+        );
+
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        const infLenFragments = liveClips();
+        expect(infLenFragments).toHaveLength(1);
+        expect(midiStore.value!.notesByClipId[infLenFragments[0]!.id]).toMatchObject([
+            { pitch: 67, startBeat: 1, duration: 1 },
+        ]);
+
+        // 4. Base-gap looped MIDI clip carrying non-finite loopOriginBeat: NaN
+        const takeLeadClip = ClipDummy.create({
+            id: 'midi-take-lead',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 4,
+        });
+        const baseGapNanOriginClip = ClipDummy.create({
+            id: 'midi-base-gap-nan-origin',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 4,
+            endBeat: 8,
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: Number.NaN,
+        });
+        seedTrack([takeLeadClip, baseGapNanOriginClip], 'midi');
+        midiStore.set({
+            notesByClipId: {
+                [takeLeadClip.id]: [{ id: 'n-lead', pitch: 60, startBeat: 0.5, duration: 1, velocity: 100 }],
+                [baseGapNanOriginClip.id]: [{ id: 'n-gap', pitch: 72, startBeat: 1, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        seedLane(
+            [{ id: 'take-lead', clipId: takeLeadClip.id, startBeat: 0, endBeat: 4 }],
+            [{ startBeat: 0, endBeat: 4, takeId: 'take-lead' }]
+        );
+
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        const gapFragments = liveClips();
+        expect(gapFragments).toHaveLength(2);
+        expect(midiStore.value!.notesByClipId[gapFragments[1]!.id]).toMatchObject([
+            { pitch: 72, startBeat: 1, duration: 1 },
+        ]);
     });
 });

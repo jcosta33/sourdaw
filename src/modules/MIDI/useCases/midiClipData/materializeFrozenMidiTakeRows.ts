@@ -369,7 +369,7 @@ function hasPartialOrDroppedSubToleranceControls(
         return false;
     }
     const lastWindowEnd = Math.min(geometry.lastRepeatEndInSource, readEnd);
-    if (Math.abs(headBeat - lastWindowEnd) <= SAME_BEAT_TOLERANCE) {
+    if (headBeat >= lastWindowEnd - SAME_BEAT_TOLERANCE) {
         return repeatEmitsControls(input, lastRepeat);
     }
     return false;
