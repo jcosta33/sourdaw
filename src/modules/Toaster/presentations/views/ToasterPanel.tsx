@@ -145,7 +145,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
     const grooveState = useStore(grooveTemplateStore, defaultGrooveTemplateState);
     const selectedTrackId = trackState?.selectedTrackId ?? null;
     const [presetQuery, setPresetQuery] = useState('');
-    const [viewLevel, setViewLevel] = useState<'simple' | 'full'>('simple');
+    const [section, setSection] = useState<'Kits' | 'Pad' | 'Pattern' | 'Mixer'>('Kits');
     const [eucHits, setEucHits] = useState(4);
     const [eucSteps, setEucSteps] = useState(16);
     const [grooveAmountPreview, setGrooveAmountPreview] = useState<GrooveAmountPreview | null>(null);
@@ -386,467 +386,82 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
     }
 
     return (
-        <div className="toaster-faceplate @container flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-[26px] p-3">
-            <Row justify="end" gap={2} shrink={false}>
-                <label htmlFor={`toaster-view-${deviceId}`} className="text-[10px] text-muted-foreground">
-                    View
-                </label>
-                <DawCompactSelect
-                    id={`toaster-view-${deviceId}`}
-                    aria-label="Toaster view"
-                    value={viewLevel}
-                    onChange={(event) => {
-                        const level = event.target.value;
-                        if (level === 'simple' || level === 'full') {
-                            setViewLevel(level);
-                        }
-                    }}
-                >
-                    <option value="simple">Simple</option>
-                    <option value="full">Full</option>
-                </DawCompactSelect>
-            </Row>
-            <div
-                className={cn(
-                    'grid min-h-0 flex-1 auto-rows-max content-start items-start gap-3 overflow-y-auto overscroll-contain px-0.5 pb-1',
-                    viewLevel === 'full'
-                        ? '@[42rem]:grid-cols-[minmax(19rem,1fr)_minmax(0,1.25fr)] @[66rem]:grid-cols-[minmax(19rem,1fr)_minmax(0,1.25fr)_minmax(15rem,0.7fr)]'
-                        : '@[40rem]:grid-cols-[minmax(0,0.75fr)_minmax(19rem,1fr)] @[60rem]:grid-cols-[minmax(0,0.68fr)_minmax(19rem,1.3fr)_minmax(15rem,0.8fr)]'
-                )}
-                role="region"
-                aria-label="Toaster controls"
-            >
-                <Stack gap={3} className={viewLevel === 'full' ? 'min-w-0' : 'contents'}>
-                    <SectionCard title="Kit shelf" detail="Find and load a kit.">
-                        <Row as="label" gap={2} className="toaster-window px-3 py-2">
-                            <input
-                                value={presetQuery}
-                                onChange={(event) => setPresetQuery(event.target.value)}
-                                placeholder="Find a loaf"
-                                className="min-w-0 flex-1 bg-transparent text-[11px] text-foreground outline-none placeholder:text-muted-foreground/45"
-                                aria-label="Search Toaster kits"
-                            />
-                        </Row>
-                        <Stack
-                            gap={2}
-                            className="max-h-48 overflow-y-auto p-0.5"
-                            role="region"
-                            aria-label="Kit results"
-                        >
-                            {visiblePresets.map((preset) => {
-                                const active = preset.name === kit.name;
-                                return (
-                                    <Button
-                                        variant="bare"
-                                        size="bare"
-                                        key={preset.id}
-                                        type="button"
-                                        aria-pressed={active}
-                                        aria-label={`Load kit ${preset.name}`}
-                                        className={`toaster-window flex flex-col items-start gap-1 px-3 py-2 text-left whitespace-normal wrap-anywhere transition-all ${
-                                            active
-                                                ? 'border-white/18 bg-white/[0.03]'
-                                                : 'hover:border-white/12 hover:bg-white/[0.02]'
-                                        }`}
-                                        onClick={() => handleLoadPreset(preset.id)}
-                                    >
-                                        <Row justify="between" align="baseline" wrap gap={2} className="w-full">
-                                            <span className="text-[11px] font-medium text-foreground">
-                                                {preset.name}
-                                            </span>
-                                            <span className="text-[8px] uppercase tracking-wide text-muted-foreground/60">
-                                                {preset.tags[1] ?? 'kit'}
-                                            </span>
-                                        </Row>
-                                        <span className="text-[9px] leading-4 text-muted-foreground">
-                                            {preset.description}
-                                        </span>
-                                    </Button>
-                                );
-                            })}
-                        </Stack>
-                    </SectionCard>
-
-                    <SectionCard title="Pad bay">
-                        <Row justify="between" wrap gap={2}>
-                            <Row align="center" gap={1.5}>
-                                <DawPluginToggle
-                                    pressed={is16Levels}
-                                    tone="peach"
-                                    size="xs"
-                                    onClick={handleToggle16Levels}
-                                    aria-label="16 Levels mode"
-                                >
-                                    16 Levels
-                                </DawPluginToggle>
-                                {is16Levels ? (
-                                    <DawCompactSelect
-                                        size="micro"
-                                        value={sixteenLevelsTarget}
-                                        onChange={(event) =>
-                                            setSixteenLevelsTarget(event.target.value as SixteenLevelsTarget)
-                                        }
-                                        aria-label="16 Levels target"
-                                    >
-                                        <option value="tune">Tune</option>
-                                        <option value="velocity">Velocity</option>
-                                        <option value="decay">Decay</option>
-                                        <option value="filter">Filter</option>
-                                    </DawCompactSelect>
-                                ) : null}
-                            </Row>
-                            <Row align="center" gap={1.5}>
-                                <DawPluginToggle
-                                    pressed={isRepeatActive}
-                                    tone="amber"
-                                    size="xs"
-                                    onClick={handleToggleRepeat}
-                                    aria-label="Note repeat mode"
-                                >
-                                    Repeat
-                                </DawPluginToggle>
-                                {isRepeatActive ? (
-                                    <DawCompactSelect
-                                        size="micro"
-                                        value={repeatRate}
-                                        onChange={(event) => setRepeatRate(event.target.value as NoteRepeatRate)}
-                                        aria-label="Note repeat rate"
-                                    >
-                                        <option value="1/4">1/4</option>
-                                        <option value="1/8">1/8</option>
-                                        <option value="1/16">1/16</option>
-                                        <option value="1/32">1/32</option>
-                                        <option value="1/4t">1/4T</option>
-                                        <option value="1/8t">1/8T</option>
-                                        <option value="1/16t">1/16T</option>
-                                        <option value="1/32t">1/32T</option>
-                                    </DawCompactSelect>
-                                ) : null}
-                            </Row>
-                        </Row>
-                        <PadGrid
-                            pads={kit.pads}
-                            selectedIndex={selectedPadIndex}
-                            onSelectPad={(index) => selectPad(deviceId, index)}
-                            onTriggerPad={triggerPad}
-                            sixteenLevelsTarget={is16Levels ? sixteenLevelsTarget : null}
-                            targetPadName={selectedPad?.name}
-                            onReleasePad={releasePad}
-                        />
-
-                        {viewLevel === 'full' ? (
-                            <>
-                                <Row gap={3} className="toaster-window px-3 py-3">
-                                    <Row
-                                        justify="center"
-                                        shrink={false}
-                                        className="size-12 rounded-[16px] border"
-                                        style={{
-                                            background: `linear-gradient(180deg, ${selectedPad.color}33, rgba(0,0,0,0.18))`,
-                                            borderColor: `${selectedPad.color}66`,
-                                            boxShadow: `0 0 18px ${selectedPad.color}22`,
-                                        }}
-                                    >
-                                        <span className="text-[11px] font-semibold text-white/82">
-                                            {selectedPadIndex + 1}
-                                        </span>
-                                    </Row>
-                                    <div className="min-w-0">
-                                        <div className="wrap-anywhere text-[12px] font-semibold text-foreground">
-                                            {selectedPad.name}
-                                        </div>
-                                        <div className="wrap-anywhere text-[9px] uppercase tracking-wide text-muted-foreground/60">
-                                            {selectedPad.engineType.replaceAll('-', ' ')}
-                                        </div>
-                                    </div>
-                                </Row>
-
-                                <Grid cols={3} gapX={2} gapY={3}>
-                                    <Knob
-                                        value={selectedPad.decay}
-                                        onChange={(value) =>
-                                            setToasterPadParam(deviceId, selectedPadIndex, 'decay', value)
-                                        }
-                                        label="Hit"
-                                        min={0}
-                                        max={1}
-                                        step={0.01}
-                                        defaultValue={0.5}
-                                        readout={`${Math.round(selectedPad.decay * 100)}%`}
-                                    />
-                                    <Knob
-                                        value={selectedPad.tone}
-                                        onChange={(value) =>
-                                            setToasterPadParam(deviceId, selectedPadIndex, 'tone', value)
-                                        }
-                                        label="Tone"
-                                        min={0}
-                                        max={1}
-                                        step={0.01}
-                                        defaultValue={0.5}
-                                        readout={`${Math.round(selectedPad.tone * 100)}%`}
-                                    />
-                                    <Knob
-                                        value={selectedPad.drive}
-                                        onChange={(value) =>
-                                            setToasterPadParam(deviceId, selectedPadIndex, 'drive', value)
-                                        }
-                                        label="Crunch"
-                                        min={0}
-                                        max={10}
-                                        step={0.1}
-                                        defaultValue={0}
-                                        readout={selectedPad.drive.toFixed(1)}
-                                    />
-                                    <Knob
-                                        value={selectedPad.volume}
-                                        onChange={(value) =>
-                                            setToasterPadParam(deviceId, selectedPadIndex, 'volume', value)
-                                        }
-                                        label="Level"
-                                        min={0}
-                                        max={1}
-                                        step={0.01}
-                                        defaultValue={0.8}
-                                        readout={`${Math.round(selectedPad.volume * 100)}%`}
-                                    />
-                                    <Knob
-                                        value={selectedPad.pan}
-                                        onChange={(value) =>
-                                            setToasterPadParam(deviceId, selectedPadIndex, 'pan', value)
-                                        }
-                                        label="Pan"
-                                        min={-1}
-                                        max={1}
-                                        step={0.01}
-                                        defaultValue={0}
-                                        readout={selectedPad.pan.toFixed(2)}
-                                    />
-                                    <Knob
-                                        value={selectedPad.filterCutoff}
-                                        onChange={(value) =>
-                                            setToasterPadParam(deviceId, selectedPadIndex, 'filterCutoff', value)
-                                        }
-                                        label="Bright"
-                                        min={MIN_AUDIBLE_FREQ_HZ}
-                                        max={MAX_AUDIBLE_FREQ_HZ}
-                                        step={10}
-                                        defaultValue={MAX_AUDIBLE_FREQ_HZ}
-                                        readout={
-                                            selectedPad.filterCutoff >= 1000
-                                                ? `${(selectedPad.filterCutoff / 1000).toFixed(1)}k`
-                                                : `${selectedPad.filterCutoff.toFixed(0)}`
-                                        }
-                                    />
-                                </Grid>
-                            </>
-                        ) : null}
-                    </SectionCard>
-                </Stack>
-
-                {viewLevel === 'full' ? (
-                    <Stack as="section" gap={3} className="min-w-0">
-                        <Row align="start" justify="between" wrap gap={3}>
-                            <Stack gap={2}>
-                                <div className="text-[8px] uppercase tracking-[0.26em] text-[var(--color-accent-peach)]/70">
-                                    Pattern story
-                                </div>
-                                <div className="text-[16px] font-semibold text-foreground">{kit.name}</div>
-                            </Stack>
-
-                            <Row align="stretch" justify="end" wrap gap={2}>
-                                {kit.patterns.length > 1 ? (
-                                    <Stack
-                                        gap={1}
-                                        className="toaster-window min-w-[94px] px-3 py-2"
-                                        role="group"
-                                        aria-label="Active pattern"
-                                    >
-                                        <div className="text-[8px] uppercase tracking-[0.2em] text-muted-foreground/60">
-                                            Pattern
-                                        </div>
-                                        <Row align="stretch" wrap gap={1}>
-                                            {kit.patterns.map((pattern) => (
-                                                <DawPluginChip
-                                                    key={pattern.id}
-                                                    active={pattern.id === kit.activePatternId}
-                                                    tone="peach"
-                                                    size="sm"
-                                                    aria-pressed={pattern.id === kit.activePatternId}
-                                                    onClick={() => handleSelectPattern(pattern.id)}
-                                                >
-                                                    {pattern.name}
-                                                </DawPluginChip>
-                                            ))}
-                                        </Row>
-                                    </Stack>
-                                ) : (
-                                    <DawPluginMetricTile
-                                        className="toaster-window min-w-[94px]"
-                                        label="Pattern"
-                                        value={activePattern?.name ?? 'A1'}
-                                        detail="Current lane"
-                                    />
-                                )}
-                                <DawPluginMetricTile
-                                    className="toaster-window min-w-[94px]"
-                                    label="Step"
-                                    value={`${currentStep + 1}`}
-                                    detail="Playback cursor"
-                                />
-                                <DawPluginMetricTile
-                                    className="toaster-window min-w-[94px]"
-                                    label="Swing"
-                                    value={`${Math.round(kit.swing * 100)}%`}
-                                    detail="Groove push"
-                                />
-                                <DawPluginMetricTile
-                                    className="toaster-window min-w-[94px]"
-                                    label="Voices"
-                                    value={`${activeVoices}`}
-                                    detail="Live hits"
-                                />
-                            </Row>
-                        </Row>
-
-                        <SectionCard
-                            title="Pattern morph"
-                            detail="The selected pattern is A; choose a different B target."
-                        >
-                            <Row align="center" wrap gap={2}>
-                                <DawPluginChip
-                                    type="button"
-                                    tone="peach"
-                                    size="sm"
-                                    onClick={() => {
-                                        void copyMorphTargetPattern(deviceId).then((committed) => {
-                                            setMorphFailure(committed ? null : 'Could not create the B copy.');
-                                        });
-                                    }}
-                                >
-                                    Copy selected pattern as B
-                                </DawPluginChip>
-                                <label
-                                    className="text-[10px] text-muted-foreground"
-                                    htmlFor={`toaster-morph-target-${deviceId}`}
-                                >
-                                    B target
-                                </label>
-                                <DawCompactSelect
-                                    id={`toaster-morph-target-${deviceId}`}
-                                    aria-label="Morph B target"
-                                    value={morph.targetPatternId ?? ''}
-                                    onChange={(event) => {
-                                        void setMorphTarget(deviceId, event.target.value || null).then((committed) => {
-                                            setMorphFailure(committed ? null : 'Could not select the B target.');
-                                        });
-                                    }}
-                                >
-                                    <option value="">Choose a pattern</option>
-                                    {kit.patterns.map((pattern) => (
-                                        <option
-                                            key={pattern.id}
-                                            value={pattern.id}
-                                            disabled={pattern.id === kit.activePatternId}
-                                        >
-                                            {pattern.name}
-                                            {pattern.id === kit.activePatternId ? ' (selected for editing)' : ''}
-                                        </option>
-                                    ))}
-                                </DawCompactSelect>
-                                <DawPluginChip
-                                    type="button"
-                                    active={morph.enabled}
-                                    disabled={!morph.targetPatternId || morph.targetPatternId === kit.activePatternId}
-                                    aria-pressed={morph.enabled}
-                                    tone="peach"
-                                    size="sm"
-                                    onClick={() => {
-                                        void toggleMorph(deviceId).then((committed) => {
-                                            setMorphFailure(committed ? null : 'Could not change morph playback.');
-                                        });
-                                    }}
-                                >
-                                    {morph.enabled ? 'Morph on' : 'Morph off'}
-                                </DawPluginChip>
-                            </Row>
-                            <label
-                                className="text-[10px] text-muted-foreground"
-                                htmlFor={`toaster-morph-position-${deviceId}`}
+        <div
+            className="toaster-faceplate @container min-h-full min-w-0 rounded-[26px] p-3"
+            role="region"
+            aria-label="Toaster controls"
+            tabIndex={0}
+        >
+            <div className="grid auto-rows-max items-start gap-3 @[42rem]:grid-cols-[minmax(19rem,1fr)_minmax(0,1fr)] @[60rem]:grid-cols-[minmax(19rem,1.2fr)_minmax(15rem,0.8fr)_minmax(0,1fr)]">
+                <SectionCard title="Pad bay">
+                    <Row justify="between" wrap gap={2}>
+                        <Row align="center" gap={1.5}>
+                            <DawPluginToggle
+                                pressed={is16Levels}
+                                tone="peach"
+                                size="xs"
+                                onClick={handleToggle16Levels}
+                                aria-label="16 Levels mode"
                             >
-                                Position {Math.round(morph.position * 100)}%
-                            </label>
-                            <Input
-                                id={`toaster-morph-position-${deviceId}`}
-                                type="range"
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                value={morph.position}
-                                disabled={!morph.targetPatternId || morph.targetPatternId === kit.activePatternId}
-                                onChange={(event) => {
-                                    void setMorphPosition(deviceId, Number(event.target.value)).then((committed) => {
-                                        setMorphFailure(committed ? null : 'Could not change morph position.');
-                                    });
-                                }}
-                            />
-                            <DawInlineHint>
-                                To edit B, select it in the Pattern menu. Morph turns off while B is selected; select A
-                                again and turn morph back on to hear A → B.
-                            </DawInlineHint>
-                            {morphFailure ? (
-                                <div role="alert" className="text-[10px] text-destructive">
-                                    {morphFailure}
-                                </div>
+                                16 Levels
+                            </DawPluginToggle>
+                            {is16Levels ? (
+                                <DawCompactSelect
+                                    size="micro"
+                                    value={sixteenLevelsTarget}
+                                    onChange={(event) =>
+                                        setSixteenLevelsTarget(event.target.value as SixteenLevelsTarget)
+                                    }
+                                    aria-label="16 Levels target"
+                                >
+                                    <option value="tune">Tune</option>
+                                    <option value="velocity">Velocity</option>
+                                    <option value="decay">Decay</option>
+                                    <option value="filter">Filter</option>
+                                </DawCompactSelect>
                             ) : null}
-                        </SectionCard>
-
-                        <div className="toaster-window min-h-0 shrink-0 overflow-auto p-3">
-                            {activePattern ? (
-                                <StepSequencer
-                                    pattern={activePattern}
-                                    pads={kit.pads}
-                                    currentStep={currentStep}
-                                    isPlaying={isPlaying}
-                                    onToggleStep={(trackId, stepIndex) => toggleStep(deviceId, trackId, stepIndex)}
-                                    onSetVelocity={(trackId, stepIndex, vel) =>
-                                        setStepVelocity(deviceId, trackId, stepIndex, vel)
-                                    }
-                                    onSetSoundLock={(trackId, stepIndex, engine) =>
-                                        setSoundLock(deviceId, trackId, stepIndex, engine)
-                                    }
-                                    onSetRetrigger={(trackId, stepIndex, count) =>
-                                        setStepRetrigger(deviceId, trackId, stepIndex, count)
-                                    }
-                                    onSetCondition={(trackId, stepIndex, condition) =>
-                                        setStepCondition(deviceId, trackId, stepIndex, condition)
-                                    }
-                                    onSetProbability={(trackId, stepIndex, prob) =>
-                                        setStepProbability(deviceId, trackId, stepIndex, prob)
-                                    }
-                                    onSetMicroTiming={(trackId, stepIndex, mt) =>
-                                        setStepMicroTiming(deviceId, trackId, stepIndex, mt)
-                                    }
-                                />
+                        </Row>
+                        <Row align="center" gap={1.5}>
+                            <DawPluginToggle
+                                pressed={isRepeatActive}
+                                tone="amber"
+                                size="xs"
+                                onClick={handleToggleRepeat}
+                                aria-label="Note repeat mode"
+                            >
+                                Repeat
+                            </DawPluginToggle>
+                            {isRepeatActive ? (
+                                <DawCompactSelect
+                                    size="micro"
+                                    value={repeatRate}
+                                    onChange={(event) => setRepeatRate(event.target.value as NoteRepeatRate)}
+                                    aria-label="Note repeat rate"
+                                >
+                                    <option value="1/4">1/4</option>
+                                    <option value="1/8">1/8</option>
+                                    <option value="1/16">1/16</option>
+                                    <option value="1/32">1/32</option>
+                                    <option value="1/4t">1/4T</option>
+                                    <option value="1/8t">1/8T</option>
+                                    <option value="1/16t">1/16T</option>
+                                    <option value="1/32t">1/32T</option>
+                                </DawCompactSelect>
                             ) : null}
-                        </div>
-                    </Stack>
-                ) : null}
-
-                <Stack
-                    gap={3}
-                    className={cn(
-                        'min-w-0',
-                        viewLevel === 'full'
-                            ? '@[42rem]:col-span-2 @[66rem]:col-span-1'
-                            : '@[40rem]:col-span-2 @[40rem]:grid @[40rem]:grid-cols-2 @[60rem]:col-span-1 @[60rem]:flex'
-                    )}
-                >
-                    <SectionCard
-                        title="Transport"
-                        detail="Keep the rhythm tools tight and ready."
-                        className={viewLevel === 'simple' ? 'gap-1.5' : undefined}
-                    >
+                        </Row>
+                    </Row>
+                    <PadGrid
+                        pads={kit.pads}
+                        selectedIndex={selectedPadIndex}
+                        onSelectPad={(index) => selectPad(deviceId, index)}
+                        onTriggerPad={triggerPad}
+                        sixteenLevelsTarget={is16Levels ? sixteenLevelsTarget : null}
+                        targetPadName={selectedPad?.name}
+                        onReleasePad={releasePad}
+                    />
+                </SectionCard>
+                <Stack gap={3} className="min-w-0">
+                    <SectionCard title="Transport" detail="Keep the rhythm tools tight and ready.">
                         <Row wrap gap={2}>
                             <DawPluginChip
                                 active={isPlaying}
@@ -885,6 +500,25 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                                 To timeline
                             </DawPluginChip>
                         </Row>
+                        <Row align="center" wrap gap={1} role="group" aria-label="Active pattern">
+                            <span className="text-[10px] text-muted-foreground">Pattern</span>
+                            {kit.patterns.length > 1 ? (
+                                kit.patterns.map((pattern) => (
+                                    <DawPluginChip
+                                        key={pattern.id}
+                                        active={pattern.id === kit.activePatternId}
+                                        tone="peach"
+                                        size="sm"
+                                        aria-pressed={pattern.id === kit.activePatternId}
+                                        onClick={() => handleSelectPattern(pattern.id)}
+                                    >
+                                        {pattern.name}
+                                    </DawPluginChip>
+                                ))
+                            ) : (
+                                <span className="text-[10px] text-foreground">{activePattern?.name ?? 'A1'}</span>
+                            )}
+                        </Row>
                         <DawInlineHint>
                             Play sounds the pattern live only. To timeline writes it to the arrangement for export and
                             native playback.
@@ -902,104 +536,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                             {activeVoices} voices
                         </DawPluginLed>
                     </SectionCard>
-
-                    {viewLevel === 'full' ? (
-                        <>
-                            <SectionCard title="Pad mixer" detail="Per-pad level, pan, mute, and solo.">
-                                <PadMixer pads={kit.pads} onPadParam={handlePadParam} />
-                            </SectionCard>
-
-                            <SectionCard
-                                title="Fill tools"
-                                detail="Euclid stays playful instead of turning into a spreadsheet."
-                            >
-                                <Row wrap gap={2}>
-                                    <Input
-                                        type="number"
-                                        value={eucHits}
-                                        onChange={(event) =>
-                                            setEucHits(Math.max(0, Math.min(32, Number(event.target.value))))
-                                        }
-                                        className="toaster-window h-9 w-14 px-2 text-center text-[11px] text-foreground outline-none"
-                                    />
-                                    <span className="text-[10px] text-muted-foreground">of</span>
-                                    <Input
-                                        type="number"
-                                        value={eucSteps}
-                                        onChange={(event) =>
-                                            setEucSteps(Math.max(1, Math.min(64, Number(event.target.value))))
-                                        }
-                                        className="toaster-window h-9 w-14 px-2 text-center text-[11px] text-foreground outline-none"
-                                    />
-                                    <DawPluginChip
-                                        tone="peach"
-                                        size="sm"
-                                        className="border-[var(--color-accent-peach)]/60 bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)]"
-                                        onClick={() =>
-                                            applyEuclideanToTrack(deviceId, selectedPadIndex, eucHits, eucSteps, 0)
-                                        }
-                                    >
-                                        Toast
-                                    </DawPluginChip>
-                                </Row>
-                            </SectionCard>
-                        </>
-                    ) : null}
-
-                    {viewLevel === 'full' ? (
-                        <SectionCard title="Groove" detail="Assign timing to the active pattern.">
-                            <Stack
-                                as="label"
-                                gap={1}
-                                className="text-[9px] uppercase tracking-[0.16em] text-muted-foreground"
-                            >
-                                Template
-                                <DawCompactSelect
-                                    aria-label="Pattern groove template"
-                                    value={assignedGrooveTemplateId}
-                                    disabled={!canAssignGroove}
-                                    onChange={(event) => {
-                                        setGrooveAmountPreview(null);
-                                        handleAssignGroove(event.target.value, assignedGrooveAmount);
-                                    }}
-                                    className="toaster-window h-8 px-2 text-[10px] normal-case tracking-normal text-foreground outline-none"
-                                >
-                                    {grooveState.templates.map((template) => (
-                                        <option key={template.id} value={template.id}>
-                                            {template.name}
-                                        </option>
-                                    ))}
-                                </DawCompactSelect>
-                            </Stack>
-                            <Stack
-                                as="label"
-                                gap={1}
-                                className="text-[9px] uppercase tracking-[0.16em] text-muted-foreground"
-                            >
-                                Amount {Math.round(displayedGrooveAmount * 100)}%
-                                <input
-                                    aria-label="Pattern groove amount"
-                                    type="range"
-                                    min={0}
-                                    max={1}
-                                    step={0.01}
-                                    value={displayedGrooveAmount}
-                                    disabled={!canAssignGroove}
-                                    onChange={(event) => previewGrooveAmount(Number(event.target.value))}
-                                    onPointerUp={commitGrooveAmount}
-                                    onPointerCancel={() => setGrooveAmountPreview(null)}
-                                    onKeyUp={commitGrooveAmount}
-                                    onBlur={commitGrooveAmount}
-                                    className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-[var(--color-accent-peach)]"
-                                />
-                            </Stack>
-                        </SectionCard>
-                    ) : null}
-                    <SectionCard
-                        title="Macros"
-                        detail="Master motion and room stay within reach."
-                        className={viewLevel === 'simple' ? 'gap-1.5' : undefined}
-                    >
+                    <SectionCard title="Macros" detail="Master motion and room stay within reach.">
                         <Grid cols={3} gapX={2} gapY={3}>
                             <Knob
                                 value={kit.swing}
@@ -1054,6 +591,435 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                             />
                         </Grid>
                     </SectionCard>
+                </Stack>
+                <Stack gap={3} className="min-w-0">
+                    <div className="text-[12px] font-semibold text-foreground">{kit.name}</div>
+                    <Row gap={1} wrap role="group" aria-label="Toaster sections">
+                        {(['Kits', 'Pad', 'Pattern', 'Mixer'] as const).map((name) => (
+                            <DawPluginChip
+                                key={name}
+                                type="button"
+                                size="sm"
+                                tone="peach"
+                                active={section === name}
+                                aria-pressed={section === name}
+                                onClick={() => setSection(name)}
+                            >
+                                {name}
+                            </DawPluginChip>
+                        ))}
+                    </Row>
+                    {section === 'Kits' ? (
+                        <SectionCard title="Kit shelf" detail="Find and load a kit.">
+                            <Row as="label" gap={2} className="toaster-window px-3 py-2">
+                                <input
+                                    value={presetQuery}
+                                    onChange={(event) => setPresetQuery(event.target.value)}
+                                    placeholder="Find a loaf"
+                                    className="min-w-0 flex-1 bg-transparent text-[11px] text-foreground outline-none placeholder:text-muted-foreground/45"
+                                    aria-label="Search Toaster kits"
+                                />
+                            </Row>
+                            <Stack gap={2} className="p-0.5" role="region" aria-label="Kit results">
+                                {visiblePresets.map((preset) => {
+                                    const active = preset.name === kit.name;
+                                    return (
+                                        <Button
+                                            variant="bare"
+                                            size="bare"
+                                            key={preset.id}
+                                            type="button"
+                                            aria-pressed={active}
+                                            aria-label={`Load kit ${preset.name}`}
+                                            className={`toaster-window flex flex-col items-start gap-1 px-3 py-2 text-left whitespace-normal wrap-anywhere transition-all ${
+                                                active
+                                                    ? 'border-white/18 bg-white/[0.03]'
+                                                    : 'hover:border-white/12 hover:bg-white/[0.02]'
+                                            }`}
+                                            onClick={() => handleLoadPreset(preset.id)}
+                                        >
+                                            <Row justify="between" align="baseline" wrap gap={2} className="w-full">
+                                                <span className="text-[11px] font-medium text-foreground">
+                                                    {preset.name}
+                                                </span>
+                                                <span className="text-[8px] uppercase tracking-wide text-muted-foreground/60">
+                                                    {preset.tags[1] ?? 'kit'}
+                                                </span>
+                                            </Row>
+                                            <span className="text-[9px] leading-4 text-muted-foreground">
+                                                {preset.description}
+                                            </span>
+                                        </Button>
+                                    );
+                                })}
+                            </Stack>
+                        </SectionCard>
+                    ) : null}
+                    {section === 'Pad' ? (
+                        <SectionCard title="Selected pad">
+                            <Row gap={3} className="toaster-window px-3 py-3">
+                                <Row
+                                    justify="center"
+                                    shrink={false}
+                                    className="size-12 rounded-[16px] border"
+                                    style={{
+                                        background: `linear-gradient(180deg, ${selectedPad.color}33, rgba(0,0,0,0.18))`,
+                                        borderColor: `${selectedPad.color}66`,
+                                        boxShadow: `0 0 18px ${selectedPad.color}22`,
+                                    }}
+                                >
+                                    <span className="text-[11px] font-semibold text-white/82">
+                                        {selectedPadIndex + 1}
+                                    </span>
+                                </Row>
+                                <div className="min-w-0">
+                                    <div className="wrap-anywhere text-[12px] font-semibold text-foreground">
+                                        {selectedPad.name}
+                                    </div>
+                                    <div className="wrap-anywhere text-[9px] uppercase tracking-wide text-muted-foreground/60">
+                                        {selectedPad.engineType.replaceAll('-', ' ')}
+                                    </div>
+                                </div>
+                            </Row>
+
+                            <Grid cols={3} gapX={2} gapY={3}>
+                                <Knob
+                                    value={selectedPad.decay}
+                                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'decay', value)}
+                                    label="Hit"
+                                    min={0}
+                                    max={1}
+                                    step={0.01}
+                                    defaultValue={0.5}
+                                    readout={`${Math.round(selectedPad.decay * 100)}%`}
+                                />
+                                <Knob
+                                    value={selectedPad.tone}
+                                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'tone', value)}
+                                    label="Tone"
+                                    min={0}
+                                    max={1}
+                                    step={0.01}
+                                    defaultValue={0.5}
+                                    readout={`${Math.round(selectedPad.tone * 100)}%`}
+                                />
+                                <Knob
+                                    value={selectedPad.drive}
+                                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'drive', value)}
+                                    label="Crunch"
+                                    min={0}
+                                    max={10}
+                                    step={0.1}
+                                    defaultValue={0}
+                                    readout={selectedPad.drive.toFixed(1)}
+                                />
+                                <Knob
+                                    value={selectedPad.volume}
+                                    onChange={(value) =>
+                                        setToasterPadParam(deviceId, selectedPadIndex, 'volume', value)
+                                    }
+                                    label="Level"
+                                    min={0}
+                                    max={1}
+                                    step={0.01}
+                                    defaultValue={0.8}
+                                    readout={`${Math.round(selectedPad.volume * 100)}%`}
+                                />
+                                <Knob
+                                    value={selectedPad.pan}
+                                    onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'pan', value)}
+                                    label="Pan"
+                                    min={-1}
+                                    max={1}
+                                    step={0.01}
+                                    defaultValue={0}
+                                    readout={selectedPad.pan.toFixed(2)}
+                                />
+                                <Knob
+                                    value={selectedPad.filterCutoff}
+                                    onChange={(value) =>
+                                        setToasterPadParam(deviceId, selectedPadIndex, 'filterCutoff', value)
+                                    }
+                                    label="Bright"
+                                    min={MIN_AUDIBLE_FREQ_HZ}
+                                    max={MAX_AUDIBLE_FREQ_HZ}
+                                    step={10}
+                                    defaultValue={MAX_AUDIBLE_FREQ_HZ}
+                                    readout={
+                                        selectedPad.filterCutoff >= 1000
+                                            ? `${(selectedPad.filterCutoff / 1000).toFixed(1)}k`
+                                            : `${selectedPad.filterCutoff.toFixed(0)}`
+                                    }
+                                />
+                            </Grid>
+                        </SectionCard>
+                    ) : null}
+                    {section === 'Pattern' ? (
+                        <Stack gap={3} className="min-w-0">
+                            <Stack as="section" gap={3} className="min-w-0">
+                                <Row align="start" justify="between" wrap gap={3}>
+                                    <Stack gap={2}>
+                                        <div className="text-[8px] uppercase tracking-[0.26em] text-[var(--color-accent-peach)]/70">
+                                            Pattern story
+                                        </div>
+                                        <div className="text-[16px] font-semibold text-foreground">{kit.name}</div>
+                                    </Stack>
+
+                                    <Row align="stretch" justify="end" wrap gap={2}>
+                                        <DawPluginMetricTile
+                                            className="toaster-window min-w-[94px]"
+                                            label="Step"
+                                            value={`${currentStep + 1}`}
+                                            detail="Playback cursor"
+                                        />
+                                        <DawPluginMetricTile
+                                            className="toaster-window min-w-[94px]"
+                                            label="Swing"
+                                            value={`${Math.round(kit.swing * 100)}%`}
+                                            detail="Groove push"
+                                        />
+                                        <DawPluginMetricTile
+                                            className="toaster-window min-w-[94px]"
+                                            label="Voices"
+                                            value={`${activeVoices}`}
+                                            detail="Live hits"
+                                        />
+                                    </Row>
+                                </Row>
+
+                                <SectionCard
+                                    title="Pattern morph"
+                                    detail="The selected pattern is A; choose a different B target."
+                                >
+                                    <Row align="center" wrap gap={2}>
+                                        <DawPluginChip
+                                            type="button"
+                                            tone="peach"
+                                            size="sm"
+                                            onClick={() => {
+                                                void copyMorphTargetPattern(deviceId).then((committed) => {
+                                                    setMorphFailure(committed ? null : 'Could not create the B copy.');
+                                                });
+                                            }}
+                                        >
+                                            Copy selected pattern as B
+                                        </DawPluginChip>
+                                        <label
+                                            className="text-[10px] text-muted-foreground"
+                                            htmlFor={`toaster-morph-target-${deviceId}`}
+                                        >
+                                            B target
+                                        </label>
+                                        <DawCompactSelect
+                                            id={`toaster-morph-target-${deviceId}`}
+                                            aria-label="Morph B target"
+                                            value={morph.targetPatternId ?? ''}
+                                            onChange={(event) => {
+                                                void setMorphTarget(deviceId, event.target.value || null).then(
+                                                    (committed) => {
+                                                        setMorphFailure(
+                                                            committed ? null : 'Could not select the B target.'
+                                                        );
+                                                    }
+                                                );
+                                            }}
+                                        >
+                                            <option value="">Choose a pattern</option>
+                                            {kit.patterns.map((pattern) => (
+                                                <option
+                                                    key={pattern.id}
+                                                    value={pattern.id}
+                                                    disabled={pattern.id === kit.activePatternId}
+                                                >
+                                                    {pattern.name}
+                                                    {pattern.id === kit.activePatternId
+                                                        ? ' (selected for editing)'
+                                                        : ''}
+                                                </option>
+                                            ))}
+                                        </DawCompactSelect>
+                                        <DawPluginChip
+                                            type="button"
+                                            active={morph.enabled}
+                                            disabled={
+                                                !morph.targetPatternId || morph.targetPatternId === kit.activePatternId
+                                            }
+                                            aria-pressed={morph.enabled}
+                                            tone="peach"
+                                            size="sm"
+                                            onClick={() => {
+                                                void toggleMorph(deviceId).then((committed) => {
+                                                    setMorphFailure(
+                                                        committed ? null : 'Could not change morph playback.'
+                                                    );
+                                                });
+                                            }}
+                                        >
+                                            {morph.enabled ? 'Morph on' : 'Morph off'}
+                                        </DawPluginChip>
+                                    </Row>
+                                    <label
+                                        className="text-[10px] text-muted-foreground"
+                                        htmlFor={`toaster-morph-position-${deviceId}`}
+                                    >
+                                        Position {Math.round(morph.position * 100)}%
+                                    </label>
+                                    <Input
+                                        id={`toaster-morph-position-${deviceId}`}
+                                        type="range"
+                                        min={0}
+                                        max={1}
+                                        step={0.01}
+                                        value={morph.position}
+                                        disabled={
+                                            !morph.targetPatternId || morph.targetPatternId === kit.activePatternId
+                                        }
+                                        onChange={(event) => {
+                                            void setMorphPosition(deviceId, Number(event.target.value)).then(
+                                                (committed) => {
+                                                    setMorphFailure(
+                                                        committed ? null : 'Could not change morph position.'
+                                                    );
+                                                }
+                                            );
+                                        }}
+                                    />
+                                    <DawInlineHint>
+                                        To edit B, select it in the Pattern menu. Morph turns off while B is selected;
+                                        select A again and turn morph back on to hear A → B.
+                                    </DawInlineHint>
+                                    {morphFailure ? (
+                                        <div role="alert" className="text-[10px] text-destructive">
+                                            {morphFailure}
+                                        </div>
+                                    ) : null}
+                                </SectionCard>
+
+                                <div
+                                    className="toaster-window min-h-0 shrink-0 overflow-x-auto p-3"
+                                    tabIndex={0}
+                                    role="region"
+                                    aria-label="Pattern steps"
+                                >
+                                    {activePattern ? (
+                                        <StepSequencer
+                                            pattern={activePattern}
+                                            pads={kit.pads}
+                                            currentStep={currentStep}
+                                            isPlaying={isPlaying}
+                                            onToggleStep={(trackId, stepIndex) =>
+                                                toggleStep(deviceId, trackId, stepIndex)
+                                            }
+                                            onSetVelocity={(trackId, stepIndex, vel) =>
+                                                setStepVelocity(deviceId, trackId, stepIndex, vel)
+                                            }
+                                            onSetSoundLock={(trackId, stepIndex, engine) =>
+                                                setSoundLock(deviceId, trackId, stepIndex, engine)
+                                            }
+                                            onSetRetrigger={(trackId, stepIndex, count) =>
+                                                setStepRetrigger(deviceId, trackId, stepIndex, count)
+                                            }
+                                            onSetCondition={(trackId, stepIndex, condition) =>
+                                                setStepCondition(deviceId, trackId, stepIndex, condition)
+                                            }
+                                            onSetProbability={(trackId, stepIndex, prob) =>
+                                                setStepProbability(deviceId, trackId, stepIndex, prob)
+                                            }
+                                            onSetMicroTiming={(trackId, stepIndex, mt) =>
+                                                setStepMicroTiming(deviceId, trackId, stepIndex, mt)
+                                            }
+                                        />
+                                    ) : null}
+                                </div>
+                            </Stack>
+                            <SectionCard
+                                title="Fill tools"
+                                detail="Euclid stays playful instead of turning into a spreadsheet."
+                            >
+                                <Row wrap gap={2}>
+                                    <Input
+                                        type="number"
+                                        value={eucHits}
+                                        onChange={(event) =>
+                                            setEucHits(Math.max(0, Math.min(32, Number(event.target.value))))
+                                        }
+                                        className="toaster-window h-9 w-14 px-2 text-center text-[11px] text-foreground outline-none"
+                                    />
+                                    <span className="text-[10px] text-muted-foreground">of</span>
+                                    <Input
+                                        type="number"
+                                        value={eucSteps}
+                                        onChange={(event) =>
+                                            setEucSteps(Math.max(1, Math.min(64, Number(event.target.value))))
+                                        }
+                                        className="toaster-window h-9 w-14 px-2 text-center text-[11px] text-foreground outline-none"
+                                    />
+                                    <DawPluginChip
+                                        tone="peach"
+                                        size="sm"
+                                        className="border-[var(--color-accent-peach)]/60 bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)]"
+                                        onClick={() =>
+                                            applyEuclideanToTrack(deviceId, selectedPadIndex, eucHits, eucSteps, 0)
+                                        }
+                                    >
+                                        Toast
+                                    </DawPluginChip>
+                                </Row>
+                            </SectionCard>
+                            <SectionCard title="Groove" detail="Assign timing to the active pattern.">
+                                <Stack
+                                    as="label"
+                                    gap={1}
+                                    className="text-[9px] uppercase tracking-[0.16em] text-muted-foreground"
+                                >
+                                    Template
+                                    <DawCompactSelect
+                                        aria-label="Pattern groove template"
+                                        value={assignedGrooveTemplateId}
+                                        disabled={!canAssignGroove}
+                                        onChange={(event) => {
+                                            setGrooveAmountPreview(null);
+                                            handleAssignGroove(event.target.value, assignedGrooveAmount);
+                                        }}
+                                        className="toaster-window h-8 px-2 text-[10px] normal-case tracking-normal text-foreground outline-none"
+                                    >
+                                        {grooveState.templates.map((template) => (
+                                            <option key={template.id} value={template.id}>
+                                                {template.name}
+                                            </option>
+                                        ))}
+                                    </DawCompactSelect>
+                                </Stack>
+                                <Stack
+                                    as="label"
+                                    gap={1}
+                                    className="text-[9px] uppercase tracking-[0.16em] text-muted-foreground"
+                                >
+                                    Amount {Math.round(displayedGrooveAmount * 100)}%
+                                    <input
+                                        aria-label="Pattern groove amount"
+                                        type="range"
+                                        min={0}
+                                        max={1}
+                                        step={0.01}
+                                        value={displayedGrooveAmount}
+                                        disabled={!canAssignGroove}
+                                        onChange={(event) => previewGrooveAmount(Number(event.target.value))}
+                                        onPointerUp={commitGrooveAmount}
+                                        onPointerCancel={() => setGrooveAmountPreview(null)}
+                                        onKeyUp={commitGrooveAmount}
+                                        onBlur={commitGrooveAmount}
+                                        className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-[var(--color-accent-peach)]"
+                                    />
+                                </Stack>
+                            </SectionCard>
+                        </Stack>
+                    ) : null}
+                    {section === 'Mixer' ? (
+                        <SectionCard title="Pad mixer" detail="Per-pad level, pan, mute, and solo.">
+                            <PadMixer pads={kit.pads} onPadParam={handlePadParam} />
+                        </SectionCard>
+                    ) : null}
                 </Stack>
             </div>
         </div>

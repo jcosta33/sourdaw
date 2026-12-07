@@ -204,10 +204,8 @@ describe('Toaster real controls', () => {
         ['Crunch', 'drive', 0, 0.1, 'ArrowUp'],
     ] as const)('routes Kick %s keyboard step to its pad field', async (label, key, before, after, arrow) => {
         render(<ToasterPanel deviceId={DEVICE} />);
-        expect(screen.getByRole('combobox', { name: 'Toaster view' })).toHaveValue('simple');
-        expect(screen.getByRole('combobox', { name: 'Toaster view' })).toBeVisible();
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
-        expect(screen.getByRole('combobox', { name: 'Toaster view' })).toHaveValue('full');
+        fireEvent.click(screen.getByRole('button', { name: 'Pad', exact: true }));
+        expect(screen.getByRole('button', { name: 'Pad', exact: true })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: 'Trigger Kick' })).toHaveAttribute('aria-pressed', 'true');
         const previous = state().kit;
         const other = toasterStore.value?.[OTHER];

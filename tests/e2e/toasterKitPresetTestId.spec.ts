@@ -159,11 +159,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
     });
 
     test('Kick step 1 toggles on and Close dismisses Toaster', async ({ page }) => {
-        const view = page.getByRole('combobox', { name: 'Toaster view', exact: true });
-        await expect(view).toBeVisible();
-        await expect(view).toHaveValue('simple');
-        await view.selectOption('full');
-        await expect(view).toHaveValue('full');
+        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
 
         const off = page.getByRole('checkbox', { name: 'Kick step 1, off', exact: true });
         await expect(off).toHaveAttribute('aria-checked', 'false');
@@ -183,8 +179,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         const second = await requireToasterProject(page, { excludeTrackId: first.trackId });
         const selection = { trackId: second.trackId };
         const readTarget = () => readToasterProject(page, selection);
-        const view = page.getByRole('combobox', { name: 'Toaster view', exact: true });
-        await view.selectOption('full');
+        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
         const snare = page.getByRole('button', { name: 'Trigger Snare', exact: true });
         await snare.click();
         await expect(snare).toHaveAttribute('aria-pressed', 'true');

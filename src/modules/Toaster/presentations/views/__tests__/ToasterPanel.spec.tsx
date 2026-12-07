@@ -83,32 +83,32 @@ describe('ToasterPanel', () => {
 
     it('should render without crashing', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
         expect(document.body).toBeTruthy();
     });
 
     it('should handle store state', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
         expect(document.body).toBeTruthy();
     });
 
     it('should render with useCase bindings', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
         expect(document.body).toBeTruthy();
     });
 
     it('should have interactive elements', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
         const buttons = screen.queryAllByRole('button');
         expect(buttons.length).toBeGreaterThanOrEqual(0);
     });
 
     it('loads the selected named factory kit for this device', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Kits', exact: true }));
 
         fireEvent.click(screen.getByRole('button', { name: 'Load kit Sourdough 808' }));
 
@@ -118,7 +118,7 @@ describe('ToasterPanel', () => {
 
     it('keeps Toast a one-shot peach action without pressed state', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         const toast = screen.getByRole('button', { name: 'Toast' });
         expect(toast).not.toHaveAttribute('aria-pressed');
@@ -137,7 +137,7 @@ describe('ToasterPanel', () => {
 
     it('tells the musician Play is session-only and To timeline is what export/native playback sees', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
         expect(
             screen.getByText(
                 'Play sounds the pattern live only. To timeline writes it to the arrangement for export and native playback.'
@@ -154,7 +154,7 @@ describe('ToasterPanel', () => {
             .mockResolvedValueOnce({ ok: true })
             .mockResolvedValueOnce({ ok: false, message: 'Locked project' });
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
         const bake = screen.getByRole('button', { name: 'To timeline' });
         fireEvent.click(bake);
         expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -171,7 +171,7 @@ describe('ToasterPanel', () => {
 
     it('exposes labeled pattern groove assignment controls', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         expect(screen.getByRole('combobox', { name: 'Pattern groove template' })).toBeEnabled();
         expect(screen.getByRole('slider', { name: 'Pattern groove amount' })).toBeEnabled();
@@ -179,7 +179,7 @@ describe('ToasterPanel', () => {
 
     it('disables assignment controls when the pattern consumer identity is invalid', () => {
         render(<ToasterPanel deviceId="" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         expect(screen.getByRole('combobox', { name: 'Pattern groove template' })).toBeDisabled();
         expect(screen.getByRole('slider', { name: 'Pattern groove amount' })).toBeDisabled();
@@ -189,7 +189,7 @@ describe('ToasterPanel', () => {
     it('reports a rejected assignment without throwing from the event handler', async () => {
         mocks.assignToasterPatternGroove.mockRejectedValueOnce(new Error('assignment failed'));
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         fireEvent.change(screen.getByRole('combobox', { name: 'Pattern groove template' }), {
             target: { value: 'groove-builtin-swing-8' },
@@ -200,7 +200,7 @@ describe('ToasterPanel', () => {
 
     it('commits one assignment after a continuous amount drag', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
         const amount = screen.getByRole('slider', { name: 'Pattern groove amount' });
 
         fireEvent.change(amount, { target: { value: '0.8' } });
@@ -221,14 +221,14 @@ describe('ToasterPanel', () => {
 
     it('announces straight timing when the pattern has no assignment', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         expect(screen.getByRole('status')).toHaveTextContent('Straight timing is active; no groove is assigned.');
     });
 
     it('keeps the mode toggles at least 24 pixels high with semantic text', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         for (const name of ['16 Levels mode', 'Note repeat mode']) {
             const toggle = screen.getByRole('button', { name });
@@ -239,7 +239,7 @@ describe('ToasterPanel', () => {
 
     it('toggles 16-levels enters and exits 16-levels session', () => {
         const { unmount } = render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         const toggleButton = screen.getByRole('button', { name: '16 Levels mode' });
         expect(toggleButton).toHaveAttribute('aria-pressed', 'false');
@@ -271,7 +271,7 @@ describe('ToasterPanel', () => {
 
     it('toggling 16-levels triggers 16-levels target on pad click', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         const toggleButton = screen.getByRole('button', { name: '16 Levels mode' });
         fireEvent.click(toggleButton);
@@ -289,7 +289,7 @@ describe('ToasterPanel', () => {
 
     it('toggling note repeat starts and stops note repeat', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         const repeatButton = screen.getByRole('button', { name: 'Note repeat mode' });
         expect(repeatButton).toHaveAttribute('aria-pressed', 'false');
@@ -322,7 +322,7 @@ describe('ToasterPanel', () => {
 
     it('combines 16-levels and note repeat on pad trigger', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
         fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
@@ -373,7 +373,7 @@ describe('ToasterPanel', () => {
 
     it('passes onSetSoundLock to StepSequencer and invokes setSoundLock', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
@@ -387,7 +387,7 @@ describe('ToasterPanel', () => {
 
     it('passes onSetRetrigger to StepSequencer and invokes setStepRetrigger', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
@@ -401,7 +401,7 @@ describe('ToasterPanel', () => {
 
     it('passes onSetCondition to StepSequencer and invokes setStepCondition', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
@@ -415,7 +415,7 @@ describe('ToasterPanel', () => {
 
     it('passes onSetProbability to StepSequencer and invokes setStepProbability', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
@@ -429,7 +429,7 @@ describe('ToasterPanel', () => {
 
     it('passes onSetMicroTiming to StepSequencer and invokes setStepMicroTiming', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
 
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
@@ -441,32 +441,9 @@ describe('ToasterPanel', () => {
         expect(mocks.setStepMicroTiming).toHaveBeenCalledWith('toaster-test', 0, 0, 0.25);
     });
 
-    it('sizes scrollable Full rows to their content and keeps individual cards from shrinking', () => {
-        const { container } = render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
-        expect(screen.getByRole('region', { name: 'Toaster controls' })).toHaveClass('auto-rows-max');
-        const sectionCards = container.querySelectorAll('section.toaster-window.shrink-0');
-        expect(sectionCards.length).toBe(8);
-        for (const title of [
-            'Kit shelf',
-            'Pad bay',
-            'Pattern morph',
-            'Transport',
-            'Pad mixer',
-            'Fill tools',
-            'Groove',
-            'Macros',
-        ]) {
-            const heading = screen.getByText(title);
-            const section = heading.closest('section');
-            expect(section).not.toBeNull();
-            expect(section).toHaveClass('shrink-0', 'toaster-window');
-        }
-    });
-
     it('applies DAW styling classes to the pattern groove amount slider', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Toaster view' }), { target: { value: 'full' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern', exact: true }));
         const slider = screen.getByRole('slider', { name: 'Pattern groove amount' });
         expect(slider).toHaveClass(
             'h-1.5',
