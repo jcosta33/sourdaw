@@ -65,29 +65,35 @@ const mocks = vi.hoisted(() => {
     };
 });
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     cacheAudioBuffer: mocks.cacheAudioBuffer,
+    getAudioContext: () => ({ sampleRate: 48000 }),
 }));
 
-vi.mock('#/modules/Automation/useCases', () => ({
+vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/useCases')>()),
     getAutomationLanes: mocks.getAutomationLanes,
     removeAutomationLane: mocks.removeAutomationLane,
     restoreAutomationLanes: mocks.restoreAutomationLanes,
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: vi.fn(),
     pushUndoEntry: mocks.pushUndoEntry,
 }));
 
-vi.mock('#/modules/Transport/stores', () => ({
+vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Transport/stores')>()),
     DEFAULT_TEMPO_BPM: 120,
     transportStore: mocks.transportStore,
     readSecondsAtBeat: mocks.readSecondsAtBeat,
     readBeatAtSamples: mocks.readBeatAtSamples,
 }));
 
-vi.mock('../../../stores/trackStore', () => ({
+vi.mock('../../../stores/trackStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../stores/trackStore')>()),
     trackStore: mocks.trackStore,
 }));
 
@@ -206,6 +212,7 @@ describe('bounceTrack', () => {
         const expectedBufferId = 'bounce-track-1-1234567890';
         expect(mocks.renderTrackOffline).toHaveBeenCalledWith(sourceTrack, 2, 8, {
             onScheduled: expect.any(Function),
+            onWarning: expect.any(Function),
             includeInserts: true,
             includeSends: false,
             includeAutomation: true,
@@ -558,6 +565,48 @@ describe('bounceTrack', () => {
         expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
     });
 
+    it('forwards options.signal as abortSignal, gates onWarning on current project, and short-circuits if pre-aborted', async () => {
+        const sourceTrack = createAudioTrack();
+        setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+        const preAborted = new AbortController();
+        preAborted.abort();
+
+        const preResult = await bounceTrack('track-1', {
+            includeInserts: false,
+            includeSends: false,
+            includeAutomation: false,
+            normalization: 'off',
+            tailHandling: 'off',
+            destination: 'replace',
+            signal: preAborted.signal,
+        });
+        expect(preResult).toBe(false);
+        expect(mocks.renderTrackOffline).not.toHaveBeenCalled();
+
+        const controller = new AbortController();
+        mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, opts) => {
+            const renderOpts = opts as { abortSignal?: AbortSignal; onWarning?: (message: string) => void };
+            expect(renderOpts.abortSignal).toBe(controller.signal);
+            renderOpts.onWarning?.('Active warning');
+            controller.abort();
+            renderOpts.onWarning?.('Suppressed warning after abort');
+            return createTestAudioBuffer();
+        });
+
+        const didWrite = await bounceTrack('track-1', {
+            includeInserts: false,
+            includeSends: false,
+            includeAutomation: false,
+            normalization: 'off',
+            tailHandling: 'off',
+            destination: 'replace',
+            signal: controller.signal,
+        });
+        expect(didWrite).toBe(false);
+        expect(mocks.notifyUser).toHaveBeenCalledWith('Active warning', 'warning');
+        expect(mocks.notifyUser).not.toHaveBeenCalledWith('Suppressed warning after abort', 'warning');
+    });
+
     it('renders the union span of multiple clips and applies it to a single bounced clip', async () => {
         const renderedBuffer = createTestAudioBuffer();
         // Order the clips so the first sets both the min start and max end; the
@@ -859,6 +908,29 @@ describe('bounceTrack', () => {
             // The wet is baked into the clip now; the retained send would feed
             // the return a second time.
             expect(mocks.trackStore.value?.tracks[0]?.sends).toEqual([]);
+        });
+
+        it('suppresses error notification when renderTrackOffline rejects after AbortSignal cancels the bounce', async () => {
+            const sourceTrack = createAudioTrack({ clips: [createAudioClip({})] });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            const controller = new AbortController();
+            mocks.renderTrackOffline.mockImplementationOnce(async () => {
+                controller.abort();
+                throw new Error('Offline render failed after cancel');
+            });
+
+            const didWrite = await bounceTrack('track-1', {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off',
+                tailHandling: 'off',
+                destination: 'replace',
+                signal: controller.signal,
+            });
+
+            expect(didWrite).toBe(false);
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
         });
     });
 });

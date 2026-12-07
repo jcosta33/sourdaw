@@ -7,7 +7,7 @@ import { appendUnitShardExclusions } from '../vitestUnitShardExclusions';
 const agentSpec = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
 const decoy = 'scripts/__tests__/agentSystemAcceptance.spec.ts';
 const coverageArgs = appendUnitShardExclusions([
-    '--shard=1/4',
+    '--shard=1/6',
     '--coverage',
     '--exclude=scripts/__tests__/resourceGuardStorage.spec.ts',
     '--exclude=scripts/__tests__/resourceGuard.spec.ts',
@@ -49,8 +49,8 @@ function probeConfiguredShard(): Probe {
                 const configured = context.config.sequence.sequencer;
                 const partitions = async (Sequencer, candidates) => {
                     const result = [];
-                    for (const index of [1, 2, 3, 4]) {
-                        context.config.shard = { index, count: 4 };
+                    for (const index of [1, 2, 3, 4, 5, 6]) {
+                        context.config.shard = { index, count: 6 };
                         const shard = await new Sequencer(context).shard(candidates);
                         result.push(shard.map(({ moduleId }) => relative(root, moduleId)));
                     }
@@ -62,8 +62,8 @@ function probeConfiguredShard(): Probe {
                 });
                 const fixture = (path) => ({ moduleId: resolve(root, path) });
                 const peer = (index) => fixture('scripts/__tests__/fixture' + index + '.spec.ts');
-                const withDecoy = [agent, fixture(decoyPath), peer(0), peer(1)];
-                const alreadyLast = [agent, peer(0), peer(5), peer(6)];
+                const withDecoy = [agent, fixture(decoyPath), peer(0), peer(1), peer(2), peer(3)];
+                const alreadyLast = [agent, peer(0), peer(5), peer(6), peer(7), peer(8)];
                 const errorFor = async (candidates, topology) => {
                     context.config.shard = topology;
                     try {
@@ -79,16 +79,16 @@ function probeConfiguredShard(): Probe {
                     decoy: await compare(withDecoy),
                     alreadyLast: await compare(alreadyLast),
                     workerMarker: context.config.env?.SOURDAW_PR_UNIT_COVERAGE_SHARD,
-                    missing: await errorFor(withDecoy.slice(1), { index: 1, count: 4 }),
-                    duplicate: await errorFor([...withDecoy, agent], { index: 1, count: 4 }),
+                    missing: await errorFor(withDecoy.slice(1), { index: 1, count: 6 }),
+                    duplicate: await errorFor([...withDecoy, agent], { index: 1, count: 6 }),
                     invalidTopology: [],
                 };
                 for (const topology of [
                     undefined,
-                    { index: 1, count: 3 },
-                    { index: 0, count: 4 },
-                    { index: 5, count: 4 },
-                    { index: 1.5, count: 4 },
+                    { index: 1, count: 4 },
+                    { index: 0, count: 6 },
+                    { index: 7, count: 6 },
+                    { index: 1.5, count: 6 },
                 ]) {
                     result.invalidTopology.push(await errorFor(withDecoy, topology));
                 }
@@ -124,20 +124,20 @@ describe('PR unit coverage sequencer', () => {
         expect(configured.map((files) => files.filter((path) => path !== agentSpec))).toEqual(
             native.map((files) => files.filter((path) => path !== agentSpec))
         );
-        expect(configured.map((files) => files.includes(agentSpec))).toEqual([false, false, false, true]);
+        expect(configured.map((files) => files.includes(agentSpec))).toEqual([false, false, false, false, false, true]);
     });
 
     it('relocates only the exact repository file even when another spec has the same basename', () => {
         const { native, configured } = result.decoy;
-        expect(native.map((files) => files.includes(agentSpec))).toEqual([false, true, false, false]);
-        expect(native[3]).toEqual([decoy]);
+        expect(native.map((files) => files.includes(agentSpec))).toEqual([false, true, false, false, false, false]);
+        expect(native[5]).toEqual([decoy]);
         expect(configured[1]).toEqual([]);
-        expect(configured[3]).toEqual([decoy, agentSpec]);
+        expect(configured[5]).toEqual([decoy, agentSpec]);
     });
 
-    it('keeps the default assignment and order when the Agent spec already belongs to shard four', () => {
+    it('keeps the default assignment and order when the Agent spec already belongs to shard six', () => {
         const { native, configured } = result.alreadyLast;
-        expect(native[3]).toEqual([agentSpec]);
+        expect(native[5]).toEqual([agentSpec]);
         expect(configured).toEqual(native);
     });
 
@@ -150,7 +150,7 @@ describe('PR unit coverage sequencer', () => {
         expect(result.duplicate).toBe('PR unit coverage requires exactly one Agent acceptance spec, found 2');
     });
 
-    it('rejects missing, out-of-range, fractional, and non-four shard topology', () => {
-        expect(result.invalidTopology).toEqual(Array(5).fill('PR unit coverage requires one of four shards'));
+    it('rejects missing, out-of-range, fractional, and non-six shard topology', () => {
+        expect(result.invalidTopology).toEqual(Array(5).fill('PR unit coverage requires one of six shards'));
     });
 });

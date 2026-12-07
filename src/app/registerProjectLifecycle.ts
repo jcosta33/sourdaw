@@ -23,6 +23,7 @@ import { hydrateGrooveTemplates, replaceChordTrackState, resetMidiStoreForProjec
 import { projectLifecycleRegistry, resetProjectStoresForProject } from '#/modules/Project/useCases';
 import { resetProofForProject } from '#/modules/Proof/useCases';
 import { setSidechainRoutes } from '#/modules/Routing/useCases';
+import { resetLoopStationForProject } from '#/modules/SessionLauncher/useCases';
 import { resetToasterForProject } from '#/modules/Toaster/useCases';
 import {
     defaultTransportState,
@@ -45,6 +46,7 @@ let productionParticipants: ProjectLifecycleParticipants | null = null;
  */
 function buildProductionParticipants(): ProjectLifecycleParticipants {
     return [
+        { module: 'SessionLauncher', resetForProject: resetLoopStationForProject },
         { module: 'Arrangement', resetForProject: () => resetArrangementStoresForProject() },
         { module: 'Project', resetForProject: () => resetProjectStoresForProject() },
         {

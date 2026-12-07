@@ -138,6 +138,8 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['setTrackPan', 'track', 'Arrangement'],
     ['setTrackColor', 'track', 'Arrangement'],
     ['hideTrack', 'track', 'Arrangement'],
+    ['disableTrack', 'track', 'Arrangement'],
+    ['setTrackNotes', 'track', 'Arrangement'],
     ['foldTrack', 'track', 'Arrangement'],
     ['setTrackHeight', 'track', 'Arrangement'],
     ['clearSolos', 'track', 'Arrangement'],
@@ -356,13 +358,6 @@ const RUNTIME_ACTION_PACKET = '#6473';
 export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccountingRecord[] = [
     {
         kind: 'interim-unsupported',
-        category: 'track',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Track-level edits whose handlers carry no executable descriptor, target capability, effect declaration or session replay contract yet.',
-        actionTypes: ['disableTrack', 'setTrackNotes'],
-    },
-    {
-        kind: 'interim-unsupported',
         category: 'project-timeline',
         packet: RUNTIME_ACTION_PACKET,
         reason: 'Undoable transport settings with no executable descriptor yet. setCountInBars and setPreRollBars describe their inverse, but toggleCountIn and togglePreRoll do not, and none of the four has an executable descriptor yet, so the packet registers the bar setters and gives the toggles an inverse or retires them.',
@@ -415,20 +410,6 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
             'insertTime',
             'duplicateTimeRange',
         ],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'automation',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'Automation edits with no executable descriptor yet.',
-        actionTypes: ['createAdjustmentLayer'],
-    },
-    {
-        kind: 'interim-unsupported',
-        category: 'routing',
-        packet: RUNTIME_ACTION_PACKET,
-        reason: 'MIDI output edits target hardware ports, which no target capability grounds yet.',
-        actionTypes: ['setMidiOutput', 'clearMidiOutput'],
     },
     {
         kind: 'outside-agent-scope',

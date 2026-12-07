@@ -171,7 +171,6 @@
     "src/modules/Arrangement/useCases/device/restoreDevice.ts": 600,
     "src/modules/Arrangement/useCases/duplicateTrack.ts": 600,
     "src/modules/Arrangement/useCases/freezeBounce/bounceSelection.ts": 600,
-    "src/modules/Arrangement/useCases/freezeBounce/bounceTrack.ts": 600,
     "src/modules/Arrangement/useCases/freezeBounce/freezeTrack.ts": 600,
     "src/modules/Arrangement/useCases/freezeBounce/renderOffline.ts": 600,
     "src/modules/Arrangement/useCases/getArrangementHandlers.ts": 600,

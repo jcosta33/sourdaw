@@ -1057,7 +1057,7 @@ expect(
 );
 expect(!secretScanEnvJson.includes('GITHUB_TOKEN') && !secretScanEnvJson.includes('GITLEAKS_LICENSE'), 'secret scan must not require token or license secrets');
 expect(
-    unitRun === 'node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/4',
+    unitRun === 'node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6',
     'unit shard must delegate its exact matrix shard through the isolated account context'
 );
 // Exercise the producer rather than searching source: helper metadata must never
@@ -1084,7 +1084,7 @@ const wholeGuardSpecs = [
     'scripts/__tests__/resourceGuard.spec.ts',
     'scripts/__tests__/resourceGuardShowOutput.spec.ts',
 ];
-for (const shard of ['1/4', '2/4', '3/4', '4/4']) {
+for (const shard of ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']) {
     const commands = [];
     const commandOptions = [];
     const result = runUnitPhase(shardContext, 'shard', shard, {
@@ -1206,6 +1206,8 @@ const continueOnErrorStepPins = new Set([
     'nightly.ymldesktop-measureUpload the premium editor workspace proof record',
     'nightly.ymldesktop-measureObserve Grand Boule output audition in the packaged app',
     'nightly.ymldesktop-measureUpload the Grand Boule output audition record',
+    'nightly.ymldesktop-measureCompare the Grand Boule BlackHole capture buffer',
+    'nightly.ymldesktop-measureUpload the Grand Boule buffer comparison record',
     'nightly.ymldesktop-measureObserve Crumbs Sampler in the packaged app',
     'nightly.ymldesktop-measureUpload the Crumbs Sampler record',
 ]);

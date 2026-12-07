@@ -133,6 +133,35 @@ also fail the candidate's closed file census. The aggregate release inventory,
 Electron provenance, LGPL provenance, and project-license gate runs for the
 same unchanged revision before the candidate directory is published.
 
+### Private Windows and Linux corresponding-source proof
+
+From a clean Sourdaw checkout on macOS or Linux, assemble one source-only
+candidate for Windows x64 and Linux x64. Use a new external output directory
+and local Electron and FFmpeg Git checkouts at the revisions in
+`public/legal/ELECTRON-SOURCES.json`.
+
+```sh
+pnpm guard --profile broad -- node scripts/releaseProof.ts assemble-source \
+  --output <private-source-candidate-directory> \
+  --electron-source <electron-git-checkout> \
+  --ffmpeg-source <ffmpeg-git-checkout>
+
+pnpm guard --profile broad -- node scripts/releaseProof.ts check-source \
+  --candidate <private-source-candidate-directory>
+```
+
+The verifier reconstructs each archived Git tree, checks the pinned commit
+objects, and compares the adjacent Electron build inputs and ordered FFmpeg
+patches to the verified Electron tree. It checks both platform recipes in
+`corresponding-source-proof.json` against the pinned Electron release build.
+Follow the [native build prerequisites and steps](desktop-ffmpeg-source.md#prepare-the-matching-source-tree)
+to produce `ffmpeg.dll` on Windows and `libffmpeg.so` on Linux.
+
+These commands verify source and build inputs for a private rehearsal. Binary
+rebuild equivalence, installer correspondence, legal completeness, and public
+distribution acceptance require separate evidence. Use the aggregate release
+proof above for release admission.
+
 ## Desktop asset verification
 
 Check the correspondence between a desktop candidate's package bytes and its smoke receipts:
@@ -145,6 +174,19 @@ Supply the expected version and full source revision from the release proposal i
 candidate. Keep the candidate in a private staging directory with no concurrent writers. The
 directory contains exactly four package files, their four `smokeDesktopPackage.ts` receipts named
 `dmg.json`, `zip.json`, `nsis.json` and `appimage.json`, and `desktop-release-assets.json`.
+
+To assemble the manifest in a private candidate directory, start with just the four packages and
+their receipts. Run the following with `candidate`, `version` and `revision` set from the release
+proposal and your staging location.
+
+```sh
+manifest=$(node scripts/verifyDesktopReleaseAssets.ts --print-manifest "$candidate" "$version" "$revision") &&
+    (set -C; printf '%s\n' "$manifest" > "$candidate/desktop-release-assets.json")
+```
+
+The command calculates the sizes and hashes from the package files and emits JSON only after all
+four receipts match those packages and the proposed revision. On failure, the staging directory
+stays available for diagnosis. Run the verification command above on the assembled directory.
 
 The manifest has `schemaVersion` set to `1`, the release `version`, the full `sourceRevision`, and
 an `assets` array. Each row contains `format`, `platform`, `arch`, the package filename `name`, a

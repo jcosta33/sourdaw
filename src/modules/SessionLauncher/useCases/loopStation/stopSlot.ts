@@ -1,5 +1,7 @@
 import { loopStationStore } from '../../stores/loopStationStore';
 
+import { stopLoopSlotAudio } from './stopLoopSlotAudio';
+
 /**
  * Stop a single slot. A slot with no committed layers has nothing to hold in
  * `stopped` — `toggleRecord` only commits a layer when the recording pass
@@ -10,7 +12,8 @@ import { loopStationStore } from '../../stores/loopStationStore';
  * it to `stopped` either — an amber cell with `layers: []` claims content it
  * does not have (F5). Stopping an overdub keeps every committed layer.
  */
-export function stopSlot(slotId: string): void {
+export function stopSlot(slotId: string, releaseBuffer = false): void {
+    stopLoopSlotAudio(slotId, releaseBuffer);
     const state = loopStationStore.value;
     if (!state) {
         return;

@@ -1,6 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 
-import { activeSessions } from './recordingSession';
+import { liveLoopRecordingTempFiles } from './loopRecordingTempFiles';
+import { activeSessions, recordingTempFilesBeingRead } from './recordingSession';
 
 /** Every take's OPFS temp file: `rec-tmp-<uuid>.pcm`, minted by
  * startAudioRecording and handed to the worker in its `init` message. */
@@ -29,12 +30,15 @@ export function sweepAbandonedRecordingTempFilesOnce(): void {
 let sweepStarted = false;
 
 /**
- * Whether `name` is the temp file of a session this run holds right now.
+ * Whether a recording session or an outstanding read still holds `name`.
  * Tested per entry rather than snapshotted before the loop: the enumeration
  * awaits the directory between entries, and a session registering mid-sweep
  * owns a name a pre-iteration snapshot would have missed.
  */
-function isLiveSessionName(name: string): boolean {
+function isHeldRecordingName(name: string): boolean {
+    if (recordingTempFilesBeingRead.has(name) || liveLoopRecordingTempFiles.has(name)) {
+        return true;
+    }
     for (const session of activeSessions.values()) {
         if (session.tempFile === name) {
             return true;
@@ -55,7 +59,7 @@ async function sweep(): Promise<string[]> {
     for await (const [name, handle] of root as AsyncIterable<
         [string, FileSystemFileHandle | FileSystemDirectoryHandle]
     >) {
-        if (handle.kind !== 'file' || !RECORDING_TEMP_FILE_PATTERN.test(name) || isLiveSessionName(name)) {
+        if (handle.kind !== 'file' || !RECORDING_TEMP_FILE_PATTERN.test(name) || isHeldRecordingName(name)) {
             continue;
         }
         try {
