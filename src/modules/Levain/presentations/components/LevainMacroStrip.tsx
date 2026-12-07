@@ -23,7 +23,7 @@ export const LevainMacroStrip = ({
     compact,
 }: LevainMacroStripProps): ReactElement => (
     <Stack className="shrink-0">
-        <Grid cols={4} gap={1} className="levain-macro-grid">
+        <Grid cols={4} gap={1} className="@[28rem]/levain:grid-cols-8">
             {labels.map((label, i) => {
                 const spaceUnavailable = label === 'Space' && !spaceAvailable;
                 return (

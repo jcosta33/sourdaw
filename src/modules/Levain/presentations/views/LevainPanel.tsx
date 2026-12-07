@@ -80,14 +80,14 @@ const InstrumentBrowser = ({
     );
 
     return (
-        <Stack gap={2} className="levain-instrument-browser h-full">
+        <Stack gap={2} className="h-full min-h-24">
             <Row wrap gap={2} shrink={false}>
                 <DawSearchInput
                     value={search}
                     onChange={onSearch}
                     placeholder="Find an instrument"
                     aria-label="Search Levain instruments"
-                    className="levain-instrument-search"
+                    className="w-48 max-w-full [&>button]:grid [&>button]:size-6 [&>button]:place-items-center [&:not(:has(button))]:pe-9.5"
                 />
                 <Row wrap gap={1} role="radiogroup" aria-label="Filter instruments by family">
                     {FAMILIES.map((entry) => (
@@ -110,12 +110,12 @@ const InstrumentBrowser = ({
                 role="region"
                 aria-label="Instrument results"
                 tabIndex={0}
-                className="levain-section-scroll min-h-0 grow"
+                className="min-h-0 grow overflow-y-auto overscroll-contain scroll-py-1 [scrollbar-gutter:stable]"
             >
                 {loadError === null ? null : (
                     <p className="mb-2 text-compact wrap-anywhere text-state-danger">{loadError}</p>
                 )}
-                <Grid cols={2} gap={1} className="levain-instrument-results">
+                <Grid cols={2} gap={1} className="@[42rem]/levain:grid-cols-4">
                     {visibleInstruments.map(({ id, label, family: instrumentFamily }) => (
                         <Button
                             key={id}
@@ -361,7 +361,13 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
 
     return (
         <Stack gap={1.5} className="levain-faceplate @container/levain h-full min-w-0 rounded-[18px] p-2">
-            <Grid cols={3} gap={2} as="section" aria-label="Selection detail" className="levain-editor-header shrink-0">
+            <Grid
+                cols={3}
+                gap={2}
+                as="section"
+                aria-label="Selection detail"
+                className="shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+            >
                 <Stack className="min-w-0">
                     <span className="text-caption text-muted-foreground">
                         Instrument · {instrument?.family ?? patch.instrumentFamily}
@@ -411,7 +417,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 </label>
                 <DawCompactSelect
                     id={sectionSelectId}
-                    className="levain-section-select"
+                    className="min-w-32"
                     aria-controls={sectionId}
                     value={section}
                     onChange={(event) => {
@@ -442,7 +448,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 id={sectionId}
                 aria-label={section}
                 tabIndex={browsing ? undefined : 0}
-                className="levain-window levain-section-scroll min-h-0 min-w-0 grow p-2"
+                className="levain-window min-h-0 min-w-0 grow overflow-y-auto overscroll-contain scroll-py-1 p-2 [scrollbar-gutter:stable]"
                 key={section}
             >
                 {renderSection()}
