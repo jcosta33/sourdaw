@@ -131,6 +131,100 @@ describe('createAuditionOutput', () => {
         expect(setCount).not.toHaveBeenCalled();
     });
 
+    it('retires active Cue and folds Main when a four-channel sink falls to mono', () => {
+        const context = createMockAudioContext();
+        let maximum = 4;
+        let count = 2;
+        Object.defineProperties(context.destination, {
+            maxChannelCount: { configurable: true, get: () => maximum },
+            channelCount: {
+                configurable: true,
+                get: () => count,
+                set: (value: number) => {
+                    if (value > maximum) throw new Error('exceeds sink');
+                    count = value;
+                },
+            },
+        });
+        const output = createAuditionOutput(context as unknown as AudioContext);
+        const preview = intent();
+        expect(output.admitCue(preview)).toBe(true);
+        maximum = 1;
+        output.refresh();
+        expect(preview.signal.aborted).toBe(true);
+        expect(output.availability()).toBe('stereo');
+        expect(context.destination.channelCount).toBe(1);
+        expect(output.main.channelCount).toBe(1);
+        expect(output.main.channelInterpretation).toBe('speakers');
+    });
+
+    it('permits switching away from a vanished active Cue sink after detaching its edges', () => {
+        const context = createMockAudioContext();
+        let maximum = 4;
+        let count = 2;
+        Object.defineProperties(context.destination, {
+            maxChannelCount: { configurable: true, get: () => maximum },
+            channelCount: {
+                configurable: true,
+                get: () => count,
+                set: (value: number) => {
+                    if (value > maximum) throw new Error('exceeds sink');
+                    count = value;
+                },
+            },
+        });
+        const output = createAuditionOutput(context as unknown as AudioContext);
+        const preview = intent();
+        expect(output.admitCue(preview)).toBe(true);
+        maximum = 0;
+        expect(output.beginSwitch()).toBe(true);
+        expect(preview.signal.aborted).toBe(true);
+        maximum = 2;
+        output.endSwitch();
+        expect(context.destination.channelCount).toBe(2);
+        expect(output.availability()).toBe('stereo');
+    });
+
+    it('allows switching after Cue detaches even if the old layout cannot be restored', () => {
+        const context = createMockAudioContext();
+        let count = 2;
+        let rejectStereo = false;
+        Object.defineProperties(context.destination, {
+            maxChannelCount: { configurable: true, get: () => 4 },
+            channelCount: {
+                configurable: true,
+                get: () => count,
+                set: (value: number) => {
+                    if (value === 2 && rejectStereo) throw new Error('old sink refused');
+                    count = value;
+                },
+            },
+        });
+        const output = createAuditionOutput(context as unknown as AudioContext);
+        const preview = intent();
+        expect(output.admitCue(preview)).toBe(true);
+        rejectStereo = true;
+        expect(output.beginSwitch()).toBe(true);
+        expect(preview.signal.aborted).toBe(true);
+        expect(output.availability()).toBe('unavailable');
+        expect(context.createChannelMerger.mock.results[0]?.value.disconnect).toHaveBeenCalled();
+        rejectStereo = false;
+        output.endSwitch();
+        expect(output.availability()).toBe('available');
+        expect(output.resolveCue(preview)).toBeNull();
+    });
+
+    it('does not rebuild Cue if disposal occurs from an abort callback during refresh', () => {
+        const { context, output } = fixture(4);
+        const preview = intent();
+        expect(output.admitCue(preview)).toBe(true);
+        preview.signal.addEventListener('abort', () => output.dispose());
+        output.refresh();
+        expect(output.availability()).toBe('unavailable');
+        expect(output.admitCue(intent())).toBe(false);
+        expect(context.destination.channelCount).toBe(2);
+    });
+
     it('refuses a silent sink or closed context and recovers only for a fresh gesture', () => {
         const { context, output } = fixture(4);
         const preview = intent();

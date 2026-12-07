@@ -56,11 +56,13 @@ function publish(state: OutputState, next: CueAvailability): void {
     for (const listener of state.listeners) listener();
 }
 
-function useStereo(state: OutputState): boolean {
+type Retirement = 'ready' | 'detached' | 'blocked';
+
+function useStereo(state: OutputState): Retirement {
     state.applied = false;
     if (state.priorLayout === null) {
         retire(state);
-        return true;
+        return 'ready';
     }
     try {
         runAllEffects([
@@ -71,16 +73,18 @@ function useStereo(state: OutputState): boolean {
         ]);
     } catch (error) {
         logger.warn(`Could not retire every Cue output edge: ${String(error)}`);
-        return false;
+        return 'blocked';
     }
+    const maximum = state.context.destination.maxChannelCount;
+    if (maximum === 0) return 'detached';
     try {
-        state.context.destination.channelCount = state.priorLayout.channelCount;
+        state.context.destination.channelCount = Math.min(state.priorLayout.channelCount, maximum);
         state.context.destination.channelInterpretation = state.priorLayout.channelInterpretation;
         state.priorLayout = null;
-        return true;
+        return 'ready';
     } catch (error) {
         logger.warn(`Could not restore the stereo output layout: ${String(error)}`);
-        return false;
+        return 'detached';
     }
 }
 
@@ -102,15 +106,42 @@ function matchMainLayout(state: OutputState): void {
     }
 }
 
-function refresh(state: OutputState): void {
-    if (state.disposed || state.switching || state.reconfiguring) return;
+function prepareOutput(state: OutputState): boolean {
+    if (state.disposed || state.switching || state.reconfiguring) return false;
     state.reconfiguring = true;
-    if (!useStereo(state)) return finishReconfiguration(state, 'unavailable');
+    const retirement = useStereo(state);
+    if (state.disposed || state.switching) {
+        state.reconfiguring = false;
+        return false;
+    }
+    if (retirement === 'blocked') {
+        finishReconfiguration(state, 'unavailable');
+        return false;
+    }
+    if (retirement === 'detached') {
+        const availability = state.context.destination.maxChannelCount === 0 ? 'stereo' : 'unavailable';
+        finishReconfiguration(state, availability);
+        return false;
+    }
     matchMainLayout(state);
-    if (state.nativeOwned) return finishReconfiguration(state, 'native');
-    if (!hasAudibleSink(state.context)) return finishReconfiguration(state, 'unavailable');
+    if (state.nativeOwned) {
+        finishReconfiguration(state, 'native');
+        return false;
+    }
+    if (!hasAudibleSink(state.context)) {
+        finishReconfiguration(state, 'unavailable');
+        return false;
+    }
+    if (state.context.destination.maxChannelCount < 4) {
+        finishReconfiguration(state, 'stereo');
+        return false;
+    }
+    return true;
+}
+
+function refresh(state: OutputState): void {
+    if (!prepareOutput(state)) return;
     const destination = state.context.destination;
-    if (destination.maxChannelCount < 4) return finishReconfiguration(state, 'stereo');
     state.priorLayout = {
         channelCount: destination.channelCount,
         channelInterpretation: destination.channelInterpretation,
@@ -137,9 +168,9 @@ function refresh(state: OutputState): void {
 function invalidate(state: OutputState): boolean {
     if (state.disposed || state.reconfiguring) return false;
     state.reconfiguring = true;
-    const retired = useStereo(state);
-    finishReconfiguration(state, state.nativeOwned && retired ? 'native' : 'unavailable');
-    return retired;
+    const retirement = useStereo(state);
+    finishReconfiguration(state, state.nativeOwned && retirement === 'ready' ? 'native' : 'unavailable');
+    return retirement !== 'blocked';
 }
 
 function isEligible(state: OutputState, intent: AudioPreviewIntent): boolean {
