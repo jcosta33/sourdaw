@@ -817,7 +817,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
             const capture = witness?.captures[1];
             const stopSamples = capture?.stoppedSamples;
             const tap = witness?.shared;
-            if (!witness || !capture || stopSamples == null || !tap || !witness.finalized) {
+            if (!witness || !capture || typeof stopSamples !== 'number' || !tap || !witness.finalized) {
                 throw new Error('Missing completed overdub capture or sample-indexed output');
             }
             const finalized = witness.finalized;

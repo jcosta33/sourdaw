@@ -692,11 +692,21 @@ describe('Loop Station first-pass Record', () => {
             expect(next.handle.stop).not.toHaveBeenCalled();
             expect(live.replaceBuffer).not.toHaveBeenCalled();
             expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
-            if (operation === 'stop') {
-                expect(audio.buffers.get('base')).toBe(base);
-            }
+            expect(audio.buffers.get('base') === base).toBe(operation === 'stop');
         }
     );
+
+    it('keeps the existing loop playing when overdub feedback is outside its range', () => {
+        playBase();
+        const startCapture = vi.fn(() => capture().handle);
+        injectDependencies(beginLoopStationOverdub, { startCapture });
+        for (const invalid of [-1, 101, Number.NaN]) {
+            toggleRecord('slot-a', invalid);
+        }
+        expect(startCapture).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledTimes(3);
+        expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+    });
 
     it('keeps the exact loop playing and its hold intact through input and scheduling failures', async () => {
         const { base, live } = playBase();

@@ -11,21 +11,50 @@ type OverdubInput = {
 };
 
 /** Fold latency-corrected PCM onto the sounding loop's frame origin. */
-export function prepareLoopStationOverdub({
+export function prepareLoopStationOverdub(input: OverdubInput): AudioBuffer | null {
+    const { snapshot, captured, feedback, createBuffer } = input;
+    const { length: period, sampleRate } = snapshot;
+    const relativeStart = readCompensatedStart(input);
+    if (relativeStart === null) {
+        return null;
+    }
+    // Compensation can place the first captured input just before the initial loop downbeat.
+    const phaseFromOrigin = relativeStart % period;
+    const firstPhase = phaseFromOrigin < 0 ? phaseFromOrigin + period : phaseFromOrigin;
+    const fadeFrames = Math.floor(clampClipFadeInDurationSeconds(0, (period - 1) / sampleRate) * sampleRate);
+    const channels = Math.max(snapshot.numberOfChannels, captured.numberOfChannels);
+    const mixed = createBuffer(channels, period, sampleRate);
+
+    for (let channel = 0; channel < channels; channel++) {
+        const target = mixed.getChannelData(channel);
+        const original = snapshot.getChannelData(Math.min(channel, snapshot.numberOfChannels - 1));
+        const recorded = captured.getChannelData(Math.min(channel, captured.numberOfChannels - 1));
+        target.set(original);
+
+        let phase = firstPhase;
+        for (let offset = 0; offset < recorded.length;) {
+            const spanLength = Math.min(period - phase, recorded.length - offset);
+            const gain = spanLength === period ? feedback : 1;
+            mixSpan(target, recorded.subarray(offset, offset + spanLength), { phase, feedback: gain, fadeFrames });
+            offset += spanLength;
+            phase = 0;
+        }
+    }
+    return mixed;
+}
+
+function readCompensatedStart({
     snapshot,
     captured,
     captureStartFrame,
     playbackStartFrame,
     compensationSeconds,
     feedback,
-    createBuffer,
-}: OverdubInput): AudioBuffer | null {
-    const { length: period, sampleRate } = snapshot;
-    const channels = Math.max(snapshot.numberOfChannels, captured.numberOfChannels);
+}: OverdubInput): number | null {
     if (
-        period <= 0 ||
+        snapshot.length <= 0 ||
         captured.length <= 0 ||
-        sampleRate !== captured.sampleRate ||
+        snapshot.sampleRate !== captured.sampleRate ||
         !Number.isSafeInteger(captureStartFrame) ||
         !Number.isSafeInteger(playbackStartFrame) ||
         !Number.isFinite(compensationSeconds) ||
@@ -36,32 +65,15 @@ export function prepareLoopStationOverdub({
     ) {
         return null;
     }
-    const relativeStart = captureStartFrame - Math.round(compensationSeconds * sampleRate) - playbackStartFrame;
-    // Compensation can place the first captured input just before the initial loop downbeat.
-    const phaseFromOrigin = relativeStart % period;
-    const firstPhase = phaseFromOrigin < 0 ? phaseFromOrigin + period : phaseFromOrigin;
-    const fadeFrames = Math.floor(clampClipFadeInDurationSeconds(0, (period - 1) / sampleRate) * sampleRate);
-    const mixed = createBuffer(channels, period, sampleRate);
-
-    for (let channel = 0; channel < channels; channel++) {
-        const target = mixed.getChannelData(channel);
-        const original = snapshot.getChannelData(Math.min(channel, snapshot.numberOfChannels - 1));
-        const input = captured.getChannelData(Math.min(channel, captured.numberOfChannels - 1));
-        target.set(original);
-
-        let phase = firstPhase;
-        for (let offset = 0; offset < input.length;) {
-            const spanLength = Math.min(period - phase, input.length - offset);
-            const gain = spanLength === period ? feedback : 1;
-            mixSpan(target, input.subarray(offset, offset + spanLength), phase, gain, fadeFrames);
-            offset += spanLength;
-            phase = 0;
-        }
-    }
-    return mixed;
+    const alignedStart = captureStartFrame - Math.round(compensationSeconds * snapshot.sampleRate) - playbackStartFrame;
+    return Number.isSafeInteger(alignedStart) ? alignedStart : null;
 }
 
-function mixSpan(target: Float32Array, input: Float32Array, phase: number, feedback: number, fadeFrames: number): void {
+function mixSpan(
+    target: Float32Array,
+    input: Float32Array,
+    { phase, feedback, fadeFrames }: { phase: number; feedback: number; fadeFrames: number }
+): void {
     for (let offset = 0; offset < input.length; offset++) {
         const frame = phase + offset;
         const previous = target[frame];

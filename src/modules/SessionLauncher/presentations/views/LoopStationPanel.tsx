@@ -183,6 +183,36 @@ const LoopSlotProgressReadout = ({
     );
 };
 
+function OverdubFeedbackControl({
+    feedback,
+    label,
+    onChange,
+}: {
+    feedback: number;
+    label: string;
+    onChange: (feedback: number) => void;
+}): ReactElement {
+    return (
+        <label className="ml-auto flex items-center gap-0.5 text-[9px] text-muted-foreground">
+            <span>Feedback</span>
+            <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={feedback}
+                aria-label={label}
+                aria-valuetext={`${feedback}%`}
+                className="w-8 accent-[var(--color-accent-mint)]"
+                onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
+            />
+            <span aria-hidden="true" className="w-6 text-right tabular-nums">
+                {feedback}%
+            </span>
+        </label>
+    );
+}
+
 type LoopStationSlotCellProps = {
     trackId: string;
     trackName: string;
@@ -241,25 +271,11 @@ const LoopStationSlotCell = ({
                     {stateLabel}
                 </span>
                 {slot.layers.length > 0 ? (
-                    <label className="ml-auto flex items-center gap-0.5 text-[9px] text-muted-foreground">
-                        <span>Feedback</span>
-                        <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            step={1}
-                            value={feedback}
-                            aria-label={`Overdub feedback for ${trackName}, slot ${row + 1}`}
-                            aria-valuetext={`${feedback}%`}
-                            className="w-8 accent-[var(--color-accent-mint)]"
-                            onChange={(event) =>
-                                setDraft({ slotId: slot.id, feedback: event.currentTarget.valueAsNumber })
-                            }
-                        />
-                        <span aria-hidden="true" className="w-6 text-right tabular-nums">
-                            {feedback}%
-                        </span>
-                    </label>
+                    <OverdubFeedbackControl
+                        feedback={feedback}
+                        label={`Overdub feedback for ${trackName}, slot ${row + 1}`}
+                        onChange={(value) => setDraft({ slotId: slot.id, feedback: value })}
+                    />
                 ) : null}
                 <span className="ml-auto font-mono text-[9px] text-muted-foreground tabular-nums">
                     {slot.layers.length}L

@@ -49,7 +49,8 @@ export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCa
                 owner.overdub.finish();
                 return;
             }
-            if (!owner.playing?.isSounding()) {
+            const playback = owner.playing;
+            if (!playback?.isSounding()) {
                 return;
             }
             const track = getAllTracks().find((candidate) => candidate.id === slot.trackId);
@@ -58,29 +59,15 @@ export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCa
                 return;
             }
 
-            const playback = owner.playing;
             const root = captureProjectRootIdentity();
             try {
-                const base = getCachedAudioBuffer({ bufferId: owner.bufferId });
-                const context = getAudioContext();
-                if (!base || base.sampleRate !== playback.sampleRate || context.sampleRate !== playback.sampleRate) {
-                    throw new Error('The existing loop does not match its playback clock.');
-                }
-                const playbackDelay =
-                    (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(slot.trackId);
-                const snapshot = context.createBuffer(base.numberOfChannels, base.length, base.sampleRate);
-                for (let channel = 0; channel < base.numberOfChannels; channel++) {
-                    snapshot.getChannelData(channel).set(base.getChannelData(channel));
-                }
-
+                const { context, snapshot, playbackDelay } = snapshotSoundingLoop(slot, owner, playback.sampleRate);
                 const capture = startCapture({ slotId: slot.id, trackId: slot.trackId, inputId: track.inputId });
-                const token = { dispose: capture.dispose, finish: () => finish(pass) };
-                const pass: Pass = {
+                observeOverdub({
                     slotId: slot.id,
                     trackId: slot.trackId,
                     bufferId: owner.bufferId,
                     owner,
-                    token,
                     playback,
                     capture,
                     root,
@@ -88,26 +75,43 @@ export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCa
                     playbackDelay,
                     snapshot,
                     feedback,
-                    firstFrame: null,
-                    finishing: false,
-                };
-                owner.overdub = token;
-                updateLoopSlot(slot.id, (current) => ({ ...current, state: 'overdubbing' }));
-                // A failed admission rejects firstFrame as well as resolving terminal.
-                void capture.firstFrame
-                    .then(
-                        (frame) => admit(pass, frame),
-                        () => undefined
-                    )
-                    .catch((error: unknown) => fail(pass, error));
-                void capture.terminal
-                    .then((result) => publish(pass, result))
-                    .catch((error: unknown) => fail(pass, error));
+                });
             } catch (error) {
                 reportFailure(error);
             }
         }
 );
+
+function snapshotSoundingLoop(slot: LoopSlot, owner: LoopSlotPlayback, sampleRate: number) {
+    const base = getCachedAudioBuffer({ bufferId: owner.bufferId });
+    const context = getAudioContext();
+    if (!base || base.sampleRate !== sampleRate || context.sampleRate !== sampleRate) {
+        throw new Error('The existing loop does not match its playback clock.');
+    }
+    const playbackDelay =
+        (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(slot.trackId);
+    const snapshot = context.createBuffer(base.numberOfChannels, base.length, base.sampleRate);
+    for (let channel = 0; channel < base.numberOfChannels; channel++) {
+        snapshot.getChannelData(channel).set(base.getChannelData(channel));
+    }
+    return { context, snapshot, playbackDelay };
+}
+
+function observeOverdub(entry: Omit<Pass, 'token' | 'finishing' | 'firstFrame'>): void {
+    const { capture, owner, slotId } = entry;
+    const token = { dispose: capture.dispose, finish: () => finish(pass) };
+    const pass: Pass = { ...entry, token, firstFrame: null, finishing: false };
+    owner.overdub = token;
+    // The gesture enters Dub immediately. Only the exact recorder frame can authorize its PCM.
+    void capture.firstFrame
+        .then(
+            (frame) => admit(pass, frame),
+            () => undefined
+        )
+        .catch((error: unknown) => fail(pass, error));
+    void capture.terminal.then((result) => publish(pass, result)).catch((error: unknown) => fail(pass, error));
+    updateLoopSlot(slotId, (current) => ({ ...current, state: 'overdubbing' }));
+}
 
 function currentSlot(pass: Pass): LoopSlot | undefined {
     const { slotId, trackId, bufferId, owner, token, playback, root } = pass;
@@ -152,15 +156,11 @@ function finish(pass: Pass): void {
     }
 }
 
-function publish(pass: Pass, result: Awaited<Capture['terminal']>): void {
-    const slot = currentSlot(pass);
-    if (!slot) {
-        return;
-    }
+function requireCompletedPcm(pass: Pass, result: Awaited<Capture['terminal']>) {
     if (!pass.finishing || result.kind !== 'completed') {
         throw new Error(result.kind === 'failed' ? result.reason : 'The overdub input ended before Finish.');
     }
-    const { firstFrame, playback, context, snapshot, playbackDelay } = pass;
+    const { firstFrame, playback, context } = pass;
     if (
         !firstFrame ||
         getAudioContext() !== context ||
@@ -171,6 +171,16 @@ function publish(pass: Pass, result: Awaited<Capture['terminal']>): void {
     ) {
         throw new Error('The overdub result did not match its admitted loop and input clock.');
     }
+    return result;
+}
+
+function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): void {
+    const slot = currentSlot(pass);
+    if (!slot) {
+        return;
+    }
+    const result = requireCompletedPcm(pass, terminal);
+    const { playback, context, snapshot, playbackDelay } = pass;
     const mixed = prepareLoopStationOverdub({
         snapshot,
         captured: result.buffer,
