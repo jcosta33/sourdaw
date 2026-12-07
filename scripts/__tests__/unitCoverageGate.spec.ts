@@ -150,7 +150,7 @@ describe('PR unit coverage gate', () => {
             0: { start: { line: 33, column: 31 }, end: { line: 25, column: 9 } },
             1: { start: { line: 24, column: 20 }, end: { line: null, column: -1 } },
         };
-        for (let shard = 1; shard <= 4; shard++) {
+        for (let shard = 1; shard <= 6; shard++) {
             const sourceRoot = join(root, `isolated-${shard}`);
             const sourcePath = join(sourceRoot, path);
             writeFileSync(
@@ -270,7 +270,7 @@ it('collects complementary Istanbul hits across disjoint roots and enforces floo
         new Map([['src/choice.ts', [{ start: 5, count: 1 }]]])
     );
 
-    for (let shard = 1; shard <= 4; shard++) {
+    for (let shard = 1; shard <= 6; shard++) {
         const sourceRoot = join(root, `isolated-${shard}`);
         mkdirSync(join(sourceRoot, 'src'), { recursive: true });
         symlinkSync(dependencies, join(sourceRoot, 'node_modules'), 'junction');
@@ -358,7 +358,7 @@ it('collects complementary Istanbul hits across disjoint roots and enforces floo
     const rebindFixtureReports = () => {
         const prior = revision;
         revision = command(checkout, 'git', ['rev-parse', 'HEAD']);
-        for (let shard = 1; shard <= 4; shard++) {
+        for (let shard = 1; shard <= 6; shard++) {
             const packet = join(input, `shard-${shard}.json`);
             writeFileSync(packet, readFileSync(packet, 'utf8').replace(prior, revision));
         }
@@ -397,7 +397,7 @@ it('collects complementary Istanbul hits across disjoint roots and enforces floo
     expect(zeroLines.changed).toEqual({ covered: 0, total: 0, uncovered: [] });
 
     const originals = new Map<string, string>();
-    for (let shard = 1; shard <= 4; shard++) {
+    for (let shard = 1; shard <= 6; shard++) {
         const path = join(input, `shard-${shard}.json`);
         const original = readFileSync(path, 'utf8');
         const packet: { coverage: Record<string, unknown>; sourceRoot: string } = JSON.parse(original);
@@ -427,5 +427,5 @@ it('collects complementary Istanbul hits across disjoint roots and enforces floo
     rmSync(reportPath);
     const missing = runGate();
     expect(missing.status).toBe(1);
-    expect(missing.stderr).toContain('exactly one report from each of the four unit shards');
+    expect(missing.stderr).toContain('exactly one report from each of the six unit shards');
 }, 45_000);
