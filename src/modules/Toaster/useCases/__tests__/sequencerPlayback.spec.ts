@@ -446,4 +446,40 @@ describe('startSequencer', () => {
             expect(scheduled?.padParams).toEqual(expectedCombinedLocks);
         }
     });
+
+    it('ignores unknown and prototype-inherited soundLock values while preserving valid paramLocks on every retrigger hit', () => {
+        const unknownSoundLockStep = activeStep({ retriggerCount: 1, paramLocks: { tune: 4 } });
+        Reflect.set(unknownSoundLockStep, 'soundLock', 'unknown-engine');
+        const protoSoundLockStep = activeStep({ retriggerCount: 1, paramLocks: { decay: 0.3 } });
+        Reflect.set(protoSoundLockStep, 'soundLock', 'toString');
+        seedDeviceWithPattern(DEVICE, [unknownSoundLockStep, protoSoundLockStep]);
+
+        startSequencer(DEVICE, 120);
+
+        const calls = vi.mocked(scheduleToasterHit).mock.calls.map(([input]) => input);
+        expect(calls).toHaveLength(4);
+        expect(calls.slice(0, 2).map((hit) => hit.padParams)).toEqual([
+            [{ name: 'tune', value: 4 }],
+            [{ name: 'tune', value: 4 }],
+        ]);
+        expect(calls.slice(2, 4).map((hit) => hit.padParams)).toEqual([
+            [{ name: 'decay', value: 0.3 }],
+            [{ name: 'decay', value: 0.3 }],
+        ]);
+    });
+
+    it('applies a zero-indexed soundLock engine to every retrigger hit', () => {
+        expect(TOASTER_ENGINE_MAP['kick-analog']).toBe(0);
+        seedDeviceWithPattern(DEVICE, [
+            activeStep({ retriggerCount: 2, soundLock: 'kick-analog' }),
+            activeStep({ active: false }),
+        ]);
+
+        startSequencer(DEVICE, 120);
+
+        const calls = vi.mocked(scheduleToasterHit).mock.calls.map(([input]) => input);
+        expect(calls).toHaveLength(3);
+        const expectedZeroEngine = [{ name: 'engineType', value: 0 }];
+        expect(calls.map((hit) => hit.padParams)).toEqual([expectedZeroEngine, expectedZeroEngine, expectedZeroEngine]);
+    });
 });
