@@ -43,14 +43,13 @@ function validCycleInput(input: LoopPlan): boolean {
     );
 }
 
-function readCycleTempo(input: LoopPlan): number | null {
+function readCycle(input: LoopPlan): { tempo: number; firstBar: number } | null {
     const { changes, meterChanges, tempo, numerator, denominator, loopStart, loopEnd } = input;
     if (!validCycleInput(input)) {
         return null;
     }
     const meter = getTimeSignatureSegmentAtBeat(meterChanges, loopStart, numerator, denominator);
-    const startsOnBar =
-        meter.startBeat === loopStart || getBarAtBeat(meterChanges, loopStart, numerator, denominator).opensBar;
+    const firstBar = readNextPhysicalBarBoundary({ beat: loopStart, includeCurrent: true });
     const endsOnBar = getBarAtBeat(
         meterChanges.filter((change) => change.beat < loopEnd),
         loopEnd,
@@ -65,10 +64,12 @@ function readCycleTempo(input: LoopPlan): number | null {
                 change.denominator === meter.denominator &&
                 getBarAtBeat([], change.beat - meter.startBeat, meter.numerator, meter.denominator).opensBar
         );
-    if (!startsOnBar || !endsOnBar || !compatibleMarkers) {
+    const cutsAtEnd = meterChanges.some((change) => change.beat === loopEnd) && !endsOnBar;
+    if (firstBar === null || firstBar >= loopEnd || cutsAtEnd || !compatibleMarkers) {
         return null;
     }
-    return getConstantTempoInRange(changes, loopStart, loopEnd, tempo);
+    const cycleTempo = getConstantTempoInRange(changes, loopStart, loopEnd, tempo);
+    return cycleTempo === null ? null : { tempo: cycleTempo, firstBar };
 }
 
 function compatibleRunUp(input: LoopPlan, boundary: number, cycleTempo: number): boolean {
@@ -86,7 +87,7 @@ function compatibleRunUp(input: LoopPlan, boundary: number, cycleTempo: number):
     );
 }
 
-function findLoopStart(input: LoopPlan): { startFrame: number; boundary: number } | null {
+function findLoopStart(input: LoopPlan, firstBar: number): { startFrame: number; boundary: number } | null {
     const { changes, tempo, loopStart, loopEnd, sampleRate, currentTime, lead } = input;
     const anchorBeat = playheadClockRef.beat;
     const anchorTime = playheadClockRef.audioTimeSeconds;
@@ -113,41 +114,41 @@ function findLoopStart(input: LoopPlan): { startFrame: number; boundary: number 
         return null;
     }
     let startTime = positionTime + secondsBetweenBeats(changes, position, boundary, tempo);
-    if (boundary >= loopEnd) {
-        startTime =
-            earliest < seamTime ? seamTime : positionTime + secondsBetweenBeats(changes, position, loopEnd, tempo);
-        boundary = loopStart;
-    }
-    let startFrame = Math.round(startTime * sampleRate);
-    if (startFrame < earliestFrame) {
+    if (boundary < loopEnd && Math.round(startTime * sampleRate) < earliestFrame) {
         const next = readNextPhysicalBarBoundary({ beat: boundary, includeCurrent: false });
         if (next === null) {
             return null;
         }
-        startTime += secondsBetweenBeats(changes, boundary, Math.min(next, loopEnd), tempo);
-        startFrame = Math.round(startTime * sampleRate);
-        boundary = next >= loopEnd ? loopStart : next;
+        startTime += secondsBetweenBeats(changes, boundary, next, tempo);
+        boundary = next;
     }
+    if (boundary >= loopEnd) {
+        const nextSeam =
+            earliest < seamTime ? seamTime : positionTime + secondsBetweenBeats(changes, position, loopEnd, tempo);
+        boundary = firstBar;
+        startTime = nextSeam + secondsBetweenBeats(changes, loopStart, boundary, tempo);
+    }
+    const startFrame = Math.round(startTime * sampleRate);
     return { startFrame, boundary };
 }
 
 /** Plan one continuous source against the scheduler's committed cycle. */
 export function planLoopPreview(input: LoopPlan) {
     const { sourceBpm, bufferDuration, sampleRate } = input;
-    const cycleTempo = readCycleTempo(input);
-    if (cycleTempo === null) {
+    const cycle = readCycle(input);
+    if (cycle === null) {
         return 'looping' as const;
     }
-    const rate = cycleTempo / sourceBpm;
+    const rate = cycle.tempo / sourceBpm;
     if (!Number.isFinite(rate) || rate !== boundStretchRatio(rate)) {
         return 'source-tempo' as const;
     }
-    const start = findLoopStart(input);
+    const start = findLoopStart(input, cycle.firstBar);
     if (!start) {
         return 'clock' as const;
     }
     const { startFrame, boundary } = start;
-    if (!compatibleRunUp(input, boundary, cycleTempo)) {
+    if (!compatibleRunUp(input, boundary, cycle.tempo)) {
         return 'looping' as const;
     }
     const endFrame = Math.round((startFrame / sampleRate + bufferDuration / rate) * sampleRate);
