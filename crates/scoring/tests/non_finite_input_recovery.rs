@@ -49,11 +49,14 @@ fn feed_instance_sine(instance: &mut ScoringInstance, freq: f32, seconds: f32) {
 }
 
 fn write_instance_inputs(instance: &mut ScoringInstance, left: &[f32], right: &[f32]) {
-    // SAFETY: `get_left_ptr` and `get_right_ptr` address the instance's
-    // preallocated 1024-sample `out_left` / `out_right` buffers; `FRAMES`
-    // (128) is within bounds and no other reference aliases them here.
+    // SAFETY: `get_left_ptr` addresses the instance's preallocated 1024-sample
+    // `out_left` buffer; `FRAMES` (128) is within bounds and no other
+    // reference aliases it while this exclusive borrow is live.
     unsafe { std::slice::from_raw_parts_mut(instance.get_left_ptr(), FRAMES) }
         .copy_from_slice(left);
+    // SAFETY: `get_right_ptr` addresses the separate preallocated 1024-sample
+    // `out_right` buffer; `FRAMES` (128) is within bounds and no other
+    // reference aliases it while this exclusive borrow is live.
     unsafe { std::slice::from_raw_parts_mut(instance.get_right_ptr(), FRAMES) }
         .copy_from_slice(right);
 }
@@ -61,15 +64,15 @@ fn write_instance_inputs(instance: &mut ScoringInstance, left: &[f32], right: &[
 fn read_instance_outputs(instance: &mut ScoringInstance) -> (&[f32], &[f32]) {
     let left_ptr = instance.get_left_ptr();
     let right_ptr = instance.get_right_ptr();
-    // SAFETY: `left_ptr` and `right_ptr` address the separate 1024-sample
-    // output buffers owned by `instance`; both slices borrow `instance` for
-    // their lifetime and `FRAMES` (128) is in bounds.
-    unsafe {
-        (
-            std::slice::from_raw_parts(left_ptr, FRAMES),
-            std::slice::from_raw_parts(right_ptr, FRAMES),
-        )
-    }
+    // SAFETY: `left_ptr` addresses the instance's preallocated 1024-sample
+    // `out_left` buffer; `FRAMES` (128) is in bounds and the slice is tied to
+    // the exclusive borrow of `instance`.
+    let left = unsafe { std::slice::from_raw_parts(left_ptr, FRAMES) };
+    // SAFETY: `right_ptr` addresses the separate preallocated 1024-sample
+    // `out_right` buffer; `FRAMES` (128) is in bounds and the slice is tied to
+    // the exclusive borrow of `instance`.
+    let right = unsafe { std::slice::from_raw_parts(right_ptr, FRAMES) };
+    (left, right)
 }
 
 #[test]
