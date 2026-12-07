@@ -381,6 +381,30 @@ describe('project directory manifest commit', () => {
         expect(restored.media.get(firstHash)).toEqual(firstBytes);
     });
 
+    it('preserves nonempty content created between original lookup and creation', async () => {
+        const directory = new MemoryDirectory();
+        const previous = await write(directory, projectId, 'previous');
+        const raw = Uint8Array.from({ length: WINDOW_BYTES + 3 }, (_, index) => index % 251);
+        const assetHash = await hash(raw);
+        const name = `asset.${assetHash.slice(7)}.bin`;
+        const foreign = new Uint8Array([7, 11, 13]);
+        const media = directory.directories.get('media')!;
+        const getFileHandle = media.getFileHandle.bind(media);
+        media.getFileHandle = async (requested, options) => {
+            if (requested === name && options?.create) {
+                media.files.set(name, foreign);
+            }
+            return getFileHandle(requested, options);
+        };
+        await expect(write(directory, projectId, 'next', new Map([[assetHash, new Blob([raw])]]))).rejects.toThrow(
+            `Existing project content differs: ${name}`
+        );
+        expect(media.files.get(name)).toBe(foreign);
+        expect(media.files.get(name)).toEqual(new Uint8Array([7, 11, 13]));
+        expect(media.closed).not.toContain(name);
+        expect((await projectDirectory.read(directory, projectId)).manifest.generation).toBe(previous.generation);
+    });
+
     it('refuses an existing empty original without changing or removing it', async () => {
         const directory = new MemoryDirectory();
         const first = await write(directory, projectId, 'first');

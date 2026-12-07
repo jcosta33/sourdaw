@@ -1,8 +1,15 @@
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
 
-import type { ProjectDirectoryHandle, ProjectMediaFile } from './projectDirectory';
 import type { ProjectFileSnapshot } from './readProjectPcmChannel';
+import type { ProjectPcmDirectory } from './writeProjectPcmChannel';
+
+type MediaDirectory = Pick<ProjectPcmDirectory, 'getFileHandle'>;
+type MediaRoot = {
+    getDirectoryHandle: (name: string, options?: { create?: boolean }) => Promise<MediaDirectory>;
+};
+
+export type ProjectMediaFile = { path: string; sha256: string; byteLength: number; assetHash: string };
 
 const MEDIA_WINDOW_BYTES = 256 * 1024;
 
@@ -49,7 +56,7 @@ async function verifyStoredMedia(
 }
 
 async function stageOriginalMedia(
-    directory: ProjectDirectoryHandle,
+    directory: MediaDirectory,
     blob: Blob,
     entry: ProjectMediaFile,
     checkCurrent: () => void
@@ -88,7 +95,7 @@ async function stageOriginalMedia(
 }
 
 async function originalMediaExists(
-    directory: ProjectDirectoryHandle,
+    directory: MediaDirectory,
     name: string,
     checkCurrent: () => void
 ): Promise<boolean> {
@@ -107,7 +114,7 @@ async function originalMediaExists(
 }
 
 async function writeMediaFiles(
-    directory: ProjectDirectoryHandle,
+    directory: MediaRoot,
     media: ReadonlyMap<string, Blob>,
     checkCurrent: () => void,
     fileNameForHash: (prefix: string, hash: string, extension: string) => string

@@ -1,4 +1,4 @@
-import { projectOriginalMedia } from './projectOriginalMedia';
+import { projectOriginalMedia, type ProjectMediaFile } from './projectOriginalMedia';
 import { readProjectPcmChannel, type ProjectFileSnapshot } from './readProjectPcmChannel';
 import { type ProjectPcmDirectory, writeProjectPcmChannel } from './writeProjectPcmChannel';
 
@@ -10,10 +10,6 @@ type StoredFile = { path: string; sha256: string; byteLength: number };
 
 export type ProjectDirectoryHandle = ProjectPcmDirectory & {
     getDirectoryHandle: (name: string, options?: { create?: boolean }) => Promise<ProjectDirectoryHandle>;
-};
-
-export type ProjectMediaFile = StoredFile & {
-    assetHash: string;
 };
 
 export type ProjectPcmBuffer = {
