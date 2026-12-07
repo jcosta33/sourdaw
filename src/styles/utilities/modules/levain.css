@@ -35,3 +35,50 @@
     background: linear-gradient(180deg, rgba(224, 122, 110, 0.16), rgba(224, 122, 110, 0.08));
     transform: translateY(-1px);
 }
+
+@utility levain-editor-header {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+
+@utility levain-macro-grid {
+    @container levain (min-width: 28rem) {
+        grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+}
+
+@utility levain-section-select {
+    min-inline-size: 8rem;
+}
+
+@utility levain-section-scroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    scroll-padding-block: var(--spacing);
+}
+
+@utility levain-instrument-browser {
+    min-block-size: 6rem;
+}
+
+@utility levain-instrument-search {
+    inline-size: 12rem;
+    max-inline-size: 100%;
+
+    & > button {
+        display: grid;
+        place-items: center;
+        inline-size: calc(var(--spacing) * 6);
+        block-size: calc(var(--spacing) * 6);
+    }
+
+    &:not(:has(button)) {
+        padding-inline-end: calc(var(--spacing) * 9.5);
+    }
+}
+
+@utility levain-instrument-results {
+    @container levain (min-width: 42rem) {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
