@@ -12995,11 +12995,6 @@
             "count": 1
         }
     },
-    "src/modules/Crust/presentations/views/__tests__/CrustControls.integration.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 2
-        }
-    },
     "src/modules/Crust/useCases/__tests__/createCrustParameterGesture.spec.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 7
