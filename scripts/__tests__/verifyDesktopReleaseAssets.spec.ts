@@ -12,7 +12,7 @@ import {
     truncateSync,
     writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -27,6 +27,11 @@ const STREAM_STARTED = 'test observer: candidate stream started';
 const roots: string[] = [];
 
 type FixtureAsset = { format: string; platform: string; arch: string; name: string; sha256: string; size: number };
+type RuntimeFile = { path: string; sha256: string };
+type FixtureReceipt = {
+    runtimeProvenance?: { electronRevision: string; ffmpegRevision: string; files: RuntimeFile[] };
+    launchMethod: string;
+};
 
 const PACKAGES = [
     {
@@ -104,21 +109,185 @@ function fixture(assetName: (name: string) => string = (name) => name) {
     return { root, manifest, writeManifest, dmg, zip, nsis };
 }
 
-function run(root: string, version = VERSION, revision = REVISION, preload?: string, strict = false) {
+function run(root: string, version = VERSION, revision = REVISION, preload?: string, strict = false, cwd?: string) {
     const nodeArgs = preload === undefined ? [] : ['--import', preload];
     return spawnSync(process.execPath, [...nodeArgs, CLI, ...(strict ? ['--strict'] : []), root, version, revision], {
         encoding: 'utf8',
+        cwd,
     });
 }
 
-function assemble(root: string, revision = REVISION) {
-    return spawnSync(process.execPath, [CLI, '--print-manifest', root, VERSION, revision], { encoding: 'utf8' });
+function assemble(root: string, revision = REVISION, strict = false, cwd?: string) {
+    return spawnSync(
+        process.execPath,
+        [CLI, ...(strict ? ['--strict'] : []), '--print-manifest', root, VERSION, revision],
+        { encoding: 'utf8', cwd }
+    );
 }
 
-function assembleStrict(root: string, revision: string) {
-    return spawnSync(process.execPath, [CLI, '--print-manifest', '--strict', root, VERSION, revision], {
-        encoding: 'utf8',
-    });
+function strictFixture() {
+    const candidate = fixture();
+    const checkout = mkdtempSync(join(tmpdir(), 'sourdaw-runtime-source-'));
+    roots.push(checkout);
+    const legal = join(checkout, 'public', 'legal');
+    mkdirSync(legal, { recursive: true });
+    const licenseSha256 = '2'.repeat(64);
+    const contract = {
+        revision: 'c'.repeat(40),
+        licenseSha256,
+        ffmpeg: { revision: 'f'.repeat(40) },
+        targets: ['darwin:arm64:1', 'win32:x64:3', 'linux:x64:4'].map((record) => {
+            const [platform, arch, notice] = record.split(':');
+            return { platform, arch, noticesSha256: notice!.repeat(64) };
+        }),
+    };
+    const contractBytes = Buffer.from(JSON.stringify(contract, null, 2) + '\n');
+    const windowsContractBytes = Buffer.from(contractBytes.toString('utf8').replace(/\n/gu, '\r\n'));
+    const lfBytes = Buffer.from('fixture legal line\n');
+    const crlfBytes = Buffer.from('fixture legal line\r\n');
+    const binaryBytes = Buffer.from([0, 255, 1, 128, 10]);
+    writeFileSync(join(legal, 'ELECTRON-SOURCES.json'), contractBytes);
+    writeFileSync(join(legal, 'fixture.txt'), lfBytes);
+    writeFileSync(join(legal, 'preserved.bin'), binaryBytes);
+    writeFileSync(join(legal, 'preserved.txt'), Buffer.from('preserve these LF bytes\n'));
+    writeFileSync(join(legal, 'unmarked.bin'), Buffer.from([0, 255, 1, 128, 10]));
+    writeFileSync(
+        join(checkout, '.gitattributes'),
+        'public/legal/fixture.txt text=auto\npublic/legal/preserved.txt -text\npublic/legal/preserved.bin -text\n'
+    );
+    const git = (args: string[]) => {
+        const result = spawnSync('git', args, {
+            cwd: checkout,
+            encoding: 'utf8',
+            env: {
+                PATH: process.env.PATH,
+                SystemRoot: process.env.SystemRoot,
+                HOME: checkout,
+                GIT_CONFIG_NOSYSTEM: '1',
+                GIT_CONFIG_GLOBAL: devNull,
+            },
+        });
+        if (result.status !== 0) throw new Error(result.stderr);
+        return result.stdout.trim();
+    };
+    git(['init', '-q']);
+    git(['config', 'user.name', 'Fixture']);
+    git(['config', 'user.email', 'fixture@example.invalid']);
+    git(['add', '.gitattributes', 'public/legal']);
+    git(['commit', '-qm', 'fixture source']);
+    const revision = git(['rev-parse', 'HEAD']);
+    const commitFile = (path: string, bytes: string | Buffer, message: string) => {
+        writeFileSync(join(checkout, path), bytes);
+        git(['add', path]);
+        git(['commit', '-qm', message]);
+        return git(['rev-parse', 'HEAD']);
+    };
+    for (const item of PACKAGES) {
+        const receiptPath = join(candidate.root, `${item.format}.json`);
+        const receipt = JSON.parse(readFileSync(receiptPath, 'utf8')) as Record<string, unknown>;
+        receipt.head = revision;
+        const prefix = item.platform === 'darwin' ? 'Contents/Resources/legal/' : 'resources/legal/';
+        const legalBytes = item.platform === 'win32' ? crlfBytes : lfBytes;
+        const ffmpegPath =
+            item.platform === 'darwin'
+                ? 'Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib'
+                : item.platform === 'win32'
+                  ? 'ffmpeg.dll'
+                  : 'libffmpeg.so';
+        const notice = contract.targets.find(
+            (target) => target.platform === item.platform && target.arch === item.arch
+        );
+        if (!notice) throw new Error('Missing fixture target notice');
+        receipt.runtimeProvenance = {
+            electronRevision: contract.revision,
+            ffmpegRevision: contract.ffmpeg.revision,
+            files: [
+                {
+                    path: prefix + 'ELECTRON-SOURCES.json',
+                    sha256: createHash('sha256')
+                        .update(item.platform === 'win32' ? windowsContractBytes : contractBytes)
+                        .digest('hex'),
+                },
+                { path: prefix + 'fixture.txt', sha256: createHash('sha256').update(legalBytes).digest('hex') },
+                { path: prefix + 'preserved.bin', sha256: createHash('sha256').update(binaryBytes).digest('hex') },
+                {
+                    path: prefix + 'preserved.txt',
+                    sha256: createHash('sha256').update('preserve these LF bytes\n').digest('hex'),
+                },
+                {
+                    path: prefix + 'unmarked.bin',
+                    sha256: createHash('sha256')
+                        .update(Buffer.from([0, 255, 1, 128, 10]))
+                        .digest('hex'),
+                },
+                { path: prefix + 'electron-LICENSE.txt', sha256: licenseSha256 },
+                { path: prefix + 'electron-LICENSES.chromium.html', sha256: notice.noticesSha256 },
+                { path: ffmpegPath, sha256: '5'.repeat(64) },
+            ],
+        };
+        writeFileSync(receiptPath, JSON.stringify(receipt));
+    }
+    candidate.manifest.sourceRevision = revision;
+    candidate.writeManifest();
+    const rebindCandidate = (nextRevision: string) => {
+        candidate.manifest.sourceRevision = nextRevision;
+        candidate.writeManifest();
+        for (const item of PACKAGES) {
+            const path = join(candidate.root, `${item.format}.json`);
+            const receipt = JSON.parse(readFileSync(path, 'utf8')) as { head: string };
+            receipt.head = nextRevision;
+            writeFileSync(path, JSON.stringify(receipt));
+        }
+    };
+    return { ...candidate, revision, checkout, contract, commitFile, rebindCandidate };
+}
+
+function applyMutation(receipt: FixtureReceipt, mutation: string): void {
+    if (mutation === 'missing-provenance') {
+        delete receipt.runtimeProvenance;
+        return;
+    }
+    if (mutation === 'alternate-launch') {
+        receipt.launchMethod = 'direct FUSE launch';
+        return;
+    }
+    const provenance = receipt.runtimeProvenance;
+    if (!provenance) throw new Error('Missing fixture runtime provenance');
+    if (mutation === 'electron-pin') {
+        provenance.electronRevision = 'a'.repeat(40);
+        return;
+    }
+    if (mutation === 'ffmpeg-pin') {
+        provenance.ffmpegRevision = 'a'.repeat(40);
+        return;
+    }
+    if (mutation === 'missing-file') {
+        provenance.files.splice(1, 1);
+        return;
+    }
+    if (mutation === 'duplicate-file') {
+        provenance.files.push({ ...provenance.files[0]! });
+        return;
+    }
+    if (mutation === 'unexpected-file') {
+        provenance.files[0]!.path = 'resources/legal/unexpected';
+        return;
+    }
+    const file =
+        mutation === 'stale-license'
+            ? provenance.files.find((entry) => entry.path.endsWith('electron-LICENSE.txt'))
+            : mutation === 'wrong-notice'
+              ? provenance.files.find((entry) => entry.path.endsWith('electron-LICENSES.chromium.html'))
+              : mutation === 'raw-lf'
+                ? provenance.files.find((entry) => entry.path.endsWith('fixture.txt'))
+                : provenance.files.at(-1);
+    if (!file) throw new Error('Missing fixture provenance file');
+    if (mutation === 'stale-license') file.sha256 = '0'.repeat(64);
+    else if (mutation === 'wrong-notice') file.sha256 = '4'.repeat(64);
+    else if (mutation === 'raw-lf') file.sha256 = createHash('sha256').update('fixture legal line\n').digest('hex');
+    else if (mutation === 'malformed-ffmpeg') file.sha256 = 'NOT-A-DIGEST';
+    else if (mutation === 'duplicate-ffmpeg') provenance.files.push({ ...file });
+    else throw new Error(`Unknown fixture mutation ${mutation}`);
 }
 
 function expectFailure(result: ReturnType<typeof run>, message: string): void {
@@ -163,21 +332,91 @@ afterEach(() => {
 });
 
 describe('desktop release asset manifest assembly', () => {
-    it('requires installed runtime provenance in strict manifest printing', () => {
-        const { root } = fixture();
+    it('prints and verifies a strict receipt derived from a pinned source checkout', () => {
+        const { root, manifest, revision, checkout } = strictFixture();
         rmSync(join(root, MANIFEST));
-        const revision = '1e64779544ecb505ffec745d66168ad7270a4e34';
-        for (const item of PACKAGES) {
-            const receiptPath = join(root, `${item.format}.json`);
-            const receipt = JSON.parse(readFileSync(receiptPath, 'utf8')) as { head: string };
-            receipt.head = revision;
-            writeFileSync(receiptPath, JSON.stringify(receipt));
-        }
-
-        const result = assembleStrict(root, revision);
-
-        expectFailure(result, 'dmg.json: runtime provenance does not match pinned source');
+        const result = assemble(root, revision, true, checkout);
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual(manifest);
+        writeFileSync(join(root, MANIFEST), result.stdout);
+        expect(run(root, VERSION, revision, undefined, true, checkout).status).toBe(0);
     });
+
+    it('binds both strict CLI paths to the independently requested source revision', () => {
+        const { root, revision, checkout } = strictFixture();
+        expectFailure(
+            run(root, VERSION, OTHER_REVISION, undefined, true, checkout),
+            'manifest revision does not match'
+        );
+        rmSync(join(root, MANIFEST));
+        expectFailure(assemble(root, OTHER_REVISION, true, checkout), 'smoke receipt has the wrong source revision');
+        expectFailure(assemble(root, revision, true), 'Command failed: git rev-parse');
+    });
+
+    it('rejects stale runtime pins after rebinding receipts to a newer source revision', () => {
+        const { root, checkout, commitFile, rebindCandidate } = strictFixture();
+        const sourcePath = join(checkout, 'public', 'legal', 'ELECTRON-SOURCES.json');
+        const source = JSON.parse(readFileSync(sourcePath, 'utf8')) as { revision: string };
+        source.revision = 'a'.repeat(40);
+        const revision = commitFile(
+            'public/legal/ELECTRON-SOURCES.json',
+            JSON.stringify(source, null, 2) + '\n',
+            'change Electron pin'
+        );
+        rebindCandidate(revision);
+        expectFailure(
+            run(root, VERSION, revision, undefined, true, checkout),
+            'runtime provenance does not match pinned source'
+        );
+        rmSync(join(root, MANIFEST));
+        expectFailure(assemble(root, revision, true, checkout), 'runtime provenance does not match pinned source');
+    });
+
+    it('rejects legal transforms outside the supported trusted checkout policy', () => {
+        const { root, checkout, commitFile, rebindCandidate } = strictFixture();
+        const revision = commitFile(
+            '.gitattributes',
+            'public/legal/fixture.txt text=auto filter=external-filter\npublic/legal/preserved.bin -text\n',
+            'add unsupported transform'
+        );
+        rebindCandidate(revision);
+        expectFailure(
+            run(root, VERSION, revision, undefined, true, checkout),
+            'unsupported filter legal checkout transform'
+        );
+        rmSync(join(root, MANIFEST));
+        expectFailure(assemble(root, revision, true, checkout), 'unsupported filter legal checkout transform');
+    });
+
+    it.each([
+        ['wrong runtime revision pin', 'dmg', 'electron-pin', 'runtime provenance does not match pinned source'],
+        ['wrong FFmpeg revision pin', 'dmg', 'ffmpeg-pin', 'runtime provenance does not match pinned source'],
+        ['missing provenance', 'dmg', 'missing-provenance', 'runtime provenance does not match pinned source'],
+        ['missing legal path', 'dmg', 'missing-file', 'runtime legal provenance does not match pinned source'],
+        ['duplicate legal path', 'dmg', 'duplicate-file', 'runtime legal provenance does not match pinned source'],
+        ['unexpected path', 'dmg', 'unexpected-file', 'runtime legal provenance does not match pinned source'],
+        ['stale Electron license', 'dmg', 'stale-license', 'runtime legal provenance does not match pinned source'],
+        ['Windows uses Linux notices', 'nsis', 'wrong-notice', 'runtime legal provenance does not match pinned source'],
+        ['Windows raw LF legal file', 'nsis', 'raw-lf', 'runtime legal provenance does not match pinned source'],
+        ['malformed FFmpeg observation', 'dmg', 'malformed-ffmpeg', 'malformed runtime provenance file observation'],
+        ['duplicate canonical FFmpeg path', 'dmg', 'duplicate-ffmpeg', 'duplicate FFmpeg observation'],
+        [
+            'alternate AppImage launch',
+            'appimage',
+            'alternate-launch',
+            'smoke receipt has the wrong format, platform, architecture, or launch method',
+        ],
+    ])('rejects %s through strict verification and manifest printing', (_name, format, mutation, message) => {
+        const { root, revision, checkout } = strictFixture();
+        const receiptPath = join(root, `${format}.json`);
+        const receipt = JSON.parse(readFileSync(receiptPath, 'utf8')) as FixtureReceipt;
+        applyMutation(receipt, mutation);
+        writeFileSync(receiptPath, JSON.stringify(receipt));
+        expectFailure(run(root, VERSION, revision, undefined, true, checkout), `${format}.json: ${message}`);
+        rmSync(join(root, MANIFEST));
+        expectFailure(assemble(root, revision, true, checkout), `${format}.json: ${message}`);
+    });
+
     it('prints a manifest derived from four packages that the verifier accepts', () => {
         const { root, manifest } = fixture();
         rmSync(join(root, MANIFEST));
@@ -213,24 +452,6 @@ describe('desktop release asset manifest assembly', () => {
 });
 
 describe('desktop release asset verification CLI', () => {
-    it('requires installed runtime provenance in strict verification while retaining legacy invocation', () => {
-        const { root, manifest, writeManifest } = fixture();
-        const legacy = run(root);
-        expect(legacy.status, legacy.stderr).toBe(0);
-        const revision = '1e64779544ecb505ffec745d66168ad7270a4e34';
-        manifest.sourceRevision = revision;
-        writeManifest();
-        for (const item of PACKAGES) {
-            const receiptPath = join(root, `${item.format}.json`);
-            const receipt = JSON.parse(readFileSync(receiptPath, 'utf8')) as { head: string };
-            receipt.head = revision;
-            writeFileSync(receiptPath, JSON.stringify(receipt));
-        }
-
-        const result = run(root, VERSION, revision, undefined, true);
-
-        expectFailure(result, 'dmg.json: runtime provenance does not match pinned source');
-    });
     it('checks real bytes and smoke receipts for all four formats', () => {
         const { root } = fixture();
         const result = run(root);

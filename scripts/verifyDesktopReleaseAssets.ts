@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { constants } from 'node:fs';
 import { lstat, mkdtemp, open, readdir, rm } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
 
 import {
     MACOS_ELECTRON_FFMPEG_PATH,
@@ -322,13 +322,68 @@ function gitBytes(cwd: string, args: string[], env: NodeJS.ProcessEnv): Buffer {
     });
 }
 
+function assertSupportedLegalAttributes(attributes: string): void {
+    const fields = attributes.split('\0');
+    const allowed = new Map([
+        ['filter', new Set(['unspecified', 'unset'])],
+        ['ident', new Set(['unspecified', 'unset'])],
+        ['working-tree-encoding', new Set(['unspecified', 'unset'])],
+        ['text', new Set(['unspecified', 'unset', 'auto'])],
+        ['eol', new Set(['unspecified', 'unset'])],
+        ['crlf', new Set(['unspecified', 'unset'])],
+    ]);
+    for (let index = 1; index < fields.length; index += 3) {
+        const attribute = fields[index];
+        const value = fields[index + 1];
+        if (!allowed.get(attribute ?? '')?.has(value ?? '')) {
+            fail(`strict provenance: unsupported ${String(attribute)} legal checkout transform`);
+        }
+    }
+}
+
+function legalTreePaths(tree: Buffer): string[] {
+    return new TextDecoder('utf-8', { fatal: true })
+        .decode(tree)
+        .split('\0')
+        .filter(Boolean)
+        .map((row) => {
+            const match = /^(100644|100755) blob [0-9a-f]{40}\tpublic\/legal\/(.+)$/u.exec(row);
+            if (!match) fail('strict provenance: unsupported legal tree entry');
+            return match[2]!;
+        });
+}
+
+function legalFileBytes(
+    path: string,
+    revision: string,
+    platform: string,
+    root: string,
+    env: NodeJS.ProcessEnv
+): Buffer {
+    const object = `${revision}:public/legal/${path}`;
+    const args =
+        platform === 'win32'
+            ? [
+                  '--attr-source=' + revision,
+                  '-c',
+                  `core.attributesFile=${join(root, 'no-attributes')}`,
+                  '-c',
+                  'core.autocrlf=true',
+                  'cat-file',
+                  '--filters',
+                  object,
+              ]
+            : ['cat-file', 'blob', object];
+    return gitBytes(root, args, env);
+}
+
 async function buildExpectedRuntime(revision: string, platform: string, arch: string) {
     const cwd = process.cwd();
     const env: NodeJS.ProcessEnv = {
         PATH: process.env.PATH,
         SystemRoot: process.env.SystemRoot,
-        HOME: process.env.HOME,
         TMPDIR: process.env.TMPDIR,
+        GIT_CONFIG_GLOBAL: devNull,
         GIT_CONFIG_NOSYSTEM: '1',
         GIT_ATTR_NOSYSTEM: '1',
         GIT_NO_REPLACE_OBJECTS: '1',
@@ -357,15 +412,9 @@ async function buildExpectedRuntime(revision: string, platform: string, arch: st
         )
             fail('strict provenance: invalid pinned runtime contract');
         const prefix = platform === 'darwin' ? 'Contents/Resources/legal/' : 'resources/legal/';
-        const tree = git(temp, ['ls-tree', '-rz', '--full-tree', revision, 'public/legal'], isolated);
-        const paths = tree
-            .split('\0')
-            .filter(Boolean)
-            .map((row) => {
-                const match = /^(100644|100755) blob [0-9a-f]{40}\tpublic\/legal\/(.+)$/u.exec(row);
-                if (!match) fail('strict provenance: unsupported legal tree entry');
-                return match[2]!;
-            });
+        const paths = legalTreePaths(
+            gitBytes(temp, ['ls-tree', '-rz', '--full-tree', revision, 'public/legal'], isolated)
+        );
         const result = new Map<string, string>();
         for (const path of paths) {
             const attrs = git(
@@ -388,37 +437,11 @@ async function buildExpectedRuntime(revision: string, platform: string, arch: st
                 ],
                 isolated
             );
-            const attributes = attrs.split('\0');
-            for (let index = 1; index < attributes.length; index += 3) {
-                const attribute = attributes[index];
-                const value = attributes[index + 1];
-                const allowed =
-                    attribute === 'filter' || attribute === 'ident' || attribute === 'working-tree-encoding'
-                        ? value === 'unspecified' || value === 'unset'
-                        : attribute === 'text'
-                          ? value === 'unspecified' || value === 'unset' || value === 'auto'
-                          : attribute === 'eol' || attribute === 'crlf'
-                            ? value === 'unspecified' || value === 'unset'
-                            : false;
-                if (!allowed) fail(`strict provenance: unsupported ${String(attribute)} legal checkout transform`);
-            }
-            const args =
-                platform === 'win32'
-                    ? [
-                          '--attr-source=' + revision,
-                          '-c',
-                          `core.attributesFile=${join(temp, 'no-attributes')}`,
-                          '-c',
-                          'core.autocrlf=true',
-                          'cat-file',
-                          '--filters',
-                          `${revision}:public/legal/${path}`,
-                      ]
-                    : ['cat-file', 'blob', `${revision}:public/legal/${path}`];
+            assertSupportedLegalAttributes(attrs);
             result.set(
                 prefix + path,
                 createHash('sha256')
-                    .update(gitBytes(temp, args, isolated))
+                    .update(legalFileBytes(path, revision, platform, temp, isolated))
                     .digest('hex')
             );
         }
@@ -504,12 +527,10 @@ async function printManifest(root: string, version: string, revision: string, st
         }
         const sha256 = await hashAsset(root, name, size);
         const receipt = await readJson(root, `${target.format}.json`);
-        checkReceipt(
-            receipt,
-            { target, name, size, sha256 },
-            revision,
-            strict ? await expectedRuntime(revision, target.platform, target.arch) : undefined
-        );
+        const asset = { target, name, size, sha256 };
+        checkReceipt(receipt, asset, revision);
+        if (strict)
+            checkReceipt(receipt, asset, revision, await expectedRuntime(revision, target.platform, target.arch));
         assets.push({ format: target.format, platform: target.platform, arch: target.arch, name, size, sha256 });
     }
     const manifest = { schemaVersion: 1, version, sourceRevision: revision, assets };
@@ -555,12 +576,14 @@ async function main(args: readonly string[]): Promise<void> {
     await checkCandidateFiles(root, [MANIFEST, ...packageAndReceiptNames(assets)]);
     for (const asset of assets) {
         const receipt = await readJson(root, `${asset.target.format}.json`);
-        checkReceipt(
-            receipt,
-            asset,
-            revision,
-            strict ? await expectedRuntime(revision, asset.target.platform, asset.target.arch) : undefined
-        );
+        checkReceipt(receipt, asset, revision);
+        if (strict)
+            checkReceipt(
+                receipt,
+                asset,
+                revision,
+                await expectedRuntime(revision, asset.target.platform, asset.target.arch)
+            );
         if ((await hashAsset(root, asset.name, asset.size)) !== asset.sha256) {
             fail(`${asset.name}: SHA-256 does not match the manifest`);
         }
