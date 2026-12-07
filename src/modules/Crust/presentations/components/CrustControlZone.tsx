@@ -296,7 +296,7 @@ const StyleTile = ({
         size="bare"
         type="button"
         className={cn(
-            'flex min-w-0 flex-col items-center justify-start rounded-md border border-l-[3px] px-1.5 py-1.5 text-center transition-colors',
+            'flex min-w-0 flex-col items-center justify-start whitespace-normal rounded-md border border-l-[3px] px-1.5 py-1.5 text-center transition-colors',
             active
                 ? 'border-[var(--color-accent-cyan)]/45 bg-white/[0.045] text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]'
                 : 'border-white/8 bg-black/20 text-foreground hover:border-white/14'
@@ -305,8 +305,8 @@ const StyleTile = ({
         aria-pressed={active}
         aria-label={`Style ${label}`}
     >
-        <span className="text-caption font-semibold leading-tight">{label}</span>
-        <span className="mt-1 text-micro leading-snug text-foreground">{subtitle}</span>
+        <span className="max-w-full break-words text-caption font-semibold leading-tight">{label}</span>
+        <span className="mt-1 max-w-full break-words text-micro leading-snug text-foreground">{subtitle}</span>
     </Button>
 );
 
@@ -351,7 +351,7 @@ const ChannelLinkControls = ({ patch, setParam, gestureAuthority, onCancel }: Se
 );
 
 const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
-    <Stack gap={2} shrink={false}>
+    <Grid gap={2} className="items-start @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]">
         {/* Algorithm pills */}
         <div>
             <SectionLabel>Algorithm</SectionLabel>
@@ -417,30 +417,32 @@ const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
             />
         </Row>
 
-        <ChannelLinkControls
-            patch={patch}
-            setParam={setParam}
-            gestureAuthority={gestureAuthority}
-            onCancel={onCancel}
-        />
+        <Stack gap={2}>
+            <ChannelLinkControls
+                patch={patch}
+                setParam={setParam}
+                gestureAuthority={gestureAuthority}
+                onCancel={onCancel}
+            />
 
-        <div>
-            <SectionLabel>Oversampling</SectionLabel>
-            <Row align="stretch" wrap gap={1}>
-                {CRUST_OVERSAMPLE_FACTORS.map((option) => (
-                    <DawPluginChip
-                        key={option}
-                        active={patch.oversampling === option}
-                        tone="copper"
-                        size="xs"
-                        onClick={() => setParam(CRUST_PARAM_IDS.oversampling, option)}
-                    >
-                        {option === 1 ? 'OS off' : `${option}×`}
-                    </DawPluginChip>
-                ))}
-            </Row>
-        </div>
-    </Stack>
+            <div>
+                <SectionLabel>Oversampling</SectionLabel>
+                <Row align="stretch" wrap gap={1}>
+                    {CRUST_OVERSAMPLE_FACTORS.map((option) => (
+                        <DawPluginChip
+                            key={option}
+                            active={patch.oversampling === option}
+                            tone="copper"
+                            size="xs"
+                            onClick={() => setParam(CRUST_PARAM_IDS.oversampling, option)}
+                        >
+                            {option === 1 ? 'OS off' : `${option}×`}
+                        </DawPluginChip>
+                    ))}
+                </Row>
+            </div>
+        </Stack>
+    </Grid>
 );
 
 const SaturationControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (

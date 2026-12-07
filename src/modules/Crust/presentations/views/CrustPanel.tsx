@@ -135,7 +135,7 @@ const CrustPicker = ({
                         variant="bare"
                         size="bare"
                         type="button"
-                        className="crust-window flex w-full items-center gap-1.5 px-2 py-1.5 text-compact"
+                        className="crust-window flex w-full items-center gap-1.5 whitespace-normal px-2 py-1.5 text-compact"
                         aria-haspopup="listbox"
                         title={name}
                         aria-label={detail ? `${label} ${name} ${detail}` : `${label} ${name}`}
@@ -149,7 +149,7 @@ const CrustPicker = ({
                                     </span>
                                 ) : null}
                             </Row>
-                            <div className="min-h-[2lh] break-words leading-tight text-foreground @lg:min-h-0">
+                            <div className="min-h-[2lh] leading-tight text-foreground [overflow-wrap:anywhere] @lg:min-h-0">
                                 {name}
                             </div>
                         </div>
@@ -389,19 +389,16 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
 
                 <CrustStyleControls patch={patch} setParam={handleSetParam} />
 
-                <Grid
-                    gap={2}
-                    className="items-start @sm:grid-cols-[minmax(0,1fr)_10rem] @3xl:grid-cols-[minmax(0,3fr)_10rem_minmax(20rem,2fr)]"
-                >
-                    <Stack gap={2} className="min-w-0">
-                        <Row align="stretch" gap={2} className="min-h-44 @3xl:h-72">
+                <Grid gap={2} className="@3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                    <Stack gap={2} className="crust-window min-w-0 p-2">
+                        <Row align="stretch" grow gap={2} className="min-h-44">
                             <CrustGainStrip
                                 value={patch.gain}
                                 gestureAuthority={numeric.authority('gain')}
                                 onCancel={() => numeric.cancel('gain')}
                                 onChange={(value, transient) => handleSetParam(CRUST_PARAM_IDS.gain, value, transient)}
                             />
-                            <Stack grow gap={1} className="crust-window min-w-0 p-2">
+                            <Stack grow gap={1} className="min-w-0">
                                 <DawPluginSectionHeader
                                     className="flex-wrap gap-y-0.5 px-1"
                                     size="xs"
@@ -428,20 +425,22 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                         </Row>
                                     }
                                 />
-                                <div className="min-h-0 grow overflow-hidden rounded-[14px] border border-white/6">
-                                    <CrustWaveformDisplay
-                                        grDb={grDb}
-                                        inputDb={inputDb}
-                                        outputDb={outputDb}
-                                        lufsShortTerm={lufsShortTerm}
-                                        lufsTarget={lufsTarget}
-                                        deltaListen={patch.deltaListen}
-                                        scrollSpeed={patch.scrollSpeed}
-                                    />
+                                <div className="relative min-h-0 flex-1 overflow-hidden rounded-md border border-white/6">
+                                    <div className="absolute inset-0">
+                                        <CrustWaveformDisplay
+                                            grDb={grDb}
+                                            inputDb={inputDb}
+                                            outputDb={outputDb}
+                                            lufsShortTerm={lufsShortTerm}
+                                            lufsTarget={lufsTarget}
+                                            deltaListen={patch.deltaListen}
+                                            scrollSpeed={patch.scrollSpeed}
+                                        />
+                                    </div>
                                 </div>
                             </Stack>
                         </Row>
-                        <Grid gap={1.5} className="grid-cols-2 @5xl:grid-cols-4">
+                        <Grid gap={1.5} className="grid-cols-2 @lg:grid-cols-4">
                             <MetricTile label="Push" value={`${patch.gain.toFixed(1)} dB`} detail="Input shove" />
                             <MetricTile
                                 label="Shave"
@@ -462,33 +461,32 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                             />
                         </Grid>
                     </Stack>
-                    <div className="crust-window w-fit @sm:col-start-2 @sm:row-span-2 @sm:row-start-1 @3xl:row-span-1">
-                        <CrustMeteringStrip
-                            grDb={grDb}
-                            outputDb={outputDb}
-                            lufsIntegrated={lufsIntegrated}
-                            lufsShortTerm={lufsShortTerm}
-                            lufsMomentary={lufsMomentary}
-                            lra={lra}
-                            truepeakMax={truepeakMax}
-                            truepeakExceeded={truepeakExceeded}
-                            lufsTarget={lufsTarget}
-                            onResetTp={() => resetCrustTruePeakIndicator(deviceId)}
-                        />
-                    </div>
-                    <CrustControlZone
-                        patch={patch}
-                        setParam={handleSetParam}
-                        gestureAuthority={numeric.authority}
-                        onCancel={numeric.cancel}
+                    <CrustMeteringStrip
+                        grDb={grDb}
+                        outputDb={outputDb}
                         lufsIntegrated={lufsIntegrated}
                         lufsShortTerm={lufsShortTerm}
                         lufsMomentary={lufsMomentary}
                         lra={lra}
                         truepeakMax={truepeakMax}
-                        grDb={grDb}
+                        truepeakExceeded={truepeakExceeded}
+                        lufsTarget={lufsTarget}
+                        onResetTp={() => resetCrustTruePeakIndicator(deviceId)}
                     />
                 </Grid>
+
+                <CrustControlZone
+                    patch={patch}
+                    setParam={handleSetParam}
+                    gestureAuthority={numeric.authority}
+                    onCancel={numeric.cancel}
+                    lufsIntegrated={lufsIntegrated}
+                    lufsShortTerm={lufsShortTerm}
+                    lufsMomentary={lufsMomentary}
+                    lra={lra}
+                    truepeakMax={truepeakMax}
+                    grDb={grDb}
+                />
             </Stack>
         </div>
     );

@@ -1,5 +1,5 @@
 /**
- * CrustMeteringStrip — right panel: L/R output meters, GR meter, LUFS readouts, TP LED.
+ * CrustMeteringStrip — L/R output meters, GR meter, LUFS readouts, TP LED.
  */
 import { type ReactElement } from 'react';
 
@@ -7,7 +7,7 @@ import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
 import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
-import { Row, Stack } from '#/components/layout';
+import { Grid, Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
 import { grColor, grTextColor } from './crustMeterColors';
@@ -122,18 +122,9 @@ export const CrustMeteringStrip = ({
     }
 
     return (
-        <Stack
-            gap={2}
-            className="p-2 h-full"
-            style={{
-                width: 160,
-                minWidth: 160,
-                background: 'var(--surface-default)',
-                borderLeft: '1px solid var(--color-border-soft)',
-            }}
-        >
-            <MeterSection title="Output">
-                <Row align="stretch" gap={1} className="h-16">
+        <Grid gap={1.5} className="crust-window min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] p-2">
+            <MeterSection title="Output" className="row-span-2 flex min-w-0 flex-col">
+                <Row align="stretch" grow gap={1}>
                     <MeterBar value={outNorm} id="crust-meter-l" />
                     <MeterBar value={outNorm * 0.97} id="crust-meter-r" />
                     <div
@@ -159,7 +150,7 @@ export const CrustMeteringStrip = ({
                 </Row>
             </MeterSection>
 
-            <MeterSection title="Loudness" className="flex-1">
+            <MeterSection title="Loudness">
                 <div className="mb-1 flex min-h-10 flex-wrap content-start items-baseline gap-x-1">
                     <span
                         className="font-mono font-bold tabular-nums"
@@ -249,6 +240,6 @@ export const CrustMeteringStrip = ({
                     </Row>
                 </Row>
             </MeterSection>
-        </Stack>
+        </Grid>
     );
 };
