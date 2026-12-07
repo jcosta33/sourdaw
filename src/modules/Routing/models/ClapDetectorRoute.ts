@@ -11,37 +11,58 @@ export type ClapDetectorRoute = Readonly<{
     }>;
 }>;
 
-export function isClapDetectorRoute(value: unknown): value is ClapDetectorRoute {
-    if (
-        !value ||
-        typeof value !== 'object' ||
-        !('id' in value && typeof value.id === 'string' && value.id.length > 0) ||
-        !('sourceTrackId' in value && typeof value.sourceTrackId === 'string' && value.sourceTrackId.length > 0) ||
-        !('targetTrackId' in value && typeof value.targetTrackId === 'string' && value.targetTrackId.length > 0) ||
-        value.sourceTrackId === value.targetTrackId ||
-        !('targetDeviceId' in value && typeof value.targetDeviceId === 'string' && value.targetDeviceId.length > 0) ||
-        !('clapDetector' in value)
-    ) {
-        return false;
-    }
+function isRouteKey(value: unknown): value is string {
+    return typeof value === 'string' && value.length > 0;
+}
 
-    const detector = value.clapDetector;
+function hasRouteKeys(value: object): boolean {
     return (
-        detector !== null &&
-        typeof detector === 'object' &&
-        'pluginId' in detector &&
-        typeof detector.pluginId === 'string' &&
-        detector.pluginId.trim().length > 0 &&
-        'descriptorId' in detector &&
-        typeof detector.descriptorId === 'string' &&
-        detector.descriptorId.trim().length > 0 &&
-        'sourceChannel' in detector &&
-        (detector.sourceChannel === 'left' || detector.sourceChannel === 'right') &&
-        'portId' in detector &&
-        typeof detector.portId === 'number' &&
-        Number.isInteger(detector.portId) &&
-        detector.portId >= 0 &&
-        detector.portId < 0xffff_ffff
+        'id' in value &&
+        isRouteKey(value.id) &&
+        'sourceTrackId' in value &&
+        isRouteKey(value.sourceTrackId) &&
+        'targetTrackId' in value &&
+        isRouteKey(value.targetTrackId) &&
+        value.sourceTrackId !== value.targetTrackId &&
+        'targetDeviceId' in value &&
+        isRouteKey(value.targetDeviceId)
+    );
+}
+
+function isPluginIdentity(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isClapSourceChannel(value: unknown): boolean {
+    return value === 'left' || value === 'right';
+}
+
+function isClapPortId(value: unknown): value is number {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 0xffff_ffff;
+}
+
+function isClapEndpoint(value: unknown): boolean {
+    return (
+        value !== null &&
+        typeof value === 'object' &&
+        'pluginId' in value &&
+        isPluginIdentity(value.pluginId) &&
+        'descriptorId' in value &&
+        isPluginIdentity(value.descriptorId) &&
+        'sourceChannel' in value &&
+        isClapSourceChannel(value.sourceChannel) &&
+        'portId' in value &&
+        isClapPortId(value.portId)
+    );
+}
+
+export function isClapDetectorRoute(value: unknown): value is ClapDetectorRoute {
+    return (
+        value !== null &&
+        typeof value === 'object' &&
+        hasRouteKeys(value) &&
+        'clapDetector' in value &&
+        isClapEndpoint(value.clapDetector)
     );
 }
 

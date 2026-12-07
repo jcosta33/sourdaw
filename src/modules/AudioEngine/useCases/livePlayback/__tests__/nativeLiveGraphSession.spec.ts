@@ -1153,7 +1153,7 @@ describe('startNativeLiveGraphSession', () => {
         try {
             await vi.waitFor(() => expect(detectorCommands()).toHaveLength(1));
             sidechainStore.set({ routes: [] });
-            sidechainStore.set({ routes: [], clapDetectorRoute: { ...CLAP_DETECTOR_ROUTE } });
+            sidechainStore.set({ routes: [], clapDetectorRoute: structuredClone(CLAP_DETECTOR_ROUTE) });
         } finally {
             connect.resolve(fixture.connected);
             await start;
@@ -1224,7 +1224,13 @@ describe('startNativeLiveGraphSession', () => {
         } finally {
             maps.resolve({
                 outcome: 'applied',
-                applied: { sampleRate: SAMPLE_RATE, tempoSegments: 1, timeSignatureSegments: 1, loopEnabled: false },
+                applied: {
+                    sampleRate: SAMPLE_RATE,
+                    tempoSegments: 1,
+                    timeSignatureSegments: 1,
+                    loopEnabled: false,
+                    admittedBatch: fixture.connected.admittedBatch + 1,
+                },
             });
             await start;
         }

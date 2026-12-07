@@ -3,7 +3,7 @@ import { getEngineState, unwireSidechainRoute, wireSidechainRoute } from '#/modu
 
 import { copyClapDetectorRoute, type ClapDetectorRoute } from '../../models/ClapDetectorRoute';
 import { type SidechainRoute } from '../../models/SidechainRoute';
-import { sidechainStore } from '../../stores/sidechainStore';
+import { sidechainStore, type SidechainStoreState } from '../../stores/sidechainStore';
 
 /**
  * Result of {@link setSidechainRoutes}. The store (project truth) is always
@@ -40,10 +40,11 @@ export function setSidechainRoutes(
         return true;
     });
 
-    sidechainStore.set({
-        routes: eligibleRoutes,
-        ...(clapDetectorRoute ? { clapDetectorRoute: copyClapDetectorRoute(clapDetectorRoute) } : {}),
-    });
+    const next: SidechainStoreState = { routes: eligibleRoutes };
+    if (clapDetectorRoute) {
+        next.clapDetectorRoute = copyClapDetectorRoute(clapDetectorRoute);
+    }
+    sidechainStore.set(next);
 
     // Issue the wiring regardless of engine readiness: when the engine is in
     // fallback mode it now queues each route for replay rather than dropping it,

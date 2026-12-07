@@ -8,6 +8,31 @@ import { sidechainStore } from '../../stores/sidechainStore';
 
 import { getAllSidechainRoutes } from './getAllSidechainRoutes';
 
+function canConnectClapDetector(route: ClapDetectorRoute): boolean {
+    const tracks = trackStore.value?.tracks;
+    if (!tracks) {
+        return false;
+    }
+    const source = tracks.find((track) => track.id === route.sourceTrackId);
+    if (!source || !getTrackEligibility(source.kind).acceptsRoutingEndpoint) {
+        return false;
+    }
+    const target = tracks.find((track) => track.id === route.targetTrackId);
+    if (!target || !getTrackEligibility(target.kind).acceptsRoutingEndpoint) {
+        return false;
+    }
+    const device = target.devices.find((candidate) => candidate.id === route.targetDeviceId);
+    if (device?.type !== 'external-plugin' || device.externalPluginId !== route.clapDetector.pluginId) {
+        return false;
+    }
+    return !wouldCreateRoutingCycle({
+        sourceId: route.sourceTrackId,
+        targetId: route.targetTrackId,
+        tracks,
+        sidechainRoutes: getAllSidechainRoutes('routing-edges'),
+    });
+}
+
 export function writeClapDetectorRoute(operation: 'add' | 'remove', route: ClapDetectorRoute): HandlerExecutionResult {
     const state = sidechainStore.value;
     if (!state || !isClapDetectorRoute(route)) {
@@ -24,26 +49,7 @@ export function writeClapDetectorRoute(operation: 'add' | 'remove', route: ClapD
         return { status: valuesEqual(state.clapDetectorRoute, route) ? 'no-write' : 'conflict' };
     }
 
-    const tracks = trackStore.value?.tracks;
-    const source = tracks?.find((track) => track.id === route.sourceTrackId);
-    const target = tracks?.find((track) => track.id === route.targetTrackId);
-    const device = target?.devices.find((candidate) => candidate.id === route.targetDeviceId);
-    if (
-        !tracks ||
-        !source ||
-        !getTrackEligibility(source.kind).acceptsRoutingEndpoint ||
-        !target ||
-        !getTrackEligibility(target.kind).acceptsRoutingEndpoint ||
-        device?.type !== 'external-plugin' ||
-        device.externalPluginId !== route.clapDetector.pluginId ||
-        state.routes.some((candidate) => candidate.id === route.id) ||
-        wouldCreateRoutingCycle({
-            sourceId: route.sourceTrackId,
-            targetId: route.targetTrackId,
-            tracks,
-            sidechainRoutes: getAllSidechainRoutes('routing-edges'),
-        })
-    ) {
+    if (state.routes.some((candidate) => candidate.id === route.id) || !canConnectClapDetector(route)) {
         return { status: 'conflict' };
     }
     sidechainStore.set({ ...state, clapDetectorRoute: copyClapDetectorRoute(route) });

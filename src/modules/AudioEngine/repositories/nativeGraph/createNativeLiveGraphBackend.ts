@@ -345,6 +345,40 @@ function createNativeRollBatch(transport: NativeRollTransport): AudioGraphComman
     return { schemaVersion: 1, commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll] };
 }
 
+async function dispatchNativeGraphBatch(input: {
+    batch: AudioGraphCommandBatch;
+    transport: NativeGraphTransport;
+    claim: Parameters<typeof serializeAudioGraphCommandBatch>[1];
+    validateAdmission?: () => void;
+    finalizeTransport?: () => NativeRollTransport;
+    detector?: ClapDetectorAdmission;
+}): Promise<AudioGraphApplyResult> {
+    const { batch, transport, claim, validateAdmission, finalizeTransport, detector } = input;
+    let admittedBatch = batch;
+    let raw: unknown;
+    let dispatchingDetector = false;
+    try {
+        validateAdmission?.();
+        if (finalizeTransport) {
+            admittedBatch = createNativeRollBatch(finalizeTransport());
+        }
+        const wireBatch = serializeAudioGraphCommandBatch(admittedBatch, claim);
+        if (detector) {
+            detector.validate();
+            dispatchingDetector = true;
+            raw = await transport.applyGraphCommands({ batch: { ...wireBatch, commands: [detector.command] } });
+        } else {
+            raw = await transport.applyGraphCommands({ batch: wireBatch });
+        }
+    } catch (error) {
+        if (dispatchingDetector) {
+            throw error;
+        }
+        return rejected(reasonOf(error));
+    }
+    return readAppliedResult(raw, admittedBatch);
+}
+
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
     const { transport, acquireNativeSampleBank } = deps;
     let disposed = false;
@@ -398,33 +432,14 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                         });
                     }
                     material.assertOpen();
-                    let admittedBatch = batch;
-                    let raw: unknown;
-                    let dispatchingDetector = false;
-                    try {
-                        validateAdmission?.();
-                        if (finalizeTransport) {
-                            // This callback belongs only to this apply. Consume it
-                            // before calling it, including a refusal that throws.
-                            const finalize = finalizeTransport;
-                            finalizeTransport = undefined;
-                            admittedBatch = createNativeRollBatch(finalize());
-                        }
-                        const wireBatch = serializeAudioGraphCommandBatch(admittedBatch, claim);
-                        if (detector) {
-                            detector.validate();
-                            dispatchingDetector = true;
-                        }
-                        raw = await transport.applyGraphCommands({
-                            batch: detector ? { ...wireBatch, commands: [detector.command] } : wireBatch,
-                        });
-                    } catch (error) {
-                        if (dispatchingDetector) {
-                            throw error;
-                        }
-                        return rejected(reasonOf(error));
-                    }
-                    const result = readAppliedResult(raw, admittedBatch);
+                    const result = await dispatchNativeGraphBatch({
+                        batch,
+                        transport,
+                        claim,
+                        validateAdmission,
+                        finalizeTransport,
+                        detector,
+                    });
                     // A native fence is an admission fact even if this handle
                     // closed while IPC was pending. Never recast it as not-applied.
                     if (result.acceptance === 'accepted' && !material.isClosed()) {

@@ -29,17 +29,19 @@ export function resolveClapDetectorRoute(action: SidechainAction): ClapRoute | n
 export function describeClapDetectorRoute(action: SidechainAction) {
     const route = resolveClapDetectorRoute(action);
     const adding = action.type === 'addSidechainRoute';
-    const inverseAction: SidechainAction | null = route
-        ? {
-              type: adding ? 'removeSidechainRoute' : 'addSidechainRoute',
-              payload: {
-                  routeId: route.id,
-                  sourceTrackId: route.sourceTrackId,
-                  targetTrackId: route.targetTrackId,
-                  targetDeviceId: route.targetDeviceId,
-                  clapDetector: route.clapDetector,
-              },
-          }
-        : null;
-    return { label: adding ? 'Add CLAP detector route' : 'Remove CLAP detector route', inverseAction };
+    const label = adding ? 'Add CLAP detector route' : 'Remove CLAP detector route';
+    if (route === null) {
+        return { label, inverseAction: null };
+    }
+    const inverseAction: SidechainAction = {
+        type: adding ? 'removeSidechainRoute' : 'addSidechainRoute',
+        payload: {
+            routeId: route.id,
+            sourceTrackId: route.sourceTrackId,
+            targetTrackId: route.targetTrackId,
+            targetDeviceId: route.targetDeviceId,
+            clapDetector: route.clapDetector,
+        },
+    };
+    return { label, inverseAction };
 }

@@ -18,7 +18,6 @@
  */
 
 import { abandonNativeLiveGraphSession } from './abandonNativeLiveGraphSession';
-import { invalidateSavedClapDetectorStart } from './captureSavedClapDetectorStart';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
 import { describeEngineNotRenderingRefusal } from './describeEngineNotRenderingRefusal';
@@ -26,6 +25,7 @@ import { disarmNativeLiveAutomationWriter } from './disarmNativeLiveAutomationWr
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
 import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
 import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMonitoring';
+import { invalidateSavedClapDetectorStart } from './invalidateSavedClapDetectorStart';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
 import { stopNativeEnginePlayheadFeed } from './stopNativeEnginePlayheadFeed';

@@ -4,22 +4,24 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { nativeClapDetectorStatusStore } from '../../stores/nativeClapDetectorStatusStore';
 
-let startRequest = 0;
-
-export function invalidateSavedClapDetectorStart(): void {
-    startRequest += 1;
-    nativeClapDetectorStatusStore.set(null);
-}
+import { invalidateSavedClapDetectorStart } from './invalidateSavedClapDetectorStart';
 
 export function captureSavedClapDetectorStart() {
-    invalidateSavedClapDetectorStart();
+    const ownsRequest = invalidateSavedClapDetectorStart();
     const saved = sidechainStore.value?.clapDetectorRoute;
     if (!saved) {
         return null;
     }
-    const route = { ...saved, clapDetector: { ...saved.clapDetector } };
+    const { id, sourceTrackId, targetTrackId, targetDeviceId, clapDetector } = saved;
+    const { pluginId, descriptorId, sourceChannel, portId } = clapDetector;
+    const route = {
+        id,
+        sourceTrackId,
+        targetTrackId,
+        targetDeviceId,
+        clapDetector: { pluginId, descriptorId, sourceChannel, portId },
+    };
     const root = captureProjectRootIdentity();
-    const request = startRequest;
     let changed = false;
     const release = sidechainStore.subscribe((value) => {
         if (!valuesEqual(route, value?.clapDetectorRoute)) {
@@ -31,7 +33,7 @@ export function captureSavedClapDetectorStart() {
     });
 
     function ownsStart(): boolean {
-        return startRequest === request && captureProjectRootIdentity() === root;
+        return ownsRequest() && captureProjectRootIdentity() === root;
     }
     return {
         route,
