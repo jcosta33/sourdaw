@@ -179,12 +179,15 @@ async function expectKeyboardFocus(control: Locator, affordance: 'ring' | 'outli
     await expect
         .poll(() =>
             control.evaluate((element, indicator) => {
+                if (!element.matches(':focus-visible')) {
+                    return false;
+                }
                 const style = getComputedStyle(element);
-                const indicatorVisible =
-                    indicator === 'outline'
-                        ? style.outlineStyle === 'solid' && Number.parseFloat(style.outlineWidth) >= 1
-                        : style.boxShadow !== 'none';
-                return element.matches(':focus-visible') && indicatorVisible;
+                if (indicator === 'outline') {
+                    const outlineWidth = Number.parseFloat(style.outlineWidth);
+                    return style.outlineStyle === 'solid' && outlineWidth >= 1;
+                }
+                return style.boxShadow !== 'none';
             }, affordance)
         )
         .toBe(true);
