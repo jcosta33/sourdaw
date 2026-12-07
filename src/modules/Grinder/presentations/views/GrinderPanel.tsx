@@ -2188,11 +2188,11 @@ function StatusStrip({ deviceId }: { deviceId: string }): ReactElement {
 
 export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const allInstances = useStore(grinderStore, {});
+    const neuralLibraryHydrated = useStoreSelector(grinderNeuralLibraryStore, (library) => library?.hydrated ?? false);
     const projectParameterSnapshot = useStoreSelector(trackStore, (state) =>
         selectProjectParameterSnapshot(state, deviceId)
     );
-    const state: GrinderState = allInstances?.[deviceId] ?? getGrinderState(deviceId);
-    const patch = state.patch;
+    const { patch }: GrinderState = allInstances?.[deviceId] ?? getGrinderState(deviceId);
     const level = useStoreSelector(trackStore, (project) => {
         const device = project?.tracks
             .flatMap((track) => track.devices)
@@ -2205,7 +2205,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
 
     useEffect(() => {
         hydrateGrinderPatchFromProject(deviceId);
-    }, [deviceId, projectParameterSnapshot]);
+    }, [deviceId, projectParameterSnapshot, neuralLibraryHydrated]);
 
     function replacePatch(next: GrinderPatch): void {
         loadGrinderPatchWithAudio(deviceId, next);
