@@ -171,7 +171,7 @@ function useDragProjection(
     panelRef: RefObject<HTMLDivElement | null>,
     dragRef: RefObject<TitleDrag | null>
 ) {
-    const overriddenSize = useRef({ width: false, height: false });
+    const overriddenSizeRef = useRef({ width: false, height: false });
 
     function translate(current: DevicePanelGeometry, base: DevicePanelGeometry): void {
         const panel = panelRef.current;
@@ -181,9 +181,9 @@ function useDragProjection(
         panel.style.translate = `${current.left - base.left}px ${current.top - base.top}px`;
         for (const axis of ['width', 'height'] as const) {
             const differs = current[axis] !== base[axis];
-            if (differs || overriddenSize.current[axis]) {
+            if (differs || overriddenSizeRef.current[axis]) {
                 panel.style[axis] = `${current[axis]}px`;
-                overriddenSize.current[axis] = differs;
+                overriddenSizeRef.current[axis] = differs;
             }
         }
     }
@@ -199,9 +199,9 @@ function useDragProjection(
         } else if (panelRef.current) {
             panelRef.current.style.removeProperty('translate');
             for (const axis of ['width', 'height'] as const) {
-                if (overriddenSize.current[axis]) {
+                if (overriddenSizeRef.current[axis]) {
                     panelRef.current.style[axis] = `${bounds[axis]}px`;
-                    overriddenSize.current[axis] = false;
+                    overriddenSizeRef.current[axis] = false;
                 }
             }
         }
@@ -214,17 +214,17 @@ function copyGeometry(geometry: DevicePanelGeometry): DevicePanelGeometry {
 }
 
 function useResizeFocus(dragRef: RefObject<TitleDrag | null>, setGeometry: FloatingDevicePanelProps['setGeometry']) {
-    const focused = useRef(false);
+    const focusedRef = useRef(false);
     return {
-        focused,
+        focusedRef,
         focusResize: () => {
-            focused.current = true;
+            focusedRef.current = true;
             if (dragRef.current?.moved) {
                 setGeometry(copyGeometry(dragRef.current.current));
             }
         },
         blurResize: () => {
-            focused.current = false;
+            focusedRef.current = false;
         },
     };
 }
@@ -260,7 +260,7 @@ function useTitleMovement(
     panelRef: RefObject<HTMLDivElement | null>
 ) {
     const dragRef = useRef<TitleDrag | null>(null);
-    const { focused: resizeFocused, focusResize, blurResize } = useResizeFocus(dragRef, setGeometry);
+    const { focusedRef: resizeFocusedRef, focusResize, blurResize } = useResizeFocus(dragRef, setGeometry);
     const translate = useDragProjection(bounds, area, panelRef, dragRef);
 
     useLayoutEffect(() => () => dragRef.current?.finish(), []);
@@ -306,7 +306,7 @@ function useTitleMovement(
         );
         gesture.moved ||= gesture.current.left !== gesture.start.left || gesture.current.top !== gesture.start.top;
         translate(gesture.moved ? gesture.current : bounds, bounds);
-        if (resizeFocused.current && gesture.moved) {
+        if (resizeFocusedRef.current && gesture.moved) {
             setGeometry(copyGeometry(gesture.current));
         }
     }
@@ -393,7 +393,7 @@ function useWorkspaceArea(workspaceRef: RefObject<HTMLDivElement | null>): Size 
         const observer = new ResizeObserver(measure);
         observer.observe(element);
         return () => observer.disconnect();
-    }, []);
+    }, [workspaceRef]);
     return area;
 }
 
