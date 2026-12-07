@@ -390,7 +390,6 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
             className="toaster-faceplate @container min-h-full min-w-0 rounded-[26px] p-3"
             role="region"
             aria-label="Toaster controls"
-            tabIndex={0}
         >
             <div className="grid auto-rows-max items-start gap-3 @[42rem]:grid-cols-[minmax(19rem,1fr)_minmax(0,1fr)] @[60rem]:grid-cols-[minmax(19rem,1.2fr)_minmax(15rem,0.8fr)_minmax(0,1fr)]">
                 <SectionCard title="Pad bay">
@@ -897,7 +896,6 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
 
                                 <div
                                     className="toaster-window min-h-0 shrink-0 overflow-x-auto p-3"
-                                    tabIndex={0}
                                     role="region"
                                     aria-label="Pattern steps"
                                 >
