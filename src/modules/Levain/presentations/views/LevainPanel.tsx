@@ -10,8 +10,14 @@ import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 
-import { MIC_POSITION_DISPLAY_NAMES, type InstrumentId, type MicPositionState } from '../../models/LevainPatch';
-import { defaultLevainState, levainStore, updateMicPosition } from '../../stores/levainStore';
+import {
+    MIC_POSITION_DISPLAY_NAMES,
+    type InstrumentId,
+    type LevainPatch,
+    type MicPositionState,
+    type ReleaseTriggerConfig,
+} from '../../models/LevainPatch';
+import { defaultLevainState, type LevainState, levainStore, updateMicPosition } from '../../stores/levainStore';
 import { sendMicParamToEngine } from '../../useCases/levainParamBridge/sendMicParamToEngine';
 import { setLevainParamWithAudio } from '../../useCases/levainParamBridge/setLevainParamWithAudio';
 import { setMacroWithAudio } from '../../useCases/levainParamBridge/setMacroWithAudio';
@@ -141,50 +147,9 @@ const InstrumentBrowser = ({
     );
 };
 
-export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
-    const instances = useStore(levainStore, {});
-    const state = instances[deviceId] ?? defaultLevainState;
-    const [section, setSection] = useState<LevainSection>('Expression');
-    const [search, setSearch] = useState('');
-    const [family, setFamily] = useState('All');
-    const [micSelection, setMicSelection] = useState<{
-        deviceId: string;
-        instrumentId: InstrumentId;
-        bank: typeof state.loadedMicPositions;
-        index: number;
-    } | null>(null);
-    const sectionId = useId();
-    const sectionSelectId = useId();
-    const {
-        patch,
-        currentArticulationDisplay: currentArt,
-        engineReady,
-        sampleLoadProgress,
-        loadedMicPositions,
-    } = state;
+const LevainSampleStatus = ({ state }: { state: LevainState }): ReactElement => {
+    const { sampleLoadProgress, loadedMicPositions } = state;
     const sampleLoadError = state.sampleLoadError ?? null;
-    const master = useLevainMasterGesture(deviceId, section === 'Output', patch.masterGain, loadedMicPositions);
-
-    // Keep null slots so the visible controls retain the engine's original mic indices.
-    const visibleMicPositions =
-        loadedMicPositions?.map((type, index): MicPositionState | null => {
-            const mic = patch.micPositions[index];
-            return type && mic ? { ...mic, type, name: MIC_POSITION_DISPLAY_NAMES[type] } : null;
-        }) ?? [];
-    const visibleMicCount = visibleMicPositions.filter((mic) => mic !== null).length;
-    const selectedMicIndex =
-        micSelection?.deviceId === deviceId &&
-        micSelection.instrumentId === patch.instrumentId &&
-        micSelection.bank === loadedMicPositions &&
-        visibleMicPositions[micSelection.index]
-            ? micSelection.index
-            : null;
-    const selectedMic = selectedMicIndex === null ? null : visibleMicPositions[selectedMicIndex];
-    // An old selection must not revive when its former device or bank returns.
-    if (micSelection !== null && selectedMicIndex === null) {
-        setMicSelection(null);
-    }
-
     let loadValue = 'Ready';
     if (sampleLoadError !== null) {
         loadValue = 'Error';
@@ -194,167 +159,339 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
         loadValue = 'No bank';
     }
 
-    const instrument = INSTRUMENTS.find(({ id }) => id === patch.instrumentId);
-    const browsing = section === 'Instruments';
+    return (
+        <span
+            role="status"
+            aria-live="polite"
+            aria-label="Samples"
+            title={sampleLoadError ?? undefined}
+            className={
+                sampleLoadError === null ? 'text-caption text-muted-foreground' : 'text-caption text-state-danger'
+            }
+        >
+            Samples: {loadValue}
+        </span>
+    );
+};
 
-    function renderSection(): ReactElement {
-        switch (section) {
-            case 'Expression':
-                return (
-                    <ExpressionPanel
-                        expression={patch.expression}
-                        legato={patch.legato}
-                        onChangeExp={(partial) =>
-                            setLevainParamWithAudio(deviceId, 'expression', { ...patch.expression, ...partial })
-                        }
-                        onChangeLeg={(partial) =>
-                            setLevainParamWithAudio(deviceId, 'legato', { ...patch.legato, ...partial })
-                        }
-                    />
-                );
-            case 'Articulations':
-                return patch.articulations.some((articulation) => articulation.enabled) ? (
-                    <ArticulationList
-                        articulations={patch.articulations}
-                        current={patch.currentArticulation}
-                        grid
-                        onSelect={(type) => {
-                            void selectLevainArticulation(deviceId, type);
-                        }}
-                    />
-                ) : (
-                    <p className="text-compact text-muted-foreground" role="status">
-                        {sampleLoadProgress === null ? 'No articulations available.' : 'Loading articulations…'}
-                    </p>
-                );
-            case 'Humanize':
-                return (
-                    <HumanizePanel
-                        config={patch.humanize}
-                        onChange={(partial) =>
-                            setLevainParamWithAudio(deviceId, 'humanize', { ...patch.humanize, ...partial })
-                        }
-                    />
-                );
-            case 'Legato':
-                return (
-                    <LegatoTuning
-                        config={patch.legato}
-                        onChange={(partial) =>
-                            setLevainParamWithAudio(deviceId, 'legato', { ...patch.legato, ...partial })
-                        }
-                    />
-                );
-            case 'Mics':
-                return (
-                    <Stack gap={2}>
-                        <Row gap={2} wrap>
-                            <DawReadoutRow
-                                label="Selected mic"
-                                value={
-                                    selectedMic?.name ?? (visibleMicCount === 0 ? 'No loaded mic' : 'No mic selected')
-                                }
-                            />
-                            <DawReadoutRow
-                                label="Mics"
-                                value={`${visibleMicCount} mic${visibleMicCount === 1 ? '' : 's'}`}
-                            />
-                        </Row>
-                        {visibleMicCount === 0 ? (
-                            <p className="text-compact text-muted-foreground" role="status">
-                                {sampleLoadProgress === null ? 'No microphones available.' : 'Loading microphones…'}
-                            </p>
-                        ) : (
-                            <MicBlendSlider
-                                micPositions={visibleMicPositions}
-                                selectedMicIndex={selectedMicIndex}
-                                onSelectMic={(index) =>
-                                    setMicSelection({
-                                        deviceId,
-                                        instrumentId: patch.instrumentId,
-                                        bank: loadedMicPositions,
-                                        index,
-                                    })
-                                }
-                                showFull
-                                onSendMicParam={(index, name, value) =>
-                                    sendMicParamToEngine(deviceId, index, name, value)
-                                }
-                                onUpdateMicPosition={(index, partial) => updateMicPosition(deviceId, index, partial)}
-                            />
-                        )}
-                    </Stack>
-                );
-            case 'Output':
-                return (
-                    <Row wrap gap={3}>
-                        <Stack align="center" gap={1}>
-                            <RotaryKnob
-                                key={deviceId}
-                                value={master.displayedValue}
-                                onChange={master.change}
-                                gestureAuthority={master.authority}
-                                onGestureCancel={master.cancel}
-                                paramId="masterGain"
-                                min={0}
-                                max={2}
-                                step={0.01}
-                                defaultValue={0.8}
-                                size="md"
-                                tone="amber"
-                                label="Master"
-                                aria-label="Master"
-                            />
-                            <span className="font-mono text-caption text-foreground/85">
-                                {(master.displayedValue * 100).toFixed(0)}%
-                            </span>
-                        </Stack>
-                        <DawPluginChip
-                            active={patch.releaseTriggers.enabled}
-                            tone="amber"
-                            size="sm"
-                            caps={false}
-                            onClick={() =>
-                                setLevainParamWithAudio(deviceId, 'releaseTriggers', {
-                                    ...patch.releaseTriggers,
-                                    enabled: !patch.releaseTriggers.enabled,
-                                })
-                            }
-                        >
-                            Release tails
-                        </DawPluginChip>
-                        <DawPluginChip
-                            active={patch.releaseTriggers.dynamicScale}
-                            tone="amber"
-                            size="sm"
-                            caps={false}
-                            onClick={() =>
-                                setLevainParamWithAudio(deviceId, 'releaseTriggers', {
-                                    ...patch.releaseTriggers,
-                                    dynamicScale: !patch.releaseTriggers.dynamicScale,
-                                })
-                            }
-                        >
-                            Dynamic tails
-                        </DawPluginChip>
-                    </Row>
-                );
-            case 'Instruments':
-                return (
-                    <InstrumentBrowser
-                        instrumentId={patch.instrumentId}
-                        search={search}
-                        family={family}
-                        loadError={sampleLoadError}
-                        onSearch={setSearch}
-                        onFamily={setFamily}
-                        onInstrument={(id, label) => {
-                            void loadInstrument(deviceId, id, label);
-                        }}
-                    />
-                );
-        }
+const LevainHeader = ({ state }: { state: LevainState }): ReactElement => {
+    const { patch, currentArticulationDisplay: currentArt, engineReady } = state;
+    const instrument = INSTRUMENTS.find(({ id }) => id === patch.instrumentId);
+    return (
+        <Grid
+            cols={3}
+            gap={2}
+            as="section"
+            aria-label="Selection detail"
+            className="shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+        >
+            <Stack className="min-w-0">
+                <span className="text-caption text-muted-foreground">
+                    Instrument · {instrument?.family ?? patch.instrumentFamily}
+                </span>
+                <strong className="text-compact wrap-anywhere">{instrument?.label ?? patch.instrumentId}</strong>
+            </Stack>
+            <Stack className="min-w-0">
+                <span className="text-caption text-muted-foreground">Selected patch articulation</span>
+                <strong className="text-compact wrap-anywhere">{currentArt || 'Unavailable'}</strong>
+            </Stack>
+            <Stack align="end" className="min-w-0">
+                <DawPluginLed
+                    tone="amber"
+                    role="status"
+                    aria-live="polite"
+                    aria-label={engineReady ? 'Engine ready' : 'Engine loading'}
+                >
+                    {engineReady ? 'Ready' : 'Loading'}
+                </DawPluginLed>
+                <LevainSampleStatus state={state} />
+            </Stack>
+        </Grid>
+    );
+};
+
+const LevainSectionPicker = ({
+    section,
+    sectionId,
+    onChange,
+}: {
+    section: LevainSection;
+    sectionId: string;
+    onChange: (section: LevainSection) => void;
+}): ReactElement => {
+    const sectionSelectId = useId();
+    const browsing = section === 'Instruments';
+    return (
+        <Row gap={2} shrink={false} wrap>
+            <label htmlFor={sectionSelectId} className="text-caption text-muted-foreground">
+                Levain section
+            </label>
+            <DawCompactSelect
+                id={sectionSelectId}
+                className="min-w-32"
+                aria-controls={sectionId}
+                value={section}
+                onChange={(event) => {
+                    const selected = SECTIONS.find((name) => name === event.currentTarget.value);
+                    if (selected) {
+                        onChange(selected);
+                    }
+                }}
+            >
+                {SECTIONS.map((name) => (
+                    <option key={name} value={name}>
+                        {name}
+                    </option>
+                ))}
+            </DawCompactSelect>
+            <DawPluginChip
+                tone="amber"
+                caps={false}
+                aria-expanded={browsing}
+                aria-controls={browsing ? sectionId : undefined}
+                onClick={() => onChange(browsing ? 'Expression' : 'Instruments')}
+            >
+                Browse instruments
+            </DawPluginChip>
+        </Row>
+    );
+};
+
+const LevainArticulations = ({
+    deviceId,
+    patch,
+    loading,
+}: {
+    deviceId: string;
+    patch: LevainPatch;
+    loading: boolean;
+}): ReactElement => {
+    return patch.articulations.some((articulation) => articulation.enabled) ? (
+        <ArticulationList
+            articulations={patch.articulations}
+            current={patch.currentArticulation}
+            grid
+            onSelect={(type) => {
+                void selectLevainArticulation(deviceId, type);
+            }}
+        />
+    ) : (
+        <p className="text-compact text-muted-foreground" role="status">
+            {loading ? 'Loading articulations…' : 'No articulations available.'}
+        </p>
+    );
+};
+
+function useLevainMicSelection(deviceId: string, patch: LevainPatch, bank: LevainState['loadedMicPositions']) {
+    const [selection, setSelection] = useState<{
+        deviceId: string;
+        instrumentId: InstrumentId;
+        bank: LevainState['loadedMicPositions'];
+        index: number;
+    } | null>(null);
+
+    // Keep null slots so the visible controls retain the engine's original mic indices.
+    const positions =
+        bank?.map((type, index): MicPositionState | null => {
+            const mic = patch.micPositions[index];
+            return type && mic ? { ...mic, type, name: MIC_POSITION_DISPLAY_NAMES[type] } : null;
+        }) ?? [];
+    let selectedIndex = null;
+    if (
+        selection?.deviceId === deviceId &&
+        selection.instrumentId === patch.instrumentId &&
+        selection.bank === bank &&
+        positions[selection.index]
+    ) {
+        selectedIndex = selection.index;
+    } else if (selection !== null) {
+        // An old selection must not revive when its former device or bank returns.
+        setSelection(null);
     }
+
+    return {
+        positions,
+        selectedIndex,
+        select: (index: number) => setSelection({ deviceId, instrumentId: patch.instrumentId, bank, index }),
+    };
+}
+
+const LevainMics = ({
+    deviceId,
+    mics,
+    loading,
+}: {
+    deviceId: string;
+    mics: ReturnType<typeof useLevainMicSelection>;
+    loading: boolean;
+}): ReactElement => {
+    const visibleMicCount = mics.positions.filter((mic) => mic !== null).length;
+    const selectedMic = mics.selectedIndex === null ? null : mics.positions[mics.selectedIndex];
+    return (
+        <Stack gap={2}>
+            <Row gap={2} wrap>
+                <DawReadoutRow
+                    label="Selected mic"
+                    value={selectedMic?.name ?? (visibleMicCount === 0 ? 'No loaded mic' : 'No mic selected')}
+                />
+                <DawReadoutRow label="Mics" value={`${visibleMicCount} mic${visibleMicCount === 1 ? '' : 's'}`} />
+            </Row>
+            {visibleMicCount === 0 ? (
+                <p className="text-compact text-muted-foreground" role="status">
+                    {loading ? 'Loading microphones…' : 'No microphones available.'}
+                </p>
+            ) : (
+                <MicBlendSlider
+                    micPositions={mics.positions}
+                    selectedMicIndex={mics.selectedIndex}
+                    onSelectMic={mics.select}
+                    showFull
+                    onSendMicParam={(index, name, value) => sendMicParamToEngine(deviceId, index, name, value)}
+                    onUpdateMicPosition={(index, partial) => updateMicPosition(deviceId, index, partial)}
+                />
+            )}
+        </Stack>
+    );
+};
+
+const LevainOutput = ({
+    deviceId,
+    releaseTriggers,
+    master,
+}: {
+    deviceId: string;
+    releaseTriggers: ReleaseTriggerConfig;
+    master: ReturnType<typeof useLevainMasterGesture>;
+}): ReactElement => {
+    return (
+        <Row wrap gap={3}>
+            <Stack align="center" gap={1}>
+                <RotaryKnob
+                    key={deviceId}
+                    value={master.displayedValue}
+                    onChange={master.change}
+                    gestureAuthority={master.authority}
+                    onGestureCancel={master.cancel}
+                    paramId="masterGain"
+                    min={0}
+                    max={2}
+                    step={0.01}
+                    defaultValue={0.8}
+                    size="md"
+                    tone="amber"
+                    label="Master"
+                    aria-label="Master"
+                />
+                <span className="font-mono text-caption text-foreground/85">
+                    {(master.displayedValue * 100).toFixed(0)}%
+                </span>
+            </Stack>
+            <DawPluginChip
+                active={releaseTriggers.enabled}
+                tone="amber"
+                size="sm"
+                caps={false}
+                onClick={() =>
+                    setLevainParamWithAudio(deviceId, 'releaseTriggers', {
+                        ...releaseTriggers,
+                        enabled: !releaseTriggers.enabled,
+                    })
+                }
+            >
+                Release tails
+            </DawPluginChip>
+            <DawPluginChip
+                active={releaseTriggers.dynamicScale}
+                tone="amber"
+                size="sm"
+                caps={false}
+                onClick={() =>
+                    setLevainParamWithAudio(deviceId, 'releaseTriggers', {
+                        ...releaseTriggers,
+                        dynamicScale: !releaseTriggers.dynamicScale,
+                    })
+                }
+            >
+                Dynamic tails
+            </DawPluginChip>
+        </Row>
+    );
+};
+
+type LevainSectionProps = {
+    section: LevainSection;
+    state: LevainState;
+    deviceId: string;
+    browser: Pick<InstrumentBrowserProps, 'search' | 'family' | 'onSearch' | 'onFamily'>;
+    mics: ReturnType<typeof useLevainMicSelection>;
+    master: ReturnType<typeof useLevainMasterGesture>;
+};
+
+const LevainSectionView = ({ section, state, deviceId, browser, mics, master }: LevainSectionProps): ReactElement => {
+    const { patch } = state;
+    const loading = state.sampleLoadProgress !== null;
+    switch (section) {
+        case 'Expression':
+            return (
+                <ExpressionPanel
+                    expression={patch.expression}
+                    legato={patch.legato}
+                    onChangeExp={(partial) =>
+                        setLevainParamWithAudio(deviceId, 'expression', { ...patch.expression, ...partial })
+                    }
+                    onChangeLeg={(partial) =>
+                        setLevainParamWithAudio(deviceId, 'legato', { ...patch.legato, ...partial })
+                    }
+                />
+            );
+        case 'Articulations':
+            return <LevainArticulations deviceId={deviceId} patch={patch} loading={loading} />;
+        case 'Humanize':
+            return (
+                <HumanizePanel
+                    config={patch.humanize}
+                    onChange={(partial) =>
+                        setLevainParamWithAudio(deviceId, 'humanize', { ...patch.humanize, ...partial })
+                    }
+                />
+            );
+        case 'Legato':
+            return (
+                <LegatoTuning
+                    config={patch.legato}
+                    onChange={(partial) => setLevainParamWithAudio(deviceId, 'legato', { ...patch.legato, ...partial })}
+                />
+            );
+        case 'Mics':
+            return <LevainMics deviceId={deviceId} mics={mics} loading={loading} />;
+        case 'Output':
+            return <LevainOutput deviceId={deviceId} releaseTriggers={patch.releaseTriggers} master={master} />;
+        case 'Instruments':
+            return (
+                <InstrumentBrowser
+                    {...browser}
+                    instrumentId={patch.instrumentId}
+                    loadError={state.sampleLoadError ?? null}
+                    onInstrument={(id, label) => {
+                        void loadInstrument(deviceId, id, label);
+                    }}
+                />
+            );
+    }
+    const unhandledSection: never = section;
+    throw new Error(`Unknown Levain section: ${String(unhandledSection)}`);
+};
+
+export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
+    const instances = useStore(levainStore, {});
+    const state = instances[deviceId] ?? defaultLevainState;
+    const [section, setSection] = useState<LevainSection>('Expression');
+    const [search, setSearch] = useState('');
+    const [family, setFamily] = useState('All');
+    const sectionId = useId();
+    const { patch, loadedMicPositions } = state;
+    const master = useLevainMasterGesture(deviceId, section === 'Output', patch.masterGain, loadedMicPositions);
+    const mics = useLevainMicSelection(deviceId, patch, loadedMicPositions);
 
     return (
         <div className="levain-editor-size h-full min-h-0 min-w-0">
@@ -365,50 +502,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 gap={1.5}
                 className="levain-faceplate levain-editor-viewport h-full min-w-0 rounded-[18px] p-2"
             >
-                <Grid
-                    cols={3}
-                    gap={2}
-                    as="section"
-                    aria-label="Selection detail"
-                    className="shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-                >
-                    <Stack className="min-w-0">
-                        <span className="text-caption text-muted-foreground">
-                            Instrument · {instrument?.family ?? patch.instrumentFamily}
-                        </span>
-                        <strong className="text-compact wrap-anywhere">
-                            {instrument?.label ?? patch.instrumentId}
-                        </strong>
-                    </Stack>
-                    <Stack className="min-w-0">
-                        <span className="text-caption text-muted-foreground">Selected patch articulation</span>
-                        <strong className="text-compact wrap-anywhere">{currentArt || 'Unavailable'}</strong>
-                    </Stack>
-                    <Stack align="end" className="min-w-0">
-                        <DawPluginLed
-                            tone="amber"
-                            role="status"
-                            aria-live="polite"
-                            aria-label={engineReady ? 'Engine ready' : 'Engine loading'}
-                        >
-                            {engineReady ? 'Ready' : 'Loading'}
-                        </DawPluginLed>
-                        <span
-                            role="status"
-                            aria-live="polite"
-                            aria-label="Samples"
-                            title={sampleLoadError ?? undefined}
-                            className={
-                                sampleLoadError === null
-                                    ? 'text-caption text-muted-foreground'
-                                    : 'text-caption text-state-danger'
-                            }
-                        >
-                            Samples: {loadValue}
-                        </span>
-                    </Stack>
-                </Grid>
-
+                <LevainHeader state={state} />
                 <LevainMacroStrip
                     macros={patch.macros}
                     labels={patch.macroLabels}
@@ -416,48 +510,22 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     spaceAvailable={loadedMicPositions?.includes('room') ?? false}
                     compact
                 />
-
-                <Row gap={2} shrink={false} wrap>
-                    <label htmlFor={sectionSelectId} className="text-caption text-muted-foreground">
-                        Levain section
-                    </label>
-                    <DawCompactSelect
-                        id={sectionSelectId}
-                        className="min-w-32"
-                        aria-controls={sectionId}
-                        value={section}
-                        onChange={(event) => {
-                            const selected = SECTIONS.find((name) => name === event.currentTarget.value);
-                            if (selected) {
-                                setSection(selected);
-                            }
-                        }}
-                    >
-                        {SECTIONS.map((name) => (
-                            <option key={name} value={name}>
-                                {name}
-                            </option>
-                        ))}
-                    </DawCompactSelect>
-                    <DawPluginChip
-                        tone="amber"
-                        caps={false}
-                        aria-expanded={browsing}
-                        aria-controls={browsing ? sectionId : undefined}
-                        onClick={() => setSection(browsing ? 'Expression' : 'Instruments')}
-                    >
-                        Browse instruments
-                    </DawPluginChip>
-                </Row>
-
+                <LevainSectionPicker section={section} sectionId={sectionId} onChange={setSection} />
                 <section
                     id={sectionId}
                     aria-label={section}
-                    tabIndex={browsing ? undefined : 0}
+                    tabIndex={section === 'Instruments' ? undefined : 0}
                     className="levain-window levain-editor-section min-h-0 min-w-0 grow overflow-y-auto overscroll-contain scroll-py-1 p-2 [scrollbar-gutter:stable]"
                     key={section}
                 >
-                    {renderSection()}
+                    <LevainSectionView
+                        section={section}
+                        state={state}
+                        deviceId={deviceId}
+                        browser={{ search, family, onSearch: setSearch, onFamily: setFamily }}
+                        mics={mics}
+                        master={master}
+                    />
                 </section>
             </Stack>
         </div>

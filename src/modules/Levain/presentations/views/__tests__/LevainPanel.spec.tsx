@@ -2,11 +2,11 @@ import { render, screen, within, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createDefaultPatch } from '../../../models/LevainPatch';
-import { loadInstrument } from '../../../useCases/loadPreset';
-import { selectLevainArticulation } from '../../../useCases/selectLevainArticulation';
 import { sendMicParamToEngine } from '../../../useCases/levainParamBridge/sendMicParamToEngine';
 import { setLevainParamWithAudio } from '../../../useCases/levainParamBridge/setLevainParamWithAudio';
 import { setMacroWithAudio } from '../../../useCases/levainParamBridge/setMacroWithAudio';
+import { loadInstrument } from '../../../useCases/loadPreset';
+import { selectLevainArticulation } from '../../../useCases/selectLevainArticulation';
 import { setLevainPanelUiLevel } from '../../../useCases/setLevainPanelUiLevel';
 import { LevainPanel } from '../LevainPanel';
 

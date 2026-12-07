@@ -13945,14 +13945,6 @@
             "count": 4
         }
     },
-    "src/modules/Levain/presentations/views/LevainPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Levain/repositories/sampleLoader/__tests__/createDecodedBankResource.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 1
