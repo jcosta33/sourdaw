@@ -111,6 +111,138 @@ describe('prepareTempoSyncedPreview', () => {
         expect(onUnavailable).toHaveBeenCalledExactlyOnceWith('native-output');
     });
 
+    it.each([
+        { beat: 1.5, expectedFrame: 552_003 },
+        { beat: 4.5, expectedFrame: 638_403 },
+    ])('launches at the earliest reachable physical bar in an off-bar loop from $beat', ({ beat, expectedFrame }) => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 7,
+        });
+        playheadClockRef.beat = beat;
+        publishAnchor([]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments).toEqual([
+            {
+                startTime: expectedFrame / sampleRate,
+                endTime: (expectedFrame + 460_800) / sampleRate,
+                sourceOffset: 0,
+                playbackRate: 5 / 6,
+            },
+        ]);
+    });
+
+    it.each([-0.25, 0.25])('admits a physical bar that rounds to the lead frame at offset %s', (offsetFrames) => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 7,
+        });
+        playheadClockRef.beat = 1.5;
+        playheadClockRef.audioTimeSeconds = (480_003 + offsetFrames) / sampleRate;
+        publishAnchor([]);
+        const programme = requireSchedule()({ ...clock, currentTime: 547_203 / sampleRate });
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]?.startTime).toBe(552_003 / sampleRate);
+    });
+
+    it('advances to the next bar when grid tolerance admits a bar that rounds before the lead frame', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 11,
+        });
+        playheadClockRef.beat = 1.5;
+        playheadClockRef.audioTimeSeconds = (480_003 - 0.50001) / sampleRate;
+        publishAnchor([]);
+        const programme = requireSchedule()({ ...clock, currentTime: 547_203 / sampleRate });
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]?.startTime).toBe(667_202 / sampleRate);
+    });
+
+    it('moves a missed off-bar loop downbeat to the next pass, not the wrap', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 7,
+        });
+        publishAnchor([]);
+        const programme = requireSchedule()({ ...clock, currentTime: 547_204 / sampleRate });
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]?.startTime).toBe(724_803 / sampleRate);
+    });
+
+    it('uses a committed off-bar seam to schedule the next physical bar', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 7,
+        });
+        playheadClockRef.beat = 6.5;
+        publishAnchor([]);
+        playheadClockRef.pendingLoopSeam = {
+            generation: schedulerSession.generation,
+            anchorBeat: 6.5,
+            anchorAudioTimeSeconds: 10 + offset,
+            tempo: 100,
+            tempoMapChanges: [],
+            audioTimeSeconds: 10.3 + 4 / sampleRate,
+            loopStart: 1,
+            loopEnd: 7,
+            passIndex: 1,
+        };
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]?.startTime).toBe(580_804 / sampleRate);
+    });
+
+    it('excludes a physical bar exactly at the loop end', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 4,
+        });
+        publishAnchor([]);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
+        expect(unavailable).toHaveBeenCalledExactlyOnceWith('looping');
+    });
+
+    it('refuses an off-bar loop containing no physical bar', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 3,
+        });
+        publishAnchor([]);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
+        expect(unavailable).toHaveBeenCalledExactlyOnceWith('looping');
+    });
+
     it('launches on the next physical bar inside an engaged loop', () => {
         transportStore.set({
             ...defaultTransportState,
