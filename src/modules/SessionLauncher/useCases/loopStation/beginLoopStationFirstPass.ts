@@ -17,7 +17,6 @@ import { getNextLayerId } from '../../repositories/loopStationIdCounter/getNextL
 import { loopStationStore } from '../../stores/loopStationStore';
 
 import { createLoopRecordClock } from './createLoopRecordClock';
-
 import { loopSlotAudio, type LoopSlotCapture } from './loopSlotAudio';
 import { prepareCapturedLoop } from './prepareCapturedLoop';
 import { stopSlot } from './stopSlot';

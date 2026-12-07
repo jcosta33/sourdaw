@@ -259,7 +259,7 @@ describe('LoopStationPanel', () => {
             return;
         }
         expect(play).toBeDisabled();
-        const record = screen.getByRole('button', { name: label, exact: true });
+        const record = screen.getByRole('button', { name: label });
         if (pending) {
             expect(record).toBeDisabled();
             return;
