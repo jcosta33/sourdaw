@@ -191,8 +191,8 @@ describe('prepareTempoSyncedPreview', () => {
             { sourceOffset: 4, playbackRate: 100 / 120 },
             { sourceOffset: 6, playbackRate: 125 / 120 },
         ]);
-        expect(programme!.segments[0]!.startTime).toBe(549_123 / sampleRate);
-        expect(programme!.segments[3]!.endTime - programme!.segments[0]!.startTime).toBeCloseTo(
+        expect(programme!.segments[0].startTime).toBe(549_123 / sampleRate);
+        expect(programme!.segments[3]!.endTime - programme!.segments[0].startTime).toBeCloseTo(
             414_720 / sampleRate,
             10
         );
