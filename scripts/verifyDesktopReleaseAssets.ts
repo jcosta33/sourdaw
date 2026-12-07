@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdtemp, open, readdir, rm } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
 import { devNull, tmpdir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 
 import {
     MACOS_ELECTRON_FFMPEG_PATH,
@@ -367,19 +367,21 @@ function legalFileBytes(
     env: NodeJS.ProcessEnv
 ): Buffer {
     const object = `${revision}:public/legal/${path}`;
-    const args =
-        platform === 'win32'
-            ? [
-                  `--attr-source=${revision}`,
-                  '-c',
-                  `core.attributesFile=${join(root, 'no-attributes')}`,
-                  '-c',
-                  'core.autocrlf=true',
-                  'cat-file',
-                  '--filters',
-                  object,
-              ]
-            : ['cat-file', 'blob', object];
+    let args: string[];
+    if (platform === 'win32') {
+        args = [
+            `--attr-source=${revision}`,
+            '-c',
+            `core.attributesFile=${join(root, 'no-attributes')}`,
+            '-c',
+            'core.autocrlf=true',
+            'cat-file',
+            '--filters',
+            object,
+        ];
+    } else {
+        args = ['cat-file', 'blob', object];
+    }
     return gitBytes(root, args, env);
 }
 
