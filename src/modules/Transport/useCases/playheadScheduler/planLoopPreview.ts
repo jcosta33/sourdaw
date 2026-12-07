@@ -95,7 +95,8 @@ function findLoopStart(input: LoopPlan): { startFrame: number; boundary: number 
     const seamTime =
         seam && seam.loopStart === loopStart && seam.loopEnd === loopEnd ? seam.audioTimeSeconds : naturalSeam;
     const cycleSeconds = secondsBetweenBeats(changes, loopStart, loopEnd, tempo);
-    const earliest = currentTime + lead;
+    const earliestFrame = Math.round(currentTime * sampleRate) + Math.ceil(lead * sampleRate);
+    const earliest = earliestFrame / sampleRate;
     let position: number;
     let positionTime: number;
     if (earliest < seamTime) {
@@ -118,7 +119,7 @@ function findLoopStart(input: LoopPlan): { startFrame: number; boundary: number 
         boundary = loopStart;
     }
     let startFrame = Math.round(startTime * sampleRate);
-    if (startFrame < Math.ceil(earliest * sampleRate)) {
+    if (startFrame < earliestFrame) {
         const next = readNextPhysicalBarBoundary({ beat: boundary, includeCurrent: false });
         if (next === null) {
             return null;

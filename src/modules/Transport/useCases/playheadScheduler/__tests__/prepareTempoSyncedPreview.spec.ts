@@ -356,6 +356,129 @@ describe('prepareTempoSyncedPreview', () => {
         expect(programme?.segments).toHaveLength(1);
     });
 
+    it('launches on a reachable bar before the loop when the run-up matches the cycle', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 8,
+            loopEnd: 16,
+        });
+        publishAnchor([]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments).toEqual([
+            { startTime: 552_003 / sampleRate, endTime: 1_012_803 / sampleRate, sourceOffset: 0, playbackRate: 5 / 6 },
+        ]);
+    });
+
+    it('refuses a pre-loop launch when its run-up tempo differs from the cycle', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 8,
+            loopEnd: 16,
+        });
+        publishAnchor([
+            { id: 'early', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'cycle', beat: 8, tempo: 100, curve: 'instant' },
+        ]);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
+        expect(unavailable).toHaveBeenCalledExactlyOnceWith('looping');
+    });
+
+    it.each([
+        { anchorFrame: 960_000, currentFrame: 960_000, expectedFrame: 964_800 },
+        { anchorFrame: 960_000, currentFrame: 960_128, expectedFrame: 1_080_000 },
+        { anchorFrame: 960_896, currentFrame: 960_896, expectedFrame: 965_696 },
+        { anchorFrame: 960_896, currentFrame: 961_024, expectedFrame: 1_080_896 },
+    ])(
+        'admits the earliest whole-frame downbeat from context frame $currentFrame',
+        ({ anchorFrame, currentFrame, expectedFrame }) => {
+            transportStore.set({
+                ...defaultTransportState,
+                isPlaying: true,
+                tempo: 100,
+                isLooping: true,
+                loopStart: 0,
+                loopEnd: 8,
+            });
+            playheadClockRef.beat = 4 - 1 / 6;
+            playheadClockRef.audioTimeSeconds = anchorFrame / sampleRate;
+            publishAnchor([]);
+            const programme = requireSchedule()({ ...clock, currentTime: currentFrame / sampleRate });
+            dispose = programme?.dispose;
+            expect(programme?.segments[0]?.startTime).toBe(expectedFrame / sampleRate);
+        }
+    );
+
+    it('moves a bar one frame before the lead cutoff to the next loop seam', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([]);
+        const programme = requireSchedule()({ ...clock, currentTime: 547_204 / sampleRate });
+        dispose = programme?.dispose;
+        expect(programme?.segments).toEqual([
+            { startTime: 667_203 / sampleRate, endTime: 1_128_003 / sampleRate, sourceOffset: 0, playbackRate: 5 / 6 },
+        ]);
+    });
+
+    it.each([8, 9])('refuses an anchor at or beyond loop end at beat %s', (beat) => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        playheadClockRef.beat = beat;
+        publishAnchor([]);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
+        expect(unavailable).toHaveBeenCalledExactlyOnceWith('looping');
+    });
+
+    it('refuses source repitch above the admitted range', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([]);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(0.5, unavailable)?.(clock)).toBeNull();
+        expect(unavailable).toHaveBeenCalledExactlyOnceWith('source-tempo');
+    });
+
+    it('refuses a one-source-frame buffer that ends before a single output frame', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([]);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(40, unavailable)?.({ ...clock, bufferDuration: 1 / sampleRate })).toBeNull();
+        expect(unavailable).toHaveBeenCalledExactlyOnceWith('clock');
+    });
+
     it('rejects the outgoing ticket if the scheduler relocated while the file was loading', () => {
         const onUnavailable = vi.fn();
         const schedule = prepareTempoSyncedPreview(120, onUnavailable);
