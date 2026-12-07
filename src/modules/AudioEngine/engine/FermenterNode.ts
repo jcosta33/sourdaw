@@ -199,7 +199,7 @@ export async function createFermenterNode(
     }
 
     function postControlMessage(message: Record<string, unknown>): void {
-        if (destroyed || portClosed) {
+        if (isNodeStopped() || portClosed) {
             return;
         }
         node.port.postMessage(message);
@@ -216,12 +216,13 @@ export async function createFermenterNode(
     };
 
     const handleTerminalFault = (message: string, reportToOwner: boolean): void => {
-        if (runtimeFaulted) {
+        if (isNodeStopped()) {
             return;
         }
         runtimeFaulted = true;
         cancelTelemetryPoll();
         slot = null;
+        closePort();
         if (reportToOwner) {
             logger.warn('FermenterNode runtime fault (processor terminated):', message);
             try {
@@ -230,7 +231,6 @@ export async function createFermenterNode(
                 logger.error(new Error('FermenterNode runtime-failure callback failed', { cause: callbackError }));
             }
         }
-        closePort();
     };
 
     if (slot) {
@@ -427,7 +427,7 @@ export async function createFermenterNode(
             } catch {
                 // ignore
             }
-            if (!portClosed) {
+            if (!portClosed && !runtimeFaulted) {
                 // Signal the 0-input worklet to return `false` from `process()`
                 // before closing the port, or it stays alive on the audio thread.
                 node.onprocessorerror = null;

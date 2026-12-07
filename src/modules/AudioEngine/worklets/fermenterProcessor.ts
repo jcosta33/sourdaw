@@ -212,16 +212,16 @@ class FermenterProcessor extends AudioWorkletProcessor {
         this._schedulingMode = resolveSchedulingMode(args[0]);
         let wasmModule = resolveProcessorWasmModule(args[0]);
         this.port.onmessage = (event: MessageEvent<FermenterMsg>) => {
-            if (this._disposed || this._faulted) {
+            if (this._isTerminated()) {
                 return;
             }
             const msg = event.data;
-            if (msg.type === 'dispose') {
-                wasmModule = null;
-                this._dispose();
-                return;
-            }
             try {
+                if (msg.type === 'dispose') {
+                    wasmModule = null;
+                    this._dispose();
+                    return;
+                }
                 if (msg.type === 'init') {
                     if (this._ready) {
                         return;
@@ -248,6 +248,10 @@ class FermenterProcessor extends AudioWorkletProcessor {
                 this._fault(error);
             }
         };
+    }
+
+    _isTerminated(): boolean {
+        return this._disposed || this._faulted;
     }
 
     _releaseResources(): void {
@@ -277,7 +281,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
     }
 
     _fault(error: unknown): void {
-        if (this._faulted || this._disposed) {
+        if (this._isTerminated()) {
             return;
         }
         this._faulted = true;
@@ -583,7 +587,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-        if (this._disposed || this._faulted) {
+        if (this._isTerminated()) {
             silenceOutput(outputs);
             return false;
         }

@@ -22,6 +22,10 @@ type FermenterProcessorLike = {
         postMessage: ReturnType<typeof vi.fn>;
         close: ReturnType<typeof vi.fn>;
     };
+    _telemetryView: Float32Array | null;
+    _telemetrySeqView: Int32Array | null;
+    _queue: unknown[];
+    _paramAutomation: unknown[];
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
 
@@ -680,6 +684,18 @@ describe('FermenterProcessor message handling', () => {
             const seqView = new Int32Array(sab, 0, 160);
             send(proc, { type: 'init-sab', sab, byteOffset: 0 });
             send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+            send(proc, { type: 'noteOn', note: 60, velocity: 100, sampleFrame: 256 });
+            send(proc, {
+                type: 'paramAutomation',
+                paramId: 1,
+                segments: [{ startFrame: 0, endFrame: 256, startValue: 100, endValue: 500 }],
+            });
+            expect(proc._telemetryView).not.toBeNull();
+            expect(proc._telemetrySeqView).not.toBeNull();
+            expect(proc._queue.length).toBeGreaterThan(0);
+            expect(proc._paramAutomation.length).toBeGreaterThan(0);
+            const savedHandler = proc.port.onmessage;
+            expect(savedHandler).toBeTypeOf('function');
             resetRecording();
             const callOrder: string[] = [];
             proc.port.postMessage.mockImplementation((msg: unknown) => {
@@ -705,11 +721,25 @@ describe('FermenterProcessor message handling', () => {
             expect(callOrder).toEqual(['postMessage:error', 'close']);
             expect(ok).toBe(false);
             expect(freeCalls).toBe(1);
+            expect(proc._telemetryView).toBeNull();
+            expect(proc._telemetrySeqView).toBeNull();
+            expect(proc._queue).toHaveLength(0);
+            expect(proc._paramAutomation).toHaveLength(0);
             expect(proc.port.onmessage).toBeNull();
             expect(proc.port.close).toHaveBeenCalledTimes(1);
             expect(Array.from(faultingOutput[0]![0]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
             expect(Array.from(faultingOutput[0]![1]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
             expect(Atomics.load(seqView, 31)).toBe(0);
+
+            // Late messages delivered to a saved handler after faulting must not re-attach
+            // telemetry views, re-enqueue events, or double-close the port.
+            savedHandler?.({ data: { type: 'init-sab', sab, byteOffset: 0 } });
+            savedHandler?.({ data: { type: 'dispose' } });
+            savedHandler?.({ data: { type: 'noteOn', note: 64, velocity: 90, sampleFrame: 512 } });
+            expect(proc._telemetryView).toBeNull();
+            expect(proc._telemetrySeqView).toBeNull();
+            expect(proc._queue).toHaveLength(0);
+            expect(proc.port.close).toHaveBeenCalledTimes(1);
 
             // After faulting, a subsequent process() returns false, silences outputs, and touches no WASM/telemetry.
             processSizes.length = 0;
@@ -803,13 +833,22 @@ describe('FermenterProcessor message handling', () => {
             expect(proc.process([], makeStereoBlock())).toBe(true);
             const seqBeforeDispose = Atomics.load(seqView, 31);
             expect(seqBeforeDispose).toBe(2);
+            expect(proc._telemetryView).not.toBeNull();
+            expect(proc._telemetrySeqView).not.toBeNull();
+            expect(proc._queue.length).toBeGreaterThan(0);
+            expect(proc._paramAutomation.length).toBeGreaterThan(0);
             resetRecording();
             proc.port.postMessage.mockClear();
 
             const savedHandler = proc.port.onmessage;
+            expect(savedHandler).toBeTypeOf('function');
             savedHandler?.({ data: { type: 'dispose' } });
 
             expect(freeCalls).toBe(1);
+            expect(proc._telemetryView).toBeNull();
+            expect(proc._telemetrySeqView).toBeNull();
+            expect(proc._queue).toHaveLength(0);
+            expect(proc._paramAutomation).toHaveLength(0);
             expect(proc.port.onmessage).toBeNull();
             expect(proc.port.close).toHaveBeenCalledTimes(1);
             expect(proc.port.postMessage).not.toHaveBeenCalled();
@@ -817,9 +856,12 @@ describe('FermenterProcessor message handling', () => {
             // Late / queued messages arriving after dispose must not double-free, revive, or post.
             savedHandler?.({ data: { type: 'dispose' } });
             savedHandler?.({ data: { type: 'init' } });
-            savedHandler?.({ data: { type: 'noteOn', note: 64, velocity: 90 } });
+            savedHandler?.({ data: { type: 'noteOn', note: 64, velocity: 90, sampleFrame: 512 } });
             savedHandler?.({ data: { type: 'init-sab', sab, byteOffset: 0 } });
             expect(freeCalls).toBe(1);
+            expect(proc._telemetryView).toBeNull();
+            expect(proc._telemetrySeqView).toBeNull();
+            expect(proc._queue).toHaveLength(0);
             expect(proc.port.close).toHaveBeenCalledTimes(1);
             expect(proc.port.postMessage).not.toHaveBeenCalled();
             expect(noteEvents).toEqual([]);
@@ -876,6 +918,23 @@ describe('FermenterProcessor message handling', () => {
             output[0]![0]!.fill(2);
             expect(proc.process([], output)).toBe(false);
             expect(Array.from(output[0]![0]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
+        });
+
+        it('does not post an error or double-close if init throws after a re-entrant dispose', async () => {
+            const { initSync } = await import('../../wasm/daw_dsp.js');
+            const proc = await loadProcessor();
+            const savedHandler = proc.port.onmessage;
+            expect(savedHandler).toBeTypeOf('function');
+            vi.mocked(initSync).mockImplementationOnce(() => {
+                savedHandler?.({ data: { type: 'dispose' } });
+                throw new Error('late init failure after dispose');
+            });
+
+            savedHandler?.({ data: { type: 'init' } });
+
+            expect(proc.port.postMessage).not.toHaveBeenCalled();
+            expect(proc.port.close).toHaveBeenCalledTimes(1);
+            expect(proc.process([], makeStereoBlock())).toBe(false);
         });
 
         it('still closes port and terminates cleanly if instance.free() throws on dispose', async () => {

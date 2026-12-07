@@ -224,6 +224,8 @@ describe('createFermenterNode message surface & lifecycle', () => {
         expect(onFault).toHaveBeenCalledOnce();
         expect(onFault).toHaveBeenCalledWith('render failed');
         expect(closePort).toHaveBeenCalledOnce();
+        expect(onmessageRef.current).toBeNull();
+        expect(onprocessorerrorRef.current).toBeNull();
     });
 
     it('rejects a pre-ready processor error without requesting graph recovery', async () => {
@@ -445,6 +447,8 @@ describe('createFermenterNode message surface & lifecycle', () => {
 
         onmessageRef.current?.({ data: { type: 'error', message: 'wasm trapped' } } as MessageEvent);
         expect(closePort).toHaveBeenCalledTimes(1);
+        expect(onmessageRef.current).toBeNull();
+        expect(onprocessorerrorRef.current).toBeNull();
         expect(cancelAnimationFrameMock).toHaveBeenCalledWith(77);
 
         result.onTelemetry(vi.fn());
@@ -455,6 +459,113 @@ describe('createFermenterNode message surface & lifecycle', () => {
         expect(postMessage).not.toHaveBeenCalled();
         expect(closePort).toHaveBeenCalledTimes(1);
         expect(onFault).toHaveBeenCalledOnce();
+    });
+
+    it('closes the port before invoking onFault so re-entrant control writes and destroy never post', async () => {
+        const resultRef: { current: Awaited<ReturnType<typeof makeNode>> | null } = { current: null };
+        let portClosedBeforeOnFault = false;
+        let onmessageClearedBeforeOnFault = false;
+        const onFault = vi.fn(() => {
+            portClosedBeforeOnFault = closePort.mock.calls.length === 1;
+            onmessageClearedBeforeOnFault = onmessageRef.current === null;
+            resultRef.current?.allNotesOff();
+            resultRef.current?.destroy();
+        });
+        usePendingReadyHandshake();
+        const result = await makeNode(onFault);
+        resultRef.current = result;
+        onmessageRef.current?.({ data: { type: 'ready' } } as MessageEvent);
+        await expect(result.ready).resolves.toMatchObject({ type: 'ready' });
+        postMessage.mockClear();
+        closePort.mockClear();
+
+        onmessageRef.current?.({ data: { type: 'error', message: 're-entrant fault' } } as MessageEvent);
+
+        expect(onFault).toHaveBeenCalledOnce();
+        expect(onFault).toHaveBeenCalledWith('re-entrant fault');
+        expect(portClosedBeforeOnFault).toBe(true);
+        expect(onmessageClearedBeforeOnFault).toBe(true);
+        expect(postMessage).not.toHaveBeenCalled();
+        expect(closePort).toHaveBeenCalledTimes(1);
+        expect(onmessageRef.current).toBeNull();
+        expect(onprocessorerrorRef.current).toBeNull();
+    });
+
+    it('ignores all control writes after a terminal runtime fault before destroy runs', async () => {
+        const onFault = vi.fn();
+        usePendingReadyHandshake();
+        const result = await makeNode(onFault);
+        onmessageRef.current?.({ data: { type: 'ready' } } as MessageEvent);
+        await expect(result.ready).resolves.toMatchObject({ type: 'ready' });
+        postMessage.mockClear();
+        closePort.mockClear();
+
+        onmessageRef.current?.({ data: { type: 'error', message: 'post-ready trap' } } as MessageEvent);
+
+        expect(closePort).toHaveBeenCalledTimes(1);
+        expect(onmessageRef.current).toBeNull();
+        expect(onprocessorerrorRef.current).toBeNull();
+
+        result.noteOn(60, 100);
+        result.noteOff(60);
+        result.noteExpression(60, 1, 1.5, 0.5, 0.25);
+        result.allNotesOff();
+        result.setParam('cutoff', 440);
+        result.scheduleParam?.('filterCutoff', [{ startFrame: 0, endFrame: 128, startValue: 200, endValue: 800 }]);
+        result.setPatch({ filterCutoff: 500 });
+
+        expect(postMessage).not.toHaveBeenCalled();
+    });
+
+    it('exits an already-queued telemetry poll without reading or rescheduling after destroy or fault', async () => {
+        const requestAnimationFrameMock = vi.fn((_cb: FrameRequestCallback) => 91);
+        const cancelAnimationFrameMock = vi.fn();
+        vi.stubGlobal('requestAnimationFrame', requestAnimationFrameMock);
+        vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrameMock);
+
+        const destroyedNode = await makeNode();
+        const destroyedInit = (postMessage.mock.calls as unknown[][])
+            .map(([message]) => message)
+            .find(isInitSabMessage);
+        if (destroyedInit === undefined) {
+            throw new Error('Expected Fermenter telemetry initialization');
+        }
+        const destroyedSeqView = new Int32Array(destroyedInit.sab, destroyedInit.byteOffset);
+        const onDestroyedTelemetry = vi.fn();
+        destroyedNode.onTelemetry(onDestroyedTelemetry);
+        const destroyedPoll = requestAnimationFrameMock.mock.calls.at(-1)?.[0];
+        expect(destroyedPoll).toBeTypeOf('function');
+        requestAnimationFrameMock.mockClear();
+
+        Atomics.store(destroyedSeqView, TELEMETRY_SEQ_IDX, 2);
+        destroyedNode.destroy();
+        destroyedPoll?.(16);
+
+        expect(onDestroyedTelemetry).not.toHaveBeenCalled();
+        expect(requestAnimationFrameMock).not.toHaveBeenCalled();
+
+        postMessage.mockClear();
+        usePendingReadyHandshake();
+        const faultedNode = await makeNode(vi.fn());
+        onmessageRef.current?.({ data: { type: 'ready' } } as MessageEvent);
+        await expect(faultedNode.ready).resolves.toMatchObject({ type: 'ready' });
+        const faultedInit = (postMessage.mock.calls as unknown[][]).map(([message]) => message).find(isInitSabMessage);
+        if (faultedInit === undefined) {
+            throw new Error('Expected Fermenter telemetry initialization');
+        }
+        const faultedSeqView = new Int32Array(faultedInit.sab, faultedInit.byteOffset);
+        const onFaultedTelemetry = vi.fn();
+        faultedNode.onTelemetry(onFaultedTelemetry);
+        const faultedPoll = requestAnimationFrameMock.mock.calls.at(-1)?.[0];
+        expect(faultedPoll).toBeTypeOf('function');
+        requestAnimationFrameMock.mockClear();
+
+        Atomics.store(faultedSeqView, TELEMETRY_SEQ_IDX, 2);
+        onmessageRef.current?.({ data: { type: 'error', message: 'poll fault' } } as MessageEvent);
+        faultedPoll?.(16);
+
+        expect(onFaultedTelemetry).not.toHaveBeenCalled();
+        expect(requestAnimationFrameMock).not.toHaveBeenCalled();
     });
 
     it('stops rescheduling telemetry rAF when destroy is called from inside the telemetry callback', async () => {
@@ -510,27 +621,62 @@ describe('createFermenterNode message surface & lifecycle', () => {
         expect(requestAnimationFrameMock).not.toHaveBeenCalled();
     });
 
-    it('rejects a pending ready handshake cleanly on destroy without invoking onFault (live and offline)', async () => {
-        class FakeOfflineAudioContext {}
-        vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
-        const offlineCtx = { currentTime: 0, state: 'suspended' } as unknown as BaseAudioContext;
-        Object.setPrototypeOf(offlineCtx, FakeOfflineAudioContext.prototype);
+    it.each(['live', 'offline'] as const)(
+        'rejects a pending ready handshake cleanly on %s destroy without invoking onFault or leaking unhandled rejections',
+        async (mode) => {
+            class FakeOfflineAudioContext {}
+            vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
+            const ctx = {
+                currentTime: 0,
+                state: mode === 'offline' ? 'suspended' : 'running',
+            } as unknown as BaseAudioContext;
+            if (mode === 'offline') {
+                Object.setPrototypeOf(ctx, FakeOfflineAudioContext.prototype);
+            }
 
-        const onFault = vi.fn();
-        usePendingReadyHandshake();
-        const result = await createFermenterNode(offlineCtx, undefined, onFault);
-        postMessage.mockClear();
-        closePort.mockClear();
+            const unhandledRejections: unknown[] = [];
+            const onUnhandledRejection = (reason: unknown): void => {
+                unhandledRejections.push(reason);
+            };
+            process.on('unhandledRejection', onUnhandledRejection);
 
-        result.destroy();
+            try {
+                const callOrder: string[] = [];
+                postMessage.mockImplementation((msg: unknown) => {
+                    if (msg !== null && typeof msg === 'object' && 'type' in msg) {
+                        callOrder.push(`port.postMessage:${String(msg.type)}`);
+                    }
+                });
+                closePort.mockImplementation(() => {
+                    callOrder.push('port.close');
+                });
 
-        await expect(result.ready).rejects.toThrow(/destroyed/i);
-        expect(onFault).not.toHaveBeenCalled();
-        expect(postMessage).toHaveBeenCalledTimes(1);
-        expect(postMessage).toHaveBeenCalledWith({ type: 'dispose' });
-        expect(closePort).toHaveBeenCalledTimes(1);
-        expect(onmessageRef.current).toBeNull();
-    });
+                const onFault = vi.fn();
+                usePendingReadyHandshake();
+                const result = await createFermenterNode(ctx, undefined, onFault);
+                callOrder.length = 0;
+                postMessage.mockClear();
+                closePort.mockClear();
+
+                result.destroy();
+
+                // Leave result.ready unawaited across a turn so an unobserved
+                // teardown rejection would surface as an unhandledRejection.
+                await new Promise((resolve) => setImmediate(resolve));
+                expect(unhandledRejections).toEqual([]);
+
+                await expect(result.ready).rejects.toThrow(/destroyed/i);
+                expect(onFault).not.toHaveBeenCalled();
+                expect(postMessage).toHaveBeenCalledTimes(1);
+                expect(postMessage).toHaveBeenCalledWith({ type: 'dispose' });
+                expect(closePort).toHaveBeenCalledTimes(1);
+                expect(onmessageRef.current).toBeNull();
+                expect(callOrder).toEqual(['port.postMessage:dispose', 'port.close']);
+            } finally {
+                process.off('unhandledRejection', onUnhandledRejection);
+            }
+        }
+    );
 
     it('resume()s a suspended AudioContext at factory entry, but skips OfflineAudioContext', async () => {
         // Suspended AudioContext: resume should be awaited.
