@@ -125,10 +125,13 @@ export type NativeGraphWireMidiChannelEvent = AudioGraphMidiChannelEvent;
 type NativeClapDetectorTarget = Readonly<{
     deviceId: string;
     instanceId: string;
-    enginePluginId: number;
     engineIncarnation: string;
     portId: number;
-}>;
+}> &
+    (
+        | Readonly<{ enginePluginId: number }>
+        | Readonly<{ projectEndpoint: Readonly<{ trackId: string; descriptorId: string; stoppedFence: number }> }>
+    );
 
 /**
  * `GraphCommandPayload` in `graph.rs`. Everything the contract already states

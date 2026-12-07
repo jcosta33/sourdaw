@@ -57,6 +57,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         isFaustModule: actual.isFaustModule,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,

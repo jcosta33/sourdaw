@@ -20,6 +20,7 @@ export function removeSidechainRoute(routeId: string, options: RemoveSidechainRo
     }
 
     sidechainStore.set({
+        ...state,
         routes: state.routes.filter((r) => r.id !== routeId),
     });
 

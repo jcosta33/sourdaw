@@ -31,11 +31,11 @@ export function restoreSidechainRoutes(
 
     const restored = [...state.routes];
     for (const route of routes) {
-        if (!restored.some(({ id }) => id === route.id)) {
+        if (!restored.some(({ id }) => id === route.id) && state.clapDetectorRoute?.id !== route.id) {
             restored.push(copyRoute(route));
         }
     }
-    sidechainStore.set({ routes: restored });
+    sidechainStore.set({ ...state, routes: restored });
 
     let runtimeEffectFinalized = false;
     function finalizeRuntimeEffect(): void {

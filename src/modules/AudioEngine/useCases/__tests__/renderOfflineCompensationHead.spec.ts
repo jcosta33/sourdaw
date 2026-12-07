@@ -70,6 +70,7 @@ vi.mock('../../stores/audioBufferCache', () => ({
     },
 }));
 vi.mock('#/modules/Routing/stores', () => ({
+    isSavedClapDetectorRoute: () => false,
     sidechainStore: { value: { routes: [] } },
 }));
 vi.mock('../offlineRender/selectOfflineRenderEngine', () => ({

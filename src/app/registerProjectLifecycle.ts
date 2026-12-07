@@ -36,6 +36,18 @@ import { hydrateYeastState } from '#/modules/Yeast/useCases';
 
 type ProjectLifecycleParticipants = Parameters<typeof projectLifecycleRegistry.configure>[0];
 
+const routingParticipant = {
+    module: 'Routing',
+    resetForProject: () => setSidechainRoutes([]),
+    hydrateFromProjectData(data) {
+        const routes = data.sidechainRoutes ?? [];
+        if (data.clapDetectorRoute) {
+            return setSidechainRoutes(routes, data.clapDetectorRoute);
+        }
+        return setSidechainRoutes(routes);
+    },
+} satisfies ProjectLifecycleParticipants[number];
+
 let productionParticipants: ProjectLifecycleParticipants | null = null;
 
 /**
@@ -139,11 +151,7 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
         },
         { module: 'CvGate', hydrateFromProjectData: (data) => hydrateCvGateState(data.cvGate) },
         { module: 'ControlSurface', hydrateFromProjectData: (data) => restoreMidiLearnSnapshot(data.midiLearn) },
-        {
-            module: 'Routing',
-            resetForProject: () => setSidechainRoutes([]),
-            hydrateFromProjectData: (data) => setSidechainRoutes(data.sidechainRoutes ?? []),
-        },
+        routingParticipant,
         { module: 'Gluten', resetForProject: () => resetGlutenForProject() },
         { module: 'Fermenter', resetForProject: () => resetFermenterForProject() },
         { module: 'Grinder', resetForProject: () => resetGrinderForProject() },

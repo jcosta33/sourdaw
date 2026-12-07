@@ -17,7 +17,7 @@ export function listTrackOutputDestinations<Destination extends OutputDestinatio
     trackId: string,
     tracks: readonly Destination[]
 ): Destination[] {
-    const sidechainRoutes = getAllSidechainRoutes();
+    const sidechainRoutes = getAllSidechainRoutes('routing-edges');
     return tracks.filter(
         (bus) =>
             bus.kind === 'bus' &&

@@ -182,6 +182,7 @@ struct ClapInstance {
     /// echoing its input.
     instrument: bool,
     detector: bool,
+    reordered_detector_inputs: bool,
     voice: NoteVoice,
 }
 
@@ -201,6 +202,8 @@ struct Departures {
 /// Whether `clap_entry.init` is currently paired with no subsequent `deinit`.
 /// Checked on the audio thread in `process` using a single atomic load.
 static ENTRY_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// A fixture file beside the bundle selects the declaration order for each load.
+static REORDER_DETECTOR_INPUTS: AtomicBool = AtomicBool::new(false);
 /// Detects overlapping `entry_init` / `entry_deinit` calls across threads.
 static ENTRY_TRANSITION_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 /// Number of currently live `clap_plugin` instances created from this DSO.
@@ -226,6 +229,7 @@ fn record_lifecycle_event(event: &str) {
 unsafe extern "C" fn entry_init(plugin_path: *const c_char) -> bool {
     let overlapped = ENTRY_TRANSITION_IN_FLIGHT.swap(true, Ordering::SeqCst);
     let mut fail_init = false;
+    let mut reordered_detector_inputs = false;
     if !plugin_path.is_null() {
         // SAFETY: CLAP passes a NUL-terminated UTF-8 path to `clap_entry.init`.
         if let Ok(path_str) = unsafe { CStr::from_ptr(plugin_path) }.to_str() {
@@ -240,6 +244,8 @@ unsafe extern "C" fn entry_init(plugin_path: *const c_char) -> bool {
             }
             drop(slot);
             fail_init = Path::new(&format!("{path_str}.fail-init")).is_file();
+            reordered_detector_inputs =
+                Path::new(&format!("{path_str}.reorder-detectors")).is_file();
         }
     }
     if overlapped {
@@ -250,6 +256,7 @@ unsafe extern "C" fn entry_init(plugin_path: *const c_char) -> bool {
         ENTRY_TRANSITION_IN_FLIGHT.store(false, Ordering::SeqCst);
         return false;
     }
+    REORDER_DETECTOR_INPUTS.store(reordered_detector_inputs, Ordering::SeqCst);
     ENTRY_ACTIVE.store(true, Ordering::SeqCst);
     record_lifecycle_event("entry_init");
     ENTRY_TRANSITION_IN_FLIGHT.store(false, Ordering::SeqCst);
@@ -376,6 +383,7 @@ unsafe extern "C" fn create_plugin(
         gui: departures.has_editor.then(|| GuiFixture::new(host)),
         instrument: departures.instrument,
         detector: departures.detector,
+        reordered_detector_inputs: REORDER_DETECTOR_INPUTS.load(Ordering::SeqCst),
         voice: NoteVoice::new(),
     }));
     LIVE_INSTANCES.fetch_add(1, Ordering::SeqCst);
@@ -564,7 +572,7 @@ unsafe extern "C" fn process(
     }
     if instance.detector {
         // SAFETY: the host gives this class the bus tables it declared.
-        return unsafe { render_detector(process) };
+        return unsafe { render_detector(process, instance.reordered_detector_inputs) };
     }
     // SAFETY: `in_events` is valid for the duration of this call.
     let mut gain_points = unsafe { read_parameter_events(instance, process.in_events) };
@@ -682,7 +690,7 @@ unsafe fn render_block(echo: &Echo, gain_points: &mut GainPoints, process: &clap
 ///
 /// # Safety
 /// The process bus tables and their frames are live for this call.
-unsafe fn render_detector(process: &clap_process) -> clap_process_status {
+unsafe fn render_detector(process: &clap_process, reordered: bool) -> clap_process_status {
     if process.audio_inputs_count != 3 || process.audio_outputs_count != 1 {
         return CLAP_PROCESS_ERROR;
     }
@@ -695,7 +703,9 @@ unsafe fn render_detector(process: &clap_process) -> clap_process_status {
     let programme_channels = unsafe { std::slice::from_raw_parts(inputs[0].data32, 2) };
     // SAFETY: the declared main output has two channel pointers.
     let output_channels = unsafe { std::slice::from_raw_parts(output.data32, 2) };
-    for (channel, (detector, gain)) in [(&inputs[1], 2.0), (&inputs[2], 4.0)]
+    let alternate = detector_row(1, reordered);
+    let selected = detector_row(2, reordered);
+    for (channel, (detector, gain)) in [(&inputs[alternate], 2.0), (&inputs[selected], 4.0)]
         .into_iter()
         .enumerate()
     {
@@ -822,6 +832,14 @@ unsafe extern "C" fn note_port_get(
 
 // ── clap.audio-ports ────────────────────────────────────────────────────
 
+fn detector_row(row: usize, reordered: bool) -> usize {
+    match (row, reordered) {
+        (1, true) => 2,
+        (2, true) => 1,
+        _ => row,
+    }
+}
+
 static AUDIO_PORTS: clap_plugin_audio_ports = clap_plugin_audio_ports {
     count: Some(audio_port_count),
     get: Some(audio_port_get),
@@ -847,6 +865,10 @@ unsafe extern "C" fn audio_port_get(
     if info.is_null() || index >= unsafe { audio_port_count(plugin, is_input) } {
         return false;
     }
+    // SAFETY: the host passes the plugin it created.
+    let reordered =
+        unsafe { instance_of(plugin) }.is_some_and(|instance| instance.reordered_detector_inputs);
+    let index = detector_row(index as usize, reordered);
     let (id, label, flags, channels, port_type) = match (index, is_input) {
         (0, true) => (
             0,

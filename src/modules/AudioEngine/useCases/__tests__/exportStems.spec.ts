@@ -145,6 +145,7 @@ vi.mock('../offlineRender/resolveRenderContext', () => ({
 }));
 
 vi.mock('#/modules/Routing/stores', () => ({
+    isSavedClapDetectorRoute: () => false,
     sidechainStore: offlineRenderMocks.sidechainStore,
 }));
 

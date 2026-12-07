@@ -25,6 +25,7 @@ import { disarmNativeLiveAutomationWriter } from './disarmNativeLiveAutomationWr
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
 import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
 import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMonitoring';
+import { invalidateSavedClapDetectorStart } from './invalidateSavedClapDetectorStart';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
 import { stopNativeEnginePlayheadFeed } from './stopNativeEnginePlayheadFeed';
@@ -42,6 +43,7 @@ export function stopNativeLiveGraphSession(
     input: StopNativeLiveGraphSessionInput
 ): Promise<StopNativeLiveGraphSessionResult> {
     invalidateNativeAuditionMonitoring();
+    invalidateSavedClapDetectorStart();
     return queueOnNativeLiveGraphSession(async (): Promise<StopNativeLiveGraphSessionResult> => {
         const monitorTrackIds = nativeLiveGraphSession.inputMonitorTrackIds;
         if (monitorTrackIds.length === 0) {

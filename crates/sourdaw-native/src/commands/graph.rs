@@ -930,9 +930,32 @@ pub enum DetectorChannelPayload {
 pub struct ClapDetectorTargetPayload {
     device_id: String,
     instance_id: String,
-    engine_plugin_id: usize,
+    engine_plugin_id: Option<usize>,
     engine_incarnation: String,
     port_id: u32,
+    project_endpoint: Option<ProjectClapDetectorEndpoint>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct ProjectClapDetectorEndpoint {
+    track_id: String,
+    descriptor_id: String,
+    stopped_fence: u64,
+}
+
+fn project_clap_detector_target(
+    command: &GraphCommandPayload,
+) -> Option<&ClapDetectorTargetPayload> {
+    match command {
+        GraphCommandPayload::ConnectClapDetector { target, .. }
+        | GraphCommandPayload::DisconnectClapDetector { target }
+            if target.project_endpoint.is_some() =>
+        {
+            Some(target)
+        }
+        _ => None,
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -958,18 +981,6 @@ struct DetectorTarget {
     engine_plugin_id: usize,
     engine_incarnation: String,
     port: DetectorEndpointPort,
-}
-
-impl From<&ClapDetectorTargetPayload> for DetectorTarget {
-    fn from(target: &ClapDetectorTargetPayload) -> Self {
-        Self {
-            device_id: target.device_id.clone(),
-            instance_id: target.instance_id.clone(),
-            engine_plugin_id: target.engine_plugin_id,
-            engine_incarnation: target.engine_incarnation.clone(),
-            port: DetectorEndpointPort::Clap(target.port_id),
-        }
-    }
 }
 
 impl From<&Vst3DetectorTargetPayload> for DetectorTarget {
@@ -3618,6 +3629,7 @@ enum HostedBindingLaw {
 pub(crate) struct HostedInstances {
     law: HostedBindingLaw,
     instances: HashMap<String, HostedInstance>,
+    project_clap_effect: Option<usize>,
     engine_incarnation: Option<String>,
     /// Instance id → the first device that bound it. Offline only.
     bound: BTreeMap<String, String>,
@@ -3689,6 +3701,7 @@ impl HostedInstances {
                 .collect(),
             engine_incarnation: None,
             bound: BTreeMap::new(),
+            project_clap_effect: None,
         }
     }
 
@@ -3717,6 +3730,7 @@ impl HostedInstances {
                 })
                 .collect(),
             bound: BTreeMap::new(),
+            project_clap_effect: None,
         }
     }
 
@@ -3735,6 +3749,35 @@ impl HostedInstances {
             registry.engine_incarnation(),
             &engine_plugins,
         ))
+    }
+
+    fn clap_detector_target(
+        &self,
+        target: &ClapDetectorTargetPayload,
+        registry: &GraphRegistry,
+    ) -> Result<DetectorTarget, GraphRefusal> {
+        let engine_plugin_id = match (&target.project_endpoint, target.engine_plugin_id) {
+            (None, Some(effect_id)) => effect_id,
+            (Some(project), None) => {
+                let device = registry
+                    .devices
+                    .get(&target.device_id)
+                    .ok_or(GraphRefusal::DetectorEndpoint)?;
+                if device.strip_id != project.track_id {
+                    return Err(GraphRefusal::DetectorStale);
+                }
+                self.project_clap_effect
+                    .ok_or(GraphRefusal::DetectorStale)?
+            }
+            _ => return Err(GraphRefusal::DetectorStale),
+        };
+        Ok(DetectorTarget {
+            device_id: target.device_id.clone(),
+            instance_id: target.instance_id.clone(),
+            engine_plugin_id,
+            engine_incarnation: target.engine_incarnation.clone(),
+            port: DetectorEndpointPort::Clap(target.port_id),
+        })
     }
 
     fn detector_runtime(
@@ -5173,7 +5216,7 @@ fn map_command(
         } => connect_detector(
             source_strip_id,
             *source_channel,
-            target.into(),
+            hosted.clap_detector_target(target, registry)?,
             registry,
             hosted,
             ops,
@@ -5197,9 +5240,11 @@ fn map_command(
             )
         }
 
-        GraphCommandPayload::DisconnectClapDetector { target } => {
-            disconnect_detector(target.into(), registry, ops)
-        }
+        GraphCommandPayload::DisconnectClapDetector { target } => disconnect_detector(
+            hosted.clap_detector_target(target, registry)?,
+            registry,
+            ops,
+        ),
 
         GraphCommandPayload::DisconnectVst3Detector { target } => {
             if hosted.law == HostedBindingLaw::Offline {
@@ -6768,6 +6813,12 @@ pub(super) async fn apply_live_batch(
         Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason.to_string())),
     };
 
+    let project_clap_target = batch.commands.iter().find_map(project_clap_detector_target);
+    if project_clap_target.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
+        return result_json(&GraphApplyResultPayload::rejected(
+            GraphRefusal::ProjectClapDetectorStandalone.to_string(),
+        ));
+    }
     let vst3_setup = batch.commands.iter().find_map(|command| match command {
         GraphCommandPayload::ConnectVst3Detector { target, .. } => Some(target),
         _ => None,
@@ -6985,11 +7036,34 @@ pub(super) async fn apply_live_batch(
             .engine_plugins
             .lock()
             .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?;
-        HostedInstances::snapshot(
+        let mut hosted = HostedInstances::snapshot(
             HostedBindingLaw::Engine,
             registry_guard.engine_incarnation(),
             &instances,
-        )
+        );
+        if let Some((target, endpoint)) = project_clap_target.and_then(|target| {
+            target
+                .project_endpoint
+                .as_ref()
+                .map(|endpoint| (target, endpoint))
+        }) {
+            let Some(instance) = instances.get(&target.instance_id) else {
+                return result_json(&GraphApplyResultPayload::rejected(
+                    GraphRefusal::DetectorEndpoint.to_string(),
+                ));
+            };
+            let entry = &instance.load_resolution.entry;
+            if entry.format != "clap"
+                || endpoint.descriptor_id.is_empty()
+                || entry.descriptor_id != endpoint.descriptor_id
+            {
+                return result_json(&GraphApplyResultPayload::rejected(
+                    GraphRefusal::DetectorStale.to_string(),
+                ));
+            }
+            hosted.project_clap_effect = Some(instance.engine_plugin_id);
+        }
+        hosted
     };
 
     // The Crumbs instances a device may be spliced onto, read here for the
@@ -7048,7 +7122,12 @@ pub(super) async fn apply_live_batch(
     let has_detector_edit = batch.commands.iter().any(is_detector_edit);
     if has_detector_edit {
         let position = engine.transport_position_snapshot();
-        if position.playing || position.batches_applied != baseline_fence {
+        if position.playing
+            || position.batches_applied != baseline_fence
+            || project_clap_target
+                .and_then(|target| target.project_endpoint.as_ref())
+                .is_some_and(|endpoint| endpoint.stopped_fence != baseline_fence)
+        {
             return result_json(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorRequiresStopped.to_string(),
             ));
