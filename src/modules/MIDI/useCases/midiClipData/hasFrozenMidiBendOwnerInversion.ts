@@ -323,9 +323,6 @@ function repeatHasBendOwnerMismatch(
         if (!orig || !next || orig.id !== next.id || Math.abs(orig.startBeat - next.startBeat) > SAME_BEAT_TOLERANCE) {
             return true;
         }
-        if (orig.ownBendBeat === undefined && next.ownBendBeat === undefined) {
-            continue;
-        }
         const origChannelWins = channelOwnsBend(
             orig.ownBendBeat,
             findInForceTimelineBend(origBends, orig.startBeat, orig.channel)
@@ -374,9 +371,6 @@ function segmentsFlipBendOwner(
 ): boolean {
     for (const segment of segments) {
         const ownBendBeat = projectedSegmentOwnBendBeat(segment);
-        if (ownBendBeat === undefined) {
-            continue;
-        }
         const preChannelWins = channelOwnsBend(
             ownBendBeat,
             findInForceTimelineBend(preBends, segment.startBeat, segment.channel)

@@ -19,6 +19,7 @@ import { selectMidiNotesForRecordingPass } from '../../stores/selectMidiNotesFor
 
 import { createStoredBendRangeReader } from './createStoredBendRangeReader';
 import { type hasFrozenMidiBendOwnerInversion } from './hasFrozenMidiBendOwnerInversion';
+import { verifyFrozenControllerAndBendParity } from './verifyFrozenControllerAndBendParity';
 
 type PrecedingTimelineBend = Parameters<typeof hasFrozenMidiBendOwnerInversion>[0]['prePrecedingPitchBends'][number];
 
@@ -523,58 +524,13 @@ function materializeFrozenControlAndBendRows(
     });
 }
 
-function collectPreFlattenAllRepeatBends(
-    input: MaterializeFrozenMidiTakeRowsInput,
-    geometry: FrozenWindowGeometry
-): PrecedingTimelineBend[] {
-    if (
-        input.source.rows.pitchBends.value.length === 0 ||
-        input.fragmentStartBeat === undefined ||
-        input.fragmentEndBeat === undefined ||
-        geometry.repeats.length === 0
-    ) {
-        return [];
-    }
-    const fragment = {
-        startBeat: input.fragmentStartBeat,
-        endBeat: input.fragmentEndBeat,
-        loopEnabled: input.loopEnabled,
-        loopLength: input.loopLength,
-    };
-    const bends: PrecedingTimelineBend[] = [];
-    for (const repeat of geometry.repeats) {
-        const window = projectFrozenMidiTakeWindow({
-            source: input.source,
-            fragment,
-            recordingPassIndex: input.recordingPassIndex,
-            absoluteOccurrenceIndex: repeat.absoluteOccurrenceIndex,
-            fromBeat: fragment.startBeat,
-            toBeat: fragment.endBeat,
-        });
-        if (!window) {
-            continue;
-        }
-        const beatOffset = repeat.passHeadBeat - input.source.sourceEntryBeat;
-        const clipOrder = input.clipOrder ?? 0;
-        for (const bend of window.pitchBends) {
-            bends.push({
-                beat: bend.beat,
-                recordedBeat: bend.sourceRecordedBeat + beatOffset,
-                channel: bend.channel,
-                channelScoped: bend.channelScoped === true,
-                clipOrder,
-            });
-        }
-    }
-    return bends.toSorted((left, right) => left.beat - right.beat || left.clipOrder - right.clipOrder);
-}
-
 /**
  * Materialize a frozen MIDI take's rows for flattening onto an ordinary clip,
  * or `null` when the fragment's playback semantics cannot be preserved
  * losslessly on one stored clip (mid-loop closing pedal lift, carried pitch
  * bend whose recorded RPN 0 sensitivity differs from the head's sensitivity,
- * wrapped loop tail dropped past loop end, or sub-tolerance emitted controls).
+ * wrapped loop tail dropped past loop end, sub-tolerance emitted controls,
+ * or emitted controller/closing-lift/pitch-bend drift across boundaries).
  */
 export function materializeFrozenMidiTakeRows(
     input: MaterializeFrozenMidiTakeRowsInput
@@ -589,12 +545,28 @@ export function materializeFrozenMidiTakeRows(
     if (!controlAndBend) {
         return null;
     }
+    const preFlattenPitchBends = verifyFrozenControllerAndBendParity({
+        source: input.source,
+        recordingPassIndex: input.recordingPassIndex,
+        fragmentStartBeat: input.fragmentStartBeat,
+        fragmentEndBeat: input.fragmentEndBeat,
+        loopEnabled: input.loopEnabled,
+        loopLength: input.loopLength,
+        clipOrder: input.clipOrder ?? 0,
+        fragmentStartInSource: geometry.fragmentStartInSource,
+        repeats: geometry.repeats,
+        materializedControlChanges: controlAndBend.controlChanges,
+        materializedPitchBends: controlAndBend.pitchBends,
+    });
+    if (!preFlattenPitchBends) {
+        return null;
+    }
     return {
         notes,
         controlChanges: controlAndBend.controlChanges,
         pitchBends: controlAndBend.pitchBends,
         fragmentStartInSource: geometry.fragmentStartInSource,
         repeats: geometry.repeats,
-        preFlattenPitchBends: collectPreFlattenAllRepeatBends(input, geometry),
+        preFlattenPitchBends,
     };
 }
