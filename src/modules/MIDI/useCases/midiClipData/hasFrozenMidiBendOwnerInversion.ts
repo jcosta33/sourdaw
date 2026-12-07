@@ -152,8 +152,8 @@ function precedingBendsDiffer(pre: readonly TimelineChannelBend[], post: readonl
             left.channel !== right.channel ||
             left.channelScoped !== right.channelScoped ||
             left.clipOrder !== right.clipOrder ||
-            Math.abs(left.beat - right.beat) > SAME_BEAT_TOLERANCE ||
-            Math.abs(left.recordedBeat - right.recordedBeat) > SAME_BEAT_TOLERANCE
+            left.beat !== right.beat ||
+            left.recordedBeat !== right.recordedBeat
         ) {
             return true;
         }

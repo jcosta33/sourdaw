@@ -6820,8 +6820,68 @@ describe('prepareMidiClipFanOutState', () => {
                 ],
             })
         ).toBeNull();
+        // 4. 2-clip (no decoy clip) non-frozen plain-note 1-ULP boundary flip -> null,
+        // plus positive control when the note is safely outside the 1-ULP boundary -> non-null.
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-1', 'clip-2'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-plain-2clip-nf1',
+                        fragmentStartBeat: 0.5,
+                        fragmentEndBeat: 2,
+                        midiOffsetBeats: 0.5,
+                    },
+                    {
+                        sourceClipId: 'clip-2',
+                        targetClipId: 'frag-plain-2clip-nf2',
+                        frozenSource: ulpShiftProducer,
+                        fragmentStartBeat: 0.9,
+                        fragmentEndBeat: 2,
+                    },
+                ],
+            })
+        ).toBeNull();
+        midiStore.set({
+            notesByClipId: {
+                'clip-1': [
+                    {
+                        id: 'n-plain-safe',
+                        pitch: 60,
+                        startBeat: 1.5,
+                        duration: 0.4,
+                        velocity: 100,
+                        channel: 0,
+                    },
+                ],
+                'clip-2': [],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(
+            prepareMidiClipFanOutState({
+                sourceClipIds: ['clip-1', 'clip-2'],
+                copies: [
+                    {
+                        sourceClipId: 'clip-1',
+                        targetClipId: 'frag-plain-2clip-safe1',
+                        fragmentStartBeat: 0.5,
+                        fragmentEndBeat: 2,
+                        midiOffsetBeats: 0.5,
+                    },
+                    {
+                        sourceClipId: 'clip-2',
+                        targetClipId: 'frag-plain-2clip-safe2',
+                        frozenSource: ulpShiftProducer,
+                        fragmentStartBeat: 0.9,
+                        fragmentEndBeat: 2,
+                    },
+                ],
+            })
+        ).not.toBeNull();
     });
-
     it('enforces every field and length contract in verifyFrozenControllerAndBendParity and hasFrozenMidiBendOwnerInversion', () => {
         const baseRepeats = [
             {
@@ -6834,7 +6894,9 @@ describe('prepareMidiClipFanOutState', () => {
             },
         ];
         const baseCc = { id: 'cc-1', controller: 64, value: 127, beat: 1, channel: 0 };
+        const baseCcCh1 = { id: 'cc-1-ch1', controller: 64, value: 127, beat: 1, channel: 1 };
         const baseBend = { id: 'pb-1', value: 4096, beat: 1, channel: 0, channelScoped: false };
+        const baseBendScoped = { id: 'pb-1-scoped', value: 4096, beat: 1, channel: 0, channelScoped: true };
         const baseSource = {
             sourceClipId: 'orig-direct-parity',
             rows: {
@@ -6843,6 +6905,7 @@ describe('prepareMidiClipFanOutState', () => {
                     present: true,
                     value: [
                         baseCc,
+                        baseCcCh1,
                         { id: 'cc-mod', controller: 1, value: 64, beat: 1, channel: 0 },
                         { id: 'rpn-msb', controller: 101, value: 0, beat: 2, channel: 0 },
                         { id: 'rpn-lsb', controller: 100, value: 0, beat: 2, channel: 0 },
@@ -6851,7 +6914,11 @@ describe('prepareMidiClipFanOutState', () => {
                 },
                 pitchBends: {
                     present: true,
-                    value: [baseBend, { id: 'pb-2', value: -2048, beat: 1, channel: 1, channelScoped: true }],
+                    value: [
+                        baseBend,
+                        baseBendScoped,
+                        { id: 'pb-2', value: -2048, beat: 1, channel: 1, channelScoped: true },
+                    ],
                 },
             },
             sourceEntryBeat: 0,
@@ -6870,11 +6937,12 @@ describe('prepareMidiClipFanOutState', () => {
             materializedPitchBends: baseSource.rows.pitchBends.value,
         };
 
-        // Positive control: independent CC lanes and distinct pitch-bend channels commute at the same beat.
+        // Positive control: independent CC lanes/channels and distinct pitch-bend channels/scoping commute at the same beat.
         expect(
             verifyFrozenControllerAndBendParity({
                 ...baseParityInput,
                 materializedControlChanges: [
+                    baseCcCh1,
                     { id: 'cc-mod', controller: 1, value: 64, beat: 1, channel: 0 },
                     baseCc,
                     { id: 'rpn-msb', controller: 101, value: 0, beat: 2, channel: 0 },
@@ -6883,6 +6951,7 @@ describe('prepareMidiClipFanOutState', () => {
                 ],
                 materializedPitchBends: [
                     { id: 'pb-2', value: -2048, beat: 1, channel: 1, channelScoped: true },
+                    baseBendScoped,
                     baseBend,
                 ],
             })
@@ -6919,6 +6988,7 @@ describe('prepareMidiClipFanOutState', () => {
                 ...baseParityInput,
                 materializedControlChanges: [
                     baseCc,
+                    baseCcCh1,
                     { id: 'cc-mod', controller: 1, value: 64, beat: 1, channel: 0 },
                     { id: 'rpn-lsb', controller: 100, value: 0, beat: 2, channel: 0 },
                     { id: 'rpn-msb', controller: 101, value: 0, beat: 2, channel: 0 },
@@ -7080,6 +7150,117 @@ describe('prepareMidiClipFanOutState', () => {
                 nextPitchBends: [],
                 prePrecedingPitchBends: [],
                 postPrecedingPitchBends: [bend28],
+            })
+        ).toBe(true);
+
+        // (d) Isolated single-field witnesses for every clause in `precedingBendsDiffer`:
+        // channel, channelScoped, clipOrder, exact beat, and exact recordedBeat.
+        expect(
+            hasFrozenMidiBendOwnerInversion({
+                kind: 'clip',
+                clipOrder: 1,
+                clipId: 'direct-pbd-channel',
+                startBeat: 0,
+                endBeat: 2,
+                midiOffsetBeats: 0,
+                loopEnabled: false,
+                notes: [{ id: 'n-ch1', pitch: 60, startBeat: 1.5, duration: 0.2, velocity: 100, channel: 1 }],
+                pitchBends: [],
+                prePrecedingPitchBends: [{ beat: 1, recordedBeat: 1, channel: 0, channelScoped: true, clipOrder: 0 }],
+                postPrecedingPitchBends: [{ beat: 1, recordedBeat: 1, channel: 1, channelScoped: true, clipOrder: 0 }],
+            })
+        ).toBe(true);
+        expect(
+            hasFrozenMidiBendOwnerInversion({
+                kind: 'clip',
+                clipOrder: 1,
+                clipId: 'direct-pbd-scoped',
+                startBeat: 0,
+                endBeat: 2,
+                midiOffsetBeats: 0,
+                loopEnabled: false,
+                notes: [{ id: 'n-ch1', pitch: 60, startBeat: 1.5, duration: 0.2, velocity: 100, channel: 1 }],
+                pitchBends: [],
+                prePrecedingPitchBends: [{ beat: 1, recordedBeat: 1, channel: 0, channelScoped: true, clipOrder: 0 }],
+                postPrecedingPitchBends: [{ beat: 1, recordedBeat: 1, channel: 0, channelScoped: false, clipOrder: 0 }],
+            })
+        ).toBe(true);
+        expect(
+            hasFrozenMidiBendOwnerInversion({
+                kind: 'clip',
+                clipOrder: 1,
+                clipId: 'direct-pbd-cliporder',
+                startBeat: 1,
+                endBeat: 2,
+                midiOffsetBeats: 1,
+                loopEnabled: false,
+                notes: [
+                    {
+                        id: 'n-cross',
+                        pitch: 60,
+                        startBeat: 0.5,
+                        duration: 1,
+                        velocity: 100,
+                        pitchBend: 2000,
+                        channel: 0,
+                    },
+                ],
+                pitchBends: [{ id: 'pb-own-carry', value: 1024, beat: 0, channel: 0 }],
+                prePrecedingPitchBends: [{ beat: 1, recordedBeat: 1, channel: 0, channelScoped: false, clipOrder: 0 }],
+                postPrecedingPitchBends: [{ beat: 1, recordedBeat: 1, channel: 0, channelScoped: false, clipOrder: 2 }],
+            })
+        ).toBe(true);
+        expect(
+            hasFrozenMidiBendOwnerInversion({
+                kind: 'clip',
+                clipOrder: 1,
+                clipId: 'direct-pbd-beat',
+                startBeat: 0.5,
+                endBeat: 2,
+                midiOffsetBeats: 0.5,
+                loopEnabled: false,
+                notes: [
+                    {
+                        id: 'n-ulp-beat',
+                        pitch: 60,
+                        startBeat: 0.9999999989999999,
+                        duration: 0.2,
+                        velocity: 100,
+                        channel: 0,
+                    },
+                ],
+                pitchBends: [],
+                prePrecedingPitchBends: [
+                    { beat: 0.9999999999999999, recordedBeat: 1, channel: 0, channelScoped: false, clipOrder: 0 },
+                ],
+                postPrecedingPitchBends: [{ beat: 1, recordedBeat: 1, channel: 0, channelScoped: false, clipOrder: 0 }],
+            })
+        ).toBe(true);
+        expect(
+            hasFrozenMidiBendOwnerInversion({
+                kind: 'clip',
+                clipOrder: 1,
+                clipId: 'direct-pbd-recorded',
+                startBeat: 1,
+                endBeat: 2,
+                midiOffsetBeats: 1,
+                loopEnabled: false,
+                notes: [
+                    {
+                        id: 'n-cross-rec',
+                        pitch: 60,
+                        startBeat: 0.5,
+                        duration: 1,
+                        velocity: 100,
+                        pitchBend: 2000,
+                        channel: 0,
+                    },
+                ],
+                pitchBends: [],
+                prePrecedingPitchBends: [
+                    { beat: 1, recordedBeat: 0.2, channel: 0, channelScoped: false, clipOrder: 0 },
+                ],
+                postPrecedingPitchBends: [{ beat: 1, recordedBeat: 1, channel: 0, channelScoped: false, clipOrder: 0 }],
             })
         ).toBe(true);
     });

@@ -2577,5 +2577,35 @@ describe('flattenComp', () => {
         expect(midiStore.value!.notesByClipId[gapFragments[1]!.id]).toMatchObject([
             { pitch: 72, startBeat: 1, duration: 1 },
         ]);
+
+        // 5. Looped MIDI comp clip carrying negative loopLength: -4 (treated as unconfigured loop length)
+        const negativeLoopLenClip = ClipDummy.create({
+            id: 'midi-looped-neg-len',
+            trackId: TRACK_ID,
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 4,
+            loopEnabled: true,
+            loopLength: -4,
+        });
+        seedTrack([negativeLoopLenClip], 'midi');
+        midiStore.set({
+            notesByClipId: {
+                [negativeLoopLenClip.id]: [{ id: 'n-neg-len', pitch: 69, startBeat: 0.5, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        seedLane(
+            [{ id: 'take-neg-len', clipId: negativeLoopLenClip.id, startBeat: 0, endBeat: 4 }],
+            [{ startBeat: 0, endBeat: 4, takeId: 'take-neg-len' }]
+        );
+
+        expect(flattenComp(TRACK_ID)).toBe(true);
+        const negLenFragments = liveClips();
+        expect(negLenFragments).toHaveLength(1);
+        expect(midiStore.value!.notesByClipId[negLenFragments[0]!.id]).toMatchObject([
+            { pitch: 69, startBeat: 0.5, duration: 1 },
+        ]);
     });
 });
