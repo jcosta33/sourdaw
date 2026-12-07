@@ -65,7 +65,12 @@ function getMoveClipsState(action: MoveClipsAction): MoveClipsState {
 function mergedNeighborShifts(state: MoveClipsState) {
     const shiftMap = new Map<string, { clipId: string; origStartBeat: number; origEndBeat: number }>();
     for (const plan of state.recordedRipplePlans) {
+        const gapCloseIds = new Set(plan.gapClosedClips.map((shifted) => shifted.clipId));
+        const destOpenIds = new Set(plan.destinationOpenedClips.map((shifted) => shifted.clipId));
         for (const shifted of [...plan.gapClosedClips, ...plan.destinationOpenedClips]) {
+            if (gapCloseIds.has(shifted.clipId) && destOpenIds.has(shifted.clipId)) {
+                continue;
+            }
             if (!shiftMap.has(shifted.clipId)) {
                 shiftMap.set(shifted.clipId, shifted);
             }

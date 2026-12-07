@@ -275,4 +275,45 @@ describe('rippleMoveClip', () => {
         // The unrelated track is returned verbatim (same reference).
         expect(newState.tracks[1]).toBe(otherTrack);
     });
+
+    it('clamps gap-closed clips at beat 0 and applies the clamped delta to duration, anchors, and automation', () => {
+        const initialState = {
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'c1', startBeat: 10, endBeat: 14 },
+                        {
+                            id: 'c2',
+                            startBeat: 2,
+                            endBeat: 6,
+                            loopOriginBeat: 1,
+                            audioLoopPassOriginBeat: 2,
+                        },
+                    ],
+                },
+            ],
+        };
+        vi.mocked(getTrackStoreState).mockReturnValue(initialState as any);
+
+        rippleMoveClip({
+            trackId: 't1',
+            clipId: 'c1',
+            newStartBeat: 10,
+            clipDuration: 4,
+            plan: {
+                gapClosedClips: [{ clipId: 'c2', origStartBeat: 2, origEndBeat: 6 }],
+                destinationOpenedClips: [],
+            },
+        });
+
+        const shifted = vi.mocked(setTrackState).mock.calls[0]?.[0].tracks[0]?.clips;
+        expect(shifted?.find((clip) => clip.id === 'c2')).toMatchObject({
+            startBeat: 0,
+            endBeat: 4,
+            loopOriginBeat: -1,
+            audioLoopPassOriginBeat: 0,
+        });
+        expect(shiftClipAutomation).toHaveBeenCalledExactlyOnceWith('c2', -2);
+    });
 });

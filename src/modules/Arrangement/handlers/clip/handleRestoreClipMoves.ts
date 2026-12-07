@@ -1,3 +1,4 @@
+import { shiftClipAutomation } from '#/modules/Automation/useCases';
 import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { createHandler } from '#/utils/createHandler';
 
@@ -30,6 +31,7 @@ export const handleRestoreClipMoves = createHandler<'restoreClipMoves'>({
             return { status: 'written' };
         }
         const shiftMap = new Map(shifts.map((shifted) => [shifted.clipId, shifted]));
+        const collateralDeltas = new Map<string, number>();
         setTrackState({
             ...state,
             tracks: state.tracks.map((track) => ({
@@ -39,6 +41,13 @@ export const handleRestoreClipMoves = createHandler<'restoreClipMoves'>({
                     if (!origin) {
                         return clip;
                     }
+                    const delta = origin.origStartBeat - clip.startBeat;
+                    if (delta === 0 && origin.origEndBeat === clip.endBeat) {
+                        return clip;
+                    }
+                    if (delta !== 0) {
+                        collateralDeltas.set(clip.id, delta);
+                    }
                     return {
                         ...clip,
                         startBeat: origin.origStartBeat,
@@ -46,12 +55,15 @@ export const handleRestoreClipMoves = createHandler<'restoreClipMoves'>({
                         // The recorded neighbors were relocated by the forward
                         // gesture's ripple; the undo reverses that relocation,
                         // so the loop anchor rides the same delta back (#4988).
-                        ...shiftLoopOriginEntry(clip, origin.origStartBeat - clip.startBeat),
-                        ...relocateAudioSourceTimeFields(clip, origin.origStartBeat - clip.startBeat),
+                        ...shiftLoopOriginEntry(clip, delta),
+                        ...relocateAudioSourceTimeFields(clip, delta),
                     };
                 }),
             })),
         });
+        for (const [collateralClipId, delta] of collateralDeltas) {
+            shiftClipAutomation(collateralClipId, delta);
+        }
         return { status: 'written' };
     },
     describe: () => ({ label: 'Restore clip moves' }),
