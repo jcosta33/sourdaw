@@ -284,7 +284,7 @@ describe('scheduleAudioClips', () => {
         trackStoreState.value = { tracks: [makeAudioTrack([])] };
         const tick = 480000 / 48000;
         vi.mocked(getCurrentTime).mockReturnValue((480000 + 256) / 48000);
-        scheduleAudioClips(3.9, 4.1, 3.8, new Set(), new Set(), [], defaultTransportState, undefined, false, {
+        scheduleAudioClips(3.9, 4.1, 3.8, new Set(), new Set(), [], defaultTransportState, undefined, {
             rollingSchedulingAnchor: tick,
         });
         expect(Math.round(source.start.mock.calls[0]![0] * 48000)).toBe(484800);
@@ -300,7 +300,7 @@ describe('scheduleAudioClips', () => {
         const tickFrame = 480000;
         const latestFrame = 489600;
         vi.mocked(getCurrentTime).mockReturnValue(latestFrame / sampleRate);
-        scheduleAudioClips(3.9, 4.1, 3.8, new Set(), new Set(), [], defaultTransportState, undefined, false, {
+        scheduleAudioClips(3.9, 4.1, 3.8, new Set(), new Set(), [], defaultTransportState, undefined, {
             rollingSchedulingAnchor: tickFrame / sampleRate,
         });
         expect(Math.round(source.start.mock.calls[0]![0] * sampleRate)).toBe(latestFrame);
@@ -324,7 +324,7 @@ describe('scheduleAudioClips', () => {
             })),
         };
         const scheduled = new Set<string>();
-        scheduleAudioClips(3.9, 4.1, 3.8, scheduled, new Set(), [], defaultTransportState, undefined, false, {
+        scheduleAudioClips(3.9, 4.1, 3.8, scheduled, new Set(), [], defaultTransportState, undefined, {
             onlyTrackId: 'target',
         });
         expect(source.start).toHaveBeenCalledTimes(1);

@@ -916,7 +916,7 @@ describe('startPlayheadScheduler', () => {
         });
         const metronomeCall = vi.mocked(scheduleMetronome).mock.calls[0]!;
         const audioCall = vi.mocked(scheduleAudioClips).mock.calls[0]!;
-        expect(audioCall[9]?.rollingSchedulingAnchor).toBe(metronomeCall[4]);
+        expect(audioCall[8]?.rollingSchedulingAnchor).toBe(metronomeCall[4]);
         expect(metronomeCall[4]).toBe(10 + 256 / 48000);
     });
 

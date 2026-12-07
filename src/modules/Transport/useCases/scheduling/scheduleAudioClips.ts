@@ -706,8 +706,7 @@ export function scheduleAudioClips(
     activeAudioSources: AudioBufferSourceNode[],
     transport: TransportState,
     initialSchedulingAnchor?: number,
-    mediaOwnerTransition = false,
-    options?: { onlyTrackId?: string; rollingSchedulingAnchor?: number }
+    options: { mediaOwnerTransition?: boolean; onlyTrackId?: string; rollingSchedulingAnchor?: number } = {}
 ): void {
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
@@ -773,7 +772,7 @@ export function scheduleAudioClips(
     for (const track of tracks) {
         if (
             (track.kind !== 'audio' && track.kind !== 'midi') ||
-            (options?.onlyTrackId !== undefined && track.id !== options.onlyTrackId)
+            (options.onlyTrackId !== undefined && track.id !== options.onlyTrackId)
         ) {
             continue;
         }
@@ -839,7 +838,7 @@ export function scheduleAudioClips(
         'detect'
     );
     const rejoinsAtPlayhead =
-        (cutAny || mediaOwnerTransition || supersededOwnerPresent) &&
+        (cutAny || options.mediaOwnerTransition || supersededOwnerPresent) &&
         !floorsToWindowStart &&
         accumulatedPosition < fromBeat;
 
@@ -859,7 +858,7 @@ export function scheduleAudioClips(
         // the emitter still reads the current clock to clamp late starts.
         function beatToAudioTime(beat: number): number {
             return (
-                (initialSchedulingAnchor ?? options?.rollingSchedulingAnchor ?? getCurrentTime()) +
+                (initialSchedulingAnchor ?? options.rollingSchedulingAnchor ?? getCurrentTime()) +
                 secondsBetweenBeats(changes, accumulatedPosition, beat, transport.tempo) +
                 compensation
             );
