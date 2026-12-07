@@ -107,7 +107,6 @@ const InstrumentBrowser = ({
 
             <section
                 aria-label="Instrument results"
-                tabIndex={0}
                 className="levain-instrument-results min-h-0 grow overflow-y-auto overscroll-contain scroll-py-1 [scrollbar-gutter:stable]"
             >
                 {loadError === null ? null : (
@@ -191,7 +190,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
         loadValue = 'Error';
     } else if (sampleLoadProgress !== null) {
         loadValue = `${Math.round(sampleLoadProgress * 100)}%`;
-    } else if (loadedMicPositions === null || loadedMicPositions === undefined) {
+    } else if (loadedMicPositions === null) {
         loadValue = 'No bank';
     }
 
