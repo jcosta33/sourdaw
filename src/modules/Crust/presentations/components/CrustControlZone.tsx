@@ -1,4 +1,4 @@
-import { type ReactElement, useId, useState } from 'react';
+import { type ReactElement, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
@@ -182,43 +182,65 @@ const SliderRow = ({
     onChange: (value: number, transient?: boolean, recordingSample?: boolean) => void;
     gestureAuthority?: GestureAuthority;
     onCancel?: () => void;
-}): ReactElement => (
-    <Row gap={2}>
-        <span className="w-14 shrink-0 text-nano text-muted-foreground">{label}</span>
-        <Slider
-            value={[value]}
-            min={0}
-            max={100}
-            step={1}
-            className="flex-1"
-            aria-label={label}
-            onPointerDown={() => gestureAuthority?.acquire(() => undefined)}
-            onKeyDownCapture={(event) => {
-                if (
-                    ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(
-                        event.key
-                    )
-                ) {
-                    gestureAuthority?.acquire(() => undefined);
-                }
-            }}
-            onPointerCancel={onCancel}
-            onValueCommit={(values) => {
-                const next = values[0];
-                if (next !== undefined) {
-                    onChange(next, false, false);
-                }
-            }}
-            onValueChange={(values) => {
-                const nextValue = values[0];
-                if (nextValue !== undefined) {
-                    onChange(nextValue, true);
-                }
-            }}
-        />
-        <span className="w-8 shrink-0 text-right text-nano font-mono text-muted-foreground">{value}%</span>
-    </Row>
-);
+}): ReactElement => {
+    const acceptingEdits = useRef(false);
+    const cancelPreview = useEffectEvent(() => onCancel?.());
+
+    useLayoutEffect(() => {
+        acceptingEdits.current = true;
+        return () => {
+            // The shared slider settles in passive cleanup. Retire this preview
+            // first so switching sections cannot commit it as a real edit.
+            acceptingEdits.current = false;
+            cancelPreview();
+        };
+    }, []);
+
+    return (
+        <Row gap={2}>
+            <span className="w-14 shrink-0 text-nano text-muted-foreground">{label}</span>
+            <Slider
+                value={[value]}
+                min={0}
+                max={100}
+                step={1}
+                className="flex-1"
+                aria-label={label}
+                onPointerDown={() => gestureAuthority?.acquire(() => undefined)}
+                onKeyDownCapture={(event) => {
+                    if (
+                        [
+                            'ArrowUp',
+                            'ArrowDown',
+                            'ArrowLeft',
+                            'ArrowRight',
+                            'Home',
+                            'End',
+                            'PageUp',
+                            'PageDown',
+                        ].includes(event.key)
+                    ) {
+                        gestureAuthority?.acquire(() => undefined);
+                    }
+                }}
+                onPointerCancel={onCancel}
+                onValueCommit={(values) => {
+                    const next = values[0];
+                    if (next !== undefined && (acceptingEdits.current || !onCancel)) {
+                        onChange(next, false, false);
+                    }
+                }}
+                onValueChange={(values) => {
+                    const nextValue = values[0];
+                    if (nextValue !== undefined) {
+                        onChange(nextValue, true);
+                    }
+                }}
+            />
+            <span className="w-8 shrink-0 text-right text-nano font-mono text-muted-foreground">{value}%</span>
+        </Row>
+    );
+};
 
 // ── Algorithm data ────────────────────────────────────────────────────────────
 
@@ -372,7 +394,7 @@ const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
                 label="Link Trans"
                 value={patch.channelLinkTransient}
                 gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.channelLinkTransient)}
-                onCancel={() => onCancel?.(CRUST_PARAM_IDS.channelLinkTransient)}
+                onCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.channelLinkTransient) : undefined}
                 onChange={(value, transient, recordingSample) =>
                     setParam(CRUST_PARAM_IDS.channelLinkTransient, value, transient, recordingSample)
                 }
@@ -381,7 +403,7 @@ const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
                 label="Link Rel"
                 value={patch.channelLinkRelease}
                 gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.channelLinkRelease)}
-                onCancel={() => onCancel?.(CRUST_PARAM_IDS.channelLinkRelease)}
+                onCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.channelLinkRelease) : undefined}
                 onChange={(value, transient, recordingSample) =>
                     setParam(CRUST_PARAM_IDS.channelLinkRelease, value, transient, recordingSample)
                 }

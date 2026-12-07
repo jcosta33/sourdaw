@@ -88,6 +88,25 @@ function gainDrag() {
     return gain;
 }
 
+function startLinkDrag(name: string) {
+    const link = screen.getByRole('slider', { name });
+    const root = link.closest('[data-slot="slider"]');
+    if (!(root instanceof HTMLElement)) {
+        throw new TypeError('Missing channel link slider root');
+    }
+    const capture = { held: false };
+    Object.defineProperties(root, {
+        setPointerCapture: { configurable: true, value: () => (capture.held = true) },
+        releasePointerCapture: { configurable: true, value: () => (capture.held = false) },
+        hasPointerCapture: { configurable: true, value: () => capture.held },
+    });
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
+
+    fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 100, clientY: 10 });
+    fireEvent.pointerMove(root, { pointerId: 1, clientX: 65, clientY: 10 });
+    return { link, root };
+}
+
 describe('Crust numeric gestures through real Command and CRDT', () => {
     beforeEach(async () => {
         const bus = createEventBus<{
@@ -251,7 +270,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         expect(Object.hasOwn(rawDevice().parameterValues, 'lookahead')).toBe(false);
     });
 
-    it('cancels an active rotary preview when its section closes', async () => {
+    it('cancels an active rotary preview when its section closes', () => {
         render(<CrustPanel deviceId={DEVICE} />);
         const section = screen.getByRole('combobox', { name: 'Crust section' });
         const lookahead = screen.getByRole('slider', { name: 'Lookahead' });
@@ -265,9 +284,7 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         expect(lookahead).toHaveAttribute('aria-valuenow', '4');
         expect(rawDevice().parameterValues).not.toHaveProperty('lookahead');
 
-        await act(() => {
-            fireEvent.change(section, { target: { value: 'Saturation' } });
-        });
+        fireEvent.change(section, { target: { value: 'Saturation' } });
         expect(screen.queryByRole('slider', { name: 'Lookahead' })).toBeNull();
         expect(getCrustState(DEVICE).patch.lookahead).toBe(2);
         expect(rawDevice().parameterValues).not.toHaveProperty('lookahead');
@@ -315,23 +332,52 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
         expect(captureUndoHistory().past).toHaveLength(1);
     });
 
+    it.each([
+        ['Link Trans', 'channelLinkTransient'],
+        ['Link Rel', 'channelLinkRelease'],
+    ] as const)('abandons the %s preview when leaving Limiter before pointer release', async (name, key) => {
+        await act(() =>
+            executeUserAppAction({
+                type: 'setDeviceParameter',
+                payload: { deviceId: DEVICE, paramId: key, value: 100, automationRecordingPolicy: 'suppressed' },
+            })
+        );
+        clearUndoHistory();
+        render(<CrustPanel deviceId={DEVICE} />);
+        const selector = screen.getByRole('combobox', { name: 'Crust section' });
+        const { link, root } = startLinkDrag(name);
+        expect(root.hasPointerCapture(1)).toBe(true);
+        expect(link).toHaveAttribute('aria-valuenow', '65');
+        expect(getCrustState(DEVICE).patch[key]).toBe(65);
+        expect(rawDevice().parameterValues[key]).toBe(100);
+        expect(projectedDevice().parameterValues[key]).toBe(100);
+        expect(captureUndoHistory().past).toHaveLength(0);
+
+        await act(async () => {
+            fireEvent.change(selector, { target: { value: 'Saturation' } });
+        });
+        expect(selector).toHaveValue('Saturation');
+        expect(screen.queryByRole('slider', { name })).toBeNull();
+        expect(rawDevice().parameterValues[key]).toBe(100);
+        expect(projectedDevice().parameterValues[key]).toBe(100);
+        expect(captureUndoHistory().past).toHaveLength(0);
+        expect(getCrustState(DEVICE).patch[key]).toBe(100);
+
+        fireEvent.change(selector, { target: { value: 'Limiter' } });
+        expect(screen.getByRole('slider', { name })).toHaveAttribute('aria-valuenow', '100');
+
+        const freshDrag = startLinkDrag(name);
+        expect(freshDrag.link).toHaveAttribute('aria-valuenow', '65');
+        fireEvent.pointerUp(freshDrag.root, { pointerId: 1 });
+        await waitFor(() => expect(captureUndoHistory().past).toHaveLength(1));
+        expect(rawDevice().parameterValues[key]).toBe(65);
+        expect(projectedDevice().parameterValues[key]).toBe(65);
+    });
+
     it('keeps an external Link Trans edit when a second pointer replaces an abandoned preview', async () => {
         render(<CrustPanel deviceId={DEVICE} />);
         expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
-        const link = screen.getByRole('slider', { name: 'Link Trans' });
-        const root = link.closest('[data-slot="slider"]');
-        if (!(root instanceof HTMLElement)) {
-            throw new TypeError('Missing Link Trans slider root');
-        }
-        const capture = { held: false };
-        Object.defineProperties(root, {
-            setPointerCapture: { configurable: true, value: () => (capture.held = true) },
-            releasePointerCapture: { configurable: true, value: () => (capture.held = false) },
-            hasPointerCapture: { configurable: true, value: () => capture.held },
-        });
-        vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
-
-        fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 65, clientY: 10 });
+        const { link, root } = startLinkDrag('Link Trans');
         expect(link).toHaveAttribute('aria-valuenow', '65');
         expect(rawDevice().parameterValues.channelLinkTransient).toBeUndefined();
         expect(captureUndoHistory().past).toHaveLength(0);
