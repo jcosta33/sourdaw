@@ -215,11 +215,16 @@ describe('createFermenterNode message surface & lifecycle', () => {
         const onFault = vi.fn();
         usePendingReadyHandshake();
         const result = await makeNode(onFault);
-        onmessageRef.current?.({ data: { type: 'ready' } } as MessageEvent);
+        const savedOnMessage = onmessageRef.current;
+        const savedOnProcessorError = onprocessorerrorRef.current;
+        expect(savedOnMessage).toBeTypeOf('function');
+        expect(savedOnProcessorError).toBeTypeOf('function');
+        savedOnMessage?.({ data: { type: 'ready' } } as MessageEvent);
         await expect(result.ready).resolves.toMatchObject({ type: 'ready' });
 
-        onmessageRef.current?.({ data: { type: 'error', message: 'render failed' } } as MessageEvent);
-        onmessageRef.current?.({ data: { type: 'error', message: 'duplicate' } } as MessageEvent);
+        savedOnMessage?.({ data: { type: 'error', message: 'render failed' } } as MessageEvent);
+        savedOnMessage?.({ data: { type: 'error', message: 'duplicate' } } as MessageEvent);
+        savedOnProcessorError?.();
 
         expect(onFault).toHaveBeenCalledOnce();
         expect(onFault).toHaveBeenCalledWith('render failed');
@@ -245,14 +250,45 @@ describe('createFermenterNode message surface & lifecycle', () => {
         const onFault = vi.fn();
         usePendingReadyHandshake();
         const result = await makeNode(onFault);
-        onmessageRef.current?.({ data: { type: 'ready' } } as MessageEvent);
+        const savedOnMessage = onmessageRef.current;
+        const savedOnProcessorError = onprocessorerrorRef.current;
+        expect(savedOnMessage).toBeTypeOf('function');
+        expect(savedOnProcessorError).toBeTypeOf('function');
+        savedOnMessage?.({ data: { type: 'ready' } } as MessageEvent);
         await expect(result.ready).resolves.toMatchObject({ type: 'ready' });
 
-        onprocessorerrorRef.current?.();
-        onprocessorerrorRef.current?.();
+        savedOnProcessorError?.();
+        savedOnProcessorError?.();
+        savedOnMessage?.({ data: { type: 'error', message: 'late after processorerror' } } as MessageEvent);
 
         expect(onFault).toHaveBeenCalledOnce();
         expect(onFault).toHaveBeenCalledWith('FermenterNode worklet processor failed');
+        expect(closePort).toHaveBeenCalledOnce();
+        expect(onmessageRef.current).toBeNull();
+        expect(onprocessorerrorRef.current).toBeNull();
+    });
+
+    it('ignores late error and processorerror callbacks fired via saved handlers after destroy', async () => {
+        const onFault = vi.fn();
+        usePendingReadyHandshake();
+        const result = await makeNode(onFault);
+        const savedOnMessage = onmessageRef.current;
+        const savedOnProcessorError = onprocessorerrorRef.current;
+        expect(savedOnMessage).toBeTypeOf('function');
+        expect(savedOnProcessorError).toBeTypeOf('function');
+        savedOnMessage?.({ data: { type: 'ready' } } as MessageEvent);
+        await expect(result.ready).resolves.toMatchObject({ type: 'ready' });
+        closePort.mockClear();
+
+        result.destroy();
+        expect(closePort).toHaveBeenCalledOnce();
+        expect(onmessageRef.current).toBeNull();
+        expect(onprocessorerrorRef.current).toBeNull();
+
+        savedOnMessage?.({ data: { type: 'error', message: 'late after destroy' } } as MessageEvent);
+        savedOnProcessorError?.();
+
+        expect(onFault).not.toHaveBeenCalled();
         expect(closePort).toHaveBeenCalledOnce();
     });
 

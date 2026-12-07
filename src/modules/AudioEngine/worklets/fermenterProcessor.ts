@@ -254,7 +254,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
         return this._disposed || this._faulted;
     }
 
-    _releaseResources(): void {
+    _clearRuntimeState(): FermenterInstance | null {
         this._queue.length = 0;
         this._nextQueueSequence = 0;
         this._paramAutomation.length = 0;
@@ -267,7 +267,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
         this._instance = null;
         this._memory = null;
         this.port.onmessage = null;
-        safeFreeInstance(instance);
+        return instance;
     }
 
     _dispose(): void {
@@ -276,7 +276,8 @@ class FermenterProcessor extends AudioWorkletProcessor {
         }
         this._disposed = true;
         this._ready = false;
-        this._releaseResources();
+        const instance = this._clearRuntimeState();
+        safeFreeInstance(instance);
         this.port.close();
     }
 
@@ -288,20 +289,21 @@ class FermenterProcessor extends AudioWorkletProcessor {
         this._ready = false;
         const message = error instanceof Error ? error.message : String(error);
         console.error('FermenterProcessor error:', error);
-        this._releaseResources();
+        // ADR 0052: never call `free()` on an engine that may be trapped —
+        // `daw-dsp` aborts on panic over one shared singleton allocator heap,
+        // and freeing inside a faulting render quantum is not RT-safe.
+        this._clearRuntimeState();
         this.port.postMessage({ type: 'error', message });
         this.port.close();
     }
 
     _initWasm(wasmModule: WebAssembly.Module): void {
         const wasmExports = initSync({ module: wasmModule });
-        const instance = new FermenterInstance(sampleRate, 32);
-        if (this._disposed) {
-            safeFreeInstance(instance);
+        if (this._isTerminated()) {
             return;
         }
         this._memory = wasmExports.memory;
-        this._instance = instance;
+        this._instance = new FermenterInstance(sampleRate, 32);
         this._ready = true;
         this.port.postMessage({ type: 'ready' });
     }

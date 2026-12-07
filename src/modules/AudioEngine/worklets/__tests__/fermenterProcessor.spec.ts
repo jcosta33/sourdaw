@@ -43,6 +43,7 @@ const paramCalls: Array<{ name: string; value: number }> = [];
 const paramByIdCalls: Array<{ id: number; value: number }> = [];
 const processSizes: number[] = [];
 let advanceSilenceCalls = 0;
+let constructCalls = 0;
 let freeCalls = 0;
 let lifecycleState = 0;
 let pendingBlockEventCount = 0;
@@ -53,6 +54,9 @@ let setParamShouldThrow = false;
 let freeShouldThrow = false;
 
 class FermenterInstanceMock {
+    constructor() {
+        constructCalls++;
+    }
     note_on(note: number, velocity: number): void {
         lifecycleState = 0;
         noteEvents.push({ kind: 'on', note, velocity });
@@ -163,6 +167,7 @@ function resetRecording(): void {
     paramByIdCalls.length = 0;
     processSizes.length = 0;
     advanceSilenceCalls = 0;
+    constructCalls = 0;
     freeCalls = 0;
     lifecycleState = 0;
     pendingBlockEventCount = 0;
@@ -678,7 +683,7 @@ describe('FermenterProcessor message handling', () => {
         // is covered by fermenterProcessorTelemetry.spec — the steady-state branch
         // sends no port message at all, so asserting one here would be vacuous.
 
-        it('terminates on process fault, frees WASM, clears telemetry, silences output, and returns false', async () => {
+        it('terminates on process fault without calling WASM free, clears telemetry and queues, silences output, and returns false', async () => {
             const proc = await loadProcessor();
             const sab = new ArrayBuffer(160 * Float32Array.BYTES_PER_ELEMENT);
             const seqView = new Int32Array(sab, 0, 160);
@@ -720,7 +725,7 @@ describe('FermenterProcessor message handling', () => {
             expect((errorCalls[0]![0] as { message: string }).message).toContain('wasm trap');
             expect(callOrder).toEqual(['postMessage:error', 'close']);
             expect(ok).toBe(false);
-            expect(freeCalls).toBe(1);
+            expect(freeCalls).toBe(0);
             expect(proc._telemetryView).toBeNull();
             expect(proc._telemetrySeqView).toBeNull();
             expect(proc._queue).toHaveLength(0);
@@ -755,7 +760,7 @@ describe('FermenterProcessor message handling', () => {
             expect(Atomics.load(seqView, 31)).toBe(0);
         });
 
-        it('faults, frees WASM, and returns false when a scheduled-event push traps', async () => {
+        it('faults without calling WASM free and returns false when a scheduled-event push traps', async () => {
             const proc = await loadProcessor();
             send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
             resetRecording();
@@ -773,7 +778,7 @@ describe('FermenterProcessor message handling', () => {
             expect(errorCalls).toHaveLength(1);
             expect((errorCalls[0]![0] as { message: string }).message).toContain('queued event');
             expect(ok).toBe(false);
-            expect(freeCalls).toBe(1);
+            expect(freeCalls).toBe(0);
             expect(proc.port.onmessage).toBeNull();
             expect(proc.port.close).toHaveBeenCalledTimes(1);
             expect(Array.from(output[0]![0]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
@@ -801,7 +806,7 @@ describe('FermenterProcessor message handling', () => {
             );
             expect(errorCalls).toHaveLength(1);
             expect((errorCalls[0]![0] as { message: string }).message).toContain('set_param fault');
-            expect(freeCalls).toBe(1);
+            expect(freeCalls).toBe(0);
             expect(proc.port.onmessage).toBeNull();
             expect(proc.port.close).toHaveBeenCalledTimes(1);
 
@@ -900,7 +905,7 @@ describe('FermenterProcessor message handling', () => {
             expect(Array.from(output[0]![1]!.slice(0, 4))).toEqual([0, 0, 0, 0]);
         });
 
-        it('immediately frees a late WASM instance and never posts ready if disposed during instantiation', async () => {
+        it('skips constructing a WASM instance and never posts ready if disposed during initSync', async () => {
             const { initSync } = await import('../../wasm/daw_dsp.js');
             const proc = await loadProcessor();
             const savedHandler = proc.port.onmessage;
@@ -911,7 +916,8 @@ describe('FermenterProcessor message handling', () => {
 
             savedHandler?.({ data: { type: 'init' } });
 
-            expect(freeCalls).toBe(1);
+            expect(constructCalls).toBe(0);
+            expect(freeCalls).toBe(0);
             expect(proc.port.postMessage).not.toHaveBeenCalled();
             expect(proc.port.close).toHaveBeenCalledTimes(1);
             const output = makeStereoBlock();
