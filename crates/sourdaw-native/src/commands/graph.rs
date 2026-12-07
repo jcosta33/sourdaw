@@ -181,7 +181,8 @@ use daw_engine::plugin_slot::{
 use daw_engine::scheduler::{
     precedence_first, BuiltinEffectType, GrandBoulePreviewEvent, GraphCommand,
     GraphProgressSnapshot, GrinderModelUpdate, PluginCore, ScoringReading, ScoringTelemetry,
-    StockEqBody, StockFilterBody, StockGainBody, TIMELINE_CHAIN_SLOT_BUDGET,
+    StockBitcrusherBody, StockDelayBody, StockEqBody, StockFilterBody, StockGainBody,
+    TIMELINE_CHAIN_SLOT_BUDGET,
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipFade,
@@ -3117,6 +3118,24 @@ fn stock_modulation_parameter(
     builtin_named_parameter(key, device_id)
 }
 
+fn stock_scalar_refusal(device_id: &str, key: &str) -> GraphRefusal {
+    GraphRefusal::NoStockScalarParameter {
+        device_id: device_id.to_string(),
+        key: key.to_string(),
+    }
+}
+
+fn stock_scalar_parameter(
+    normalize: fn(&str, f64) -> Option<f64>,
+    key: &str,
+    device_id: &str,
+) -> Result<BuiltinParamName, GraphRefusal> {
+    if normalize(key, 0.0).is_none() {
+        return Err(stock_scalar_refusal(device_id, key));
+    }
+    builtin_named_parameter(key, device_id)
+}
+
 fn normalized_builtin_parameter_value(
     builtin: Option<BuiltinEffectType>,
     key: &str,
@@ -3148,6 +3167,12 @@ fn normalized_builtin_parameter_value(
                 device_id: device_id.to_string(),
                 key: key.to_string(),
             }),
+        Some(BuiltinEffectType::StockDelay) => StockDelayBody::normalize_parameter(key, value)
+            .ok_or_else(|| stock_scalar_refusal(device_id, key)),
+        Some(BuiltinEffectType::StockBitcrusher) => {
+            StockBitcrusherBody::normalize_parameter(key, value)
+                .ok_or_else(|| stock_scalar_refusal(device_id, key))
+        }
         Some(BuiltinEffectType::TransientShaper) => Ok(value.clamp(0.0, 2.0)),
         _ => Ok(value),
     }
@@ -3329,6 +3354,14 @@ fn builtin_parameter(
         }
         BuiltinEffectType::StockModulation(_) => {
             stock_modulation_parameter(key, device_id).map(DeviceParam::BuiltinNamed)
+        }
+        BuiltinEffectType::StockDelay => {
+            stock_scalar_parameter(StockDelayBody::normalize_parameter, key, device_id)
+                .map(DeviceParam::BuiltinNamed)
+        }
+        BuiltinEffectType::StockBitcrusher => {
+            stock_scalar_parameter(StockBitcrusherBody::normalize_parameter, key, device_id)
+                .map(DeviceParam::BuiltinNamed)
         }
         BuiltinEffectType::Knead => {
             DeviceParam::from_name(key).ok_or_else(|| GraphRefusal::KneadUnmapped {
@@ -4256,6 +4289,19 @@ fn map_device(
                 },
             )
         }
+        BuiltinEffectType::StockDelay => resolved_param_writes(device, |key| {
+            stock_scalar_parameter(StockDelayBody::normalize_parameter, key, &device.id)
+        })
+        .map(|patch| {
+            (
+                PluginCore::stock_delay_with_patch(sample_rate, &patch),
+                Vec::new(),
+            )
+        }),
+        BuiltinEffectType::StockBitcrusher => resolved_param_writes(device, |key| {
+            stock_scalar_parameter(StockBitcrusherBody::normalize_parameter, key, &device.id)
+        })
+        .map(|patch| (PluginCore::stock_bitcrusher_with_patch(&patch), Vec::new())),
         BuiltinEffectType::Scoring => {
             resolved_param_writes(device, |key| builtin_named_parameter(key, &device.id)).map(
                 |patch| {
@@ -18098,6 +18144,31 @@ mod tests {
             refusal.contains("device 'd-eq' has no stock EQ parameter 'other_gain'"),
             "{refusal}"
         );
+    }
+
+    #[test]
+    fn stock_delay_and_bitcrusher_refuse_unknown_patch_parameters_naming_the_device() {
+        for (device_type, foreign_name) in
+            [("builtin-delay", "bits"), ("builtin-bitcrusher", "time_ms")]
+        {
+            let refusal = map_unbound_batch(
+                &batch(strip_with_device(
+                    "d-stock",
+                    device_type,
+                    json!({ (foreign_name): 3 }),
+                )),
+                &mut GraphRegistry::default(),
+                &sample_pool(),
+                48_000.0,
+            )
+            .expect_err("the stock device rejects keys belonging to another device");
+            assert!(
+                refusal.contains(&format!(
+                    "device 'd-stock' has no stock parameter '{foreign_name}'"
+                )),
+                "{refusal}"
+            );
+        }
     }
 
     #[test]

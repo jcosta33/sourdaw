@@ -19,6 +19,7 @@ import { type Device, type Track } from '#/modules/Arrangement/stores';
 import { createTrack as createTrackFromProjectDefaults } from '#/modules/Arrangement/useCases';
 
 import { type AudioGraphClipPlayback, type AudioGraphCommand } from '../../../models/AudioGraphBackend';
+import { serializeAudioGraphCommand } from '../../../repositories/nativeGraph/serializeAudioGraphCommand';
 import { type LiveGraphProgramme } from '../projectLiveGraphProgramme';
 import { projectLiveGraphTopology, type LiveGraphTopologyInput } from '../projectLiveGraphTopology';
 
@@ -577,6 +578,70 @@ describe('projectLiveGraphTopology', () => {
             creation?.kind === 'create-track-strip' &&
                 creation.devices.map((device) => device.externalInstanceId).includes('i1')
         ).toBe(true);
+    });
+
+    it('carries the saved Delay and Bitcrusher controls in a native mixed strip', () => {
+        const commands = project({
+            stripTracks: [
+                createTrack({
+                    id: 'audio-1',
+                    devices: [
+                        createDevice({
+                            id: 'crush',
+                            type: 'builtin-bitcrusher',
+                            parameterValues: { 'crush-bits': 3, 'crush-rate': 2.5, 'crush-mix': 0.6 },
+                        }),
+                        createDevice({
+                            id: 'plugin',
+                            type: 'external-plugin',
+                            externalPluginId: 'clap:reverb',
+                            externalInstanceId: 'i1',
+                        }),
+                        createDevice({
+                            id: 'delay',
+                            type: 'builtin-delay',
+                            parameterValues: {
+                                'delay-time': 125.5,
+                                'delay-feedback': 0.45,
+                                'delay-lowcut': 240,
+                                'delay-highcut': 8000,
+                                'delay-mix': 0.8,
+                            },
+                        }),
+                    ],
+                }),
+            ],
+            programme: programmeFor(['audio-1']),
+            attachedInstanceIds: new Set(['i1']),
+        });
+
+        const creation = stripCreation(commands, 'audio-1');
+        expect(creation?.kind).toBe('create-track-strip');
+        if (creation?.kind !== 'create-track-strip') {
+            throw new Error('Expected native audio strip');
+        }
+
+        expect(serializeAudioGraphCommand(creation)).toMatchObject({
+            contributesAudio: true,
+            devices: [
+                {
+                    id: 'crush',
+                    type: 'builtin-bitcrusher',
+                    parameterValues: { bits: 3, rate: 2.5, mix: 0.6 },
+                },
+                {
+                    id: 'plugin',
+                    type: 'external-plugin',
+                    externalPluginId: 'clap:reverb',
+                    externalInstanceId: 'i1',
+                },
+                {
+                    id: 'delay',
+                    type: 'builtin-delay',
+                    parameterValues: { time_ms: 125.5, feedback: 0.45, lowcut_hz: 240, highcut_hz: 8000, mix: 0.8 },
+                },
+            ],
+        });
     });
 
     it('keeps a strip whose external plugin the engine has not taken off contributing audio', () => {

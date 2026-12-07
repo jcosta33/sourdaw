@@ -445,6 +445,10 @@ pub(crate) enum GraphRefusal {
         device_id: String,
         key: String,
     },
+    NoStockScalarParameter {
+        device_id: String,
+        key: String,
+    },
     KneadUnmapped {
         device_id: String,
         key: String,
@@ -949,6 +953,9 @@ impl fmt::Display for GraphRefusal {
             }
             Self::NoStockModulationParameter { device_id, key } => {
                 write!(f, "device '{device_id}' has no modulation parameter '{key}'")
+            }
+            Self::NoStockScalarParameter { device_id, key } => {
+                write!(f, "device '{device_id}' has no stock parameter '{key}'")
             }
             Self::KneadUnmapped { device_id, key } => write!(
                 f,
