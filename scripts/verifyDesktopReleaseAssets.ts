@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 
 import { MACOS_MINIMUM_SYSTEM_VERSION, type ElectronReleaseTarget } from './electronRuntimeContract.ts';
 import { formatSemanticVersion, parseSemanticVersion } from './releaseVersion.ts';
@@ -15,6 +18,11 @@ const GITHUB_RELEASE_ASSET_LIMIT_BYTES = 2 * 1024 ** 3;
 const SOURCE_REVISION = /^[0-9a-f]{40}$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
 const RENDERER_URL = 'app://sourdaw/';
+const FFMPEG_PATHS = {
+    darwin: 'Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib',
+    win32: 'ffmpeg.dll',
+    linux: 'libffmpeg.so',
+} as const;
 
 const TARGETS = [
     {
@@ -216,7 +224,115 @@ function checkSmokeObservations(
     }
 }
 
-function checkReceipt(receipt: unknown, asset: DesktopAsset, revision: string): void {
+type RuntimeContract = {
+    revision: string;
+    ffmpeg: { revision: string };
+    licenseSha256: string;
+    targets: { platform: string; arch: string; noticesSha256: string }[];
+};
+
+function git(cwd: string, args: string[], env: NodeJS.ProcessEnv): string {
+    return execFileSync('git', args, {
+        cwd,
+        env,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: 8 * 1024 * 1024,
+    });
+}
+
+async function expectedRuntime(revision: string, platform: string, arch: string) {
+    const cwd = process.cwd();
+    const env = {
+        ...process.env,
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_ATTR_NOSYSTEM: '1',
+        GIT_NO_REPLACE_OBJECTS: '1',
+        GIT_NO_LAZY_FETCH: '1',
+    };
+    delete env.GIT_DIR;
+    delete env.GIT_WORK_TREE;
+    delete env.GIT_CONFIG;
+    delete env.GIT_CONFIG_COUNT;
+    git(cwd, ['cat-file', '-e', `${revision}^{commit}`], env);
+    const source = git(cwd, ['show', `${revision}:public/legal/ELECTRON-SOURCES.json`], env);
+    const contract = JSON.parse(source) as RuntimeContract;
+    const target = contract.targets.find((item) => item.platform === platform && item.arch === arch);
+    if (!target || !/^[0-9a-f]{40}$/u.test(contract.revision) || !/^[0-9a-f]{40}$/u.test(contract.ffmpeg.revision))
+        fail('strict provenance: invalid pinned runtime contract');
+    const prefix = platform === 'darwin' ? 'Contents/Resources/legal/' : 'resources/legal/';
+    const tree = git(cwd, ['ls-tree', '-rz', '--full-tree', revision, 'public/legal'], env);
+    const paths = tree
+        .split('\0')
+        .filter(Boolean)
+        .map((row) => {
+            const match = /^(100644|100755) blob [0-9a-f]{40}\tpublic\/legal\/(.+)$/u.exec(row);
+            if (!match) fail('strict provenance: unsupported legal tree entry');
+            return match[2]!;
+        });
+    const temp = await mkdtemp(join(tmpdir(), 'desktop-provenance-'));
+    try {
+        const bare = join(temp, 'repo.git');
+        git(cwd, ['init', '--bare', '--template=', bare], env);
+        const objects = git(cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'objects'], env).trim();
+        const isolated = { ...env, GIT_DIR: bare, GIT_OBJECT_DIRECTORY: objects };
+        const result: Record<string, string> = {};
+        for (const path of paths) {
+            const attrs = git(
+                cwd,
+                [
+                    '-c',
+                    `core.attributesFile=${process.platform === 'win32' ? 'NUL' : '/dev/null'}`,
+                    'check-attr',
+                    '--source',
+                    revision,
+                    '-z',
+                    'filter',
+                    'ident',
+                    'working-tree-encoding',
+                    'eol',
+                    'text',
+                    'crlf',
+                    '--',
+                    `public/legal/${path}`,
+                ],
+                isolated
+            );
+            if (
+                /filter\0(?!unspecified\0|unset\0)|ident\0(?!unspecified\0|unset\0)|working-tree-encoding\0(?!unspecified\0|unset\0)/u.test(
+                    attrs
+                )
+            )
+                fail('strict provenance: unsupported legal checkout transform');
+            const args =
+                platform === 'win32'
+                    ? [
+                          '--attr-source=' + revision,
+                          '-c',
+                          'core.autocrlf=true',
+                          'cat-file',
+                          '--filters',
+                          `${revision}:public/legal/${path}`,
+                      ]
+                    : ['cat-file', 'blob', `${revision}:public/legal/${path}`];
+            result[prefix + path] = createHash('sha256')
+                .update(git(cwd, args, isolated))
+                .digest('hex');
+        }
+        result[prefix + 'electron-LICENSE.txt'] = contract.licenseSha256;
+        result[prefix + 'electron-LICENSES.chromium.html'] = target.noticesSha256;
+        return { contract, files: result };
+    } finally {
+        await rm(temp, { recursive: true, force: true });
+    }
+}
+
+function checkReceipt(
+    receipt: unknown,
+    asset: DesktopAsset,
+    revision: string,
+    strictExpected?: Awaited<ReturnType<typeof expectedRuntime>>
+): void {
     const { target, name, sha256 } = asset;
     const label = `${target.format}.json`;
     if (!isRecord(receipt) || receipt.status !== 'passed') {
@@ -238,6 +354,37 @@ function checkReceipt(receipt: unknown, asset: DesktopAsset, revision: string): 
         fail(`${label}: artifact identity does not match the manifest`);
     }
     checkSmokeObservations(receipt, target.platform, label);
+    if (strictExpected) {
+        const provenance = receipt.runtimeProvenance;
+        if (
+            !isRecord(provenance) ||
+            provenance.electronRevision !== strictExpected.contract.revision ||
+            provenance.ffmpegRevision !== strictExpected.contract.ffmpeg.revision ||
+            !Array.isArray(provenance.files)
+        )
+            fail(`${label}: runtime provenance does not match pinned source`);
+        const expected = strictExpected.files;
+        const observed = provenance.files;
+        const wantedFfmpeg = FFMPEG_PATHS[target.platform];
+        const paths = observed.map((entry) => (isRecord(entry) ? entry.path : undefined));
+        if (
+            paths.includes(undefined) ||
+            new Set(paths).size !== paths.length ||
+            paths.filter((path) => path === wantedFfmpeg).length !== 1
+        )
+            fail(`${label}: invalid runtime provenance file paths`);
+        const fixed = observed.filter((entry) => isRecord(entry) && entry.path !== wantedFfmpeg);
+        if (
+            fixed.length !== Object.keys(expected).length ||
+            fixed.some(
+                (entry) => !isRecord(entry) || typeof entry.path !== 'string' || expected[entry.path] !== entry.sha256
+            )
+        )
+            fail(`${label}: runtime legal provenance does not match pinned source`);
+        const ffmpeg = observed.find((entry) => isRecord(entry) && entry.path === wantedFfmpeg);
+        if (!isRecord(ffmpeg) || typeof ffmpeg.sha256 !== 'string' || !SHA256.test(ffmpeg.sha256))
+            fail(`${label}: malformed FFmpeg observation`);
+    }
 }
 
 async function hashAsset(root: string, name: string, expectedSize: number): Promise<string> {
@@ -253,7 +400,7 @@ async function hashAsset(root: string, name: string, expectedSize: number): Prom
     return hash.digest('hex');
 }
 
-async function printManifest(root: string, version: string, revision: string): Promise<void> {
+async function printManifest(root: string, version: string, revision: string, strict: boolean): Promise<void> {
     const packages = TARGETS.map((target) => ({ target, name: target.assetName(version) }));
     await checkCandidateFiles(root, packageAndReceiptNames(packages));
     const assets = [];
@@ -266,7 +413,12 @@ async function printManifest(root: string, version: string, revision: string): P
         }
         const sha256 = await hashAsset(root, name, size);
         const receipt = await readJson(root, `${target.format}.json`);
-        checkReceipt(receipt, { target, name, size, sha256 }, revision);
+        checkReceipt(
+            receipt,
+            { target, name, size, sha256 },
+            revision,
+            strict ? await expectedRuntime(revision, target.platform, target.arch) : undefined
+        );
         assets.push({ format: target.format, platform: target.platform, arch: target.arch, name, size, sha256 });
     }
     const manifest = { schemaVersion: 1, version, sourceRevision: revision, assets };
@@ -275,13 +427,20 @@ async function printManifest(root: string, version: string, revision: string): P
 
 async function main(args: readonly string[]): Promise<void> {
     const usage =
-        'Usage: node scripts/verifyDesktopReleaseAssets.ts [--print-manifest] <candidate-directory> <X.Y.Z> <40-hex-sha>';
+        'Usage: node scripts/verifyDesktopReleaseAssets.ts [--strict] [--print-manifest] <candidate-directory> <X.Y.Z> <40-hex-sha>';
     if (args.length === 1 && args[0] === '--help') {
         process.stdout.write(`${usage}\n`);
         return;
     }
-    const assemble = args[0] === '--print-manifest';
-    const positional = assemble ? args.slice(1) : args;
+    const flags = args.filter((arg) => arg.startsWith('--'));
+    const assemble = flags.includes('--print-manifest');
+    const strict = flags.includes('--strict');
+    if (
+        flags.some((flag) => flag !== '--strict' && flag !== '--print-manifest') ||
+        new Set(flags).size !== flags.length
+    )
+        fail(usage);
+    const positional = args.filter((arg) => !arg.startsWith('--'));
     const [root, version, revision] = positional;
     if (positional.length !== 3 || root === undefined || version === undefined || revision === undefined) {
         fail(usage);
@@ -296,14 +455,19 @@ async function main(args: readonly string[]): Promise<void> {
         fail('expected a regular candidate directory');
     }
     if (assemble) {
-        await printManifest(root, version, revision);
+        await printManifest(root, version, revision, strict);
         return;
     }
     const assets = readManifest(await readJson(root, MANIFEST), version, revision);
     await checkCandidateFiles(root, [MANIFEST, ...packageAndReceiptNames(assets)]);
     for (const asset of assets) {
         const receipt = await readJson(root, `${asset.target.format}.json`);
-        checkReceipt(receipt, asset, revision);
+        checkReceipt(
+            receipt,
+            asset,
+            revision,
+            strict ? await expectedRuntime(revision, asset.target.platform, asset.target.arch) : undefined
+        );
         if ((await hashAsset(root, asset.name, asset.size)) !== asset.sha256) {
             fail(`${asset.name}: SHA-256 does not match the manifest`);
         }

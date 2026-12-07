@@ -2,7 +2,16 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    symlinkSync,
+    truncateSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -95,13 +104,21 @@ function fixture(assetName: (name: string) => string = (name) => name) {
     return { root, manifest, writeManifest, dmg, zip, nsis };
 }
 
-function run(root: string, version = VERSION, revision = REVISION, preload?: string) {
+function run(root: string, version = VERSION, revision = REVISION, preload?: string, strict = false) {
     const nodeArgs = preload === undefined ? [] : ['--import', preload];
-    return spawnSync(process.execPath, [...nodeArgs, CLI, root, version, revision], { encoding: 'utf8' });
+    return spawnSync(process.execPath, [...nodeArgs, CLI, ...(strict ? ['--strict'] : []), root, version, revision], {
+        encoding: 'utf8',
+    });
 }
 
 function assemble(root: string, revision = REVISION) {
     return spawnSync(process.execPath, [CLI, '--print-manifest', root, VERSION, revision], { encoding: 'utf8' });
+}
+
+function assembleStrict(root: string, revision: string) {
+    return spawnSync(process.execPath, [CLI, '--print-manifest', '--strict', root, VERSION, revision], {
+        encoding: 'utf8',
+    });
 }
 
 function expectFailure(result: ReturnType<typeof run>, message: string): void {
@@ -146,6 +163,21 @@ afterEach(() => {
 });
 
 describe('desktop release asset manifest assembly', () => {
+    it('requires installed runtime provenance in strict manifest printing', () => {
+        const { root } = fixture();
+        rmSync(join(root, MANIFEST));
+        const revision = '1e64779544ecb505ffec745d66168ad7270a4e34';
+        for (const item of PACKAGES) {
+            const receiptPath = join(root, `${item.format}.json`);
+            const receipt = JSON.parse(readFileSync(receiptPath, 'utf8')) as { head: string };
+            receipt.head = revision;
+            writeFileSync(receiptPath, JSON.stringify(receipt));
+        }
+
+        const result = assembleStrict(root, revision);
+
+        expectFailure(result, 'dmg.json: runtime provenance does not match pinned source');
+    });
     it('prints a manifest derived from four packages that the verifier accepts', () => {
         const { root, manifest } = fixture();
         rmSync(join(root, MANIFEST));
@@ -181,6 +213,24 @@ describe('desktop release asset manifest assembly', () => {
 });
 
 describe('desktop release asset verification CLI', () => {
+    it('requires installed runtime provenance in strict verification while retaining legacy invocation', () => {
+        const { root, manifest, writeManifest } = fixture();
+        const legacy = run(root);
+        expect(legacy.status, legacy.stderr).toBe(0);
+        const revision = '1e64779544ecb505ffec745d66168ad7270a4e34';
+        manifest.sourceRevision = revision;
+        writeManifest();
+        for (const item of PACKAGES) {
+            const receiptPath = join(root, `${item.format}.json`);
+            const receipt = JSON.parse(readFileSync(receiptPath, 'utf8')) as { head: string };
+            receipt.head = revision;
+            writeFileSync(receiptPath, JSON.stringify(receipt));
+        }
+
+        const result = run(root, VERSION, revision, undefined, true);
+
+        expectFailure(result, 'dmg.json: runtime provenance does not match pinned source');
+    });
     it('checks real bytes and smoke receipts for all four formats', () => {
         const { root } = fixture();
         const result = run(root);
