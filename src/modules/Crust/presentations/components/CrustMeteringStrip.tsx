@@ -55,7 +55,7 @@ const MeterBar = ({ value, id }: { value: number; id: string }): ReactElement =>
     return (
         <div
             id={id}
-            className="relative flex-1 bg-surface-raised rounded-[2px] overflow-hidden min-h-[60px]"
+            className="relative min-h-[60px] overflow-hidden rounded-sm border border-control-rail-edge/40 bg-surface-inset"
             role="meter"
             aria-valuenow={Math.round(value * 100)}
             aria-valuemin={0}
@@ -124,11 +124,14 @@ export const CrustMeteringStrip = ({
     return (
         <Grid gap={1.5} className="crust-window min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] p-2">
             <MeterSection title="Output" className="row-span-2 flex min-w-0 flex-col">
-                <Row align="stretch" grow gap={1}>
+                <Grid
+                    gapX={1}
+                    gapY={0.5}
+                    className="grow grid-cols-[minmax(0,1fr)_0.75rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] text-center"
+                >
                     <MeterBar value={outNorm} id="crust-meter-l" />
-                    <MeterBar value={outNorm * 0.97} id="crust-meter-r" />
                     <div
-                        className="relative w-3 bg-surface-raised rounded-[2px] overflow-hidden"
+                        className="relative overflow-hidden rounded-sm border border-control-rail-edge/40 bg-surface-inset"
                         title={`GR: ${grDb.toFixed(1)} dB`}
                     >
                         <div
@@ -136,8 +139,7 @@ export const CrustMeteringStrip = ({
                             style={{ height: `${grNorm * 100}%`, background: grc, borderRadius: 2 }}
                         />
                     </div>
-                </Row>
-                <Row align="stretch" justify="between" className="mt-0.5">
+                    <MeterBar value={outNorm * 0.97} id="crust-meter-r" />
                     <span className="text-nano font-mono text-muted-foreground">L</span>
                     <span
                         className="text-nano font-mono"
@@ -147,7 +149,7 @@ export const CrustMeteringStrip = ({
                         GR
                     </span>
                     <span className="text-nano font-mono text-muted-foreground">R</span>
-                </Row>
+                </Grid>
             </MeterSection>
 
             <MeterSection title="Loudness">
