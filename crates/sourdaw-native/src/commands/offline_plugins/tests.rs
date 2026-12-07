@@ -2034,6 +2034,28 @@ fn assert_clap_detector_layout(reordered: bool, instance_id: &str, engine_plugin
     assert_refused(apply(vec![admitted.clone()]), "settled stopped transport");
     output.render(1).expect("settle the stopped setup fence");
 
+    // A vetted registry entry can agree with the saved class while describing
+    // a different class from the already loaded instance on this exact fence.
+    let wrong_class = "wrong.clap.plugin";
+    let swap_registry_class = |class: String| {
+        let mut instances = state.engine_plugins.lock().unwrap();
+        let entry = &mut instances
+            .get_mut(instance_id)
+            .unwrap()
+            .load_resolution
+            .entry;
+        std::mem::replace(&mut entry.descriptor_id, class)
+    };
+    let fixture_class = swap_registry_class(wrong_class.to_owned());
+    let wrong_runtime_class = apply(vec![saved_connect(
+        wrong_class,
+        CLAP_DETECTOR_PORT_ID,
+        "right",
+        first_fence,
+    )]);
+    swap_registry_class(fixture_class);
+    assert_refused(wrong_runtime_class, "identity is stale");
+
     assert_refused(
         apply(vec![saved_connect(
             "wrong.clap.plugin",

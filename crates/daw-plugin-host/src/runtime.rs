@@ -51,6 +51,14 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
+    /// Class ID declared by the loaded CLAP instance, when verifiable.
+    pub fn clap_descriptor_id(&self) -> Option<&str> {
+        match self {
+            Self::Clap(plugin) => plugin.descriptor_id(),
+            Self::Vst3(_) => None,
+        }
+    }
+
     pub fn resolve_clap_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
         match self {
             Self::Clap(plugin) => plugin.resolve_detector_input(port_id),

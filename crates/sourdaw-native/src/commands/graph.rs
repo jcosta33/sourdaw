@@ -3629,10 +3629,17 @@ enum HostedBindingLaw {
 pub(crate) struct HostedInstances {
     law: HostedBindingLaw,
     instances: HashMap<String, HostedInstance>,
-    project_clap_effect: Option<usize>,
+    project_clap_effect: Option<ProjectClapEffect>,
     engine_incarnation: Option<String>,
     /// Instance id → the first device that bound it. Offline only.
     bound: BTreeMap<String, String>,
+}
+
+/// Expected identity for the standalone saved-route edit being mapped.
+#[derive(Debug)]
+struct ProjectClapEffect {
+    engine_plugin_id: usize,
+    descriptor_id: String,
 }
 
 /// One instance a device may bind to: where it splices, the plugin's name for
@@ -3767,7 +3774,9 @@ impl HostedInstances {
                     return Err(GraphRefusal::DetectorStale);
                 }
                 self.project_clap_effect
+                    .as_ref()
                     .ok_or(GraphRefusal::DetectorStale)?
+                    .engine_plugin_id
             }
             _ => return Err(GraphRefusal::DetectorStale),
         };
@@ -3808,6 +3817,11 @@ impl HostedInstances {
         match target.port {
             DetectorEndpointPort::Clap(port_id) => runtime
                 .try_with_control(Duration::from_millis(20), |plugin| {
+                    if self.project_clap_effect.as_ref().is_some_and(|effect| {
+                        plugin.clap_descriptor_id() != Some(effect.descriptor_id.as_str())
+                    }) {
+                        return Err(GraphRefusal::DetectorStale);
+                    }
                     let binding = plugin
                         .resolve_clap_detector_input(port_id)
                         .ok_or(GraphRefusal::DetectorPort)?;
@@ -7061,7 +7075,10 @@ pub(super) async fn apply_live_batch(
                     GraphRefusal::DetectorStale.to_string(),
                 ));
             }
-            hosted.project_clap_effect = Some(instance.engine_plugin_id);
+            hosted.project_clap_effect = Some(ProjectClapEffect {
+                engine_plugin_id: instance.engine_plugin_id,
+                descriptor_id: endpoint.descriptor_id.clone(),
+            });
         }
         hosted
     };

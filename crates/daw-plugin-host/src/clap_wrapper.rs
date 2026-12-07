@@ -133,6 +133,8 @@ pub struct ClapWrapper {
     activated: bool,
     /// Plugin name for logging.
     name: String,
+    /// The initialized instance's own CLAP class ID.
+    descriptor_id: Option<String>,
     /// Sample rate the plugin was activated with.
     sample_rate: f64,
     /// Cached pointer to the plugin's params extension (may be null).
@@ -1506,23 +1508,30 @@ impl ClapWrapper {
             }
         }
 
-        // Read the plugin name
-        let name = if !plugin_ref.desc.is_null() {
-            // SAFETY: non-null (checked above); CLAP keeps the descriptor valid for
-            // the instance's life.
-            let desc = unsafe { &*plugin_ref.desc };
-            if !desc.name.is_null() {
-                // SAFETY: non-null (checked above); CLAP requires descriptor strings
-                // to be NUL-terminated and to live as long as the descriptor.
+        // SAFETY: CLAP keeps a non-null descriptor valid for the instance's life.
+        let descriptor = unsafe { plugin_ref.desc.as_ref() };
+        let name = match descriptor {
+            Some(desc) if !desc.name.is_null() => {
+                // SAFETY: CLAP descriptor strings are NUL-terminated and live as
+                // long as the descriptor. The guard checked that the name is present.
                 unsafe { CStr::from_ptr(desc.name) }
                     .to_string_lossy()
                     .into_owned()
-            } else {
-                plugin_id.to_string()
             }
-        } else {
-            plugin_id.to_string()
+            _ => plugin_id.to_string(),
         };
+        let descriptor_id = descriptor.and_then(|desc| {
+            if desc.id.is_null() {
+                return None;
+            }
+            // SAFETY: the ID is a non-null CLAP descriptor string under the same
+            // lifetime and NUL-termination contract as the name.
+            unsafe { CStr::from_ptr(desc.id) }
+                .to_str()
+                .ok()
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+        });
 
         // 8. Query extensions BEFORE activation. The audio-ports read is more
         //    than a capability probe: CLAP allows the port list to be read only
@@ -1615,6 +1624,7 @@ impl ClapWrapper {
             _host: host,
             activated,
             name,
+            descriptor_id,
             sample_rate,
             params_ext,
             state_ext,
@@ -1669,6 +1679,7 @@ impl ClapWrapper {
             _host: Box::new(create_host_descriptor()),
             activated: true,
             name: name.to_string(),
+            descriptor_id: None,
             sample_rate: Self::ENGINE_OWNED_COMMAND_FIXTURE_SAMPLE_RATE,
             params_ext: ptr::null(),
             state_ext: ptr::null(),
@@ -2908,6 +2919,10 @@ impl ClapWrapper {
         parameter_updates: &[HostParameterUpdate],
     ) {
         self.process_with_midi_and_parameters(inputs, outputs, num_samples, &[], parameter_updates);
+    }
+
+    pub(crate) fn descriptor_id(&self) -> Option<&str> {
+        self.descriptor_id.as_deref()
     }
 
     /// Resolve an independent mono input on the currently activated layout.
@@ -5160,6 +5175,7 @@ mod tests {
             _host: Box::new(create_host_descriptor()),
             activated: true,
             name: "stub".to_string(),
+            descriptor_id: None,
             sample_rate: 48_000.0,
             params_ext: ptr::null(),
             state_ext: ptr::null(),
