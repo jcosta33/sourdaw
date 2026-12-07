@@ -279,6 +279,33 @@ describe('LibraryBrowser', () => {
         expect(mocks.preview.prepareSync).toHaveBeenCalledTimes(2);
     });
 
+    it('keeps the selected Raw candidate when an earlier row action receives focus', () => {
+        const state = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'A.wav',
+            displayName: 'A',
+        });
+        const first = state.samples[0]!;
+        state.samples.push(
+            { ...first, id: 'sample2', displayName: 'B' },
+            { ...first, id: 'sample3', displayName: 'C' }
+        );
+        mocks.libraryState = state;
+        render(<LibraryBrowser preview={mocks.preview} />);
+        const firstRow = screen.getByRole('option', { name: 'Sample A' });
+        act(() => firstRow.focus());
+        fireEvent.keyDown(firstRow, { key: 'End' });
+        const lastRow = screen.getByRole('option', { name: 'Sample C' });
+        expect(lastRow).toHaveFocus();
+        const earlierAction = screen.getByRole('button', { name: 'Play B' });
+        expect(earlierAction).not.toHaveAttribute('tabindex', '-1');
+        act(() => earlierAction.focus());
+        expect(lastRow).toHaveAttribute('tabindex', '0');
+        expect(lastRow).toHaveAttribute('aria-selected', 'true');
+    });
+
     it('drags only the row’s own Sync tempo and preserves a deliberate Raw drag', () => {
         const state = createLibraryState({
             provider: 'browser',
