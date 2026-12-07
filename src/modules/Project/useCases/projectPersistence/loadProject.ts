@@ -94,7 +94,12 @@ async function prepareDirectoryAudio(
     canProceedBeforeSwitch: () => boolean,
     isTransactionCurrent: () => boolean
 ): Promise<PreparedDirectoryAudio | null> {
-    await projectOriginalMediaPort.restore(directory.projectId, directory.media, canProceedBeforeSwitch);
+    await projectOriginalMediaPort.restore(
+        directory.projectId,
+        directory.media,
+        canProceedBeforeSwitch,
+        'committed-folder'
+    );
     if (!canProceedBeforeSwitch()) {
         return null;
     }
