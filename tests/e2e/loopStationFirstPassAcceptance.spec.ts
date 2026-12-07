@@ -1,5 +1,9 @@
 import { expect, test } from './e2eTest';
-import { FIXTURE_INPUT_LATENCY_SECONDS, openLoopStationWithStereoInput } from './loopStationAudioFixture';
+import {
+    FIXTURE_INPUT_LATENCY_SECONDS,
+    openLoopStationWithStereoInput,
+    type MarkerInputWindow,
+} from './loopStationAudioFixture';
 import {
     assertPunchRecordingBackingReads,
     installPunchRecordingBackingObserver,
@@ -7,7 +11,7 @@ import {
 
 import type { Page } from '@playwright/test';
 
-type RenderBlock = { frame: number; output: Float32Array[]; input: Float32Array[] };
+type RenderBlock = { frame: number; output: Float32Array[]; input: Float32Array[]; reference: Float32Array[] };
 type Launch = { frame: number; frames: number; channels: number; offset: number };
 type FinalizedTake = { frame: number; rate: number; channels: 1 | 2; frames: number; tempFile: string };
 type CaptureProbe = {
@@ -15,7 +19,9 @@ type CaptureProbe = {
     readFrames: () => { frame: number; count: number } | null;
     stoppedSamples: number | null;
 };
+type SharedTap = { pcm: Float32Array; stamps: Int32Array };
 type LoopWitness = {
+    shared: SharedTap | null;
     blocks: Map<number, RenderBlock>;
     captures: CaptureProbe[];
     launches: Launch[];
@@ -29,9 +35,9 @@ type LoopWitness = {
 
 type WitnessWindow = Window & { __firstPassWitness?: LoopWitness };
 
-async function attachAudioWitness(page: Page, trackId: string): Promise<void> {
+async function attachAudioWitness(page: Page, trackId: string, useSharedTap = false): Promise<void> {
     await page.evaluate(
-        async ({ id, inputLatency }) => {
+        async ({ id, inputLatency, useSharedTap }) => {
             const { getAudioContext, getCompensationDelay }: typeof import('../../src/modules/AudioEngine/useCases') =
                 await import('/src/modules/AudioEngine/useCases/index.ts');
             const { audioEngineInternals }: { audioEngineInternals: { monitorDimNode: GainNode } } =
@@ -39,13 +45,41 @@ async function attachAudioWitness(page: Page, trackId: string): Promise<void> {
             const clock: typeof import('../../src/modules/AudioEngine/models/RecordingRingProtocol') =
                 await import('/src/modules/AudioEngine/models/RecordingRingProtocol.ts');
             const context = getAudioContext();
+            let shared: SharedTap | null = null;
+            if (useSharedTap) {
+                const capacity = 2 ** 20;
+                shared = {
+                    pcm: new Float32Array(new SharedArrayBuffer(capacity * 6 * Float32Array.BYTES_PER_ELEMENT)),
+                    stamps: new Int32Array(new SharedArrayBuffer((capacity + 1) * Int32Array.BYTES_PER_ELEMENT)),
+                };
+            }
             const moduleUrl = URL.createObjectURL(
                 new Blob(
                     [
                         `
             class LoopStationTestTap extends AudioWorkletProcessor {
-                process([output, input]) {
-                    this.port.postMessage({ frame: currentFrame, output, input });
+                constructor({ processorOptions }) {
+                    super();
+                    this.shared = processorOptions.shared;
+                }
+                process(inputs, [[silence]]) {
+                    if (!this.shared) {
+                        const [output, input, reference] = inputs;
+                        this.port.postMessage({ frame: currentFrame, output, input, reference });
+                        return true;
+                    }
+                    const { pcm, stamps } = this.shared;
+                    const capacity = stamps.length - 1;
+                    for (let i = 0; i < silence.length; i++) {
+                        const frame = currentFrame + i;
+                        const slot = frame % capacity;
+                        for (let side = 0; side < 3; side++) {
+                            pcm[slot * 6 + side * 2] = inputs[side]?.[0]?.[i] ?? 0;
+                            pcm[slot * 6 + side * 2 + 1] = inputs[side]?.[1]?.[i] ?? 0;
+                        }
+                        stamps[slot + 1] = frame + 1;
+                    }
+                    Atomics.store(stamps, 0, currentFrame + silence.length);
                     return true;
                 }
             }
@@ -61,16 +95,18 @@ async function attachAudioWitness(page: Page, trackId: string): Promise<void> {
                 URL.revokeObjectURL(moduleUrl);
             }
             const tap = new AudioWorkletNode(context, 'loop-station-test-tap', {
-                numberOfInputs: 2,
+                numberOfInputs: 3,
                 numberOfOutputs: 1,
                 outputChannelCount: [1],
                 channelCount: 2,
                 channelCountMode: 'explicit',
+                processorOptions: { shared },
             });
             const silentPull = context.createGain();
             silentPull.gain.value = 0;
             tap.connect(silentPull).connect(context.destination);
             audioEngineInternals.monitorDimNode.connect(tap, 0, 0);
+            (window as MarkerInputWindow).__loopStationMarkerInput?.signal.connect(tap, 0, 2);
             const rate = context.sampleRate;
             const latencySeconds = {
                 input: inputLatency,
@@ -80,6 +116,7 @@ async function attachAudioWitness(page: Page, trackId: string): Promise<void> {
             };
             let frontier = 0;
             const witness: LoopWitness = {
+                shared,
                 blocks: new Map(),
                 captures: [],
                 launches: [],
@@ -90,7 +127,7 @@ async function attachAudioWitness(page: Page, trackId: string): Promise<void> {
                 offsetFrames: Math.round(
                     (latencySeconds.input + latencySeconds.base + latencySeconds.output + latencySeconds.track) * rate
                 ),
-                outputFrames: () => frontier,
+                outputFrames: () => (shared ? Atomics.load(shared.stamps, 0) : frontier),
             };
             tap.port.onmessage = ({ data }: MessageEvent<RenderBlock>) => {
                 witness.blocks.set(data.frame, data);
@@ -223,7 +260,7 @@ async function attachAudioWitness(page: Page, trackId: string): Promise<void> {
                 Reflect.apply(realStop, this, args);
             };
         },
-        { id: trackId, inputLatency: FIXTURE_INPUT_LATENCY_SECONDS }
+        { id: trackId, inputLatency: FIXTURE_INPUT_LATENCY_SECONDS, useSharedTap }
     );
 }
 
@@ -379,7 +416,7 @@ test('captures stereo input and repeats the compensated first pass at measured o
             page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[0]?.readFrames()?.count ?? 0)
         )
         .toBeGreaterThanOrEqual(2 * 65_673);
-    await record.click();
+    await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
     await expect(region.getByText('Play', { exact: true })).toBeVisible();
     await expect(region.getByText('1L', { exact: true })).toBeVisible();
     const first = await observeLoop(page, 0);
@@ -423,5 +460,185 @@ test('captures stereo input and repeats the compensated first pass at measured o
                 expect(channel.error).toBeLessThan(1e-6);
             }
         }
+    }
+});
+
+test('queues a three-beat first pass, then plays its exact compensated stereo interval', async ({ page }, testInfo) => {
+    const trackId = await openLoopStationWithStereoInput(page, { markers: true });
+    await attachAudioWitness(page, trackId, true);
+    await page.evaluate(async () => {
+        const { executeAppAction }: typeof import('../../src/modules/Command/useCases') =
+            await import('/src/modules/Command/useCases/index.ts');
+        await executeAppAction({ type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } });
+        await executeAppAction({ type: 'setTempo', payload: { bpm: 60 } });
+    });
+
+    const region = page.getByRole('region', { name: 'Loop station' });
+    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
+    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
+    await page.getByTestId('transport-play').click();
+    const readAnchor = () =>
+        page.evaluate(async () => {
+            const { playheadClockRef }: typeof import('../../src/modules/Transport/stores') =
+                await import('/src/modules/Transport/stores/index.ts');
+            return { beat: playheadClockRef.beat, seconds: playheadClockRef.audioTimeSeconds };
+        });
+    await expect.poll(async () => (await readAnchor()).beat).toBeGreaterThan(0.2);
+    const expected = await page.evaluate(async () => {
+        const { getAudioContext }: typeof import('../../src/modules/AudioEngine/useCases') =
+            await import('/src/modules/AudioEngine/useCases/index.ts');
+        const { playheadClockRef }: typeof import('../../src/modules/Transport/stores') =
+            await import('/src/modules/Transport/stores/index.ts');
+        const fixture = (window as MarkerInputWindow).__loopStationMarkerInput;
+        if (!fixture) {
+            throw new Error('The independent stereo marker generator is unavailable');
+        }
+        const { sampleRate: rate } = getAudioContext();
+        // The programme starts at song beat zero. With 60 BPM and a 3/4 meter,
+        // its independently observed browser scheduler anchor places every bar.
+        const anchor = playheadClockRef.audioTimeSeconds - playheadClockRef.beat;
+        const startBeat = (Math.floor(playheadClockRef.beat / 3) + 1) * 3;
+        const start = Math.round((anchor + startBeat) * rate);
+        const period = 3 * rate;
+        const end = start + period;
+        const markers = [
+            { frame: start - Math.round(0.45 * rate), left: 0.35, right: 0.11 },
+            { frame: start + Math.round(0.3 * rate), left: 0.42, right: -0.21 },
+            { frame: end - Math.round(0.45 * rate), left: -0.28, right: 0.42 },
+            { frame: end + Math.round(0.25 * rate), left: -0.39, right: -0.25 },
+        ];
+        fixture.schedule(markers);
+        return { start, end, startBeat, period, rate, markers };
+    });
+
+    await record.click();
+    await expect(region.getByText('Record queued', { exact: true })).toBeVisible();
+    await expect(region.getByRole('button', { name: 'Play slot 1', exact: true })).toBeDisabled();
+    await expect(region.getByText('Rec', { exact: true })).toBeVisible();
+    await expect.poll(async () => (await readAnchor()).beat).toBeGreaterThan(expected.startBeat + 0.8);
+    expect((await readAnchor()).beat).toBeLessThan(expected.startBeat + 3);
+    await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
+    await expect(region.getByText('Finish queued', { exact: true })).toBeVisible();
+    await expect(region.getByText('Ready', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.launches.length)).toBe(0);
+
+    await region.getByRole('button', { name: 'Play slot 1', exact: true }).click();
+    await expect(region.getByText('Play', { exact: true })).toBeVisible();
+    await expect
+        .poll(
+            () =>
+                page.evaluate((period) => {
+                    const witness = (window as WitnessWindow).__firstPassWitness;
+                    const first = witness?.launches[0];
+                    return !!first && witness.outputFrames() >= first.frame + 2 * period;
+                }, expected.period),
+            { timeout: 12_000 }
+        )
+        .toBe(true);
+
+    const measured = await page.evaluate(({ start, end, period, rate }) => {
+        const witness = (window as WitnessWindow).__firstPassWitness;
+        const launch = witness?.launches[0];
+        const capture = witness?.captures[0];
+        const tap = witness?.shared;
+        if (!witness || !launch || !capture || !witness.finalized || !tap) {
+            throw new Error('Missing production recording or playback observations');
+        }
+        const { pcm, stamps } = tap;
+        const frontier = Atomics.load(stamps, 0);
+        const capacity = stamps.length - 1;
+
+        function scan(channel: 0 | 2 | 4, from: number, until: number) {
+            if (until > frontier || from < frontier - capacity) {
+                throw new Error(`Requested [${from}, ${until}) outside the observed window ending at ${frontier}`);
+            }
+            const spans: { from: number; until: number; left: number; right: number }[] = [];
+            let span: (typeof spans)[number] | undefined;
+            for (let frame = from; frame < until; frame++) {
+                const slot = frame % capacity;
+                if (stamps[slot + 1] !== frame + 1) {
+                    throw new Error(`The output witness did not observe frame ${frame}`);
+                }
+                const offset = slot * 6 + channel;
+                const left = pcm.at(offset);
+                const right = pcm.at(offset + 1);
+                if (left === undefined || right === undefined) {
+                    throw new Error(`The output witness did not observe both channels at frame ${frame}`);
+                }
+                if (Math.abs(left) < 0.001 && Math.abs(right) < 0.001) {
+                    span = undefined;
+                    continue;
+                }
+                if (span?.until !== frame) {
+                    span = { from: frame, until: frame, left, right };
+                    spans.push(span);
+                }
+                span.until = frame + 1;
+            }
+            return spans;
+        }
+
+        return {
+            launch,
+            finalized: witness.finalized,
+            actual: capture.readFrames(),
+            stoppedSamples: capture.stoppedSamples,
+            offset: witness.offsetFrames,
+            reference: scan(4, start - rate, end + rate),
+            input: scan(2, start - rate, end),
+            output: scan(0, launch.frame, launch.frame + 2 * period),
+        };
+    }, expected);
+
+    await testInfo.attach('measured-quantized-loop-frames', {
+        body: JSON.stringify({ expected, measured }, null, 2),
+        contentType: 'application/json',
+    });
+    expect(
+        measured.reference.map(({ from, until, left, right }) => ({
+            frame: from,
+            frames: until - from,
+            left: Math.round(left * 100) / 100,
+            right: Math.round(right * 100) / 100,
+        }))
+    ).toEqual(expected.markers.map((marker) => ({ ...marker, frames: 2048 })));
+    expect(measured.actual).toEqual({ frame: expected.start, count: 2 * expected.period });
+    expect(measured.stoppedSamples).toBe(2 * expected.period);
+    expect(measured.finalized).toMatchObject({
+        frame: expected.start,
+        frames: expected.period,
+        rate: expected.rate,
+        channels: 2,
+    });
+    expect(measured.launch).toMatchObject({ frames: expected.period, channels: 2, offset: 0 });
+
+    expect(measured.input).toHaveLength(3);
+    const before = measured.input.at(0);
+    const insideStart = measured.input.at(1);
+    const insideEnd = measured.input.at(2);
+    if (!before || !insideStart || !insideEnd) {
+        throw new Error('Missing independently generated stereo PCM before and inside the capture interval');
+    }
+    expect(before.until).toBeLessThan(expected.start);
+    expect(insideStart.from).toBeGreaterThan(expected.start + measured.offset);
+    expect(insideEnd.until).toBeLessThan(expected.end);
+    expect(measured.output).toHaveLength(4);
+    for (const [index, heard] of measured.output.entries()) {
+        const pass = Math.floor(index / 2);
+        const input = index % 2 === 0 ? insideStart : insideEnd;
+        const inputFrameInLoop = input.from - expected.start - measured.offset;
+        expect(heard.from).toBe(measured.launch.frame + pass * expected.period + inputFrameInLoop);
+        expect(heard.until - heard.from).toBe(input.until - input.from);
+        expect(Math.sign(heard.left)).toBe(Math.sign(input.left));
+        expect(Math.sign(heard.right)).toBe(Math.sign(input.right));
+        expect(heard.left / heard.right).toBeCloseTo(input.left / input.right, 3);
+    }
+    for (const index of [0, 1]) {
+        const first = measured.output.at(index);
+        const repeat = measured.output.at(index + 2);
+        if (!first || !repeat) {
+            throw new Error(`Missing output marker ${index + 1} in one of the loop passes`);
+        }
+        expect(repeat.from - first.from).toBe(expected.period);
     }
 });

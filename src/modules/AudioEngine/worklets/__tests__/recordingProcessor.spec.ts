@@ -155,6 +155,56 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         expect(Array.from(ring.slice(0, 3))).toEqual([0.25, -0.5, 0.75]);
     });
 
+    it('records the exact half-open stereo range inside the render blocks', () => {
+        const { sab, control, ring } = makeSab(16);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start', startFrame: 102 });
+
+        vi.stubGlobal('currentFrame', 96);
+        proc.process([[Float32Array.of(1, 2, 3, 4), Float32Array.of(-1, -2, -3, -4)]]);
+        expect(publishedSampleZeroFrame(control)).toBeNull();
+
+        vi.stubGlobal('currentFrame', 100);
+        proc.process([[Float32Array.of(5, 6, 7, 8), Float32Array.of(-5, -6, -7, -8)]]);
+        expect(publishedSampleZeroFrame(control)).toBe(102);
+        expect(publishedCount(control)).toBe(4);
+
+        send(proc, { type: 'stop', endFrame: 106 });
+        expect(proc.port.postMessage).not.toHaveBeenCalled();
+        vi.stubGlobal('currentFrame', 104);
+        proc.process([[Float32Array.of(9, 10, 11, 12), Float32Array.of(-9, -10, -11, -12)]]);
+        expect(Array.from(ring.slice(0, publishedCount(control)))).toEqual([7, -7, 8, -8, 9, -9, 10, -10]);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'stopped', publishedSampleCount: 8 });
+    });
+
+    it('acknowledges the actual contiguous PCM when Finish arrives after its frame', () => {
+        const { sab, control, ring } = makeSab(16);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start', startFrame: 102 });
+
+        vi.stubGlobal('currentFrame', 100);
+        proc.process([[Float32Array.of(1, 2, 3, 4), Float32Array.of(-1, -2, -3, -4)]]);
+        vi.stubGlobal('currentFrame', 104);
+        proc.process([[Float32Array.of(5, 6, 7, 8), Float32Array.of(-5, -6, -7, -8)]]);
+        send(proc, { type: 'stop', endFrame: 106 });
+        vi.stubGlobal('currentFrame', 108);
+        proc.process([[Float32Array.of(9, 10, 11, 12), Float32Array.of(-9, -10, -11, -12)]]);
+
+        expect(publishedSampleZeroFrame(control)).toBe(102);
+        expect(Array.from(ring.slice(0, publishedCount(control)))).toEqual([3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8]);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'stopped', publishedSampleCount: 12 });
+    });
+
+    it('rejects a timed mono window if the first input arrived after its start frame', () => {
+        const { sab, control } = makeSab(8);
+        send(proc, { type: 'init', sab });
+        send(proc, { type: 'start', startFrame: 102 });
+        vi.stubGlobal('currentFrame', 104);
+
+        expect(proc.process([[Float32Array.of(5, 6, 7, 8)]])).toBe(false);
+        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+    });
+
     it('preserves frame zero as a present capture coordinate', () => {
         const { sab, control } = makeSab(8);
         send(proc, { type: 'init', sab });

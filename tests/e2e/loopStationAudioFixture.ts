@@ -6,8 +6,13 @@ import type { Page } from '@playwright/test';
 export const LOOP_TRACK_NAME = 'Loop Station input';
 export const FIXTURE_INPUT_LATENCY_SECONDS = 0.007;
 
+export type FixtureMarker = { frame: number; left: number; right: number };
+export type MarkerInputWindow = Window & {
+    __loopStationMarkerInput?: { signal: GainNode; schedule: (markers: FixtureMarker[]) => void };
+};
+
 /** Browser-generated stereo MediaStream, supplied only as the getUserMedia grant. */
-export async function openLoopStationWithStereoInput(page: Page): Promise<string> {
+export async function openLoopStationWithStereoInput(page: Page, options?: { markers: true }): Promise<string> {
     await setupWorkspace(page);
     await launch_new_project(page);
     const trackId = await page.evaluate(async (name) => {
@@ -37,42 +42,69 @@ export async function openLoopStationWithStereoInput(page: Page): Promise<string
     }
     await page.locator('#bottom-dock-tab-loopStation').click();
     const region = page.getByRole('region', { name: 'Loop station' });
-    await region.getByRole('button', { name: 'Disable sync to transport' }).click();
+    if (!options?.markers) {
+        await region.getByRole('button', { name: 'Disable sync to transport' }).click();
+        await expect(region.getByText('Free', { exact: true })).toBeVisible();
+    }
     await region.getByRole('button', { name: 'Arm loop station' }).click();
-    await expect(region.getByText('Free', { exact: true })).toBeVisible();
 
-    await page.evaluate(async (latency) => {
-        const { getAudioContext, resumeEngine }: typeof import('../../src/modules/AudioEngine/useCases') =
-            await import('/src/modules/AudioEngine/useCases/index.ts');
-        await resumeEngine();
-        const context = getAudioContext();
-        const media = context.createMediaStreamDestination();
-        const source = context.createBufferSource();
-        const buffer = context.createBuffer(2, context.sampleRate * 30, context.sampleRate);
-        for (let channel = 0; channel < 2; channel++) {
-            const samples = buffer.getChannelData(channel);
-            for (let frame = 0; frame < samples.length; frame++) {
-                const marker = Math.floor(frame / 307);
-                const code =
-                    Math.imul(marker + (channel + 1) * 6931, 0x85eb_ca6b) ^ Math.imul(marker + 37, 0x9e37_79b1);
-                samples[frame] = ((code >>> 0) / 0xffff_ffff - 0.5) * 0.6;
+    await page.evaluate(
+        async ({ latency, markers }) => {
+            const { getAudioContext, resumeEngine }: typeof import('../../src/modules/AudioEngine/useCases') =
+                await import('/src/modules/AudioEngine/useCases/index.ts');
+            await resumeEngine();
+            const context = getAudioContext();
+            const media = context.createMediaStreamDestination();
+            if (markers) {
+                const signal = context.createGain();
+                signal.connect(media);
+                (window as MarkerInputWindow).__loopStationMarkerInput = {
+                    signal,
+                    schedule: (events) => {
+                        for (const { left, right, frame } of events) {
+                            if (frame <= context.currentTime * context.sampleRate) {
+                                throw new Error('The independently scheduled test marker is already late');
+                            }
+                            const source = context.createBufferSource();
+                            const buffer = context.createBuffer(2, 2048, context.sampleRate);
+                            buffer.getChannelData(0).fill(left);
+                            buffer.getChannelData(1).fill(right);
+                            source.buffer = buffer;
+                            source.connect(signal);
+                            source.start(frame / context.sampleRate);
+                        }
+                    },
+                };
+            } else {
+                const source = context.createBufferSource();
+                const buffer = context.createBuffer(2, context.sampleRate * 30, context.sampleRate);
+                for (let channel = 0; channel < 2; channel++) {
+                    const samples = buffer.getChannelData(channel);
+                    for (let frame = 0; frame < samples.length; frame++) {
+                        const marker = Math.floor(frame / 307);
+                        const code =
+                            Math.imul(marker + (channel + 1) * 6931, 0x85eb_ca6b) ^ Math.imul(marker + 37, 0x9e37_79b1);
+                        samples[frame] = ((code >>> 0) / 0xffff_ffff - 0.5) * 0.6;
+                    }
+                }
+                source.buffer = buffer;
+                source.loop = true;
+                source.connect(media);
+                source.start();
             }
-        }
-        source.buffer = buffer;
-        source.loop = true;
-        source.connect(media);
-        source.start();
-        navigator.mediaDevices.getUserMedia = () => {
-            const grant = media.stream.clone();
-            const track = grant.getAudioTracks().at(0);
-            if (!track || track.getSettings().channelCount !== 2) {
-                throw new Error('The synthetic microphone did not expose two real channels');
-            }
-            const getSettings = track.getSettings.bind(track);
-            track.getSettings = () => ({ ...getSettings(), latency });
-            return Promise.resolve(grant);
-        };
-    }, FIXTURE_INPUT_LATENCY_SECONDS);
+            navigator.mediaDevices.getUserMedia = () => {
+                const grant = media.stream.clone();
+                const track = grant.getAudioTracks().at(0);
+                if (!track || track.getSettings().channelCount !== 2) {
+                    throw new Error('The synthetic microphone did not expose two real channels');
+                }
+                const getSettings = track.getSettings.bind(track);
+                track.getSettings = () => ({ ...getSettings(), latency });
+                return Promise.resolve(grant);
+            };
+        },
+        { latency: FIXTURE_INPUT_LATENCY_SECONDS, markers: options?.markers ?? false }
+    );
     return trackId;
 }
 
