@@ -184,6 +184,7 @@ const SliderRow = ({
     onCancel?: () => void;
 }): ReactElement => {
     const acceptingEdits = useRef(false);
+    const hasUnfinishedPreview = useRef(false);
     const cancelPreview = useEffectEvent(() => onCancel?.());
 
     useLayoutEffect(() => {
@@ -192,7 +193,10 @@ const SliderRow = ({
             // The shared slider settles in passive cleanup. Retire this preview
             // first so switching sections cannot commit it as a real edit.
             acceptingEdits.current = false;
-            cancelPreview();
+            if (hasUnfinishedPreview.current) {
+                hasUnfinishedPreview.current = false;
+                cancelPreview();
+            }
         };
     }, []);
 
@@ -227,12 +231,14 @@ const SliderRow = ({
                 onValueCommit={(values) => {
                     const next = values[0];
                     if (next !== undefined && (acceptingEdits.current || !onCancel)) {
+                        hasUnfinishedPreview.current = false;
                         onChange(next, false, false);
                     }
                 }}
                 onValueChange={(values) => {
                     const nextValue = values[0];
                     if (nextValue !== undefined) {
+                        hasUnfinishedPreview.current = true;
                         onChange(nextValue, true);
                     }
                 }}

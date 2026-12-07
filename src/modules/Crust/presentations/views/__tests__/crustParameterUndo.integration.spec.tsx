@@ -368,7 +368,13 @@ describe('Crust numeric gestures through real Command and CRDT', () => {
 
         const freshDrag = startLinkDrag(name);
         expect(freshDrag.link).toHaveAttribute('aria-valuenow', '65');
-        fireEvent.pointerUp(freshDrag.root, { pointerId: 1 });
+        await act(async () => {
+            fireEvent.pointerUp(freshDrag.root, { pointerId: 1 });
+            expect(rawDevice().parameterValues[key]).toBe(100);
+            expect(captureUndoHistory().past).toHaveLength(0);
+            fireEvent.change(selector, { target: { value: 'Saturation' } });
+        });
+        expect(selector).toHaveValue('Saturation');
         await waitFor(() => expect(captureUndoHistory().past).toHaveLength(1));
         expect(rawDevice().parameterValues[key]).toBe(65);
         expect(projectedDevice().parameterValues[key]).toBe(65);
