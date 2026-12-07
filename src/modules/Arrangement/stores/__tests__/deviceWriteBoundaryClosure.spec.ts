@@ -883,6 +883,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // pattern matches inside the string). The composer projects immutable
         // agent-run scope metadata; it holds no device write.
         'src/modules/AiRuntime/useCases/agentReference/composeVerifiedProviderProposalScope.ts': 1,
+        // Count provenance: new file entry, measured 1 — the module path in a
+        // type-only import of `ArbitraryCommandListEvidence` that reads compiled
+        // selector fields and performs no device hydration or write.
+        'src/modules/AiRuntime/useCases/agentReference/getCompiledSelectorTermsByCallIndex.ts': 1,
         // Count provenance: new file entry, measured 4 — prompt plan
         // materialization moved out of sendChatMessage (#2973): the
         // `compileAgentActionExecution` named import, its module path in that
