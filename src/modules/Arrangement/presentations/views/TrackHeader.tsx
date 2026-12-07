@@ -278,7 +278,7 @@ export const TrackHeader = ({ track, isSelected }: TrackHeaderProps): ReactEleme
 
                     <VariationLanesButton
                         trackName={track.name}
-                        pressed={track.showVariationLanes}
+                        pressed={track.showVariationLanes === true}
                         onToggle={() => toggleVariationLanes(track.id)}
                         className="@max-[240px]/track-header:col-start-2 @max-[240px]/track-header:row-start-2"
                     />
