@@ -720,7 +720,7 @@ describe('Toaster sections keep the real performance connected', () => {
         });
 
         fireEvent.pointerDown(fader, { clientY: 10 });
-        fireEvent.pointerMove(document, { clientY: 25 });
+        fireEvent.pointerMove(fader, { clientY: 25 });
         flushFrame();
         expect(selectedState().kit.pads[0]?.volume).toBe(0.5);
         expect(current.setPadParam).toHaveBeenCalledWith(0, 'volume', 0.5);
@@ -740,6 +740,7 @@ describe('Toaster sections keep the real performance connected', () => {
             (device) => device.id === OTHER_ID
         )?.deviceState;
         const revision = settlePendingProjectWritesAndCaptureRevision();
+        const history = undoStore.value;
         current.setPadParam.mockClear();
         other.setPadParam.mockClear();
         engine.writeNativeBuiltinParameters.mockClear();
@@ -759,6 +760,7 @@ describe('Toaster sections keep the real performance connected', () => {
             persistedOtherState
         );
         expect(settlePendingProjectWritesAndCaptureRevision()).toBe(revision);
+        expect(undoStore.value).toBe(history);
         expect(current.setPadParam).not.toHaveBeenCalled();
         expect(other.setPadParam).not.toHaveBeenCalled();
         expect(engine.writeNativeBuiltinParameters).not.toHaveBeenCalled();

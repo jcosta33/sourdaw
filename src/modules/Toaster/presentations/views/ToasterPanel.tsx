@@ -391,207 +391,212 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
             role="region"
             aria-label="Toaster controls"
         >
-            <div className="grid auto-rows-max items-start gap-3 @[42rem]:grid-cols-[minmax(19rem,1fr)_minmax(0,1fr)] @[60rem]:grid-cols-[minmax(19rem,1.2fr)_minmax(15rem,0.8fr)_minmax(0,1fr)]">
-                <SectionCard title="Pad bay">
-                    <Row justify="between" wrap gap={2}>
-                        <Row align="center" gap={1.5}>
-                            <DawPluginToggle
-                                pressed={is16Levels}
-                                tone="peach"
-                                size="xs"
-                                onClick={handleToggle16Levels}
-                                aria-label="16 Levels mode"
-                            >
-                                16 Levels
-                            </DawPluginToggle>
-                            {is16Levels ? (
-                                <DawCompactSelect
-                                    size="micro"
-                                    value={sixteenLevelsTarget}
-                                    onChange={(event) =>
-                                        setSixteenLevelsTarget(event.target.value as SixteenLevelsTarget)
-                                    }
-                                    aria-label="16 Levels target"
+            <Stack gap={3}>
+                <div
+                    data-testid="toaster-performance-row"
+                    className="grid gap-3 @[42rem]:grid-cols-[minmax(19rem,1fr)_minmax(0,1fr)]"
+                >
+                    <SectionCard title="Pad bay">
+                        <Row justify="between" wrap gap={2}>
+                            <Row align="center" gap={1.5}>
+                                <DawPluginToggle
+                                    pressed={is16Levels}
+                                    tone="peach"
+                                    size="xs"
+                                    onClick={handleToggle16Levels}
+                                    aria-label="16 Levels mode"
                                 >
-                                    <option value="tune">Tune</option>
-                                    <option value="velocity">Velocity</option>
-                                    <option value="decay">Decay</option>
-                                    <option value="filter">Filter</option>
-                                </DawCompactSelect>
-                            ) : null}
-                        </Row>
-                        <Row align="center" gap={1.5}>
-                            <DawPluginToggle
-                                pressed={isRepeatActive}
-                                tone="amber"
-                                size="xs"
-                                onClick={handleToggleRepeat}
-                                aria-label="Note repeat mode"
-                            >
-                                Repeat
-                            </DawPluginToggle>
-                            {isRepeatActive ? (
-                                <DawCompactSelect
-                                    size="micro"
-                                    value={repeatRate}
-                                    onChange={(event) => setRepeatRate(event.target.value as NoteRepeatRate)}
-                                    aria-label="Note repeat rate"
+                                    16 Levels
+                                </DawPluginToggle>
+                                {is16Levels ? (
+                                    <DawCompactSelect
+                                        size="micro"
+                                        value={sixteenLevelsTarget}
+                                        onChange={(event) =>
+                                            setSixteenLevelsTarget(event.target.value as SixteenLevelsTarget)
+                                        }
+                                        aria-label="16 Levels target"
+                                    >
+                                        <option value="tune">Tune</option>
+                                        <option value="velocity">Velocity</option>
+                                        <option value="decay">Decay</option>
+                                        <option value="filter">Filter</option>
+                                    </DawCompactSelect>
+                                ) : null}
+                            </Row>
+                            <Row align="center" gap={1.5}>
+                                <DawPluginToggle
+                                    pressed={isRepeatActive}
+                                    tone="amber"
+                                    size="xs"
+                                    onClick={handleToggleRepeat}
+                                    aria-label="Note repeat mode"
                                 >
-                                    <option value="1/4">1/4</option>
-                                    <option value="1/8">1/8</option>
-                                    <option value="1/16">1/16</option>
-                                    <option value="1/32">1/32</option>
-                                    <option value="1/4t">1/4T</option>
-                                    <option value="1/8t">1/8T</option>
-                                    <option value="1/16t">1/16T</option>
-                                    <option value="1/32t">1/32T</option>
-                                </DawCompactSelect>
-                            ) : null}
+                                    Repeat
+                                </DawPluginToggle>
+                                {isRepeatActive ? (
+                                    <DawCompactSelect
+                                        size="micro"
+                                        value={repeatRate}
+                                        onChange={(event) => setRepeatRate(event.target.value as NoteRepeatRate)}
+                                        aria-label="Note repeat rate"
+                                    >
+                                        <option value="1/4">1/4</option>
+                                        <option value="1/8">1/8</option>
+                                        <option value="1/16">1/16</option>
+                                        <option value="1/32">1/32</option>
+                                        <option value="1/4t">1/4T</option>
+                                        <option value="1/8t">1/8T</option>
+                                        <option value="1/16t">1/16T</option>
+                                        <option value="1/32t">1/32T</option>
+                                    </DawCompactSelect>
+                                ) : null}
+                            </Row>
                         </Row>
-                    </Row>
-                    <PadGrid
-                        pads={kit.pads}
-                        selectedIndex={selectedPadIndex}
-                        onSelectPad={(index) => selectPad(deviceId, index)}
-                        onTriggerPad={triggerPad}
-                        sixteenLevelsTarget={is16Levels ? sixteenLevelsTarget : null}
-                        targetPadName={selectedPad?.name}
-                        onReleasePad={releasePad}
-                    />
-                </SectionCard>
-                <Stack gap={3} className="min-w-0">
-                    <SectionCard title="Transport" detail="Keep the rhythm tools tight and ready.">
-                        <Row wrap gap={2}>
-                            <DawPluginChip
-                                active={isPlaying}
-                                disabled={!isGrooveAvailable}
-                                tone="peach"
-                                size="sm"
-                                onClick={() => {
-                                    if (isPlaying) {
-                                        stopSequencer(deviceId);
-                                        return;
-                                    }
-
-                                    startSequencer(deviceId, transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM);
-                                }}
-                            >
-                                {isPlaying ? <Square className="size-3.5" /> : <Play className="size-3.5" />}
-                                {isPlaying ? 'Stop' : 'Play'}
-                            </DawPluginChip>
-                            <DawPluginChip
-                                type="button"
-                                disabled={!isGrooveAvailable}
-                                tone="peach"
-                                size="sm"
-                                onClick={() => {
-                                    setBakeNotice(null);
-                                    void exportPatternToTimeline(deviceId).then((result) => {
-                                        if (!result.ok) {
-                                            setBakeNotice(result.message);
+                        <PadGrid
+                            pads={kit.pads}
+                            selectedIndex={selectedPadIndex}
+                            onSelectPad={(index) => selectPad(deviceId, index)}
+                            onTriggerPad={triggerPad}
+                            sixteenLevelsTarget={is16Levels ? sixteenLevelsTarget : null}
+                            targetPadName={selectedPad?.name}
+                            onReleasePad={releasePad}
+                        />
+                    </SectionCard>
+                    <Stack gap={3} justify="between" className="toaster-window min-w-0 p-3">
+                        <SectionCard title="Transport" detail="Keep the rhythm tools tight and ready.">
+                            <Row wrap gap={2}>
+                                <DawPluginChip
+                                    active={isPlaying}
+                                    disabled={!isGrooveAvailable}
+                                    tone="peach"
+                                    size="sm"
+                                    onClick={() => {
+                                        if (isPlaying) {
+                                            stopSequencer(deviceId);
                                             return;
                                         }
-                                        setBakeNotice(result.warning ?? null);
-                                    });
-                                }}
-                            >
-                                <Send className="size-3.5" />
-                                To timeline
-                            </DawPluginChip>
-                        </Row>
-                        <Row align="center" wrap gap={1} role="group" aria-label="Active pattern">
-                            <span className="text-[10px] text-muted-foreground">Pattern</span>
-                            {kit.patterns.length > 1 ? (
-                                kit.patterns.map((pattern) => (
-                                    <DawPluginChip
-                                        key={pattern.id}
-                                        active={pattern.id === kit.activePatternId}
-                                        tone="peach"
-                                        size="sm"
-                                        aria-pressed={pattern.id === kit.activePatternId}
-                                        onClick={() => handleSelectPattern(pattern.id)}
-                                    >
-                                        {pattern.name}
-                                    </DawPluginChip>
-                                ))
-                            ) : (
-                                <span className="text-[10px] text-foreground">{activePattern?.name ?? 'A1'}</span>
-                            )}
-                        </Row>
-                        <DawInlineHint>
-                            Play sounds the pattern live only. To timeline writes it to the arrangement for export and
-                            native playback.
-                        </DawInlineHint>
-                        {bakeNotice ? (
-                            <div role="alert" className="text-[9px] text-destructive">
-                                {bakeNotice}
+
+                                        startSequencer(deviceId, transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM);
+                                    }}
+                                >
+                                    {isPlaying ? <Square className="size-3.5" /> : <Play className="size-3.5" />}
+                                    {isPlaying ? 'Stop' : 'Play'}
+                                </DawPluginChip>
+                                <DawPluginChip
+                                    type="button"
+                                    disabled={!isGrooveAvailable}
+                                    tone="peach"
+                                    size="sm"
+                                    onClick={() => {
+                                        setBakeNotice(null);
+                                        void exportPatternToTimeline(deviceId).then((result) => {
+                                            if (!result.ok) {
+                                                setBakeNotice(result.message);
+                                                return;
+                                            }
+                                            setBakeNotice(result.warning ?? null);
+                                        });
+                                    }}
+                                >
+                                    <Send className="size-3.5" />
+                                    To timeline
+                                </DawPluginChip>
+                            </Row>
+                            <Row align="center" wrap gap={1} role="group" aria-label="Active pattern">
+                                <span className="text-[10px] text-muted-foreground">Pattern</span>
+                                {kit.patterns.length > 1 ? (
+                                    kit.patterns.map((pattern) => (
+                                        <DawPluginChip
+                                            key={pattern.id}
+                                            active={pattern.id === kit.activePatternId}
+                                            tone="peach"
+                                            size="sm"
+                                            aria-pressed={pattern.id === kit.activePatternId}
+                                            onClick={() => handleSelectPattern(pattern.id)}
+                                        >
+                                            {pattern.name}
+                                        </DawPluginChip>
+                                    ))
+                                ) : (
+                                    <span className="text-[10px] text-foreground">{activePattern?.name ?? 'A1'}</span>
+                                )}
+                            </Row>
+                            <DawInlineHint>
+                                Play sounds the pattern live only. To timeline writes it to the arrangement for export
+                                and native playback.
+                            </DawInlineHint>
+                            {bakeNotice ? (
+                                <div role="alert" className="text-[9px] text-destructive">
+                                    {bakeNotice}
+                                </div>
+                            ) : null}
+                            <div role="status" className="text-[9px] leading-4 text-muted-foreground">
+                                {grooveStatusMessage}
                             </div>
-                        ) : null}
-                        <div role="status" className="text-[9px] leading-4 text-muted-foreground">
-                            {grooveStatusMessage}
-                        </div>
-                        <DawPluginLed tone="peach" className="flex items-center gap-1">
-                            <Cpu className="size-3" />
-                            {activeVoices} voices
-                        </DawPluginLed>
-                    </SectionCard>
-                    <SectionCard title="Macros" detail="Master motion and room stay within reach.">
-                        <Grid cols={3} gapX={2} gapY={3}>
-                            <Knob
-                                value={kit.swing}
-                                onChange={(value) => setToasterKitParam(deviceId, 'swing', value)}
-                                label="Swing"
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={0}
-                                readout={`${Math.round(kit.swing * 100)}%`}
-                            />
-                            <MasterKnob deviceId={deviceId} value={kit.masterGain} />
-                            <Knob
-                                value={kit.reverbMix}
-                                onChange={(value) => setToasterKitParam(deviceId, 'reverbMix', value)}
-                                label="Space"
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={0.15}
-                                readout={`${Math.round(kit.reverbMix * 100)}%`}
-                            />
-                            <Knob
-                                value={kit.delayMix}
-                                onChange={(value) => setToasterKitParam(deviceId, 'delayMix', value)}
-                                label="Spray"
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={0}
-                                readout={`${Math.round(kit.delayMix * 100)}%`}
-                            />
-                            <Knob
-                                value={kit.lofiBits}
-                                onChange={(value) => setToasterKitParam(deviceId, 'lofiBits', value)}
-                                label="Bits"
-                                min={4}
-                                max={16}
-                                step={1}
-                                defaultValue={16}
-                                readout={`${kit.lofiBits.toFixed(0)} bit`}
-                            />
-                            <Knob
-                                value={kit.lofiMix}
-                                onChange={(value) => setToasterKitParam(deviceId, 'lofiMix', value)}
-                                label="Dust"
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={0}
-                                readout={`${Math.round(kit.lofiMix * 100)}%`}
-                            />
-                        </Grid>
-                    </SectionCard>
-                </Stack>
-                <Stack gap={3} className="min-w-0">
+                            <DawPluginLed tone="peach" className="flex items-center gap-1">
+                                <Cpu className="size-3" />
+                                {activeVoices} voices
+                            </DawPluginLed>
+                        </SectionCard>
+                        <SectionCard title="Macros" detail="Master motion and room stay within reach.">
+                            <Grid cols={3} gapX={2} gapY={3}>
+                                <Knob
+                                    value={kit.swing}
+                                    onChange={(value) => setToasterKitParam(deviceId, 'swing', value)}
+                                    label="Swing"
+                                    min={0}
+                                    max={1}
+                                    step={0.01}
+                                    defaultValue={0}
+                                    readout={`${Math.round(kit.swing * 100)}%`}
+                                />
+                                <MasterKnob deviceId={deviceId} value={kit.masterGain} />
+                                <Knob
+                                    value={kit.reverbMix}
+                                    onChange={(value) => setToasterKitParam(deviceId, 'reverbMix', value)}
+                                    label="Space"
+                                    min={0}
+                                    max={1}
+                                    step={0.01}
+                                    defaultValue={0.15}
+                                    readout={`${Math.round(kit.reverbMix * 100)}%`}
+                                />
+                                <Knob
+                                    value={kit.delayMix}
+                                    onChange={(value) => setToasterKitParam(deviceId, 'delayMix', value)}
+                                    label="Spray"
+                                    min={0}
+                                    max={1}
+                                    step={0.01}
+                                    defaultValue={0}
+                                    readout={`${Math.round(kit.delayMix * 100)}%`}
+                                />
+                                <Knob
+                                    value={kit.lofiBits}
+                                    onChange={(value) => setToasterKitParam(deviceId, 'lofiBits', value)}
+                                    label="Bits"
+                                    min={4}
+                                    max={16}
+                                    step={1}
+                                    defaultValue={16}
+                                    readout={`${kit.lofiBits.toFixed(0)} bit`}
+                                />
+                                <Knob
+                                    value={kit.lofiMix}
+                                    onChange={(value) => setToasterKitParam(deviceId, 'lofiMix', value)}
+                                    label="Dust"
+                                    min={0}
+                                    max={1}
+                                    step={0.01}
+                                    defaultValue={0}
+                                    readout={`${Math.round(kit.lofiMix * 100)}%`}
+                                />
+                            </Grid>
+                        </SectionCard>
+                    </Stack>
+                </div>
+                <Stack data-testid="toaster-task-pane" gap={3} className="min-w-0">
                     <div className="text-[12px] font-semibold text-foreground">{kit.name}</div>
                     <Row gap={1} wrap role="group" aria-label="Toaster sections">
                         {(['Kits', 'Pad', 'Pattern', 'Mixer'] as const).map((name) => (
@@ -1019,7 +1024,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                         </SectionCard>
                     ) : null}
                 </Stack>
-            </div>
+            </Stack>
         </div>
     );
 };
