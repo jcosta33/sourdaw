@@ -200,6 +200,17 @@ export async function openBlackHoleMedia({
             alias.label === label
         );
     }
+    async function openSilentAuditionContext(): Promise<AudioContext> {
+        // The comparison needs a worklet clock without opening a hardware output stream.
+        const options = { latencyHint: 0.04, sinkId: { type: 'none' } } as const;
+        const context = new AudioContext(options);
+        const sink = 'sinkId' in context ? context.sinkId : undefined;
+        if (!sink || typeof sink !== 'object' || !('type' in sink) || sink.type !== 'none') {
+            await context.close();
+            throw new Error('Silent sink not selected');
+        }
+        return context;
+    }
     const deviceId = selectDeviceId(await listInputs());
     const rawAudio = {
         deviceId: { exact: deviceId },
@@ -231,12 +242,11 @@ export async function openBlackHoleMedia({
         }
         let context: AudioContext;
         try {
-            // Chromium sizes its media FIFO from the render buffer. This hint kept both
-            // audition gesture windows usable during a controlled receiver stall.
-            if (grandBouleAudition) {
-                context = new AudioContext({ latencyHint: 0.04 });
+            // A 40 ms render hint kept Chromium's media FIFO usable during a controlled receiver stall.
+            if (grandBouleAudition && captureLatency !== undefined) {
+                context = await openSilentAuditionContext();
             } else {
-                context = new AudioContext();
+                context = grandBouleAudition ? new AudioContext({ latencyHint: 0.04 }) : new AudioContext();
             }
         } catch (error) {
             throw new Error('capture-context-creation-failed', { cause: error });
