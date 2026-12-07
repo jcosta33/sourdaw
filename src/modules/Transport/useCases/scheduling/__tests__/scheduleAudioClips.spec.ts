@@ -126,6 +126,31 @@ function makeAudioClip(overrides: Record<string, unknown> = {}): unknown {
     };
 }
 
+function makeRollingClip(): ReturnType<typeof resolveClipsWithComping>[number] {
+    return {
+        id: 'clip-1',
+        trackId: 'track-1',
+        name: 'Clip 1',
+        type: 'audio',
+        muted: false,
+        audioBufferId: 'buf-1',
+        regionStartBeat: 0,
+        regionEndBeat: 4,
+        sourceStartBeat: 0,
+        startBeat: 4,
+        endBeat: 8,
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1,
+        color: '#fff',
+        locked: false,
+        stretchMode: 'off',
+        stretchRatio: 1,
+        loopEnabled: false,
+        audioOffsetBeats: 0,
+    };
+}
+
 type StartFn = (when: number, offset: number, duration: number) => void;
 
 /**
@@ -255,23 +280,13 @@ describe('scheduleAudioClips', () => {
         const source = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(source as unknown as AudioBufferSourceNode);
         mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
-        mockResolveClips.mockReturnValue([makeAudioClip({ startBeat: 4, endBeat: 8 })] as never);
+        mockResolveClips.mockReturnValue([makeRollingClip()]);
         trackStoreState.value = { tracks: [makeAudioTrack([])] };
         const tick = 480000 / 48000;
         vi.mocked(getCurrentTime).mockReturnValue((480000 + 256) / 48000);
-        scheduleAudioClips(
-            3.9,
-            4.1,
-            3.8,
-            new Set(),
-            new Set(),
-            [],
-            defaultTransportState,
-            undefined,
-            false,
-            undefined,
-            tick
-        );
+        scheduleAudioClips(3.9, 4.1, 3.8, new Set(), new Set(), [], defaultTransportState, undefined, false, {
+            rollingSchedulingAnchor: tick,
+        });
         expect(Math.round(source.start.mock.calls[0]![0] * 48000)).toBe(484800);
     });
 
@@ -279,22 +294,12 @@ describe('scheduleAudioClips', () => {
         const source = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(source as unknown as AudioBufferSourceNode);
         mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
-        mockResolveClips.mockReturnValue([makeAudioClip({ startBeat: 4, endBeat: 8 })] as never);
+        mockResolveClips.mockReturnValue([makeRollingClip()]);
         trackStoreState.value = { tracks: [makeAudioTrack([])] };
         vi.mocked(getCurrentTime).mockReturnValue(10.2);
-        scheduleAudioClips(
-            3.9,
-            4.1,
-            3.8,
-            new Set(),
-            new Set(),
-            [],
-            defaultTransportState,
-            undefined,
-            false,
-            undefined,
-            10
-        );
+        scheduleAudioClips(3.9, 4.1, 3.8, new Set(), new Set(), [], defaultTransportState, undefined, false, {
+            rollingSchedulingAnchor: 10,
+        });
         expect(source.start.mock.calls[0]![0]).toBe(10.2);
         expect(source.start.mock.calls[0]![1]).toBeCloseTo(0.1, 9);
     });

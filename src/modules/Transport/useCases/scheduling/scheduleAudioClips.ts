@@ -707,8 +707,7 @@ export function scheduleAudioClips(
     transport: TransportState,
     initialSchedulingAnchor?: number,
     mediaOwnerTransition = false,
-    onlyTrackId?: string,
-    rollingSchedulingAnchor?: number
+    options?: { onlyTrackId?: string; rollingSchedulingAnchor?: number }
 ): void {
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
@@ -774,7 +773,7 @@ export function scheduleAudioClips(
     for (const track of tracks) {
         if (
             (track.kind !== 'audio' && track.kind !== 'midi') ||
-            (onlyTrackId !== undefined && track.id !== onlyTrackId)
+            (options?.onlyTrackId !== undefined && track.id !== options.onlyTrackId)
         ) {
             continue;
         }
@@ -860,7 +859,7 @@ export function scheduleAudioClips(
         // the emitter still reads the current clock to clamp late starts.
         function beatToAudioTime(beat: number): number {
             return (
-                (initialSchedulingAnchor ?? rollingSchedulingAnchor ?? getCurrentTime()) +
+                (initialSchedulingAnchor ?? options?.rollingSchedulingAnchor ?? getCurrentTime()) +
                 secondsBetweenBeats(changes, accumulatedPosition, beat, transport.tempo) +
                 compensation
             );

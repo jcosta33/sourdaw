@@ -1728,7 +1728,7 @@ export function startPlayheadScheduler(
                 current,
                 initial ? initialSchedulingAnchor : undefined,
                 unfrozeMidiMedia,
-                trackId
+                { onlyTrackId: trackId }
             );
             retireSupersededMidiMedia([track], ctx, audio, frozen, sources);
         }
@@ -2026,8 +2026,7 @@ export function startPlayheadScheduler(
                     current,
                     initial ? initialSchedulingAnchor : undefined,
                     mediaOwnerTransition,
-                    undefined,
-                    !initial && !current.isLooping ? eventSchedulingAnchor : undefined
+                    { rollingSchedulingAnchor: !initial && !current.isLooping ? eventSchedulingAnchor : undefined }
                 );
             } else {
                 loopAudioSchedule.recoverMappedWindow(
