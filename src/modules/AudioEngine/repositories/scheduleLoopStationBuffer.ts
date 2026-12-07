@@ -21,34 +21,89 @@ export function scheduleLoopStationBuffer({ trackId, buffer, volume }: ScheduleL
         throw new Error('The loop has no playable audio or has an invalid level.');
     }
 
-    const source = context.createBufferSource();
+    const { sampleRate } = context;
+    const { length: period, sampleRate: bufferRate } = buffer;
     const gain = context.createGain();
-    source.buffer = buffer;
-    source.loop = true;
     gain.gain.value = volume;
-
-    function detach(): void {
-        runAllEffects([() => source.disconnect(), () => gain.disconnect()]);
-    }
+    const sources = new Set<AudioBufferSourceNode>();
+    const frameWithLead = () => Math.ceil((context.currentTime + LAUNCH_LEAD_SECONDS) * sampleRate);
     let stopped = false;
+    let current: { source: AudioBufferSourceNode; frame: number };
+
     try {
-        source.connect(gain);
-        gain.connect(strip.gainNode);
-        const startFrame = Math.ceil((context.currentTime + LAUNCH_LEAD_SECONDS) * context.sampleRate);
-        source.start(startFrame / context.sampleRate, 0);
-        return {
-            startFrame,
-            sampleRate: context.sampleRate,
-            stop: () => {
-                if (stopped) {
-                    return;
-                }
-                stopped = true;
-                runAllEffects([() => source.stop(), detach]);
-            },
-        };
+        current = scheduleSource(buffer, () => {
+            gain.connect(strip.gainNode);
+            return frameWithLead();
+        });
     } catch (error) {
-        detach();
+        gain.disconnect();
         throw error;
     }
+    const startFrame = current.frame;
+
+    function detachSource(source: AudioBufferSourceNode): void {
+        sources.delete(source);
+        source.onended = null;
+        source.disconnect();
+    }
+
+    function scheduleSource(pcm: AudioBuffer, nextFrame: () => number) {
+        const source = context.createBufferSource();
+        try {
+            source.buffer = pcm;
+            source.loop = true;
+            source.onended = () => detachSource(source);
+            source.connect(gain);
+            const frame = nextFrame();
+            source.start(frame / sampleRate, 0);
+            sources.add(source);
+            return { source, frame };
+        } catch (error) {
+            detachSource(source);
+            throw error;
+        }
+    }
+
+    function isSounding(): boolean {
+        return !stopped && context.state === 'running' && context.currentTime >= current.frame / sampleRate;
+    }
+
+    function replaceBuffer(pcm: AudioBuffer): void {
+        if (!isSounding() || bufferRate !== sampleRate || pcm.sampleRate !== sampleRate || pcm.length !== period) {
+            throw new Error('The replacement loop does not match an active playback clock and period.');
+        }
+
+        const replacement = scheduleSource(pcm, () => {
+            const earliest = frameWithLead();
+            const repeat = Math.max(1, Math.ceil((earliest - startFrame) / period));
+            return startFrame + repeat * period;
+        });
+        try {
+            current.source.stop(replacement.frame / sampleRate);
+        } catch (error) {
+            runAllEffects([() => replacement.source.stop(), () => detachSource(replacement.source)]);
+            throw error;
+        }
+        current = replacement;
+    }
+
+    return {
+        startFrame,
+        sampleRate,
+        isSounding,
+        replaceBuffer,
+        stop: () => {
+            if (stopped) {
+                return;
+            }
+            stopped = true;
+            runAllEffects([
+                ...Array.from(
+                    sources,
+                    (source) => () => runAllEffects([() => source.stop(), () => detachSource(source)])
+                ),
+                () => gain.disconnect(),
+            ]);
+        },
+    };
 }

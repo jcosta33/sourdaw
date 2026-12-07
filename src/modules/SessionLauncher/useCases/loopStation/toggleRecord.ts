@@ -3,12 +3,16 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { loopStationStore } from '../../stores/loopStationStore';
 
 import { beginLoopStationFirstPass } from './beginLoopStationFirstPass';
+import { beginLoopStationOverdub } from './beginLoopStationOverdub';
 import { loopSlotAudio } from './loopSlotAudio';
 import { stopSlot } from './stopSlot';
 import { triggerSlot } from './triggerSlot';
-import { updateLoopSlot } from './updateLoopSlot';
 
-export function toggleRecord(slotId: string): void {
+export function toggleRecord(slotId: string, feedback = 100): void {
+    if (!Number.isFinite(feedback) || feedback < 0 || feedback > 100) {
+        notifyUser('Overdub feedback must be between 0 and 100%.', 'warning');
+        return;
+    }
     const slot = loopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
     if (!slot) {
         return;
@@ -26,12 +30,12 @@ export function toggleRecord(slotId: string): void {
         finishRecording(slotId);
         return;
     }
-    if (state === 'ready' || state === 'playing') {
-        notifyUser('This slot already holds a first pass.', 'info');
+    if (state === 'playing' || state === 'overdubbing') {
+        beginLoopStationOverdub(slot, feedback / 100);
         return;
     }
-    if (state === 'overdubbing') {
-        updateLoopSlot(slotId, (current) => ({ ...current, state: 'playing' }));
+    if (state === 'ready') {
+        notifyUser('This slot already holds a first pass.', 'info');
     }
 }
 

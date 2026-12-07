@@ -642,3 +642,296 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         expect(repeat.from - first.from).toBe(expected.period);
     }
 });
+
+test('Record starts a real overdub on the sounding loop', async ({ page }) => {
+    const trackId = await openLoopStationWithStereoInput(page);
+    await attachAudioWitness(page, trackId);
+    const region = page.getByRole('region', { name: 'Loop station' });
+    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
+    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
+    await record.click();
+    await expect(region.getByText('Rec', { exact: true })).toBeVisible();
+    await expect
+        .poll(() =>
+            page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[0]?.readFrames()?.count ?? 0)
+        )
+        .toBeGreaterThanOrEqual(2 * 65_673);
+    await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
+    await expect(region.getByText('Play', { exact: true })).toBeVisible();
+    const first = await observeLoop(page, 0);
+    expect(first.passes[0]?.[0]?.gain).toBeGreaterThan(0.1);
+    expect(first.passes[0]?.[1]?.gain).toBeGreaterThan(0.1);
+
+    await record.click();
+    await expect
+        .poll(
+            async () => ({
+                capturesWithPcm: await page.evaluate(
+                    () =>
+                        (window as WitnessWindow).__firstPassWitness?.captures.filter((capture) => capture.readFrames())
+                            .length
+                ),
+                firstPassRejection: await page
+                    .getByTestId('notification-toast')
+                    .getByText('This slot already holds a first pass.', { exact: true })
+                    .isVisible(),
+            }),
+            { timeout: 3_000 }
+        )
+        .toEqual({ capturesWithPcm: 2, firstPassRejection: false });
+    await expect(region.getByText('Dub', { exact: true })).toBeVisible();
+});
+
+async function waitForWitnessFrame(page: Page, frame: number): Promise<void> {
+    await expect
+        .poll(() => page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.outputFrames() ?? 0), {
+            timeout: 12_000,
+        })
+        .toBeGreaterThanOrEqual(frame);
+}
+
+async function readWitnessLaunch(page: Page, index: number): Promise<Launch> {
+    const read = () => page.evaluate((i) => (window as WitnessWindow).__firstPassWitness?.launches.at(i), index);
+    await expect.poll(read).toBeDefined();
+    const launch = await read();
+    if (!launch) {
+        throw new Error('The expected loop source did not start');
+    }
+    return launch;
+}
+
+test('commits two complete stereo overdubs with feedback and preserves the mix after a cancelled capture', async ({
+    page,
+}, testInfo) => {
+    const trackId = await openLoopStationWithStereoInput(page, { markers: true });
+    await attachAudioWitness(page, trackId, true);
+    const region = page.getByRole('region', { name: 'Loop station' });
+    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
+    const finish = region.getByRole('button', { name: 'Finish slot 1', exact: true });
+    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
+    await record.click();
+    await expect(region.getByText('Rec', { exact: true })).toBeVisible();
+
+    const baseMarker = await page.evaluate(() => {
+        const witness = (window as WitnessWindow).__firstPassWitness;
+        const input = (window as MarkerInputWindow).__loopStationMarkerInput;
+        if (!witness || !input) {
+            throw new Error('Missing browser stereo fixture');
+        }
+        const frame = witness.outputFrames() + Math.round(0.3 * witness.rate);
+        input.schedule([{ frame, left: 0.35, right: -0.3 }]);
+        return { frame, rate: witness.rate };
+    });
+    await waitForWitnessFrame(page, baseMarker.frame + Math.round(1.05 * baseMarker.rate));
+    await finish.click();
+    const base = await readWitnessLaunch(page, 0);
+    await waitForWitnessFrame(page, base.frame + base.frames);
+    expect(base.channels).toBe(2);
+
+    const feedback = region.getByRole('slider', { name: /Overdub feedback.*slot 1/ });
+    await expect(feedback).toHaveAttribute('aria-valuetext', '100%');
+    await feedback.press('Home');
+    for (let percent = 0; percent < 50; percent += 10) {
+        await feedback.press('PageUp');
+    }
+    await expect(feedback).toHaveAttribute('aria-valuetext', '50%');
+    await page.getByTestId('transport-play').click();
+    await expect
+        .poll(() =>
+            page.evaluate(async () => {
+                const { transportStore }: typeof import('../../src/modules/Transport/stores') =
+                    await import('/src/modules/Transport/stores/index.ts');
+                return transportStore.value?.isPlaying;
+            })
+        )
+        .toBe(true);
+
+    const startGestureFrame = await page.evaluate(({ frame, frames }) => {
+        const witness = (window as WitnessWindow).__firstPassWitness;
+        if (!witness) {
+            throw new Error('Missing production monitor output');
+        }
+        const nextPass = Math.floor((witness.outputFrames() - frame) / frames) + 1;
+        return frame + nextPass * frames + Math.round(frames * 0.08);
+    }, base);
+    await waitForWitnessFrame(page, startGestureFrame);
+    await record.click();
+    await expect(region.getByText('Dub', { exact: true })).toBeVisible();
+    await expect
+        .poll(() => page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[1]?.readFrames()))
+        .toBeTruthy();
+
+    const program = await page.evaluate(({ frame, frames }) => {
+        const witness = (window as WitnessWindow).__firstPassWitness;
+        const input = (window as MarkerInputWindow).__loopStationMarkerInput;
+        const capture = witness?.captures[1]?.readFrames();
+        if (!witness || !input || !capture) {
+            throw new Error('The overdub did not admit the independent stereo input');
+        }
+        const alignedStart = capture.frame - witness.offsetFrames;
+        const firstWrap = frame + (Math.floor((alignedStart - frame) / frames) + 1) * frames;
+        const markers = [
+            { frame: firstWrap - Math.round(0.2 * frames), left: -0.31, right: 0.2 },
+            { frame: firstWrap + Math.round(0.3 * frames), left: 0.27, right: 0.19 },
+            { frame: firstWrap + frames + Math.round(0.3 * frames), left: -0.1, right: 0.23 },
+            { frame: firstWrap + 2 * frames + Math.round(0.18 * frames), left: 0.15, right: -0.23 },
+        ];
+        input.schedule(markers);
+        return { firstWrap, alignedStart, markers };
+    }, base);
+
+    await waitForWitnessFrame(page, program.firstWrap + 2 * base.frames + Math.round(0.5 * base.frames));
+    await finish.click();
+    await expect(region.getByText('Play', { exact: true })).toBeVisible();
+    await expect(region.getByText('2L', { exact: true })).toBeVisible();
+    const mixed = await readWitnessLaunch(page, 1);
+    await waitForWitnessFrame(page, mixed.frame + 2 * mixed.frames);
+
+    const cancel = region.getByRole('button', { name: 'Stop slot 1', exact: true });
+    await record.click();
+    await expect(region.getByText('Dub', { exact: true })).toBeVisible();
+    await expect
+        .poll(() => page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[2]?.readFrames()))
+        .toBeTruthy();
+    const cancelMarker = await page.evaluate(() => {
+        const witness = (window as WitnessWindow).__firstPassWitness;
+        const input = (window as MarkerInputWindow).__loopStationMarkerInput;
+        if (!witness || !input) {
+            throw new Error('Missing cancellation input fixture');
+        }
+        const frame = witness.outputFrames() + Math.round(0.25 * witness.rate);
+        input.schedule([{ frame, left: 0.7, right: 0.55 }]);
+        return frame + Math.round(0.2 * witness.rate);
+    });
+    await waitForWitnessFrame(page, cancelMarker);
+    await cancel.click();
+    await expect(region.getByText('2L', { exact: true })).toBeVisible();
+    await expect(region.getByText('Stop', { exact: true })).toBeVisible();
+    await region.getByRole('button', { name: 'Play slot 1', exact: true }).click();
+    const replay = await readWitnessLaunch(page, 2);
+    await waitForWitnessFrame(page, replay.frame + replay.frames);
+
+    const result = await page.evaluate(
+        ({ base, mixed, replay, program }) => {
+            const witness = (window as WitnessWindow).__firstPassWitness;
+            const capture = witness?.captures[1];
+            const stopSamples = capture?.stoppedSamples;
+            const tap = witness?.shared;
+            if (!witness || !capture || stopSamples == null || !tap || !witness.finalized) {
+                throw new Error('Missing completed overdub capture or sample-indexed output');
+            }
+            const finalized = witness.finalized;
+            const period = base.frames;
+            const { pcm, stamps } = tap;
+            const capacity = stamps.length - 1;
+            function read(frame: number, lane: 0 | 1 | 2 | 3 | 4 | 5) {
+                const index = frame % capacity;
+                if (stamps[index + 1] !== frame + 1) {
+                    throw new Error(`Missing rendered sample at frame ${frame}`);
+                }
+                return pcm[index * 6 + lane];
+            }
+
+            const inputEnd = program.alignedStart + stopSamples / 2;
+            const firstFull = program.firstWrap;
+            const fullEnd = firstFull + 2 * period;
+            const duringDry = [firstFull, firstFull + period];
+            const afterMix = [mixed.frame, mixed.frame + period, replay.frame];
+            const channels = ([0, 1] as const).map((channel) => {
+                const inputLane = channel === 0 ? 2 : 3;
+                const dryFrame = base.frame;
+                let dryPeak = 0;
+                let dryError = 0;
+                let modelError = 0;
+                let stickyPlaybackError = 0;
+                let gain = 0;
+                const baseCapture = witness.captures[0]?.readFrames();
+                if (!baseCapture) {
+                    throw new Error('Missing first-pass input provenance');
+                }
+                for (let phase = 0; phase < period; phase++) {
+                    const original = read(dryFrame + phase, channel);
+                    if (Math.abs(original) <= dryPeak) {
+                        continue;
+                    }
+                    const raw = read(baseCapture.frame + witness.offsetFrames + phase, inputLane);
+                    if (Math.abs(raw) > 0.1) {
+                        gain = original / raw;
+                        dryPeak = Math.abs(original);
+                    }
+                }
+                const fade = Math.floor(0.003 * witness.rate);
+                for (let phase = 0; phase < period; phase++) {
+                    const dry = read(dryFrame + phase, channel);
+                    const fromSeam = Math.min(phase, period - phase - 1);
+                    const taper = Math.min(1, fromSeam / fade);
+                    const first = firstFull + phase;
+                    const wet = (frame: number) => read(frame + witness.offsetFrames, inputLane) * taper * gain;
+                    const initial = first - period >= program.alignedStart ? wet(first - period) : 0;
+                    const final = first + 2 * period < inputEnd ? wet(first + 2 * period) : 0;
+                    const expected = ((dry + initial) * 0.5 + wet(first)) * 0.5 + wet(first + period) + final;
+                    const mixedSample = read(afterMix[0] + phase, channel);
+                    modelError = Math.max(modelError, Math.abs(mixedSample - expected));
+                    for (const frame of duringDry) {
+                        dryError = Math.max(dryError, Math.abs(read(frame + phase, channel) - dry));
+                    }
+                    for (const frame of afterMix.slice(1)) {
+                        stickyPlaybackError = Math.max(
+                            stickyPlaybackError,
+                            Math.abs(read(frame + phase, channel) - mixedSample)
+                        );
+                    }
+                }
+                return { dryPeak, gain, dryError, modelError, stickyPlaybackError };
+            });
+            const inputs = program.markers.map(({ frame, left, right }) => {
+                const radius = Math.round(0.1 * witness.rate);
+                let first: number | null = null;
+                let last: number | null = null;
+                const reference = [read(frame + 256, 4), read(frame + 256, 5)];
+                for (let sample = frame - radius; sample < frame + radius; sample++) {
+                    if (Math.abs(read(sample, 2) - left) < 0.02 && Math.abs(read(sample, 3) - right) < 0.02) {
+                        first ??= sample;
+                        last = sample;
+                    }
+                }
+                if (first === null || last === null) {
+                    throw new Error(
+                        `Independent stereo input marker at frame ${frame} did not reach the real recorder`
+                    );
+                }
+                return {
+                    sourceFrame: frame,
+                    firstInputFrame: first,
+                    samples: last - first + 1,
+                    alignedPhase: (((first - witness.offsetFrames - base.frame) % period) + period) % period,
+                    reference,
+                };
+            });
+            return { inputEnd, fullEnd, rate: witness.rate, finalized, stopSamples, channels, inputs };
+        },
+        { base, mixed, replay, program }
+    );
+
+    await testInfo.attach('measured-loop-overdub-frames', {
+        body: JSON.stringify({ base, mixed, replay, program, result }, null, 2),
+        contentType: 'application/json',
+    });
+    expect(result.inputEnd).toBeGreaterThan(result.fullEnd);
+    expect(result.inputEnd).toBeLessThan(result.fullEnd + base.frames);
+    expect(program.alignedStart).toBeGreaterThan(program.firstWrap - base.frames);
+    expect((mixed.frame - base.frame) % base.frames).toBe(0);
+    expect(mixed).toMatchObject({ frames: base.frames, channels: 2, offset: 0 });
+    expect(result.finalized).toMatchObject({ channels: 2, frames: result.stopSamples / 2, rate: result.rate });
+    for (const [index, marker] of program.markers.entries()) {
+        expect(result.inputs[index]?.samples).toBeGreaterThan(1_000);
+        expect(result.inputs[index]?.reference[0]).toBeCloseTo(marker.left, 5);
+        expect(result.inputs[index]?.reference[1]).toBeCloseTo(marker.right, 5);
+    }
+    for (const channel of result.channels) {
+        expect(channel.dryPeak).toBeGreaterThan(0.1);
+        expect(channel.dryError).toBeLessThan(1e-6);
+        expect(channel.modelError).toBeLessThan(1e-5);
+        expect(channel.stickyPlaybackError).toBeLessThan(1e-6);
+    }
+});
