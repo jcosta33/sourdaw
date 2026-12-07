@@ -93,6 +93,9 @@ function renderedControl(body: Locator, row: DeviceObservation): Locator {
 
 async function observeEditor(dialog: Locator, row: DeviceObservation, instanceId: string): Promise<void> {
     const body = dialog.getByTestId('floating-device-panel-body');
+    if (row.device === 'Levain') {
+        await exactButton(body, 'Browse instruments').click();
+    }
     const control = renderedControl(body, row);
     if (row.device === 'Crumbs') {
         const unavailable = body.getByText('Engine unavailable', { exact: true });

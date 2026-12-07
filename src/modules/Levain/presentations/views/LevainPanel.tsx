@@ -1,7 +1,6 @@
 import { type ReactElement, useId, useState } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
