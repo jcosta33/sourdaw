@@ -211,6 +211,61 @@ describe('LibraryBrowser', () => {
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample2', buffer);
     });
 
+    it('drags only the row’s own Sync tempo and preserves a deliberate Raw drag', () => {
+        const state = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'First.wav',
+            displayName: 'First',
+        });
+        const first = state.samples[0]!;
+        state.samples.push({ ...first, id: 'sample2', relativePath: 'Second.wav', displayName: 'Second' });
+        mocks.libraryState = state;
+        render(<LibraryBrowser preview={mocks.preview} />);
+
+        const sync = screen.getByRole('checkbox', { name: 'Sync to project tempo' });
+        fireEvent.click(sync);
+        fireEvent.change(screen.getByRole('spinbutton', { name: 'Source BPM' }), { target: { value: '120' } });
+        const firstRow = screen.getByRole('option', { name: 'Sample First' });
+        const secondRow = screen.getByRole('option', { name: 'Sample Second' });
+        const dataTransfer = { setData: vi.fn<(type: string, data: string) => void>(), effectAllowed: '' };
+
+        fireEvent.dragStart(firstRow, { dataTransfer });
+        expect(dataTransfer.setData).toHaveBeenCalledWith(
+            'application/x-sourdaw-sample',
+            JSON.stringify({
+                name: 'First',
+                id: 'sample1',
+                path: 'First.wav',
+                libraryRootId: 'root1',
+                timing: { mode: 'sync', sourceBpm: 120 },
+            })
+        );
+        expect(dataTransfer.effectAllowed).toBe('copy');
+
+        dataTransfer.setData.mockClear();
+        expect(fireEvent.dragStart(secondRow, { dataTransfer })).toBe(false);
+        expect(dataTransfer.setData).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Enter a source BPM from 20 to 400, or turn off Sync to place the original audio.',
+            'warning'
+        );
+
+        fireEvent.click(sync);
+        fireEvent.dragStart(secondRow, { dataTransfer });
+        expect(dataTransfer.setData).toHaveBeenCalledWith(
+            'application/x-sourdaw-sample',
+            JSON.stringify({
+                name: 'Second',
+                id: 'sample2',
+                path: 'Second.wav',
+                libraryRootId: 'root1',
+                timing: { mode: 'raw' },
+            })
+        );
+    });
+
     it('should preview a native-root sample through the SampleLibrary use case', async () => {
         const file = new File(['audio'], 'Kick.wav', { type: 'audio/wav' });
         mocks.isNativeSampleLibraryRuntimeAvailable.mockReturnValue(true);
