@@ -340,6 +340,63 @@ function useTitleMovement(
     };
 }
 
+function DevicePanelResizeHandles({
+    label,
+    area,
+    bounds,
+    widthHandleRef,
+    heightHandleRef,
+    resize,
+}: {
+    label: string;
+    area: Size;
+    bounds: DevicePanelGeometry;
+    widthHandleRef: RefObject<HTMLDivElement | null>;
+    heightHandleRef: RefObject<HTMLDivElement | null>;
+    resize: (axis: keyof Size, delta: number) => void;
+}): ReactElement {
+    return (
+        <>
+            <DragResizeHandle
+                ref={widthHandleRef}
+                side="right"
+                className="absolute inset-y-8 right-0 touch-none"
+                aria-label={`Resize ${label} width`}
+                aria-valuemin={Math.min(MIN_SIZE.width, area.width - bounds.left)}
+                aria-valuenow={bounds.width}
+                aria-valuemax={area.width - bounds.left}
+                onResize={(delta) => resize('width', delta)}
+            />
+            <DragResizeHandle
+                ref={heightHandleRef}
+                side="bottom"
+                className="touch-none"
+                aria-label={`Resize ${label} height`}
+                aria-valuemin={Math.min(MIN_SIZE.height, area.height - bounds.top)}
+                aria-valuenow={bounds.height}
+                aria-valuemax={area.height - bounds.top}
+                onResize={(delta) => resize('height', delta)}
+            />
+        </>
+    );
+}
+
+function useWorkspaceArea(workspaceRef: RefObject<HTMLDivElement | null>): Size {
+    const [area, setArea] = useState<Size>({ width: 0, height: 0 });
+    useLayoutEffect(() => {
+        const element = workspaceRef.current;
+        if (!element) {
+            return undefined;
+        }
+        const measure = (): void => setArea({ width: element.clientWidth, height: element.clientHeight });
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, []);
+    return area;
+}
+
 export function FloatingDevicePanel({
     label,
     labelColor,
@@ -354,20 +411,8 @@ export function FloatingDevicePanel({
     const workspaceRef = useRef<HTMLDivElement>(null);
     const widthHandleRef = useRef<HTMLDivElement>(null);
     const heightHandleRef = useRef<HTMLDivElement>(null);
-    const [area, setArea] = useState<Size>({ width: 0, height: 0 });
+    const area = useWorkspaceArea(workspaceRef);
     const bounds = fitGeometry(geometry, area);
-
-    useLayoutEffect(() => {
-        const element = workspaceRef.current;
-        if (!element) {
-            return undefined;
-        }
-        const measure = (): void => setArea({ width: element.clientWidth, height: element.clientHeight });
-        measure();
-        const observer = new ResizeObserver(measure);
-        observer.observe(element);
-        return () => observer.disconnect();
-    }, []);
 
     const { dialogRef, dismiss } = useDevicePanelFocus(onClose, otherSurfaceOwnsEscape);
     const { flushMovement, focusResize, blurResize, ...titleMovement } = useTitleMovement(
@@ -435,25 +480,13 @@ export function FloatingDevicePanel({
                 >
                     {children}
                 </div>
-                <DragResizeHandle
-                    ref={widthHandleRef}
-                    side="right"
-                    className="absolute inset-y-8 right-0 touch-none"
-                    aria-label={`Resize ${label} width`}
-                    aria-valuemin={Math.min(MIN_SIZE.width, area.width - bounds.left)}
-                    aria-valuenow={bounds.width}
-                    aria-valuemax={area.width - bounds.left}
-                    onResize={(delta) => resize('width', delta)}
-                />
-                <DragResizeHandle
-                    ref={heightHandleRef}
-                    side="bottom"
-                    className="touch-none"
-                    aria-label={`Resize ${label} height`}
-                    aria-valuemin={Math.min(MIN_SIZE.height, area.height - bounds.top)}
-                    aria-valuenow={bounds.height}
-                    aria-valuemax={area.height - bounds.top}
-                    onResize={(delta) => resize('height', delta)}
+                <DevicePanelResizeHandles
+                    label={label}
+                    area={area}
+                    bounds={bounds}
+                    widthHandleRef={widthHandleRef}
+                    heightHandleRef={heightHandleRef}
+                    resize={resize}
                 />
             </DawUtilityPanel>
         </div>
