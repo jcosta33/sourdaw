@@ -135,6 +135,7 @@ export const grinderNeuralHydration = {
         lastHydratedDigestByDevice.delete(deviceId);
         lastIssueKeyByDevice.set(deviceId, issueKey);
         importedActiveDevices.add(deviceId);
+        dualLoadedModelDevices.add(deviceId);
     },
     consumeWebLoadedModel(deviceId: string): boolean {
         const hadWebModel = webLoadedModelDevices.has(deviceId);
@@ -171,7 +172,7 @@ export const grinderNeuralHydration = {
     recordExplicitSync(
         deviceId: string,
         modelDigest: string | null,
-        options?: { importedActive?: boolean }
+        options?: { importedActive?: boolean; preserveDualUnload?: boolean }
     ): GrinderExplicitSyncToken {
         bumpChannelGeneration(webGenerationByDevice, deviceId);
         bumpChannelGeneration(dualGenerationByDevice, deviceId);
@@ -180,7 +181,11 @@ export const grinderNeuralHydration = {
         if (modelDigest === null) {
             lastHydratedDigestByDevice.delete(deviceId);
             webLoadedModelDevices.delete(deviceId);
-            dualLoadedModelDevices.delete(deviceId);
+            if (options?.preserveDualUnload) {
+                dualLoadedModelDevices.add(deviceId);
+            } else {
+                dualLoadedModelDevices.delete(deviceId);
+            }
             if (options?.importedActive) {
                 importedActiveDevices.add(deviceId);
             } else {

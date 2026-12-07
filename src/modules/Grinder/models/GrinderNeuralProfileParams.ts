@@ -1,18 +1,11 @@
 import {
     GRINDER_NEURAL_DIGEST_PARAM_KEYS,
     GRINDER_NEURAL_LEGACY_SCALAR_PARAM_KEYS,
+    GRINDER_NEURAL_TIER_INDEX,
+    GRINDER_NEURAL_TIERS,
 } from '#/utils/grinderNeuralParameterLaw';
 
-import { type GrinderNeuralModel, type GrinderNeuralProfile, type GrinderNeuralTier } from './GrinderPatch';
-
-// Mirrors the worklet's own table (`grinderProcessor.ts` `NEURAL_TIER_INDEX`
-// and `INDEXED_VALUES.neuralTier`).
-const NEURAL_TIER_INDEX: Readonly<Record<GrinderNeuralTier, number>> = {
-    standard: 0,
-    lite: 1,
-    nano: 2,
-    recurrent: 3,
-};
+import { type GrinderNeuralModel, type GrinderNeuralProfile } from './GrinderPatch';
 
 export type GrinderNeuralProfileParam = readonly [name: string, value: number];
 
@@ -112,7 +105,7 @@ function convWeightParams(convWeights: GrinderNeuralProfile['convWeights']): Gri
 export function grinderNeuralProfileParams(profile: GrinderNeuralProfile): GrinderNeuralProfileParam[] {
     const [tierKey, driveKey, asymKey, trimKey, contourKey, biasKey] = GRINDER_NEURAL_LEGACY_SCALAR_PARAM_KEYS;
     const params: GrinderNeuralProfileParam[] = [
-        [tierKey, NEURAL_TIER_INDEX[profile.preferredTier]],
+        [tierKey, GRINDER_NEURAL_TIER_INDEX[profile.preferredTier]],
         [driveKey, profile.inputDrive],
         [asymKey, profile.asymmetry],
         [trimKey, profile.outputTrim],
@@ -126,8 +119,6 @@ export function grinderNeuralProfileParams(profile: GrinderNeuralProfile): Grind
     }
     return params;
 }
-
-const TIERS_BY_INDEX: readonly GrinderNeuralTier[] = ['standard', 'lite', 'nano', 'recurrent'];
 
 const CONV_WEIGHT_NAME = /^neuralCustomConvWeight(\d+)_(\d+)$/;
 
@@ -244,7 +235,8 @@ export function grinderNeuralProfileFromParamValues(
     }
     const modelDigest = digestFromParams(values);
 
-    const tier = TIERS_BY_INDEX[Math.max(0, Math.min(TIERS_BY_INDEX.length - 1, Math.round(scalars.tierIndex)))];
+    const tier =
+        GRINDER_NEURAL_TIERS[Math.max(0, Math.min(GRINDER_NEURAL_TIERS.length - 1, Math.round(scalars.tierIndex)))];
     return {
         derivedFrom: 'nam',
         sourceArchitecture: 'unknown',

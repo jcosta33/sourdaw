@@ -1,8 +1,8 @@
+import { GRINDER_NEURAL_MAX_CONV_LAYERS, GRINDER_NEURAL_TIERS } from '#/utils/grinderNeuralParameterLaw';
+
 import { type RuntimeGrinderNeuralPatchCompilation } from '../models/RuntimeGrinderNeuralPatch';
 
 const MAX_ID_LENGTH = 128;
-const MAX_CONV_LAYERS = 10;
-const NEURAL_TIERS = ['standard', 'lite', 'nano', 'recurrent'] as const;
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -81,11 +81,11 @@ function compileImportedPayload(value: unknown): RuntimeGrinderNeuralPatchCompil
     if (
         rawPreferredTier !== undefined &&
         (typeof rawPreferredTier !== 'string' ||
-            !NEURAL_TIERS.includes(rawPreferredTier as (typeof NEURAL_TIERS)[number]))
+            !GRINDER_NEURAL_TIERS.includes(rawPreferredTier as (typeof GRINDER_NEURAL_TIERS)[number]))
     ) {
         return invalid('Runtime Grinder neural tier is invalid');
     }
-    const preferredTier = (rawPreferredTier ?? 'standard') as (typeof NEURAL_TIERS)[number];
+    const preferredTier = (rawPreferredTier ?? 'standard') as (typeof GRINDER_NEURAL_TIERS)[number];
     const inputDrive = toFiniteOrNull(profile.inputDrive);
     const asymmetry = toFiniteOrNull(profile.asymmetry);
     const outputTrim = toFiniteOrNull(profile.outputTrim);
@@ -101,7 +101,7 @@ function compileImportedPayload(value: unknown): RuntimeGrinderNeuralPatchCompil
         return invalid('Runtime Grinder neural profile contains a non-finite scalar');
     }
     const rawWeights = profile.convWeights ?? [];
-    if (!Array.isArray(rawWeights) || rawWeights.length > MAX_CONV_LAYERS) {
+    if (!Array.isArray(rawWeights) || rawWeights.length > GRINDER_NEURAL_MAX_CONV_LAYERS) {
         return invalid('Runtime Grinder convolution weights are invalid');
     }
     const convWeights: Array<readonly [number, number, number]> = [];

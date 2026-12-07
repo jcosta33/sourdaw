@@ -242,6 +242,7 @@ describe('native Grinder model patch route', () => {
 
         const patch = {
             neuralModelMode: 'imported',
+            neuralCustomInputDrive: 3.7,
             profile: {
                 derivedFrom: 'nam',
                 sourceArchitecture: 'unknown',
@@ -272,7 +273,7 @@ describe('native Grinder model patch route', () => {
             modelJson: null,
             values: {
                 neuralCustomTier: 1,
-                neuralCustomInputDrive: 2.1,
+                neuralCustomInputDrive: 3.7,
                 neuralCustomAsymmetry: -0.15,
                 neuralCustomOutputTrim: 0.85,
                 neuralCustomContourMix: 0.4,

@@ -155,7 +155,7 @@ function handleNoneHydration(live: LiveGrinderTarget, webOnly: boolean): void {
         return;
     }
     replaceGrinderProjectParameters(live.deviceId, live.parameterValues);
-    pushNeuralPatch(live, { neuralModelMode: 'imported', profile: recordProfile }, !hadDualModel);
+    pushNeuralPatch(live, { neuralModelMode: 'imported', profile: recordProfile }, false);
 }
 
 function applyResolvedHydration(

@@ -92,8 +92,11 @@ export function syncGrinderPatchToAudio(input: SyncGrinderPatchToAudioInput): vo
         } else {
             const isImportedMode = command.patch.neuralModelMode === 'imported';
             const { digest, outgoingPatch } = normalizeImportedNeuralPatch(command.patch);
+            const preserveDualUnload =
+                isImportedMode && !outgoingPatch.modelJson && typeof outgoingPatch.profile?.modelDigest === 'string';
             grinderNeuralHydration.recordExplicitSync(input.ref.deviceId, digest, {
                 importedActive: isImportedMode,
+                preserveDualUnload,
             });
             input.update_device_patch(input.ref.trackId, input.ref.deviceId, outgoingPatch);
         }

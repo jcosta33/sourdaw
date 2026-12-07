@@ -1,3 +1,5 @@
+import { GRINDER_NEURAL_MODEL_MODE_KEY, GRINDER_NEURAL_MODEL_SLOT_KEY } from '#/utils/grinderNeuralParameterLaw';
+
 import { grinderNeuralModelJson } from '../../models/GrinderNeuralModelJson';
 import { grinderNeuralProfileParams } from '../../models/GrinderNeuralProfileParams';
 import { type GrinderPatch, type GrinderPedal } from '../../models/GrinderPatch';
@@ -122,7 +124,7 @@ function addNeuralCommands(commands: GrinderPatchCommand[], addParameter: AddPar
             addParameter(key, value);
         }
     }
-    addParameter('neuralModelMode', importedModel ? 1 : 0);
+    addParameter(GRINDER_NEURAL_MODEL_MODE_KEY, importedModel ? 1 : 0);
     if (importedModel) {
         // The model rides the structured patch as `.nam` JSON (#3774): the
         // worklet parses it into the real network. A profile without a model
@@ -144,7 +146,7 @@ function addNeuralCommands(commands: GrinderPatchCommand[], addParameter: AddPar
         }
         commands.push({ kind: 'neural', patch: builtinPatch });
         if (neural_model_slot !== null) {
-            addParameter('neuralModelSlot', neural_model_slot);
+            addParameter(GRINDER_NEURAL_MODEL_SLOT_KEY, neural_model_slot);
         }
     }
 }
