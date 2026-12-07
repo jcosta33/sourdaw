@@ -506,6 +506,45 @@ unsafe fn read_bus_info(
         .then_some(info)
 }
 
+/// Read back the settled rows and widths without proposing new arrangements.
+///
+/// # Safety
+/// Both interfaces must belong to the same initialised instance, accessed
+/// exclusively on the host UI thread.
+pub(crate) unsafe fn readback_matches(
+    component: &ComPtr<IComponent>,
+    processor: &ComPtr<IAudioProcessor>,
+    layout: &BusLayout,
+    ports: &[AudioPort],
+) -> bool {
+    let mut offset = 0;
+    for (direction, expected) in [
+        (BusDirection::Input, &layout.inputs),
+        (BusDirection::Output, &layout.outputs),
+    ] {
+        // SAFETY: the component and processor are initialised and exclusive.
+        let (declared, readable) = unsafe { declared_buses(component, direction) };
+        if !readable || declared.len() != expected.len() {
+            return false;
+        }
+        // SAFETY: the declarations just came from this processor's component.
+        let (geometry, readback) = unsafe { accepted_geometry(processor, &declared, direction) };
+        let expected_ports = &ports[offset..offset + expected.len()];
+        if geometry != *expected
+            || readback.iter().zip(expected_ports).any(|(now, old)| {
+                now.name != old.name
+                    || now.role != old.role
+                    || now.channels != old.channels
+                    || now.availability.as_ref().err() != old.availability.as_ref().err()
+            })
+        {
+            return false;
+        }
+        offset += expected.len();
+    }
+    true
+}
+
 /// A component may change its bus list inside `setBusArrangements`. An
 /// accepted width belongs to the pre-negotiation descriptor only if the row
 /// still describes the same port. This check never drives activation.

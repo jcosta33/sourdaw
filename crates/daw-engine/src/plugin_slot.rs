@@ -175,11 +175,17 @@ pub struct CaptureInputBlock<'a> {
     pub position_frames: u64,
 }
 
+/// A format-owned address into a single activated input layout.
+#[derive(Clone, Copy, Debug)]
+pub enum DetectorBinding {
+    Clap { layout: u64, channel: usize },
+    Vst3 { token: u64 },
+}
+
 /// A mono detector buffer addressed to one activated plugin input.
 #[derive(Clone, Copy)]
 pub struct DetectorInput<'a> {
-    pub layout: u64,
-    pub channel: usize,
+    pub binding: DetectorBinding,
     pub samples: &'a [f32],
 }
 

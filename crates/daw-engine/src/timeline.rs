@@ -15,7 +15,7 @@ use std::sync::Arc;
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::meter::PeakHold;
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
-use crate::plugin_slot::DetectorInput;
+use crate::plugin_slot::{DetectorBinding, DetectorInput};
 use crate::scheduler::StripPeak;
 use triple_buffer::{Input, Output};
 
@@ -68,9 +68,31 @@ pub struct DetectorRoute {
     pub source_channel: DetectorSourceChannel,
     pub target: RouteTarget,
     pub effect_id: usize,
-    pub port_id: u32,
-    pub input_layout: u64,
-    pub input_channel: usize,
+    pub port: DetectorPort,
+}
+
+/// The resolved live binding and, for CLAP, the independent offline port ID.
+#[derive(Clone, Copy, Debug)]
+pub enum DetectorPort {
+    Clap {
+        port_id: u32,
+        layout: u64,
+        channel: usize,
+    },
+    Vst3 {
+        token: u64,
+    },
+}
+
+impl DetectorPort {
+    fn binding(self) -> DetectorBinding {
+        match self {
+            Self::Clap {
+                layout, channel, ..
+            } => DetectorBinding::Clap { layout, channel },
+            Self::Vst3 { token } => DetectorBinding::Vst3 { token },
+        }
+    }
 }
 
 impl DetectorRoute {
@@ -3482,8 +3504,7 @@ fn run_device_chain(
                 let detector = detector
                     .filter(|(route, _)| route.effect_id == entry.effect_id)
                     .map(|(route, samples)| DetectorInput {
-                        layout: route.input_layout,
-                        channel: route.input_channel,
+                        binding: route.port.binding(),
                         samples,
                     });
                 devices.run_device(entry.effect_id, left, right, frames, detector);

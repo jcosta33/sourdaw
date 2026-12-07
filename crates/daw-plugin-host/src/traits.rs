@@ -16,7 +16,7 @@ use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::vst3_wrapper::Vst3Error;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -690,22 +690,20 @@ pub enum AudioPortRole {
 
 /// An identity that can only be compared within the live VST3 layout that
 /// issued it. VST3 provides no persistent bus identifier.
-#[derive(Clone, Debug)]
-pub struct Vst3LiveAudioPortId(Arc<()>);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct Vst3LiveAudioPortId(u64);
 
 impl Vst3LiveAudioPortId {
     pub(crate) fn new() -> Self {
-        Self(Arc::new(()))
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT_ID.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// The opaque token carried through the engine callback.
+    pub fn token(self) -> u64 {
+        self.0
     }
 }
-
-impl PartialEq for Vst3LiveAudioPortId {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl Eq for Vst3LiveAudioPortId {}
 
 /// Identity within one plugin instance and direction, independent of its API
 /// array position. Retain the direction along with the identity.
@@ -725,6 +723,9 @@ pub enum AudioPortConnection {
     Programme,
     /// The existing programme path still carries audio without a verified endpoint.
     LegacyProgramme,
+    /// The host activated this auxiliary input and reserved a detector buffer.
+    /// The graph may feed the buffer from a scheduled strip or leave it silent.
+    Detector,
     /// The host gives this input no signal or takes no signal from this output.
     Disconnected,
 }
@@ -844,6 +845,12 @@ pub struct ClapDetectorBinding {
     pub channel: usize,
 }
 
+#[derive(Clone, Copy)]
+pub enum HostedDetectorBinding {
+    Clap(ClapDetectorBinding),
+    Vst3(u64),
+}
+
 /// What the shared runtime owner requires of a hosted plugin backend.
 ///
 /// Split from [`AudioPlugin`] because these are the operations the RT/control
@@ -901,7 +908,7 @@ pub trait HostedPluginRuntime: AudioPlugin {
         parameter_updates: &[HostParameterUpdate],
     );
 
-    /// Process a block with an optional, control-resolved CLAP detector.
+    /// Process a block with an optional, control-resolved detector.
     fn process_with_detector(
         &mut self,
         inputs: &[&[f32]],
@@ -909,7 +916,7 @@ pub trait HostedPluginRuntime: AudioPlugin {
         num_samples: usize,
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
-        _detector: Option<(ClapDetectorBinding, &[f32])>,
+        _detector: Option<(HostedDetectorBinding, &[f32])>,
     ) {
         self.process_with_midi_and_parameters(
             inputs,

@@ -161,7 +161,7 @@ use crate::commands::offline_plugins::{
     build_offline_instances, leaves_processing_on_drop, offline_note_store, InFlightRender,
     OfflinePluginInstances, OfflinePluginSeams, ScheduledNoteEvents, OFFLINE_NOTE_EVENT_CEILING,
 };
-use crate::host::native_bridge::SharedHostedPlugin;
+use crate::host::native_bridge::{ControlVisit, SharedHostedPlugin};
 use crate::host::ui_thread::UiThread;
 use crate::state::{AppState, EnginePluginInstanceData, TimelineSample, TimelineSamplePool};
 use daw_dsp::grand_boule::parameters::midi_to_key;
@@ -185,14 +185,16 @@ use daw_engine::scheduler::{
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipFade,
-    ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow, DetectorRoute, DetectorSourceChannel,
-    DeviceKind, DeviceParam, DeviceParamTarget, RampShape, RouteTarget, TimelineBus, TimelineClip,
-    TimelineRtDiagnosticsSnapshot, TimelineTrack, AUTOMATION_QUEUE_CAPACITY,
-    DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
-    MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
+    ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow, DetectorPort, DetectorRoute,
+    DetectorSourceChannel, DeviceKind, DeviceParam, DeviceParamTarget, RampShape, RouteTarget,
+    TimelineBus, TimelineClip, TimelineRtDiagnosticsSnapshot, TimelineTrack,
+    AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES,
+    MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 use daw_engine::GraphBatchError;
-use daw_plugin_host::traits::ClapDetectorBinding;
+use daw_plugin_host::traits::Vst3LiveAudioPortId;
+use daw_plugin_host::vst3_wrapper::PreparedVst3Detector;
+use daw_plugin_host::HostedRuntime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -472,6 +474,14 @@ pub enum GraphCommandPayload {
     },
     #[serde(rename_all = "camelCase")]
     DisconnectClapDetector { target: ClapDetectorTargetPayload },
+    #[serde(rename_all = "camelCase")]
+    ConnectVst3Detector {
+        source_strip_id: String,
+        source_channel: DetectorChannelPayload,
+        target: Vst3DetectorTargetPayload,
+    },
+    #[serde(rename_all = "camelCase")]
+    DisconnectVst3Detector { target: Vst3DetectorTargetPayload },
     #[serde(rename_all = "camelCase")]
     SetTrackInputMonitoring { track_id: String, enabled: bool },
     #[serde(rename_all = "camelCase")]
@@ -923,6 +933,55 @@ pub struct ClapDetectorTargetPayload {
     engine_plugin_id: usize,
     engine_incarnation: String,
     port_id: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Vst3DetectorTargetPayload {
+    device_id: String,
+    instance_id: String,
+    engine_plugin_id: usize,
+    engine_incarnation: String,
+    port_identity: Vst3LiveAudioPortId,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DetectorEndpointPort {
+    Clap(u32),
+    Vst3(Vst3LiveAudioPortId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DetectorTarget {
+    device_id: String,
+    instance_id: String,
+    engine_plugin_id: usize,
+    engine_incarnation: String,
+    port: DetectorEndpointPort,
+}
+
+impl From<&ClapDetectorTargetPayload> for DetectorTarget {
+    fn from(target: &ClapDetectorTargetPayload) -> Self {
+        Self {
+            device_id: target.device_id.clone(),
+            instance_id: target.instance_id.clone(),
+            engine_plugin_id: target.engine_plugin_id,
+            engine_incarnation: target.engine_incarnation.clone(),
+            port: DetectorEndpointPort::Clap(target.port_id),
+        }
+    }
+}
+
+impl From<&Vst3DetectorTargetPayload> for DetectorTarget {
+    fn from(target: &Vst3DetectorTargetPayload) -> Self {
+        Self {
+            device_id: target.device_id.clone(),
+            instance_id: target.instance_id.clone(),
+            engine_plugin_id: target.engine_plugin_id,
+            engine_incarnation: target.engine_incarnation.clone(),
+            port: DetectorEndpointPort::Vst3(target.port_identity),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -1501,7 +1560,7 @@ impl StripEntry {
 #[derive(Clone, Debug)]
 struct AdmittedDetectorRoute {
     source_strip_id: String,
-    target: ClapDetectorTargetPayload,
+    target: DetectorTarget,
 }
 
 /// Where a chain device's effect came from.
@@ -3678,10 +3737,10 @@ impl HostedInstances {
         ))
     }
 
-    fn resolve_detector(
+    fn detector_runtime(
         &self,
-        target: &ClapDetectorTargetPayload,
-    ) -> Result<ClapDetectorBinding, GraphRefusal> {
+        target: &DetectorTarget,
+    ) -> Result<Arc<SharedHostedPlugin>, GraphRefusal> {
         if self.engine_incarnation.as_deref() != Some(target.engine_incarnation.as_str()) {
             return Err(GraphRefusal::DetectorStale);
         }
@@ -3695,20 +3754,33 @@ impl HostedInstances {
         if instance.device.chain_kind != DeviceKind::Effect {
             return Err(GraphRefusal::DetectorPort);
         }
-        let runtime = instance
+        instance
             .live_runtime
             .upgrade()
-            .ok_or(GraphRefusal::DetectorStale)?;
-        runtime
-            .try_with_control(Duration::from_millis(20), |plugin| {
-                plugin
-                    .resolve_clap_detector_input(target.port_id)
-                    .ok_or(GraphRefusal::DetectorPort)
-            })
-            .map_err(|error| match error {
-                crate::host::native_bridge::PluginControlError::Operation(reason) => reason,
-                _ => GraphRefusal::DetectorUnavailable,
-            })
+            .ok_or(GraphRefusal::DetectorStale)
+    }
+
+    fn map_detector(&self, target: &DetectorTarget) -> Result<DetectorPort, GraphRefusal> {
+        let runtime = self.detector_runtime(target)?;
+        match target.port {
+            DetectorEndpointPort::Clap(port_id) => runtime
+                .try_with_control(Duration::from_millis(20), |plugin| {
+                    let binding = plugin
+                        .resolve_clap_detector_input(port_id)
+                        .ok_or(GraphRefusal::DetectorPort)?;
+                    Ok(DetectorPort::Clap {
+                        port_id,
+                        layout: binding.layout,
+                        channel: binding.channel,
+                    })
+                })
+                .map_err(detector_control_refusal),
+            // Mapping remains read-only. The live admission replaces this
+            // token with the activated identity after its stopped UI visit.
+            DetectorEndpointPort::Vst3(identity) => Ok(DetectorPort::Vst3 {
+                token: identity.token(),
+            }),
+        }
     }
 
     /// What a device naming `instance_id` splices as, or `None` when it is
@@ -4519,11 +4591,102 @@ pub(crate) fn live_strip_reports(
     Ok(reports)
 }
 
+fn detector_control_refusal(
+    error: crate::host::native_bridge::PluginControlError<GraphRefusal>,
+) -> GraphRefusal {
+    match error {
+        crate::host::native_bridge::PluginControlError::Operation(reason) => reason,
+        _ => GraphRefusal::DetectorUnavailable,
+    }
+}
+
+/// A VST3 activation is provisional until its detector graph fence can be queued.
+struct Vst3DetectorAdmission<'a> {
+    runtime: &'a SharedHostedPlugin,
+    visit: ControlVisit<'a, HostedRuntime>,
+    ui: &'a dyn UiThread,
+    preparation: Option<PreparedVst3Detector>,
+}
+
+impl<'a> Vst3DetectorAdmission<'a> {
+    fn begin(
+        runtime: &'a SharedHostedPlugin,
+        ui: &'a dyn UiThread,
+        identity: Vst3LiveAudioPortId,
+    ) -> Result<Self, GraphRefusal> {
+        let visit = runtime
+            .try_control_visit()
+            .map_err(|_| GraphRefusal::DetectorUnavailable)?;
+        let preparation = visit
+            .on_ui_thread_within(
+                ui,
+                Duration::from_secs(2),
+                Duration::from_secs(2),
+                move |plugin| plugin.prepare_vst3_detector_input(identity),
+            )
+            .map_err(|_| GraphRefusal::DetectorUnavailable)?
+            .map_err(|error| GraphRefusal::DetectorVst3Setup(error.to_string()))?
+            .ok_or(GraphRefusal::DetectorPort)?;
+        Ok(Self {
+            runtime,
+            visit,
+            ui,
+            preparation: Some(preparation),
+        })
+    }
+
+    fn binding(&self) -> Result<DetectorPort, GraphRefusal> {
+        self.runtime
+            .ensure_public_control_allowed()
+            .map_err(|_| GraphRefusal::DetectorStale)?;
+        let identity = self
+            .preparation
+            .as_ref()
+            .ok_or(GraphRefusal::DetectorStale)?
+            .identity();
+        self.visit
+            .with_seam(Duration::from_millis(20), |plugin| {
+                if !plugin.has_vst3_detector_input(identity) {
+                    return Err(GraphRefusal::DetectorStale);
+                }
+                Ok(DetectorPort::Vst3 {
+                    token: identity.token(),
+                })
+            })
+            .map_err(detector_control_refusal)
+    }
+
+    fn accept(mut self) {
+        self.preparation = None;
+    }
+}
+
+impl Drop for Vst3DetectorAdmission<'_> {
+    fn drop(&mut self) {
+        let Some(preparation) = self.preparation.take() else {
+            return;
+        };
+        let result = self.visit.on_ui_thread_within(
+            self.ui,
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+            move |plugin| plugin.discard_vst3_detector_input(preparation),
+        );
+        match result {
+            Ok(Ok(())) => {}
+            Ok(Err(reason)) => eprintln!("[VST3] Could not restore programme after rejected detector setup: {reason}"),
+            Err(reason) => eprintln!("[VST3] Could not reach the plugin to restore programme after rejected detector setup: {reason}"),
+        }
+    }
+}
+
 fn is_detector_edit(command: &GraphCommandPayload) -> bool {
     matches!(
         command,
         GraphCommandPayload::ConnectClapDetector { .. }
             | GraphCommandPayload::DisconnectClapDetector { .. }
+            | GraphCommandPayload::ConnectVst3Detector { .. }
+            | GraphCommandPayload::DisconnectVst3Detector { .. }
     )
 }
 
@@ -4683,10 +4846,10 @@ const fn route_target_for(output: StripOutput) -> RouteTarget {
     }
 }
 
-fn connect_clap_detector(
+fn connect_detector(
     source_strip_id: &str,
     source_channel: DetectorChannelPayload,
-    target: &ClapDetectorTargetPayload,
+    target: DetectorTarget,
     registry: &mut GraphRegistry,
     hosted: &HostedInstances,
     ops: &mut Vec<GraphCommand>,
@@ -4712,11 +4875,14 @@ fn connect_clap_detector(
     let destination_route = destination.route_target();
     if registry.would_cycle(source, destination_route) {
         return Err(GraphRefusal::ClosesCycle {
-            command: "connect-clap-detector",
+            command: match target.port {
+                DetectorEndpointPort::Clap(_) => "connect-clap-detector",
+                DetectorEndpointPort::Vst3(_) => "connect-vst3-detector",
+            },
             strip_id: source_strip_id.to_owned(),
         });
     }
-    let binding = hosted.resolve_detector(target)?;
+    let port = hosted.map_detector(&target)?;
     let source_route = source.route_target();
     registry.detector_route = Some(AdmittedDetectorRoute {
         source_strip_id: source_strip_id.to_owned(),
@@ -4734,10 +4900,25 @@ fn connect_clap_detector(
         },
         target: route_target_for(destination_route),
         effect_id: target.engine_plugin_id,
-        port_id: target.port_id,
-        input_layout: binding.layout,
-        input_channel: binding.channel,
+        port,
     })));
+    Ok(())
+}
+
+fn disconnect_detector(
+    target: DetectorTarget,
+    registry: &mut GraphRegistry,
+    ops: &mut Vec<GraphCommand>,
+) -> Result<(), GraphRefusal> {
+    if !registry
+        .detector_route
+        .as_ref()
+        .is_some_and(|route| route.target == target)
+    {
+        return Err(GraphRefusal::DetectorStale);
+    }
+    registry.detector_route = None;
+    ops.push(GraphCommand::SetDetectorRoute(None));
     Ok(())
 }
 
@@ -4989,26 +5170,42 @@ fn map_command(
             source_strip_id,
             source_channel,
             target,
-        } => connect_clap_detector(
+        } => connect_detector(
             source_strip_id,
             *source_channel,
-            target,
+            target.into(),
             registry,
             hosted,
             ops,
         ),
 
-        GraphCommandPayload::DisconnectClapDetector { target } => {
-            if !registry
-                .detector_route
-                .as_ref()
-                .is_some_and(|route| route.target == *target)
-            {
-                return Err(GraphRefusal::DetectorStale);
+        GraphCommandPayload::ConnectVst3Detector {
+            source_strip_id,
+            source_channel,
+            target,
+        } => {
+            if hosted.law == HostedBindingLaw::Offline {
+                return Err(GraphRefusal::DetectorOfflineVst3);
             }
-            registry.detector_route = None;
-            ops.push(GraphCommand::SetDetectorRoute(None));
-            Ok(())
+            connect_detector(
+                source_strip_id,
+                *source_channel,
+                target.into(),
+                registry,
+                hosted,
+                ops,
+            )
+        }
+
+        GraphCommandPayload::DisconnectClapDetector { target } => {
+            disconnect_detector(target.into(), registry, ops)
+        }
+
+        GraphCommandPayload::DisconnectVst3Detector { target } => {
+            if hosted.law == HostedBindingLaw::Offline {
+                return Err(GraphRefusal::DetectorOfflineVst3);
+            }
+            disconnect_detector(target.into(), registry, ops)
         }
 
         GraphCommandPayload::SetTrackOutput { track_id, target } => {
@@ -6550,15 +6747,17 @@ pub async fn apply_graph_commands(
     state: &AppState,
     crumbs: &CrumbsState,
 ) -> Result<Value, String> {
-    apply_live_batch(batch, state, crumbs)
+    let ui = crate::host::plugin_host_requests::registered_ui_thread();
+    apply_live_batch(batch, state, crumbs, ui.as_deref())
         .await
         .map_err(|refusal| refusal.to_string())
 }
 
-async fn apply_live_batch(
+pub(super) async fn apply_live_batch(
     batch: Value,
     state: &AppState,
     crumbs: &CrumbsState,
+    detector_ui: Option<&dyn UiThread>,
 ) -> Result<Value, GraphRefusal> {
     // A batch that does not even deserialize is a refusal, not a transport
     // error: the contract's one failure vocabulary is the `rejected` result,
@@ -6567,6 +6766,35 @@ async fn apply_live_batch(
     let batch = match parse_batch(batch) {
         Ok(batch) => batch,
         Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason.to_string())),
+    };
+
+    let vst3_setup = batch.commands.iter().find_map(|command| match command {
+        GraphCommandPayload::ConnectVst3Detector { target, .. } => Some(target),
+        _ => None,
+    });
+    if vst3_setup.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
+        return result_json(&GraphApplyResultPayload::rejected(
+            GraphRefusal::DetectorVst3Standalone.to_string(),
+        ));
+    }
+    // Ordinary batches can still prepare concurrently with each other. While
+    // VST3 activation releases the graph locks for a UI-thread hop, a normal
+    // graph writer (including Play) refuses promptly instead of racing it or
+    // blocking the UI thread needed by the activation.
+    let (_setup, _batch) = if vst3_setup.is_some() {
+        let Ok(setup) = state.detector_setup.try_write() else {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::DetectorVst3Busy.to_string(),
+            ));
+        };
+        (Some(setup), None)
+    } else {
+        let Ok(batch) = state.detector_setup.try_read() else {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::DetectorVst3Busy.to_string(),
+            ));
+        };
+        (None, Some(batch))
     };
 
     let native_inputs = match native_grinder_inputs(&batch) {
@@ -6611,6 +6839,10 @@ async fn apply_live_batch(
         native_plans.push(plan);
     }
 
+    // A rejected activation rolls back after the engine, registry and material
+    // locks have dropped. The plugin control visit alone crosses the UI hop.
+    let detector_runtime;
+    let mut prepared_detector = None;
     let mut registry_guard = state
         .graph
         .lock()
@@ -6856,11 +7088,43 @@ async fn apply_live_batch(
     // A preview-only batch has nothing to prepare, so its lookup and fence
     // share the same guards. An unrelated batch cannot invalidate an exact
     // release to a Grand Boule it leaves in place.
-    let native_receipts = if preview_only || (has_detector_edit && native_transaction.is_none()) {
+    let native_receipts = if preview_only
+        || (has_detector_edit && native_transaction.is_none() && vst3_setup.is_none())
+    {
         Vec::new()
     } else {
         drop(engine_guard);
         drop(registry_guard);
+        if let Some(target) = vst3_setup {
+            let preparation_target = match hosted.detector_runtime(&target.into()) {
+                Ok(runtime) => runtime,
+                Err(reason) => {
+                    return result_json(
+                        &GraphApplyResultPayload::rejected(reason.to_string())
+                            .reporting_attached_crumbs(
+                                attached_crumbs.named_with(&attached_crumbs_this_batch),
+                            ),
+                    )
+                }
+            };
+            detector_runtime = preparation_target;
+            let preparation = detector_ui
+                .ok_or(GraphRefusal::DetectorUnavailable)
+                .and_then(|ui| {
+                    Vst3DetectorAdmission::begin(&detector_runtime, ui, target.port_identity)
+                });
+            prepared_detector = match preparation {
+                Ok(admission) => Some(admission),
+                Err(reason) => {
+                    return result_json(
+                        &GraphApplyResultPayload::rejected(reason.to_string())
+                            .reporting_attached_crumbs(
+                                attached_crumbs.named_with(&attached_crumbs_this_batch),
+                            ),
+                    )
+                }
+            };
+        }
         let receipts = match &native_transaction {
             None => Vec::new(),
             Some(transaction) => match prepare_native_grinders(
@@ -6931,16 +7195,19 @@ async fn apply_live_batch(
             ));
         }
         if let Some(route) = &working.detector_route {
-            let binding = match hosted.resolve_detector(&route.target) {
-                Ok(binding) => binding,
+            let binding = match &prepared_detector {
+                Some(admission) => admission.binding(),
+                None => hosted.map_detector(&route.target),
+            };
+            let port = match binding {
+                Ok(port) => port,
                 Err(reason) => {
                     return result_json(&GraphApplyResultPayload::rejected(reason.to_string()))
                 }
             };
             for op in mapped.ops.iter_mut().rev() {
                 if let GraphCommand::SetDetectorRoute(Some(route)) = op {
-                    route.input_layout = binding.layout;
-                    route.input_channel = binding.channel;
+                    route.port = port;
                     break;
                 }
             }
@@ -7037,6 +7304,10 @@ async fn apply_live_batch(
                 .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
             );
         }
+    }
+
+    if let Some(admission) = prepared_detector.take() {
+        admission.accept();
     }
 
     samples.residency.record_graph_replacement(
@@ -7661,11 +7932,19 @@ fn render_offline_ops(
     }
     for mut op in ops {
         if let GraphCommand::SetDetectorRoute(Some(route)) = &mut op {
+            let DetectorPort::Clap {
+                port_id,
+                layout,
+                channel,
+            } = &mut route.port
+            else {
+                return Err(GraphRefusal::DetectorOfflineVst3);
+            };
             let binding = plugins
-                .and_then(|plugins| plugins.resolve_clap_detector(route.effect_id, route.port_id))
+                .and_then(|plugins| plugins.resolve_clap_detector(route.effect_id, *port_id))
                 .ok_or(GraphRefusal::DetectorOfflinePort)?;
-            route.input_layout = binding.layout;
-            route.input_channel = binding.channel;
+            *layout = binding.layout;
+            *channel = binding.channel;
         }
         renderer.push(op).map_err(GraphRefusal::OfflineCommand)?;
     }
