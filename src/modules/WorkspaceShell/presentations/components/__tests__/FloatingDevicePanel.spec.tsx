@@ -43,15 +43,19 @@ function openEditor() {
 
 function getTitleWithPointerCapture() {
     const title = screen.getByRole('button', { name: 'Move Sampler panel' });
+    mockPointerCapture(title);
+    return title;
+}
+
+function mockPointerCapture(element: HTMLElement): void {
     const captured = new Set<number>();
-    vi.spyOn(title, 'setPointerCapture').mockImplementation((id) => {
+    vi.spyOn(element, 'setPointerCapture').mockImplementation((id) => {
         captured.add(id);
     });
-    vi.spyOn(title, 'releasePointerCapture').mockImplementation((id) => {
+    vi.spyOn(element, 'releasePointerCapture').mockImplementation((id) => {
         captured.delete(id);
     });
-    Object.defineProperty(title, 'hasPointerCapture', { value: (id: number) => captured.has(id) });
-    return title;
+    Object.defineProperty(element, 'hasPointerCapture', { value: (id: number) => captured.has(id) });
 }
 
 describe('FloatingDevicePanel', () => {
@@ -110,6 +114,114 @@ describe('FloatingDevicePanel', () => {
         fireEvent.keyDown(title, { key: 'Escape', code: 'Escape' });
         expect(panel).not.toBeInTheDocument();
     });
+
+    it.each([
+        { axis: 'width', initial: 1200, clientX: 100, clientY: 0, movedX: 130, movedY: 0 },
+        { axis: 'height', initial: 760, clientX: 0, clientY: 100, movedX: 0, movedY: 130 },
+    ])(
+        'ends a captured $axis resize on the first plain Escape and closes on the next',
+        ({ axis, initial, clientX, clientY, movedX, movedY }) => {
+            vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1568);
+            vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(1000);
+            render(<Workspace />);
+            const panel = openEditor();
+            const separator = screen.getByRole('separator', { name: `Resize Sampler ${axis}` });
+            mockPointerCapture(separator);
+            separator.focus();
+            const pointer = { pointerId: 7, button: 0, isPrimary: true };
+            const escape = { key: 'Escape', code: 'Escape' };
+            fireEvent.pointerDown(separator, { ...pointer, clientX, clientY });
+            expect(separator.hasPointerCapture(7)).toBe(true);
+            fireEvent.keyDown(separator, { ...escape, shiftKey: true });
+            fireEvent.keyDown(separator, { ...escape, repeat: true });
+            fireEvent.blur(separator, { bubbles: true });
+            fireEvent.pointerMove(separator, { ...pointer, clientX: movedX, clientY: movedY });
+            expect(panel).toHaveStyle({ [axis]: `${initial + 30}px` });
+
+            fireEvent.keyDown(separator, escape);
+            expect(panel).toBeInTheDocument();
+            expect(separator).toHaveFocus();
+            expect(separator.hasPointerCapture(7)).toBe(false);
+            fireEvent.pointerMove(separator, { ...pointer, clientX, clientY });
+            expect(panel).toHaveStyle({ [axis]: `${initial + 30}px` });
+            expect(isDragGestureActive()).toBe(false);
+
+            fireEvent.pointerUp(separator, pointer);
+            fireEvent.pointerDown(separator, { ...pointer, clientX, clientY });
+            fireEvent.pointerMove(separator, { ...pointer, clientX: movedX, clientY: movedY });
+            fireEvent.pointerUp(separator, pointer);
+            expect(panel).toHaveStyle({ [axis]: `${initial + 60}px` });
+            fireEvent.keyDown(separator, escape);
+            expect(panel).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus();
+        }
+    );
+
+    it.each(['pointerUp', 'pointerCancel', 'lostPointerCapture', 'blur', 'close'] as const)(
+        'clears only the captured resize on %s',
+        (finish) => {
+            render(<Workspace />);
+            const panel = openEditor();
+            const separator = screen.getByRole('separator', { name: 'Resize Sampler width' });
+            mockPointerCapture(separator);
+            const pointer = { pointerId: 7, button: 0, isPrimary: true };
+            const endForeign = beginDragGesture();
+            try {
+                fireEvent.pointerDown(separator, pointer);
+                fireEvent.pointerCancel(document, { pointerId: 9 });
+                fireEvent.lostPointerCapture(separator, { pointerId: 9 });
+                expect(separator.hasPointerCapture(7)).toBe(true);
+                expect(document.documentElement).toHaveAttribute('data-drag-gesture-active', '2');
+
+                if (finish === 'close') {
+                    fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
+                } else if (finish === 'blur') {
+                    fireEvent.blur(window);
+                } else {
+                    if (finish === 'lostPointerCapture') {
+                        separator.releasePointerCapture(7);
+                    }
+                    fireEvent[finish](separator, pointer);
+                }
+
+                expect(separator.hasPointerCapture(7)).toBe(false);
+                expect(isDragGestureActive()).toBe(true);
+            } finally {
+                endForeign();
+            }
+            expect(isDragGestureActive()).toBe(false);
+            if (finish !== 'close') {
+                fireEvent.keyDown(separator, { key: 'Escape' });
+            }
+            expect(panel).not.toBeInTheDocument();
+        }
+    );
+
+    it.each(['uncaptured pointer', 'secondary pointer', 'mouse', 'keyboard'] as const)(
+        'keeps Escape dismissal after input from %s',
+        (input) => {
+            render(<Workspace />);
+            const panel = openEditor();
+            const separator = screen.getByRole('separator', { name: 'Resize Sampler width' });
+            if (input === 'mouse') {
+                fireEvent.mouseDown(separator, { button: 0 });
+            } else if (input === 'keyboard') {
+                fireEvent.keyDown(separator, { key: 'ArrowRight' });
+            } else {
+                if (input === 'secondary pointer') {
+                    mockPointerCapture(separator);
+                }
+                fireEvent.pointerDown(separator, {
+                    pointerId: 7,
+                    button: 0,
+                    isPrimary: input === 'uncaptured pointer',
+                });
+            }
+
+            fireEvent.keyDown(separator, { key: 'Escape' });
+            expect(panel).not.toBeInTheDocument();
+        }
+    );
 
     it.each(['pointerUp', 'pointerCancel', 'lostPointerCapture', 'blur', 'Escape'] as const)(
         'releases only the title drag on %s',
