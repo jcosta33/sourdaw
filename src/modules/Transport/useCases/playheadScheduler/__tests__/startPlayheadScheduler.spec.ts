@@ -887,9 +887,7 @@ describe('startPlayheadScheduler', () => {
         const worker = schedulerSession.worker as unknown as {
             onmessage: ((event: { data: unknown }) => void) | null;
         };
-        emitSchedulerTick(worker);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await runSchedulerTick(worker);
 
         expect(vi.mocked(scheduleMetronome)).toHaveBeenCalledTimes(1);
         expect(vi.mocked(scheduleMidiNotes)).toHaveBeenCalledTimes(1);

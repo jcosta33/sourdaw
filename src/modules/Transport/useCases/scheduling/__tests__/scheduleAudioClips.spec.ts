@@ -276,7 +276,7 @@ describe('scheduleAudioClips', () => {
         disposeAudioClipScheduling();
     });
 
-    it('maps a rolling clip against the tick frame while clamping to the latest audio time', () => {
+    it('places a future rolling clip on the tick frame after the render clock advances', () => {
         const source = makeFakeSource();
         mockCreateBufferSource.mockReturnValue(source as unknown as AudioBufferSourceNode);
         mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
@@ -296,12 +296,15 @@ describe('scheduleAudioClips', () => {
         mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
         mockResolveClips.mockReturnValue([makeRollingClip()]);
         trackStoreState.value = { tracks: [makeAudioTrack([])] };
-        vi.mocked(getCurrentTime).mockReturnValue(10.2);
+        const sampleRate = 48000;
+        const tickFrame = 480000;
+        const latestFrame = 489600;
+        vi.mocked(getCurrentTime).mockReturnValue(latestFrame / sampleRate);
         scheduleAudioClips(3.9, 4.1, 3.8, new Set(), new Set(), [], defaultTransportState, undefined, false, {
-            rollingSchedulingAnchor: 10,
+            rollingSchedulingAnchor: tickFrame / sampleRate,
         });
-        expect(source.start.mock.calls[0]![0]).toBe(10.2);
-        expect(source.start.mock.calls[0]![1]).toBeCloseTo(0.1, 9);
+        expect(Math.round(source.start.mock.calls[0]![0] * sampleRate)).toBe(latestFrame);
+        expect(Math.round(source.start.mock.calls[0]![1] * sampleRate)).toBe(4800);
     });
 
     it('does not notify when there are no tracks', () => {
