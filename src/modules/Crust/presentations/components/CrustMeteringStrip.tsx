@@ -7,7 +7,7 @@ import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
 import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
-import { Grid, Row } from '#/components/layout';
+import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
 import { grColor, grTextColor } from './crustMeterColors';
@@ -151,54 +151,58 @@ export const CrustMeteringStrip = ({
             </MeterSection>
 
             <MeterSection title="Loudness">
-                <div className="mb-1 flex min-h-10 flex-wrap content-start items-baseline gap-x-1">
-                    <span
-                        className="font-mono font-bold tabular-nums"
-                        style={{ fontSize: 20, color: intColor, letterSpacing: '-0.02em' }}
-                        aria-label={`Integrated LUFS: ${lufsIntegrated.toFixed(1)}`}
-                    >
-                        {lufsIntegrated > -99 ? lufsIntegrated.toFixed(1) : '—'}
-                    </span>
-                    <span className="text-micro text-muted-foreground">LUFS</span>
-                    {targetDiff !== null ? (
+                <Grid gap={1} className="@5xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                    <div className="mb-1 flex min-h-10 flex-wrap content-start items-baseline gap-x-1">
                         <span
-                            className="w-full text-micro font-mono tabular-nums"
-                            style={{
-                                color: targetDiffColor,
-                            }}
+                            className="font-mono font-bold tabular-nums"
+                            style={{ fontSize: 20, color: intColor, letterSpacing: '-0.02em' }}
+                            aria-label={`Integrated LUFS: ${lufsIntegrated.toFixed(1)}`}
                         >
-                            ({targetDiff > 0 ? '+' : ''}
-                            {targetDiff.toFixed(1)})
+                            {lufsIntegrated > -99 ? lufsIntegrated.toFixed(1) : '—'}
                         </span>
-                    ) : null}
-                </div>
+                        <span className="text-micro text-muted-foreground">LUFS</span>
+                        {targetDiff !== null ? (
+                            <span
+                                className="w-full text-micro font-mono tabular-nums"
+                                style={{
+                                    color: targetDiffColor,
+                                }}
+                            >
+                                ({targetDiff > 0 ? '+' : ''}
+                                {targetDiff.toFixed(1)})
+                            </span>
+                        ) : null}
+                    </div>
 
-                <DawPluginReadoutList density="tight">
-                    <DawReadoutRow
-                        label="ST"
-                        value={lufsShortTerm > -99 ? lufsShortTerm.toFixed(1) : '—'}
-                        aria-label={`Short-term LUFS: ${lufsShortTerm.toFixed(1)}`}
-                        labelClassName="text-nano text-muted-foreground/80"
-                        valueClassName="text-[12px] tabular-nums text-foreground/80"
-                    />
-                    <DawReadoutRow
-                        label="MOM"
-                        value={lufsMomentary > -99 ? lufsMomentary.toFixed(1) : '—'}
-                        aria-label={`Momentary LUFS: ${lufsMomentary.toFixed(1)}`}
-                        labelClassName="text-nano text-muted-foreground/80"
-                        valueClassName="text-[12px] tabular-nums text-foreground/80"
-                    />
-                </DawPluginReadoutList>
+                    <Stack gap={0.5} className="min-w-0">
+                        <DawPluginReadoutList density="tight">
+                            <DawReadoutRow
+                                label="ST"
+                                value={lufsShortTerm > -99 ? lufsShortTerm.toFixed(1) : '—'}
+                                aria-label={`Short-term LUFS: ${lufsShortTerm.toFixed(1)}`}
+                                labelClassName="text-nano text-muted-foreground/80"
+                                valueClassName="text-[12px] tabular-nums text-foreground/80"
+                            />
+                            <DawReadoutRow
+                                label="MOM"
+                                value={lufsMomentary > -99 ? lufsMomentary.toFixed(1) : '—'}
+                                aria-label={`Momentary LUFS: ${lufsMomentary.toFixed(1)}`}
+                                labelClassName="text-nano text-muted-foreground/80"
+                                valueClassName="text-[12px] tabular-nums text-foreground/80"
+                            />
+                        </DawPluginReadoutList>
 
-                <div className="mt-1 pt-1 border-t border-border/10">
-                    <DawReadoutRow
-                        label="LRA"
-                        value={`${lra.toFixed(1)} LU`}
-                        aria-label={`Loudness range: ${lra.toFixed(1)} LU`}
-                        labelClassName="text-nano text-muted-foreground/80"
-                        valueClassName="text-dense text-foreground/80"
-                    />
-                </div>
+                        <div className="mt-1 pt-1 border-t border-border/10">
+                            <DawReadoutRow
+                                label="LRA"
+                                value={`${lra.toFixed(1)} LU`}
+                                aria-label={`Loudness range: ${lra.toFixed(1)} LU`}
+                                labelClassName="text-nano text-muted-foreground/80"
+                                valueClassName="text-dense text-foreground/80"
+                            />
+                        </div>
+                    </Stack>
+                </Grid>
             </MeterSection>
 
             <MeterSection

@@ -461,7 +461,7 @@ const SaturationControls = ({ patch, setParam, gestureAuthority, onCancel }: Sec
                 onClick={() => setParam(CRUST_PARAM_IDS.satEnabled, !patch.satEnabled)}
             />
         }
-        className="shrink-0 rounded-[14px] border border-white/8 bg-[linear-gradient(180deg,rgba(212,136,58,0.12),rgba(0,0,0,0.18))] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+        className="shrink-0 rounded-[14px] border border-white/8 bg-[linear-gradient(180deg,rgba(212,136,58,0.12),rgba(0,0,0,0.18))] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] @3xl:grid @3xl:grid-cols-[auto_minmax(0,1fr)] @3xl:items-center @3xl:gap-2 @3xl:p-2"
         titleClassName="text-[var(--color-accent-copper)]"
     >
         <Row wrap gap={2}>

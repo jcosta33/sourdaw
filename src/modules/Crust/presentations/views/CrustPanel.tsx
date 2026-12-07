@@ -101,7 +101,7 @@ const MetricTile = ({ label, value, detail }: { label: string; value: string; de
         value={value}
         detail={detail}
         valueClassName="tabular-nums"
-        detailClassName="min-h-8"
+        detailClassName="min-h-6"
     />
 );
 
@@ -390,8 +390,8 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                 <CrustStyleControls patch={patch} setParam={handleSetParam} />
 
                 <Grid gap={2} className="@3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-                    <Stack gap={2} className="crust-window min-w-0 p-2">
-                        <Row align="stretch" grow gap={2} className="min-h-44">
+                    <Grid gap={2} className="crust-window min-w-0 p-2 @5xl:grid-cols-[minmax(0,1fr)_13rem]">
+                        <Row align="stretch" gap={2} className="min-h-44 min-w-0">
                             <CrustGainStrip
                                 value={patch.gain}
                                 gestureAuthority={numeric.authority('gain')}
@@ -440,7 +440,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                 </div>
                             </Stack>
                         </Row>
-                        <Grid gap={1.5} className="grid-cols-2 @lg:grid-cols-4">
+                        <Grid gap={1.5} className="grid-cols-2 @sm:grid-cols-4 @5xl:grid-cols-2">
                             <MetricTile label="Push" value={`${patch.gain.toFixed(1)} dB`} detail="Input shove" />
                             <MetricTile
                                 label="Shave"
@@ -460,7 +460,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                 }
                             />
                         </Grid>
-                    </Stack>
+                    </Grid>
                     <CrustMeteringStrip
                         grDb={grDb}
                         outputDb={outputDb}
