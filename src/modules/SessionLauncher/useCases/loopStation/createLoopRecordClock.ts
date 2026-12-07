@@ -26,10 +26,11 @@ type ClockPosition = {
 };
 
 export function createLoopRecordClock(context: AudioContext, root: ReturnType<typeof captureProjectRootIdentity>) {
-    const roll = transportStore.value;
-    if (!roll?.isPlaying) {
+    const transport = transportStore.value;
+    if (!transport?.isPlaying) {
         throw new Error('Roll the transport before queuing a loop.');
     }
+    const roll = transport;
     const { loopStart, loopEnd } = roll;
     const tempoChanges = tempoMapStore.value?.changes ?? [];
     const meterChanges = timeSignatureMapStore.value?.changes ?? [];

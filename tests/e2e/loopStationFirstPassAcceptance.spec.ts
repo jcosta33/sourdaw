@@ -558,8 +558,12 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                 if (stamps[slot + 1] !== frame + 1) {
                     throw new Error(`The output witness did not observe frame ${frame}`);
                 }
-                const left = pcm[slot * 6 + channel]!;
-                const right = pcm[slot * 6 + channel + 1]!;
+                const offset = slot * 6 + channel;
+                const left = pcm.at(offset);
+                const right = pcm.at(offset + 1);
+                if (left === undefined || right === undefined) {
+                    throw new Error(`The output witness did not observe both channels at frame ${frame}`);
+                }
                 if (Math.abs(left) < 0.001 && Math.abs(right) < 0.001) {
                     span = undefined;
                     continue;
@@ -608,7 +612,9 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
     expect(measured.launch).toMatchObject({ frames: expected.period, channels: 2, offset: 0 });
 
     expect(measured.input).toHaveLength(3);
-    const [before, insideStart, insideEnd] = measured.input;
+    const before = measured.input.at(0);
+    const insideStart = measured.input.at(1);
+    const insideEnd = measured.input.at(2);
     if (!before || !insideStart || !insideEnd) {
         throw new Error('Missing independently generated stereo PCM before and inside the capture interval');
     }
@@ -626,6 +632,12 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         expect(Math.sign(heard.right)).toBe(Math.sign(input.right));
         expect(heard.left / heard.right).toBeCloseTo(input.left / input.right, 3);
     }
-    expect(measured.output[2]!.from - measured.output[0]!.from).toBe(expected.period);
-    expect(measured.output[3]!.from - measured.output[1]!.from).toBe(expected.period);
+    for (const index of [0, 1]) {
+        const first = measured.output.at(index);
+        const repeat = measured.output.at(index + 2);
+        if (!first || !repeat) {
+            throw new Error(`Missing output marker ${index + 1} in one of the loop passes`);
+        }
+        expect(repeat.from - first.from).toBe(expected.period);
+    }
 });
