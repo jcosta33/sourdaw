@@ -18,6 +18,7 @@ type SampleRowProps = {
     isPlaying: boolean;
     sourceBpmStatus?: SourceBpmStatus;
     onFocus?: () => void;
+    actionTabIndex?: number;
     showBrowserDecodeWarnings: boolean;
     onPlay: () => void;
     onStop: () => void;
@@ -70,6 +71,7 @@ export const SampleRow = ({
     isPlaying,
     sourceBpmStatus,
     onFocus,
+    actionTabIndex,
     showBrowserDecodeWarnings,
     onPlay,
     onStop,
@@ -124,6 +126,7 @@ export const SampleRow = ({
                 variant="bare"
                 size="bare"
                 type="button"
+                tabIndex={actionTabIndex}
                 aria-label={isPlaying ? `Stop ${sample.displayName}` : `Play ${sample.displayName}`}
                 aria-describedby={description && !isPlaying ? descriptionId : undefined}
                 className={cn(
@@ -197,6 +200,7 @@ export const SampleRow = ({
                         variant="bare"
                         size="bare"
                         type="button"
+                        tabIndex={actionTabIndex}
                         data-sample-row-action
                         aria-label={`Add ${sample.displayName} to track`}
                         className="size-3 shrink-0 text-muted-foreground hover:text-accent-cyan"
@@ -215,6 +219,7 @@ export const SampleRow = ({
                     variant="bare"
                     size="bare"
                     type="button"
+                    tabIndex={actionTabIndex}
                     data-sample-row-action
                     aria-label={`Find samples similar to ${sample.displayName}`}
                     className="size-3 shrink-0 text-muted-foreground hover:text-accent-cyan"
@@ -233,6 +238,7 @@ export const SampleRow = ({
                 variant="bare"
                 size="bare"
                 type="button"
+                tabIndex={actionTabIndex}
                 data-sample-row-action
                 aria-pressed={sample.favorite}
                 aria-label={

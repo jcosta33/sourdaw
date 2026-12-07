@@ -695,6 +695,7 @@ export const LibraryBrowser = ({ preview, onAddSample }: LibraryBrowserProps): R
                                     isPlaying={isAuditioning(sample.id)}
                                     sourceBpmStatus={sourceBpmStatus(sample)}
                                     onFocus={() => setActiveIndex(index)}
+                                    actionTabIndex={syncToProjectTempo && index !== listCursor ? -1 : undefined}
                                     showBrowserDecodeWarnings={showBrowserDecodeWarnings}
                                     tabIndex={index === listCursor ? 0 : -1}
                                     onKeyDown={onOptionKeyDown(index)}

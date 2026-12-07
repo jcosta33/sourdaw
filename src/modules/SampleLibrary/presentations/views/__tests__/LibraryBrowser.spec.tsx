@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 
 import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
@@ -249,6 +249,10 @@ describe('LibraryBrowser', () => {
         fireEvent.keyDown(oneShot, { key: 'ArrowDown' });
         const rhythm = screen.getByRole('option', { name: 'Sample C rhythm' });
         expect(rhythm).toHaveFocus();
+        for (const button of within(oneShot).getAllByRole('button')) {
+            expect(button).toHaveAttribute('tabindex', '-1');
+        }
+        expect(screen.getByRole('button', { name: 'Play C rhythm' })).not.toHaveAttribute('tabindex', '-1');
         expect(rhythm).toHaveAccessibleDescription(/source BPM.*unknown/i);
         expect(screen.getByRole('button', { name: 'Play C rhythm' })).toHaveAccessibleDescription(
             /source BPM.*unknown/i
@@ -269,6 +273,7 @@ describe('LibraryBrowser', () => {
         act(() => screen.getByRole('button', { name: 'Play B one shot' }).focus());
         expect(screen.getByRole('spinbutton', { name: 'Source BPM' })).toHaveValue(null);
         fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
+        expect(screen.getByRole('button', { name: 'Play C rhythm' })).not.toHaveAttribute('tabindex', '-1');
         fireEvent.keyDown(oneShot, { key: ' ' });
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample2', buffer);
         expect(mocks.preview.prepareSync).toHaveBeenCalledTimes(2);
