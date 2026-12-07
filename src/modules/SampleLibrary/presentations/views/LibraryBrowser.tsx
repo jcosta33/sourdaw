@@ -17,7 +17,7 @@ import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
-import { getCachedAudioBuffer, type playAudioBufferPreview } from '#/modules/AudioEngine/useCases';
+import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
 import { SAMPLE_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -46,6 +46,7 @@ import { LibraryBrowserToolbar } from '../components/LibraryBrowserToolbar';
 import { LibraryRootCard } from '../components/LibraryRootCard';
 import { SampleRow } from '../components/SampleRow';
 
+import { type LibraryPreview, type PreviewSchedule } from './libraryPreviewTypes';
 import { SpatialMapRenderer } from './SpatialMapRenderer';
 
 function startSampleDrag(
@@ -74,18 +75,6 @@ function startSampleDrag(
     );
     event.dataTransfer.effectAllowed = 'copy';
 }
-
-type PreviewSchedule = NonNullable<Parameters<typeof playAudioBufferPreview>[0]['schedule']>;
-
-type LibraryPreview = {
-    playingId: string | null;
-    gain: number;
-    setGain: (gain: number) => void;
-    prepareSync: (sourceBpm: number) => PreviewSchedule | null;
-    play: (id: string, buffer: AudioBuffer, schedule?: PreviewSchedule) => void;
-    playFile: (id: string, file: File, schedule?: PreviewSchedule) => Promise<void>;
-    stop: () => void;
-};
 
 type LibraryBrowserProps = {
     preview: LibraryPreview;
