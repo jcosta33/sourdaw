@@ -22,6 +22,11 @@ import { trackStore, type Device, type Track } from '#/modules/Arrangement/store
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
+import {
+    rememberClapAuxReturnWitness,
+    resetClapAuxReturnWitnesses,
+    restoreClapAuxReturnFromProject,
+} from '#/modules/Routing/useCases';
 
 import {
     type AudioGraphBackend,
@@ -45,6 +50,7 @@ import {
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
 import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
+import { nativeClapAuxReturnStatusStore } from '../../../stores/nativeClapAuxReturnStatusStore';
 import { audioDeviceStore } from '../../audioDeviceSelection/helpers';
 import { setInputDevice } from '../../audioDeviceSelection/setInputDevice';
 import { startInputMonitoring } from '../../audioRecorder/startInputMonitoring';
@@ -793,6 +799,9 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+    restoreClapAuxReturnFromProject(null);
+    resetClapAuxReturnWitnesses();
+    nativeClapAuxReturnStatusStore.set({ route: null, active: false, reason: null });
     disarmNativeLiveAutomationWriter();
     trackStore.set(null);
     disarmNativeLiveMidiWriter();
@@ -801,6 +810,80 @@ afterEach(() => {
 });
 
 describe('startNativeLiveGraphSession', () => {
+    it.each([true, false])(
+        'settles a native auxiliary return after plugin rebinding and before Play when its arrival is supported = %s',
+        async (ready) => {
+            attachReportedInstancesInStore();
+            mocks.programmeOverride = PLAYING_PROGRAMME;
+            const device = externalPluginDevice('i1');
+            trackStore.set({
+                tracks: [createTrack({ id: 'audio-1', devices: [device] }), createTrack({ id: 'return', kind: 'bus' })],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+            const route = {
+                sourceTrackId: 'audio-1',
+                deviceId: device.id,
+                busId: 'return',
+                direction: 'output',
+                pluginId: 'clap:com.example.reverb',
+                portId: 12,
+            } as const;
+            restoreClapAuxReturnFromProject(route);
+            rememberClapAuxReturnWitness(route, { instanceId: 'i1', layoutWitness: '57', name: 'Return A' });
+            const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+            const parked = { ...rollingReading(0), playing: false, engineIncarnation };
+            mocks.applyGraphCommands
+                .mockResolvedValueOnce({
+                    ...APPLIED,
+                    attachedPlugins: [{ instanceId: 'i1' }],
+                    engineIncarnation,
+                    admittedBatch: 4,
+                })
+                .mockResolvedValueOnce({
+                    ...APPLIED,
+                    engineIncarnation,
+                    admittedBatch: 5,
+                    reports: [{ kind: 'track', id: 'audio-1', deviceIds: [device.id] }],
+                })
+                .mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 6 });
+            vi.mocked(getEngineTransportPosition)
+                .mockResolvedValueOnce({ ...parked, batchesApplied: 5 })
+                .mockResolvedValueOnce({ ...parked, batchesApplied: 6, clapAuxReturnReady: ready });
+
+            const result = await startHeldSession({
+                positionSeconds: 0,
+                transportMaps: FLAT_MAPS,
+                sampleRate: SAMPLE_RATE,
+            });
+
+            expect(result.outcome).toBe('started');
+            expect(topologyBatches()).toHaveLength(2);
+            const [first, rebound, connection, next] = appliedBatches();
+            expect(first?.replaceTopology).toBe(true);
+            expect(rebound?.replaceTopology).toBe(true);
+            expect(connection?.commands).toEqual([
+                {
+                    kind: 'connect-clap-aux-return',
+                    sourceTrackId: 'audio-1',
+                    busId: 'return',
+                    source: { deviceId: device.id, instanceId: 'i1', portId: 12, layoutWitness: '57' },
+                },
+            ]);
+            if (!ready) {
+                expect(next?.commands).toEqual([{ kind: 'disconnect-clap-aux-return' }]);
+                expect(nativeClapAuxReturnStatusStore.value?.reason).toContain('latency alignment');
+            }
+            expect(appliedBatches().at(-1)?.commands).toContainEqual({
+                kind: 'set-transport',
+                playing: true,
+                positionSeconds: 0,
+                locate: false,
+            });
+            expect(nativeClapAuxReturnStatusStore.value?.active).toBe(ready);
+        }
+    );
+
     it('declines in a browser build without sending the engine anything', async () => {
         mocks.availability = {
             available: false,

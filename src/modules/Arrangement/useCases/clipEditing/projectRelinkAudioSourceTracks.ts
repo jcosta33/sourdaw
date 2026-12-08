@@ -501,6 +501,7 @@ const relinkPrefixStepByActionType: {
     elasticToggleMarkerLock: keepTracks,
     elasticSetTool: keepTracks,
     toggleNodeView: keepTracks,
+    setClapAuxReturn: keepTracks,
     setControlSurface: keepTracks,
     addCvOutput: keepTracks,
     removeCvOutput: keepTracks,

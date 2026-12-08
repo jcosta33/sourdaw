@@ -159,6 +159,7 @@ export type NativeGraphWireCommand =
           honorMuted: boolean;
           contributesAudio: boolean;
       }>
+    | Extract<AudioGraphCommand, { kind: 'connect-clap-aux-return' | 'disconnect-clap-aux-return' }>
     | Readonly<{ kind: 'set-track-output'; trackId: string; target: AudioGraphRouteTarget }>
     | Readonly<{
           kind: 'connect-clap-detector';
@@ -639,6 +640,10 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
                 honorMuted: command.honorMuted,
                 contributesAudio: command.contributesAudio,
             };
+        case 'connect-clap-aux-return':
+            return { ...command, source: { ...command.source } };
+        case 'disconnect-clap-aux-return':
+            return { kind: command.kind };
         case 'set-track-output':
             return { kind: 'set-track-output', trackId: command.trackId, target: { ...command.target } };
         case 'add-send':

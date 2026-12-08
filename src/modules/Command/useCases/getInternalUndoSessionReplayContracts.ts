@@ -147,6 +147,18 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
                         validateVersionedCommandArguments('relinkClipAudioSources', action.payload)
                 ) && getHandlerByType('relinkClipAudioSources')?.validateSessionEntry?.(entry) === true,
         },
+        {
+            actionType: 'setClapAuxReturn',
+            operationVersion: 1,
+            role: 'forward',
+            validateArguments: (payload: unknown) => validateVersionedCommandArguments('setClapAuxReturn', payload),
+            validateEntry: (entry) =>
+                [entry.action, entry.inverseAction, entry.redoAction].every(
+                    (action) =>
+                        action?.type === 'setClapAuxReturn' &&
+                        validateVersionedCommandArguments('setClapAuxReturn', action.payload)
+                ),
+        },
         createOwnerEntryReplayContract('deleteTime'),
         ...createVerticalZoomReplayContracts(),
         ...createTransportBarsReplayContracts(),

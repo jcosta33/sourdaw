@@ -107,6 +107,7 @@ export const EXPOSED_COMMANDS = [
     'open_push_transport',
     'parse_scl',
     'provider_gateway_request',
+    'read_clap_aux_outputs',
     'read_file_bytes',
     'read_plugin_tails',
     'register_levain_sample',

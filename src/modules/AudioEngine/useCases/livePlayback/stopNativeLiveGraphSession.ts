@@ -17,6 +17,8 @@
  * before reopening the Web Audio gates.
  */
 
+import { nativeClapAuxReturnStatusStore } from '../../stores/nativeClapAuxReturnStatusStore';
+
 import { abandonNativeLiveGraphSession } from './abandonNativeLiveGraphSession';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
@@ -98,6 +100,16 @@ export function stopNativeLiveGraphSession(
                 abandonNativeLiveGraphSession(describeEngineNotRenderingRefusal(result.reason));
             }
             return { outcome: 'declined', reason: result.reason };
+        }
+        if (
+            nativeClapAuxReturnStatusStore.value?.active &&
+            !(await waitForNativeMonitorFence(
+                result,
+                () => nativeLiveGraphSession.backend === backend,
+                (position) => !position.playing
+            ))
+        ) {
+            return { outcome: 'declined', reason: 'The native transport stop was not witnessed' };
         }
         if (monitorTrackIds.length > 0) {
             const witnessed = await waitForNativeMonitorFence(

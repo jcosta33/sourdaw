@@ -560,6 +560,7 @@ export const macroReplayCreateByActionType: {
     elasticToggleMarkerLock: notAGeneratedCreate,
     elasticSetTool: notAGeneratedCreate,
     toggleNodeView: notAGeneratedCreate,
+    setClapAuxReturn: notAGeneratedCreate,
     setControlSurface: notAGeneratedCreate,
     addCvOutput: notAGeneratedCreate,
     removeCvOutput: notAGeneratedCreate,

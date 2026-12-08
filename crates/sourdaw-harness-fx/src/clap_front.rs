@@ -1,4 +1,4 @@
-//! The CLAP front end: `clap_entry`, a factory with six classes, and the
+//! The CLAP front end: `clap_entry`, a factory with nine classes, and the
 //! extensions the host's process-mode path reads.
 //!
 //! The second class differs only in its `clap.render` answer: it declares a
@@ -10,6 +10,7 @@
 //! parameter that drives it (see [`crate::clap_gui`]). The sixth is an
 //! instrument: no audio input, a note input port, and the note-driven voice of
 //! [`crate::note_voice`] in place of the echo, with no latency and no tail.
+//! The multi-output instrument tags its programme and two stereo returns.
 //!
 //! Every class records the smallest block `activate` promised and the smallest
 //! block `process` was then handed, so a host test can hold one to the other.
@@ -57,6 +58,7 @@ use clap_sys::process::{
 use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::string_sizes::{CLAP_NAME_SIZE, CLAP_PATH_SIZE};
 use clap_sys::version::CLAP_VERSION;
+use std::cell::Cell;
 use std::ffi::{c_char, c_void, CStr};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -82,6 +84,10 @@ pub const CLAP_INSTRUMENT_PLUGIN_ID: &str = "com.sourdaw.harness-fx.instrument";
 pub const CLAP_DETECTOR_PLUGIN_ID: &str = "com.sourdaw.harness-fx.detector";
 pub const CLAP_DETECTOR_PORT_ID: u32 = 47;
 pub const CLAP_ALTERNATE_DETECTOR_PORT_ID: u32 = 93;
+pub const CLAP_AUX_INSTRUMENT_PLUGIN_ID: &str = "com.sourdaw.harness-fx.aux-instrument";
+pub const CLAP_AUX_REORDERED_PLUGIN_ID: &str = "com.sourdaw.harness-fx.aux-reordered";
+pub const CLAP_AUX_A_PORT_ID: u32 = 12;
+pub const CLAP_AUX_B_PORT_ID: u32 = 81;
 /// The `Gain` parameter's id, in both formats.
 pub const GAIN_PARAM_ID: u32 = 0;
 
@@ -92,6 +98,10 @@ static START_REFUSED_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.start-refused\0
 static EDITOR_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.editor\0";
 static INSTRUMENT_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.instrument\0";
 static DETECTOR_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.detector\0";
+static AUX_INSTRUMENT_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.aux-instrument\0";
+static AUX_REORDERED_PLUGIN_ID: &[u8] = b"com.sourdaw.harness-fx.aux-reordered\0";
+static AUX_REORDERED_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Aux Reordered\0";
+static AUX_INSTRUMENT_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Aux Instrument\0";
 static DETECTOR_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Detector\0";
 static PLUGIN_NAME: &[u8] = b"Sourdaw Harness Fx\0";
 static HARD_REALTIME_PLUGIN_NAME: &[u8] = b"Sourdaw Harness Fx Hard Realtime\0";
@@ -171,6 +181,33 @@ static INSTRUMENT_DESCRIPTOR: clap_plugin_descriptor = descriptor(
 static DETECTOR_DESCRIPTOR: clap_plugin_descriptor =
     descriptor(DETECTOR_PLUGIN_ID, DETECTOR_PLUGIN_NAME, &FEATURES);
 
+static AUX_INSTRUMENT_DESCRIPTOR: clap_plugin_descriptor = descriptor(
+    AUX_INSTRUMENT_PLUGIN_ID,
+    AUX_INSTRUMENT_PLUGIN_NAME,
+    &INSTRUMENT_FEATURES,
+);
+
+static AUX_REORDERED_DESCRIPTOR: clap_plugin_descriptor = descriptor(
+    AUX_REORDERED_PLUGIN_ID,
+    AUX_REORDERED_PLUGIN_NAME,
+    &INSTRUMENT_FEATURES,
+);
+
+#[derive(Clone, Copy)]
+enum AuxOutputOrder {
+    ReturnBFirst,
+    ReturnAFirst,
+}
+
+impl AuxOutputOrder {
+    fn outputs(self) -> &'static [InstrumentOutput] {
+        match self {
+            Self::ReturnBFirst => &RETURN_B_FIRST_OUTPUTS,
+            Self::ReturnAFirst => &RETURN_A_FIRST_OUTPUTS,
+        }
+    }
+}
+
 /// One instance, boxed behind `clap_plugin.plugin_data`.
 struct ClapInstance {
     echo: Echo,
@@ -181,6 +218,8 @@ struct ClapInstance {
     /// Whether this is the instrument class, which sounds notes in place of
     /// echoing its input.
     instrument: bool,
+    auxiliary_outputs: Option<AuxOutputOrder>,
+    aux_phase: Cell<u8>,
     detector: bool,
     voice: NoteVoice,
 }
@@ -193,6 +232,7 @@ struct Departures {
     refuses_to_start_processing: bool,
     has_editor: bool,
     instrument: bool,
+    auxiliary_outputs: Option<AuxOutputOrder>,
     detector: bool,
 }
 
@@ -297,7 +337,7 @@ static FACTORY: clap_plugin_factory = clap_plugin_factory {
 };
 
 unsafe extern "C" fn plugin_count(_factory: *const clap_plugin_factory) -> u32 {
-    7
+    9
 }
 
 unsafe extern "C" fn plugin_descriptor(
@@ -312,6 +352,8 @@ unsafe extern "C" fn plugin_descriptor(
         4 => &raw const EDITOR_DESCRIPTOR,
         5 => &raw const INSTRUMENT_DESCRIPTOR,
         6 => &raw const DETECTOR_DESCRIPTOR,
+        7 => &raw const AUX_INSTRUMENT_DESCRIPTOR,
+        8 => &raw const AUX_REORDERED_DESCRIPTOR,
         _ => ptr::null(),
     }
 }
@@ -358,6 +400,20 @@ unsafe extern "C" fn create_plugin(
             ..Departures::default()
         };
         (&raw const INSTRUMENT_DESCRIPTOR, departures)
+    } else if requested == AUX_INSTRUMENT_PLUGIN_ID {
+        let departures = Departures {
+            instrument: true,
+            auxiliary_outputs: Some(AuxOutputOrder::ReturnBFirst),
+            ..Departures::default()
+        };
+        (&raw const AUX_INSTRUMENT_DESCRIPTOR, departures)
+    } else if requested == AUX_REORDERED_PLUGIN_ID {
+        let departures = Departures {
+            instrument: true,
+            auxiliary_outputs: Some(AuxOutputOrder::ReturnAFirst),
+            ..Departures::default()
+        };
+        (&raw const AUX_REORDERED_DESCRIPTOR, departures)
     } else if requested == DETECTOR_PLUGIN_ID {
         let departures = Departures {
             detector: true,
@@ -375,6 +431,8 @@ unsafe extern "C" fn create_plugin(
         process_calls: ProcessCalls::new(departures.fails_a_process_call),
         gui: departures.has_editor.then(|| GuiFixture::new(host)),
         instrument: departures.instrument,
+        auxiliary_outputs: departures.auxiliary_outputs,
+        aux_phase: Cell::new(0),
         detector: departures.detector,
         voice: NoteVoice::new(),
     }));
@@ -729,10 +787,13 @@ unsafe fn render_notes(
         return;
     }
     // SAFETY: the caller guarantees the output table is valid.
-    let output = unsafe { &*process.audio_outputs };
-    if output.data32.is_null() || (output.channel_count as usize) < CHANNELS {
-        return;
-    }
+    let outputs = unsafe {
+        std::slice::from_raw_parts(process.audio_outputs, process.audio_outputs_count as usize)
+    };
+    let tags = instance.auxiliary_outputs.map_or(
+        ORIGINAL_INSTRUMENT_OUTPUT.as_slice(),
+        AuxOutputOrder::outputs,
+    );
     let events = if process.in_events.is_null() {
         None
     } else {
@@ -768,21 +829,36 @@ unsafe fn render_notes(
             // `clap_event_note`.
             let note = unsafe { &*(header as *const clap_event_note) };
             match header_ref.type_ {
-                CLAP_EVENT_NOTE_ON => instance.voice.note_on(note.key, note.velocity as f32),
+                CLAP_EVENT_NOTE_ON => {
+                    instance.voice.note_on(note.key, note.velocity as f32);
+                    instance.aux_phase.set(0);
+                }
                 CLAP_EVENT_NOTE_OFF => instance.voice.note_off(note.key),
                 _ => {}
             }
         }
-        let level = instance.voice.level(instance.echo.gain() as f32);
-        for channel in 0..CHANNELS {
-            // SAFETY: `channel < CHANNELS <= channel_count`, inside the channel table.
-            let entry = unsafe { output.data32.add(channel) };
-            // SAFETY: `entry` is a table slot, as above.
-            let channel_buffer = unsafe { *entry };
-            // SAFETY: `frame < frames_count`.
-            let target = unsafe { channel_buffer.add(frame as usize) };
-            // SAFETY: `target` is inside the output channel buffer.
-            unsafe { *target = level };
+        let mut level = instance.voice.level(instance.echo.gain() as f32);
+        if instance.auxiliary_outputs.is_some() {
+            // A period co-prime to the callback block makes a repeated block audible.
+            let phase = instance.aux_phase.get();
+            instance
+                .aux_phase
+                .set(if phase == 112 { 0 } else { phase + 1 });
+            if phase >= 56 {
+                level = -level;
+            }
+        }
+        for (output, (_, _, tag)) in outputs.iter().zip(tags) {
+            if output.data32.is_null() || (output.channel_count as usize) < CHANNELS {
+                continue;
+            }
+            for (channel, factor) in tag.iter().enumerate() {
+                // SAFETY: the stereo channel table and all frame buffers are live.
+                unsafe {
+                    let samples = *output.data32.add(channel);
+                    *samples.add(frame as usize) = level * factor;
+                }
+            }
         }
     }
 }
@@ -827,12 +903,23 @@ static AUDIO_PORTS: clap_plugin_audio_ports = clap_plugin_audio_ports {
     get: Some(audio_port_get),
 };
 
+type InstrumentOutput = (u32, &'static [u8], [f32; 2]);
+const ORIGINAL_INSTRUMENT_OUTPUT: [InstrumentOutput; 1] = [(0, b"Output\0", [1.0, 1.0])];
+const PROGRAMME_OUTPUT: InstrumentOutput = (0, b"Programme\0", [0.5, -0.25]);
+const RETURN_A: InstrumentOutput = (CLAP_AUX_A_PORT_ID, b"Return A\0", [0.25, 0.5]);
+const RETURN_B: InstrumentOutput = (CLAP_AUX_B_PORT_ID, b"Return B\0", [-0.375, 0.125]);
+const RETURN_B_FIRST_OUTPUTS: [InstrumentOutput; 3] = [PROGRAMME_OUTPUT, RETURN_B, RETURN_A];
+const RETURN_A_FIRST_OUTPUTS: [InstrumentOutput; 3] = [PROGRAMME_OUTPUT, RETURN_A, RETURN_B];
+
 /// One stereo output; an effect has a stereo input as well, an instrument none.
 unsafe extern "C" fn audio_port_count(plugin: *const clap_plugin, is_input: bool) -> u32 {
     // SAFETY: the host passes the plugin it created.
     match unsafe { instance_of(plugin) } {
         Some(instance) if is_input && instance.instrument => 0,
         Some(instance) if is_input && instance.detector => 3,
+        Some(instance) if !is_input => instance
+            .auxiliary_outputs
+            .map_or(1, |order| order.outputs().len() as u32),
         _ => 1,
     }
 }
@@ -847,29 +934,40 @@ unsafe extern "C" fn audio_port_get(
     if info.is_null() || index >= unsafe { audio_port_count(plugin, is_input) } {
         return false;
     }
-    let (id, label, flags, channels, port_type) = match (index, is_input) {
-        (0, true) => (
+    // SAFETY: the host passes the plugin it created.
+    let auxiliary = unsafe { instance_of(plugin) }.and_then(|i| i.auxiliary_outputs);
+    let (id, label, flags, channels, port_type) = match (index, is_input, auxiliary) {
+        (index, false, Some(order)) => {
+            let (id, label, _) = order.outputs()[index as usize];
+            let flags = if index == 0 {
+                CLAP_AUDIO_PORT_IS_MAIN
+            } else {
+                0
+            };
+            (id, label, flags, 2, CLAP_PORT_STEREO)
+        }
+        (0, true, _) => (
             0,
             b"Input\0".as_slice(),
             CLAP_AUDIO_PORT_IS_MAIN,
             2,
             CLAP_PORT_STEREO,
         ),
-        (0, false) => (
+        (0, false, _) => (
             0,
             b"Output\0".as_slice(),
             CLAP_AUDIO_PORT_IS_MAIN,
             2,
             CLAP_PORT_STEREO,
         ),
-        (1, true) => (
+        (1, true, _) => (
             CLAP_ALTERNATE_DETECTOR_PORT_ID,
             b"Alternate detector\0".as_slice(),
             0,
             1,
             CLAP_PORT_MONO,
         ),
-        (2, true) => (
+        (2, true, _) => (
             CLAP_DETECTOR_PORT_ID,
             b"Detector\0".as_slice(),
             0,

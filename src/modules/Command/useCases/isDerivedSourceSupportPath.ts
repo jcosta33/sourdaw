@@ -398,6 +398,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     elasticToggleMarkerLock: noSupportPath,
     elasticSetTool: noSupportPath,
     toggleNodeView: noSupportPath,
+    setClapAuxReturn: noSupportPath,
     setControlSurface: noSupportPath,
     addCvOutput: noSupportPath,
     removeCvOutput: noSupportPath,

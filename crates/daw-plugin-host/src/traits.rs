@@ -845,6 +845,20 @@ pub struct ClapDetectorBinding {
     pub channel: usize,
 }
 
+/// A scratch address in the activated CLAP output layout.
+#[derive(Clone, Copy)]
+pub struct ClapAuxOutputBinding {
+    pub layout: u64,
+    pub channel: usize,
+}
+
+/// One receiving Bus input, with any earlier ordinary contributions intact.
+pub struct ClapAuxOutput<'a> {
+    pub binding: ClapAuxOutputBinding,
+    pub left: &'a mut [f32],
+    pub right: &'a mut [f32],
+}
+
 #[derive(Clone, Copy)]
 pub enum HostedDetectorBinding {
     Clap(ClapDetectorBinding),
@@ -917,6 +931,25 @@ pub trait HostedPluginRuntime: AudioPlugin {
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
         _detector: Option<(HostedDetectorBinding, &[f32])>,
+    ) {
+        self.process_with_midi_and_parameters(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+        );
+    }
+
+    /// Process programme and optionally add a selected stereo CLAP output.
+    fn process_with_clap_aux_output(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        _auxiliary: ClapAuxOutput<'_>,
     ) {
         self.process_with_midi_and_parameters(
             inputs,

@@ -17,7 +17,7 @@ use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::meter::PeakHold;
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
 use crate::playback_windows::{PlaybackWindowReader, PlaybackWindowSource};
-use crate::plugin_slot::{DetectorBinding, DetectorInput};
+use crate::plugin_slot::{ClapAuxOutput, DetectorBinding, DetectorInput};
 use crate::scheduler::StripPeak;
 use triple_buffer::{Input, Output};
 
@@ -1799,6 +1799,23 @@ impl TimelineBus {
     }
 }
 
+/// One auxiliary edge, pre-resolved against the exact activated source layout.
+#[derive(Clone, Copy, Debug)]
+pub struct ClapAuxReturnRoute {
+    pub source_track_id: usize,
+    pub source_effect_id: usize,
+    pub bus_id: usize,
+    pub layout: u64,
+    pub channel: usize,
+}
+
+pub(crate) struct GeneratorMix<'a> {
+    pub scratch_left: &'a mut [f32],
+    pub scratch_right: &'a mut [f32],
+    pub left: &'a mut [f32],
+    pub right: &'a mut [f32],
+}
+
 /// What a track's device chain is run through.
 ///
 /// The effects live in the scheduler's id-addressed table alongside their
@@ -1829,11 +1846,9 @@ pub(crate) trait DeviceChain {
     fn run_generator(
         &mut self,
         effect_id: usize,
-        scratch_left: &mut [f32],
-        scratch_right: &mut [f32],
-        left: &mut [f32],
-        right: &mut [f32],
+        mix: GeneratorMix<'_>,
         frames: usize,
+        auxiliary: Option<ClapAuxOutput<'_>>,
     );
 }
 
@@ -2083,6 +2098,8 @@ pub struct TimelineGraph {
     /// Kahn ready-queue scratch for a mix-order rebuild.
     mix_ready: Vec<usize>,
     detector_route: Option<DetectorRoute>,
+    clap_aux_return: Option<ClapAuxReturnRoute>,
+    clap_aux_return_ready: bool,
     detector_scratch: Vec<f32>,
     master_gain: RampedParam,
     master_fader: MasterFader,
@@ -2135,6 +2152,8 @@ impl TimelineGraph {
             mix_in_degree: Vec::with_capacity(MIX_NODE_CAPACITY),
             mix_ready: Vec::with_capacity(MIX_NODE_CAPACITY),
             detector_route: None,
+            clap_aux_return: None,
+            clap_aux_return_ready: false,
             detector_scratch: vec![0.0; MAX_CALLBACK_FRAMES],
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
@@ -2170,6 +2189,8 @@ impl TimelineGraph {
             mix_in_degree: Vec::new(),
             mix_ready: Vec::new(),
             detector_route: None,
+            clap_aux_return: None,
+            clap_aux_return_ready: false,
             detector_scratch: Vec::new(),
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
@@ -2299,6 +2320,12 @@ impl TimelineGraph {
         }) {
             self.detector_route = None;
         }
+        if self
+            .clap_aux_return
+            .is_some_and(|route| route.source_track_id == id)
+        {
+            self.clap_aux_return = None;
+        }
         let _ = self.rebuild_mix_order();
         Some(track)
     }
@@ -2331,8 +2358,44 @@ impl TimelineGraph {
         }) {
             self.detector_route = None;
         }
+        if self.clap_aux_return.is_some_and(|route| route.bus_id == id) {
+            self.clap_aux_return = None;
+        }
         let _ = self.rebuild_mix_order();
         Some(bus)
+    }
+
+    pub(crate) fn clear_clap_aux_return_for_effect(&mut self, effect_id: usize) {
+        if self
+            .clap_aux_return
+            .is_some_and(|route| route.source_effect_id == effect_id)
+        {
+            self.set_clap_aux_return(None);
+        }
+    }
+
+    pub(crate) fn set_clap_aux_return(&mut self, route: Option<ClapAuxReturnRoute>) {
+        if let Some(route) = route {
+            let source = self.strip_chain(RouteTarget::Track(route.source_track_id));
+            let bus = self.strip_chain(RouteTarget::Bus(route.bus_id));
+            if bus.is_none()
+                || !source.is_some_and(|chain| {
+                    chain.iter().any(|entry| {
+                        entry.effect_id == route.source_effect_id
+                            && entry.kind == DeviceKind::Generator
+                    })
+                })
+            {
+                self.diagnostics.record_unknown_target();
+                return;
+            }
+        }
+        let previous = std::mem::replace(&mut self.clap_aux_return, route);
+        if !self.rebuild_mix_order() {
+            self.clap_aux_return = previous;
+            self.diagnostics.record_routing_cycle_refused();
+            let _ = self.rebuild_mix_order();
+        }
     }
 
     pub(crate) fn clear_detector_for_effect(&mut self, effect_id: usize) {
@@ -2987,6 +3050,18 @@ impl TimelineGraph {
                 &mut visit,
             );
         }
+        if let Some(route) = self
+            .clap_aux_return
+            .filter(|route| strip == RouteTarget::Track(route.source_track_id))
+        {
+            visit_route_target(
+                RouteTarget::Bus(route.bus_id),
+                &self.tracks,
+                &self.buses,
+                track_count,
+                &mut visit,
+            );
+        }
         visit_route_target(output, &self.tracks, &self.buses, track_count, &mut visit);
         for send in sends {
             visit_route_target(
@@ -3037,6 +3112,8 @@ impl TimelineGraph {
             tracks,
             buses,
             mix_order,
+            clap_aux_return,
+            clap_aux_return_ready,
             track_arrival,
             bus_arrival,
             bus_summing_depth,
@@ -3165,6 +3242,32 @@ impl TimelineGraph {
             clamped += usize::from(buses[index].output_delay.set_delay(hold));
         }
 
+        *clap_aux_return_ready = clap_aux_return.is_some_and(|route| {
+            let Some(track_index) = tracks
+                .iter()
+                .position(|track| track.id == route.source_track_id)
+            else {
+                return false;
+            };
+            let Some(bus_index) = buses.iter().position(|bus| bus.id == route.bus_id) else {
+                return false;
+            };
+            let chain = &tracks[track_index].chain;
+            let Some(generator_index) = chain
+                .iter()
+                .position(|entry| entry.effect_id == route.source_effect_id)
+            else {
+                return false;
+            };
+            // Only arrivals up to and including the tap matter. Latency on
+            // an insert downstream of the tap is handled by the usual mix.
+            track_summing_depth[track_index] == 0
+                && bus_summing_depth[bus_index] == 0
+                && chain[..=generator_index]
+                    .iter()
+                    .all(|entry| devices.device_latency(entry.effect_id) == 0)
+        });
+
         *master_summing_depth = master_depth;
         diagnostics.state_pdc_clamped_routes(clamped);
         diagnostics.state_pdc_max_arrival(
@@ -3174,6 +3277,13 @@ impl TimelineGraph {
                 .copied()
                 .fold(master_depth, usize::max),
         );
+    }
+
+    pub(crate) const fn clap_aux_return_ready(&self) -> Option<bool> {
+        match self.clap_aux_return {
+            Some(_) => Some(self.clap_aux_return_ready),
+            None => None,
+        }
     }
 
     /// Fence outstanding source requests at a scheduler discontinuity.
@@ -3233,6 +3343,8 @@ impl TimelineGraph {
             buses,
             mix_order,
             detector_route,
+            clap_aux_return,
+            clap_aux_return_ready,
             detector_scratch,
             scratch_left,
             scratch_right,
@@ -3292,6 +3404,22 @@ impl TimelineGraph {
                     }
 
                     let target = RouteTarget::Track(tracks[index].id);
+                    let auxiliary = clap_aux_return
+                        .filter(|route| {
+                            *clap_aux_return_ready && route.source_track_id == tracks[index].id
+                        })
+                        .and_then(|route| {
+                            let bus = buses.iter_mut().find(|bus| bus.id == route.bus_id)?;
+                            Some((
+                                route.source_effect_id,
+                                ClapAuxOutput {
+                                    layout: route.layout,
+                                    channel: route.channel,
+                                    left: &mut bus.input_left[..frames],
+                                    right: &mut bus.input_right[..frames],
+                                },
+                            ))
+                        });
                     run_device_chain(
                         &tracks[index].chain,
                         devices,
@@ -3305,6 +3433,7 @@ impl TimelineGraph {
                         detector_route
                             .filter(|route| route.target == target)
                             .map(|route| (route, &*detector_scratch)),
+                        auxiliary,
                     );
 
                     {
@@ -3418,6 +3547,7 @@ impl TimelineGraph {
                         detector_route
                             .filter(|route| route.target == target)
                             .map(|route| (route, &*detector_scratch)),
+                        None,
                     );
 
                     // Solo-in-place, ahead of both send taps, matching the
@@ -3689,6 +3819,7 @@ fn render_track_source(
 /// so the strip's own material has to leave the device that late as well. That
 /// is what makes the summed declared latency of a chain the arrival its strip
 /// really has.
+#[allow(clippy::too_many_arguments)]
 fn run_device_chain(
     chain: &[ChainEntry],
     devices: &mut impl DeviceChain,
@@ -3697,6 +3828,7 @@ fn run_device_chain(
     right: &mut [f32],
     (generator_left, generator_right): (&mut [f32], &mut [f32]),
     detector: Option<(DetectorRoute, &[f32])>,
+    mut auxiliary: Option<(usize, ClapAuxOutput<'_>)>,
 ) {
     for entry in chain {
         match entry.kind {
@@ -3712,13 +3844,24 @@ fn run_device_chain(
             DeviceKind::Generator => {
                 generator_left.fill(0.0);
                 generator_right.fill(0.0);
+                let auxiliary = if auxiliary
+                    .as_ref()
+                    .is_some_and(|(effect_id, _)| *effect_id == entry.effect_id)
+                {
+                    auxiliary.take().map(|(_, output)| output)
+                } else {
+                    None
+                };
                 devices.run_generator(
                     entry.effect_id,
-                    generator_left,
-                    generator_right,
-                    left,
-                    right,
+                    GeneratorMix {
+                        scratch_left: generator_left,
+                        scratch_right: generator_right,
+                        left,
+                        right,
+                    },
                     frames,
+                    auxiliary,
                 );
                 sum_into(left, generator_left);
                 sum_into(right, generator_right);
@@ -4059,11 +4202,9 @@ mod tests {
         fn run_generator(
             &mut self,
             _effect_id: usize,
-            _scratch_left: &mut [f32],
-            _scratch_right: &mut [f32],
-            _left: &mut [f32],
-            _right: &mut [f32],
+            _mix: GeneratorMix<'_>,
             _frames: usize,
+            _auxiliary: Option<ClapAuxOutput<'_>>,
         ) {
         }
     }
@@ -4108,11 +4249,13 @@ mod tests {
         fn run_generator(
             &mut self,
             effect_id: usize,
-            scratch_left: &mut [f32],
-            scratch_right: &mut [f32],
-            _left: &mut [f32],
-            _right: &mut [f32],
+            GeneratorMix {
+                scratch_left,
+                scratch_right,
+                ..
+            }: GeneratorMix<'_>,
             frames: usize,
+            _auxiliary: Option<ClapAuxOutput<'_>>,
         ) {
             if effect_id != self.generator_id {
                 return;

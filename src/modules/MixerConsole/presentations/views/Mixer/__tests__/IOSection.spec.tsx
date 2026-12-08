@@ -1,7 +1,11 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { executeAppAction } from '#/modules/Command/useCases';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
+import { executeAppAction, executeUserAppAction } from '#/modules/Command/useCases';
+import { listClapAuxOutputs } from '#/modules/PluginHost/useCases';
+import { resetClapAuxReturnWitnesses } from '#/modules/Routing/useCases';
 
 import { IOSection } from '../IOSection';
 
@@ -14,6 +18,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeAppAction: vi.fn(),
+    executeUserAppAction: vi.fn(),
+}));
+
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
+    listClapAuxOutputs: vi.fn(),
 }));
 
 vi.mock('../../../hooks/useTracks', () => ({
@@ -63,11 +73,88 @@ const makeBus = (overrides: Partial<Track> = {}): Track => ({
     ...overrides,
 });
 
+function seedAuxReturnTracks() {
+    const source = createTrack({ id: 'keys', name: 'Keys', kind: 'midi', withoutDefaultDevice: true });
+    const device = {
+        id: 'instrument',
+        name: 'Harness',
+        type: 'external-plugin',
+        bypassed: false,
+        parameterValues: {},
+        externalPluginId: 'clap-harness',
+        externalInstanceId: 'loaded',
+    };
+    const bus = createTrack({ id: 'bus-1', name: 'Bus', kind: 'bus' });
+    const loadSource = (instanceId: string) => {
+        const tracks = [{ ...source, devices: [{ ...device, externalInstanceId: instanceId }] }, bus];
+        mocks.tracks = tracks;
+        trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+    };
+    loadSource('loaded');
+    return { bus, loadSource };
+}
+
 describe('IOSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(executeAppAction).mockResolvedValue(undefined);
         mocks.tracks = [];
+        trackStore.set(null);
+        resetClapAuxReturnWitnesses();
+    });
+
+    it('selects a named auxiliary output from the Bus In control by keyboard', async () => {
+        const { bus } = seedAuxReturnTracks();
+        vi.mocked(listClapAuxOutputs).mockResolvedValue({
+            outputs: [{ portId: 12, name: 'Return A', layoutWitness: '57' }],
+            reason: null,
+        });
+
+        render(<IOSection track={bus} />);
+        const input = screen.getByRole('button', { name: 'Bus input routing' });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        const output = await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A' });
+        await act(async () => fireEvent.keyDown(output, { key: 'Enter' }));
+        await vi.waitFor(() =>
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'setClapAuxReturn',
+                payload: {
+                    route: {
+                        busId: 'bus-1',
+                        sourceTrackId: 'keys',
+                        deviceId: 'instrument',
+                        pluginId: 'clap-harness',
+                        direction: 'output',
+                        portId: 12,
+                    },
+                    expectedRoute: null,
+                },
+            })
+        );
+    });
+
+    it('shows why an output from a replaced instance cannot be selected', async () => {
+        const { bus, loadSource } = seedAuxReturnTracks();
+        const live = { outputs: [{ portId: 12, name: 'Return A', layoutWitness: '57' }], reason: null };
+        const read = Promise.withResolvers<Awaited<ReturnType<typeof listClapAuxOutputs>>>();
+        const reading = Promise.withResolvers<void>();
+        vi.mocked(listClapAuxOutputs)
+            .mockResolvedValueOnce(live)
+            .mockImplementationOnce(() => {
+                reading.resolve();
+                return read.promise;
+            });
+
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+        const output = await screen.findByRole('menuitem', { name: 'Keys / Harness / Return A' });
+        fireEvent.click(output);
+        await reading.promise;
+        loadSource('same-class-replacement');
+        await act(async () => read.resolve(live));
+
+        expect(await screen.findByRole('status')).toHaveTextContent('The selected CLAP output changed');
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('shows "MIDI In" for a midi track and "Default" for an audio track', () => {

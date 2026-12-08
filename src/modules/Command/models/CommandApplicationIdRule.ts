@@ -383,6 +383,7 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     elasticToggleMarkerLock: noApplicationIdRule,
     elasticSetTool: noApplicationIdRule,
     toggleNodeView: noApplicationIdRule,
+    setClapAuxReturn: noApplicationIdRule,
     setControlSurface: noApplicationIdRule,
     addCvOutput: noApplicationIdRule,
     removeCvOutput: noApplicationIdRule,

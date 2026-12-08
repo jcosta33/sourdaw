@@ -431,6 +431,7 @@ const projectClipActionByActionType: {
     elasticToggleMarkerLock: keepState,
     elasticSetTool: keepState,
     toggleNodeView: keepState,
+    setClapAuxReturn: keepState,
     setControlSurface: keepState,
     addCvOutput: keepState,
     removeCvOutput: keepState,

@@ -461,6 +461,7 @@ const plannedBusByActionType: {
     elasticToggleMarkerLock: unchangedBus,
     elasticSetTool: unchangedBus,
     toggleNodeView: unchangedBus,
+    setClapAuxReturn: unchangedBus,
     setControlSurface: unchangedBus,
     addCvOutput: unchangedBus,
     removeCvOutput: unchangedBus,

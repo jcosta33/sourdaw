@@ -120,6 +120,7 @@ import { rollNativeSessionTransport } from './rollNativeSessionTransport';
 import { sendNativeGrinderNeuralPatch } from './sendNativeGrinderNeuralPatch';
 import { startNativeEnginePlayheadFeed } from './startNativeEnginePlayheadFeed';
 import { projectStripCarriers, type StripCarrier } from './stripCarriers';
+import { admitNativeClapAuxReturn } from './admitNativeClapAuxReturn';
 import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 import { startNativeEngineLivenessWatch } from './watchNativeEngineLiveness';
 import { watchNativePluginAttachments } from './watchNativePluginAttachments';
@@ -969,6 +970,7 @@ async function settleInputMonitorStart(input: {
             rebound = fallback;
         }
     }
+    await admitNativeClapAuxReturn(prepared.backend, rebound.result);
     reconcileStartedCarriers(prepared, rebound.commands, installed);
     const abandonedReason = await installRolledSession({
         session,

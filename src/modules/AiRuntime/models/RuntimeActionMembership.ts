@@ -261,6 +261,7 @@ const runtimeActionMembershipByActionType = {
     toggleControlRoomMono: true,
     toggleLoopRecord: true,
     toggleNodeView: true,
+    setClapAuxReturn: false,
     togglePunchRecording: true,
     toggleScratchPad: true,
     toggleUndoTree: true,

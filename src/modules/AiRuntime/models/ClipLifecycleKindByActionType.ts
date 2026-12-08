@@ -381,6 +381,7 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     elasticToggleMarkerLock: 'none',
     elasticSetTool: 'none',
     toggleNodeView: 'none',
+    setClapAuxReturn: 'none',
     setControlSurface: 'none',
     addCvOutput: 'none',
     removeCvOutput: 'none',

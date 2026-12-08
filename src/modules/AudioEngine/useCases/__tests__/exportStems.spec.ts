@@ -13,6 +13,8 @@ import { configureOfflinePpqEndpointProjection } from '../configureOfflinePpqEnd
 import { exportStems } from '../exportStems';
 import { clearAllReportedLatency } from '../latencyCompensation/compensation/externalLatencyRegistry';
 import { reportLatency } from '../latencyCompensation/compensation/reportLatency';
+import { captureOfflineRenderInput } from '../offlineRender/captureOfflineRenderInput';
+import { type OfflineRenderProjectSource } from '../offlineRender/OfflineRenderSource';
 import { acquireRenderLock } from '../offlineRender/acquireRenderLock';
 import { cancelExport } from '../offlineRender/exportCancellation';
 import { exportCancellationState } from '../offlineRender/exportCancellationState';
@@ -52,6 +54,7 @@ const offlineRenderMocks = vi.hoisted(() => ({
     resolveRenderContext: vi.fn(),
     scheduleTrackClips: vi.fn(),
     sidechainStore: { value: { routes: [] as Array<Record<string, unknown>> } },
+    clapAuxReturnStore: { value: { route: null as import('#/modules/Routing/events').ClapAuxReturn | null } },
     connectOfflineSidechainRoutes: vi.fn(),
     prepareOfflineSidechainCompressor: vi.fn(() => Promise.resolve()),
     getSidechainKeyDelay: vi.fn(() => 0),
@@ -146,6 +149,7 @@ vi.mock('../offlineRender/resolveRenderContext', () => ({
 
 vi.mock('#/modules/Routing/stores', () => ({
     sidechainStore: offlineRenderMocks.sidechainStore,
+    clapAuxReturnStore: offlineRenderMocks.clapAuxReturnStore,
 }));
 
 vi.mock('../../repositories/offlineRouting/connectOfflineSidechainRoutes', () => ({
@@ -251,6 +255,46 @@ function createFakeStemContext(finishOnResume = true): FakeStemContext {
         },
     };
 }
+
+const clapAuxReturn = {
+    busId: 'receiving-bus',
+    sourceTrackId: 'keys',
+    deviceId: 'generator',
+    pluginId: 'clap',
+    direction: 'output',
+    portId: 12,
+} as const;
+
+it('refuses stems while the live project includes an unsupported return', async () => {
+    offlineRenderMocks.clapAuxReturnStore.value.route = clapAuxReturn;
+    try {
+        await expect(exportStems(4)).rejects.toThrow('Audio export cannot include the CLAP auxiliary return');
+    } finally {
+        offlineRenderMocks.clapAuxReturnStore.value.route = null;
+    }
+});
+
+it('refuses mixdown against the selected captured project even when the current project has no return', () => {
+    const project: OfflineRenderProjectSource = {
+        tracks: null,
+        midi: null,
+        transport: null,
+        tempoMap: null,
+        timeSignatureMap: null,
+        automationLanes: [],
+        takeLanes: null,
+        gainEnvelopes: {},
+        sidechainRoutes: [],
+        vcaGroups: [],
+        grooveTemplates: null,
+        chordTrack: null,
+        yeastProcessorsByDevice: {},
+        clapAuxReturn,
+    };
+    expect(() => captureOfflineRenderInput({ durationBeats: 4 }, { project })).toThrow(
+        'Audio export cannot include the CLAP auxiliary return'
+    );
+});
 
 describe('exportStems', () => {
     beforeEach(() => {

@@ -476,6 +476,7 @@ const lowerByActionType: {
     elasticToggleMarkerLock: cloneForReplay,
     elasticSetTool: cloneForReplay,
     toggleNodeView: cloneForReplay,
+    setClapAuxReturn: cloneForReplay,
     setControlSurface: cloneForReplay,
     addCvOutput: cloneForReplay,
     removeCvOutput: cloneForReplay,

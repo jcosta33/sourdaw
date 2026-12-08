@@ -1,3 +1,4 @@
+import { isClapAuxReturn } from '#/modules/Routing/stores';
 import { isValidTakePlacement } from '#/modules/Arrangement/stores';
 import {
     isChordTrackState,
@@ -21,6 +22,7 @@ import {
     type ProjectMeta,
     type ProjectMarker,
     type ProjectMidi,
+    type ProjectClapAuxReturn,
     type ProjectSidechainRoute,
     type ProjectTakeLaneStoreState,
     type ProjectTempoMap,
@@ -65,6 +67,7 @@ export type HydratableProjectData = {
     timeSignatureMap?: ProjectTimeSignatureMap;
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
+    clapAuxReturn?: ProjectClapAuxReturn;
     arrangements?: HydratableArrangementSnapshot[];
     activeArrangementId?: string;
     audioBuffers?: Record<string, ProjectExportedAudioBuffer>;
@@ -961,6 +964,9 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
         value.sidechainRoutes !== undefined &&
         (!Array.isArray(value.sidechainRoutes) || !value.sidechainRoutes.every(isSidechainRoute))
     ) {
+        return false;
+    }
+    if (value.clapAuxReturn !== undefined && !isClapAuxReturn(value.clapAuxReturn)) {
         return false;
     }
     if (value.adjustmentLayers !== undefined && !isAdjustmentLayers(value.adjustmentLayers)) {

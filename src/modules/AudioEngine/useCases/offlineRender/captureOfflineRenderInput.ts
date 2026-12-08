@@ -8,6 +8,7 @@ import { projectDeviceForNativeBody } from '../livePlayback/projectDeviceForNati
 import { captureOfflineRenderRuntimeInput } from './captureOfflineRenderRuntimeInput';
 import { captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { type OfflineRenderProjectSource, type OfflineRenderRuntimeSource } from './OfflineRenderSource';
+import { refuseUnsupportedClapAuxReturn } from './refuseUnsupportedClapAuxReturn';
 import { resolveHistoryAwareRenderContext } from './resolveHistoryAwareRenderContext';
 import { type OfflineRenderOptions } from './types';
 
@@ -22,6 +23,7 @@ export function captureOfflineRenderInput(
         );
     }
     const project = source === undefined ? undefined : structuredClone(source.project);
+    refuseUnsupportedClapAuxReturn(project);
     const sampleRate = options.sampleRate ?? 44_100;
     const resolved = resolveHistoryAwareRenderContext(
         { ...options, sampleRate, startBeat: options.startBeat ?? 0, tailSeconds: options.tailSeconds ?? 0 },

@@ -455,6 +455,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     elasticToggleMarkerLock: noHandlerMintedIds,
     elasticSetTool: noHandlerMintedIds,
     toggleNodeView: noHandlerMintedIds,
+    setClapAuxReturn: noHandlerMintedIds,
     setControlSurface: noHandlerMintedIds,
     addCvOutput: noHandlerMintedIds,
     removeCvOutput: noHandlerMintedIds,

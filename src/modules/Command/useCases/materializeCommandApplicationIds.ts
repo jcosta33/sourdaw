@@ -544,6 +544,7 @@ const applicationIdMaterializerByActionType: {
     elasticToggleMarkerLock: materializeByIdRule,
     elasticSetTool: materializeByIdRule,
     toggleNodeView: materializeByIdRule,
+    setClapAuxReturn: materializeByIdRule,
     setControlSurface: materializeByIdRule,
     addCvOutput: materializeByIdRule,
     removeCvOutput: materializeByIdRule,

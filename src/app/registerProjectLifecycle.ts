@@ -22,7 +22,11 @@ import { resetLevainForProject } from '#/modules/Levain/useCases';
 import { hydrateGrooveTemplates, replaceChordTrackState, resetMidiStoreForProject } from '#/modules/MIDI/useCases';
 import { projectLifecycleRegistry, resetProjectStoresForProject } from '#/modules/Project/useCases';
 import { resetProofForProject } from '#/modules/Proof/useCases';
-import { setSidechainRoutes } from '#/modules/Routing/useCases';
+import {
+    resetClapAuxReturnWitnesses,
+    restoreClapAuxReturnFromProject,
+    setSidechainRoutes,
+} from '#/modules/Routing/useCases';
 import { resetLoopStationForProject } from '#/modules/SessionLauncher/useCases';
 import { resetToasterForProject } from '#/modules/Toaster/useCases';
 import {
@@ -141,8 +145,16 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
         { module: 'ControlSurface', hydrateFromProjectData: (data) => restoreMidiLearnSnapshot(data.midiLearn) },
         {
             module: 'Routing',
-            resetForProject: () => setSidechainRoutes([]),
-            hydrateFromProjectData: (data) => setSidechainRoutes(data.sidechainRoutes ?? []),
+            resetForProject: () => {
+                setSidechainRoutes([]);
+                resetClapAuxReturnWitnesses();
+                restoreClapAuxReturnFromProject(null);
+            },
+            hydrateFromProjectData: (data) => {
+                setSidechainRoutes(data.sidechainRoutes ?? []);
+                resetClapAuxReturnWitnesses();
+                restoreClapAuxReturnFromProject(data.clapAuxReturn ?? null);
+            },
         },
         { module: 'Gluten', resetForProject: () => resetGlutenForProject() },
         { module: 'Fermenter', resetForProject: () => resetFermenterForProject() },

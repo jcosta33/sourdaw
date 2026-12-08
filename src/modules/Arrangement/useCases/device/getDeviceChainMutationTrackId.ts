@@ -409,6 +409,7 @@ export const deviceChainMutationTrackIdByActionType: {
     elasticToggleMarkerLock: noMutatedTrack,
     elasticSetTool: noMutatedTrack,
     toggleNodeView: noMutatedTrack,
+    setClapAuxReturn: noMutatedTrack,
     setControlSurface: noMutatedTrack,
     addCvOutput: noMutatedTrack,
     removeCvOutput: noMutatedTrack,

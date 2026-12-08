@@ -403,6 +403,7 @@ export const legacyRangeRemovalByActionType: {
     elasticToggleMarkerLock: notLegacyRangeWrite,
     elasticSetTool: notLegacyRangeWrite,
     toggleNodeView: notLegacyRangeWrite,
+    setClapAuxReturn: notLegacyRangeWrite,
     setControlSurface: notLegacyRangeWrite,
     addCvOutput: notLegacyRangeWrite,
     removeCvOutput: notLegacyRangeWrite,

@@ -443,6 +443,7 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     elasticToggleMarkerLock: defaultPolicy,
     elasticSetTool: defaultPolicy,
     toggleNodeView: defaultPolicy,
+    setClapAuxReturn: defaultPolicy,
     setControlSurface: defaultPolicy,
     addCvOutput: defaultPolicy,
     removeCvOutput: defaultPolicy,

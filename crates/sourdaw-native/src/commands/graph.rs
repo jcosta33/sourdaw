@@ -185,12 +185,12 @@ use daw_engine::scheduler::{
     TIMELINE_CHAIN_SLOT_BUDGET,
 };
 use daw_engine::timeline::{
-    AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClipFade,
-    ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow, DetectorPort, DetectorRoute,
-    DetectorSourceChannel, DeviceKind, DeviceParam, DeviceParamTarget, RampShape, RouteTarget,
-    TimelineBus, TimelineClip, TimelineRtDiagnosticsSnapshot, TimelineTrack,
-    AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES,
-    MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
+    AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry,
+    ClapAuxReturnRoute, ClipFade, ClipPassScope, ClipPlacement, ClipPlayback, ClipWindow,
+    DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, DeviceParam, DeviceParamTarget,
+    RampShape, RouteTarget, TimelineBus, TimelineClip, TimelineRtDiagnosticsSnapshot,
+    TimelineTrack, AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES,
+    MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 use daw_engine::GraphBatchError;
 use daw_plugin_host::traits::Vst3LiveAudioPortId;
@@ -468,13 +468,22 @@ pub enum GraphCommandPayload {
         target: RouteTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
+    ConnectClapAuxReturn {
+        source_track_id: String,
+        bus_id: String,
+        source: ClapAuxSourcePayload,
+    },
+    DisconnectClapAuxReturn,
+    #[serde(rename_all = "camelCase")]
     ConnectClapDetector {
         source_strip_id: String,
         source_channel: DetectorChannelPayload,
         target: ClapDetectorTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
-    DisconnectClapDetector { target: ClapDetectorTargetPayload },
+    DisconnectClapDetector {
+        target: ClapDetectorTargetPayload,
+    },
     #[serde(rename_all = "camelCase")]
     ConnectVst3Detector {
         source_strip_id: String,
@@ -482,11 +491,18 @@ pub enum GraphCommandPayload {
         target: Vst3DetectorTargetPayload,
     },
     #[serde(rename_all = "camelCase")]
-    DisconnectVst3Detector { target: Vst3DetectorTargetPayload },
+    DisconnectVst3Detector {
+        target: Vst3DetectorTargetPayload,
+    },
     #[serde(rename_all = "camelCase")]
-    SetTrackInputMonitoring { track_id: String, enabled: bool },
+    SetTrackInputMonitoring {
+        track_id: String,
+        enabled: bool,
+    },
     #[serde(rename_all = "camelCase")]
-    ReleaseTrackInputCarrier { track_id: String },
+    ReleaseTrackInputCarrier {
+        track_id: String,
+    },
     #[serde(rename_all = "camelCase")]
     AddSend {
         track_id: String,
@@ -495,7 +511,10 @@ pub enum GraphCommandPayload {
         level: f64,
     },
     #[serde(rename_all = "camelCase")]
-    RemoveSend { track_id: String, bus_id: String },
+    RemoveSend {
+        track_id: String,
+        bus_id: String,
+    },
     #[serde(rename_all = "camelCase")]
     InsertDevice {
         track_id: String,
@@ -503,9 +522,15 @@ pub enum GraphCommandPayload {
         index: u32,
     },
     #[serde(rename_all = "camelCase")]
-    RemoveDevice { track_id: String, device_id: String },
+    RemoveDevice {
+        track_id: String,
+        device_id: String,
+    },
     #[serde(rename_all = "camelCase")]
-    SetStripVcaMultiplier { track_id: String, multiplier: f64 },
+    SetStripVcaMultiplier {
+        track_id: String,
+        multiplier: f64,
+    },
     #[serde(rename_all = "camelCase")]
     WriteParameter {
         target: StripParameterTargetPayload,
@@ -742,13 +767,17 @@ pub enum GraphCommandPayload {
         to_time: Option<f64>,
     },
     #[serde(rename_all = "camelCase")]
-    ScheduleClip { playback: ClipPlaybackPayload },
+    ScheduleClip {
+        playback: ClipPlaybackPayload,
+    },
     /// Take every clip this registry scheduled off a track strip, so a
     /// producer can re-place a strip's programme in the same batch — the
     /// loop region moving under a running play re-cuts every compensated clip
     /// at its seam.
     #[serde(rename_all = "camelCase")]
-    ClearClips { track_id: String },
+    ClearClips {
+        track_id: String,
+    },
     #[serde(rename_all = "camelCase")]
     SetTransport {
         playing: bool,
@@ -775,7 +804,9 @@ pub enum GraphCommandPayload {
     /// batch — and because the cutover has to be expressible on a session
     /// that is already rolling.
     #[serde(rename_all = "camelCase")]
-    SetMonitorShadow { shadowed: bool },
+    SetMonitorShadow {
+        shadowed: bool,
+    },
     /// The master fader, as a linear amplitude on the same scale a strip's
     /// `gain` uses (`1.0` is unity, and the ceiling is the fader's headroom
     /// rather than unity). Session-level like the monitor gate: it addresses
@@ -784,7 +815,9 @@ pub enum GraphCommandPayload {
     /// engine takes it as a target to approach rather than as a change stamped
     /// at a frame.
     #[serde(rename_all = "camelCase")]
-    SetMasterGain { gain: f64 },
+    SetMasterGain {
+        gain: f64,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -924,6 +957,15 @@ pub struct ModAssignmentPayload {
 pub enum DetectorChannelPayload {
     Left,
     Right,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClapAuxSourcePayload {
+    device_id: String,
+    instance_id: String,
+    port_id: u32,
+    layout_witness: String,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -1955,6 +1997,7 @@ pub struct GraphRegistry {
     input_monitor_tracks: HashSet<usize>,
     devices: HashMap<String, DeviceEntry>,
     detector_route: Option<AdmittedDetectorRoute>,
+    clap_aux_return: Option<ClapAuxReturnRoute>,
     track_count: usize,
     bus_count: usize,
     next_node_id: usize,
@@ -1988,6 +2031,7 @@ impl Default for GraphRegistry {
             input_monitor_tracks: HashSet::new(),
             devices: HashMap::new(),
             detector_route: None,
+            clap_aux_return: None,
             track_count: 0,
             bus_count: 0,
             next_node_id: 1,
@@ -2167,6 +2211,12 @@ impl GraphRegistry {
                     }
                 }
             }
+            if let Some(route) = self
+                .clap_aux_return
+                .filter(|route| route.source_track_id == next_native)
+            {
+                stack.push(StripOutput::Bus(route.bus_id));
+            }
             // A bus's sends are edges exactly as a track's are.
             for bus_id in &next.send_bus_ids {
                 let Some(bus) = self.strips.get(bus_id) else {
@@ -2225,6 +2275,15 @@ impl GraphRegistry {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn clear_clap_aux_return_for_effect(&mut self, effect_id: usize) {
+        if self
+            .clap_aux_return
+            .is_some_and(|route| route.source_effect_id == effect_id)
+        {
+            self.clap_aux_return = None;
+        }
     }
 
     pub(crate) fn clear_detector_for_effect(&mut self, effect_id: usize) {
@@ -2286,6 +2345,7 @@ impl GraphRegistry {
         self.input_monitor_tracks.clear();
         self.devices.clear();
         self.detector_route = None;
+        self.clap_aux_return = None;
         self.track_count = 0;
         self.bus_count = 0;
         self.automation_pending.clear();
@@ -2352,6 +2412,7 @@ impl GraphRegistry {
     /// stands once the release actually commits.
     pub(crate) fn release_engine_plugin(&mut self, engine_plugin_id: usize) -> EngineReleaseResult {
         self.clear_detector_for_effect(engine_plugin_id);
+        self.clear_clap_aux_return_for_effect(engine_plugin_id);
         let mut released: Vec<String> = self
             .devices
             .iter()
@@ -4726,6 +4787,14 @@ impl Drop for Vst3DetectorAdmission<'_> {
     }
 }
 
+fn is_clap_aux_return_edit(command: &GraphCommandPayload) -> bool {
+    matches!(
+        command,
+        GraphCommandPayload::ConnectClapAuxReturn { .. }
+            | GraphCommandPayload::DisconnectClapAuxReturn
+    )
+}
+
 fn is_detector_edit(command: &GraphCommandPayload) -> bool {
     matches!(
         command,
@@ -4890,6 +4959,71 @@ const fn route_target_for(output: StripOutput) -> RouteTarget {
         StripOutput::Track(native_id) => RouteTarget::Track(native_id),
         StripOutput::Bus(native_id) => RouteTarget::Bus(native_id),
     }
+}
+
+fn connect_clap_aux_return(
+    source_track_id: &str,
+    bus_id: &str,
+    source: &ClapAuxSourcePayload,
+    registry: &mut GraphRegistry,
+    hosted: &HostedInstances,
+) -> Result<ClapAuxReturnRoute, GraphRefusal> {
+    let track = registry
+        .strips
+        .get(source_track_id)
+        .filter(|track| track.kind == StripKind::Track && track.contributes_audio)
+        .ok_or(GraphRefusal::ClapAuxEndpoint)?;
+    let bus = registry
+        .strips
+        .get(bus_id)
+        .filter(|bus| bus.kind == StripKind::Bus)
+        .ok_or(GraphRefusal::ClapAuxEndpoint)?;
+    let device = registry
+        .devices
+        .get(&source.device_id)
+        .filter(|device| {
+            device.strip_id == source_track_id && device.origin == DeviceOrigin::Hosted
+        })
+        .ok_or(GraphRefusal::ClapAuxEndpoint)?;
+    let instance = hosted
+        .instances
+        .get(&source.instance_id)
+        .filter(|instance| {
+            instance.device.engine_plugin_id == device.native_effect_id
+                && instance.device.chain_kind == DeviceKind::Generator
+        })
+        .ok_or(GraphRefusal::ClapAuxUnavailable)?;
+    let runtime = instance
+        .live_runtime
+        .upgrade()
+        .ok_or(GraphRefusal::ClapAuxUnavailable)?;
+    let binding = runtime
+        .try_with_control(Duration::from_millis(20), |plugin| {
+            plugin
+                .resolve_clap_aux_output(source.port_id)
+                .filter(|binding| binding.layout.to_string() == source.layout_witness)
+                .ok_or(GraphRefusal::ClapAuxUnavailable)
+        })
+        .map_err(|_| GraphRefusal::ClapAuxUnavailable)?;
+
+    // The next edge replaces this one. Exclude the old edge from the cycle
+    // walk, and preserve it if the candidate route fails admission.
+    let old = registry.clap_aux_return.take();
+    let closes_cycle = registry.would_cycle(track, bus.route_target());
+    registry.clap_aux_return = old;
+    if closes_cycle {
+        return Err(GraphRefusal::ClosesCycle {
+            command: "connect-clap-aux-return",
+            strip_id: source_track_id.to_owned(),
+        });
+    }
+    Ok(ClapAuxReturnRoute {
+        source_track_id: track.native_id,
+        source_effect_id: device.native_effect_id,
+        bus_id: bus.native_id,
+        layout: binding.layout,
+        channel: binding.channel,
+    })
 }
 
 fn connect_detector(
@@ -5209,6 +5343,29 @@ fn map_command(
             );
             registry.bus_count += 1;
             touch(touched, bus_id);
+            Ok(())
+        }
+
+        GraphCommandPayload::ConnectClapAuxReturn {
+            source_track_id,
+            bus_id,
+            source,
+        } => {
+            if hosted.law == HostedBindingLaw::Offline {
+                return Err(GraphRefusal::ClapAuxOffline);
+            }
+            let route = connect_clap_aux_return(source_track_id, bus_id, source, registry, hosted)?;
+            registry.clap_aux_return = Some(route);
+            ops.push(GraphCommand::SetClapAuxReturn(Some(route)));
+            Ok(())
+        }
+
+        GraphCommandPayload::DisconnectClapAuxReturn => {
+            if hosted.law == HostedBindingLaw::Offline {
+                return Err(GraphRefusal::ClapAuxOffline);
+            }
+            registry.clap_aux_return = None;
+            ops.push(GraphCommand::SetClapAuxReturn(None));
             Ok(())
         }
 
@@ -5560,6 +5717,7 @@ fn map_command(
             ops.push(remove_device_op(strip.kind, strip.native_id, &device));
             registry.devices.remove(device_id);
             registry.clear_detector_for_effect(device.native_effect_id);
+            registry.clear_clap_aux_return_for_effect(device.native_effect_id);
             // A retirement takes the device's `DeviceParamQueue` with it,
             // pending changes and all, and graph effect ids are never reused
             // (the allocator is monotonic) — so the ledger's window for this
@@ -6814,6 +6972,13 @@ pub(super) async fn apply_live_batch(
         Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason.to_string())),
     };
 
+    let has_aux_edit = batch.commands.iter().any(is_clap_aux_return_edit);
+    if has_aux_edit && (batch.commands.len() != 1 || batch.replace_topology) {
+        return result_json(&GraphApplyResultPayload::rejected(
+            GraphRefusal::ClapAuxStandalone.to_string(),
+        ));
+    }
+
     let vst3_setup = batch.commands.iter().find_map(|command| match command {
         GraphCommandPayload::ConnectVst3Detector { target, .. } => Some(target),
         _ => None,
@@ -7100,6 +7265,14 @@ pub(super) async fn apply_live_batch(
             ));
         }
     }
+    if has_aux_edit {
+        let position = engine.transport_position_snapshot();
+        if position.playing || position.batches_applied != baseline_fence {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::ClapAuxRequiresStopped.to_string(),
+            ));
+        }
+    }
     let correlation = batch.correlation.clone();
     let mut working = registry_guard.clone();
     let mut mapped = match map_batch(
@@ -7135,6 +7308,7 @@ pub(super) async fn apply_live_batch(
     // share the same guards. An unrelated batch cannot invalidate an exact
     // release to a Grand Boule it leaves in place.
     let native_receipts = if preview_only
+        || has_aux_edit
         || (has_detector_edit && native_transaction.is_none() && vst3_setup.is_none())
     {
         Vec::new()

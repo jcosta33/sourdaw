@@ -20,6 +20,7 @@ import {
     grooveTemplateStore,
     midiStore,
 } from '#/modules/MIDI/stores';
+import { clapAuxReturnStore } from '#/modules/Routing/stores';
 import { getAllSidechainRoutes } from '#/modules/Routing/useCases';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 
@@ -355,6 +356,7 @@ export async function buildProjectData({
         midiLearn,
         takeLanes: takeLaneStore.value ?? undefined,
         sidechainRoutes: getAllSidechainRoutes(),
+        clapAuxReturn: clapAuxReturnStore.value?.route ?? undefined,
         arrangements: arrState.arrangements.map((snapshot) => {
             const snapshotMidi: Parameters<typeof serializeProjectMidi>[0] = {
                 notesByClipId: snapshot.midi.notesByClipId,
