@@ -21,7 +21,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { applyImportedProjectData } from '#/modules/Project/useCases';
+import { applyImportedProjectData, runProjectLoadTransaction } from '#/modules/Project/useCases';
 import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { getClapAuxReturn } from '../clapAuxReturn/getClapAuxReturn';
@@ -120,11 +120,31 @@ describe('CLAP auxiliary return history', () => {
                 tuning: { name: 'Equal temperament', frequencies: [] },
             },
             arrangement: { tracks: [] },
+            clapAuxReturn: route,
+        };
+        const stableTransaction = runProjectLoadTransaction();
+        const stablePreparation = vi.spyOn(stableTransaction, 'prepare').mockResolvedValue(false);
+
+        await expect(applyImportedProjectData({ data: importData, transaction: stableTransaction })).resolves.toBe(
+            false
+        );
+
+        expect(stablePreparation).toHaveBeenCalledExactlyOnceWith();
+        expect(getCrdtDoc('root')).toBe(current);
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+
+        const malformedTransaction = runProjectLoadTransaction();
+        const malformedPreparation = vi.spyOn(malformedTransaction, 'prepare').mockResolvedValue(false);
+        const withRuntimeWitness = {
+            ...importData,
             clapAuxReturn: { ...route, instanceId: 'synthetic-instance', layoutWitness: '57' },
         };
 
-        await expect(applyImportedProjectData({ data: importData })).resolves.toBe(false);
+        await expect(
+            applyImportedProjectData({ data: withRuntimeWitness, transaction: malformedTransaction })
+        ).resolves.toBe(false);
 
+        expect(malformedPreparation).not.toHaveBeenCalled();
         expect(getCrdtDoc('root')).toBe(current);
         expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
     });
