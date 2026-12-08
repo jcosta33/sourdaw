@@ -220,8 +220,9 @@ impl SavedPcmSource {
                         read += n;
                         last_reads[channel].1 += n;
                     }
-                    for (sample, raw) in chunk.iter_mut().zip(bytes.chunks_exact(4)) {
-                        sample[channel] = f32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
+                    let (words, _) = bytes.as_chunks::<4>();
+                    for (sample, raw) in chunk.iter_mut().zip(words) {
+                        sample[channel] = f32::from_le_bytes(*raw);
                     }
                 }
             }
