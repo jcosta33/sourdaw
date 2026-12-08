@@ -52,7 +52,6 @@ function readCycle(input: LoopPlan): Cycle | null {
     if (!validCycleInput(input)) {
         return null;
     }
-    const meter = getTimeSignatureSegmentAtBeat(meterChanges, loopStart, numerator, denominator);
     const firstBar = readNextPhysicalBarBoundary({ beat: loopStart, includeCurrent: true });
     const endsOnBar = getBarAtBeat(
         meterChanges.filter((change) => change.beat < loopEnd),
@@ -60,16 +59,33 @@ function readCycle(input: LoopPlan): Cycle | null {
         numerator,
         denominator
     ).opensBar;
-    const compatibleMarkers = meterChanges
+    const markers = meterChanges
         .filter((change) => change.beat > loopStart && change.beat < loopEnd)
-        .every(
-            (change) =>
-                change.numerator === meter.numerator &&
-                change.denominator === meter.denominator &&
-                getBarAtBeat([], change.beat - meter.startBeat, meter.numerator, meter.denominator).opensBar
-        );
+        .sort((a, b) => a.beat - b.beat);
+    let outgoing = getTimeSignatureSegmentAtBeat(meterChanges, loopStart, numerator, denominator);
+    let transitions = 0;
+    for (const [index, marker] of markers.entries()) {
+        if (markers[index + 1]?.beat === marker.beat) {
+            continue;
+        }
+        if (!getBarAtBeat([], marker.beat - outgoing.startBeat, outgoing.numerator, outgoing.denominator).opensBar) {
+            return null;
+        }
+        if (marker.numerator !== outgoing.numerator || marker.denominator !== outgoing.denominator) {
+            transitions++;
+            if (transitions > 1) {
+                return null;
+            }
+        }
+        outgoing = {
+            ...outgoing,
+            startBeat: marker.beat,
+            numerator: marker.numerator,
+            denominator: marker.denominator,
+        };
+    }
     const cutsAtEnd = meterChanges.some((change) => change.beat === loopEnd) && !endsOnBar;
-    if (firstBar === null || firstBar >= loopEnd || cutsAtEnd || !compatibleMarkers) {
+    if (firstBar === null || firstBar >= loopEnd || cutsAtEnd) {
         return null;
     }
     const constantTempo = getConstantTempoInRange(changes, loopStart, loopEnd, tempo);
@@ -79,6 +95,9 @@ function readCycle(input: LoopPlan): Cycle | null {
             firstBar,
             spans: [{ fromBeat: loopStart, toBeat: loopEnd, tempo: constantTempo }],
         };
+    }
+    if (transitions > 0) {
+        return null;
     }
     const spans = getFlatTempoSpans(changes, loopStart, loopEnd, {
         defaultTempo: tempo,
