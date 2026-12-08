@@ -157,4 +157,34 @@ describe('compileRuntimeGrinderNeuralPatch', () => {
 
         expect(result).toMatchObject({ status: 'invalid' });
     });
+
+    it.each([0, 2])(
+        'compiles and freezes a builtin neural patch carrying non-negative integer neuralModelSlot %i',
+        (neuralModelSlot) => {
+            const result = compileRuntimeGrinderNeuralPatch(
+                createPatch({
+                    patch: { neuralModelMode: 'builtin', neuralModelSlot },
+                })
+            );
+
+            expect(result).toMatchObject({
+                status: 'compiled',
+                patch: { patch: { neuralModelMode: 'builtin', neuralModelSlot } },
+            });
+            expect(Object.isFrozen(result.status === 'compiled' ? result.patch.patch : null)).toBe(true);
+        }
+    );
+
+    it.each([
+        ['negative neuralModelSlot', { neuralModelMode: 'builtin', neuralModelSlot: -1 }],
+        ['fractional neuralModelSlot', { neuralModelMode: 'builtin', neuralModelSlot: 1.5 }],
+        ['NaN neuralModelSlot', { neuralModelMode: 'builtin', neuralModelSlot: Number.NaN }],
+        ['Infinity neuralModelSlot', { neuralModelMode: 'builtin', neuralModelSlot: Number.POSITIVE_INFINITY }],
+        ['string neuralModelSlot', { neuralModelMode: 'builtin', neuralModelSlot: '2' }],
+        ['extra key on builtin patch', { neuralModelMode: 'builtin', neuralModelSlot: 2, unexpected: true }],
+    ])('rejects %s before it reaches the worklet', (_label, patchPayload) => {
+        const result = compileRuntimeGrinderNeuralPatch(createPatch({ patch: patchPayload }));
+
+        expect(result).toMatchObject({ status: 'invalid' });
+    });
 });

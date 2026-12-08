@@ -1,27 +1,55 @@
 import { restoreGrinderNeuralLibraryResult } from '../repositories/neuralLibraryPersistence/restoreGrinderNeuralLibrary';
-import { setGrinderNeuralLibraryState } from '../stores/grinderNeuralLibraryStore';
+import { withGrinderNeuralLibraryWriteLock } from '../services/withGrinderNeuralLibraryWriteLock';
+import { grinderNeuralLibraryStore, setGrinderNeuralLibraryState } from '../stores/grinderNeuralLibraryStore';
 
-export async function restoreGrinderNeuralLibrary(): Promise<void> {
-    setGrinderNeuralLibraryState({ loading: true, error: null });
-    const result = await restoreGrinderNeuralLibraryResult();
+let inFlightRestore: Promise<void> | null = null;
 
-    if (!result.ok) {
-        // Surface the differentiated quota / schema / permission failure instead
-        // of collapsing it to an empty library, which is indistinguishable from
-        // "nothing was ever imported".
+async function runRestore(): Promise<void> {
+    await withGrinderNeuralLibraryWriteLock(async () => {
+        if (grinderNeuralLibraryStore.value?.hydrated) {
+            return;
+        }
+        setGrinderNeuralLibraryState({ loading: true, error: null });
+        let result: Awaited<ReturnType<typeof restoreGrinderNeuralLibraryResult>>;
+        try {
+            result = await restoreGrinderNeuralLibraryResult();
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            setGrinderNeuralLibraryState({ loading: false, error: message });
+            throw error;
+        }
+
+        if (!result.ok) {
+            // Surface the differentiated quota / schema / permission failure instead
+            // of collapsing it to an empty library, which is indistinguishable from
+            // "nothing was ever imported".
+            setGrinderNeuralLibraryState({
+                hydrated: true,
+                loading: false,
+                error: result.error.message,
+                entries: [],
+            });
+            return;
+        }
+
         setGrinderNeuralLibraryState({
             hydrated: true,
             loading: false,
-            error: result.error.message,
-            entries: [],
+            error: null,
+            entries: result.entries,
         });
-        return;
-    }
-
-    setGrinderNeuralLibraryState({
-        hydrated: true,
-        loading: false,
-        error: null,
-        entries: result.entries,
     });
+}
+
+export function restoreGrinderNeuralLibrary(): Promise<void> {
+    if (inFlightRestore) {
+        return inFlightRestore;
+    }
+    const pending = runRestore().finally(() => {
+        if (inFlightRestore === pending) {
+            inFlightRestore = null;
+        }
+    });
+    inFlightRestore = pending;
+    return pending;
 }

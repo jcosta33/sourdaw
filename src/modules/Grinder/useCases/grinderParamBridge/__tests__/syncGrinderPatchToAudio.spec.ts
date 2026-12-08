@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_PATCH, migrateGrinderPatch, type GrinderPatch } from '../../../models/GrinderPatch';
 import { parseGrinderNamFile } from '../../../services/parseGrinderNamFile';
+import { grinderNeuralHydration } from '../../grinderNeuralHydrationState';
 import { GRINDER_PRESETS } from '../../grinderPresets';
 import { encodeGrinderPatchCommands } from '../encodeGrinderPatchCommands';
 import { syncGrinderPatchToAudio } from '../syncGrinderPatchToAudio';
@@ -576,5 +577,63 @@ mic2Gain=0`.split('\n');
         expect(persistNeuralIdx).toBeGreaterThanOrEqual(0);
         expect(persistEngineIdx).toBeGreaterThanOrEqual(0);
         expect(persistNeuralIdx).toBeLessThan(persistEngineIdx);
+    });
+
+    it('records explicit neural sync and invalidates in-flight hydration tokens on imported and builtin writes', () => {
+        grinderNeuralHydration.resetForProject();
+        const inFlightToken = grinderNeuralHydration.begin(ref.deviceId);
+        const entry = parseGrinderNamFile({
+            file_name: 'explicit.nam',
+            file_text: JSON.stringify({
+                architecture: 'Linear',
+                version: '0.5.4',
+                sample_rate: 48_000,
+                config: { receptive_field: 2, bias: false },
+                weights: [0.25, -0.5],
+            }),
+        });
+
+        run(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: entry.profile,
+            })
+        );
+
+        expect(grinderNeuralHydration.isCurrent(ref.deviceId, inFlightToken)).toBe(false);
+        expect(grinderNeuralHydration.lastHydratedDigest(ref.deviceId)).toBe(entry.profile.modelDigest);
+
+        const nextToken = grinderNeuralHydration.begin(ref.deviceId);
+        run(migrateGrinderPatch({ ...DEFAULT_PATCH, neuralModelSource: 'builtin' }));
+
+        expect(grinderNeuralHydration.isCurrent(ref.deviceId, nextToken)).toBe(false);
+        expect(grinderNeuralHydration.lastHydratedDigest(ref.deviceId)).toBeUndefined();
+    });
+
+    it('invalidates the hydration token without marking a digest when an imported profile lacks modelJson', () => {
+        grinderNeuralHydration.resetForProject();
+        const inFlightToken = grinderNeuralHydration.begin(ref.deviceId);
+        const entry = parseGrinderNamFile({
+            file_name: 'model-less.nam',
+            file_text: JSON.stringify({
+                architecture: 'Linear',
+                version: '0.5.4',
+                sample_rate: 48_000,
+                config: { receptive_field: 2, bias: false },
+                weights: [0.25, -0.5],
+            }),
+        });
+
+        run(
+            migrateGrinderPatch({
+                ...DEFAULT_PATCH,
+                neuralModelSource: 'imported',
+                neuralModelProfile: { ...entry.profile, model: null },
+            })
+        );
+
+        expect(grinderNeuralHydration.isCurrent(ref.deviceId, inFlightToken)).toBe(false);
+        expect(grinderNeuralHydration.lastHydratedDigest(ref.deviceId)).toBeUndefined();
     });
 });

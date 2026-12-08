@@ -10,6 +10,7 @@ import {
     resetGrandBouleStores,
 } from '#/modules/GrandBoule/stores';
 import { prepareOfflineGrandBoule } from '#/modules/GrandBoule/useCases';
+import { DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, grinderNeuralLibraryStore } from '#/modules/Grinder/stores';
 import { prepareOfflineLevain } from '#/modules/Levain/useCases';
 import { defaultToasterState, toasterStore } from '#/modules/Toaster/stores';
 import { prepareOfflineToaster } from '#/modules/Toaster/useCases';
@@ -164,6 +165,7 @@ describe('prepareOfflineDeviceSetup — Proof chain order', () => {
 
 describe('prepareOfflineDeviceSetup — hydration table routing', () => {
     beforeEach(() => {
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
         vi.mocked(getTrackStoreState).mockReset();
         vi.mocked(getTrackStoreState).mockReturnValue({ tracks: [], selectedTrackId: null });
         vi.mocked(prepareOfflineLevain).mockClear();
@@ -171,6 +173,10 @@ describe('prepareOfflineDeviceSetup — hydration table routing', () => {
         vi.mocked(prepareOfflineToaster).mockClear();
         vi.mocked(prepareOfflineGrandBoule).mockClear();
         vi.mocked(prepareOfflineBacteria).mockClear();
+    });
+
+    afterEach(() => {
+        grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
     });
 
     it('routes levain to its own hydration, forwarding the abort signal it needs to cancel a fetch', async () => {
@@ -227,7 +233,15 @@ describe('prepareOfflineDeviceSetup — hydration table routing', () => {
     // a recorded decision — their whole state arrives as `parameterValues` — so the
     // observable contract is that they post nothing at all, not that they happen to
     // have no branch.
-    const HYDRATING_TYPES = ['levain', 'proof', 'toaster', 'builtin-crumbs', 'grand-boule', 'bacteria'] as const;
+    const HYDRATING_TYPES = [
+        'levain',
+        'proof',
+        'toaster',
+        'builtin-crumbs',
+        'grand-boule',
+        'bacteria',
+        'grinder',
+    ] as const;
     const NON_HYDRATING_TYPES = NATIVE_DSP_DEVICE_TYPES.filter(
         (type) => !HYDRATING_TYPES.some((hydrating) => hydrating === type)
     );
@@ -250,9 +264,246 @@ describe('prepareOfflineDeviceSetup — hydration table routing', () => {
         // then arrived as a native device with nothing to hydrate — every
         // control it owns is a `parameterValue` — taking the table to 13 rows
         // and the non-hydrating count to 9. Bacteria then moved off `null` for
-        // its modulation-routing table, taking the non-hydrating count to 7.
-        expect(NON_HYDRATING_TYPES).toHaveLength(8);
+        // its modulation-routing table, taking the non-hydrating count to 7
+        // (and 8 after transient-shaper). Grinder now moves off `null` to load
+        // imported `.nam` neural models offline, taking the non-hydrating count to 7.
+        expect(NON_HYDRATING_TYPES).toHaveLength(7);
         expect(NATIVE_DSP_DEVICE_TYPES).toHaveLength(14);
+    });
+
+    it('fails fast when a Grinder device references an imported NAM model that is unavailable', async () => {
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
+        const device: Device = {
+            id: 'grinder-missing',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+        };
+        const captured = captureOfflineDeviceSetup(device);
+        const { port } = makePort();
+
+        await expect(
+            prepareOfflineDeviceSetup({
+                deviceId: device.id,
+                deviceType: device.type,
+                captured,
+                port,
+                applyPatch: vi.fn(),
+            })
+        ).rejects.toThrow(/Imported Grinder NAM content is unavailable/);
+    });
+
+    it('hydrates and fails fast from snapshotted parameterValues on uncaptured offline paths even when live trackStore diverged', async () => {
+        const model = {
+            architecture: 'Linear' as const,
+            version: '0.5.4',
+            sampleRate: 48_000,
+            config: { receptive_field: 2, bias: false },
+            weights: [0.25, -0.5],
+        };
+        const digest = '0102-0304-0506-0708';
+        const importedParams = {
+            neuralModelMode: 1,
+            neuralCustomTier: 0,
+            neuralCustomInputDrive: 1,
+            neuralCustomAsymmetry: 0,
+            neuralCustomOutputTrim: 1,
+            neuralCustomContourMix: 0.2,
+            neuralCustomLstmBias: 0,
+            neuralCustomConvWeight0_0: 0.1,
+            neuralCustomConvWeight0_1: 0.2,
+            neuralCustomConvWeight0_2: 0.3,
+            neuralCustomModelDigest0: 0x0102,
+            neuralCustomModelDigest1: 0x0304,
+            neuralCustomModelDigest2: 0x0506,
+            neuralCustomModelDigest3: 0x0708,
+        };
+        // Live trackStore has reverted/removed the Grinder device; uncaptured offline render still has parameterValues.
+        vi.mocked(getTrackStoreState).mockReturnValue({
+            tracks: [
+                {
+                    ...createTrack({ name: 'Guitar', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: 'grinder-uncaptured',
+                            name: 'Grinder',
+                            type: 'grinder',
+                            bypassed: false,
+                            parameterValues: { neuralModelMode: 0, neuralModelSlot: 1 },
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: null,
+        });
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [
+                {
+                    id: 'imported-uncaptured',
+                    source: 'imported',
+                    name: 'Test Amp',
+                    family: 'NAM import',
+                    placement: 'amp-capture',
+                    description: 'Test',
+                    importedAt: 1,
+                    sourceFileName: 'test.nam',
+                    sourceFileText: null,
+                    profile: {
+                        derivedFrom: 'nam',
+                        sourceArchitecture: 'Linear',
+                        sourceSampleRate: 48_000,
+                        sourceWeightCount: 2,
+                        preferredTier: 'standard',
+                        inputDrive: 1,
+                        asymmetry: 0,
+                        outputTrim: 1,
+                        contourMix: 0.2,
+                        recurrentBias: 0,
+                        convWeights: [[0.1, 0.2, 0.3]],
+                        model,
+                        modelDigest: digest,
+                    },
+                },
+            ],
+        });
+        const applyPatch = vi.fn();
+        const { port } = makePort();
+
+        await prepareOfflineDeviceSetup({
+            deviceId: 'grinder-uncaptured',
+            deviceType: 'grinder',
+            parameterValues: importedParams,
+            port,
+            applyPatch,
+        });
+
+        expect(applyPatch).toHaveBeenCalledTimes(1);
+        expect(applyPatch).toHaveBeenCalledWith(
+            expect.objectContaining({
+                neuralModelMode: 'imported',
+                modelJson: expect.any(String),
+            })
+        );
+
+        // When library is missing the entry, uncaptured render with snapshotted parameterValues still fails fast.
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
+        await expect(
+            prepareOfflineDeviceSetup({
+                deviceId: 'grinder-uncaptured',
+                deviceType: 'grinder',
+                parameterValues: importedParams,
+                port,
+                applyPatch: vi.fn(),
+            })
+        ).rejects.toThrow(/Imported Grinder NAM content is unavailable/);
+    });
+
+    it('hydrates an offline Grinder NAM model through applyPatch and ignores builtin mode', async () => {
+        const model = {
+            architecture: 'Linear' as const,
+            version: '0.5.4',
+            sampleRate: 48_000,
+            config: { receptive_field: 2, bias: false },
+            weights: [0.25, -0.5],
+        };
+        const digest = '0102-0304-0506-0708';
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            entries: [
+                {
+                    id: 'imported-test',
+                    source: 'imported',
+                    name: 'Test Amp',
+                    family: 'NAM import',
+                    placement: 'amp-capture',
+                    description: 'Test',
+                    importedAt: 1,
+                    sourceFileName: 'test.nam',
+                    sourceFileText: null,
+                    profile: {
+                        derivedFrom: 'nam',
+                        sourceArchitecture: 'Linear',
+                        sourceSampleRate: 48_000,
+                        sourceWeightCount: 2,
+                        preferredTier: 'standard',
+                        inputDrive: 1,
+                        asymmetry: 0,
+                        outputTrim: 1,
+                        contourMix: 0.2,
+                        recurrentBias: 0,
+                        convWeights: [[0.1, 0.2, 0.3]],
+                        model,
+                        modelDigest: digest,
+                    },
+                },
+            ],
+        });
+        const importedDevice: Device = {
+            id: 'grinder-nam',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: {
+                neuralModelMode: 1,
+                neuralCustomTier: 0,
+                neuralCustomInputDrive: 1,
+                neuralCustomAsymmetry: 0,
+                neuralCustomOutputTrim: 1,
+                neuralCustomContourMix: 0.2,
+                neuralCustomLstmBias: 0,
+                neuralCustomConvWeight0_0: 0.1,
+                neuralCustomConvWeight0_1: 0.2,
+                neuralCustomConvWeight0_2: 0.3,
+                neuralCustomModelDigest0: 0x0102,
+                neuralCustomModelDigest1: 0x0304,
+                neuralCustomModelDigest2: 0x0506,
+                neuralCustomModelDigest3: 0x0708,
+            },
+        };
+        const applyPatch = vi.fn();
+        const { port } = makePort();
+        const captured = captureOfflineDeviceSetup(importedDevice);
+
+        await prepareOfflineDeviceSetup({
+            deviceId: importedDevice.id,
+            deviceType: importedDevice.type,
+            captured,
+            port,
+            applyPatch,
+        });
+
+        expect(applyPatch).toHaveBeenCalledTimes(1);
+        const sent = applyPatch.mock.calls[0]?.[0] as { neuralModelMode: string; modelJson: string };
+        expect(sent.neuralModelMode).toBe('imported');
+        expect(JSON.parse(sent.modelJson)).toEqual({
+            architecture: 'Linear',
+            version: '0.5.4',
+            sample_rate: 48_000,
+            config: { receptive_field: 2, bias: false },
+            weights: [0.25, -0.5],
+        });
+
+        applyPatch.mockClear();
+        const builtinDevice: Device = {
+            id: 'grinder-builtin',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: { neuralModelMode: 0, neuralModelSlot: 1 },
+        };
+        const capturedBuiltin = captureOfflineDeviceSetup(builtinDevice);
+        await prepareOfflineDeviceSetup({
+            deviceId: builtinDevice.id,
+            deviceType: builtinDevice.type,
+            captured: capturedBuiltin,
+            port,
+            applyPatch,
+        });
+        expect(applyPatch).not.toHaveBeenCalled();
     });
 
     // Pins the table entry itself, not just the module function behind it. Written
