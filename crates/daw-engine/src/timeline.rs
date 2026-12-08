@@ -10,11 +10,13 @@
 //! the callback. Removal hands ownership back over the scheduler's retirement
 //! channel (ADR 0020), so nothing is freed here either.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::meter::PeakHold;
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
+use crate::playback_windows::{PlaybackWindowReader, PlaybackWindowSource};
 use crate::plugin_slot::{DetectorBinding, DetectorInput};
 use crate::scheduler::StripPeak;
 use triple_buffer::{Input, Output};
@@ -397,11 +399,9 @@ pub struct TimelineRtDiagnosticsSnapshot {
     /// than once per block, so the number is a count of events an engineer can
     /// act on and not of callbacks.
     pub unresolved_send_buses: u64,
-    /// A clip playback refused because its rate was not a positive, finite
-    /// number of source frames per rendered frame. The clip keeps the playback
-    /// it already had, and a new clip carrying one is never installed: a rate
-    /// the renderer cannot read has no correct substitute, and guessing unity
-    /// would play the wrong material at the wrong pitch without saying so.
+    /// A clip playback refused because its rate was not positive and finite,
+    /// or because windowed PCM was asked to play at a non-unity rate. The
+    /// clip keeps the playback it already had.
     pub invalid_clip_playbacks: u64,
     /// How many delay lines the latest compensation pass could not aim where
     /// it wanted to, because more hold was asked for than
@@ -1140,10 +1140,9 @@ impl ClipPlayback {
 
 /// One audio clip on a track, *referencing* its source material.
 ///
-/// The channels are shared rather than owned, because one take becomes many
-/// clips: every loop pass, comp region and gap fill over a source is its own
-/// clip, and a clip that owned a copy would multiply the take's PCM by the
-/// number of edits made to it. Sharing makes that cost a pointer.
+/// Resident channels are shared because one take becomes many clips: loop
+/// passes, comp regions and gap fills each reference the same PCM. A
+/// windowed clip carries its dedicated bounded reader endpoint instead.
 ///
 /// Nothing on the audio thread ever drops one. A removed clip — and a track
 /// removed with its clips inside it — leaves through the retirement ring as a
@@ -1152,13 +1151,20 @@ impl ClipPlayback {
 /// deallocation the graph does.
 pub struct TimelineClip {
     clip_id: usize,
-    left: Arc<[f32]>,
-    /// Empty for a mono source, which is played to both outputs.
-    right: Arc<[f32]>,
+    material: ClipMaterial,
     placement: ClipPlacement,
     playback: ClipPlayback,
     pass_scope: ClipPassScope,
     window: ClipWindow,
+}
+
+enum ClipMaterial {
+    Resident {
+        left: Arc<[f32]>,
+        /// Empty for a mono source, which is played to both outputs.
+        right: Arc<[f32]>,
+    },
+    Windowed(Box<PlaybackWindowSource>),
 }
 
 /// Which stretch of a longer parent clip this clip sounds.
@@ -1191,8 +1197,7 @@ impl TimelineClip {
     ) -> Box<Self> {
         Box::new(Self {
             clip_id,
-            left,
-            right,
+            material: ClipMaterial::Resident { left, right },
             placement,
             playback,
             pass_scope: ClipPassScope::EveryPass,
@@ -1201,6 +1206,38 @@ impl TimelineClip {
                 parent_length: placement.length_frames,
             },
         })
+    }
+
+    /// Build a clip whose stereo PCM arrives in bounded native-rate windows.
+    /// The off-callback reader is exclusive to this immutable source revision.
+    /// Windowed playback admits unity rate, with PCM at the scheduler's rate.
+    pub fn new_windowed(
+        clip_id: usize,
+        placement: ClipPlacement,
+        playback: ClipPlayback,
+        source_revision: u64,
+        source_frames: u64,
+    ) -> Option<(Box<Self>, PlaybackWindowReader)> {
+        if playback.playback_rate != 1.0 {
+            return None;
+        }
+        let (source, reader) = PlaybackWindowSource::new(source_revision, source_frames);
+        let clip = Box::new(Self {
+            clip_id,
+            material: ClipMaterial::Windowed(source),
+            placement,
+            playback,
+            pass_scope: ClipPassScope::EveryPass,
+            window: ClipWindow {
+                parent_offset: 0,
+                parent_length: placement.length_frames,
+            },
+        });
+        Some((clip, reader))
+    }
+
+    fn has_windowed_source(&self) -> bool {
+        matches!(self.material, ClipMaterial::Windowed(_))
     }
 
     /// The same clip, sounding only on the loop passes `scope` names.
@@ -1242,26 +1279,140 @@ impl TimelineClip {
         self.pass_scope
     }
 
+    fn intersection(&self, block_start: u64, frames: usize) -> Range<u64> {
+        let clip_start = self.placement.start_frame;
+        let clip_end = clip_start.saturating_add(self.placement.length_frames);
+        let block_end = block_start.saturating_add(frames as u64);
+        clip_start.max(block_start)..clip_end.min(block_end)
+    }
+
+    fn render_on_span(
+        &mut self,
+        block_start: u64,
+        frames: usize,
+        pass: LoopPass,
+        playback_epoch: u64,
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
+        if !self.pass_scope.sounds_on(pass) {
+            self.idle_windows(playback_epoch);
+            return;
+        }
+        if self.has_windowed_source() {
+            self.render_windowed(block_start, frames, playback_epoch, left, right);
+        } else {
+            self.render_into(block_start, frames, left, right);
+        }
+    }
+
+    /// Ask for this span and the next possible render span. A window can be
+    /// used from the middle when the playhead advances before it arrives.
+    fn prepare_windows(&mut self, active: &Range<u64>, playback_epoch: u64) {
+        let ClipMaterial::Windowed(source) = &mut self.material else {
+            return;
+        };
+        let demand = if active.is_empty() {
+            None
+        } else {
+            let start = self.placement.start_frame;
+            let source_start = self
+                .placement
+                .source_offset_frames
+                .saturating_add(self.window.parent_offset);
+            let first = source_start.saturating_add(active.start - start);
+            let lookahead_end = active
+                .end
+                .saturating_add(MAX_CALLBACK_FRAMES as u64)
+                .min(start.saturating_add(self.placement.length_frames));
+            let last = source_start.saturating_add(lookahead_end - start - 1);
+            (first < source.length()).then(|| (first, last.min(source.length() - 1)))
+        };
+        source.prepare(playback_epoch, demand);
+    }
+
+    fn idle_windows(&mut self, playback_epoch: u64) {
+        if let ClipMaterial::Windowed(source) = &mut self.material {
+            source.prepare(playback_epoch, None);
+            source.count_gap(false);
+            source.publish();
+        }
+    }
+
+    fn render_windowed(
+        &mut self,
+        block_start: u64,
+        frames: usize,
+        playback_epoch: u64,
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
+        let active = self.intersection(block_start, frames);
+        self.prepare_windows(&active, playback_epoch);
+        let ClipMaterial::Windowed(source) = &mut self.material else {
+            return;
+        };
+
+        if active.is_empty() || active.start > block_start {
+            source.count_gap(false);
+        }
+        let active_end = active.end;
+        let parent_length = self.window.parent_length;
+        let head = self.playback.fade.head_frames(parent_length);
+        let tail = self.playback.fade.tail_frames(parent_length);
+        for frame in active {
+            let offset = self.window.parent_offset + (frame - self.placement.start_frame);
+            let source_frame = self.placement.source_offset_frames.saturating_add(offset);
+            if source_frame >= source.length() {
+                source.count_gap(false);
+                break;
+            }
+            let sample = source.sample(source_frame);
+            source.count_gap(sample.is_none());
+            if let Some([sample_left, sample_right]) = sample {
+                let level =
+                    self.playback.gain * clip_fade_envelope(offset, parent_length, head, tail);
+                let out = (frame - block_start) as usize;
+                left[out] += sample_left * level;
+                right[out] += sample_right * level;
+            }
+        }
+        if active_end < block_start.saturating_add(frames as u64) {
+            source.count_gap(false);
+        }
+        source.publish();
+    }
+
+    fn prime_windows(&mut self, block_start: u64, frames: usize, pass: LoopPass, epoch: u64) {
+        if self.has_windowed_source() && self.pass_scope.sounds_on(pass) {
+            self.prepare_windows(&self.intersection(block_start, frames), epoch);
+            if let ClipMaterial::Windowed(source) = &mut self.material {
+                source.publish();
+            }
+        }
+    }
+
     /// Sum the part of this clip that falls inside `[block_start, block_start +
     /// frames)` into the track's signal, sample for sample.
     fn render_into(&self, block_start: u64, frames: usize, left: &mut [f32], right: &mut [f32]) {
+        let ClipMaterial::Resident {
+            left: material_left,
+            right: material_right,
+        } = &self.material
+        else {
+            return;
+        };
         let start = self.placement.start_frame;
-        let length = self.placement.length_frames;
-        let end = start.saturating_add(length);
-        let block_end = block_start + frames as u64;
-        if end <= block_start || start >= block_end {
+        let active = self.intersection(block_start, frames);
+        if active.is_empty() {
             return;
         }
-
-        let first = start.max(block_start);
-        let last = end.min(block_end);
-        let mono = self.right.is_empty();
         let window = self.window;
         let head = self.playback.fade.head_frames(window.parent_length);
         let tail = self.playback.fade.tail_frames(window.parent_length);
         let unity_rate = self.playback.playback_rate == 1.0;
 
-        for frame in first..last {
+        for frame in active {
             // Fades and the source read are the parent's: a window is a stretch
             // of the parent clip, never a clip of its own.
             let parent_offset = window.parent_offset + (frame - start);
@@ -1270,9 +1421,13 @@ impl TimelineClip {
             // mix bit for bit, and interpolation through `f64` would not
             // promise that.
             let Some((sample_left, sample_right)) = (if unity_rate {
-                self.sample_at(self.placement.source_offset_frames + parent_offset, mono)
+                Self::sample_at(
+                    material_left,
+                    material_right,
+                    self.placement.source_offset_frames + parent_offset,
+                )
             } else {
-                self.resampled_at(parent_offset, mono)
+                self.resampled_at(parent_offset, material_left, material_right)
             }) else {
                 // Material shorter than the placement plays out and leaves the
                 // rest of the span silent. The read position only grows, so
@@ -1289,14 +1444,10 @@ impl TimelineClip {
     }
 
     /// The frame of material at a whole source index, or `None` past its end.
-    fn sample_at(&self, source_index: u64, mono: bool) -> Option<(f32, f32)> {
+    fn sample_at(left: &[f32], right: &[f32], source_index: u64) -> Option<(f32, f32)> {
         let source_index = usize::try_from(source_index).ok()?;
-        let &sample_left = self.left.get(source_index)?;
-        let sample_right = if mono {
-            sample_left
-        } else {
-            self.right.get(source_index).copied().unwrap_or(sample_left)
-        };
+        let &sample_left = left.get(source_index)?;
+        let sample_right = right.get(source_index).copied().unwrap_or(sample_left);
         Some((sample_left, sample_right))
     }
 
@@ -1310,7 +1461,7 @@ impl TimelineClip {
     /// than the aliasing a nearest-neighbour read produces. A resampler with a
     /// longer kernel belongs behind the same call and changes nothing about
     /// this contract.
-    fn resampled_at(&self, offset: u64, mono: bool) -> Option<(f32, f32)> {
+    fn resampled_at(&self, offset: u64, left: &[f32], right: &[f32]) -> Option<(f32, f32)> {
         let position = self.placement.source_offset_frames as f64
             + offset as f64 * f64::from(self.playback.playback_rate);
         let base = position.floor();
@@ -1321,12 +1472,11 @@ impl TimelineClip {
         };
         let fraction = (position - base) as f32;
 
-        let (left_base, right_base) = self.sample_at(index, mono)?;
+        let (left_base, right_base) = Self::sample_at(left, right, index)?;
         // The last frame of the material has no successor to interpolate
         // toward; holding it is the only reading that does not invent one.
-        let (left_next, right_next) = self
-            .sample_at(index + 1, mono)
-            .unwrap_or((left_base, right_base));
+        let (left_next, right_next) =
+            Self::sample_at(left, right, index + 1).unwrap_or((left_base, right_base));
 
         Some((
             left_base + (left_next - left_base) * fraction,
@@ -1971,6 +2121,8 @@ pub struct TimelineGraph {
     /// compensation pass aimed it: how many frames late the master prints
     /// timeline frame zero.
     master_summing_depth: usize,
+    windowed_clips: usize,
+    window_playback_epoch: u64,
     diagnostics: TimelineRtDiagnostics,
 }
 
@@ -1999,6 +2151,8 @@ impl TimelineGraph {
             bus_summing_depth: vec![0; MAX_TIMELINE_BUSES],
             track_summing_depth: vec![0; MAX_TIMELINE_TRACKS],
             master_summing_depth: 0,
+            windowed_clips: 0,
+            window_playback_epoch: 0,
             diagnostics: TimelineRtDiagnostics::new(),
         }
     }
@@ -2032,6 +2186,8 @@ impl TimelineGraph {
             bus_summing_depth: Vec::new(),
             track_summing_depth: Vec::new(),
             master_summing_depth: 0,
+            windowed_clips: 0,
+            window_playback_epoch: 0,
             diagnostics: TimelineRtDiagnostics::new(),
         }
     }
@@ -2132,6 +2288,11 @@ impl TimelineGraph {
         };
 
         let track = self.tracks.remove(index);
+        self.windowed_clips -= track
+            .clips
+            .iter()
+            .filter(|clip| clip.has_windowed_source())
+            .count();
         if self.detector_route.is_some_and(|route| {
             let strip = RouteTarget::Track(id);
             route.source == strip || route.target == strip
@@ -2575,6 +2736,7 @@ impl TimelineGraph {
             return Some(clip);
         }
 
+        self.windowed_clips += usize::from(clip.has_windowed_source());
         track.clips.push(clip);
         None
     }
@@ -2593,7 +2755,9 @@ impl TimelineGraph {
             return None;
         };
 
-        Some(track.clips.remove(index))
+        let clip = track.clips.remove(index);
+        self.windowed_clips -= usize::from(clip.has_windowed_source());
+        Some(clip)
     }
 
     /// Move or trim a clip. The source material is untouched: only the window
@@ -2644,6 +2808,10 @@ impl TimelineGraph {
             return;
         };
 
+        if clip.has_windowed_source() && playback.playback_rate != 1.0 {
+            self.diagnostics.record_invalid_clip_playback();
+            return;
+        }
         clip.playback = playback;
     }
 
@@ -3008,6 +3176,23 @@ impl TimelineGraph {
         );
     }
 
+    /// Fence outstanding source requests at a scheduler discontinuity.
+    pub(crate) fn advance_window_playback_epoch(&mut self) {
+        self.window_playback_epoch = self.window_playback_epoch.wrapping_add(1);
+    }
+
+    /// A seam at the end of a render span can be serviced before the next
+    /// callback even though this callback has no samples after the seam.
+    pub(crate) fn prime_windowed_clips(&mut self, block_start: u64, frames: usize, pass: LoopPass) {
+        if self.windowed_clips != 0 {
+            for track in self.tracks.iter_mut().filter(|track| track.owns_source) {
+                for clip in &mut track.clips {
+                    clip.prime_windows(block_start, frames, pass, self.window_playback_epoch);
+                }
+            }
+        }
+    }
+
     /// Render one block of the timeline, summing the master output into
     /// `master_left` / `master_right`.
     ///
@@ -3036,6 +3221,13 @@ impl TimelineGraph {
         master_left: &mut [f32],
         master_right: &mut [f32],
     ) {
+        if clip_pass.is_none() && self.windowed_clips != 0 {
+            for track in &mut self.tracks {
+                for clip in &mut track.clips {
+                    clip.idle_windows(self.window_playback_epoch);
+                }
+            }
+        }
         let Self {
             tracks,
             buses,
@@ -3050,6 +3242,7 @@ impl TimelineGraph {
             send_right,
             source_left,
             source_right,
+            window_playback_epoch,
             diagnostics,
             ..
         } = self;
@@ -3089,6 +3282,7 @@ impl TimelineGraph {
                                 block_start,
                                 frames,
                                 clip_pass,
+                                *window_playback_epoch,
                                 left,
                                 right,
                                 &mut source_left[..frames],
@@ -3452,6 +3646,7 @@ fn render_track_source(
     block_start: u64,
     frames: usize,
     clip_pass: Option<LoopPass>,
+    window_playback_epoch: u64,
     left: &mut [f32],
     right: &mut [f32],
     source_left: &mut [f32],
@@ -3463,10 +3658,15 @@ fn render_track_source(
     source_left.fill(0.0);
     source_right.fill(0.0);
     if let Some(pass) = clip_pass {
-        for clip in &track.clips {
-            if clip.pass_scope.sounds_on(pass) {
-                clip.render_into(block_start, frames, source_left, source_right);
-            }
+        for clip in &mut track.clips {
+            clip.render_on_span(
+                block_start,
+                frames,
+                pass,
+                window_playback_epoch,
+                source_left,
+                source_right,
+            );
         }
     }
     track.source_delay.run(source_left, source_right, frames);
