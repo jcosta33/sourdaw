@@ -250,7 +250,7 @@ describe('prepareTempoSyncedPreview', () => {
         const programme = requireSchedule()(clock);
         dispose = programme?.dispose;
         const segments = programme!.segments;
-        expect(Math.round((segments.at(-1)!.endTime - segments[0]!.startTime) * sampleRate)).toBe(extent);
+        expect(Math.round((segments.at(-1)!.endTime - segments[0].startTime) * sampleRate)).toBe(extent);
         for (let i = 1; i < segments.length; i++) {
             const previous = segments[i - 1]!;
             expect(segments[i]!.startTime).toBe(previous.endTime);
