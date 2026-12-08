@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
@@ -21,6 +21,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { applyImportedProjectData } from '#/modules/Project/useCases';
 import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { getClapAuxReturn } from '../clapAuxReturn/getClapAuxReturn';
@@ -36,6 +37,11 @@ const route = {
     direction: 'output',
     portId: 12,
 } as const;
+
+type SavedReturnEntry = Record<
+    'action' | 'inverseAction' | 'redoAction',
+    { payload: { route: Record<string, unknown> | null; expectedRoute: Record<string, unknown> | null } }
+>;
 
 describe('CLAP auxiliary return history', () => {
     beforeEach(() => {
@@ -100,7 +106,30 @@ describe('CLAP auxiliary return history', () => {
         expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
     });
 
-    async function hydrateSavedReturn(corruption?: 'inverseAction' | 'redoAction'): Promise<void> {
+    it('refuses a project import containing a live CLAP witness before replacing the open route', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        const current = getCrdtDoc('root');
+        const importData = {
+            version: 1,
+            meta: {
+                name: 'Imported song',
+                createdAt: 0,
+                updatedAt: 0,
+                keyRoot: 0,
+                scaleName: 'Major',
+                tuning: { name: 'Equal temperament', frequencies: [] },
+            },
+            arrangement: { tracks: [] },
+            clapAuxReturn: { ...route, instanceId: 'synthetic-instance', layoutWitness: '57' },
+        };
+
+        await expect(applyImportedProjectData({ data: importData })).resolves.toBe(false);
+
+        expect(getCrdtDoc('root')).toBe(current);
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+    });
+
+    async function hydrateSavedReturn(corrupt?: (entry: SavedReturnEntry) => void): Promise<void> {
         await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
         const saved = await vi.waitFor(() => {
             const raw = sessionStorage.getItem(UNDO_SESSION_KEY);
@@ -114,9 +143,7 @@ describe('CLAP auxiliary return history', () => {
             inverseAction: { type: 'setClapAuxReturn', payload: { route: null, expectedRoute: route } },
             redoAction: { type: 'setClapAuxReturn', payload: { route, expectedRoute: null } },
         });
-        if (corruption) {
-            mirror.past[0][corruption].payload.route = { ...route, portId: 13 };
-        }
+        corrupt?.(mirror.past[0]);
 
         clearUndoHistory();
         clearHandlerRegistry();
@@ -136,13 +163,42 @@ describe('CLAP auxiliary return history', () => {
     it.each(['inverseAction', 'redoAction'] as const)(
         'refuses a saved entry with a different %s',
         async (corruption) => {
-            await hydrateSavedReturn(corruption);
+            await hydrateSavedReturn((entry) => {
+                entry[corruption].payload.route = { ...route, portId: 13 };
+            });
 
             await undo();
             expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
             expect(undoHistoryStore.value).toEqual({ past: [], future: [] });
         }
     );
+
+    it.each([
+        { action: 'action', field: 'route' },
+        { action: 'inverseAction', field: 'expectedRoute' },
+        { action: 'redoAction', field: 'route' },
+    ] as const)('refuses synthetic runtime fields in saved $action payload $field', async ({ action, field }) => {
+        await hydrateSavedReturn((entry) => {
+            entry[action].payload[field] = { ...route, instanceId: 'synthetic-instance', layoutWitness: '57' };
+        });
+
+        expect(undoHistoryStore.value).toEqual({ past: [], future: [] });
+        await undo();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+    });
+
+    it('refuses an invalid declared port even when the saved route tuple agrees', async () => {
+        await hydrateSavedReturn(({ action, inverseAction, redoAction }) => {
+            const invalid = { ...route, portId: 0xffffffff };
+            action.payload.route = invalid;
+            inverseAction.payload.expectedRoute = invalid;
+            redoAction.payload.route = invalid;
+        });
+
+        expect(undoHistoryStore.value).toEqual({ past: [], future: [] });
+        await undo();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+    });
 
     it.each(['rolling playback', 'a pending or closing recording'])(
         'leaves the edge absent during %s',

@@ -3,10 +3,17 @@ import { readRecordingEngaged, transportStore } from '#/modules/Transport/stores
 import { createHandler } from '#/utils/createHandler';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { type RoutingAppAction } from '../../events/routingAppActions';
 import { clapAuxReturnKey } from '../../stores/clapAuxReturnKey';
 import { clapAuxReturnStore, isClapAuxReturn } from '../../stores/clapAuxReturnStore';
 import { describeClapAuxReturnEndpointRefusal } from '../../useCases/clapAuxReturn/describeClapAuxReturnEndpointRefusal';
 import { getClapAuxReturn } from '../../useCases/clapAuxReturn/getClapAuxReturn';
+
+type ReturnPayload = Extract<RoutingAppAction, { type: 'setClapAuxReturn' }>['payload'];
+
+function hasStableRoutes({ route, expectedRoute }: ReturnPayload): boolean {
+    return (route === null || isClapAuxReturn(route)) && (expectedRoute === null || isClapAuxReturn(expectedRoute));
+}
 
 function routeBeforeAction(context?: HandlerValidationContext) {
     let route = getClapAuxReturn();
@@ -24,8 +31,7 @@ function routeBeforeAction(context?: HandlerValidationContext) {
 export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
     canReapplyAfterDivergence: () => true,
     validate: (action, context) =>
-        (action.payload.route === null || isClapAuxReturn(action.payload.route)) &&
-        (action.payload.expectedRoute === null || isClapAuxReturn(action.payload.expectedRoute)) &&
+        hasStableRoutes(action.payload) &&
         clapAuxReturnKey(routeBeforeAction(context)) === clapAuxReturnKey(action.payload.expectedRoute),
     execute: ({ payload }) => {
         if (transportStore.value?.isPlaying || readRecordingEngaged()) {
@@ -63,6 +69,9 @@ export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
             inverseAction?.type !== 'setClapAuxReturn' ||
             redoAction?.type !== 'setClapAuxReturn'
         ) {
+            return false;
+        }
+        if (![action.payload, inverseAction.payload, redoAction.payload].every(hasStableRoutes)) {
             return false;
         }
         const from = clapAuxReturnKey(action.payload.expectedRoute);

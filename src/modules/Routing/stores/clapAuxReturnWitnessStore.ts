@@ -2,6 +2,7 @@ import { createStore } from '#/infra/store/createStore';
 import { trackStore } from '#/modules/Arrangement/stores';
 
 import { type ClapAuxReturn } from '../events/routingAppActions';
+
 import { clapAuxReturnKey } from './clapAuxReturnKey';
 
 type Witness = Readonly<{ instanceId: string; layoutWitness: string; name: string }>;

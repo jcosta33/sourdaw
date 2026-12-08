@@ -20,11 +20,12 @@ function refusalForReadiness(readiness: EngineTransportPosition['clapAuxReturnRe
 }
 
 export async function admitNativeClapAuxReturn(backend: AudioGraphBackend, topology: AudioGraphApplyResult) {
-    const route = clapAuxReturnStore.value?.route;
-    if (!route) {
+    const selection = clapAuxReturnStore.value?.route;
+    if (!selection) {
         nativeClapAuxReturnStatusStore.set({ route: null, active: false, reason: null });
         return;
     }
+    const route = selection;
     const witness = readClapAuxReturnWitness(route);
     function ownsSelection() {
         return clapAuxReturnStore.value?.route === route;

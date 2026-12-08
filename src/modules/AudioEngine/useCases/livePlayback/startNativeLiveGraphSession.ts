@@ -97,6 +97,7 @@ import { type NativeGraphTransport } from '../../repositories/nativeGraph/native
 import { nativeTimelineMaterialLeases } from '../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 
+import { admitNativeClapAuxReturn } from './admitNativeClapAuxReturn';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
 import { clipProgrammeSource } from './clipProgrammeSource';
@@ -120,7 +121,6 @@ import { rollNativeSessionTransport } from './rollNativeSessionTransport';
 import { sendNativeGrinderNeuralPatch } from './sendNativeGrinderNeuralPatch';
 import { startNativeEnginePlayheadFeed } from './startNativeEnginePlayheadFeed';
 import { projectStripCarriers, type StripCarrier } from './stripCarriers';
-import { admitNativeClapAuxReturn } from './admitNativeClapAuxReturn';
 import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 import { startNativeEngineLivenessWatch } from './watchNativeEngineLiveness';
 import { watchNativePluginAttachments } from './watchNativePluginAttachments';

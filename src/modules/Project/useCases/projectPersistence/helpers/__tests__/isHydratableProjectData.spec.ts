@@ -706,6 +706,12 @@ describe('isHydratableProjectData', () => {
             })
         ).toBe(false);
         expect(isHydratableProjectData({ ...buildValidProjectData(), clapAuxReturn: null })).toBe(false);
+        expect(
+            isHydratableProjectData({
+                ...buildValidProjectData(),
+                clapAuxReturn: { ...clapAuxReturn, instanceId: 'synthetic-instance', layoutWitness: '57' },
+            })
+        ).toBe(false);
     });
 
     it('rejects sidechain routes missing a required string field', () => {

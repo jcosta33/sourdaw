@@ -98,6 +98,8 @@ const UNSUPPORTED_COMMAND_REASONS: Partial<Record<AudioGraphCommand['kind'], str
     'set-grinder-model': 'native prepared NAM operations cannot be executed by the web offline backend',
     'insert-device': 'an offline render builds each device chain once, at strip creation',
     'remove-device': 'an offline render builds each device chain once, at strip creation',
+    'connect-clap-aux-return': 'CLAP auxiliary returns require native desktop playback',
+    'disconnect-clap-aux-return': 'CLAP auxiliary returns require native desktop playback',
     'clear-clips': 'an offline render schedules each clip once and never re-places a programme',
     'set-transport': "an offline render's transport is fixed by the region it was created for",
     'set-monitor-shadow': 'an offline render has no monitor to shadow: its output is the file, not a speaker',
@@ -374,6 +376,9 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 return null;
             case 'set-grinder-model':
                 throw new Error('native NAM operation escaped whole-batch refusal');
+            case 'connect-clap-aux-return':
+            case 'disconnect-clap-aux-return':
+                throw new Error('CLAP auxiliary return command escaped whole-batch refusal');
             case 'set-device-parameters':
                 // An immediate patch load addresses a native built-in, and only
                 // a strip the native engine carries holds one — so a producer
