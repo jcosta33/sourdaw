@@ -5,7 +5,8 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { clapAuxReturnKey } from '../../stores/clapAuxReturnKey';
 import { clapAuxReturnStore, isClapAuxReturn } from '../../stores/clapAuxReturnStore';
-import { describeClapAuxReturnEndpointRefusal, getClapAuxReturn } from '../../useCases/clapAuxReturn/readClapAuxReturn';
+import { describeClapAuxReturnEndpointRefusal } from '../../useCases/clapAuxReturn/describeClapAuxReturnEndpointRefusal';
+import { getClapAuxReturn } from '../../useCases/clapAuxReturn/getClapAuxReturn';
 
 function routeBeforeAction(context?: HandlerValidationContext) {
     let route = getClapAuxReturn();

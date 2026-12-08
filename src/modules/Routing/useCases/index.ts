@@ -2,16 +2,12 @@ export { ensureBusStrip } from './busControls/ensureBusStrip';
 export { setBusGain } from './busControls/setBusGain';
 export { setSend } from './busControls/setSend';
 export { removeSend } from './busControls/removeSend';
-export {
-    getClapAuxReturn,
-    describeClapAuxReturnEndpointRefusal,
-    restoreClapAuxReturnFromProject,
-} from './clapAuxReturn/readClapAuxReturn';
-export {
-    captureClapAuxReturnProject,
-    rememberClapAuxReturnWitness,
-    resetClapAuxReturnWitnesses,
-} from './clapAuxReturn/clapAuxReturnWitnesses';
+export { captureClapAuxReturnProject } from './clapAuxReturn/captureClapAuxReturnProject';
+export { describeClapAuxReturnEndpointRefusal } from './clapAuxReturn/describeClapAuxReturnEndpointRefusal';
+export { getClapAuxReturn } from './clapAuxReturn/getClapAuxReturn';
+export { rememberClapAuxReturnWitness } from './clapAuxReturn/rememberClapAuxReturnWitness';
+export { resetClapAuxReturnWitnesses } from './clapAuxReturn/resetClapAuxReturnWitnesses';
+export { restoreClapAuxReturnFromProject } from './clapAuxReturn/restoreClapAuxReturnFromProject';
 export { hydrateSidechainRoutes } from './hydrateSidechainRoutes';
 export { addSidechainRoute } from './sidechain/addSidechainRoute';
 export { addSidechainRouteSnapshot } from './sidechain/addSidechainRouteSnapshot';

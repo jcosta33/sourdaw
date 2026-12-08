@@ -3,7 +3,6 @@ import { clapAuxReturnStore, readClapAuxReturnWitness } from '#/modules/Routing/
 import { type AudioGraphApplyResult, type AudioGraphBackend } from '../../models/AudioGraphBackend';
 import { nativeClapAuxReturnStatusStore } from '../../stores/nativeClapAuxReturnStatusStore';
 
-import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 
 export async function admitNativeClapAuxReturn(backend: AudioGraphBackend, topology: AudioGraphApplyResult) {
@@ -66,18 +65,4 @@ export async function admitNativeClapAuxReturn(backend: AudioGraphBackend, topol
             ? 'This return needs latency alignment at the instrument or receiving Bus.'
             : 'The native return did not settle while stopped.'
     );
-}
-
-/** Release the old live edge after a stopped project action commits. The next Play admits the new intent. */
-export function clearParkedNativeClapAuxReturn(): Promise<void> {
-    return queueOnNativeLiveGraphSession(async () => {
-        const { backend, rolling } = nativeLiveGraphSession;
-        if (!backend || rolling || !nativeClapAuxReturnStatusStore.value?.active) {
-            return;
-        }
-        const result = await backend.apply({ schemaVersion: 1, commands: [{ kind: 'disconnect-clap-aux-return' }] });
-        if (result.application === 'applied') {
-            nativeClapAuxReturnStatusStore.set({ route: null, active: false, reason: null });
-        }
-    });
 }

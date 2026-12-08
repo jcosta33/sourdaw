@@ -15,8 +15,8 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
-import { resetClapAuxReturnWitnesses } from '../clapAuxReturn/clapAuxReturnWitnesses';
-import { getClapAuxReturn } from '../clapAuxReturn/readClapAuxReturn';
+import { getClapAuxReturn } from '../clapAuxReturn/getClapAuxReturn';
+import { resetClapAuxReturnWitnesses } from '../clapAuxReturn/resetClapAuxReturnWitnesses';
 import { getRoutingHandlers } from '../getRoutingHandlers';
 
 const route = {

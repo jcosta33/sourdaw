@@ -15,11 +15,8 @@ import { clapAuxReturnStore, clapAuxReturnWitnessStore, readClapAuxReturnWitness
 import { transportStore } from '#/modules/Transport/stores';
 
 import { type Track } from '../../../models/TrackViewTypes';
-import {
-    commitClapAuxReturnChoice,
-    listClapAuxReturnChoices,
-    stoppedClapAuxReturnReason,
-} from '../../../useCases/clapAuxReturnChoices';
+import { commitClapAuxReturnChoice, stoppedClapAuxReturnReason } from '../../../useCases/commitClapAuxReturnChoice';
+import { listClapAuxReturnChoices } from '../../../useCases/listClapAuxReturnChoices';
 import { MixerMicroReadout } from '../../components/Mixer/MixerMicroReadout';
 
 type Choice = Awaited<ReturnType<typeof listClapAuxReturnChoices>>[number];

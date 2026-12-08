@@ -6,6 +6,8 @@ import { clapAuxReturnKey } from './clapAuxReturnKey';
 
 type Witness = Readonly<{ instanceId: string; layoutWitness: string; name: string }>;
 
+export const clapAuxReturnProjectLifetime = { generation: 0 };
+
 export const clapAuxReturnWitnessStore = createStore<ReadonlyMap<string, Witness>>({ initialData: new Map() });
 
 export function readClapAuxReturnInstance(route: ClapAuxReturn): string | undefined {

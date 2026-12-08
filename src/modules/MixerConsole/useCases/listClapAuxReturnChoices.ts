@@ -1,14 +1,6 @@
-import { executeUserAppAction } from '#/modules/Command/useCases';
 import { listClapAuxOutputs } from '#/modules/PluginHost/useCases';
 import { type ClapAuxReturn } from '#/modules/Routing/events';
-import { readClapAuxReturnInstance } from '#/modules/Routing/stores';
-import {
-    captureClapAuxReturnProject,
-    describeClapAuxReturnEndpointRefusal,
-    getClapAuxReturn,
-    rememberClapAuxReturnWitness,
-} from '#/modules/Routing/useCases';
-import { isTransportIdle } from '#/modules/Transport/useCases';
+import { captureClapAuxReturnProject, describeClapAuxReturnEndpointRefusal } from '#/modules/Routing/useCases';
 
 import { type Track } from '../models/TrackViewTypes';
 
@@ -24,8 +16,6 @@ type Choice = {
         isCurrentProject: () => boolean;
     } | null;
 };
-
-export const stoppedClapAuxReturnReason = 'Stop playback to change the Bus input.';
 
 export async function listClapAuxReturnChoices(tracks: readonly Track[], busId: string): Promise<Choice[]> {
     const isCurrentProject = captureClapAuxReturnProject();
@@ -63,40 +53,4 @@ export async function listClapAuxReturnChoices(tracks: readonly Track[], busId: 
         })
     );
     return choices.flat();
-}
-
-export async function commitClapAuxReturnChoice(choice: Choice | null, busId: string): Promise<string | null> {
-    if (!isTransportIdle()) {
-        return stoppedClapAuxReturnReason;
-    }
-    const expectedRoute = getClapAuxReturn();
-    if (!choice) {
-        if (expectedRoute?.busId === busId) {
-            await executeUserAppAction({ type: 'setClapAuxReturn', payload: { route: null, expectedRoute } });
-        }
-        return null;
-    }
-    const selection = choice.selection;
-    if (!selection || choice.reason) {
-        return choice.reason ?? 'The selected CLAP output is unavailable.';
-    }
-    const { route, instanceId, layoutWitness, name, isCurrentProject } = selection;
-    const { outputs, reason } = await listClapAuxOutputs(instanceId);
-    if (!isTransportIdle()) {
-        return stoppedClapAuxReturnReason;
-    }
-    if (
-        !isCurrentProject() ||
-        readClapAuxReturnInstance(route) !== instanceId ||
-        !outputs.some((output) => output.portId === route.portId && output.layoutWitness === layoutWitness)
-    ) {
-        return reason ?? 'The selected CLAP output changed. Open the Bus input and select it again.';
-    }
-    const invalid = describeClapAuxReturnEndpointRefusal(route);
-    if (invalid) {
-        return invalid;
-    }
-    rememberClapAuxReturnWitness(route, { instanceId, layoutWitness, name });
-    await executeUserAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute } });
-    return null;
 }
