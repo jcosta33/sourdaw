@@ -87,7 +87,7 @@ import {
     stackPublicationBase,
     writeLaneStack,
 } from './stackedLanes.ts';
-import { assertObservableTestInstructions } from './testInstructions.ts';
+import { assertObservableTestInstructions, testInstructionsWithoutScreenshots } from './testInstructions.ts';
 import { withGhChildLocation } from './tokenBearingChildPlacement.ts';
 
 export { canonicalPath, containsPath };
@@ -1417,9 +1417,10 @@ export function publishLane(
     // an unbounded value nothing has capped — this check must short-circuit on `lane.legacy` before
     // reading `testInstructions` at all, not merely skip acting on the result.
     if (!lane.legacy && testInstructions !== undefined) {
+        const writtenSteps = testInstructionsWithoutScreenshots(testInstructions);
         const changedPaths = port.changedPaths(lane.path, comparisonHead, headSha);
         if (isProductScopeChange(changedPaths)) {
-            assertObservableTestInstructions(testInstructions);
+            assertObservableTestInstructions(writtenSteps);
         }
     }
     assertBotAuthoredDelta(lane, remoteRead, comparisonHead, excludedBaseShas, headSha, port);

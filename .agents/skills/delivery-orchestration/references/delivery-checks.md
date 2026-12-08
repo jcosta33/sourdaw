@@ -127,6 +127,40 @@ files it replaced, which keeps the chain short; it never deletes objects, packs 
 `commit-graph-chain.lock` serializes concurrent writers, and the loser is reported on one line. A
 failure or timeout of that refresh is reported on one line and never fails a completed delivery.
 
+### Manual test report
+
+Supply the report after final approval. Use the full commit SHA from the build or checkout you
+exercised. Under `tested`, record the action and observed result of each passing check. Under
+`untested`, name each behavior you could not exercise and give its concrete reason. Use an
+empty array for the category with no entries. When every check is unavailable, explain each
+limitation. A failed check returns the change to repair and fresh review.
+
+For example, the following report describes a routing setting whose persistence was checked in
+the app while physical output remained unavailable. Replace the placeholder with the tested SHA.
+
+```json
+{
+    "head": "<full approved commit SHA>",
+    "tested": [
+        {
+            "action": "Selected outputs 3–4 for cue, saved the project and reopened it.",
+            "observed": "The mixer still showed outputs 3–4 for cue.",
+            "outcome": "passed"
+        }
+    ],
+    "untested": [
+        {
+            "behavior": "Listen to the cue mix on outputs 3–4.",
+            "reason": "The available interface exposes only outputs 1–2."
+        }
+    ]
+}
+```
+
+The report becomes public in the PR conversation. Keep its observations concise and suitable for
+the tracker. Retry an interrupted open delivery with the same report for that head. A new head
+requires new observations. Recovery of an already merged PR uses its historical receipt.
+
 ## CI admission
 
 Snapshot-backed CI admission is advisory: successful, failed, pending, absent, cancelled, malformed,
