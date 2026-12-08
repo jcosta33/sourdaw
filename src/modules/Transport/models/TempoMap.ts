@@ -582,11 +582,17 @@ export function getFlatTempoSpans(
     const spans: { fromBeat: number; toBeat: number; tempo: number }[] = [];
     let start = fromBeat;
     for (const change of sorted) {
-        if (change.beat <= start || change.beat >= toBeat) continue;
-        if (!appendFlatSpan(spans, sorted, { fromBeat: start, toBeat: change.beat }, options)) return null;
+        if (change.beat <= start || change.beat >= toBeat) {
+            continue;
+        }
+        if (!appendFlatSpan(spans, sorted, { fromBeat: start, toBeat: change.beat }, options)) {
+            return null;
+        }
         start = change.beat;
     }
-    if (!appendFlatSpan(spans, sorted, { fromBeat: start, toBeat }, options)) return null;
+    if (!appendFlatSpan(spans, sorted, { fromBeat: start, toBeat }, options)) {
+        return null;
+    }
     return spans;
 }
 
@@ -598,7 +604,9 @@ function appendFlatSpan(
 ): boolean {
     const { fromBeat, toBeat } = range;
     const { startTempo, active, target } = getSegmentShape(sorted, fromBeat, defaultTempo);
-    if (active?.curve === 'linear' && target && target.tempo !== active.tempo) return false;
+    if (active?.curve === 'linear' && target && target.tempo !== active.tempo) {
+        return false;
+    }
     const previous = spans.at(-1);
     if (previous && previous.tempo === startTempo) {
         previous.toBeat = toBeat;

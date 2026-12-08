@@ -203,12 +203,18 @@ function appendPass(plan: SpanPlan, pass: Pass): 'source-tempo' | null {
     for (const [index, span] of spans.entries()) {
         const fromBeat = Math.max(pass.start, index === 0 ? Math.min(boundary, span.fromBeat) : span.fromBeat);
         const toBeat = Math.min(pass.end, span.toBeat);
-        if (toBeat <= fromBeat) continue;
+        if (toBeat <= fromBeat) {
+            continue;
+        }
         const playbackRate = span.tempo / sourceBpm;
-        if (!Number.isFinite(playbackRate) || playbackRate !== boundStretchRatio(playbackRate)) return 'source-tempo';
+        if (!Number.isFinite(playbackRate) || playbackRate !== boundStretchRatio(playbackRate)) {
+            return 'source-tempo';
+        }
         const previous = segments.at(-1);
         let startFrame = Math.round(startTime * sampleRate);
-        if (previous) startFrame = Math.round(previous.endTime * sampleRate);
+        if (previous) {
+            startFrame = Math.round(previous.endTime * sampleRate);
+        }
         let endSeconds = pass.ends[index];
         if (toBeat !== span.toBeat || endSeconds === undefined) {
             endSeconds = secondsBetweenBeats(changes, pass.start, toBeat, tempo);
@@ -233,7 +239,9 @@ function planSteppedCycle(input: LoopPlan, geometry: LaunchGeometry) {
     const firstLength = loopEnd - boundary;
     const cycleLength = loopEnd - loopStart;
     const passCount = 1 + Math.ceil(Math.max(0, sourceBeats - firstLength) / cycleLength);
-    if (!Number.isFinite(passCount) || passCount * spans.length > MAX_PREVIEW_SEGMENTS) return 'looping' as const;
+    if (!Number.isFinite(passCount) || passCount * spans.length > MAX_PREVIEW_SEGMENTS) {
+        return 'looping' as const;
+    }
     const firstSeconds = secondsBetweenBeats(changes, boundary, loopEnd, tempo);
     const cycleSeconds = secondsBetweenBeats(changes, loopStart, loopEnd, tempo);
     const firstEnds = spans.map(({ toBeat }) => secondsBetweenBeats(changes, boundary, toBeat, tempo));
@@ -251,7 +259,9 @@ function planSteppedCycle(input: LoopPlan, geometry: LaunchGeometry) {
             ends: first ? firstEnds : cycleEnds,
         };
         const refusal = appendPass(plan, pass);
-        if (refusal) return refusal;
+        if (refusal) {
+            return refusal;
+        }
     }
     const [first, ...rest] = plan.segments;
     return first ? ([first, ...rest] as const) : ('clock' as const);
