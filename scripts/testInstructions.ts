@@ -965,10 +965,10 @@ export function testInstructionsWithoutScreenshots(text: string): string {
             if (codeDelimiter !== undefined) {
                 return markup;
             }
-            if (alt?.trim() && destination !== undefined && GITHUB_ATTACHMENT_URL.test(destination)) {
-                return ' ';
+            if (!alt?.trim() || destination === undefined || !GITHUB_ATTACHMENT_URL.test(destination)) {
+                fail('pull-request --test screenshots must use ![alt text](GitHub attachment URL)');
             }
-            fail('pull-request --test screenshots must use ![alt text](GitHub attachment URL)');
+            return ' ';
         }
     );
     if (writtenSteps !== text) {
