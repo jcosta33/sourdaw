@@ -3424,12 +3424,12 @@ impl TimelineGraph {
                         &tracks[index].chain,
                         devices,
                         frames,
-                        left,
-                        right,
-                        (
-                            &mut generator_left[..frames],
-                            &mut generator_right[..frames],
-                        ),
+                        GeneratorMix {
+                            scratch_left: &mut generator_left[..frames],
+                            scratch_right: &mut generator_right[..frames],
+                            left,
+                            right,
+                        },
                         detector_route
                             .filter(|route| route.target == target)
                             .map(|route| (route, &*detector_scratch)),
@@ -3538,12 +3538,12 @@ impl TimelineGraph {
                         &buses[index].chain,
                         devices,
                         frames,
-                        left,
-                        right,
-                        (
-                            &mut generator_left[..frames],
-                            &mut generator_right[..frames],
-                        ),
+                        GeneratorMix {
+                            scratch_left: &mut generator_left[..frames],
+                            scratch_right: &mut generator_right[..frames],
+                            left,
+                            right,
+                        },
                         detector_route
                             .filter(|route| route.target == target)
                             .map(|route| (route, &*detector_scratch)),
@@ -3819,14 +3819,16 @@ fn render_track_source(
 /// so the strip's own material has to leave the device that late as well. That
 /// is what makes the summed declared latency of a chain the arrival its strip
 /// really has.
-#[allow(clippy::too_many_arguments)]
 fn run_device_chain(
     chain: &[ChainEntry],
     devices: &mut impl DeviceChain,
     frames: usize,
-    left: &mut [f32],
-    right: &mut [f32],
-    (generator_left, generator_right): (&mut [f32], &mut [f32]),
+    GeneratorMix {
+        scratch_left,
+        scratch_right,
+        left,
+        right,
+    }: GeneratorMix<'_>,
     detector: Option<(DetectorRoute, &[f32])>,
     mut auxiliary: Option<(usize, ClapAuxOutput<'_>)>,
 ) {
@@ -3842,8 +3844,8 @@ fn run_device_chain(
                 devices.run_device(entry.effect_id, left, right, frames, detector);
             }
             DeviceKind::Generator => {
-                generator_left.fill(0.0);
-                generator_right.fill(0.0);
+                scratch_left.fill(0.0);
+                scratch_right.fill(0.0);
                 let auxiliary = if auxiliary
                     .as_ref()
                     .is_some_and(|(effect_id, _)| *effect_id == entry.effect_id)
@@ -3855,16 +3857,16 @@ fn run_device_chain(
                 devices.run_generator(
                     entry.effect_id,
                     GeneratorMix {
-                        scratch_left: generator_left,
-                        scratch_right: generator_right,
-                        left,
-                        right,
+                        scratch_left: &mut *scratch_left,
+                        scratch_right: &mut *scratch_right,
+                        left: &mut *left,
+                        right: &mut *right,
                     },
                     frames,
                     auxiliary,
                 );
-                sum_into(left, generator_left);
-                sum_into(right, generator_right);
+                sum_into(left, scratch_left);
+                sum_into(right, scratch_right);
             }
         }
     }

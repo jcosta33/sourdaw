@@ -155,7 +155,6 @@ export const exportStems: ExportStemsFn = async function exportStems(
     optsOrBeats: OfflineRenderOptions | number,
     maybeSampleRate?: number
 ): Promise<Map<string, AudioBuffer>> {
-    refuseUnsupportedClapAuxReturn();
     // A stem export is always a musician's: it stops an agent render holding the lock and waits
     // for it to release (#4768, #5036).
     const releaseLock = canPreemptAgentRender()
@@ -203,6 +202,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
             projectClipControllers,
             projectChannelBend,
         } = renderContext;
+        refuseUnsupportedClapAuxReturn(tracks?.tracks ?? []);
         const stems = new Map<string, AudioBuffer>();
         // FX-9 — read once; each stem then plans only the routes that key a device
         // it actually renders.

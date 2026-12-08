@@ -23,7 +23,6 @@ export function captureOfflineRenderInput(
         );
     }
     const project = source === undefined ? undefined : structuredClone(source.project);
-    refuseUnsupportedClapAuxReturn(project);
     const sampleRate = options.sampleRate ?? 44_100;
     const resolved = resolveHistoryAwareRenderContext(
         { ...options, sampleRate, startBeat: options.startBeat ?? 0, tailSeconds: options.tailSeconds ?? 0 },
@@ -40,6 +39,7 @@ export function captureOfflineRenderInput(
         }),
     };
     const tracks = renderContext.tracks?.tracks ?? [];
+    refuseUnsupportedClapAuxReturn(tracks, project);
     const runtime = source?.runtime ?? captureOfflineRenderRuntimeInput(tracks, { projectOnly: project !== undefined });
     const sink = getAudioDeviceRuntimeSink();
     const instruments = new Map<string, CapturedOfflineInstrument>();
