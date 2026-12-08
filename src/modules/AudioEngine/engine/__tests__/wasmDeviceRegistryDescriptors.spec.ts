@@ -1730,6 +1730,55 @@ describe('wasmDeviceRegistry descriptors', () => {
 
             expect(updateGrinderTelemetry).toHaveBeenCalledWith('grind-2', frame);
         });
+
+        it('emits audioDevice.loaded once accepted, and not when rejected or failed at runtime', async () => {
+            function makeGrinderResult(): GrinderNodeResult {
+                return {
+                    workletNode: makeWorkletNode(),
+                    setParam: vi.fn(),
+                    setPatch: vi.fn(),
+                    setBypass: vi.fn(),
+                    reset: vi.fn(),
+                    onMeterData: vi.fn(),
+                    onLatencyChanged: vi.fn(),
+                    connect: vi.fn(),
+                    disconnect: vi.fn(),
+                    destroy: vi.fn(),
+                    ready: Promise.resolve({ latency: 0 }),
+                };
+            }
+
+            const emitDeviceLoaded = vi.fn();
+            setAudioDeviceRuntimeSink({ emitDeviceLoaded });
+            factoryMocks.createGrinderNode.mockResolvedValueOnce(makeGrinderResult());
+            const deps = createDeps({ deviceType: 'grinder', deviceId: 'grind-emit' });
+
+            await requireDescriptor('grinder').create(deps).loadPromise;
+            expect(emitDeviceLoaded).toHaveBeenCalledExactlyOnceWith({
+                deviceId: 'grind-emit',
+                deviceType: 'grinder',
+            });
+
+            emitDeviceLoaded.mockClear();
+            vi.mocked(deps.onLoaded).mockReturnValueOnce(false);
+            factoryMocks.createGrinderNode.mockResolvedValueOnce(makeGrinderResult());
+            await requireDescriptor('grinder').create(deps).loadPromise;
+            expect(emitDeviceLoaded).not.toHaveBeenCalled();
+
+            emitDeviceLoaded.mockClear();
+            factoryMocks.createGrinderNode.mockImplementationOnce(
+                async (_ctx, _url, _signal, _target, onRuntimeFailure) => {
+                    const result = makeGrinderResult();
+                    vi.mocked(deps.onLoaded).mockImplementationOnce(() => {
+                        onRuntimeFailure?.('WASM fault during publish');
+                        return true;
+                    });
+                    return result;
+                }
+            );
+            await requireDescriptor('grinder').create(deps).loadPromise;
+            expect(emitDeviceLoaded).not.toHaveBeenCalled();
+        });
     });
 
     describe('native-scoring', () => {

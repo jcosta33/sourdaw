@@ -1,4 +1,8 @@
 import { logger } from '#/infra/logger/appLogger';
+import {
+    GRINDER_NEURAL_MODEL_MODE_KEY,
+    projectGrinderNeuralProfileParameters,
+} from '#/utils/grinderNeuralParameterLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { extractBacteriaModAssignments } from '../../engine/BacteriaNode';
@@ -39,8 +43,33 @@ function reportNativeGrinderRefusal(error: unknown): void {
     notifyUser('Native Grinder could not confirm the model change. Stop to hear the Web Audio version.', 'warning');
 }
 
-export function updateDevicePatch(trackId: string, deviceId: string, patch: Record<string, unknown>): void {
+function buildNativeGrinderPatchValues(
+    patch: Readonly<Record<string, unknown>>,
+    values: Readonly<Record<string, number>>,
+    modelJson: string | null
+): Record<string, number> {
+    const mode = patch[GRINDER_NEURAL_MODEL_MODE_KEY];
+    const neuralModelMode = mode === 'imported' || modelJson !== null ? 1 : 0;
+    if (mode === 'imported' && modelJson === null) {
+        return {
+            ...projectGrinderNeuralProfileParameters(patch.profile),
+            ...values,
+            [GRINDER_NEURAL_MODEL_MODE_KEY]: neuralModelMode,
+        };
+    }
+    return { ...values, [GRINDER_NEURAL_MODEL_MODE_KEY]: neuralModelMode };
+}
+
+export function updateDevicePatch(
+    trackId: string,
+    deviceId: string,
+    patch: Record<string, unknown>,
+    options?: { webOnly?: boolean }
+): void {
     audioEngine.updateDevicePatch(trackId, deviceId, patch);
+    if (options?.webOnly) {
+        return;
+    }
     const body = nativeBuiltinWriteTarget(trackId, deviceId);
     if (!body) {
         return;
@@ -50,13 +79,12 @@ export function updateDevicePatch(trackId: string, deviceId: string, patch: Reco
         try {
             const modelJson = body.neuralPatch(patch);
             if (modelJson !== undefined) {
-                const neuralModelMode = patch.neuralModelMode === 'imported' || modelJson !== null ? 1 : 0;
                 void sendNativeGrinderNeuralPatch({
                     kind: 'write',
                     trackId,
                     deviceId,
                     modelJson,
-                    values: { ...values, neuralModelMode },
+                    values: buildNativeGrinderPatchValues(patch, values, modelJson),
                 }).catch(reportNativeGrinderRefusal);
                 return;
             }

@@ -20,6 +20,7 @@ vi.mock('#/infra/audioWorklet/workletInitShared', () => ({
     createReadyHandshake: vi.fn(() => ({
         promise: Promise.resolve({}),
         onMessage: () => 'other' as const,
+        reject: () => 'late' as const,
         isSettled: () => true,
     })),
 }));
@@ -572,6 +573,58 @@ describe('createGrinderNode', () => {
         expect(postMessage).not.toHaveBeenCalled();
     });
 
+    it('drops live setPatch without posting or flushing pending params after destroy or when the context is closed', async () => {
+        const raf = vi.fn(() => 17);
+        const cancelRaf = vi.fn();
+        vi.stubGlobal('requestAnimationFrame', raf);
+        vi.stubGlobal('cancelAnimationFrame', cancelRaf);
+
+        const destroyedNode = await createGrinderNode(makeCtx(), undefined, undefined, presetTarget);
+        destroyedNode.destroy();
+        postMessage.mockClear();
+        cancelRaf.mockClear();
+
+        destroyedNode.setPatch({ neuralModelMode: 'builtin' });
+        expect(postMessage).not.toHaveBeenCalled();
+        expect(cancelRaf).not.toHaveBeenCalled();
+
+        const closedCtx = makeCtx();
+        const closedNode = await createGrinderNode(closedCtx, undefined, undefined, presetTarget);
+        closedNode.setParam('channel', 2);
+        expect(raf).toHaveBeenCalledTimes(1);
+        postMessage.mockClear();
+        cancelRaf.mockClear();
+
+        Object.assign(closedCtx, { state: 'closed' });
+        closedNode.setPatch({ neuralModelMode: 'builtin' });
+
+        expect(postMessage).not.toHaveBeenCalled();
+        expect(cancelRaf).not.toHaveBeenCalled();
+    });
+
+    it('delivers builtin neuralModelSlot atomically via setPatch even when reloaded imported target parameterIds omit neuralModelSlot', async () => {
+        const node = await createGrinderNode(makeCtx(), undefined, undefined, {
+            trackId: 'track-1',
+            deviceId: 'grinder-reloaded-nam',
+            deviceType: 'grinder',
+            parameterIds: ['neuralModelMode', 'neuralCustomOutputTrim'],
+        });
+        postMessage.mockClear();
+
+        // Standalone setParam('neuralModelSlot', 0) is dropped because neuralModelSlot is source-sensitive and absent from captured parameterIds.
+        node.setParam('neuralModelSlot', 0);
+        expect(postMessage).not.toHaveBeenCalled();
+
+        // Carrying neuralModelSlot on the builtin structured neural patch delivers slot 0 atomically to the worklet.
+        node.setPatch({ neuralModelMode: 'builtin', neuralModelSlot: 0 });
+        expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                command: 'apply-grinder-neural-patch',
+                patch: { neuralModelMode: 'builtin', neuralModelSlot: 0 },
+            })
+        );
+    });
+
     it('posts offline controls immediately even when animation frames are available', async () => {
         makeCtx();
         class FakeOfflineAudioContext {
@@ -614,6 +667,96 @@ describe('createGrinderNode', () => {
             correlation: { workletGeneration: expect.any(Number), controlSequence: 1 },
             scheduling: { targetFrame: null, deadlineFrame: null },
         });
+    });
+
+    it('rejects applyOfflineNeuralPatch after completeOfflineSetup begins, after destroy/fault, and on invalid patches', async () => {
+        makeCtx();
+        class FakeOfflineAudioContext {
+            currentTime = 0;
+            sampleRate = 48_000;
+            state = 'suspended';
+        }
+        vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
+        const target = {
+            trackId: 'offline-grinder-track',
+            deviceId: 'offline-grinder',
+            deviceType: 'grinder',
+            parameterIds: ['neuralCustomOutputTrim'],
+        };
+
+        const invalidNode = await createGrinderNode(
+            new FakeOfflineAudioContext() as unknown as OfflineAudioContext,
+            undefined,
+            undefined,
+            target
+        );
+        expect(() => invalidNode.applyOfflineNeuralPatch?.({ neuralModelMode: 'invalid-mode' })).toThrow(
+            /unsupported schema/i
+        );
+        invalidNode.destroy();
+        expect(() => invalidNode.applyOfflineNeuralPatch?.({ neuralModelMode: 'builtin' })).toThrow(
+            /GrinderNode destroyed before offline neural patch applied/i
+        );
+
+        const { createReadyHandshake } = await import('#/infra/audioWorklet/workletInitShared');
+        const setupDeferred = Promise.withResolvers<Record<string, unknown>>();
+        vi.mocked(createReadyHandshake)
+            .mockReturnValueOnce({
+                promise: Promise.resolve({}),
+                onMessage: () => 'other' as const,
+                reject: () => 'late' as const,
+                isSettled: () => true,
+            })
+            .mockReturnValueOnce({
+                promise: setupDeferred.promise,
+                onMessage: () => 'other' as const,
+                reject: (err: Error) => {
+                    setupDeferred.reject(err);
+                    return 'error' as const;
+                },
+                isSettled: () => false,
+            });
+        const setupNode = await createGrinderNode(
+            new FakeOfflineAudioContext() as unknown as OfflineAudioContext,
+            undefined,
+            undefined,
+            target
+        );
+        const setupPromise = setupNode.completeOfflineSetup?.();
+        expect(() => setupNode.applyOfflineNeuralPatch?.({ neuralModelMode: 'builtin' })).toThrow(
+            /offline neural patch must apply before setup completion/i
+        );
+        setupNode.destroy();
+        await expect(setupPromise).rejects.toThrow(/destroyed during offline setup/i);
+
+        const faultDeferred = Promise.withResolvers<Record<string, unknown>>();
+        vi.mocked(createReadyHandshake).mockReturnValueOnce({
+            promise: faultDeferred.promise,
+            onMessage: () => 'other' as const,
+            reject: (err: Error) => {
+                faultDeferred.reject(err);
+                return 'error' as const;
+            },
+            isSettled: () => false,
+        });
+        const faultNode = await createGrinderNode(
+            new FakeOfflineAudioContext() as unknown as OfflineAudioContext,
+            undefined,
+            undefined,
+            target
+        );
+        const readyRejection = faultNode.ready.catch((error: unknown) => error);
+        faultNode.workletNode.onprocessorerror?.(new ErrorEvent('processorerror'));
+        expect(() => faultNode.applyOfflineNeuralPatch?.({ neuralModelMode: 'builtin' })).toThrow(
+            /GrinderNode offline processor failed/i
+        );
+        expect(await readyRejection).toBeInstanceOf(Error);
+
+        const unboundNode = await createGrinderNode(new FakeOfflineAudioContext() as unknown as OfflineAudioContext);
+        expect(() => unboundNode.applyOfflineNeuralPatch?.({ neuralModelMode: 'builtin' })).toThrow(
+            /requires an open control target/i
+        );
+        unboundNode.destroy();
     });
     it('posts reset only while the worklet port is open', async () => {
         const node = await createGrinderNode(makeCtx());
@@ -1044,5 +1187,97 @@ describe('GrinderNode setParam coalescing', () => {
             })
         );
         expect(paramPosts.length).toBe(2);
+    });
+
+    it('flushes coalesced live params strictly before posting apply-grinder-neural-patch so rAF cannot clobber the model', async () => {
+        const ctx = Object.assign(new EventTarget(), {
+            currentTime: 0,
+            state: 'running',
+        }) as unknown as BaseAudioContext;
+        const node = await createGrinderNode(ctx, undefined, undefined, {
+            trackId: 'track-1',
+            deviceId: 'grinder-1',
+            deviceType: 'grinder',
+            parameterIds: ['neuralModelSlot', 'preOverdriveDrive'],
+        });
+        postMessage.mockClear();
+
+        node.setParam('neuralModelSlot', 1);
+        expect(postMessage).not.toHaveBeenCalled();
+        expect(rafCallbacks).toHaveLength(1);
+
+        node.setPatch({
+            neuralModelMode: 'imported',
+            profile: {
+                preferredTier: 'standard',
+                inputDrive: 1,
+                asymmetry: 0,
+                outputTrim: 0,
+                contourMix: 0.5,
+                recurrentBias: 0,
+                convWeights: [],
+            },
+            modelJson: '{"architecture":"Linear","weights":[0.5]}',
+        });
+
+        const commandsBeforeRaf = postMessage.mock.calls.map(
+            (call) =>
+                call[0] as {
+                    command?: string;
+                    target?: { parameterId?: string };
+                    value?: number;
+                    correlation?: { controlSequence?: number };
+                }
+        );
+        expect(commandsBeforeRaf).toHaveLength(2);
+        expect(commandsBeforeRaf[0]).toEqual(
+            expect.objectContaining({
+                command: 'set-fallback-param',
+                target: expect.objectContaining({ parameterId: 'neuralModelSlot' }),
+                value: 1,
+                correlation: expect.objectContaining({ controlSequence: 1 }),
+            })
+        );
+        expect(commandsBeforeRaf[1]).toEqual(
+            expect.objectContaining({
+                command: 'apply-grinder-neural-patch',
+                correlation: expect.objectContaining({ controlSequence: 2 }),
+            })
+        );
+        expect(globalThis.cancelAnimationFrame).toHaveBeenCalledWith(1);
+
+        // Even if the stale rAF fires, pendingParamPosts was already drained and must not post again.
+        postMessage.mockClear();
+        flushFrame();
+        expect(postMessage).not.toHaveBeenCalled();
+    });
+
+    it('delivers neuralModelSlot via atomic builtin neural patch even when initial controlTarget omitted neuralModelSlot', async () => {
+        const ctx = Object.assign(new EventTarget(), {
+            currentTime: 0,
+            state: 'running',
+        }) as unknown as BaseAudioContext;
+        // Reloaded imported-NAM projects omit neuralModelSlot from parameterIds; setParam drops it,
+        // while setPatch carries it atomically through apply-grinder-neural-patch.
+        const node = await createGrinderNode(ctx, undefined, undefined, {
+            trackId: 'track-1',
+            deviceId: 'grinder-1',
+            deviceType: 'grinder',
+            parameterIds: ['preOverdriveDrive'],
+        });
+        postMessage.mockClear();
+
+        node.setParam('neuralModelSlot', 2);
+        flushFrame();
+        expect(postMessage).not.toHaveBeenCalled();
+
+        node.setPatch({ neuralModelMode: 'builtin', neuralModelSlot: 2 });
+
+        expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                command: 'apply-grinder-neural-patch',
+                patch: { neuralModelMode: 'builtin', neuralModelSlot: 2 },
+            })
+        );
     });
 });

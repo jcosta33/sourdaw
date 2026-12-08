@@ -7,13 +7,14 @@ import {
     isFaustInstrumentModule,
     isFaustModule,
 } from '#/modules/PluginHost/useCases';
+import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
-import { getAudioDeviceRuntimeSink, type CapturedOfflineInstrument } from '../engine/audioDeviceRuntimeSink';
+import { type CapturedOfflineInstrument } from '../engine/audioDeviceRuntimeSink';
 import { isPluginRequiresIsolationError } from '../engine/pluginHostingErrors';
 import { createExportError } from '../errors/ExportError';
 import { createFaustDeviceExportError } from '../errors/FaustDeviceExportError';
 import { isOfflineDeviceLatencyMismatchError } from '../errors/OfflineDeviceLatencyMismatchError';
-import { isOfflineGrinderSetupError } from '../errors/OfflineGrinderSetupError';
+import { createOfflineGrinderSetupError, isOfflineGrinderSetupError } from '../errors/OfflineGrinderSetupError';
 import { type Device } from '../models/TrackViewTypes';
 import { type OfflineDeviceNode } from '../repositories/devices/types';
 import {
@@ -32,7 +33,10 @@ import { createFaustDevice } from '../repositories/faustDeviceFactory';
 
 import { readLoadedExternalInstanceIds } from './livePlayback/readLoadedExternalInstanceIds';
 import { assertCompensatedDeviceLatency } from './offlineRender/assertCompensatedDeviceLatency';
+import { invokeOfflineInstrumentSetup } from './offlineRender/invokeOfflineInstrumentSetup';
 import { isOfflineInstrumentDevice } from './offlineRender/isOfflineInstrumentDevice';
+import { resolveCapturedOfflineSetup } from './offlineRender/resolveCapturedOfflineSetup';
+import { resolveWorkletPort } from './offlineRender/resolveWorkletPort';
 
 export type DeviceNodeEntry = {
     deviceId: string;
@@ -93,6 +97,7 @@ type RunOfflineInstrumentSetupInput = {
     refuseFailure?: boolean;
     device: Device;
     port: MessagePort;
+    applyPatch?: (patch: Record<string, unknown>) => void;
     /** The chain's injected logger, so a swallowed failure is still reported. */
     logger: { warn: (message: string) => void };
     /**
@@ -102,21 +107,6 @@ type RunOfflineInstrumentSetupInput = {
      */
     signal?: AbortSignal;
 };
-
-/**
- * The worklet port a module needs to talk to its own engine, or `null` for a
- * device that is not worklet-backed (built-in Web Audio graphs, and any
- * environment without `AudioWorkletNode` at all).
- */
-function resolveWorkletPort(node: AudioNode): MessagePort | null {
-    if (typeof AudioWorkletNode === 'undefined') {
-        return null;
-    }
-    if (!(node instanceof AudioWorkletNode)) {
-        return null;
-    }
-    return node.port;
-}
 
 function exportCancelled(): Error {
     return createExportError('Export cancelled');
@@ -169,6 +159,7 @@ function exportCancelled(): Error {
 async function runOfflineInstrumentSetup({
     device,
     port,
+    applyPatch,
     logger,
     prepare,
     signal,
@@ -191,17 +182,7 @@ async function runOfflineInstrumentSetup({
     };
     signal?.addEventListener('abort', callerAborts);
     try {
-        if (prepare) {
-            await prepare({ port, signal: controller.signal });
-        } else {
-            await getAudioDeviceRuntimeSink().prepareOfflineInstrument({
-                deviceId: device.id,
-                deviceType: device.type,
-                deviceState: device.deviceState,
-                port,
-                signal: controller.signal,
-            });
-        }
+        await invokeOfflineInstrumentSetup({ device, port, applyPatch, prepare }, controller.signal);
         // A setup that raced the cancellation button across its last await
         // must not count: its result belongs to a render that no longer wants
         // one, and letting it through would schedule and render a stem the
@@ -408,6 +389,75 @@ function releaseBuiltStrategies(
  * Device types rendered by another offline path never reach either branch; see
  * `isNodelessOfflineDeviceType`.
  */
+function destroyStrategyQuietly(
+    strategy: AudioDeviceStrategy,
+    device: Device,
+    logger: { warn: (message: string) => void }
+): void {
+    try {
+        strategy.destroy?.();
+    } catch (teardownError) {
+        logger.warn(`Device ${device.type} (${device.id}) threw during setup teardown: ${String(teardownError)}`);
+    }
+}
+
+async function createAndHydrateOfflineDevice({
+    ctx,
+    device,
+    context,
+    refuseFaustFailure,
+    logger,
+}: {
+    ctx: BaseAudioContext;
+    device: Device;
+    context: BuildDeviceChainContext;
+    refuseFaustFailure: boolean;
+    logger: { warn: (message: string) => void };
+}): Promise<AudioDeviceStrategy> {
+    const hydrationState = { completed: false };
+    const prepare = resolveCapturedOfflineSetup(context.instruments, device.id);
+    const refuseFailure = refuseFaustFailure || device.type === DEVICE_TYPE_IDS.grinder;
+    function runSetup(port: MessagePort, applyPatch?: (patch: Record<string, unknown>) => void): Promise<void> {
+        return runOfflineInstrumentSetup({
+            device,
+            port,
+            applyPatch,
+            logger,
+            prepare,
+            signal: context.cancellationSignal,
+            refuseFailure,
+        });
+    }
+
+    let strategy: AudioDeviceStrategy;
+    if (device.type === DEVICE_TYPE_IDS.grinder) {
+        strategy = await deviceRegistry.createDevice(ctx, device, async ({ port, applyPatch }) => {
+            hydrationState.completed = true;
+            await runSetup(port, applyPatch);
+        });
+    } else {
+        strategy = await deviceRegistry.createDevice(ctx, device);
+    }
+
+    if (hydrationState.completed) {
+        return strategy;
+    }
+    const workletPort = resolveWorkletPort(strategy.node.inputNode);
+    if (!workletPort) {
+        return strategy;
+    }
+    try {
+        await runSetup(workletPort);
+    } catch (error) {
+        destroyStrategyQuietly(strategy, device, logger);
+        if (device.type === DEVICE_TYPE_IDS.grinder && !isOfflineGrinderSetupError(error)) {
+            throw createOfflineGrinderSetupError(error);
+        }
+        throw error;
+    }
+    return strategy;
+}
+
 export const buildDeviceChain = inject({ logger })(
     ({ logger }) =>
         async function buildDeviceChain(
@@ -470,45 +520,13 @@ export const buildDeviceChain = inject({ logger })(
                     );
                 } else {
                     try {
-                        strategy = await deviceRegistry.createDevice(ctx, device);
-
-                        // A device's `parameterValues` are only the numeric half of
-                        // its state. Everything an instrument needs beyond plain
-                        // params — for Levain its instrument identity and its sample
-                        // zones — is done by the live descriptors in
-                        // `wasmDeviceRegistry`, which this path never touches:
-                        // offline construction and live construction are two
-                        // registries, not one builder with a flag. Levain therefore
-                        // exported digital silence, playing an unconfigured engine
-                        // with no zones. This is where the offline chain asks the
-                        // owning module for that setup, and — unlike live
-                        // registration, which is deliberately fire-and-forget —
-                        // waits for it, because an `OfflineAudioContext` renders
-                        // faster than real time and a load that is merely started
-                        // never lands.
-                        //
-                        // It sits inside this `try` deliberately, so the failure
-                        // domain of "this device could not be set up" is the same as
-                        // "this device could not be built". `runOfflineInstrumentSetup`
-                        // is what keeps that domain from being entered.
-                        const workletPort = resolveWorkletPort(strategy.node.inputNode);
-                        if (workletPort) {
-                            await runOfflineInstrumentSetup({
-                                device,
-                                port: workletPort,
-                                logger,
-                                prepare:
-                                    context.instruments === undefined
-                                        ? undefined
-                                        : (context.instruments.get(device.id) ??
-                                          (() =>
-                                              Promise.reject(
-                                                  new Error(`Missing captured offline setup for ${device.id}`)
-                                              ))),
-                                signal: context.cancellationSignal,
-                                refuseFailure: refuseFaustFailure,
-                            });
-                        }
+                        strategy = await createAndHydrateOfflineDevice({
+                            ctx,
+                            device,
+                            context,
+                            refuseFaustFailure,
+                            logger,
+                        });
                         assertCompensatedDeviceLatency({
                             device,
                             strategy,
@@ -545,7 +563,9 @@ export const buildDeviceChain = inject({ logger })(
                         }
                         if (
                             isOfflineDeviceLatencyMismatchError(error) ||
-                            (device.type === 'grinder' && contributesAudio && isOfflineGrinderSetupError(error))
+                            (device.type === DEVICE_TYPE_IDS.grinder &&
+                                contributesAudio &&
+                                isOfflineGrinderSetupError(error))
                         ) {
                             releaseBuiltStrategies(entries, logger);
                             try {

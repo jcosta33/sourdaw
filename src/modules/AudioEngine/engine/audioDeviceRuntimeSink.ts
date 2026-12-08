@@ -43,7 +43,11 @@ type ScoringTelemetry = Parameters<ScoringNodeResult['onTelemetry']>[0] extends 
     ? Telemetry
     : never;
 
-export type CapturedOfflineInstrument = (input: { port: MessagePort; signal?: AbortSignal }) => Promise<void>;
+export type CapturedOfflineInstrument = (input: {
+    port: MessagePort;
+    applyPatch?: (patch: Record<string, unknown>) => void;
+    signal?: AbortSignal;
+}) => Promise<void>;
 
 export type AudioDeviceRuntimeSink = {
     /** Synchronous owner capture; the returned preparation never reads current project state. */
@@ -122,7 +126,11 @@ export type AudioDeviceRuntimeSink = {
         deviceType: string;
         /** Opaque snapshot state; only the owning device module may decode it. */
         deviceState?: unknown;
+        /** Snapshotted device parameters for uncaptured offline render paths. */
+        parameterValues?: Readonly<Record<string, unknown>>;
         port: MessagePort;
+        /** Posts a structured neural patch through the offline node's own target and sequence. */
+        applyPatch?: (patch: Record<string, unknown>) => void;
         /** Aborts the setup when the export is cancelled or outruns its deadline. */
         signal?: AbortSignal;
     }) => Promise<void>;

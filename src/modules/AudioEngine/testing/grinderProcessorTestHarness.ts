@@ -61,6 +61,7 @@ export const grinderAutomatedProcessSizes: number[] = [];
 export const grinderCallCounts = { reset: 0, rightPtr: 0 };
 let grinderLatencySamples = 0;
 let grinderLatencySamplesAfterSetParam: number | null = null;
+let grinderLatencySamplesAfterLoadModel: number | null = null;
 let grinderModelRejection: string | Error | null = null;
 
 class GrinderInstanceMock {
@@ -138,6 +139,9 @@ class GrinderInstanceMock {
     }
 
     get_latency_samples(): number {
+        if (this.hasModel && grinderLatencySamplesAfterLoadModel !== null) {
+            return grinderLatencySamplesAfterLoadModel;
+        }
         return grinderLatencySamples;
     }
 
@@ -213,11 +217,16 @@ export function resetGrinderProcessorCalls(): void {
     grinderCallCounts.rightPtr = 0;
     grinderLatencySamples = 0;
     grinderLatencySamplesAfterSetParam = null;
+    grinderLatencySamplesAfterLoadModel = null;
     grinderModelRejection = null;
 }
 
 export function setGrinderLatencySamplesAfterSetParam(latency: number): void {
     grinderLatencySamplesAfterSetParam = latency;
+}
+
+export function setGrinderLatencySamplesAfterLoadModel(latency: number): void {
+    grinderLatencySamplesAfterLoadModel = latency;
 }
 
 export function setGrinderModelRejection(message: string | Error | null): void {

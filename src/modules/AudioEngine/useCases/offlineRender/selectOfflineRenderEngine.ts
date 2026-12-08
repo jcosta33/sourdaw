@@ -77,6 +77,7 @@ import { isOfflineInstrumentDevice } from './isOfflineInstrumentDevice';
 import { classifyNativeOfflineHostedDevice, type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
 import { nativeOfflineInstrumentSink } from './nativeOfflineInstrumentSink';
 import { readNativeOfflineHostedRuntime } from './readNativeOfflineHostedRuntime';
+import { requiresOfflineGrinderNeuralHydration } from './requiresOfflineGrinderNeuralHydration';
 import { resolveOutputTarget } from './resolveOutputTarget';
 
 export type OfflineRenderEngineSelection =
@@ -167,13 +168,14 @@ function deviceChainGateReason(
         if (hosted !== 'effect' && hosted !== 'instrument' && nativeBuiltinBody(device.type) === null) {
             return `track "${track.name}" carries device "${device.type}", which the native render has no body for`;
         }
-        // A Grinder whose record carries model digest words is running a real
-        // imported .nam capture (#3774). The native body is built from the
-        // numeric record alone and has no vocabulary for a loaded network, so
-        // a native render would sound the derived substitute — the exact
-        // silent substitution #3774 forbids. The Web Audio render loads the
-        // model, so the project degrades to it with this reason.
-        if (device.type === 'grinder' && device.parameterValues.neuralCustomModelDigest0 !== undefined) {
+        // A Grinder whose record carries digest words or a legacy imported
+        // scalar profile is running a real imported .nam capture (#3774). The
+        // native body is built from the numeric record alone and has no
+        // vocabulary for a loaded network, so a native render would sound the
+        // derived substitute — the exact silent substitution #3774 forbids.
+        // The Web Audio render restores the library and loads the model, so
+        // the project degrades to it with this reason.
+        if (requiresOfflineGrinderNeuralHydration(device)) {
             return `track "${track.name}" carries device "${device.type}" running an imported neural model, which the native render cannot load`;
         }
         if (isOfflineInstrumentDevice(device.type)) {
