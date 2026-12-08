@@ -205,4 +205,88 @@ describe('native Grinder model patch route', () => {
             values: { neuralModelSlot: 1, neuralModelMode: 0 },
         });
     });
+
+    it('writes only the Web Audio node and skips native delivery when webOnly is true', () => {
+        projectHolding(createDevice({ id: 'd-nam-web', type: 'grinder' }));
+        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
+        vi.mocked(audioEngine.updateDevicePatch).mockClear();
+        vi.mocked(sendNativeGrinderNeuralPatch).mockClear();
+        vi.mocked(sendNativeDeviceParameters).mockClear();
+        const patch = {
+            neuralModelMode: 'imported',
+            modelJson: '{"architecture":"Linear","weights":[0.5]}',
+            profile: { modelDigest: 'hint' },
+        };
+
+        updateDevicePatch('t1', 'd-nam-web', patch, { webOnly: true });
+
+        expect(audioEngine.updateDevicePatch).toHaveBeenCalledExactlyOnceWith('t1', 'd-nam-web', patch);
+        expect(sendNativeGrinderNeuralPatch).not.toHaveBeenCalled();
+        expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
+
+        vi.mocked(audioEngine.updateDevicePatch).mockClear();
+        const builtinPatch = { neuralModelMode: 'builtin', neuralModelSlot: 2 };
+        updateDevicePatch('t1', 'd-nam-web', builtinPatch, { webOnly: true });
+
+        expect(audioEngine.updateDevicePatch).toHaveBeenCalledExactlyOnceWith('t1', 'd-nam-web', builtinPatch);
+        expect(sendNativeGrinderNeuralPatch).not.toHaveBeenCalled();
+        expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
+    });
+
+    it('projects profile neuralCustom scalars and conv weights onto native set-grinder-model when unloading to model-less imported', () => {
+        projectHolding(createDevice({ id: 'd-nam-legacy', type: 'grinder' }));
+        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
+        vi.mocked(audioEngine.updateDevicePatch).mockClear();
+        vi.mocked(sendNativeGrinderNeuralPatch).mockClear();
+        vi.mocked(sendNativeDeviceParameters).mockClear();
+
+        const patch = {
+            neuralModelMode: 'imported',
+            neuralCustomInputDrive: 3.7,
+            profile: {
+                derivedFrom: 'nam',
+                sourceArchitecture: 'unknown',
+                sourceSampleRate: 0,
+                sourceWeightCount: 0,
+                preferredTier: 'lite',
+                inputDrive: 2.1,
+                asymmetry: -0.15,
+                outputTrim: 0.85,
+                contourMix: 0.4,
+                recurrentBias: 0.05,
+                convWeights: [
+                    [0.1, -0.2, 0.3],
+                    [0.4, 0.5, -0.6],
+                ],
+                model: null,
+                modelDigest: null,
+            },
+        };
+
+        updateDevicePatch('t1', 'd-nam-legacy', patch);
+
+        expect(audioEngine.updateDevicePatch).toHaveBeenCalledExactlyOnceWith('t1', 'd-nam-legacy', patch);
+        expect(sendNativeGrinderNeuralPatch).toHaveBeenCalledExactlyOnceWith({
+            kind: 'write',
+            trackId: 't1',
+            deviceId: 'd-nam-legacy',
+            modelJson: null,
+            values: {
+                neuralCustomTier: 1,
+                neuralCustomInputDrive: 3.7,
+                neuralCustomAsymmetry: -0.15,
+                neuralCustomOutputTrim: 0.85,
+                neuralCustomContourMix: 0.4,
+                neuralCustomLstmBias: 0.05,
+                neuralCustomConvWeight0_0: 0.1,
+                neuralCustomConvWeight0_1: -0.2,
+                neuralCustomConvWeight0_2: 0.3,
+                neuralCustomConvWeight1_0: 0.4,
+                neuralCustomConvWeight1_1: 0.5,
+                neuralCustomConvWeight1_2: -0.6,
+                neuralModelMode: 1,
+            },
+        });
+        expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
+    });
 });

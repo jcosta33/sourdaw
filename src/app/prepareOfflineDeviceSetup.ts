@@ -2,6 +2,7 @@ import { type Device } from '#/modules/Arrangement/stores';
 import { prepareOfflineBacteria, captureOfflineBacteria } from '#/modules/Bacteria/useCases';
 import { prepareCrumbsEngine, captureCrumbsEngine } from '#/modules/Crumbs/useCases';
 import { prepareOfflineGrandBoule, captureOfflineGrandBoule } from '#/modules/GrandBoule/useCases';
+import { prepareOfflineGrinder, captureOfflineGrinder } from '#/modules/Grinder/useCases';
 import { prepareOfflineLevain, captureOfflineLevain } from '#/modules/Levain/useCases';
 import { prepareOfflineProof, captureOfflineProof } from '#/modules/Proof/useCases';
 import { prepareOfflineToaster, captureOfflineToaster } from '#/modules/Toaster/useCases';
@@ -14,6 +15,7 @@ type CapturedOfflineDeviceSetup =
     | { kind: 'toaster'; value: ReturnType<typeof captureOfflineToaster> }
     | { kind: 'grand-boule'; value: ReturnType<typeof captureOfflineGrandBoule> }
     | { kind: 'bacteria'; value: ReturnType<typeof captureOfflineBacteria> }
+    | { kind: 'grinder'; value: ReturnType<typeof captureOfflineGrinder> }
     | { kind: 'none' };
 
 type OfflineDeviceProjectSource = {
@@ -62,6 +64,8 @@ export function captureOfflineDeviceSetup(
         }
         case 'bacteria':
             return { kind: 'bacteria', value: captureOfflineBacteria({ deviceState }) };
+        case 'grinder':
+            return { kind: 'grinder', value: captureOfflineGrinder({ deviceId, device }) };
         default:
             return { kind: 'none' };
     }
@@ -75,8 +79,12 @@ export type PrepareOfflineDeviceSetupInput = {
     deviceType: string;
     /** Project snapshot state for the owning module to validate and decode. */
     deviceState?: unknown;
+    /** Snapshotted device parameters for uncaptured offline render paths. */
+    parameterValues?: Readonly<Record<string, unknown>>;
     /** Worklet port of the offline instance the chain just built. */
     port: MessagePort;
+    /** Posts a structured neural patch through the offline node's own target and sequence. */
+    applyPatch?: (patch: Record<string, unknown>) => void;
     /** Aborts the setup on export cancellation or deadline. */
     signal?: AbortSignal;
 };
@@ -187,7 +195,19 @@ const OFFLINE_DEVICE_HYDRATION: Record<NativeDspDeviceType, HydrateOfflineDevice
         }
         return prepareOfflineBacteria(input);
     },
-    grinder: null,
+    // An imported `.nam` neural model cannot travel in numeric `parameterValues`
+    // alone — only its digest words and fallback scalars live there. Without
+    // this arm, offline renders dropped the real `.nam` network and silently
+    // fell back to the derived-profile scalar substitute (#3774).
+    grinder: ({ deviceId, parameterValues, applyPatch, signal, captured }) => {
+        const input: Parameters<typeof prepareOfflineGrinder>[0] = { deviceId, applyPatch, signal };
+        if (captured?.kind === 'grinder') {
+            input.captured = captured.value;
+        } else if (parameterValues !== undefined) {
+            input.captured = captureOfflineGrinder({ deviceId, device: { parameterValues } });
+        }
+        return prepareOfflineGrinder(input);
+    },
     // Its module order is persisted as `chain_order_N` params the worklet ignores;
     // only a `reorder` message moves the chain, and nothing offline sent one, so
     // every export rendered the default order.

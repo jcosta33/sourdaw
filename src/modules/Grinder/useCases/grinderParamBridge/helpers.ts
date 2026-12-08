@@ -24,6 +24,7 @@ export const ROUTING_MODES = ['serial', 'parallel', 'wet-dry-wet', 'dual-amp'] a
 
 export type GrinderNeuralAudioPatch = {
     neuralModelMode: 'builtin' | 'imported';
+    neuralModelSlot?: number;
     profile?: GrinderNeuralProfile;
     /**
      * The validated model serialized to `.nam` JSON (#3774). Present when the

@@ -142,6 +142,18 @@ describe('grinderNeuralProfileParams — digest emission', () => {
         const params = grinderNeuralProfileParams(buildProfile([[0.1, 0.2, 0.3]]));
         expect(params.some(([name]) => name.startsWith('neuralCustomModelDigest'))).toBe(false);
     });
+
+    it('derives and emits four canonical digest words for a pre-digest profile carrying a model', () => {
+        const expected = grinderNeuralModelDigest(FULL_MODEL);
+        const preDigestModeled: GrinderNeuralProfile = {
+            ...buildProfile([[0.1, 0.2, 0.3]]),
+            model: FULL_MODEL,
+            modelDigest: null,
+        };
+        const values = Object.fromEntries(grinderNeuralProfileParams(preDigestModeled));
+        const rebuilt = grinderNeuralProfileFromParamValues(values);
+        expect(rebuilt?.modelDigest).toBe(expected);
+    });
 });
 
 describe('grinderNeuralProfileFromParamValues — digest reconstruction', () => {
