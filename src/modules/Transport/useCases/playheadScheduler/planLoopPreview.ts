@@ -47,7 +47,7 @@ function validCycleInput(input: LoopPlan): boolean {
 type Span = { fromBeat: number; toBeat: number; tempo: number };
 type Cycle = { tempo: number; firstBar: number; spans: Span[] };
 
-function validCycleMeter(input: LoopPlan): boolean {
+function validCycleMeter(input: LoopPlan, constantTempo: boolean): boolean {
     const { meterChanges, loopStart, loopEnd, numerator, denominator } = input;
     const markers = meterChanges
         .filter((change) => change.beat > loopStart && change.beat < loopEnd)
@@ -58,7 +58,14 @@ function validCycleMeter(input: LoopPlan): boolean {
         if (markers[index + 1]?.beat === marker.beat) {
             continue;
         }
-        if (!getBarAtBeat([], marker.beat - outgoing.startBeat, outgoing.numerator, outgoing.denominator).opensBar) {
+        const opensOutgoingBar = getBarAtBeat(
+            [],
+            marker.beat - outgoing.startBeat,
+            outgoing.numerator,
+            outgoing.denominator
+        ).opensBar;
+        const changesMeter = marker.numerator !== outgoing.numerator || marker.denominator !== outgoing.denominator;
+        if (!opensOutgoingBar && !(constantTempo && changesMeter)) {
             return false;
         }
         outgoing = {
@@ -86,10 +93,10 @@ function readCycle(input: LoopPlan): Cycle | null {
     if (firstBar === null || firstBar >= loopEnd || cutsAtEnd) {
         return null;
     }
-    if (!validCycleMeter(input)) {
+    const constantTempo = getConstantTempoInRange(changes, loopStart, loopEnd, tempo);
+    if (!validCycleMeter(input, constantTempo !== null)) {
         return null;
     }
-    const constantTempo = getConstantTempoInRange(changes, loopStart, loopEnd, tempo);
     if (constantTempo !== null) {
         return {
             tempo: constantTempo,

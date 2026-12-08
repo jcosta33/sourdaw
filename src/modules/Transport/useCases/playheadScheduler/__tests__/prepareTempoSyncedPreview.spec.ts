@@ -140,15 +140,100 @@ describe('prepareTempoSyncedPreview', () => {
         ]);
     });
 
+    it.each([1.5, 4.5, 7.5])('launches at the next shortened-cycle physical bar from %s', (beat) => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 9,
+        });
+        timeSignatureMapStore.set({ changes: [{ id: 'shortened', beat: 3, numerator: 3, denominator: 4 }] });
+        playheadClockRef.beat = beat;
+        publishAnchor([]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments).toEqual([
+            {
+                startTime: 523_203 / sampleRate,
+                endTime: 984_003 / sampleRate,
+                sourceOffset: 0,
+                playbackRate: 5 / 6,
+            },
+        ]);
+    });
+
     it.each([
-        { name: 'mid-bar change', markers: [{ id: 'a', beat: 5, numerator: 3, denominator: 4 }], steps: [] },
         {
-            name: 'misaligned second change',
+            markers: [
+                { id: 'change', beat: 3, numerator: 3, denominator: 4 },
+                { id: 'owner', beat: 3, numerator: 4, denominator: 4 },
+            ],
+            accepted: false,
+        },
+        {
+            markers: [
+                { id: 'unchanged', beat: 3, numerator: 4, denominator: 4 },
+                { id: 'owner', beat: 3, numerator: 3, denominator: 4 },
+            ],
+            accepted: true,
+        },
+        { markers: [{ id: 'change', beat: 3, numerator: 4, denominator: 8 }], accepted: true },
+    ])('uses the final same-beat meter owner for cycle admission', ({ markers, accepted }) => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 9,
+        });
+        timeSignatureMapStore.set({ changes: markers });
+        publishAnchor([]);
+        const unavailable = vi.fn();
+        const programme = prepareTempoSyncedPreview(120, unavailable)?.(clock);
+        dispose = programme?.dispose;
+        expect(Boolean(programme)).toBe(accepted);
+        expect(unavailable.mock.calls).toEqual(accepted ? [] : [['looping']]);
+    });
+
+    it('waits for the first physical bar after an off-grid wrap in a shortened cycle', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 9,
+        });
+        timeSignatureMapStore.set({ changes: [{ id: 'shortened', beat: 3, numerator: 3, denominator: 4 }] });
+        playheadClockRef.beat = 7.5;
+        publishAnchor([]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]?.startTime).toBe(580_803 / sampleRate);
+    });
+
+    it.each([
+        {
+            name: 'mid-bar change with stepped tempo',
+            markers: [{ id: 'a', beat: 5, numerator: 3, denominator: 4 }],
+            steps: [
+                { id: 'start', beat: 0, tempo: 100, curve: 'instant' as const },
+                { id: 'step', beat: 6, tempo: 120, curve: 'instant' as const },
+            ],
+        },
+        {
+            name: 'misaligned second change with stepped tempo',
             markers: [
                 { id: 'a', beat: 4, numerator: 3, denominator: 4 },
                 { id: 'b', beat: 8, numerator: 2, denominator: 4 },
             ],
-            steps: [],
+            steps: [
+                { id: 'start', beat: 0, tempo: 100, curve: 'instant' as const },
+                { id: 'step', beat: 6, tempo: 120, curve: 'instant' as const },
+            ],
         },
         {
             name: 'unchanged marker off new grid',
