@@ -59,11 +59,16 @@ function readCycle(input: LoopPlan): Cycle | null {
         numerator,
         denominator
     ).opensBar;
+    const cutsAtEnd = meterChanges.some((change) => change.beat === loopEnd) && !endsOnBar;
+    if (firstBar === null || firstBar >= loopEnd || cutsAtEnd) {
+        return null;
+    }
     const markers = meterChanges
         .filter((change) => change.beat > loopStart && change.beat < loopEnd)
         .sort((a, b) => a.beat - b.beat);
-    let outgoing = getTimeSignatureSegmentAtBeat(meterChanges, loopStart, numerator, denominator);
-    let transitions = 0;
+    const initial = getTimeSignatureSegmentAtBeat(meterChanges, loopStart, numerator, denominator);
+    let outgoing = { startBeat: initial.startBeat, numerator: initial.numerator, denominator: initial.denominator };
+    let changedMeter = false;
     for (const [index, marker] of markers.entries()) {
         if (markers[index + 1]?.beat === marker.beat) {
             continue;
@@ -72,21 +77,16 @@ function readCycle(input: LoopPlan): Cycle | null {
             return null;
         }
         if (marker.numerator !== outgoing.numerator || marker.denominator !== outgoing.denominator) {
-            transitions++;
-            if (transitions > 1) {
+            if (changedMeter) {
                 return null;
             }
+            changedMeter = true;
         }
         outgoing = {
-            ...outgoing,
             startBeat: marker.beat,
             numerator: marker.numerator,
             denominator: marker.denominator,
         };
-    }
-    const cutsAtEnd = meterChanges.some((change) => change.beat === loopEnd) && !endsOnBar;
-    if (firstBar === null || firstBar >= loopEnd || cutsAtEnd) {
-        return null;
     }
     const constantTempo = getConstantTempoInRange(changes, loopStart, loopEnd, tempo);
     if (constantTempo !== null) {
@@ -96,7 +96,7 @@ function readCycle(input: LoopPlan): Cycle | null {
             spans: [{ fromBeat: loopStart, toBeat: loopEnd, tempo: constantTempo }],
         };
     }
-    if (transitions > 0) {
+    if (changedMeter) {
         return null;
     }
     const spans = getFlatTempoSpans(changes, loopStart, loopEnd, {
