@@ -1,7 +1,7 @@
-import type { Locator } from '@playwright/test';
-
 import { expect, test } from './e2eTest';
 import { launch_new_project, PREFERENCES_STORAGE_KEY, setupWorkspace } from './e2eUtils';
+
+import type { Locator } from '@playwright/test';
 
 const HIDE_GLYPH_PAINT = `
     [role="row"] > span,

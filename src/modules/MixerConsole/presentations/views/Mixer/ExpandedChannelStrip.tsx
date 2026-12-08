@@ -615,7 +615,7 @@ export const ExpandedChannelStrip = ({
                             data-testid={`channel-mute-${track.id}`}
                             className={cn(
                                 'font-bold text-[10px] focus-visible:[outline:2px_solid_var(--color-state-selection)] focus-visible:outline-offset-1',
-                                track.muted && 'bg-state-mute! bg-none! shadow-none! [&>span]:text-primary-foreground'
+                                'data-[active=true]:bg-state-mute! data-[active=true]:bg-none! data-[active=true]:shadow-none! data-[active=true]:[&>span]:text-primary-foreground'
                             )}
                             onClick={(event) => {
                                 event.stopPropagation();
