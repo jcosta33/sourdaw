@@ -149,6 +149,7 @@ vi.mock('../offlineRender/resolveRenderContext', () => ({
 }));
 
 vi.mock('#/modules/Routing/stores', () => ({
+    readClapAuxReturnWitness: vi.fn(() => undefined),
     sidechainStore: offlineRenderMocks.sidechainStore,
     clapAuxReturnStore: offlineRenderMocks.clapAuxReturnStore,
 }));
