@@ -269,6 +269,8 @@ mod tests {
                         0xbf000000u32
                     },
                 ),
+                (3, if channel == 0 { 0x3e000000 } else { 0xbe000000 }),
+                (4, if channel == 0 { 0x3e400000 } else { 0xbe400000 }),
                 (8_192, if channel == 0 { 0x3f000000 } else { 0xbe800000 }),
                 (
                     frames - 1,
@@ -408,6 +410,39 @@ mod tests {
         assert_eq!(source.diagnostics().failed_reads, 1);
     }
     #[test]
+    fn saved_pcm_nonfinite_verified_sample_is_malformed_not_failed() {
+        let mut files = files(8193);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .open(&files.paths[0])
+            .unwrap();
+        file.write_all(&f32::NAN.to_le_bytes()).unwrap();
+        drop(file);
+        files.hashes[0].copy_from_slice(&Sha256::digest(fs::read(&files.paths[0]).unwrap()));
+        let (engine, device) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+        let mut harness = CallbackHarness { engine, device };
+        let (clip, mut source) = admit(&files, 8193).unwrap();
+        harness
+            .engine
+            .send_graph_batch(vec![
+                GraphCommand::AddTrack(TimelineTrack::new(11)),
+                GraphCommand::AddClip(11, clip),
+                GraphCommand::SetTransportPlayback {
+                    is_playing: true,
+                    song_pos_seconds: 0.0,
+                },
+            ])
+            .unwrap();
+        harness.device.render_pcm(1).unwrap();
+        let request = source.next_request().unwrap();
+        source.complete(request).unwrap();
+        let output = harness.device.render_pcm(1).unwrap();
+        assert!(output.iter().all(|sample| sample.to_bits() == 0));
+        let diagnostics = source.diagnostics();
+        assert_eq!(diagnostics.malformed_replies, 1);
+        assert_eq!(diagnostics.failed_reads, 0);
+    }
+    #[test]
     fn saved_pcm_long_source_reaches_production_callback_and_survives_mutation() {
         let frames = 28_800_001;
         let files = files(frames);
@@ -470,10 +505,18 @@ mod tests {
         assert_ne!(current.playback_epoch, held.playback_epoch);
         source.complete(held).unwrap();
         assert_eq!(source.last_reads(), [(0, 32768); 2]);
-        device.render_pcm(1).unwrap();
+        let output = device.render_pcm(1).unwrap();
+        assert_eq!(
+            output.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+            vec![0, 0]
+        );
         assert_eq!(source.diagnostics().stale_replies, 1);
         source.complete(current).unwrap();
-        device.render_pcm(1).unwrap();
+        let output = device.render_pcm(1).unwrap();
+        assert_eq!(
+            output.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+            vec![0x3e400000, 0xbe400000]
+        );
         engine.seek_frames(0).unwrap();
         let output = device.render_pcm(1).unwrap();
         assert_eq!(
@@ -512,11 +555,19 @@ mod tests {
             vec![0, 0]
         );
         assert!(source.next_request().is_none());
+        engine.seek_frames(16_384).unwrap();
+        device.render_pcm(1).unwrap();
+        let held_at_close = source.next_request().unwrap();
         engine
             .send_graph_batch(vec![GraphCommand::RemoveClip(11, 23)])
             .unwrap();
         device.render_pcm(1).unwrap();
         device.service_owner_commands();
         assert!(source.is_closed());
+        assert_eq!(
+            source.complete(held_at_close),
+            Err(PlaybackCompletionError::Closed)
+        );
+        assert_eq!(source.last_reads(), [(0, 0); 2]);
     }
 }
