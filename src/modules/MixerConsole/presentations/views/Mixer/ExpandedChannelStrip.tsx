@@ -610,11 +610,13 @@ export const ExpandedChannelStrip = ({
                     <TooltipTrigger asChild>
                         <LatchButton
                             active={track.muted}
-                            variant="amber"
                             size="icon-sm"
                             aria-label={track.muted ? 'Unmute' : 'Mute'}
                             data-testid={`channel-mute-${track.id}`}
-                            className="font-bold text-[10px]"
+                            className={cn(
+                                'font-bold text-[10px] focus-visible:[outline:2px_solid_var(--color-state-selection)] focus-visible:outline-offset-1',
+                                track.muted && 'bg-state-mute! bg-none! shadow-none! [&>span]:text-primary-foreground'
+                            )}
                             onClick={(event) => {
                                 event.stopPropagation();
                                 actions.toggleMute();

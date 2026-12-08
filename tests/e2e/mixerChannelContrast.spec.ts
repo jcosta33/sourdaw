@@ -3,64 +3,115 @@ import type { Locator } from '@playwright/test';
 import { expect, test } from './e2eTest';
 import { launch_new_project, PREFERENCES_STORAGE_KEY, setupWorkspace } from './e2eUtils';
 
-async function minimumTextContrast(label: Locator): Promise<number> {
-    const fillColor = await label.evaluate((element) => getComputedStyle(element).webkitTextFillColor);
-    // Remove glyph paint for the capture so the pixels contain the real surface,
-    // gradients and overlays under the text while its layout stays in place.
-    const background = await label.screenshot({
-        style: '[role="row"] > span { -webkit-text-fill-color: transparent !important; }',
-    });
+const HIDE_GLYPH_PAINT = `
+    [role="row"] > span,
+    [data-testid^="channel-mute-"] > span {
+        -webkit-text-fill-color: transparent !important;
+    }
+`;
 
-    return label.evaluate(
-        async (_element, { background, fillColor }) => {
-            const png = Uint8Array.from(atob(background), (character) => character.charCodeAt(0));
-            const image = await createImageBitmap(new Blob([png], { type: 'image/png' }));
+async function readScreenshot(locator: Locator, png: Buffer, fillColor?: string) {
+    return locator.page().evaluate(
+        async ({ png, fillColor }) => {
+            const bytes = Uint8Array.from(atob(png), (character) => character.charCodeAt(0));
+            const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
             const canvas = document.createElement('canvas');
             canvas.width = image.width;
             canvas.height = image.height;
             const context = canvas.getContext('2d', { willReadFrequently: true });
             if (!context) {
-                throw new Error('Could not read the painted strip background');
+                throw new Error('Could not read the painted strip pixels');
             }
 
-            const linear = (channel: number): number => {
-                const srgb = channel / 255;
-                return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-            };
-            const luminance = (red: number, green: number, blue: number): number =>
-                0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
-
-            context.fillStyle = fillColor;
-            context.fillRect(0, 0, 1, 1);
-            const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
-            const opacity = alpha / 255;
-            const composite = (foreground: number, backdrop: number): number =>
-                foreground * opacity + backdrop * (1 - opacity);
-
+            if (fillColor) {
+                context.fillStyle = fillColor;
+                context.fillRect(0, 0, 1, 1);
+            }
+            const foreground = Array.from(context.getImageData(0, 0, 1, 1).data);
             context.drawImage(image, 0, 0);
             image.close();
-            const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-            let minimum = Infinity;
-            for (let i = 0; i < pixels.length; i += 4) {
-                const backdrop = luminance(pixels[i], pixels[i + 1], pixels[i + 2]);
-                const foreground = luminance(
-                    composite(red, pixels[i]),
-                    composite(green, pixels[i + 1]),
-                    composite(blue, pixels[i + 2])
-                );
-                minimum = Math.min(
-                    minimum,
-                    (Math.max(foreground, backdrop) + 0.05) / (Math.min(foreground, backdrop) + 0.05)
-                );
-            }
-            return minimum;
+            const pixels = Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data);
+            return { width: canvas.width, pixels, foreground };
         },
-        { background: background.toString('base64'), fillColor }
+        { png: png.toString('base64'), fillColor }
     );
 }
 
+function luminance(red: number, green: number, blue: number): number {
+    const linear = (channel: number): number => {
+        const srgb = channel / 255;
+        return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+}
+
+function contrast(first: number, second: number): number {
+    return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+async function minimumTextContrast(label: Locator): Promise<number> {
+    const fillColor = await label.evaluate((element) => getComputedStyle(element).webkitTextFillColor);
+    // Remove just the glyph so the capture retains the painted surface underneath it.
+    const screenshot = await label.screenshot({ style: HIDE_GLYPH_PAINT });
+    const { pixels, foreground } = await readScreenshot(label, screenshot, fillColor);
+    const [red, green, blue, alpha] = foreground;
+    const opacity = alpha / 255;
+    const composite = (ink: number, backdrop: number): number => ink * opacity + backdrop * (1 - opacity);
+
+    let minimum = Infinity;
+    for (let i = 0; i < pixels.length; i += 4) {
+        const backdrop = luminance(pixels[i], pixels[i + 1], pixels[i + 2]);
+        const ink = luminance(
+            composite(red, pixels[i]),
+            composite(green, pixels[i + 1]),
+            composite(blue, pixels[i + 2])
+        );
+        minimum = Math.min(minimum, contrast(ink, backdrop));
+    }
+    return minimum;
+}
+
+async function keyboardFocusContrast(mute: Locator): Promise<number> {
+    const page = mute.page();
+    const box = await mute.boundingBox();
+    if (!box) {
+        throw new Error('Could not locate the active Mute button on screen');
+    }
+
+    // Compare the same exterior pixels with pointer focus and keyboard focus.
+    // The center of the bottom edge avoids rounded corners and neighboring controls.
+    const screenshot = {
+        clip: {
+            x: Math.ceil(box.x + box.width / 4),
+            y: Math.ceil(box.y + box.height),
+            width: Math.floor(box.width / 2),
+            height: 4,
+        },
+        // A tooltip can open on keyboard focus. Exclude its paint from the comparison.
+        style: '[data-slot="tooltip-content"] { visibility: hidden !important; }',
+    };
+    const pointer = await readScreenshot(mute, await page.screenshot(screenshot));
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(mute).toBeFocused();
+    const keyboard = await readScreenshot(mute, await page.screenshot(screenshot));
+
+    let bestRow = 1;
+    let currentRow = Infinity;
+    for (let i = 0; i < keyboard.pixels.length; i += 4) {
+        const before = luminance(pointer.pixels[i], pointer.pixels[i + 1], pointer.pixels[i + 2]);
+        const after = luminance(keyboard.pixels[i], keyboard.pixels[i + 1], keyboard.pixels[i + 2]);
+        currentRow = Math.min(currentRow, contrast(before, after));
+        if ((i / 4 + 1) % keyboard.width === 0) {
+            bestRow = Math.max(bestRow, currentRow);
+            currentRow = Infinity;
+        }
+    }
+    return bestRow;
+}
+
 for (const theme of ['light', 'dark']) {
-    test(`Mixer channel names and kinds remain readable in ${theme} theme`, async ({ page }) => {
+    test(`Expanded Mixer labels and Mute keyboard focus remain readable in ${theme} theme`, async ({ page }) => {
         await setupWorkspace(page, {
             localStorage: [{ name: PREFERENCES_STORAGE_KEY, value: JSON.stringify({ json: { theme } }) }],
         });
@@ -104,6 +155,32 @@ for (const theme of ['light', 'dark']) {
                     .soft(await minimumTextContrast(kind), `${theme} ${state} ${track} kind contrast`)
                     .toBeGreaterThanOrEqual(4.5);
             }
+        }
+
+        for (const { channel, track } of labels) {
+            const mute = channel.getByRole('button', { name: /^(Mute|Unmute)$/ });
+            const peer = channel === audio ? midi : audio;
+            const peerMute = peer.getByRole('button', { name: 'Mute', exact: true });
+            await expect(mute).toHaveAccessibleName('Mute');
+            await mute.click();
+            await expect(mute).toHaveAccessibleName('Unmute');
+            await expect(peerMute).toBeVisible();
+            expect
+                .soft(
+                    await minimumTextContrast(mute.getByText('M', { exact: true })),
+                    `${theme} ${track} active Mute label contrast`
+                )
+                .toBeGreaterThanOrEqual(4.5);
+            expect
+                .soft(await keyboardFocusContrast(mute), `${theme} ${track} painted Mute keyboard focus contrast`)
+                .toBeGreaterThanOrEqual(3);
+
+            await page.keyboard.press('Space');
+            await expect(mute).toHaveAccessibleName('Mute');
+            await expect(mute).toBeFocused();
+            await expect(peerMute).toBeVisible();
+            await expect(midi).toHaveAttribute('aria-selected', 'true');
+            await expect(audio).toHaveAttribute('aria-selected', 'false');
         }
     });
 }
