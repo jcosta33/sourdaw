@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { runDeliverCli } from '../deliverPullRequest.ts';
 import { AUTHOR_BOT_NODE_ID, REVIEWER_BOT_NODE_ID } from '../githubAppIdentity.ts';
-import { composeDeliveryReceipt } from '../prContract.ts';
+import { composeDeliveryReceipt } from '../deliveryReceipt.ts';
 import { runRecoverDeliveryLockCli, type DeliveryLockRecoveryDependencies } from '../recoverDeliveryLock.ts';
 
 const NUMBER = 3437;

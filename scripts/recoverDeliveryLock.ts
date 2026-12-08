@@ -26,7 +26,8 @@ import {
     spawnCapture,
     type GhSession,
 } from './githubAppIdentity.ts';
-import { parseDeliveryReceipt, fail, PR_STATE } from './prContract.ts';
+import { parseDeliveryReceipt } from './deliveryReceipt.ts';
+import { fail, PR_STATE } from './prContract.ts';
 import {
     currentMutationOwnerFence,
     isDeliveryPullRequestMutationLockOwner,

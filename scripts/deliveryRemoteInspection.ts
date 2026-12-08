@@ -10,7 +10,8 @@ import {
     spawnCapture,
     type GhSession,
 } from './githubAppIdentity.ts';
-import { parseDeliveryReceipt, fail } from './prContract.ts';
+import { parseDeliveryReceipt } from './deliveryReceipt.ts';
+import { fail } from './prContract.ts';
 
 export type RejectedMergeRecoveryRemoteState = {
     state: string;
