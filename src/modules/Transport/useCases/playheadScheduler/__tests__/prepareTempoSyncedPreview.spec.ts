@@ -80,6 +80,119 @@ describe('prepareTempoSyncedPreview', () => {
         ]);
     });
 
+    it.each([
+        { beat: 1.5, frame: 552_003 },
+        { beat: 4.5, frame: 552_003 },
+        { beat: 7.5, frame: 552_003 },
+    ])('launches at the next mixed-meter bar from $beat', ({ beat, frame }) => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 10,
+        });
+        timeSignatureMapStore.set({ changes: [{ id: 'meter', beat: 4, numerator: 3, denominator: 4 }] });
+        playheadClockRef.beat = beat;
+        publishAnchor([]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments).toEqual([
+            {
+                startTime: frame / sampleRate,
+                endTime: (frame + 460_800) / sampleRate,
+                sourceOffset: 0,
+                playbackRate: 5 / 6,
+            },
+        ]);
+    });
+
+    it.each([
+        { name: 'mid-bar change', markers: [{ id: 'a', beat: 5, numerator: 3, denominator: 4 }], steps: [] },
+        {
+            name: 'second change',
+            markers: [
+                { id: 'a', beat: 4, numerator: 3, denominator: 4 },
+                { id: 'b', beat: 7, numerator: 2, denominator: 4 },
+            ],
+            steps: [],
+        },
+        {
+            name: 'tempo step with meter change',
+            markers: [{ id: 'a', beat: 4, numerator: 3, denominator: 4 }],
+            steps: [
+                { id: 'start', beat: 0, tempo: 100, curve: 'instant' as const },
+                { id: 'tempo', beat: 6, tempo: 120, curve: 'instant' as const },
+            ],
+        },
+        {
+            name: 'unchanged marker off new grid',
+            markers: [
+                { id: 'a', beat: 4, numerator: 3, denominator: 4 },
+                { id: 'b', beat: 8, numerator: 3, denominator: 4 },
+            ],
+            steps: [],
+        },
+    ])('refuses $name in a cycle', ({ markers, steps }) => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 10,
+        });
+        timeSignatureMapStore.set({ changes: markers });
+        publishAnchor(steps);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
+        expect(unavailable).toHaveBeenCalledWith('looping');
+    });
+
+    it('uses the last marker at one beat as the governing meter', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 10,
+        });
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'first', beat: 4, numerator: 2, denominator: 4 },
+                { id: 'last', beat: 4, numerator: 3, denominator: 4 },
+            ],
+        });
+        playheadClockRef.beat = 4.5;
+        publishAnchor([]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]?.startTime).toBe(552_003 / sampleRate);
+    });
+
+    it('accepts an unchanged marker on the incoming meter grid', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 10,
+        });
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'a', beat: 4, numerator: 3, denominator: 4 },
+                { id: 'b', beat: 7, numerator: 3, denominator: 4 },
+            ],
+        });
+        publishAnchor([]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments).toHaveLength(1);
+    });
+
     it('continues one source through a loop tempo step and wraps without taking the end marker', () => {
         transportStore.set({
             ...defaultTransportState,
