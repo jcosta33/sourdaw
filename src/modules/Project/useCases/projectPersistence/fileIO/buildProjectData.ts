@@ -158,6 +158,13 @@ function snapshotUpdatedAt(preparedRevision: string | undefined, updatedAt: numb
     return updatedAt;
 }
 
+function serializeProjectRouting(): Pick<ProjectData, 'sidechainRoutes' | 'clapAuxReturn'> {
+    return {
+        sidechainRoutes: getAllSidechainRoutes(),
+        clapAuxReturn: clapAuxReturnStore.value?.route ?? undefined,
+    };
+}
+
 /**
  * Serialize the live module stores into the canonical {@link ProjectData}
  * snapshot — the single source of truth for the `.sourdaw` export *and* the
@@ -355,8 +362,7 @@ export async function buildProjectData({
         })),
         midiLearn,
         takeLanes: takeLaneStore.value ?? undefined,
-        sidechainRoutes: getAllSidechainRoutes(),
-        clapAuxReturn: clapAuxReturnStore.value?.route ?? undefined,
+        ...serializeProjectRouting(),
         arrangements: arrState.arrangements.map((snapshot) => {
             const snapshotMidi: Parameters<typeof serializeProjectMidi>[0] = {
                 notesByClipId: snapshot.midi.notesByClipId,

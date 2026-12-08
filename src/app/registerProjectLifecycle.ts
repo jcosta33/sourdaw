@@ -42,6 +42,22 @@ type ProjectLifecycleParticipants = Parameters<typeof projectLifecycleRegistry.c
 
 let productionParticipants: ProjectLifecycleParticipants | null = null;
 
+function buildRoutingParticipant(): ProjectLifecycleParticipants[number] {
+    return {
+        module: 'Routing',
+        resetForProject: () => {
+            setSidechainRoutes([]);
+            resetClapAuxReturnWitnesses();
+            restoreClapAuxReturnFromProject(null);
+        },
+        hydrateFromProjectData: (data) => {
+            setSidechainRoutes(data.sidechainRoutes ?? []);
+            resetClapAuxReturnWitnesses();
+            restoreClapAuxReturnFromProject(data.clapAuxReturn ?? null);
+        },
+    };
+}
+
 /**
  * Every module a project switch resets or a project load hydrates, in the
  * order both phases run. A module that takes part at two points of a phase is
@@ -143,19 +159,7 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
         },
         { module: 'CvGate', hydrateFromProjectData: (data) => hydrateCvGateState(data.cvGate) },
         { module: 'ControlSurface', hydrateFromProjectData: (data) => restoreMidiLearnSnapshot(data.midiLearn) },
-        {
-            module: 'Routing',
-            resetForProject: () => {
-                setSidechainRoutes([]);
-                resetClapAuxReturnWitnesses();
-                restoreClapAuxReturnFromProject(null);
-            },
-            hydrateFromProjectData: (data) => {
-                setSidechainRoutes(data.sidechainRoutes ?? []);
-                resetClapAuxReturnWitnesses();
-                restoreClapAuxReturnFromProject(data.clapAuxReturn ?? null);
-            },
-        },
+        buildRoutingParticipant(),
         { module: 'Gluten', resetForProject: () => resetGlutenForProject() },
         { module: 'Fermenter', resetForProject: () => resetFermenterForProject() },
         { module: 'Grinder', resetForProject: () => resetGrinderForProject() },

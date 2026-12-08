@@ -1,4 +1,3 @@
-import { type Track } from '#/modules/Arrangement/stores';
 import { clapAuxReturnStore } from '#/modules/Routing/stores';
 
 import { createExportError } from '../../errors/ExportError';
@@ -7,14 +6,15 @@ import { isEngineHostedPluginDeviceType } from '../../repositories/deviceStrateg
 import { type OfflineRenderProjectSource } from './OfflineRenderSource';
 
 export function refuseUnsupportedClapAuxReturn(
-    tracks: readonly Track[],
+    trackState: OfflineRenderProjectSource['tracks'],
     project?: Pick<OfflineRenderProjectSource, 'clapAuxReturn'>
 ): void {
     const route = project ? project.clapAuxReturn : clapAuxReturnStore.value?.route;
-    if (!route) {
+    if (!route || !trackState) {
         return;
     }
 
+    const { tracks } = trackState;
     const bus = tracks.find((track) => track.id === route.busId && track.kind === 'bus' && !track.disabled);
     const source = tracks.find(
         (track) =>

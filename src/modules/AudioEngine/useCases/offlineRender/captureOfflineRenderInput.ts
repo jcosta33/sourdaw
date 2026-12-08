@@ -38,8 +38,8 @@ export function captureOfflineRenderInput(
             changes: context.changes,
         }),
     };
+    refuseUnsupportedClapAuxReturn(renderContext.tracks, project);
     const tracks = renderContext.tracks?.tracks ?? [];
-    refuseUnsupportedClapAuxReturn(tracks, project);
     const runtime = source?.runtime ?? captureOfflineRenderRuntimeInput(tracks, { projectOnly: project !== undefined });
     const sink = getAudioDeviceRuntimeSink();
     const instruments = new Map<string, CapturedOfflineInstrument>();

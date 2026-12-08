@@ -10,7 +10,12 @@ vi.mock('#/infra/store/storage/createAutomergeStorage', async (importOriginal) =
     ...(await importOriginal<typeof import('#/infra/store/storage/createAutomergeStorage')>()),
     flushAutomergeStorageWrites: flushAutomergeStorageWritesMock,
 }));
-vi.mock('#/modules/Routing/useCases', () => ({ getAllSidechainRoutes: () => [] }));
+const getAllSidechainRoutesMock = vi.hoisted(() => vi.fn<() => ProjectSidechainRoute[]>());
+const clapAuxReturnStoreMock = vi.hoisted((): { value: { route: ProjectClapAuxReturn | null } } => ({
+    value: { route: null },
+}));
+vi.mock('#/modules/Routing/stores', () => ({ clapAuxReturnStore: clapAuxReturnStoreMock }));
+vi.mock('#/modules/Routing/useCases', () => ({ getAllSidechainRoutes: getAllSidechainRoutesMock }));
 const exportCachedAudioBuffersMock = vi.hoisted(() => vi.fn());
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     exportCachedAudioBuffers: exportCachedAudioBuffersMock,
@@ -103,6 +108,7 @@ vi.mock('../../../../stores/arrangementStore', async (importOriginal) => {
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import { readYeastRack } from '#/modules/Yeast/stores';
 
+import { type ProjectClapAuxReturn, type ProjectSidechainRoute } from '../../../../models/ProjectData';
 import { sanitize_arrangement_store_state } from '../../../../stores/arrangementStore';
 import { buildProjectData } from '../buildProjectData';
 import { cvGateProjection } from '../cvGateProjection';
@@ -135,6 +141,9 @@ function yeastDeviceTrack(trackId: string, deviceId: string): Record<string, unk
 describe('buildProjectData', () => {
     beforeEach(() => {
         agentProjectRepairStateStoreMock.value = null;
+        clapAuxReturnStoreMock.value = { route: null };
+        getAllSidechainRoutesMock.mockReset();
+        getAllSidechainRoutesMock.mockReturnValue([]);
         trackStoreMock.value.tracks = [];
         midiStoreMock.value = {
             probabilitySeed: 0xdecafbad,
@@ -329,10 +338,42 @@ describe('buildProjectData', () => {
 
         expect(exportCachedAudioBuffersMock).not.toHaveBeenCalled();
         expect(built?.data.audioBuffers).toBeUndefined();
+        expect(built?.data.clapAuxReturn).toBeUndefined();
         expect(built?.missingBufferCount).toBe(0);
         expect(built?.snapshotRevision).toBe('snapshot-revision');
         expect(built?.data.meta.productionBrief).toEqual(productionBriefFixture);
         expect(built?.data.meta.productionBrief).not.toBe(productionBriefFixture);
+    });
+
+    it('writes stable CLAP auxiliary return intent alongside sidechains', async () => {
+        arrangementStoreMock.value = sanitize_arrangement_store_state({
+            arrangements: [],
+            activeArrangementId: null,
+        });
+        const clapAuxReturn = {
+            sourceTrackId: 'keys',
+            deviceId: 'instrument',
+            pluginId: 'clap-instrument',
+            direction: 'output',
+            portId: 12,
+            busId: 'return',
+        } as const;
+        const sidechainRoutes = [
+            {
+                id: 'key-route',
+                sourceTrackId: 'kick',
+                targetTrackId: 'keys',
+                targetDeviceId: 'compressor',
+                targetParameterId: 'gain',
+                gain: 1,
+            },
+        ];
+        clapAuxReturnStoreMock.value = { route: clapAuxReturn };
+        getAllSidechainRoutesMock.mockReturnValue(sidechainRoutes);
+
+        const built = await buildProjectData();
+
+        expect(built?.data).toMatchObject({ clapAuxReturn, sidechainRoutes });
     });
 
     it('reuses the stored project identity when the production brief identity changes', async () => {

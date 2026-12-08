@@ -689,6 +689,25 @@ describe('isHydratableProjectData', () => {
         ).toBe(false);
     });
 
+    it('admits a declared CLAP output and refuses malformed or null auxiliary return intent', () => {
+        const clapAuxReturn = {
+            sourceTrackId: 'keys',
+            deviceId: 'instrument',
+            pluginId: 'clap-instrument',
+            direction: 'output',
+            portId: 12,
+            busId: 'return',
+        };
+        expect(isHydratableProjectData({ ...buildValidProjectData(), clapAuxReturn })).toBe(true);
+        expect(
+            isHydratableProjectData({
+                ...buildValidProjectData(),
+                clapAuxReturn: { ...clapAuxReturn, direction: 'input' },
+            })
+        ).toBe(false);
+        expect(isHydratableProjectData({ ...buildValidProjectData(), clapAuxReturn: null })).toBe(false);
+    });
+
     it('rejects sidechain routes missing a required string field', () => {
         expect(
             isHydratableProjectData({

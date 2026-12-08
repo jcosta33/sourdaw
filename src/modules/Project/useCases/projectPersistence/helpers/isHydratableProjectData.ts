@@ -1,4 +1,3 @@
-import { isClapAuxReturn } from '#/modules/Routing/stores';
 import { isValidTakePlacement } from '#/modules/Arrangement/stores';
 import {
     isChordTrackState,
@@ -6,6 +5,7 @@ import {
     isGrooveTemplateState,
     isValidMidiNoteExpression,
 } from '#/modules/MIDI/stores';
+import { isClapAuxReturn } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
 
 import { isProductionBrief } from '../../../models/ProductionBrief';
@@ -920,6 +920,16 @@ function isCanonicalChordTrackState(value: unknown): boolean {
     return true;
 }
 
+function hasValidProjectRouting(sidechainRoutes: unknown, clapAuxReturn: unknown): boolean {
+    if (
+        sidechainRoutes !== undefined &&
+        (!Array.isArray(sidechainRoutes) || !sidechainRoutes.every(isSidechainRoute))
+    ) {
+        return false;
+    }
+    return clapAuxReturn === undefined || isClapAuxReturn(clapAuxReturn);
+}
+
 export function isHydratableProjectData(value: unknown): value is HydratableProjectData {
     if (!isRecord(value) || !Number.isInteger(value.version) || !isSupportedProjectVersion(value.version)) {
         return false;
@@ -960,13 +970,7 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (value.takeLanes !== undefined && !isTakeLaneStore(value.takeLanes)) {
         return false;
     }
-    if (
-        value.sidechainRoutes !== undefined &&
-        (!Array.isArray(value.sidechainRoutes) || !value.sidechainRoutes.every(isSidechainRoute))
-    ) {
-        return false;
-    }
-    if (value.clapAuxReturn !== undefined && !isClapAuxReturn(value.clapAuxReturn)) {
+    if (!hasValidProjectRouting(value.sidechainRoutes, value.clapAuxReturn)) {
         return false;
     }
     if (value.adjustmentLayers !== undefined && !isAdjustmentLayers(value.adjustmentLayers)) {
