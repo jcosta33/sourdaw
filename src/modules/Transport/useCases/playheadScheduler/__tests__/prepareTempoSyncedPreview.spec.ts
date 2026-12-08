@@ -124,6 +124,61 @@ describe('prepareTempoSyncedPreview', () => {
         ]);
     });
 
+    it('continues the source through two tempo steps and the excluded loop end', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        playheadClockRef.beat = 5;
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'first', beat: 2, tempo: 125, curve: 'instant' },
+            { id: 'second', beat: 6, tempo: 150, curve: 'instant' },
+            { id: 'excluded', beat: 8, tempo: 160, curve: 'instant' },
+        ]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments.map(({ playbackRate }) => playbackRate)).toEqual(
+            [100, 125, 150, 100, 125, 150].map((tempo) => tempo / 120)
+        );
+        expect(programme?.segments.map(({ sourceOffset }) => sourceOffset)).toEqual([0, 1, 3, 4, 5, 7]);
+        expect(
+            programme?.segments.map(({ startTime, endTime }) => Math.round((endTime - startTime) * sampleRate))
+        ).toEqual([57_600, 92_160, 38_400, 57_600, 92_160, 38_400]);
+    });
+
+    it('preserves a partial launch across multiple steps and redundant markers', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            ...Array.from({ length: 4100 }, (_, index) => ({
+                id: String(index),
+                beat: 2 + index / 10000,
+                tempo: 125,
+                curve: 'instant' as const,
+            })),
+            { id: 'second', beat: 6, tempo: 150, curve: 'instant' },
+            { id: 'excluded', beat: 8, tempo: 160, curve: 'instant' },
+        ]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments.map(({ playbackRate }) => playbackRate)).toEqual(
+            [125, 150, 100, 125, 150, 100, 125].map((tempo) => tempo / 120)
+        );
+        expect(programme?.segments.map(({ sourceOffset }) => sourceOffset)).toEqual([0, 1, 2, 3, 5, 6, 7]);
+    });
+
     it('keeps both fractional passes when the final floating-point remainder cannot advance', () => {
         transportStore.set({
             ...defaultTransportState,
@@ -165,6 +220,26 @@ describe('prepareTempoSyncedPreview', () => {
         ]);
         const unavailable = vi.fn();
         expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
+        expect(unavailable).toHaveBeenCalledExactlyOnceWith('looping');
+    });
+
+    it('counts every tempo span against the expansion ceiling', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 0.003,
+        });
+        playheadClockRef.beat = 0;
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'first', beat: 0.001, tempo: 125, curve: 'instant' },
+            { id: 'second', beat: 0.002, tempo: 150, curve: 'instant' },
+        ]);
+        const unavailable = vi.fn();
+        expect(prepareTempoSyncedPreview(120, unavailable)?.({ ...clock, bufferDuration: 2.1 })).toBeNull();
         expect(unavailable).toHaveBeenCalledExactlyOnceWith('looping');
     });
 
@@ -649,7 +724,7 @@ describe('prepareTempoSyncedPreview', () => {
         expect(successor?.segments).toHaveLength(1);
     });
 
-    it('refuses held clocks and cycles with multiple tempo changes', () => {
+    it('refuses held clocks even with multiple tempo changes', () => {
         transportStore.set({
             ...defaultTransportState,
             isPlaying: true,
@@ -668,8 +743,6 @@ describe('prepareTempoSyncedPreview', () => {
         expect(prepareTempoSyncedPreview(120, unavailable)).toBeNull();
         expect(unavailable).toHaveBeenLastCalledWith('clock');
         playheadClockRef.hold = null;
-        expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
-        expect(unavailable).toHaveBeenLastCalledWith('looping');
     });
 
     it.each([
