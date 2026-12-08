@@ -305,13 +305,13 @@ const StyleTile = ({
         aria-pressed={active}
         aria-label={`Style ${label}`}
     >
-        <span className="max-w-full break-words text-caption font-semibold leading-tight">{label}</span>
+        <span className="max-w-full whitespace-nowrap text-caption font-semibold leading-tight">{label}</span>
         <span className="mt-1 max-w-full break-words text-micro leading-snug text-foreground">{subtitle}</span>
     </Button>
 );
 
 export const CrustStyleControls = ({ patch, setParam }: { patch: CrustPatch; setParam: Setter }): ReactElement => (
-    <Grid cols={3} gap={1.5} role="group" aria-label="Limiter style">
+    <Grid gap={1.5} className="@sm:grid-cols-3" role="group" aria-label="Limiter style">
         {STYLE_TILES.map((tile) => {
             const active = patch.style === tile.id;
             return (
