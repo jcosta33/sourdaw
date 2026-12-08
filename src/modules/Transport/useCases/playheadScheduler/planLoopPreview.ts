@@ -54,19 +54,12 @@ function validCycleMeter(input: LoopPlan): boolean {
         .sort((a, b) => a.beat - b.beat);
     const initial = getTimeSignatureSegmentAtBeat(meterChanges, loopStart, numerator, denominator);
     let outgoing = { startBeat: initial.startBeat, numerator: initial.numerator, denominator: initial.denominator };
-    let changedMeter = false;
     for (const [index, marker] of markers.entries()) {
         if (markers[index + 1]?.beat === marker.beat) {
             continue;
         }
         if (!getBarAtBeat([], marker.beat - outgoing.startBeat, outgoing.numerator, outgoing.denominator).opensBar) {
             return false;
-        }
-        if (marker.numerator !== outgoing.numerator || marker.denominator !== outgoing.denominator) {
-            if (changedMeter) {
-                return false;
-            }
-            changedMeter = true;
         }
         outgoing = {
             startBeat: marker.beat,

@@ -54,8 +54,7 @@ type SidebarPreviewHandle = PreviewHandle & {
 
 const SYNC_UNAVAILABLE_MESSAGES: Record<Parameters<Parameters<typeof prepareTempoSyncedPreview>[1]>[0], string> = {
     stopped: 'Start project playback to audition in Sync mode.',
-    looping:
-        'Sync audition needs a reachable bar. Align the single meter change to a bar line and use instant tempo changes.',
+    looping: 'Sync audition needs a reachable bar. Align meter changes to bar lines and use instant tempo changes.',
     'native-output': 'Sync audition needs Web Audio playback. Use Raw audition with native playback.',
     clock: 'The playback clock is changing. Play the sample again once playback is steady.',
     'timing-changed': 'Project timing changed. Play the sample again to sync it to the new timing.',
