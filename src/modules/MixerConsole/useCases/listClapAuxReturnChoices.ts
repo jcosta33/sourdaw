@@ -29,7 +29,7 @@ export async function listClapAuxReturnChoices(tracks: readonly Track[], busId: 
         );
     const choices = await Promise.all(
         sources.map(async ({ track, device, instanceId, pluginId }): Promise<Choice[]> => {
-            const sourceLabel = track.name + ' / ' + device.name;
+            const sourceLabel = `${track.name} / ${device.name}`;
             const { outputs, reason } = await listClapAuxOutputs(instanceId);
             if (reason) {
                 return [{ key: device.id, label: sourceLabel, reason, selection: null }];
@@ -44,8 +44,8 @@ export async function listClapAuxReturnChoices(tracks: readonly Track[], busId: 
                     portId,
                 };
                 return {
-                    key: device.id + '/' + portId,
-                    label: sourceLabel + ' / ' + name,
+                    key: `${device.id}/${portId}`,
+                    label: `${sourceLabel} / ${name}`,
                     reason: describeClapAuxReturnEndpointRefusal(route),
                     selection: { route, instanceId, layoutWitness, name, isCurrentProject },
                 };

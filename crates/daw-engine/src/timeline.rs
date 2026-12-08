@@ -1809,6 +1809,13 @@ pub struct ClapAuxReturnRoute {
     pub channel: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClapAuxReturnReadiness {
+    Ready,
+    NeedsLatencyAlignment,
+    ActivationInvalidated,
+}
+
 pub(crate) struct GeneratorMix<'a> {
     pub scratch_left: &'a mut [f32],
     pub scratch_right: &'a mut [f32],
@@ -2099,7 +2106,8 @@ pub struct TimelineGraph {
     mix_ready: Vec<usize>,
     detector_route: Option<DetectorRoute>,
     clap_aux_return: Option<ClapAuxReturnRoute>,
-    clap_aux_return_ready: bool,
+    clap_aux_return_latency_supported: bool,
+    clap_aux_return_activation_invalidated: bool,
     detector_scratch: Vec<f32>,
     master_gain: RampedParam,
     master_fader: MasterFader,
@@ -2153,7 +2161,8 @@ impl TimelineGraph {
             mix_ready: Vec::with_capacity(MIX_NODE_CAPACITY),
             detector_route: None,
             clap_aux_return: None,
-            clap_aux_return_ready: false,
+            clap_aux_return_latency_supported: false,
+            clap_aux_return_activation_invalidated: false,
             detector_scratch: vec![0.0; MAX_CALLBACK_FRAMES],
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
@@ -2190,7 +2199,8 @@ impl TimelineGraph {
             mix_ready: Vec::new(),
             detector_route: None,
             clap_aux_return: None,
-            clap_aux_return_ready: false,
+            clap_aux_return_latency_supported: false,
+            clap_aux_return_activation_invalidated: false,
             detector_scratch: Vec::new(),
             master_gain: RampedParam::new(1.0),
             master_fader: MasterFader::new(1.0),
@@ -2395,7 +2405,9 @@ impl TimelineGraph {
             self.clap_aux_return = previous;
             self.diagnostics.record_routing_cycle_refused();
             let _ = self.rebuild_mix_order();
+            return;
         }
+        self.clap_aux_return_activation_invalidated = false;
     }
 
     pub(crate) fn clear_detector_for_effect(&mut self, effect_id: usize) {
@@ -3113,7 +3125,7 @@ impl TimelineGraph {
             buses,
             mix_order,
             clap_aux_return,
-            clap_aux_return_ready,
+            clap_aux_return_latency_supported,
             track_arrival,
             bus_arrival,
             bus_summing_depth,
@@ -3242,7 +3254,7 @@ impl TimelineGraph {
             clamped += usize::from(buses[index].output_delay.set_delay(hold));
         }
 
-        *clap_aux_return_ready = clap_aux_return.is_some_and(|route| {
+        *clap_aux_return_latency_supported = clap_aux_return.is_some_and(|route| {
             let Some(track_index) = tracks
                 .iter()
                 .position(|track| track.id == route.source_track_id)
@@ -3279,11 +3291,17 @@ impl TimelineGraph {
         );
     }
 
-    pub(crate) const fn clap_aux_return_ready(&self) -> Option<bool> {
-        match self.clap_aux_return {
-            Some(_) => Some(self.clap_aux_return_ready),
-            None => None,
+    pub(crate) const fn clap_aux_return_readiness(&self) -> Option<ClapAuxReturnReadiness> {
+        if self.clap_aux_return.is_none() {
+            return None;
         }
+        if self.clap_aux_return_activation_invalidated {
+            return Some(ClapAuxReturnReadiness::ActivationInvalidated);
+        }
+        if self.clap_aux_return_latency_supported {
+            return Some(ClapAuxReturnReadiness::Ready);
+        }
+        Some(ClapAuxReturnReadiness::NeedsLatencyAlignment)
     }
 
     /// Fence outstanding source requests at a scheduler discontinuity.
@@ -3344,7 +3362,8 @@ impl TimelineGraph {
             mix_order,
             detector_route,
             clap_aux_return,
-            clap_aux_return_ready,
+            clap_aux_return_latency_supported,
+            clap_aux_return_activation_invalidated,
             detector_scratch,
             scratch_left,
             scratch_right,
@@ -3406,7 +3425,8 @@ impl TimelineGraph {
                     let target = RouteTarget::Track(tracks[index].id);
                     let auxiliary = clap_aux_return
                         .filter(|route| {
-                            *clap_aux_return_ready && route.source_track_id == tracks[index].id
+                            !*clap_aux_return_activation_invalidated
+                                && route.source_track_id == tracks[index].id
                         })
                         .and_then(|route| {
                             let bus = buses.iter_mut().find(|bus| bus.id == route.bus_id)?;
@@ -3415,6 +3435,9 @@ impl TimelineGraph {
                                 ClapAuxOutput {
                                     layout: route.layout,
                                     channel: route.channel,
+                                    mix_enabled: *clap_aux_return_latency_supported,
+                                    activation_invalidated:
+                                        &mut *clap_aux_return_activation_invalidated,
                                     left: &mut bus.input_left[..frames],
                                     right: &mut bus.input_right[..frames],
                                 },

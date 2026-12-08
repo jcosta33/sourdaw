@@ -855,6 +855,8 @@ pub struct ClapAuxOutputBinding {
 /// One receiving Bus input, with any earlier ordinary contributions intact.
 pub struct ClapAuxOutput<'a> {
     pub binding: ClapAuxOutputBinding,
+    pub mix_enabled: bool,
+    pub activation_invalidated: &'a mut bool,
     pub left: &'a mut [f32],
     pub right: &'a mut [f32],
 }

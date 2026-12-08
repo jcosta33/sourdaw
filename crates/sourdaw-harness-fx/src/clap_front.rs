@@ -853,11 +853,14 @@ unsafe fn render_notes(
                 continue;
             }
             for (channel, factor) in tag.iter().enumerate() {
-                // SAFETY: the stereo channel table and all frame buffers are live.
-                unsafe {
-                    let samples = *output.data32.add(channel);
-                    *samples.add(frame as usize) = level * factor;
-                }
+                // SAFETY: the checked output has both declared stereo channel pointers.
+                let channel_ptr = unsafe { output.data32.add(channel) };
+                // SAFETY: the live CLAP output table owns this channel pointer.
+                let samples = unsafe { *channel_ptr };
+                // SAFETY: frame is below the frame count the output buffer holds.
+                let sample = unsafe { samples.add(frame as usize) };
+                // SAFETY: the host granted this output channel for the process block.
+                unsafe { *sample = level * factor };
             }
         }
     }

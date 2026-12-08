@@ -6,7 +6,7 @@ import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeL
 export function clearParkedNativeClapAuxReturn(): Promise<void> {
     return queueOnNativeLiveGraphSession(async () => {
         const { backend, rolling } = nativeLiveGraphSession;
-        if (!backend || rolling || !nativeClapAuxReturnStatusStore.value?.active) {
+        if (!backend || rolling || !nativeClapAuxReturnStatusStore.value?.admission) {
             return;
         }
         const result = await backend.apply({ schemaVersion: 1, commands: [{ kind: 'disconnect-clap-aux-return' }] });

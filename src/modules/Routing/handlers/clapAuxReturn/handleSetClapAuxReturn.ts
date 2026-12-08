@@ -1,5 +1,5 @@
 import { clearParkedNativeClapAuxReturn } from '#/modules/AudioEngine/useCases';
-import { isTransportIdle } from '#/modules/Transport/useCases';
+import { readRecordingEngaged, transportStore } from '#/modules/Transport/stores';
 import { createHandler } from '#/utils/createHandler';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
@@ -28,7 +28,7 @@ export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
         (action.payload.expectedRoute === null || isClapAuxReturn(action.payload.expectedRoute)) &&
         clapAuxReturnKey(routeBeforeAction(context)) === clapAuxReturnKey(action.payload.expectedRoute),
     execute: ({ payload }) => {
-        if (!isTransportIdle()) {
+        if (transportStore.value?.isPlaying || readRecordingEngaged()) {
             return { status: 'conflict', reason: 'Stop playback to change a CLAP auxiliary return.', blocked: true };
         }
         if (clapAuxReturnKey(getClapAuxReturn()) !== clapAuxReturnKey(payload.expectedRoute)) {
@@ -57,6 +57,23 @@ export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
         },
         redoAction: action,
     }),
+    validateSessionEntry: ({ action, inverseAction, redoAction }) => {
+        if (
+            action.type !== 'setClapAuxReturn' ||
+            inverseAction?.type !== 'setClapAuxReturn' ||
+            redoAction?.type !== 'setClapAuxReturn'
+        ) {
+            return false;
+        }
+        const from = clapAuxReturnKey(action.payload.expectedRoute);
+        const to = clapAuxReturnKey(action.payload.route);
+        return (
+            clapAuxReturnKey(inverseAction.payload.expectedRoute) === to &&
+            clapAuxReturnKey(inverseAction.payload.route) === from &&
+            clapAuxReturnKey(redoAction.payload.expectedRoute) === from &&
+            clapAuxReturnKey(redoAction.payload.route) === to
+        );
+    },
     previewExecution: 'unsupported-external',
     requiresAbortCompensation: false,
     undoable: true,

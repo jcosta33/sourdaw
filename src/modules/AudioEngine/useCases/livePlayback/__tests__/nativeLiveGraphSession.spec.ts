@@ -810,9 +810,19 @@ afterEach(() => {
 });
 
 describe('startNativeLiveGraphSession', () => {
-    it.each([true, false])(
-        'settles a native auxiliary return after plugin rebinding and before Play when its arrival is supported = %s',
-        async (ready) => {
+    it.each([
+        { readiness: 'ready', reason: null },
+        {
+            readiness: 'needs-latency-alignment',
+            reason: 'This return needs latency alignment at the instrument or receiving Bus.',
+        },
+        {
+            readiness: 'activation-invalidated',
+            reason: 'The CLAP instrument restarted or changed its output layout. Select an available output while stopped.',
+        },
+    ] as const)(
+        'settles a native auxiliary return after plugin rebinding and before Play with readiness $readiness',
+        async ({ readiness, reason }) => {
             attachReportedInstancesInStore();
             mocks.programmeOverride = PLAYING_PROGRAMME;
             const device = externalPluginDevice('i1');
@@ -849,7 +859,7 @@ describe('startNativeLiveGraphSession', () => {
                 .mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 6 });
             vi.mocked(getEngineTransportPosition)
                 .mockResolvedValueOnce({ ...parked, batchesApplied: 5 })
-                .mockResolvedValueOnce({ ...parked, batchesApplied: 6, clapAuxReturnReady: ready });
+                .mockResolvedValueOnce({ ...parked, batchesApplied: 6, clapAuxReturnReadiness: readiness });
 
             const result = await startHeldSession({
                 positionSeconds: 0,
@@ -870,17 +880,16 @@ describe('startNativeLiveGraphSession', () => {
                     source: { deviceId: device.id, instanceId: 'i1', portId: 12, layoutWitness: '57' },
                 },
             ]);
-            if (!ready) {
-                expect(next?.commands).toEqual([{ kind: 'disconnect-clap-aux-return' }]);
-                expect(nativeClapAuxReturnStatusStore.value?.reason).toContain('latency alignment');
-            }
+            const disconnect = next?.commands.find((command) => command.kind === 'disconnect-clap-aux-return');
+            expect(disconnect).toEqual(reason ? { kind: 'disconnect-clap-aux-return' } : undefined);
+            expect(nativeClapAuxReturnStatusStore.value?.reason).toBe(reason);
             expect(appliedBatches().at(-1)?.commands).toContainEqual({
                 kind: 'set-transport',
                 playing: true,
                 positionSeconds: 0,
                 locate: false,
             });
-            expect(nativeClapAuxReturnStatusStore.value?.active).toBe(ready);
+            expect(nativeClapAuxReturnStatusStore.value?.active).toBe(readiness === 'ready');
         }
     );
 

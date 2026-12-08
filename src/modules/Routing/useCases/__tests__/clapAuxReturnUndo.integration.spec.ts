@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
-import { clearUndoHistory, executeAppAction, redo, resetActionReplayAuthority, undo } from '#/modules/Command/useCases';
+import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    redo,
+    registerProductionCommandHandlers,
+    resetActionReplayAuthority,
+    undo,
+} from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -13,11 +21,12 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { getClapAuxReturn } from '../clapAuxReturn/getClapAuxReturn';
 import { resetClapAuxReturnWitnesses } from '../clapAuxReturn/resetClapAuxReturnWitnesses';
-import { getRoutingHandlers } from '../getRoutingHandlers';
+
+const UNDO_SESSION_KEY = 'sourdaw-undo-session';
 
 const route = {
     sourceTrackId: 'keys',
@@ -37,10 +46,11 @@ describe('CLAP auxiliary return history', () => {
         registerCrdtStorageRuntime();
         fillCommandRegisteredPorts();
         clearHandlerRegistry();
-        registerHandlerMap(getRoutingHandlers());
         clearUndoHistory();
+        sessionStorage.removeItem(UNDO_SESSION_KEY);
+        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
         resetActionReplayAuthority();
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         trackStore.set({
             tracks: [
                 {
@@ -67,9 +77,11 @@ describe('CLAP auxiliary return history', () => {
     afterEach(() => {
         clearUndoHistory();
         resetActionReplayAuthority();
+        sessionStorage.removeItem(UNDO_SESSION_KEY);
         resetClapAuxReturnWitnesses();
         clearHandlerRegistry();
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
+        recordingStartStore.set(false);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
@@ -88,12 +100,60 @@ describe('CLAP auxiliary return history', () => {
         expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
     });
 
-    it('leaves the edge absent when transport is rolling', async () => {
-        transportStore.set({ ...defaultTransportState, isPlaying: true });
-        await expect(
-            executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } })
-        ).rejects.toThrow();
-        expect(getClapAuxReturn()).toBeNull();
-        expect(getCrdtDoc('root')?.clapAuxReturn).toBeUndefined();
+    async function hydrateSavedReturn(corruption?: 'inverseAction' | 'redoAction'): Promise<void> {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        const saved = await vi.waitFor(() => {
+            const raw = sessionStorage.getItem(UNDO_SESSION_KEY);
+            expect(raw).toContain('setClapAuxReturn');
+            return raw;
+        });
+        const mirror = JSON.parse(saved ?? '{}');
+        expect(mirror.past).toHaveLength(1);
+        expect(mirror.past[0]).toMatchObject({
+            action: { type: 'setClapAuxReturn', payload: { route, expectedRoute: null } },
+            inverseAction: { type: 'setClapAuxReturn', payload: { route: null, expectedRoute: route } },
+            redoAction: { type: 'setClapAuxReturn', payload: { route, expectedRoute: null } },
+        });
+        if (corruption) {
+            mirror.past[0][corruption].payload.route = { ...route, portId: 13 };
+        }
+
+        clearUndoHistory();
+        clearHandlerRegistry();
+        sessionStorage.setItem(UNDO_SESSION_KEY, JSON.stringify(mirror));
+        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+    }
+
+    it('admits and replays a matching saved inverse and redo', async () => {
+        await hydrateSavedReturn();
+
+        await undo();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route: null });
+        await redo();
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
     });
+
+    it.each(['inverseAction', 'redoAction'] as const)(
+        'refuses a saved entry with a different %s',
+        async (corruption) => {
+            await hydrateSavedReturn(corruption);
+
+            await undo();
+            expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ route });
+            expect(undoHistoryStore.value).toEqual({ past: [], future: [] });
+        }
+    );
+
+    it.each(['rolling playback', 'a pending or closing recording'])(
+        'leaves the edge absent during %s',
+        async (state) => {
+            transportStore.set({ ...defaultTransportState, isPlaying: state === 'rolling playback' });
+            recordingStartStore.set(state === 'a pending or closing recording');
+            await expect(
+                executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } })
+            ).rejects.toThrow();
+            expect(getClapAuxReturn()).toBeNull();
+            expect(getCrdtDoc('root')?.clapAuxReturn).toBeUndefined();
+        }
+    );
 });

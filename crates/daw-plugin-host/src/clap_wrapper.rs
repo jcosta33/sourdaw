@@ -3068,6 +3068,14 @@ impl ClapWrapper {
         parameter_updates: &[HostParameterUpdate],
         auxiliary: ClapAuxOutput<'_>,
     ) {
+        let binding = auxiliary.binding;
+        let current = self.audio.aux_return_allowed
+            && binding.layout == self.audio.generation
+            && binding.channel < self.audio.output_channel_ptrs.len().saturating_sub(1);
+        if !current {
+            *auxiliary.activation_invalidated = true;
+        }
+        let auxiliary = (current && auxiliary.mix_enabled).then_some(auxiliary);
         self.process_with_ports(
             inputs,
             outputs,
@@ -3076,7 +3084,7 @@ impl ClapWrapper {
             parameter_updates,
             ClapProcessPorts {
                 detector: None,
-                auxiliary: Some(auxiliary),
+                auxiliary,
             },
         );
     }
@@ -3715,12 +3723,6 @@ fn fill_detector_scratch(
 
 fn sum_aux_output(audio: &AudioBusLayout, auxiliary: ClapAuxOutput<'_>, frames: usize) {
     let binding = auxiliary.binding;
-    if !audio.aux_return_allowed
-        || binding.layout != audio.generation
-        || binding.channel >= audio.output_channel_ptrs.len().saturating_sub(1)
-    {
-        return;
-    }
     for (channel, target) in [auxiliary.left, auxiliary.right].into_iter().enumerate() {
         let offset = (binding.channel + channel) * MAX_BUFFER;
         for (dst, src) in target

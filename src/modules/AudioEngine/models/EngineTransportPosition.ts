@@ -56,7 +56,7 @@ export type EngineTransportPosition = {
     batchesApplied: number;
     /** The native default input served a block for the installed monitor graph. */
     inputMonitorReady?: boolean;
-    clapAuxReturnReady?: boolean;
+    clapAuxReturnReadiness?: 'ready' | 'needs-latency-alignment' | 'activation-invalidated';
     tempo: number;
     timeSigNum: number;
     timeSigDenom: number;

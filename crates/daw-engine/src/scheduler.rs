@@ -28,12 +28,12 @@ pub use crate::stock_modulation::{StockModulationBody, StockModulationKind};
 #[cfg(test)]
 use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::{
-    AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClapAuxReturnRoute,
-    ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute, DeviceChain, DeviceParam,
-    DeviceParamEvent, DeviceParamQueue, DeviceParamTarget, GeneratorMix, LoopPass, MonitorInput,
-    RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip, TimelineGraph,
-    TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES,
-    MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
+    AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry, ClapAuxReturnReadiness,
+    ClapAuxReturnRoute, ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute,
+    DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue, DeviceParamTarget, GeneratorMix,
+    LoopPass, MonitorInput, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
+    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
+    MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
 use daw_dsp::bacteria::engine::BacteriaEngine;
@@ -152,7 +152,7 @@ pub struct TransportPositionSnapshot {
     /// publish is the only thing that makes the pairing true, whatever order a
     /// reader takes its reads in.
     pub batches_applied: u64,
-    pub clap_aux_return_ready: Option<bool>,
+    pub clap_aux_return_readiness: Option<ClapAuxReturnReadiness>,
     /// The tempo in force at the playhead — the tempo map's answer while a map
     /// is installed, the flat scalar otherwise.
     pub tempo: f64,
@@ -6815,7 +6815,7 @@ impl AudioScheduler {
             playhead_frame: self.playhead_frames,
             loop_wraps: self.loop_wraps,
             batches_applied: self.batches_applied,
-            clap_aux_return_ready: self.timeline.clap_aux_return_ready(),
+            clap_aux_return_readiness: self.timeline.clap_aux_return_readiness(),
             tempo: self.transport.tempo,
             time_sig_num: self.transport.time_sig_num,
             time_sig_denom: self.transport.time_sig_denom,

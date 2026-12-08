@@ -1898,6 +1898,7 @@ fn native_clap_auxiliary_return_follows_the_same_id_with_reordered_ports() {
 }
 
 fn verify_native_clap_aux_return(descriptor_id: &str, return_b_first: bool) {
+    use daw_engine::timeline::ClapAuxReturnReadiness;
     use sourdaw_harness_fx::{CLAP_AUX_A_PORT_ID, CLAP_AUX_B_PORT_ID};
 
     const BLOCK: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES;
@@ -2023,8 +2024,8 @@ fn verify_native_clap_aux_return(descriptor_id: &str, return_b_first: bool) {
             .as_mut()
             .unwrap()
             .transport_position_snapshot()
-            .clap_aux_return_ready,
-        Some(true)
+            .clap_aux_return_readiness,
+        Some(ClapAuxReturnReadiness::Ready)
     );
     // A later ordinary edge must also account for the installed return.
     assert_refused(apply(vec![reverse]), "cycle");
@@ -2114,6 +2115,24 @@ fn verify_native_clap_aux_return(descriptor_id: &str, return_b_first: bool) {
 
     assert_applied(apply(vec![connect(CLAP_AUX_A_PORT_ID, layout)]));
     output.render(1).expect("settle the restored return");
+    let readiness = || {
+        state
+            .engine
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .transport_position_snapshot()
+            .clap_aux_return_readiness
+    };
+    let unserved_before = hosted.unserved_blocks();
+    hosted
+        .try_with_control(Duration::from_millis(20), |_| {
+            assert_no_alloc::assert_no_alloc(|| output.render_pcm(1)).map(|_| ())
+        })
+        .expect("render one callback while the hosted process claim is contended");
+    assert!(hosted.unserved_blocks() > unserved_before);
+    assert_eq!(readiness(), Some(ClapAuxReturnReadiness::Ready));
     hosted
         .try_with_control(Duration::from_millis(20), |plugin| match plugin {
             daw_plugin_host::HostedRuntime::Clap(plugin) => {
@@ -2127,7 +2146,18 @@ fn verify_native_clap_aux_return(descriptor_id: &str, return_b_first: bool) {
         "stale or unavailable",
     );
     assert_applied(apply(vec![play]));
-    verify(&mut output, programme);
+    assert_playback(&mut output, programme);
+    assert_eq!(
+        readiness(),
+        Some(ClapAuxReturnReadiness::ActivationInvalidated),
+        "the rolling callback publishing programme-only PCM must mark the hosted activation invalid"
+    );
+    let position =
+        block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+            .expect("the normal transport read exposes the callback observation");
+    let wire = serde_json::to_value(position).expect("the transport observation serializes");
+    assert_eq!(wire["playing"], true);
+    assert_eq!(wire["clapAuxReturnReadiness"], "activation-invalidated");
 }
 
 #[test]

@@ -3,9 +3,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
+import { nativeClapAuxReturnStatusStore } from '#/modules/AudioEngine/stores';
 import { executeAppAction, executeUserAppAction } from '#/modules/Command/useCases';
 import { listClapAuxOutputs } from '#/modules/PluginHost/useCases';
-import { resetClapAuxReturnWitnesses } from '#/modules/Routing/useCases';
+import {
+    rememberClapAuxReturnWitness,
+    resetClapAuxReturnWitnesses,
+    restoreClapAuxReturnFromProject,
+} from '#/modules/Routing/useCases';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { IOSection } from '../IOSection';
 
@@ -101,6 +107,9 @@ describe('IOSection', () => {
         mocks.tracks = [];
         trackStore.set(null);
         resetClapAuxReturnWitnesses();
+        restoreClapAuxReturnFromProject(null);
+        nativeClapAuxReturnStatusStore.set({ route: null, active: false, reason: null });
+        transportStore.set(defaultTransportState);
     });
 
     it('selects a named auxiliary output from the Bus In control by keyboard', async () => {
@@ -131,6 +140,36 @@ describe('IOSection', () => {
                 },
             })
         );
+    });
+
+    it('shows the current return invalidation on the Bus while playback keeps running', () => {
+        const { bus } = seedAuxReturnTracks();
+        const route = {
+            busId: bus.id,
+            sourceTrackId: 'keys',
+            deviceId: 'instrument',
+            pluginId: 'clap-harness',
+            direction: 'output',
+            portId: 12,
+        } as const;
+        restoreClapAuxReturnFromProject(route);
+        rememberClapAuxReturnWitness(route, { instanceId: 'loaded', name: 'Return A', layoutWitness: '57' });
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        render(<IOSection track={bus} />);
+        expect(screen.queryByRole('status')).toBeNull();
+
+        act(() => {
+            nativeClapAuxReturnStatusStore.set({
+                route,
+                active: false,
+                layoutWitness: '57',
+                reason: 'The CLAP instrument restarted. Select an available output while stopped.',
+            });
+        });
+
+        expect(screen.getByRole('button', { name: 'Bus input routing' })).toHaveTextContent('Return A');
+        expect(screen.getByRole('status')).toHaveTextContent('Select an available output while stopped.');
+        expect(transportStore.value?.isPlaying).toBe(true);
     });
 
     it('shows why an output from a replaced instance cannot be selected', async () => {

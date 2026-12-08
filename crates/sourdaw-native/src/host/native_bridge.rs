@@ -2416,6 +2416,8 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
                                 layout: auxiliary.layout,
                                 channel: auxiliary.channel,
                             },
+                            mix_enabled: auxiliary.mix_enabled,
+                            activation_invalidated: auxiliary.activation_invalidated,
                             left: auxiliary.left,
                             right: auxiliary.right,
                         },

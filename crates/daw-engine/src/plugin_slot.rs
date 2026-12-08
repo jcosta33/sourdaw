@@ -189,11 +189,14 @@ pub struct DetectorInput<'a> {
     pub samples: &'a [f32],
 }
 
-/// An activated CLAP output addressed by the control side, with the input
-/// pair that grants the process call permission to mix into the receiving Bus.
+/// An activated CLAP output addressed by the control side. Only a process
+/// claim on its exact runtime can report a stale activation, even if geometry
+/// has silenced mixing into the Bus.
 pub struct ClapAuxOutput<'a> {
     pub layout: u64,
     pub channel: usize,
+    pub mix_enabled: bool,
+    pub activation_invalidated: &'a mut bool,
     pub left: &'a mut [f32],
     pub right: &'a mut [f32],
 }

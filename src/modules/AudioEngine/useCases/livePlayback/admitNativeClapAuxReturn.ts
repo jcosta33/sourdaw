@@ -1,9 +1,23 @@
 import { clapAuxReturnStore, readClapAuxReturnWitness } from '#/modules/Routing/stores';
 
 import { type AudioGraphApplyResult, type AudioGraphBackend } from '../../models/AudioGraphBackend';
-import { nativeClapAuxReturnStatusStore } from '../../stores/nativeClapAuxReturnStatusStore';
+import { type EngineTransportPosition } from '../../models/EngineTransportPosition';
+import {
+    invalidatedClapAuxReturnReason,
+    nativeClapAuxReturnStatusStore,
+} from '../../stores/nativeClapAuxReturnStatusStore';
 
 import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
+
+function refusalForReadiness(readiness: EngineTransportPosition['clapAuxReturnReadiness']): string {
+    if (readiness === 'activation-invalidated') {
+        return invalidatedClapAuxReturnReason;
+    }
+    if (readiness === 'needs-latency-alignment') {
+        return 'This return needs latency alignment at the instrument or receiving Bus.';
+    }
+    return 'The native return did not settle while stopped.';
+}
 
 export async function admitNativeClapAuxReturn(backend: AudioGraphBackend, topology: AudioGraphApplyResult) {
     const route = clapAuxReturnStore.value?.route;
@@ -12,12 +26,16 @@ export async function admitNativeClapAuxReturn(backend: AudioGraphBackend, topol
         return;
     }
     const witness = readClapAuxReturnWitness(route);
-    const ownsSelection = () => clapAuxReturnStore.value?.route === route;
-    const refuse = (reason: string) => {
+    function ownsSelection() {
+        return clapAuxReturnStore.value?.route === route;
+    }
+
+    function refuse(reason: string) {
         if (ownsSelection()) {
             nativeClapAuxReturnStatusStore.set({ route, active: false, reason, layoutWitness: witness?.layoutWitness });
         }
-    };
+    }
+
     if (!witness) {
         refuse('Select the auxiliary output on the currently loaded CLAP instrument.');
         return;
@@ -46,23 +64,17 @@ export async function admitNativeClapAuxReturn(backend: AudioGraphBackend, topol
         refuse(result.reason);
         return;
     }
-    let ready = false;
-    const settled = await waitForNativeMonitorFence(
-        result,
-        () => true,
-        (position) => {
-            ready = position.clapAuxReturnReady === true;
-            return !position.playing;
-        }
-    );
-    if (settled && ready && ownsSelection()) {
-        nativeClapAuxReturnStatusStore.set({ route, active: true, reason: null, layoutWitness: witness.layoutWitness });
+    const settled = await waitForNativeMonitorFence(result, ownsSelection, (position) => !position.playing);
+    if (settled?.engineIncarnation && settled.clapAuxReturnReadiness === 'ready' && ownsSelection()) {
+        nativeClapAuxReturnStatusStore.set({
+            route,
+            active: true,
+            reason: null,
+            layoutWitness: witness.layoutWitness,
+            admission: { engineIncarnation: settled.engineIncarnation, batchesApplied: settled.batchesApplied },
+        });
         return;
     }
     await backend.apply({ schemaVersion: 1, commands: [{ kind: 'disconnect-clap-aux-return' }] });
-    refuse(
-        settled
-            ? 'This return needs latency alignment at the instrument or receiving Bus.'
-            : 'The native return did not settle while stopped.'
-    );
+    refuse(refusalForReadiness(settled?.clapAuxReturnReadiness));
 }
