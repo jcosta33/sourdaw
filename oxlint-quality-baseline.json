@@ -13613,12 +13613,7 @@
             "count": 1
         },
         "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 4
-        }
-    },
-    "src/modules/Gluten/presentations/views/__tests__/GlutenDisclosure.integration.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 8
+            "count": 2
         }
     },
     "src/modules/Gluten/presentations/views/__tests__/glutenDiodeRecoveryHint.spec.tsx": {
