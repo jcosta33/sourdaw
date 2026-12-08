@@ -7417,6 +7417,7 @@ impl AudioScheduler {
                     // re-sends it) keeps the pass it is in.
                     if region != self.loop_region {
                         self.loop_pass = LoopPass::Entry;
+                        self.timeline.advance_window_playback_epoch();
                     }
                     self.loop_region = region;
                     None
@@ -7673,6 +7674,7 @@ impl AudioScheduler {
                         // its block.
                         self.owe_all_releases();
                     }
+                    self.timeline.advance_window_playback_epoch();
                     self.timeline.seek(frame);
                     self.playhead_frames = frame;
                     self.loop_pass = LoopPass::Entry;
@@ -8413,11 +8415,13 @@ impl AudioScheduler {
     fn begin_entry_pass_on_start(&mut self, is_playing: bool) {
         if is_playing && !self.transport.is_playing {
             self.loop_pass = LoopPass::Entry;
+            self.timeline.advance_window_playback_epoch();
         }
     }
 
     fn stop_playback(&mut self) {
         if self.transport.is_playing {
+            self.timeline.advance_window_playback_epoch();
             // A stopped playhead never reaches a ramp's target or a
             // scheduled release. Hold the automation and settle the ordinary
             // notes after the drain, when placement and bypass are final.
@@ -8873,6 +8877,7 @@ impl AudioScheduler {
                 self.loop_wraps = self.loop_wraps.wrapping_add(1);
                 self.last_wrap_frame = next;
                 self.loop_pass = LoopPass::AfterWrap;
+                self.timeline.advance_window_playback_epoch();
                 // The wrap takes the playhead back over the loop, so a
                 // stored note whose note-off lies past the seam never gets
                 // one. Releasing on the seam is where a musician hears the
@@ -8949,7 +8954,14 @@ impl AudioScheduler {
             // so it lands on the buffer's final sample instead — the nearest
             // frame that exists, and the only one a plugin may be handed.
             let seam_offset = offset.min(frames - 1);
+            let wraps = self.loop_wraps;
             self.advance_playhead(block_start, span_frames, seam_offset);
+            if offset == frames && self.loop_wraps != wraps {
+                let next_span =
+                    self.frames_until_loop_end(self.playhead_frames, MAX_CALLBACK_FRAMES);
+                self.timeline
+                    .prime_windowed_clips(self.playhead_frames, next_span, self.loop_pass);
+            }
         }
 
         (spans, count)
