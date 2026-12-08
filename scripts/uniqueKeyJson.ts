@@ -32,63 +32,42 @@ function readJsonStringToken(source: string, start: number): { value: string; en
     throw new Error('unterminated JSON string');
 }
 
+function readRequiredDigitsEnd(source: string, start: number): number {
+    let index = start;
+    while (index < source.length) {
+        const digit = source[index];
+        if (digit === undefined || digit < '0' || digit > '9') {
+            break;
+        }
+        index += 1;
+    }
+    if (index === start) {
+        throw new Error('invalid JSON number');
+    }
+    return index;
+}
+
 function readJsonNumberEnd(source: string, start: number): number {
     let index = start;
     if (source[index] === '-') {
         index += 1;
     }
-    const firstDigit = source[index];
-    if (firstDigit === '0') {
+    if (source[index] === '0') {
         index += 1;
     } else {
-        if (firstDigit === undefined || firstDigit < '1' || firstDigit > '9') {
-            throw new Error('invalid JSON number');
-        }
-        index += 1;
-        while (index < source.length) {
-            const digit = source[index];
-            if (digit === undefined || digit < '0' || digit > '9') {
-                break;
-            }
-            index += 1;
-        }
+        index = readRequiredDigitsEnd(source, index);
     }
     if (source[index] === '.') {
-        index += 1;
-        const fractionDigit = source[index];
-        if (fractionDigit === undefined || fractionDigit < '0' || fractionDigit > '9') {
-            throw new Error('invalid JSON number');
-        }
-        index += 1;
-        while (index < source.length) {
-            const digit = source[index];
-            if (digit === undefined || digit < '0' || digit > '9') {
-                break;
-            }
-            index += 1;
-        }
+        index = readRequiredDigitsEnd(source, index + 1);
     }
-    const exponent = source[index];
-    if (exponent === 'e' || exponent === 'E') {
-        index += 1;
-        const sign = source[index];
-        if (sign === '+' || sign === '-') {
-            index += 1;
-        }
-        const exponentDigit = source[index];
-        if (exponentDigit === undefined || exponentDigit < '0' || exponentDigit > '9') {
-            throw new Error('invalid JSON number');
-        }
-        index += 1;
-        while (index < source.length) {
-            const digit = source[index];
-            if (digit === undefined || digit < '0' || digit > '9') {
-                break;
-            }
-            index += 1;
-        }
+    if (source[index] !== 'e' && source[index] !== 'E') {
+        return index;
     }
-    return index;
+    index += 1;
+    if (source[index] === '+' || source[index] === '-') {
+        index += 1;
+    }
+    return readRequiredDigitsEnd(source, index);
 }
 
 function readJsonLiteralEnd(source: string, start: number, literal: 'true' | 'false' | 'null'): number {

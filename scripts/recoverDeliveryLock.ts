@@ -6,6 +6,7 @@ import {
     type RecoveryIncident,
     type RejectedMergeIncident,
 } from './deliveryLockLegacyIncidents.ts';
+import { parseDeliveryReceipt } from './deliveryReceipt.ts';
 import {
     defaultJournaledRemoteState,
     defaultRemoteState,
@@ -26,7 +27,6 @@ import {
     spawnCapture,
     type GhSession,
 } from './githubAppIdentity.ts';
-import { parseDeliveryReceipt } from './deliveryReceipt.ts';
 import { fail, PR_STATE } from './prContract.ts';
 import {
     currentMutationOwnerFence,

@@ -126,34 +126,22 @@ function composeReceiptCi(payload: DeliveryReceiptPayload): { visible: string[];
     return { visible: [], hidden: [] };
 }
 
-export function parseDeliveryReceipt(body: string): DeliveryReceiptPayload | undefined {
-    if (body.startsWith(DELIVERY_RECEIPT_V1_PREFIX)) {
-        const match = DELIVERY_RECEIPT_V1_PATTERN.exec(body);
-        if (match === null) {
-            fail('invalid delivery receipt');
-        }
-        const pullRequest = Number(match[1]);
-        const head = match[2] ?? '';
-        const bodySha256 = match[3] ?? '';
-        const rawClosingIssue = match[4];
-        const closingIssue = rawClosingIssue === 'none' ? undefined : Number(rawClosingIssue);
-        const payload = { schemaVersion: 1 as const, pullRequest, head, bodySha256, closingIssue };
-        if (composeDeliveryReceipt(payload) !== body) {
-            fail('non-canonical delivery receipt');
-        }
-        return payload;
+function parseLegacyDeliveryReceipt(body: string): DeliveryReceiptPayload {
+    const match = DELIVERY_RECEIPT_V1_PATTERN.exec(body);
+    if (match === null) {
+        fail('invalid delivery receipt');
     }
+    const [, rawPullRequest, head = '', bodySha256 = '', rawClosingIssue] = match;
+    return {
+        schemaVersion: 1,
+        pullRequest: Number(rawPullRequest),
+        head,
+        bodySha256,
+        closingIssue: rawClosingIssue === 'none' ? undefined : Number(rawClosingIssue),
+    };
+}
 
-    const reservedNamespaceIndex = body.indexOf(DELIVERY_RECEIPT_NAMESPACE);
-    if (reservedNamespaceIndex < 0) {
-        return undefined;
-    }
-
-    const reservedMarkerIndex = body.indexOf(DELIVERY_RECEIPT_MARKER_PREFIX);
-    const hiddenReceipt = body.slice(reservedMarkerIndex);
-    if (reservedMarkerIndex < 0 || reservedNamespaceIndex !== reservedMarkerIndex + '<!-- '.length) {
-        fail('unsupported delivery receipt');
-    }
+function parseVisibleDeliveryReceipt(hiddenReceipt: string): DeliveryReceiptPayload {
     if (
         !hiddenReceipt.startsWith(DELIVERY_RECEIPT_V2_PREFIX) &&
         !hiddenReceipt.startsWith(DELIVERY_RECEIPT_V3_PREFIX)
@@ -183,6 +171,24 @@ export function parseDeliveryReceipt(body: string): DeliveryReceiptPayload | und
     }
     if (report !== undefined) {
         payload.manualTestReport = parseManualTestReport(report);
+    }
+    return payload;
+}
+
+export function parseDeliveryReceipt(body: string): DeliveryReceiptPayload | undefined {
+    let payload: DeliveryReceiptPayload;
+    if (body.startsWith(DELIVERY_RECEIPT_V1_PREFIX)) {
+        payload = parseLegacyDeliveryReceipt(body);
+    } else {
+        const reservedNamespaceIndex = body.indexOf(DELIVERY_RECEIPT_NAMESPACE);
+        if (reservedNamespaceIndex < 0) {
+            return undefined;
+        }
+        const reservedMarkerIndex = body.indexOf(DELIVERY_RECEIPT_MARKER_PREFIX);
+        if (reservedMarkerIndex < 0 || reservedNamespaceIndex !== reservedMarkerIndex + '<!-- '.length) {
+            fail('unsupported delivery receipt');
+        }
+        payload = parseVisibleDeliveryReceipt(body.slice(reservedMarkerIndex));
     }
     if (composeDeliveryReceipt(payload) !== body) {
         fail('non-canonical delivery receipt');
