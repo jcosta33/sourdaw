@@ -438,7 +438,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const { grDb, inputDb, outputDb, crest, phaseCorr, latency } = useGlutenMeters(deviceId);
     const [section, setSection] = useState<GlutenSection>('Dynamics');
     const sectionId = useId();
-    const workspaceRef = useRef<HTMLDivElement>(null);
+    const workspaceRef = useRef<HTMLElement>(null);
     const sectionRef = useRef<HTMLElement>(null);
     const [search, setSearch] = useState('');
     const [category, setCategory] = useState('all');
@@ -1349,247 +1349,247 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     ))}
                 </Row>
             </Row>
-            <div
+            <Stack
+                as="section"
                 ref={workspaceRef}
-                role="region"
                 aria-label="Gluten workspace"
                 tabIndex={0}
-                className="min-h-0 min-w-0 overflow-y-auto overscroll-contain"
+                gap={3}
+                className="min-w-0 overflow-y-auto overscroll-contain p-3"
             >
-                <Stack gap={3} className="p-3">
-                    <Grid as="section" aria-label="Gluten dynamics overview" gap={3} className="@[43rem]:grid-cols-2">
-                        <ControlCard title="Compressor controls" detail={compressorNotice}>
-                            <Row role="group" aria-label="Primary topology" wrap gap={1.5}>
-                                {TOPOLOGIES.map((topology) => {
-                                    const meta = TOPOLOGY_META[topology];
-                                    const Icon = meta.icon;
-                                    const active = patch.topology === topology;
-                                    return (
-                                        <DawPluginChip
-                                            key={topology}
-                                            active={active}
-                                            tone="lavender"
-                                            caps={false}
-                                            className="gap-1.5"
-                                            title={meta.detail}
-                                            onClick={() =>
-                                                setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.topology, topology)
-                                            }
-                                        >
-                                            <Icon
-                                                aria-hidden="true"
-                                                className="size-3.5"
-                                                style={{ color: meta.color }}
-                                            />
-                                            {meta.label}
-                                        </DawPluginChip>
-                                    );
-                                })}
-                            </Row>
-                            <Row role="group" aria-label="Compressor style" wrap gap={1.5}>
-                                {STYLES.map((style) => {
-                                    const active = patch.style === style;
-                                    return (
-                                        <DawPluginChip
-                                            key={style}
-                                            active={active}
-                                            tone="lavender"
-                                            size="sm"
-                                            onClick={() => applyStyle(style)}
-                                        >
-                                            {STYLE_META[style].label}
-                                        </DawPluginChip>
-                                    );
-                                })}
-                            </Row>
-                            <Grid gap={3} className="grid-cols-3 @[30rem]:grid-cols-4">
-                                <Knob
-                                    deviceId={deviceId}
-                                    value={patch.threshold}
-                                    param={GLUTEN_PARAM_IDS.threshold}
-                                    label="Threshold"
-                                    min={-60}
-                                    max={0}
-                                    step={0.5}
-                                    defaultValue={-18}
-                                    unit="dB"
-                                    gate={gateFor(GLUTEN_PARAM_IDS.threshold, 'Threshold')}
-                                />
-                                <Knob
-                                    deviceId={deviceId}
-                                    value={effectiveRatio}
-                                    param={GLUTEN_PARAM_IDS.ratio}
-                                    label="Ratio"
-                                    min={1}
-                                    max={20}
-                                    step={0.5}
-                                    defaultValue={clampToRange(4, ratioRange)}
-                                    unit=":1"
-                                    gate={gateFor(GLUTEN_PARAM_IDS.ratio, 'Ratio')}
-                                    activeRange={ratioRange}
-                                />
-                                <Knob
-                                    deviceId={deviceId}
-                                    value={effectiveAttack}
-                                    param={GLUTEN_PARAM_IDS.attack}
-                                    label="Attack"
-                                    min={0.02}
-                                    max={250}
-                                    step={0.1}
-                                    defaultValue={clampToRange(10, attackRange)}
-                                    unit="ms"
-                                    gate={gateFor(GLUTEN_PARAM_IDS.attack, 'Attack')}
-                                    activeRange={attackRange}
-                                />
-                                <Knob
-                                    deviceId={deviceId}
-                                    value={patch.release}
-                                    param={GLUTEN_PARAM_IDS.release}
-                                    label="Release"
-                                    min={25}
-                                    max={5000}
-                                    step={1}
-                                    defaultValue={300}
-                                    unit="ms"
-                                    gate={gateFor(GLUTEN_PARAM_IDS.release, 'Release')}
-                                />
-                                <Knob
-                                    deviceId={deviceId}
-                                    value={patch.knee}
-                                    param={GLUTEN_PARAM_IDS.knee}
-                                    label="Knee"
-                                    min={0}
-                                    max={30}
-                                    step={0.5}
-                                    defaultValue={6}
-                                    unit="dB"
-                                    gate={gateFor(GLUTEN_PARAM_IDS.knee, 'Knee')}
-                                />
-                                <Knob
-                                    deviceId={deviceId}
-                                    value={patch.makeup}
-                                    param={GLUTEN_PARAM_IDS.makeup}
-                                    label="Makeup"
-                                    min={-12}
-                                    max={24}
-                                    step={0.5}
-                                    defaultValue={0}
-                                    unit="dB"
-                                    gate={gateFor(GLUTEN_PARAM_IDS.makeup, 'Makeup')}
-                                />
-                                <Knob
-                                    deviceId={deviceId}
-                                    value={patch.mix}
-                                    param={GLUTEN_PARAM_IDS.mix}
-                                    label="Mix"
-                                    min={0}
-                                    max={1}
-                                    step={0.01}
-                                    defaultValue={1}
-                                    unit="mix"
-                                    gate={gateFor(GLUTEN_PARAM_IDS.mix, 'Mix')}
-                                />
-                            </Grid>
-                        </ControlCard>
-                        <ControlCard title="Signal">
-                            <Grid gap={3} className="grid-cols-2 @[30rem]:grid-cols-4">
-                                <DawPluginMetricTile
-                                    compact
-                                    className="gluten-window"
-                                    label="Grab"
-                                    value={`${Math.abs(grDb).toFixed(1)} dB`}
-                                    detail="Current gain reduction"
-                                />
-                                <DawPluginMetricTile
-                                    compact
-                                    className="gluten-window"
-                                    label="Crest"
-                                    value={`${crest.toFixed(1)} dB`}
-                                    detail="Transient spread"
-                                />
-                                <DawPluginMetricTile
-                                    compact
-                                    className="gluten-window"
-                                    label="Phase"
-                                    value={phaseCorrStr}
-                                    detail="Stereo correlation"
-                                />
-                                <DawPluginMetricTile
-                                    compact
-                                    className="gluten-window"
-                                    label="Latency"
-                                    value={`${latency} smp`}
-                                    detail="Lookahead cost"
-                                />
-                            </Grid>
-                            <Grid gap={3} className="grid-cols-[minmax(0,1fr)_3.375rem]">
-                                <Stack gap={2} className="min-w-0">
-                                    <GlutenCurve
-                                        threshold={patch.threshold}
-                                        ratio={effectiveRatio}
-                                        knee={patch.knee}
-                                        makeup={patch.makeup}
-                                        grDb={grDb}
-                                        inputDb={inputDb}
-                                        width={420}
-                                        height={150}
-                                        onThresholdChange={(value, isTransient) =>
-                                            setGlutenParamWithAudio(
-                                                deviceId,
-                                                GLUTEN_PARAM_IDS.threshold,
-                                                value,
-                                                isTransient
-                                            )
+                <Grid
+                    as="section"
+                    aria-label="Gluten dynamics overview"
+                    gap={3}
+                    className="shrink-0 @[43rem]:grid-cols-2"
+                >
+                    <ControlCard title="Compressor controls" detail={compressorNotice}>
+                        <Row role="group" aria-label="Primary topology" wrap gap={1.5}>
+                            {TOPOLOGIES.map((topology) => {
+                                const meta = TOPOLOGY_META[topology];
+                                const Icon = meta.icon;
+                                const active = patch.topology === topology;
+                                return (
+                                    <DawPluginChip
+                                        key={topology}
+                                        active={active}
+                                        tone="lavender"
+                                        caps={false}
+                                        className="gap-1.5"
+                                        title={meta.detail}
+                                        onClick={() =>
+                                            setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.topology, topology)
                                         }
-                                        accentColor={accentColor}
-                                    />
-                                    <GrHistory grDb={grDb} width={420} height={34} accentColor={accentColor} />
-                                </Stack>
-                                <GrMeter
+                                    >
+                                        <Icon aria-hidden="true" className="size-3.5" style={{ color: meta.color }} />
+                                        {meta.label}
+                                    </DawPluginChip>
+                                );
+                            })}
+                        </Row>
+                        <Row role="group" aria-label="Compressor style" wrap gap={1.5}>
+                            {STYLES.map((style) => {
+                                const active = patch.style === style;
+                                return (
+                                    <DawPluginChip
+                                        key={style}
+                                        active={active}
+                                        tone="lavender"
+                                        size="sm"
+                                        onClick={() => applyStyle(style)}
+                                    >
+                                        {STYLE_META[style].label}
+                                    </DawPluginChip>
+                                );
+                            })}
+                        </Row>
+                        <Grid gap={3} className="grid-cols-3 @[30rem]:grid-cols-4">
+                            <Knob
+                                deviceId={deviceId}
+                                value={patch.threshold}
+                                param={GLUTEN_PARAM_IDS.threshold}
+                                label="Threshold"
+                                min={-60}
+                                max={0}
+                                step={0.5}
+                                defaultValue={-18}
+                                unit="dB"
+                                gate={gateFor(GLUTEN_PARAM_IDS.threshold, 'Threshold')}
+                            />
+                            <Knob
+                                deviceId={deviceId}
+                                value={effectiveRatio}
+                                param={GLUTEN_PARAM_IDS.ratio}
+                                label="Ratio"
+                                min={1}
+                                max={20}
+                                step={0.5}
+                                defaultValue={clampToRange(4, ratioRange)}
+                                unit=":1"
+                                gate={gateFor(GLUTEN_PARAM_IDS.ratio, 'Ratio')}
+                                activeRange={ratioRange}
+                            />
+                            <Knob
+                                deviceId={deviceId}
+                                value={effectiveAttack}
+                                param={GLUTEN_PARAM_IDS.attack}
+                                label="Attack"
+                                min={0.02}
+                                max={250}
+                                step={0.1}
+                                defaultValue={clampToRange(10, attackRange)}
+                                unit="ms"
+                                gate={gateFor(GLUTEN_PARAM_IDS.attack, 'Attack')}
+                                activeRange={attackRange}
+                            />
+                            <Knob
+                                deviceId={deviceId}
+                                value={patch.release}
+                                param={GLUTEN_PARAM_IDS.release}
+                                label="Release"
+                                min={25}
+                                max={5000}
+                                step={1}
+                                defaultValue={300}
+                                unit="ms"
+                                gate={gateFor(GLUTEN_PARAM_IDS.release, 'Release')}
+                            />
+                            <Knob
+                                deviceId={deviceId}
+                                value={patch.knee}
+                                param={GLUTEN_PARAM_IDS.knee}
+                                label="Knee"
+                                min={0}
+                                max={30}
+                                step={0.5}
+                                defaultValue={6}
+                                unit="dB"
+                                gate={gateFor(GLUTEN_PARAM_IDS.knee, 'Knee')}
+                            />
+                            <Knob
+                                deviceId={deviceId}
+                                value={patch.makeup}
+                                param={GLUTEN_PARAM_IDS.makeup}
+                                label="Makeup"
+                                min={-12}
+                                max={24}
+                                step={0.5}
+                                defaultValue={0}
+                                unit="dB"
+                                gate={gateFor(GLUTEN_PARAM_IDS.makeup, 'Makeup')}
+                            />
+                            <Knob
+                                deviceId={deviceId}
+                                value={patch.mix}
+                                param={GLUTEN_PARAM_IDS.mix}
+                                label="Mix"
+                                min={0}
+                                max={1}
+                                step={0.01}
+                                defaultValue={1}
+                                unit="mix"
+                                gate={gateFor(GLUTEN_PARAM_IDS.mix, 'Mix')}
+                            />
+                        </Grid>
+                    </ControlCard>
+                    <ControlCard title="Signal">
+                        <Grid gap={3} className="grid-cols-2 @[30rem]:grid-cols-4">
+                            <DawPluginMetricTile
+                                compact
+                                className="gluten-window"
+                                label="Grab"
+                                value={`${Math.abs(grDb).toFixed(1)} dB`}
+                                detail="Current gain reduction"
+                            />
+                            <DawPluginMetricTile
+                                compact
+                                className="gluten-window"
+                                label="Crest"
+                                value={`${crest.toFixed(1)} dB`}
+                                detail="Transient spread"
+                            />
+                            <DawPluginMetricTile
+                                compact
+                                className="gluten-window"
+                                label="Phase"
+                                value={phaseCorrStr}
+                                detail="Stereo correlation"
+                            />
+                            <DawPluginMetricTile
+                                compact
+                                className="gluten-window"
+                                label="Latency"
+                                value={`${latency} smp`}
+                                detail="Lookahead cost"
+                            />
+                        </Grid>
+                        <Grid gap={3} className="grid-cols-[minmax(0,1fr)_3.375rem]">
+                            <Stack gap={2} className="min-w-0">
+                                <GlutenCurve
+                                    threshold={patch.threshold}
+                                    ratio={effectiveRatio}
+                                    knee={patch.knee}
+                                    makeup={patch.makeup}
                                     grDb={grDb}
-                                    width={54}
-                                    height={192}
-                                    fillHeight
+                                    inputDb={inputDb}
+                                    width={420}
+                                    height={150}
+                                    onThresholdChange={(value, isTransient) =>
+                                        setGlutenParamWithAudio(
+                                            deviceId,
+                                            GLUTEN_PARAM_IDS.threshold,
+                                            value,
+                                            isTransient
+                                        )
+                                    }
                                     accentColor={accentColor}
-                                    label={`${patch.name} gain reduction meter`}
                                 />
-                            </Grid>
-                            <DawPluginInsetCard
-                                className="gluten-window min-w-0"
-                                title="Quick read"
-                                titleClassName="text-foreground"
-                                actions={<DawPluginLed tone="lavender">{topologyMeta.detail}</DawPluginLed>}
-                            >
-                                <DawPluginReadoutList density="tight">
-                                    <DawReadoutRow
-                                        label="Input"
-                                        value={`${inputDb.toFixed(1)} dB`}
-                                        valueClassName="wrap-anywhere text-foreground/85"
-                                    />
-                                    <DawReadoutRow
-                                        label="Output"
-                                        value={`${outputDb.toFixed(1)} dB`}
-                                        valueClassName="wrap-anywhere text-foreground/85"
-                                    />
-                                    <DawReadoutRow
-                                        label="Mode"
-                                        value={patch.detection.toUpperCase()}
-                                        valueClassName="wrap-anywhere text-foreground/85"
-                                    />
-                                    <DawReadoutRow
-                                        label="Story"
-                                        value={STYLE_META[patch.style].detail}
-                                        valueClassName="wrap-anywhere text-foreground/85"
-                                    />
-                                </DawPluginReadoutList>
-                            </DawPluginInsetCard>
-                        </ControlCard>
-                    </Grid>
-                    <section id={sectionId} ref={sectionRef} aria-label={section}>
-                        {renderSection()}
-                    </section>
-                </Stack>
-            </div>
+                                <GrHistory grDb={grDb} width={420} height={34} accentColor={accentColor} />
+                            </Stack>
+                            <GrMeter
+                                grDb={grDb}
+                                width={54}
+                                height={192}
+                                fillHeight
+                                accentColor={accentColor}
+                                label={`${patch.name} gain reduction meter`}
+                            />
+                        </Grid>
+                        <DawPluginInsetCard
+                            className="gluten-window min-w-0"
+                            title="Quick read"
+                            titleClassName="text-foreground"
+                            actions={<DawPluginLed tone="lavender">{topologyMeta.detail}</DawPluginLed>}
+                        >
+                            <DawPluginReadoutList density="tight">
+                                <DawReadoutRow
+                                    label="Input"
+                                    value={`${inputDb.toFixed(1)} dB`}
+                                    valueClassName="wrap-anywhere text-foreground/85"
+                                />
+                                <DawReadoutRow
+                                    label="Output"
+                                    value={`${outputDb.toFixed(1)} dB`}
+                                    valueClassName="wrap-anywhere text-foreground/85"
+                                />
+                                <DawReadoutRow
+                                    label="Mode"
+                                    value={patch.detection.toUpperCase()}
+                                    valueClassName="wrap-anywhere text-foreground/85"
+                                />
+                                <DawReadoutRow
+                                    label="Story"
+                                    value={STYLE_META[patch.style].detail}
+                                    valueClassName="wrap-anywhere text-foreground/85"
+                                />
+                            </DawPluginReadoutList>
+                        </DawPluginInsetCard>
+                    </ControlCard>
+                </Grid>
+                <section id={sectionId} ref={sectionRef} aria-label={section} className="shrink-0">
+                    {renderSection()}
+                </section>
+            </Stack>
         </div>
     );
 };

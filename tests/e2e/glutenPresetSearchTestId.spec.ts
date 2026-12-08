@@ -139,7 +139,10 @@ test.describe('Gluten panel — preset search filtering', () => {
         }
         await expect.poll(() => panelBody.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
         await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBe(0);
-        await workspace.focus();
+        const presets = sections.getByRole('button', { name: 'Presets', exact: true });
+        await expect(presets).toBeInViewport();
+        await presets.focus();
+        await page.keyboard.press('Tab');
         await expect(workspace).toBeFocused();
         await page.keyboard.press('PageDown');
         await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);

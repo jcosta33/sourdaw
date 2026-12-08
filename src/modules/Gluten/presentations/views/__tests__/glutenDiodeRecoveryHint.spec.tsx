@@ -253,7 +253,7 @@ function renderPanelWithTopology(topology: GlutenTopology): void {
     };
     render(<GlutenPanel deviceId={DEVICE_ID} />);
     fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
-    expect(screen.getByRole('region', { name: 'Character', exact: true })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Character' })).toBeVisible();
 }
 
 /**

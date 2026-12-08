@@ -54,12 +54,12 @@ function renderPanel(patch: Partial<GlutenPatch>) {
 
 function openSection(name: string): void {
     const sections = within(screen.getByRole('group', { name: 'Gluten editor sections' }));
-    fireEvent.click(sections.getByRole('button', { name, exact: true }));
-    expect(screen.getByRole('region', { name, exact: true })).toBeVisible();
+    fireEvent.click(sections.getByRole('button', { name }));
+    expect(screen.getByRole('region', { name })).toBeVisible();
 }
 
 function knobFor(label: string): HTMLElement {
-    return screen.getByRole('slider', { name: label, exact: true });
+    return screen.getByRole('slider', { name: label });
 }
 
 /** The chip button whose visible text is `label`. */
@@ -421,7 +421,7 @@ describe('the Stage-two chooser shows the state its reason names', () => {
     it('renders all four topologies and refuses the primary’s own chip', () => {
         renderPanel({ topology: 'opto', blendTopology: 'opto' });
 
-        const stageTwo = within(screen.getByRole('region', { name: 'Stage two', exact: true }));
+        const stageTwo = within(screen.getByRole('region', { name: 'Stage two' }));
         for (const label of ['VCA', 'FET', 'Diode']) {
             expect(stageTwo.getByRole('button', { name: label }).getAttribute('aria-disabled'), label).toBeNull();
         }

@@ -142,7 +142,7 @@ function expectPatchName(name: string): void {
 
 function openSection(name: string): void {
     const sections = within(screen.getByRole('group', { name: 'Gluten editor sections' }));
-    const choice = sections.getByRole('button', { name, exact: true });
+    const choice = sections.getByRole('button', { name });
     fireEvent.click(choice);
     expect(choice).toHaveAttribute('aria-pressed', 'true');
 }
@@ -495,21 +495,21 @@ describe('Gluten complete editor through the real project action', () => {
         render(<GlutenPanel deviceId="a" />);
         const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));
         for (const name of ['VCA', 'Opto', 'FET', 'Diode', 'Glue', 'Punch', 'Smooth', 'Pump']) {
-            expect(primary.getByRole('button', { name, exact: true })).toBeVisible();
+            expect(primary.getByRole('button', { name })).toBeVisible();
         }
         const threshold = primary.getByRole('slider', { name: 'Threshold' });
 
         for (const { name, sliders, buttons } of SECTION_CONTROLS) {
             openSection(name);
-            const task = within(screen.getByRole('region', { name, exact: true }));
+            const task = within(screen.getByRole('region', { name }));
             for (const slider of sliders) {
-                expect(task.getByRole('slider', { name: slider, exact: true })).toBeVisible();
+                expect(task.getByRole('slider', { name: slider })).toBeVisible();
             }
             for (const button of buttons) {
-                expect(task.getByRole('button', { name: button, exact: true })).toBeVisible();
+                expect(task.getByRole('button', { name: button })).toBeVisible();
             }
             for (const label of ['Ratio', 'Attack', 'Release', 'Knee', 'Makeup', 'Mix']) {
-                expect(primary.getByRole('slider', { name: label, exact: true })).toBeVisible();
+                expect(primary.getByRole('slider', { name: label })).toBeVisible();
             }
             expect(primary.getByRole('slider', { name: 'Threshold' })).toBe(threshold);
             expect(threshold).toHaveAttribute('aria-valuenow', '-27');
