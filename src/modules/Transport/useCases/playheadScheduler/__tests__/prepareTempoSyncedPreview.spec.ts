@@ -109,12 +109,44 @@ describe('prepareTempoSyncedPreview', () => {
     });
 
     it.each([
+        { beat: 5, startFrame: 537_603 },
+        { beat: 8, startFrame: 595_203 },
+    ])('launches on the physical bar after two meter changes from $beat', ({ beat, startFrame }) => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 12,
+        });
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'first', beat: 4, numerator: 3, denominator: 4 },
+                { id: 'second', beat: 7, numerator: 5, denominator: 4 },
+            ],
+        });
+        playheadClockRef.beat = beat;
+        publishAnchor([]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments).toEqual([
+            {
+                startTime: startFrame / sampleRate,
+                endTime: (startFrame + 460_800) / sampleRate,
+                sourceOffset: 0,
+                playbackRate: 5 / 6,
+            },
+        ]);
+    });
+
+    it.each([
         { name: 'mid-bar change', markers: [{ id: 'a', beat: 5, numerator: 3, denominator: 4 }], steps: [] },
         {
-            name: 'second change',
+            name: 'misaligned second change',
             markers: [
                 { id: 'a', beat: 4, numerator: 3, denominator: 4 },
-                { id: 'b', beat: 7, numerator: 2, denominator: 4 },
+                { id: 'b', beat: 8, numerator: 2, denominator: 4 },
             ],
             steps: [],
         },
@@ -189,6 +221,45 @@ describe('prepareTempoSyncedPreview', () => {
             }
         }
     );
+
+    it.each([
+        { beat: 5, extent: 345_600 },
+        { beat: 8, extent: 372_480 },
+    ])('keeps source time across two meter and tempo changes from $beat', ({ beat, extent }) => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 12,
+        });
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'first', beat: 4, numerator: 3, denominator: 4 },
+                { id: 'second', beat: 7, numerator: 5, denominator: 4 },
+            ],
+        });
+        playheadClockRef.beat = beat;
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'first', beat: 2, tempo: 125, curve: 'instant' },
+            { id: 'second', beat: 7, tempo: 150, curve: 'instant' },
+            { id: 'excluded', beat: 12, tempo: 180, curve: 'instant' },
+        ]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        const segments = programme!.segments;
+        expect(Math.round((segments.at(-1)!.endTime - segments[0]!.startTime) * sampleRate)).toBe(extent);
+        for (let i = 1; i < segments.length; i++) {
+            const previous = segments[i - 1]!;
+            expect(segments[i]!.startTime).toBe(previous.endTime);
+            expect(segments[i]!.sourceOffset).toBeCloseTo(
+                previous.sourceOffset + (previous.endTime - previous.startTime) * previous.playbackRate,
+                8
+            );
+        }
+    });
 
     it('uses the last marker at one beat as the governing meter', () => {
         transportStore.set({
