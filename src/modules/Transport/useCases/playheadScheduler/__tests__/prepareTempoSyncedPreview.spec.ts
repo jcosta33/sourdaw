@@ -119,14 +119,6 @@ describe('prepareTempoSyncedPreview', () => {
             steps: [],
         },
         {
-            name: 'tempo step with meter change',
-            markers: [{ id: 'a', beat: 4, numerator: 3, denominator: 4 }],
-            steps: [
-                { id: 'start', beat: 0, tempo: 100, curve: 'instant' as const },
-                { id: 'tempo', beat: 6, tempo: 120, curve: 'instant' as const },
-            ],
-        },
-        {
             name: 'unchanged marker off new grid',
             markers: [
                 { id: 'a', beat: 4, numerator: 3, denominator: 4 },
@@ -149,6 +141,54 @@ describe('prepareTempoSyncedPreview', () => {
         expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
         expect(unavailable).toHaveBeenCalledWith('looping');
     });
+
+    it.each([
+        {
+            anchor: 5,
+            startFrame: 526_083,
+            lengths: [57_600, 57_600, 115_200, 57_600, 57_600, 23_040],
+            offsets: [0, 1.5, 2.5, 5, 6.5, 7.5],
+            tempos: [150, 100, 125, 150, 100, 125],
+        },
+        {
+            anchor: 8,
+            startFrame: 518_403,
+            lengths: [57_600, 115_200, 57_600, 57_600, 92_160],
+            offsets: [0, 1, 3.5, 5, 6],
+            tempos: [100, 125, 150, 100, 125],
+        },
+    ])(
+        'continues mixed-meter stepped tempo from anchor $anchor across wraps',
+        ({ anchor, startFrame, lengths, offsets, tempos }) => {
+            transportStore.set({
+                ...defaultTransportState,
+                isPlaying: true,
+                tempo: 100,
+                isLooping: true,
+                loopStart: 0,
+                loopEnd: 10,
+            });
+            timeSignatureMapStore.set({ changes: [{ id: 'meter', beat: 4, numerator: 3, denominator: 4 }] });
+            playheadClockRef.beat = anchor;
+            publishAnchor([
+                { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+                { id: 'first', beat: 2, tempo: 125, curve: 'instant' },
+                { id: 'second', beat: 7, tempo: 150, curve: 'instant' },
+                { id: 'excluded', beat: 10, tempo: 160, curve: 'instant' },
+            ]);
+            const programme = requireSchedule()(clock);
+            dispose = programme?.dispose;
+            expect(programme?.segments).toHaveLength(lengths.length);
+            let edge = startFrame;
+            for (const [index, segment] of programme!.segments.entries()) {
+                expect(segment.startTime).toBe(edge / sampleRate);
+                edge += lengths[index]!;
+                expect(segment.endTime).toBe(edge / sampleRate);
+                expect(segment.sourceOffset).toBe(offsets[index]);
+                expect(segment.playbackRate).toBe(tempos[index]! / 120);
+            }
+        }
+    );
 
     it('uses the last marker at one beat as the governing meter', () => {
         transportStore.set({

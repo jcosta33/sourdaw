@@ -47,7 +47,7 @@ function validCycleInput(input: LoopPlan): boolean {
 type Span = { fromBeat: number; toBeat: number; tempo: number };
 type Cycle = { tempo: number; firstBar: number; spans: Span[] };
 
-function readCycleMeter(input: LoopPlan): boolean | null {
+function validCycleMeter(input: LoopPlan): boolean {
     const { meterChanges, loopStart, loopEnd, numerator, denominator } = input;
     const markers = meterChanges
         .filter((change) => change.beat > loopStart && change.beat < loopEnd)
@@ -60,11 +60,11 @@ function readCycleMeter(input: LoopPlan): boolean | null {
             continue;
         }
         if (!getBarAtBeat([], marker.beat - outgoing.startBeat, outgoing.numerator, outgoing.denominator).opensBar) {
-            return null;
+            return false;
         }
         if (marker.numerator !== outgoing.numerator || marker.denominator !== outgoing.denominator) {
             if (changedMeter) {
-                return null;
+                return false;
             }
             changedMeter = true;
         }
@@ -74,7 +74,7 @@ function readCycleMeter(input: LoopPlan): boolean | null {
             denominator: marker.denominator,
         };
     }
-    return changedMeter;
+    return true;
 }
 
 function readCycle(input: LoopPlan): Cycle | null {
@@ -93,8 +93,7 @@ function readCycle(input: LoopPlan): Cycle | null {
     if (firstBar === null || firstBar >= loopEnd || cutsAtEnd) {
         return null;
     }
-    const changedMeter = readCycleMeter(input);
-    if (changedMeter === null) {
+    if (!validCycleMeter(input)) {
         return null;
     }
     const constantTempo = getConstantTempoInRange(changes, loopStart, loopEnd, tempo);
@@ -104,9 +103,6 @@ function readCycle(input: LoopPlan): Cycle | null {
             firstBar,
             spans: [{ fromBeat: loopStart, toBeat: loopEnd, tempo: constantTempo }],
         };
-    }
-    if (changedMeter) {
-        return null;
     }
     const spans = getFlatTempoSpans(changes, loopStart, loopEnd, {
         defaultTempo: tempo,
