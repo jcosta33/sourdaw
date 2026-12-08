@@ -273,14 +273,12 @@ function serializeManualTestReport(report: ManualTestReport): string {
 }
 
 function renderManualTestReport(report: ManualTestReport): string[] {
-    const escape = (value: string) => value.replace(/[\\\x60*_[\]{}()<>#!|@:+~]/gu, '\\$&');
+    const escape = (value: string) => value.replaceAll(/[\\\x60*_[\]{}()<>#!|@:+~]/gu, '\\$&');
     return [
         '### Manual test report',
         '',
-        ...report.tested.map(
-            ({ action, observed }) => '- Tested ' + escape(action) + ' — Observed ' + escape(observed)
-        ),
-        ...report.untested.map(({ behavior, reason }) => '- Untested ' + escape(behavior) + ' — ' + escape(reason)),
+        ...report.tested.map(({ action, observed }) => `- Tested ${escape(action)} — Observed ${escape(observed)}`),
+        ...report.untested.map(({ behavior, reason }) => `- Untested ${escape(behavior)} — ${escape(reason)}`),
     ];
 }
 

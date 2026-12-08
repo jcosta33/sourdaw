@@ -16,7 +16,7 @@ function readJsonStringToken(source: string, start: number): { value: string; en
             const end = index + 1;
             const value: unknown = JSON.parse(source.slice(start, end));
             if (typeof value !== 'string') {
-                throw new Error('invalid JSON string');
+                throw new TypeError('invalid JSON string');
             }
             return { value, end };
         }
@@ -128,7 +128,7 @@ function scanJsonObjectForDuplicateMembers(source: string, start: number): numbe
     if (source[index] === '}') {
         return index + 1;
     }
-    while (true) {
+    for (;;) {
         const key = readJsonStringToken(source, index);
         if (keys.has(key.value)) {
             throw new Error(`duplicate key ${key.value}`);
@@ -155,7 +155,7 @@ function scanJsonArrayForDuplicateMembers(source: string, start: number): number
     if (source[index] === ']') {
         return index + 1;
     }
-    while (true) {
+    for (;;) {
         index = scanJsonValueForDuplicateMembers(source, index);
         index = skipJsonWhitespace(source, index);
         if (source[index] === ']') {

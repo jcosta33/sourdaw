@@ -4739,7 +4739,7 @@ describe('pull-request delivery', () => {
             );
             expect(persistedReceiptAuthority()).toEqual({
                 phase: 'terminal',
-                receiptId: 'IC_delivery_42_' + expectedReceiptCount,
+                receiptId: `IC_delivery_42_${expectedReceiptCount}`,
                 receiptBody: visibleDeliveryReceiptBody(42, retryHead, retryBody, expectedIssue, 'successful'),
                 postMergeValidation: persistedPostMergeValidation(retryHead, retryBody, expectedIssue),
             });
@@ -10813,15 +10813,42 @@ describe('manual delivery evidence', () => {
     it.each([
         ['missing', undefined, /requires --manual-test-report/],
         ['stale', manualReportFixture('c'.repeat(40)), /different head/],
-    ] as const)('refuses a %s report before preparing a receipt or merging', (_name, evidence, error) => {
-        const { port, calls, receipts, tracker } = fakePort({
-            primary: [pullRequest({ headRefOid: head })],
-        });
+    ] as const)(
+        'refuses a %s report before releasing stale authority or admitting a lint measurement',
+        (_name, evidence, expectedMessage) => {
+            const closes = relationshipBody('Closes #2372');
+            const previousHead = 'd'.repeat(40);
+            const retainedAuthority = {
+                phase: 'prepared',
+                receiptId: 'IC_previous_head',
+                receiptBody: visibleDeliveryReceiptBody(42, previousHead, closes, 2372, 'successful'),
+                postMergeValidation: persistedPostMergeValidation(previousHead, closes, 2372),
+            } satisfies PersistedDeliveryReceiptAuthority;
+            const { port, calls, receipts, tracker, lintLedgerReads, persistedReceiptAuthority } = fakePort({
+                primary: [pullRequest({ headRefOid: head, body: closes })],
+                persistedReceiptAuthority: retainedAuthority,
+            });
 
-        expect(() => deliverPullRequestWithTracker(42, port, tracker, undefined, evidence)).toThrow(error);
-        expect(receipts).toEqual([]);
-        expect(calls).not.toContain('merge:42:' + head);
-    });
+            let refusal: unknown;
+            try {
+                deliverPullRequestWithTracker(42, port, tracker, undefined, evidence);
+            } catch (error) {
+                refusal = error;
+            }
+
+            expect({
+                lintLedgerReads,
+                authorityMutations: calls.filter(
+                    (call) => call.startsWith('receipt-authority:write:') || call.startsWith('receipt-authority:clear:')
+                ),
+            }).toEqual({ lintLedgerReads: [], authorityMutations: [] });
+            expect(persistedReceiptAuthority()).toEqual(retainedAuthority);
+            expect(receipts).toEqual([]);
+            expect(calls).not.toContain(`merge:42:${head}`);
+            expect(refusal).toBeInstanceOf(Error);
+            expect(refusal).toMatchObject({ message: expect.stringMatching(expectedMessage) });
+        }
+    );
 
     it('writes the tested and unavailable behavior before merging, reuses it on retry, and refuses changed evidence', () => {
         const snapshot = pullRequest({ headRefOid: head });
@@ -10853,7 +10880,7 @@ describe('manual delivery evidence', () => {
             merge(...args);
         };
         deliver(report);
-        expect(calls).toContain('merge:42:' + head);
+        expect(calls).toContain(`merge:42:${head}`);
         expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
     });
 });
@@ -10902,7 +10929,7 @@ describe('delivery CLI', () => {
             'credential in observed result',
             {
                 ...manualReportFixture('a'.repeat(40)),
-                tested: [{ action: 'Print result', observed: 'gh' + 'p_' + 'synthetic', outcome: 'passed' }],
+                tested: [{ action: 'Print result', observed: ['gh', 'p_', 'synthetic'].join(''), outcome: 'passed' }],
             },
             /contains a GitHub token/,
         ],
@@ -11213,8 +11240,8 @@ describe('delivery author authentication', () => {
                 head: headSha,
                 manualTestReport: report,
             });
-            expect(calls).toContain('merge:42:' + headSha);
-            expect(calls.indexOf('add-receipt:42')).toBeLessThan(calls.indexOf('merge:42:' + headSha));
+            expect(calls).toContain(`merge:42:${headSha}`);
+            expect(calls.indexOf('add-receipt:42')).toBeLessThan(calls.indexOf(`merge:42:${headSha}`));
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
