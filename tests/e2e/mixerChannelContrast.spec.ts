@@ -73,12 +73,14 @@ async function minimumTextContrast(label: Locator): Promise<number> {
 
 async function keyboardFocusContrast(mute: Locator): Promise<number> {
     const page = mute.page();
+    await expect(mute).toBeFocused();
+    await mute.scrollIntoViewIfNeeded();
     const box = await mute.boundingBox();
     if (!box) {
-        throw new Error('Could not locate the active Mute button on screen');
+        throw new Error('Could not locate the Mute button on screen');
     }
 
-    // Compare the same exterior pixels with pointer focus and keyboard focus.
+    // Compare the same exterior pixels without focus and with keyboard focus.
     // The center of the bottom edge avoids rounded corners and neighboring controls.
     const screenshot = {
         clip: {
@@ -90,8 +92,9 @@ async function keyboardFocusContrast(mute: Locator): Promise<number> {
         // A tooltip can open on keyboard focus. Exclude its paint from the comparison.
         style: '[data-slot="tooltip-content"] { visibility: hidden !important; }',
     };
-    const pointer = await readScreenshot(mute, await page.screenshot(screenshot));
     await page.keyboard.press('Tab');
+    await expect(mute).not.toBeFocused();
+    const unfocused = await readScreenshot(mute, await page.screenshot(screenshot));
     await page.keyboard.press('Shift+Tab');
     await expect(mute).toBeFocused();
     const keyboard = await readScreenshot(mute, await page.screenshot(screenshot));
@@ -99,7 +102,7 @@ async function keyboardFocusContrast(mute: Locator): Promise<number> {
     let bestRow = 1;
     let currentRow = Infinity;
     for (let i = 0; i < keyboard.pixels.length; i += 4) {
-        const before = luminance(pointer.pixels[i], pointer.pixels[i + 1], pointer.pixels[i + 2]);
+        const before = luminance(unfocused.pixels[i], unfocused.pixels[i + 1], unfocused.pixels[i + 2]);
         const after = luminance(keyboard.pixels[i], keyboard.pixels[i + 1], keyboard.pixels[i + 2]);
         currentRow = Math.min(currentRow, contrast(before, after));
         if ((i / 4 + 1) % keyboard.width === 0) {
@@ -172,12 +175,15 @@ for (const theme of ['light', 'dark']) {
                 )
                 .toBeGreaterThanOrEqual(4.5);
             expect
-                .soft(await keyboardFocusContrast(mute), `${theme} ${track} painted Mute keyboard focus contrast`)
+                .soft(await keyboardFocusContrast(mute), `${theme} ${track} active Mute keyboard focus contrast`)
                 .toBeGreaterThanOrEqual(3);
 
             await page.keyboard.press('Space');
             await expect(mute).toHaveAccessibleName('Mute');
             await expect(mute).toBeFocused();
+            expect
+                .soft(await keyboardFocusContrast(mute), `${theme} ${track} inactive Mute keyboard focus contrast`)
+                .toBeGreaterThanOrEqual(3);
             await expect(peerMute).toBeVisible();
             await expect(midi).toHaveAttribute('aria-selected', 'true');
             await expect(audio).toHaveAttribute('aria-selected', 'false');
