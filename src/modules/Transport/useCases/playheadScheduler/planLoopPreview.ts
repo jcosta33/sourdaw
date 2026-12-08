@@ -47,22 +47,8 @@ function validCycleInput(input: LoopPlan): boolean {
 type Span = { fromBeat: number; toBeat: number; tempo: number };
 type Cycle = { tempo: number; firstBar: number; spans: Span[] };
 
-function readCycle(input: LoopPlan): Cycle | null {
-    const { changes, meterChanges, tempo, numerator, denominator, loopStart, loopEnd } = input;
-    if (!validCycleInput(input)) {
-        return null;
-    }
-    const firstBar = readNextPhysicalBarBoundary({ beat: loopStart, includeCurrent: true });
-    const endsOnBar = getBarAtBeat(
-        meterChanges.filter((change) => change.beat < loopEnd),
-        loopEnd,
-        numerator,
-        denominator
-    ).opensBar;
-    const cutsAtEnd = meterChanges.some((change) => change.beat === loopEnd) && !endsOnBar;
-    if (firstBar === null || firstBar >= loopEnd || cutsAtEnd) {
-        return null;
-    }
+function readCycleMeter(input: LoopPlan): boolean | null {
+    const { meterChanges, loopStart, loopEnd, numerator, denominator } = input;
     const markers = meterChanges
         .filter((change) => change.beat > loopStart && change.beat < loopEnd)
         .sort((a, b) => a.beat - b.beat);
@@ -87,6 +73,29 @@ function readCycle(input: LoopPlan): Cycle | null {
             numerator: marker.numerator,
             denominator: marker.denominator,
         };
+    }
+    return changedMeter;
+}
+
+function readCycle(input: LoopPlan): Cycle | null {
+    const { changes, meterChanges, tempo, numerator, denominator, loopStart, loopEnd } = input;
+    if (!validCycleInput(input)) {
+        return null;
+    }
+    const firstBar = readNextPhysicalBarBoundary({ beat: loopStart, includeCurrent: true });
+    const endsOnBar = getBarAtBeat(
+        meterChanges.filter((change) => change.beat < loopEnd),
+        loopEnd,
+        numerator,
+        denominator
+    ).opensBar;
+    const cutsAtEnd = meterChanges.some((change) => change.beat === loopEnd) && !endsOnBar;
+    if (firstBar === null || firstBar >= loopEnd || cutsAtEnd) {
+        return null;
+    }
+    const changedMeter = readCycleMeter(input);
+    if (changedMeter === null) {
+        return null;
     }
     const constantTempo = getConstantTempoInRange(changes, loopStart, loopEnd, tempo);
     if (constantTempo !== null) {
