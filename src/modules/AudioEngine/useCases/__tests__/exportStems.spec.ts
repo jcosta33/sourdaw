@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createAppError } from '#/infra/errors/createAppError';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
@@ -10,6 +11,7 @@ import {
     restoreTransportSnapshot,
 } from '#/modules/Transport/useCases';
 
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../configureOfflinePpqEndpointProjection';
 import { exportStems } from '../exportStems';
@@ -311,6 +313,7 @@ describe('exportStems', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         fillAudioEngineToken();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(null));
         offlineRenderMocks.sidechainStore.value = { routes: [] };
         configureOfflineMidiEventProjection({

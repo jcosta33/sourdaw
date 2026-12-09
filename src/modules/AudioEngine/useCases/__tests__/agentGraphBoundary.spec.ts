@@ -28,21 +28,18 @@ const previewSeamMocks = vi.hoisted(() => ({
 // `cachePreviewAudioBuffer.ts`/`playCachedAudioBufferPreview.ts`, so this test
 // controls exactly what "the live context" is without touching the app
 // singleton (`audioEngine`) other tests in this file construct directly.
-vi.mock('../engineAccess/getAudioContext', async () => {
-    const { createAudioPreviewIntents } = await import('../../services/audioPreview/createAudioPreviewIntents');
-    const intents = createAudioPreviewIntents();
-    return {
-        getAudioContext: previewSeamMocks.getAudioContext,
-        audioEngine: {
-            beginAudioPreviewIntent: () => intents.beginOrdinary(),
-            auditionMainOutput: previewSeamMocks.auditionMainOutput,
-        },
-    };
-});
+vi.mock('../engineAccess/getAudioContext', () => ({
+    getAudioContext: previewSeamMocks.getAudioContext,
+}));
 vi.mock('../engineAccess/readAudioEngine', async () => {
     const { createAudioPreviewIntents } = await import('../../services/audioPreview/createAudioPreviewIntents');
     const intents = createAudioPreviewIntents();
-    return { readAudioEngine: () => ({ beginAudioPreviewIntent: () => intents.beginOrdinary() }) };
+    return {
+        readAudioEngine: () => ({
+            beginAudioPreviewIntent: () => intents.beginOrdinary(),
+            auditionMainOutput: previewSeamMocks.auditionMainOutput,
+        }),
+    };
 });
 vi.mock('../scheduling/createBufferSource', () => ({
     createBufferSource: previewSeamMocks.createBufferSource,

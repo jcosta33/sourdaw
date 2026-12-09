@@ -87,6 +87,7 @@ describe('two Levain patches across a named-project reopen', () => {
     beforeEach(async () => {
         fillActionDispatchRegisteredPorts();
         audioEngine.resetGraph();
+        fillAudioEngineToken();
         initEngineDeviceCollaborators();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         frameCallbacks = [];
