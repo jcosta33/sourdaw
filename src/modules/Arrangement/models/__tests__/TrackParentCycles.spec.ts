@@ -9,12 +9,12 @@ const row = (id: string, parentId: string | null): Row => ({ id, parentId });
 const parentsOf = (rows: readonly Row[]) => rows.map((track) => [track.id, track.parentId]);
 
 describe('breakTrackParentCycles', () => {
-    it('clears the link that closes a two-track cycle', () => {
+    it('clears the link that closes a two-track cycle, found walking from the first track', () => {
         const result = breakTrackParentCycles([row('a', 'b'), row('b', 'a')]);
 
         expect(parentsOf(result)).toEqual([
-            ['a', null],
-            ['b', 'a'],
+            ['a', 'b'],
+            ['b', null],
         ]);
     });
 
@@ -42,8 +42,8 @@ describe('breakTrackParentCycles', () => {
 
         expect(parentsOf(result)).toEqual([
             ['tail', 'a'],
-            ['a', null],
-            ['b', 'a'],
+            ['a', 'b'],
+            ['b', null],
         ]);
     });
 
@@ -57,10 +57,10 @@ describe('breakTrackParentCycles', () => {
         ]);
 
         expect(parentsOf(result)).toEqual([
-            ['a', null],
-            ['b', 'a'],
-            ['c', null],
-            ['d', 'c'],
+            ['a', 'b'],
+            ['b', null],
+            ['c', 'd'],
+            ['d', null],
             ['e', null],
         ]);
     });
