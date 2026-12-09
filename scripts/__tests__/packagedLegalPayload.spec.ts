@@ -1,9 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+    existsSync,
     mkdtempSync,
     mkdirSync,
     readFileSync,
+    readdirSync,
     realpathSync,
     rmSync,
     symlinkSync,
@@ -11,7 +13,8 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -66,6 +69,79 @@ describe('packaged legal payload', () => {
         expect(() => verifyPackageDigest('a'.repeat(64), 'b'.repeat(64))).toThrow('copied package SHA256');
         expect(() => verifyPackageDigest('a'.repeat(64), 'a'.repeat(64))).not.toThrow();
     });
+    it.skipIf(
+        !(
+            (process.platform === 'darwin' && process.arch === 'arm64') ||
+            (process.platform === 'linux' && process.arch === 'x64') ||
+            (process.platform === 'win32' && process.arch === 'x64')
+        )
+    )('checks the copied digest before entering the normal install route', () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'legal-cli-test-')));
+        roots.push(root);
+        const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' }).toString().trim();
+        git('init');
+        git('config', 'user.name', 'Test');
+        git('config', 'user.email', 'test@example.invalid');
+        mkdirSync(join(root, 'public/legal'), { recursive: true });
+        writeFileSync(join(root, 'public/legal/ELECTRON-SOURCES.json'), JSON.stringify(ELECTRON_RUNTIME_CONTRACT));
+        git('add', 'public/legal/ELECTRON-SOURCES.json');
+        git('commit', '-m', 'fixture');
+        const head = git('rev-parse', 'HEAD');
+        let format: 'zip' | 'nsis' | 'appimage' = 'appimage';
+        if (process.platform === 'darwin') {
+            format = 'zip';
+        } else if (process.platform === 'win32') {
+            format = 'nsis';
+        }
+        const extension = { zip: '.zip', nsis: '.exe', appimage: '.AppImage' }[format];
+        const name = `synthetic${extension}`;
+        const bytes = Buffer.from('synthetic selected package');
+        const actual = digest(bytes);
+        const expected = digest('independent other package');
+        mkdirSync(join(root, 'release/desktop'), { recursive: true });
+        writeFileSync(join(root, 'release/desktop', name), bytes);
+        const marker = join(root, 'install-admission');
+        const preload = join(root, 'trap.mjs');
+        writeFileSync(
+            preload,
+            `import fs from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const original = fs.realpath;
+fs.realpath = async (...args) => {
+    if (String(args[0]).endsWith('Sourdaw Harness Tone.clap')) {
+        writeFileSync(${JSON.stringify(marker)}, 'reached');
+        throw new Error('install admission trap');
+    }
+    return original(...args);
+};
+syncBuiltinESMExports();
+`
+        );
+        const script = resolve('scripts/smokeDesktopPackage.ts');
+        const run = (sha: string, receipts: string) =>
+            spawnSync(
+                process.execPath,
+                ['--import', pathToFileURL(preload).href, script, format, receipts, '--export-legal', sha],
+                { cwd: root, env: { ...process.env, SOURDAW_PACKAGE_HEAD: head }, encoding: 'utf8' }
+            );
+        const rejectedReceipts = join(root, 'rejected');
+        const rejected = run(expected, rejectedReceipts);
+        expect(rejected.status).toBe(1);
+        expect(rejected.stderr).toContain('copied package SHA256 differs from the selected package');
+        expect(JSON.parse(readFileSync(join(rejectedReceipts, `${format}.json`), 'utf8'))).toMatchObject({
+            status: 'failed',
+            artifact: { name, sha256: actual },
+        });
+        expect(readdirSync(rejectedReceipts)).toEqual([`${format}.json`]);
+        expect(existsSync(marker)).toBe(false);
+        const admittedReceipts = join(root, 'admitted');
+        const admitted = run(actual, admittedReceipts);
+        expect(admitted.status).toBe(1);
+        expect(admitted.stderr).toContain('install admission trap');
+        expect(readFileSync(marker, 'utf8')).toBe('reached');
+        expect(readdirSync(admittedReceipts)).toEqual([`${format}.json`]);
+    });
     it.each(['win32', 'linux'] as const)('retains exact %s legal bytes but excludes FFmpeg', async (platform) => {
         const f = fixture(platform);
         const { files } = await f.provenance();
@@ -82,15 +158,27 @@ describe('packaged legal payload', () => {
     it('rejects an unrelated root even with identical legal content', async () => {
         const f = fixture('linux');
         const { files } = await f.provenance();
-        await expect(
-            captureLegalPayload(f.scratch, join(f.scratch, 'other'), f.root, 'resources/legal', files)
-        ).rejects.toThrow('installed root differs');
+        const unrelated = fixture('linux');
+        const otherProvenance = await unrelated.provenance();
+        expect(otherProvenance.files).toEqual(files);
+        const admitted = await captureLegalPayload(f.scratch, f.root, f.root, 'resources/legal', files);
+        const other = await captureLegalPayload(
+            unrelated.scratch,
+            unrelated.root,
+            unrelated.root,
+            'resources/legal',
+            files
+        );
+        expect(other).toEqual(admitted);
+        await expect(captureLegalPayload(f.scratch, f.root, unrelated.root, 'resources/legal', files)).rejects.toThrow(
+            'installed root differs'
+        );
     });
     it('rejects a redirected route root even when it contains identical legal files', async () => {
         const f = fixture('linux');
         const { files } = await f.provenance();
         const alias = join(f.scratch, 'alias');
-        symlinkSync(f.root, alias, 'dir');
+        symlinkSync(f.root, alias, process.platform === 'win32' ? 'junction' : 'dir');
         await expect(captureLegalPayload(f.scratch, alias, alias, 'resources/legal', files)).rejects.toThrow(
             'installed root must not be redirected'
         );
