@@ -123,17 +123,8 @@ function useDevicePanelFocus(
 }
 
 /** Capture has already succeeded. Keep a counted Escape owner until this exact drag ends. */
-function watchTitleDrag(target: HTMLButtonElement, pointerId: number, clearDrag: () => void): () => void {
+function watchDragEscape(finish: () => void): () => void {
     const releaseMarker = beginDragGesture();
-    function finish(): void {
-        clearDrag();
-        window.removeEventListener('keydown', cancelOnEscape, true);
-        window.removeEventListener('blur', onWindowBlur);
-        releaseMarker();
-        if (target.hasPointerCapture(pointerId)) {
-            target.releasePointerCapture(pointerId);
-        }
-    }
     function cancelOnEscape(event: KeyboardEvent): void {
         if (!isPlainEscapePress(event)) {
             return;
@@ -151,6 +142,24 @@ function watchTitleDrag(target: HTMLButtonElement, pointerId: number, clearDrag:
     }
     window.addEventListener('keydown', cancelOnEscape, true);
     window.addEventListener('blur', onWindowBlur);
+    return () => {
+        window.removeEventListener('keydown', cancelOnEscape, true);
+        window.removeEventListener('blur', onWindowBlur);
+        releaseMarker();
+    };
+}
+
+function watchTitleDrag(target: HTMLButtonElement, pointerId: number, clearDrag: () => void): () => void {
+    const stopWatching = watchDragEscape(finish);
+
+    function finish(): void {
+        clearDrag();
+        stopWatching();
+        if (target.hasPointerCapture(pointerId)) {
+            target.releasePointerCapture(pointerId);
+        }
+    }
+
     return finish;
 }
 
@@ -366,6 +375,7 @@ function DevicePanelResizeHandles({
                 aria-valuenow={bounds.width}
                 aria-valuemax={area.width - bounds.left}
                 onResize={(delta) => resize('width', delta)}
+                onCapturedResizeStart={watchDragEscape}
             />
             <DragResizeHandle
                 ref={heightHandleRef}
@@ -376,6 +386,7 @@ function DevicePanelResizeHandles({
                 aria-valuenow={bounds.height}
                 aria-valuemax={area.height - bounds.top}
                 onResize={(delta) => resize('height', delta)}
+                onCapturedResizeStart={watchDragEscape}
             />
         </>
     );
