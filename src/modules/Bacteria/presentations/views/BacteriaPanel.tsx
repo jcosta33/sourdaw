@@ -1808,7 +1808,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
             aria-label="Bacteria controls"
             tabIndex={0}
             gap={2}
-            className="@container/bacteria-controls bacteria-faceplate isolate h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] [&>*]:shrink-0"
+            className="@container/bacteria-controls isolate h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] [&>*]:shrink-0"
         >
             <header className="bacteria-window min-w-0 space-y-1 p-1.5">
                 <Row gap={1} className="min-w-0">
@@ -1937,5 +1937,9 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
         </Stack>
     );
 
-    return <div className="@container/bacteria h-full min-h-0">{faceplate}</div>;
+    return (
+        <div className="@container/bacteria bacteria-faceplate relative h-full min-h-0" style={{ overflow: 'hidden' }}>
+            {faceplate}
+        </div>
+    );
 };
