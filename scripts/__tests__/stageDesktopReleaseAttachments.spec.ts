@@ -17,6 +17,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
 
+import { parseJsonWithUniqueKeys } from '../strictJson.ts';
+
 const cli = resolve('scripts/stageDesktopReleaseAttachments.ts');
 const version = '2.5.7';
 const revision = '1'.repeat(40);
@@ -156,8 +158,6 @@ function fixture() {
         selection,
         manifest,
         manifestPath,
-        proof,
-        proofPath,
     };
 }
 
@@ -190,14 +190,14 @@ it('stages only the selected mixed set and reports the verified bytes and SHA-25
     const input = fixture();
     const result = run(input);
     expect(result.status, result.stderr).toBe(0);
-    const receipt = JSON.parse(result.stdout);
+    const receipt = parseJsonWithUniqueKeys<{ stagingPath: string; attachments: unknown }>(result.stdout, 'receipt');
     const stage = receipt.stagingPath;
     const expected = [
         [packageName, packageBytes],
         ['Sourdaw-source.tar.gz', archiveBytes],
         ['NOTICE.txt', noticeBytes],
         ['source-evidence.json', evidenceBytes],
-    ];
+    ] as const;
     expect(resolve(stage, '..', '..')).toBe(realpathSync(input.parent));
     expect(readdirSync(dirname(stage))).toEqual([basename(stage)]);
     expect(readdirSync(stage).sort()).toEqual(expected.map(([name]) => name).sort());
@@ -238,7 +238,7 @@ it('binds a selected Windows/Linux corresponding-source archive to the source-on
 
     const result = run(input);
     expect(result.status, result.stderr).toBe(0);
-    const receipt = JSON.parse(result.stdout);
+    const receipt = parseJsonWithUniqueKeys<{ stagingPath: string; attachments: unknown }>(result.stdout, 'receipt');
     expect(receipt.attachments).toEqual([{ name, size: Buffer.byteLength(bytes), sha256: digest(bytes) }]);
     expect(readFileSync(join(receipt.stagingPath, name), 'utf8')).toBe(bytes);
 });
@@ -377,11 +377,11 @@ it.each([
         `
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 const write = fs.writeFile;
 fs.writeFile = async (path, ...args) => {
     await write(path, ...args);
-    if (!path.endsWith('/attachment-plan.json')) return;
+    if (basename(path) !== 'attachment-plan.json') return;
     const stage = join(dirname(path), 'attachments');
     if (${JSON.stringify(mutation)} === 'missing') {
         await fs.rm(join(stage, 'NOTICE.txt'));

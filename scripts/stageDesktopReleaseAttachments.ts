@@ -170,9 +170,10 @@ async function preflight(selection: Json, directory: string): Promise<Selected[]
     if (selection.schemaVersion !== 1 || !Array.isArray(selection.attachments) || selection.attachments.length === 0) {
         fail('expected a nonempty schemaVersion 1 attachment selection');
     }
+    const attachments: unknown[] = selection.attachments;
     const names = new Set<string>();
     const selected = [];
-    for (const value of selection.attachments) {
+    for (const value of attachments) {
         const { kind, name, path } = record(value, 'attachment selection');
         if (typeof kind !== 'string' || !isKind(kind)) {
             fail('attachment selection has an invalid kind');
@@ -211,9 +212,8 @@ function packageClaim(manifest: Json, selected: Selected, identity: ReleaseIdent
         fail('desktop asset manifest requires an asset list');
     }
     const { path, name, stat } = selected;
-    const matches = manifest.assets
-        .map((value: unknown) => record(value, 'desktop asset'))
-        .filter((asset) => asset.name === path);
+    const assets: unknown[] = manifest.assets;
+    const matches = assets.map((value) => record(value, 'desktop asset')).filter((asset) => asset.name === path);
     const asset = matches[0];
     if (matches.length !== 1 || asset === undefined || path !== name) {
         fail(`${path}: expected one declared package with its original attachment name`);
@@ -384,8 +384,9 @@ function verifyStage(stage: string, plan: string, admitted: { name: string; size
     ) {
         fail('invalid attachment verifier report');
     }
+    const attachments: unknown[] = report.attachments;
     for (const [index, input] of admitted.entries()) {
-        const item = record(report.attachments[index], input.name);
+        const item = record(attachments[index], input.name);
         if (item.name !== input.name || item.size !== input.size || item.sha256 !== input.sha256) {
             fail(`${input.name}: staged attachment differs from admitted input`);
         }
